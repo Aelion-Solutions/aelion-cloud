@@ -3,7 +3,7 @@ module github.com/Aelion-Solutions/aelion-cloud/daemon
 go 1.26.1
 
 require (
-	connectrpc.com/connect v1.20.0
+	connectrpc.com/connect v1.21.1
 	github.com/google/uuid v1.6.0
 	github.com/joho/godotenv v1.5.1
 	github.com/kardianos/service v1.2.4
