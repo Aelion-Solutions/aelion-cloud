@@ -1,0 +1,36 @@
+// Dense data tables - used via .ae-table on Table container
+
+.ae-table {
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+
+  &__header {
+    background: color-mix(in oklab, var(--muted) 55%, transparent);
+  }
+
+  [data-slot='table-head'] {
+    letter-spacing: 0.04em;
+  }
+
+  [data-slot='table-cell'] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  // Action columns stay optically light
+  [data-slot='table-cell']:has(button),
+  [data-slot='table-head'].text-right {
+    font-variant-numeric: normal;
+  }
+}
+
+// Bordered frame for standalone list tables (when not already in PanelShell)
+.ae-table-frame {
+  border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--card) 30%, transparent);
+  overflow: hidden;
+
+  .ae-table {
+    // Flush table edges inside frame
+  }
+}

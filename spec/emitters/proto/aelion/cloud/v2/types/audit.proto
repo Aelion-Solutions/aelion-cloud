@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package aelion.cloud.v2;
+
+import "google/protobuf/timestamp.proto";
+
+enum AuditAction {
+  AUDIT_ACTION_UNSPECIFIED = 0;
+  AUDIT_ACTION_LOGIN = 1;
+  AUDIT_ACTION_LOGOUT = 2;
+  AUDIT_ACTION_CREATE = 3;
+  AUDIT_ACTION_UPDATE = 4;
+  AUDIT_ACTION_DELETE = 5;
+  AUDIT_ACTION_START = 6;
+  AUDIT_ACTION_STOP = 7;
+  AUDIT_ACTION_RESTART = 8;
+  AUDIT_ACTION_COMMAND = 9;
+  AUDIT_ACTION_FILE_ACCESS = 10;
+  AUDIT_ACTION_PERMISSION_CHANGE = 11;
+}
+
+enum ExtendedAuditAction {
+  EXTENDED_AUDIT_ACTION_UNSPECIFIED = 0;
+  EXTENDED_AUDIT_ACTION_READ = 1;
+  EXTENDED_AUDIT_ACTION_FILE_UPLOAD = 2;
+  EXTENDED_AUDIT_ACTION_FILE_DOWNLOAD = 3;
+  EXTENDED_AUDIT_ACTION_SETTINGS_CHANGE = 4;
+  EXTENDED_AUDIT_ACTION_API_KEY_CREATE = 5;
+  EXTENDED_AUDIT_ACTION_API_KEY_REVOKE = 6;
+  EXTENDED_AUDIT_ACTION_NODE_CONNECT = 7;
+  EXTENDED_AUDIT_ACTION_NODE_DISCONNECT = 8;
+  EXTENDED_AUDIT_ACTION_BACKUP_CREATE = 9;
+  EXTENDED_AUDIT_ACTION_BACKUP_RESTORE = 10;
+  EXTENDED_AUDIT_ACTION_EXPORT = 11;
+  EXTENDED_AUDIT_ACTION_IMPORT = 12;
+}
+message AuditLog {
+
+  string id = 1;
+  string user_id = 2;
+  string username = 3;
+  AuditAction action = 4;
+  string resource = 5;
+  optional string resource_id = 6;
+  optional string details = 7;
+  optional string ip_address = 8;
+  optional string user_agent = 9;
+  google.protobuf.Timestamp timestamp = 10;
+}
+
+message CreateAuditLogRequest {
+
+  string user_id = 1;
+  string username = 2;
+  AuditAction action = 3;
+  string resource = 4;
+  optional string resource_id = 5;
+  optional string details = 6;
+  optional string ip_address = 7;
+  optional string user_agent = 8;
+}
+
+message AuditLogExtended {
+
+  string id = 1;
+  string user_id = 2;
+  string username = 3;
+  string action = 4;
+  string resource = 5;
+  optional string resource_id = 6;
+  optional string resource_name = 7;
+  optional string details = 8;
+  optional string old_value = 9;
+  optional string new_value = 10;
+  optional string ip_address = 11;
+  optional string user_agent = 12;
+  optional int32 duration = 13;
+  string status = 14;
+  optional string error_message = 15;
+  google.protobuf.Timestamp timestamp = 16;
+}

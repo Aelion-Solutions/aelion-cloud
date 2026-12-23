@@ -1,0 +1,161 @@
+name: Release
+
+# Three release-please channels (after CI succeeds on the branch):
+#   devel              → nightly  (vX.Y.Z-nightly.N, GitHub prerelease)
+#   master             → RC       (vX.Y.Z-rc.N, GitHub prerelease)
+#   release-please/**  → stable   (vX.Y.Z, GitHub Release)
+#   release/**         → stable   (same as release-please/**)
+#
+# Each channel opens/updates a release PR that accumulates commits.
+# Merge that PR when you want to publish the corresponding tag/release.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches:
+      - devel
+      - master
+      - 'release/**'
+      - 'release-please/**'
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: 'Branch to release from (devel, master, or release-please/vX.Y.Z)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      release-created: ${{ steps.release.outputs.releases_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      channel: ${{ steps.channel.outputs.channel }}
+    env:
+      TARGET_BRANCH: ${{ inputs.target_branch || github.event.workflow_run.head_branch }}
+
+    steps:
+      - name: Resolve release channel
+        id: channel
+        run: |
+          branch="${{ env.TARGET_BRANCH }}"
+          case "$branch" in
+            devel)
+              echo "channel=nightly" >> "$GITHUB_OUTPUT"
+              echo "config=.github/release-please-config.nightly.json" >> "$GITHUB_OUTPUT"
+              echo "manifest=.github/release-please-manifest.nightly.json" >> "$GITHUB_OUTPUT"
+              ;;
+            master|main)
+              echo "channel=rc" >> "$GITHUB_OUTPUT"
+              echo "config=.github/release-please-config.rc.json" >> "$GITHUB_OUTPUT"
+              echo "manifest=.github/release-please-manifest.rc.json" >> "$GITHUB_OUTPUT"
+              ;;
+            release-please/*|release/*)
+              echo "channel=stable" >> "$GITHUB_OUTPUT"
+              echo "config=.github/release-please-config.json" >> "$GITHUB_OUTPUT"
+              echo "manifest=.github/release-please-manifest.json" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unsupported release branch: $branch" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Check out target branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TARGET_BRANCH }}
+          fetch-depth: 0
+
+      # https://github.com/apps/aelion-bot - vars.APP_ID + secrets.APP_PRIVATE_KEY
+      - name: Generate Aelion Bot token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Run release-please
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5
+        id: release
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: ${{ steps.channel.outputs.config }}
+          manifest-file: ${{ steps.channel.outputs.manifest }}
+          target-branch: ${{ env.TARGET_BRANCH }}
+
+  sync-version:
+    needs: release-please
+    if: needs.release-please.outputs.release-created == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TARGET_BRANCH: ${{ inputs.target_branch || github.event.workflow_run.head_branch }}
+      TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+      CHANNEL: ${{ needs.release-please.outputs.channel }}
+
+    steps:
+      - name: Generate Aelion Bot token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TARGET_BRANCH }}
+          token: ${{ steps.app-token.outputs.token }}
+
+      - run: corepack enable
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - run: yarn install --immutable
+
+      - name: Sync version across packages
+        run: node scripts/sync-versions.js sync
+
+      - name: Align prerelease manifests after stable release
+        if: env.CHANNEL == 'stable' && env.TAG_NAME != ''
+        run: |
+          set -euo pipefail
+          version="${TAG_NAME#v}"
+          for manifest in \
+            .github/release-please-manifest.nightly.json \
+            .github/release-please-manifest.rc.json
+          do
+            node -e "
+              const fs = require('fs');
+              const path = process.argv[1];
+              const version = process.argv[2];
+              const data = JSON.parse(fs.readFileSync(path, 'utf8'));
+              data['.'] = version;
+              fs.writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
+            " "$manifest" "$version"
+          done
+
+      - name: Commit and push version sync
+        run: |
+          git config user.name "aelion-bot[bot]"
+          git config user.email "316607275+aelion-bot[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --staged --quiet; then
+            echo "No version changes to commit"
+          else
+            git commit -m "chore: sync version to ${{ env.TAG_NAME }} [skip ci]"
+            git push origin "${{ env.TARGET_BRANCH }}"
+          fi

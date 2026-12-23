@@ -1,0 +1,269 @@
+syntax = "proto3";
+
+package aelion.cloud.v2;
+
+import "google/protobuf/timestamp.proto";
+
+message NodeResources {
+
+  double cpu = 1;
+  int32 memory = 2;
+  int32 disk = 3;
+}
+
+enum PersistedNodeStatus {
+  PERSISTED_NODE_STATUS_UNSPECIFIED = 0;
+  PERSISTED_NODE_STATUS_MAINTENANCE = 1;
+  PERSISTED_NODE_STATUS_ERROR = 2;
+}
+
+enum NodeLiveStatus {
+  NODE_LIVE_STATUS_UNSPECIFIED = 0;
+  NODE_LIVE_STATUS_ONLINE = 1;
+  NODE_LIVE_STATUS_OFFLINE = 2;
+  NODE_LIVE_STATUS_MAINTENANCE = 3;
+  NODE_LIVE_STATUS_ERROR = 4;
+}
+
+message CpuInfo {
+
+  string model = 1;
+  int32 cores = 2;
+  int32 threads = 3;
+  int32 speed = 4;
+  optional int32 max_speed = 5;
+  string architecture = 6;
+}
+
+message MemoryInfo {
+
+  int32 total = 1;
+  int32 available = 2;
+  optional string type = 3;
+  optional int32 speed = 4;
+}
+
+message StorageInfo {
+
+  int32 total = 1;
+  int32 available = 2;
+  optional string type = 3;
+  string path = 4;
+}
+
+message NetworkInterface {
+
+  string name = 1;
+  string ip = 2;
+  optional string mac = 3;
+  optional int32 speed = 4;
+  bool is_internal = 5;
+}
+
+message NetworkInfo {
+
+  repeated NetworkInterface interfaces = 1;
+}
+
+message SystemInfo {
+
+  string os = 1;
+  string kernel = 2;
+  string hostname = 3;
+  int32 uptime = 4;
+}
+
+message JavaInstallation {
+
+  string version = 1;
+  string vendor = 2;
+  string path = 3;
+  bool is_default = 4;
+  int32 major_version = 5;
+}
+
+message DetectedHardware {
+
+  CpuInfo cpu = 1;
+  MemoryInfo memory = 2;
+  StorageInfo storage = 3;
+  NetworkInfo network = 4;
+  SystemInfo system = 5;
+  repeated JavaInstallation java = 6;
+  string detected_at = 7;
+}
+
+message Node {
+
+  reserved 4;
+  reserved "port";
+
+  string id = 1;
+  string name = 2;
+  string hostname = 3;
+  optional PersistedNodeStatus status = 5;
+  optional NodeLiveStatus live_status = 6;
+  NodeResources resources = 7;
+  NodeResources allocated_resources = 8;
+  optional string location = 9;
+  repeated string tags = 10;
+  optional google.protobuf.Timestamp last_heartbeat = 11;
+  google.protobuf.Timestamp created_at = 12;
+  google.protobuf.Timestamp updated_at = 13;
+  optional int32 max_allocatable_ram = 14;
+  optional int32 max_allocatable_disk = 15;
+  optional double max_allocatable_cores = 16;
+  int32 reserved_ram = 17;
+  int32 reserved_disk = 18;
+  double reserved_cores = 19;
+  int32 port_range_start = 20;
+  int32 port_range_end = 21;
+  repeated int32 reserved_ports = 22;
+  optional bool is_registered = 23;
+  optional google.protobuf.Timestamp last_auth_at = 24;
+  optional int32 auth_failures = 25;
+  optional bool is_locked = 26;
+  optional bool is_connected = 27;
+  optional DetectedHardware hardware = 28;
+  optional google.protobuf.Timestamp hardware_updated_at = 29;
+}
+
+message SftpListenerStatus {
+
+  bool enabled = 1;
+  bool listening = 2;
+  int32 port = 3;
+  optional string host_key_fingerprint = 4;
+}
+
+message NodeHeartbeat {
+
+  string node_id = 1;
+  NodeLiveStatus status = 2;
+  NodeResources resources = 3;
+  NodeResources allocated_resources = 4;
+  repeated string running_servers = 5;
+  google.protobuf.Timestamp timestamp = 6;
+  optional DetectedHardware hardware = 7;
+  optional string public_ip = 8; // Public IP/DNS from AELION_PUBLIC_IP when set.
+  SftpListenerStatus sftp = 9;
+}
+
+message CreateNodeRequest {
+
+  reserved 3;
+  reserved "port";
+
+  string name = 1;
+  string hostname = 2;
+  NodeResources resources = 4;
+  optional string location = 5;
+  repeated string tags = 6;
+  optional int32 max_allocatable_ram = 7;
+  optional int32 max_allocatable_disk = 8;
+  optional double max_allocatable_cores = 9;
+  optional int32 reserved_ram = 10;
+  optional int32 reserved_disk = 11;
+  optional double reserved_cores = 12;
+  optional int32 port_range_start = 13;
+  optional int32 port_range_end = 14;
+  repeated int32 reserved_ports = 15;
+}
+
+message UpdateNodeRequest {
+
+  reserved 3;
+  reserved "port";
+
+  optional string name = 1;
+  optional string hostname = 2;
+  optional NodeResources resources = 4;
+  optional string location = 5;
+  repeated string tags = 6;
+  optional PersistedNodeStatus status = 7;
+  optional int32 max_allocatable_ram = 8;
+  optional int32 max_allocatable_disk = 9;
+  optional double max_allocatable_cores = 10;
+  optional int32 reserved_ram = 11;
+  optional int32 reserved_disk = 12;
+  optional double reserved_cores = 13;
+  optional int32 port_range_start = 14;
+  optional int32 port_range_end = 15;
+  repeated int32 reserved_ports = 16;
+}
+
+message NodeResourceLimits {
+
+  optional double cpu_cores = 1;
+  optional int32 memory = 2;
+  optional int32 disk = 3;
+  optional int32 cpu_warning_threshold = 4;
+  optional int32 memory_warning_threshold = 5;
+  optional int32 disk_warning_threshold = 6;
+}
+
+message NodeJavaConfig {
+
+  optional string default_path = 1;
+  optional bool auto_detect = 2;
+  optional int32 preferred_version = 3;
+}
+
+message NodeHeartbeatConfig {
+
+  optional int32 interval = 1;
+  optional int32 timeout = 2;
+}
+
+message NodeBackupConfig {
+
+  optional bool auto_backup = 1;
+  optional int32 interval = 2;
+  optional int32 max_backups = 3;
+  optional bool compress = 4;
+}
+
+message NodeConsoleConfig {
+
+  optional int32 buffer_size = 1;
+  optional int32 flush_interval = 2;
+}
+
+message NodeFeatureFlags {
+
+  optional bool auto_update = 1;
+  optional bool metrics_collection = 2;
+  optional bool debug_mode = 3;
+}
+
+message NodeRemoteConfig {
+
+  optional NodeResourceLimits resources = 1;
+  optional NodeJavaConfig java = 2;
+  optional NodeHeartbeatConfig heartbeat = 3;
+  optional NodeBackupConfig backups = 4;
+  optional NodeConsoleConfig console = 5;
+  optional NodeFeatureFlags features = 6;
+  map<string, string> environment = 7;
+  int32 version = 8;
+  optional string updated_at = 9;
+}
+
+message NodeStatusEvent {
+
+  string node_id = 1;
+  NodeLiveStatus status = 2;
+}
+
+message NodeLockedEvent {
+
+  string node_id = 1;
+  string reason = 2;
+  optional google.protobuf.Timestamp locked_until = 3;
+}
+
+message NodeRegisteredEvent {
+
+  string node_id = 1;
+  string hostname = 2;
+}

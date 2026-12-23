@@ -1,0 +1,147 @@
+syntax = "proto3";
+
+package aelion.cloud.v2;
+
+import "google/protobuf/timestamp.proto";
+
+message ServerActionPayload {
+
+  string server_id = 1;
+  optional string node_id = 2;
+  string action = 3;
+}
+
+message BackupPayload {
+
+  optional string server_id = 1;
+  optional string target_path = 2;
+  optional bool include_world = 3;
+  optional bool include_plugins = 4;
+}
+
+message DeploymentPayload {
+
+  string server_id = 1;
+  string template_id = 2;
+  string node_id = 3;
+  optional bool overwrite_files = 4;
+  optional bool restart_after_apply = 5;
+  optional bool create_snapshot = 6;
+}
+
+message CleanupPayload {
+
+  optional string node_id = 1;
+  optional int32 older_than_days = 2;
+}
+
+enum JobType {
+  JOB_TYPE_UNSPECIFIED = 0;
+  JOB_TYPE_SERVER_START = 1;
+  JOB_TYPE_SERVER_STOP = 2;
+  JOB_TYPE_SERVER_RESTART = 3;
+  JOB_TYPE_SERVER_BACKUP = 4;
+  JOB_TYPE_SERVER_RESTORE = 5;
+  JOB_TYPE_SERVER_DEPLOY = 6;
+  JOB_TYPE_NODE_SYNC = 7;
+  JOB_TYPE_NODE_CLEANUP = 8;
+  JOB_TYPE_SYSTEM_BACKUP = 9;
+  JOB_TYPE_SYSTEM_CLEANUP = 10;
+  JOB_TYPE_TEMPLATE_SYNC = 11;
+  JOB_TYPE_TEMPLATE_DEPLOY = 12;
+  JOB_TYPE_GROUP_TEMPLATE_ROLLOUT = 13;
+  JOB_TYPE_PLUGIN_PREFETCH = 14;
+}
+
+enum JobStatus {
+  JOB_STATUS_UNSPECIFIED = 0;
+  JOB_STATUS_PENDING = 1;
+  JOB_STATUS_PROCESSING = 2;
+  JOB_STATUS_COMPLETED = 3;
+  JOB_STATUS_FAILED = 4;
+  JOB_STATUS_CANCELLED = 5;
+}
+
+message Job {
+
+  string id = 1;
+  JobType type = 2;
+  JobStatus status = 3;
+  int32 priority = 4;
+  optional string result = 6;
+  optional string error = 7;
+  optional string resource_type = 8;
+  optional string resource_id = 9;
+  int32 progress = 10;
+  google.protobuf.Timestamp created_at = 11;
+  optional google.protobuf.Timestamp started_at = 12;
+  optional google.protobuf.Timestamp completed_at = 13;
+  optional string created_by = 14;
+  int32 attempts = 15;
+  int32 max_attempts = 16;
+  string queue_name = 17;
+  optional google.protobuf.Timestamp cancel_requested_at = 18;
+  optional string cancel_requested_by = 19;
+
+  oneof payload {
+    ServerActionPayload server_action = 20;
+    BackupPayload backup = 21;
+    DeploymentPayload deployment = 22;
+    CleanupPayload cleanup = 23;
+  }
+}
+
+message CreateJobRequest {
+
+  JobType type = 1;
+  optional int32 priority = 3;
+  optional string created_by = 4;
+  optional int32 max_attempts = 5;
+  optional string queue_name = 6;
+  optional string resource_type = 7;
+  optional string resource_id = 8;
+
+  oneof payload {
+    ServerActionPayload server_action = 20;
+    BackupPayload backup = 21;
+    DeploymentPayload deployment = 22;
+    CleanupPayload cleanup = 23;
+  }
+}
+
+message JobFilter {
+
+  repeated JobType type = 1;
+  repeated JobStatus status = 2;
+  optional string created_by = 3;
+  optional string resource_type = 4;
+  optional string resource_id = 5;
+  optional int32 limit = 6;
+  optional int32 offset = 7;
+}
+
+message JobStats {
+
+  int32 total = 1;
+  int32 pending = 2;
+  int32 processing = 3;
+  int32 completed = 4;
+  int32 failed = 5;
+  int32 cancelled = 6;
+  map<string, int32> by_type = 7;
+}
+
+message UpdateJobProgress {
+
+  string job_id = 1;
+  int32 progress = 2;
+  optional string result = 3;
+}
+
+message JobResult {
+
+  bool success = 1;
+  optional string data = 2;
+  optional string error = 3;
+  google.protobuf.Timestamp completed_at = 4;
+}

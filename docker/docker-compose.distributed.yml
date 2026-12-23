@@ -1,0 +1,107 @@
+# Aelion Cloud - Distributed Deployment Example
+
+name: ${COMPOSE_PROJECT_NAME:-aelion-distributed}
+
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: aelion-db
+    environment:
+      PGDATA: /var/lib/postgresql/18/docker
+      POSTGRES_USER: ${DB_USER:-aelion}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-change-me}
+      POSTGRES_DB: ${DB_NAME:-aelion}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-aelion}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:8-alpine
+    container_name: aelion-redis
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-change-me}
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-change-me}", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  panel:
+    image: ${PANEL_IMAGE:-ghcr.io/aelion-solutions/aelion-cloud/panel:latest}
+    container_name: aelion-panel
+    ports:
+      - "80:80"
+    environment:
+      - AELION_ENV=production
+      - PORT=80
+      - SERVE_UI=true
+      - TRUST_PROXY=true
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
+      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
+      - DATABASE_URL=postgresql://${DB_USER:-aelion}:${DB_PASSWORD:-change-me}@db:5432/${DB_NAME:-aelion}
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-change-me}@redis:6379
+      - DAEMON_RPC_ALLOW_CLEARTEXT=true
+      - LOG_LEVEL=info
+    volumes:
+      - panel-data:/app/data
+      - panel-logs:/app/logs
+      - panel-uploads:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  daemon:
+    image: ${DAEMON_IMAGE:-ghcr.io/aelion-solutions/aelion-cloud/daemon:latest}
+    container_name: aelion-daemon
+    ports:
+      - "25565-25600:25565-25600"
+    environment:
+      - AELION_ENV=production
+      - AELION_DATA_DIR=/app/data
+      - AELION_PANEL_URL=${AELION_PANEL_URL:-http://panel:80}
+      - NODE_NAME=${NODE_NAME:-node-1}
+      - NODE_LOCATION=${NODE_LOCATION:-datacenter-1}
+      - MAX_MEMORY_MB=${MAX_MEMORY_MB:-16384}
+      - MAX_DISK_MB=${MAX_DISK_MB:-102400}
+      - MAX_SERVERS=${MAX_SERVERS:-10}
+      - LOG_LEVEL=info
+    volumes:
+      - daemon-servers:/app/servers
+      - daemon-backups:/app/backups
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/app/healthcheck-daemon.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+
+volumes:
+  postgres-data:
+    name: aelion_distributed_postgres18_data
+  redis-data:
+    name: aelion_distributed_redis_data
+  panel-data:
+    name: aelion_distributed_panel_data
+  panel-logs:
+    name: aelion_distributed_panel_logs
+  panel-uploads:
+    name: aelion_distributed_panel_uploads
+  daemon-servers:
+    name: aelion_distributed_daemon_servers
+  daemon-backups:
+    name: aelion_distributed_daemon_backups

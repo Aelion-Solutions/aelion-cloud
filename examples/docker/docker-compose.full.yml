@@ -1,0 +1,99 @@
+name: ${COMPOSE_PROJECT_NAME:-aelion-example-full}
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: aelion-postgres
+    environment:
+      PGDATA: /var/lib/postgresql/18/docker
+      POSTGRES_USER: ${POSTGRES_USER:-aelion}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-aelion}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aelion}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    container_name: aelion-redis
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  panel:
+    image: ${PANEL_IMAGE:-ghcr.io/aelion-solutions/aelion-cloud/panel:latest}
+    container_name: aelion-panel
+    ports:
+      - "80:80"
+    environment:
+      AELION_ENV: production
+      PORT: "80"
+      SERVE_UI: "true"
+      TRUST_PROXY: "true"
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      DAEMON_RPC_ALLOW_CLEARTEXT: "true"
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-aelion}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-aelion}}
+      REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD}@redis:6379/${REDIS_DB:-0}}
+      LOG_LEVEL: info
+    volumes:
+      - panel-data:/app/data
+      - panel-logs:/app/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  daemon:
+    image: ${DAEMON_IMAGE:-ghcr.io/aelion-solutions/aelion-cloud/daemon:latest}
+    container_name: aelion-daemon
+    ports:
+      - "25565-25575:25565-25575"
+    environment:
+      AELION_ENV: production
+      AELION_DATA_DIR: /app/data
+      AELION_PANEL_URL: ${AELION_PANEL_URL:-http://panel:80}
+      LOG_LEVEL: info
+    volumes:
+      - daemon-servers:/app/servers
+      - daemon-backups:/app/backups
+      - daemon-data:/app/data
+    depends_on:
+      panel:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+    name: aelion_example_full_postgres18_data
+  redis-data:
+    name: aelion_example_full_redis_data
+  panel-data:
+    name: aelion_example_full_panel_data
+  panel-logs:
+    name: aelion_example_full_panel_logs
+  daemon-servers:
+    name: aelion_example_full_daemon_servers
+  daemon-backups:
+    name: aelion_example_full_daemon_backups
+  daemon-data:
+    name: aelion_example_full_daemon_data

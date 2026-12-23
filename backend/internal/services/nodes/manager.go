@@ -1,0 +1,442 @@
+// Package nodes ports backend/services/node-manager.ts, node.ts and
+// nodes/*: the in-memory connected-node registry, node CRUD/auth/config
+// services and the security enforcement loop.
+package nodes
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	services "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/services"
+	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
+	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/heartbeats"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/sessionregistry"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+)
+
+// Heartbeat cadence constants (port HEARTBEAT_* from node-manager.ts).
+const (
+	HeartbeatInterval   = 30 * time.Second
+	HeartbeatTimeout    = 2 * HeartbeatInterval
+	MaxMissedHeartbeats = 3
+)
+
+// Connection mirrors the TS NodeConnection record.
+type Connection struct {
+	NodeID               string
+	ConnectedAt          time.Time
+	LastHeartbeat        time.Time
+	HeartbeatCount       int
+	MissedHeartbeats     int
+	LastHeartbeatData    *heartbeats.Snapshot
+	LastHardwareSnapshot *types.DetectedHardware
+}
+
+// clone returns a copy safe to read outside the manager lock.
+func (c *Connection) clone() *Connection {
+	if c == nil {
+		return nil
+	}
+	dup := *c
+	return &dup
+}
+
+// Result mirrors DaemonActionResult (success, error?, data?).
+type Result struct {
+	Success bool
+	Error   string
+	Data    json.RawMessage
+}
+
+// Manager ports the TS NodeManager singleton.
+type Manager struct {
+	mu          sync.Mutex
+	connections map[string]*Connection
+
+	registry sessionregistry.Registry
+	q        *db.Queries
+	events   events.Events
+	// controlTimeout ports config.daemon.timeout (default requestNodeControl timeout).
+	controlTimeout time.Duration
+	log            *slog.Logger
+}
+
+func NewManager(registry sessionregistry.Registry, q *db.Queries, ev events.Events, controlTimeout time.Duration) *Manager {
+	if ev == nil {
+		ev = events.Nop{}
+	}
+	if controlTimeout <= 0 {
+		controlTimeout = 30 * time.Second
+	}
+	return &Manager{
+		connections:    make(map[string]*Connection),
+		registry:       registry,
+		q:              q,
+		events:         ev,
+		controlTimeout: controlTimeout,
+		log:            applog.With("nodes"),
+	}
+}
+
+// SetEvents swaps the event sink (phases 3/4 provide the real implementation).
+func (m *Manager) SetEvents(ev events.Events) {
+	if ev == nil {
+		ev = events.Nop{}
+	}
+	m.events = ev
+}
+
+// StartHeartbeatLoop runs checkHeartbeats every HeartbeatInterval until ctx ends.
+func (m *Manager) StartHeartbeatLoop(ctx context.Context) {
+	go func() {
+		ticker := time.NewTicker(HeartbeatInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				m.checkHeartbeats()
+			}
+		}
+	}()
+}
+
+// RegisterNode ports registerNode (preserves connectedAt/heartbeatCount on re-arm).
+func (m *Manager) RegisterNode(nodeID string) {
+	now := time.Now()
+	m.mu.Lock()
+	existing := m.connections[nodeID]
+	conn := &Connection{
+		NodeID:           nodeID,
+		ConnectedAt:      now,
+		LastHeartbeat:    now,
+		MissedHeartbeats: 0,
+	}
+	if existing != nil {
+		conn.ConnectedAt = existing.ConnectedAt
+		conn.HeartbeatCount = existing.HeartbeatCount
+		conn.LastHeartbeatData = existing.LastHeartbeatData
+		conn.LastHardwareSnapshot = existing.LastHardwareSnapshot
+	}
+	m.connections[nodeID] = conn
+	m.mu.Unlock()
+
+	m.log.Info(fmt.Sprintf("Node %s connected", nodeID), "source", "node", "nodeId", nodeID, "rearmed", existing != nil)
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := m.q.UpdateNodeLastHeartbeat(ctx, db.UpdateNodeLastHeartbeatParams{ID: nodeID, LastHeartbeat: &now}); err != nil {
+			m.log.Error("Failed to update node heartbeat", "nodeId", nodeID, "error", err)
+		}
+	}()
+
+	m.events.OnNodeConnected(nodeID)
+}
+
+// EnsureConnectionTracking ports ensureConnectionTracking (zombie recovery).
+func (m *Manager) EnsureConnectionTracking(nodeID string) {
+	m.mu.Lock()
+	_, tracked := m.connections[nodeID]
+	m.mu.Unlock()
+	if tracked {
+		return
+	}
+	if !m.registry.IsConnected(nodeID) {
+		return
+	}
+	m.log.Warn(fmt.Sprintf("Re-arming connection tracking for live RPC session %s", nodeID), "source", "node", "nodeId", nodeID)
+	m.RegisterNode(nodeID)
+}
+
+// ForceOffline ports forceOffline: close the bidi stream so the daemon reconnects.
+func (m *Manager) ForceOffline(nodeID, reason string) {
+	hadSession := m.registry.IsConnected(nodeID)
+	m.log.Warn(fmt.Sprintf("Forcing node offline (%s)", reason), "source", "node", "nodeId", nodeID, "closeSession", hadSession)
+
+	if hadSession {
+		// Stream end runs the session cleanup -> generation-safe unregister.
+		m.registry.CloseSession(nodeID)
+		return
+	}
+	m.UnregisterNode(nodeID, nil)
+}
+
+// UnregisterNode ports unregisterNodeAsync. A generation mismatch (stale
+// disconnect racing a newer reconnect) is a no-op.
+func (m *Manager) UnregisterNode(nodeID string, generation *uint64) {
+	removedSession := m.registry.Unregister(nodeID, generation)
+
+	if generation != nil && !removedSession {
+		if currentGen, ok := m.registry.Generation(nodeID); ok && currentGen != *generation {
+			m.log.Debug(fmt.Sprintf("Skipping stale disconnect cleanup for %s (newer session active)", nodeID),
+				"source", "node", "nodeId", nodeID, "generation", *generation, "currentGeneration", currentGen)
+			return
+		}
+	}
+
+	m.mu.Lock()
+	_, tracked := m.connections[nodeID]
+	if !tracked && !removedSession {
+		m.mu.Unlock()
+		return
+	}
+	delete(m.connections, nodeID)
+	m.mu.Unlock()
+
+	m.log.Info(fmt.Sprintf("Node %s disconnected", nodeID), "source", "node", "nodeId", nodeID)
+	m.events.OnNodeDisconnected(nodeID)
+}
+
+// UpdateHeartbeat ports updateHeartbeat.
+func (m *Manager) UpdateHeartbeat(nodeID string, data *heartbeats.Snapshot) {
+	m.EnsureConnectionTracking(nodeID)
+	m.mu.Lock()
+	conn := m.connections[nodeID]
+	if conn == nil {
+		m.mu.Unlock()
+		return
+	}
+	conn.LastHeartbeat = time.Now()
+	conn.HeartbeatCount++
+	conn.MissedHeartbeats = 0
+	conn.LastHeartbeatData = data
+	m.mu.Unlock()
+
+	ts := data.Timestamp
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := m.q.UpdateNodeLastHeartbeat(ctx, db.UpdateNodeLastHeartbeatParams{ID: nodeID, LastHeartbeat: &ts}); err != nil {
+			m.log.Error("Failed to update node heartbeat", "nodeId", nodeID, "error", err)
+		}
+	}()
+}
+
+// UpdateHardwareSnapshot ports updateHardwareSnapshot.
+func (m *Manager) UpdateHardwareSnapshot(nodeID string, hardware *types.DetectedHardware) {
+	m.EnsureConnectionTracking(nodeID)
+	m.mu.Lock()
+	if conn := m.connections[nodeID]; conn != nil {
+		conn.LastHardwareSnapshot = hardware
+	}
+	m.mu.Unlock()
+}
+
+// checkHeartbeats ports the private checkHeartbeats interval body.
+func (m *Manager) checkHeartbeats() {
+	now := time.Now()
+
+	type offline struct {
+		nodeID string
+		missed int
+	}
+	var toForce []offline
+
+	m.mu.Lock()
+	for nodeID, conn := range m.connections {
+		if now.Sub(conn.LastHeartbeat) > HeartbeatTimeout {
+			conn.MissedHeartbeats++
+			if conn.MissedHeartbeats >= MaxMissedHeartbeats {
+				toForce = append(toForce, offline{nodeID, conn.MissedHeartbeats})
+			}
+		}
+	}
+	m.mu.Unlock()
+
+	for _, item := range toForce {
+		m.ForceOffline(item.nodeID, fmt.Sprintf("missed %d heartbeats", item.missed))
+	}
+
+	for _, nodeID := range m.registry.ConnectedNodeIDs() {
+		// Live RPC without panel tracking - re-arm instead of leaving a zombie.
+		m.EnsureConnectionTracking(nodeID)
+	}
+}
+
+// GetConnection returns a copy of the tracked connection (nil when absent).
+func (m *Manager) GetConnection(nodeID string) *Connection {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.connections[nodeID].clone()
+}
+
+// Connections returns a snapshot of all tracked connections.
+func (m *Manager) Connections() map[string]*Connection {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]*Connection, len(m.connections))
+	for id, conn := range m.connections {
+		out[id] = conn.clone()
+	}
+	return out
+}
+
+// ConnectedNodeIDs ports getConnectedNodeIds (session registry authoritative).
+func (m *Manager) ConnectedNodeIDs() []string {
+	return m.registry.ConnectedNodeIDs()
+}
+
+// IsNodeConnected ports isNodeConnected.
+func (m *Manager) IsNodeConnected(nodeID string) bool {
+	return m.registry.IsConnected(nodeID)
+}
+
+// LastHeartbeat ports getLastHeartbeat.
+func (m *Manager) LastHeartbeat(nodeID string) *heartbeats.Snapshot {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if conn := m.connections[nodeID]; conn != nil {
+		return conn.LastHeartbeatData
+	}
+	return nil
+}
+
+// RemoveServerFromHeartbeat drops a server from the cached heartbeat list so
+// live status does not stay Running until the next beat.
+func (m *Manager) RemoveServerFromHeartbeat(nodeID, serverID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	conn := m.connections[nodeID]
+	if conn == nil || conn.LastHeartbeatData == nil {
+		return
+	}
+	data := conn.LastHeartbeatData
+	found := false
+	filtered := make([]string, 0, len(data.RunningServers))
+	for _, id := range data.RunningServers {
+		if id == serverID {
+			found = true
+			continue
+		}
+		filtered = append(filtered, id)
+	}
+	if !found {
+		return
+	}
+	next := *data
+	next.RunningServers = filtered
+	conn.LastHeartbeatData = &next
+}
+
+// AddServerToHeartbeat optimistically marks a server as running (next real
+// beat replaces the list).
+func (m *Manager) AddServerToHeartbeat(nodeID, serverID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	conn := m.connections[nodeID]
+	if conn == nil {
+		return
+	}
+	if data := conn.LastHeartbeatData; data != nil {
+		for _, id := range data.RunningServers {
+			if id == serverID {
+				return
+			}
+		}
+		next := *data
+		next.RunningServers = append(append([]string{}, data.RunningServers...), serverID)
+		conn.LastHeartbeatData = &next
+		return
+	}
+	conn.LastHeartbeatData = &heartbeats.Snapshot{
+		NodeID:         nodeID,
+		Timestamp:      time.Now(),
+		RunningServers: []string{serverID},
+	}
+}
+
+// SyncAllocatedResourcesFromServers ports syncAllocatedResourcesFromServers:
+// recompute booked resources from live server rows (ERROR excluded).
+func (m *Manager) SyncAllocatedResourcesFromServers(ctx context.Context, nodeID, excludeServerID string) error {
+	sums, err := m.q.SumServerResourcesForNode(ctx, db.SumServerResourcesForNodeParams{
+		NodeID:          nodeID,
+		ExcludeServerID: excludeServerID,
+	})
+	if err != nil {
+		return err
+	}
+	return m.q.UpdateNodeAllocatedResources(ctx, db.UpdateNodeAllocatedResourcesParams{
+		NodeID:            nodeID,
+		AllocatedCpuCores: sums.Cores,
+		AllocatedMemoryMb: int32(sums.Memory),
+		AllocatedDiskMb:   sums.Disk,
+	})
+}
+
+// RequestNodeControl ports requestNodeControl. Returns nil on "not connected"
+// and transient failures ("Node not connected" / "Request timed out"), and a
+// Result otherwise.
+func (m *Manager) RequestNodeControl(ctx context.Context, nodeID string, build controls.Builder, timeout time.Duration, quiet bool) *Result {
+	if !m.registry.IsConnected(nodeID) {
+		if !quiet {
+			m.log.Error(fmt.Sprintf("No connection to node %s", nodeID))
+		}
+		return nil
+	}
+	if timeout <= 0 {
+		timeout = m.controlTimeout
+	}
+
+	result := m.registry.Request(ctx, nodeID, func(cid string) *services.ControlEvent { return build(cid) }, timeout)
+
+	if !result.Success {
+		transient := result.Error == "Node not connected" || result.Error == "Request timed out"
+		if transient {
+			if quiet {
+				m.log.Debug(fmt.Sprintf("Node control failed for node %s: %s", nodeID, result.Error))
+			} else {
+				m.log.Error(fmt.Sprintf("Failed to send control request to node %s: %s", nodeID, result.Error))
+			}
+			return nil
+		}
+		errMsg := result.Error
+		if errMsg == "" {
+			errMsg = "Request failed"
+		}
+		return &Result{Success: false, Error: errMsg}
+	}
+
+	return &Result{Success: true, Error: result.Error, Data: result.Data}
+}
+
+// SendConsoleCommand ports sendConsoleCommand (fire with 5s timeout).
+func (m *Manager) SendConsoleCommand(ctx context.Context, nodeID, serverID, command string) bool {
+	if !m.registry.IsConnected(nodeID) {
+		m.log.Error(fmt.Sprintf("No connection to node %s", nodeID))
+		return false
+	}
+	m.registry.Request(ctx, nodeID, controls.ConsoleCommandFromPayload(serverID, command, ""), 5*time.Second)
+	return true
+}
+
+// PushConfigUpdate ports pushConfigUpdate.
+func (m *Manager) PushConfigUpdate(ctx context.Context, nodeID string, configJSON []byte) bool {
+	cfg, err := controls.NodeRemoteConfigFromJSON(configJSON)
+	if err != nil {
+		m.log.Error("Invalid node remote config payload", "nodeId", nodeID, "error", err)
+		return false
+	}
+	result := m.RequestNodeControl(ctx, nodeID, controls.UpdateConfig(cfg), 0, false)
+	return result != nil && result.Success
+}
+
+// RevokeConnection ports revokeConnection: best-effort auth_revoked control,
+// then close the stream so the session cleanup runs generation-safe.
+func (m *Manager) RevokeConnection(nodeID, reason string) {
+	session := m.registry.Get(nodeID)
+	if session == nil {
+		m.UnregisterNode(nodeID, nil)
+		return
+	}
+	_ = session.SendControl(controls.AuthRevoked(reason))
+	session.Close()
+}

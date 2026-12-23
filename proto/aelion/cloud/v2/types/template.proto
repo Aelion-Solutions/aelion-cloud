@@ -1,0 +1,264 @@
+syntax = "proto3";
+
+package aelion.cloud.v2;
+
+import "aelion/cloud/v2/types/server.proto";
+import "google/protobuf/timestamp.proto";
+
+message TemplateFile {
+
+  string path = 1;
+  int64 size = 2;
+  string checksum = 3;
+  optional string uploaded_at = 4;
+  optional string mime_type = 5;
+  optional bool is_directory = 6;
+}
+
+message TemplateManifest {
+
+  string template_id = 1;
+  string template_name = 2;
+  string version = 3;
+  repeated TemplateFile files = 4;
+  int64 total_size = 5;
+  string checksum = 6;
+  optional string entry_point_jar = 7;
+  string generated_at = 8;
+}
+
+message TemplateSyncProgress {
+
+  string node_id = 1;
+  string template_id = 2;
+  optional string stage = 3;
+  int32 progress = 4;
+  optional string message = 5;
+}
+
+enum TemplateApplyStage {
+  TEMPLATE_APPLY_STAGE_UNSPECIFIED = 0;
+  TEMPLATE_APPLY_STAGE_PREPARING = 1;
+  TEMPLATE_APPLY_STAGE_STOPPING_SERVER = 2;
+  TEMPLATE_APPLY_STAGE_CREATING_SNAPSHOT = 3;
+  TEMPLATE_APPLY_STAGE_APPLYING_FILES = 4;
+  TEMPLATE_APPLY_STAGE_RESTARTING_SERVER = 5;
+  TEMPLATE_APPLY_STAGE_COMPLETE = 6;
+  TEMPLATE_APPLY_STAGE_FAILED = 7;
+}
+
+message TemplateApplyProgress {
+
+  string node_id = 1;
+  string server_id = 2;
+  string template_id = 3;
+  TemplateApplyStage stage = 4;
+  int32 progress = 5;
+  optional string message = 6;
+  optional int32 files_processed = 7;
+  optional int32 total_files = 8;
+}
+
+message ApplyTemplateRequest {
+
+  string server_id = 1;
+  string template_id = 2;
+  string server_name = 3;
+  int32 memory = 4;
+  int32 port = 5;
+  string java_path = 6;
+  repeated string jvm_args = 7;
+  repeated string server_args = 8;
+  map<string, string> environment = 9;
+  bool restart_on_crash = 10;
+  int32 max_restarts = 11;
+  optional bool overwrite_files = 12;
+  optional bool restart_after_apply = 13;
+  optional bool create_snapshot = 14;
+}
+
+message SyncTemplateRequest {
+
+  string template_id = 1;
+  TemplateManifest manifest = 2;
+  optional string archive_checksum = 3;
+}
+
+message CheckTemplateRequest {
+
+  string template_id = 1;
+  string checksum = 2;
+}
+
+message CheckTemplateResponse {
+
+  bool exists = 1;
+  bool in_sync = 2;
+  optional string error = 3;
+}
+
+message CachedTemplateEntry {
+
+  string template_id = 1;
+  TemplateManifest manifest = 2;
+}
+
+message ListTemplatesResponse {
+
+  repeated CachedTemplateEntry templates = 1;
+}
+
+enum TemplateSyncState {
+  TEMPLATE_SYNC_STATE_UNSPECIFIED = 0;
+  TEMPLATE_SYNC_STATE_PENDING = 1;
+  TEMPLATE_SYNC_STATE_SYNCING = 2;
+  TEMPLATE_SYNC_STATE_SYNCED = 3;
+  TEMPLATE_SYNC_STATE_ERROR = 4;
+  TEMPLATE_SYNC_STATE_OUTDATED = 5;
+}
+
+message TemplateSyncStatus {
+
+  string node_id = 1;
+  string node_name = 2;
+  TemplateSyncState status = 3;
+  optional string synced_at = 4;
+  optional string checksum = 5;
+  optional string error_message = 6;
+}
+
+message TemplateConfig {
+
+  int32 memory = 1;
+  optional int32 max_players = 2;
+  optional string java_version = 3;
+  repeated string jvm_args = 4;
+  repeated string server_args = 5;
+  optional string start_command = 6;
+  map<string, string> environment = 7;
+}
+
+message TemplateUsageCount {
+
+  optional int32 servers = 1;
+  optional int32 groups = 2;
+}
+
+enum TemplateCategory {
+  TEMPLATE_CATEGORY_UNSPECIFIED = 0;
+  TEMPLATE_CATEGORY_LOBBY = 1;
+  TEMPLATE_CATEGORY_GAME = 2;
+  TEMPLATE_CATEGORY_SURVIVAL = 3;
+  TEMPLATE_CATEGORY_CREATIVE = 4;
+  TEMPLATE_CATEGORY_PROXY = 5;
+  TEMPLATE_CATEGORY_CUSTOM = 6;
+}
+
+message ServerTemplate {
+
+  string id = 1;
+  string name = 2;
+  optional string description = 3;
+  ServerSoftware server_software = 4;
+  string minecraft_version = 5;
+  TemplateCategory category = 6;
+  ServerType type = 7;
+  string version = 8;
+  repeated TemplateFile files = 9;
+  int64 total_size = 10;
+  int32 file_count = 11;
+  optional string checksum = 12;
+  optional string entry_point_jar = 13;
+  repeated string allowed_node_ids = 14;
+  TemplateConfig default_config = 15;
+  int32 default_ram = 16;
+  int32 min_ram = 17;
+  int32 max_ram = 18;
+  int32 default_disk = 19;
+  int32 min_disk = 20;
+  int32 max_disk = 21;
+  double default_cores = 22;
+  double min_cores = 23;
+  double max_cores = 24;
+  repeated TemplateSyncStatus node_sync = 25;
+  optional TemplateUsageCount usage_count = 26;
+  google.protobuf.Timestamp created_at = 27;
+  google.protobuf.Timestamp updated_at = 28;
+}
+
+message CreateTemplateRequest {
+
+  string name = 1;
+  optional string description = 2;
+  optional ServerSoftware server_software = 3;
+  optional string minecraft_version = 4;
+  optional TemplateCategory category = 5;
+  repeated string allowed_node_ids = 6;
+  optional ServerType type = 7;
+  optional string version = 8;
+  TemplateConfig default_config = 9;
+  optional int32 default_ram = 10;
+  optional int32 min_ram = 11;
+  optional int32 max_ram = 12;
+  optional int32 default_disk = 13;
+  optional int32 min_disk = 14;
+  optional int32 max_disk = 15;
+  optional double default_cores = 16;
+  optional double min_cores = 17;
+  optional double max_cores = 18;
+}
+
+message UpdateTemplateRequest {
+
+  optional string name = 1;
+  optional string description = 2;
+  optional ServerSoftware server_software = 3;
+  optional string minecraft_version = 4;
+  optional TemplateCategory category = 5;
+  repeated string allowed_node_ids = 6;
+  optional ServerType type = 7;
+  optional string version = 8;
+  optional TemplateConfig default_config = 9;
+  optional int32 default_ram = 10;
+  optional int32 min_ram = 11;
+  optional int32 max_ram = 12;
+  optional int32 default_disk = 13;
+  optional int32 min_disk = 14;
+  optional int32 max_disk = 15;
+  optional double default_cores = 16;
+  optional double min_cores = 17;
+  optional double max_cores = 18;
+}
+
+message TemplateFileUploadRequest {
+
+  optional string target_path = 1;
+}
+
+message TemplateSyncRequest {
+
+  repeated string node_ids = 1;
+  optional bool force = 2;
+}
+
+message ApplyTemplateToServerRequest {
+
+  string template_id = 1;
+  optional bool overwrite_files = 2;
+  optional bool restart_after_apply = 3;
+  optional bool create_snapshot = 4;
+}
+
+message ApplyTemplateToServerResult {
+
+  string job_id = 1;
+  string server_id = 2;
+  string template_id = 3;
+  string message = 4;
+}
+
+message SoftwareVersionOption {
+
+  string version = 1;
+  string label = 2;
+}

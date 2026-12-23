@@ -1,0 +1,189 @@
+syntax = "proto3";
+
+package aelion.cloud.v2;
+
+import "aelion/cloud/v2/types/node.proto";
+import "aelion/cloud/v2/types/server.proto";
+import "aelion/cloud/v2/types/console.proto";
+import "aelion/cloud/v2/types/template.proto";
+import "aelion/cloud/v2/types/file.proto";
+import "aelion/cloud/v2/types/snapshot.proto";
+import "aelion/cloud/v2/types/common.proto";
+import "google/protobuf/empty.proto";
+
+// Response from daemon for correlated control commands.
+message ControlResponse {
+
+  string correlation_id = 1;
+  bool success = 2;
+  optional string error = 3;
+  optional bytes payload_json = 4;
+}
+
+// Events sent from daemon to backend via Session stream.
+message DaemonEvent {
+
+  optional string correlation_id = 10;
+
+  oneof event {
+    NodeHeartbeat heartbeat = 1;
+    ServerStatusEvent server_status_changed = 2;
+    ServerStats server_stats = 3;
+    ConsoleLine console_output = 4;
+    ProvisionProgress provision_progress = 5;
+    TemplateSyncProgress template_sync_progress = 6;
+    TemplateApplyProgress template_apply_progress = 7;
+    DetectedHardware hardware_update = 8;
+    ControlResponse control_response = 9;
+    ConsoleHistory console_output_batch = 11;
+    SftpLoginEvent sftp_login = 12;
+  }
+}
+
+message AuthRevoked {
+
+  string reason = 1;
+}
+
+message Ping {
+
+  int64 timestamp = 1;
+}
+
+message ServerIdRequest {
+
+  string server_id = 1;
+}
+
+message ProvisionServerRequest {
+
+  string server_id = 1;
+  string name = 2;
+  ServerSoftware software = 3;
+  string version = 4;
+  int32 memory = 5;
+  int32 port = 6;
+  optional string template_id = 7;
+  map<string, string> environment = 8;
+  optional int32 max_players = 9;
+  ServerManagementType management_type = 10;
+  optional string custom_jar_url = 11;
+  bool auto_start = 12;
+  string java_path = 13;
+  repeated string jvm_args = 14;
+  repeated string server_args = 15;
+  bool restart_on_crash = 16;
+  int32 max_restarts = 17;
+  // When true, WriteInitialConfig sets online-mode=false for game servers.
+  bool proxy_mode = 18;
+  // Velocity modern forwarding secret to write into paper-global.yml before first start.
+  optional string forwarding_secret = 19;
+  // Legacy BungeeCord forwarding (spigot.yml bungeecord=true) instead of Velocity secret.
+  bool legacy_bungee = 20;
+  // Group display name for template variable substitution. Empty for standalone.
+  optional string group_name = 21;
+}
+
+message CleanupOrphanServersRequest {
+
+  bool dry_run = 1;
+  repeated string active_server_ids = 2;
+}
+
+message RunHealthCheckRequest {
+
+  optional bool deep = 1;
+}
+
+// Commands sent from backend to daemon via Session stream.
+message ControlEvent {
+
+  optional string correlation_id = 10;
+
+  oneof event {
+    ConsoleCommand console_command = 1;
+    AuthRevoked auth_revoked = 2;
+    Ping ping = 3;
+    ServerStartConfig start_server = 4;
+    ServerIdRequest stop_server = 5;
+    ServerIdRequest restart_server = 6;
+    ServerIdRequest kill_server = 7;
+    ServerIdRequest delete_server = 8;
+    ProvisionServerRequest provision_server = 9;
+    CleanupOrphanServersRequest cleanup_orphans = 11;
+    ListFilesRequest list_files = 12;
+    ReadFileRequest read_file = 13;
+    WriteFileRequest write_file = 14;
+    DeleteFileRequest delete_file = 15;
+    CreateDirectoryRequest create_directory = 16;
+    MoveFileRequest move_file = 17;
+    CopyFileRequest copy_file = 18;
+    CreateSnapshotRequest create_snapshot = 19;
+    ListSnapshotsRequest list_snapshots = 20;
+    RestoreSnapshotRequest restore_snapshot = 21;
+    DeleteSnapshotRequest delete_snapshot = 22;
+    SnapshotStatsRequest snapshot_stats = 23;
+    SyncTemplateRequest sync_template = 24;
+    CheckTemplateRequest check_template = 25;
+    IdRequest delete_template = 26;
+    ApplyTemplateRequest apply_template = 27;
+    RunHealthCheckRequest run_health_check = 28;
+    NodeRemoteConfig update_config = 29;
+    google.protobuf.Empty list_templates = 30;
+    UpdateProxyBackendsRequest update_proxy_backends = 31;
+    ReplaceServerJarRequest replace_server_jar = 32;
+    EnsureVelocityForwardingRequest ensure_velocity_forwarding = 33;
+    ConfigureBackendProxyModeRequest configure_backend_proxy_mode = 34;
+    EnsureAeroConfigRequest ensure_aero_config = 35;
+    AeroKickPlayerRequest aero_kick_player = 36;
+    AeroTransferPlayerRequest aero_transfer_player = 37;
+    AeroListPlayersRequest aero_list_players = 38;
+    AeroFleetNotifyRequest aero_fleet_notify = 39;
+    WriteFileChunkRequest write_file_chunk = 40;
+    ReadFileChunkRequest read_file_chunk = 41;
+    CompressFilesRequest compress_files = 42;
+    ExtractZipRequest extract_zip = 43;
+    UpsertSftpAccountRequest upsert_sftp_account = 44;
+    RevokeSftpAccountRequest revoke_sftp_account = 45;
+    SyncSftpAccountsRequest sync_sftp_accounts = 46;
+  }
+}
+
+message RotateDaemonKeysRequest {
+
+  string new_public_key = 1;
+}
+
+message RotateDaemonKeysResponse {
+
+  string backend_public_key = 1;
+  // ISO 8601 timestamp for the next scheduled key rotation.
+  string key_rotation_due_at = 2;
+}
+
+message CleanupOrphanServersFailedRemoval {
+
+  string server_id = 1;
+  string error = 2;
+}
+
+message CleanupOrphanServersResponse {
+
+  repeated string found_server_ids = 1;
+  repeated string removed_server_ids = 2;
+  repeated CleanupOrphanServersFailedRemoval failed = 3;
+}
+
+message HealthStatusResponse {
+
+  bool healthy = 1;
+  map<string, string> checks = 2;
+}
+
+service DaemonService {
+// Long-lived bidirectional session for heartbeats, telemetry, and push commands.
+  rpc Session(stream DaemonEvent) returns (stream ControlEvent);
+
+  // Key rotation (unary; all other daemon commands use ControlEvent on Session).
+  rpc RotateDaemonKeys(RotateDaemonKeysRequest) returns (RotateDaemonKeysResponse);
+}

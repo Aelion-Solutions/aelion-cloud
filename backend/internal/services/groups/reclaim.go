@@ -1,0 +1,123 @@
+package groups
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers/livestatus"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+)
+
+func shouldReclaimGroupMember(currentPlayers int, liveStopped bool) bool {
+	return currentPlayers == 0 && liveStopped
+}
+
+func countReclaimableStaleMembers(rows []db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap) int {
+	count := 0
+	for _, srv := range rows {
+		if shouldReclaimGroupMember(int(srv.CurrentPlayers),
+			livestatus.IsServerLiveStopped(srv.ID, srv.NodeID, string(srv.Status), runtimeMap)) {
+			count++
+		}
+	}
+	return count
+}
+
+func filterGroupManagedMembers(rows []db.ListGroupServersForScalerRow) []db.ListGroupServersForScalerRow {
+	out := make([]db.ListGroupServersForScalerRow, 0, len(rows))
+	for _, srv := range rows {
+		if srv.ManagementType == db.ServerManagementTypeGROUP {
+			out = append(out, srv)
+		}
+	}
+	return out
+}
+
+// ReclaimStaleGroupMembers deletes empty live-stopped GROUP-managed members.
+func (s *Service) ReclaimStaleGroupMembers(ctx context.Context, groupID string) (cleaned, failed int) {
+	includeStandalone := false
+	rows, err := s.q.ListGroupServersForScaler(ctx, db.ListGroupServersForScalerParams{
+		GroupID:           &groupID,
+		IncludeStandalone: &includeStandalone,
+	})
+	if err != nil {
+		s.log.Warn("Failed to list group servers for reclaim",
+			"source", "groups", "groupId", groupID, "error", err)
+		return 0, 0
+	}
+	runtimeMap := servers.BuildRuntimeMap(s.nodes)
+	return s.reclaimStaleMembers(ctx, groupID, filterGroupManagedMembers(rows), runtimeMap)
+}
+
+func (s *Service) reclaimStaleMembers(ctx context.Context, groupID string, members []db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap) (cleaned, failed int) {
+	for _, srv := range members {
+		if !shouldReclaimGroupMember(int(srv.CurrentPlayers),
+			livestatus.IsServerLiveStopped(srv.ID, srv.NodeID, string(srv.Status), runtimeMap)) {
+			continue
+		}
+		if err := s.servers.Delete(ctx, srv.ID, true); err != nil {
+			s.log.Warn("Failed to reclaim stale group server",
+				"source", "groups", "groupId", groupID, "serverId", srv.ID, "error", err)
+			failed++
+			continue
+		}
+		cleaned++
+	}
+	if cleaned > 0 || failed > 0 {
+		s.log.Info("Reclaimed stale group servers",
+			"source", "groups", "groupId", groupID, "cleaned", cleaned, "failed", failed)
+	}
+	return cleaned, failed
+}
+
+type capacityDegradationInput struct {
+	ScalingEnabled bool
+	MinInstances   int
+	TotalMembers   int
+	HealthyCount   int
+	ReclaimFailed  int
+	StaleRemaining int
+}
+
+type capacityDegradationDecision struct {
+	Action         string
+	Message        string
+	SetErrorStatus bool
+}
+
+func decideCapacityDegradation(in capacityDegradationInput) capacityDegradationDecision {
+	if in.ScalingEnabled && in.TotalMembers > 0 && in.HealthyCount == 0 {
+		return capacityDegradationDecision{
+			Action: "error",
+			Message: fmt.Sprintf("All group members stopped (0 healthy, %d assigned)",
+				in.TotalMembers),
+			SetErrorStatus: true,
+		}
+	}
+
+	if in.ReclaimFailed > 0 {
+		msg := fmt.Sprintf("%d stopped group server(s) could not be reclaimed", in.ReclaimFailed)
+		if in.HealthyCount < in.MinInstances || in.HealthyCount == 0 {
+			return capacityDegradationDecision{
+				Action:         "error",
+				Message:        msg,
+				SetErrorStatus: true,
+			}
+		}
+		return capacityDegradationDecision{
+			Action:  "warning",
+			Message: msg,
+		}
+	}
+
+	if in.StaleRemaining > 0 && in.HealthyCount >= in.MinInstances {
+		return capacityDegradationDecision{
+			Action: "warning",
+			Message: fmt.Sprintf("%d stopped group server(s) pending cleanup",
+				in.StaleRemaining),
+		}
+	}
+
+	return capacityDegradationDecision{}
+}

@@ -1,0 +1,46 @@
+name: Feature request
+description: Suggest an improvement for Aelion Cloud
+title: "feat: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What problem are you trying to solve?
+      placeholder: What is missing or painful today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Describe the change you want.
+      placeholder: What should the product or repo do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      placeholder: Any workarounds or other ideas?
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - panel (backend/)
+        - dashboard (frontend/)
+        - daemon
+        - shared
+        - docker
+        - docs
+        - platform
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Extra context
+      placeholder: Screenshots, examples, constraints, or rollout notes

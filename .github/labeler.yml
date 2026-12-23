@@ -1,0 +1,127 @@
+'area:backend':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'backend/**/*.go'
+          - 'backend/go.mod'
+          - 'backend/go.sum'
+          - 'backend/sqlc.yaml'
+          - 'backend/.golangci.yml'
+          - 'scripts/backend-lint.mjs'
+
+'area:frontend':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'frontend/src/**'
+          - 'frontend/tests/**'
+          - 'frontend/package.json'
+          - 'frontend/tsconfig.json'
+          - 'frontend/vitest.config.*'
+          - 'frontend/eslint.config.*'
+          - 'frontend/next.config.*'
+          - 'frontend/postcss.config.*'
+
+'area:daemon':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'daemon/**/*.go'
+          - 'daemon/go.mod'
+          - 'daemon/go.sum'
+          - 'daemon/Makefile'
+          - 'daemon/.golangci.yml'
+          - 'docker/Dockerfile.daemon'
+          - 'docker/healthcheck-daemon.sh'
+
+'area:shared':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'shared/src/**'
+          - 'shared/tests/**'
+          - 'shared/package.json'
+          - 'shared/tsconfig.json'
+          - 'shared/vitest.config.*'
+
+'area:ci':
+  - changed-files:
+      - any-glob-to-any-file:
+          - '.github/workflows/**'
+          - '.github/labeler.yml'
+          - '.github/dependabot.yml'
+          - '.github/pull_request_template.md'
+
+'area:docker':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'docker/**'
+          - '.dockerignore'
+
+'area:docs':
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*.md'
+          - 'docs/**'
+
+'area:deps':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'package.json'
+          - 'yarn.lock'
+          - '**/package.json'
+          - 'backend/go.mod'
+          - 'backend/go.sum'
+          - 'daemon/go.mod'
+          - 'daemon/go.sum'
+          - '.github/dependabot.yml'
+
+'area:config':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'tsconfig.base.json'
+          - '.env.example'
+          - '.fallowrc.*'
+          - 'codecov.yml'
+
+'type:test':
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/tests/**'
+          - '**/*_test.go'
+          - '**/vitest.config.*'
+          - '**/*.test.{ts,tsx}'
+
+'test:backend':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'backend/**/*_test.go'
+          - 'backend/**/integration_test.go'
+
+'test:frontend':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'frontend/tests/**'
+          - 'frontend/**/*.test.{ts,tsx}'
+          - 'frontend/vitest.config.*'
+
+'test:shared':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'shared/tests/**'
+          - 'shared/**/*.test.{ts,tsx}'
+          - 'shared/vitest.config.*'
+
+'test:daemon':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'daemon/**/*_test.go'
+
+'type:schema':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'backend/internal/store/migrations/**'
+          - 'backend/internal/store/queries/**'
+
+'type:lint':
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/eslint.config.*'
+          - 'backend/.golangci.yml'
+          - 'daemon/.golangci.yml'

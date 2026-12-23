@@ -1,0 +1,387 @@
+// crud.go ports backend/services/templates/crud.ts.
+package templates
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+
+	"github.com/jackc/pgx/v5"
+
+	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+)
+
+// FindAll returns every template with usage counts and node sync rows.
+func (s *Service) FindAll(ctx context.Context) ([]Data, *common.ServiceError) {
+	rows, err := s.q.ListTemplates(ctx)
+	if err != nil {
+		return nil, common.Err("Failed to fetch templates", "FETCH_ERROR")
+	}
+	out := make([]Data, 0, len(rows))
+	for _, row := range rows {
+		data, svcErr := s.mapTemplateRow(ctx, row)
+		if svcErr != nil {
+			return nil, svcErr
+		}
+		out = append(out, data)
+	}
+	return out, nil
+}
+
+// FindByID returns one template by id.
+func (s *Service) FindByID(ctx context.Context, id string) (Data, *common.ServiceError) {
+	row, err := s.q.GetTemplateByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Data{}, common.Err("Template not found", "NOT_FOUND")
+	}
+	if err != nil {
+		return Data{}, common.Err("Failed to fetch template", "FETCH_ERROR")
+	}
+	return s.mapTemplateRow(ctx, row)
+}
+
+func (s *Service) mapTemplateRow(ctx context.Context, row db.Template) (Data, *common.ServiceError) {
+	syncRows, err := s.q.ListTemplateNodeSyncRows(ctx, row.ID)
+	if err != nil {
+		return Data{}, common.Err("Failed to fetch template", "FETCH_ERROR")
+	}
+	nodeSync := make([]NodeSyncInfo, 0, len(syncRows))
+	for _, ns := range syncRows {
+		nodeSync = append(nodeSync, NodeSyncInfo{
+			NodeID:   ns.NodeID,
+			NodeName: ns.NodeName,
+			Status:   templateSyncStateToJSON(ns.Status),
+			SyncedAt: ns.SyncedAt,
+		})
+	}
+	data := mapTemplate(row, nodeSync)
+	servers, err := s.q.CountServersUsingTemplate(ctx, &row.ID)
+	if err != nil {
+		return Data{}, common.Err("Failed to fetch template", "FETCH_ERROR")
+	}
+	groups, err := s.q.CountGroupsUsingTemplate(ctx, row.ID)
+	if err != nil {
+		return Data{}, common.Err("Failed to fetch template", "FETCH_ERROR")
+	}
+	data.UsageCount = &UsageCount{Servers: servers, Groups: groups}
+	return data, nil
+}
+
+// Create inserts a template and its on-disk directory.
+func (s *Service) Create(ctx context.Context, input CreateInput) (Data, *common.ServiceError) {
+	if err := s.validateCreate(input); err != nil {
+		return Data{}, err
+	}
+	trimmed := stringsTrim(input.Name)
+	if existing, e := s.q.FindTemplateByName(ctx, trimmed); e == nil && existing != "" {
+		return Data{}, common.Err("Template name already exists", "CONFLICT")
+	} else if e != nil && !errors.Is(e, pgx.ErrNoRows) {
+		return Data{}, common.Err("Failed to create template", "CREATE_ERROR")
+	}
+
+	swWire := input.ServerSoftware
+	if swWire == "" {
+		if input.Type == "proxy" {
+			swWire = "velocity"
+		} else {
+			swWire = "paper"
+		}
+	}
+	catWire := input.Category
+	if catWire == "" {
+		switch input.Type {
+		case "proxy":
+			catWire = "proxy"
+		case "lobby":
+			catWire = "lobby"
+		default:
+			catWire = "survival"
+		}
+	}
+	mcVersion := input.MinecraftVersion
+	if mcVersion == "" {
+		mcVersion = input.Version
+	}
+	if mcVersion == "" {
+		mcVersion = "1.21"
+	}
+
+	defaultConfigJSON, _ := json.Marshal(input.DefaultConfig)
+	allowedJSON, _ := json.Marshal(input.AllowedNodeIDs)
+	mem := int32(2048)
+	if memRaw, ok := input.DefaultConfig["memory"].(float64); ok && memRaw > 0 {
+		mem = int32(memRaw)
+	}
+
+	id := store.NewID()
+	row, err := s.q.CreateTemplate(ctx, db.CreateTemplateParams{
+		ID:               id,
+		Name:             trimmed,
+		Description:      input.Description,
+		ServerSoftware:   db.ServerSoftware(mappers.ServerSoftwareToDb(mappers.ServerSoftwareFromJSON(swWire))),
+		MinecraftVersion: mcVersion,
+		Category:         templateCategoryToDB(templateCategoryFromJSON(catWire)),
+		DefaultConfig:    defaultConfigJSON,
+		DefaultRam:       mem,
+		AllowedNodeIds:   allowedJSON,
+	})
+	if err != nil {
+		return Data{}, common.Err("Failed to create template", "CREATE_ERROR")
+	}
+	if err := os.MkdirAll(filepath.Join(StorageDir, id), 0o755); err != nil {
+		return Data{}, common.Err("Failed to create template", "CREATE_ERROR")
+	}
+	return mapTemplate(row, nil), nil
+}
+
+func (s *Service) validateCreate(input CreateInput) *common.ServiceError {
+	if err := ValidateTemplateName(input.Name).ToServiceError("INVALID_NAME"); err != nil {
+		return err
+	}
+	if err := ValidateServerSoftware(input.ServerSoftware).ToServiceError("INVALID_SOFTWARE"); err != nil {
+		return err
+	}
+	if err := ValidateCategory(input.Category).ToServiceError("INVALID_CATEGORY"); err != nil {
+		return err
+	}
+	version := input.MinecraftVersion
+	if version == "" {
+		version = input.Version
+	}
+	if err := ValidateMinecraftVersion(version).ToServiceError("INVALID_VERSION"); err != nil {
+		return err
+	}
+	sw := NormalizeServerSoftwareWire(input.ServerSoftware)
+	if sw == "" {
+		if input.Type == "proxy" {
+			sw = "velocity"
+		} else {
+			sw = "paper"
+		}
+	}
+	cat := NormalizeTemplateCategoryWire(input.Category)
+	if cat == "" {
+		switch input.Type {
+		case "proxy":
+			cat = "proxy"
+		case "lobby":
+			cat = "lobby"
+		default:
+			cat = "survival"
+		}
+	}
+	if err := ValidateTemplateCompatibility(sw, cat).ToServiceError("INVALID_COMPATIBILITY"); err != nil {
+		return err
+	}
+	if err := ValidateTemplateDefaultConfig(input.DefaultConfig).ToServiceError("INVALID_DEFAULT_CONFIG"); err != nil {
+		return err
+	}
+	return nil
+}
+
+// Update patches template metadata.
+func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (Data, *common.ServiceError) {
+	existing, err := s.q.GetTemplateByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Data{}, common.Err("Template not found", "NOT_FOUND")
+	}
+	if err != nil {
+		return Data{}, common.Err("Failed to update template", "UPDATE_ERROR")
+	}
+
+	params := db.UpdateTemplateParams{ID: id}
+	hasUpdate := false
+
+	if input.Name != nil {
+		if err := ValidateTemplateName(*input.Name).ToServiceError("INVALID_NAME"); err != nil {
+			return Data{}, err
+		}
+		trimmed := stringsTrim(*input.Name)
+		if conflict, e := s.q.FindTemplateByNameExcludingID(ctx, db.FindTemplateByNameExcludingIDParams{Name: trimmed, ID: id}); e == nil && conflict != "" {
+			return Data{}, common.Err("Template name already exists", "CONFLICT")
+		} else if e != nil && !errors.Is(e, pgx.ErrNoRows) {
+			return Data{}, common.Err("Failed to update template", "UPDATE_ERROR")
+		}
+		params.Name = &trimmed
+		hasUpdate = true
+	}
+	if input.Description != nil {
+		params.Description = input.Description
+		hasUpdate = true
+	}
+	if input.ServerSoftware != nil {
+		if err := ValidateServerSoftware(*input.ServerSoftware).ToServiceError("INVALID_SOFTWARE"); err != nil {
+			return Data{}, err
+		}
+		sw := NormalizeServerSoftwareWire(*input.ServerSoftware)
+		if sw == "" {
+			return Data{}, common.Err("Invalid server software", "INVALID_SOFTWARE")
+		}
+		dbSw := db.ServerSoftware(mappers.ServerSoftwareToDb(mappers.ServerSoftwareFromJSON(sw)))
+		params.ServerSoftware = &dbSw
+		hasUpdate = true
+	}
+	if input.Category != nil {
+		if err := ValidateCategory(*input.Category).ToServiceError("INVALID_CATEGORY"); err != nil {
+			return Data{}, err
+		}
+		cat := NormalizeTemplateCategoryWire(*input.Category)
+		if cat == "" {
+			return Data{}, common.Err("Invalid category", "INVALID_CATEGORY")
+		}
+		dbCat := templateCategoryToDB(templateCategoryFromJSON(cat))
+		params.Category = &dbCat
+		hasUpdate = true
+	}
+	if input.MinecraftVersion != nil || input.Version != nil {
+		version := ""
+		if input.MinecraftVersion != nil {
+			version = *input.MinecraftVersion
+		} else if input.Version != nil {
+			version = *input.Version
+		}
+		if err := ValidateMinecraftVersion(version).ToServiceError("INVALID_VERSION"); err != nil {
+			return Data{}, err
+		}
+		params.MinecraftVersion = &version
+		hasUpdate = true
+	}
+	if input.DefaultConfig != nil {
+		merged := map[string]any{}
+		_ = json.Unmarshal(existing.DefaultConfig, &merged)
+		for k, v := range input.DefaultConfig {
+			merged[k] = v
+		}
+		if err := ValidateTemplateDefaultConfig(merged).ToServiceError("INVALID_DEFAULT_CONFIG"); err != nil {
+			return Data{}, err
+		}
+		raw, _ := json.Marshal(merged)
+		params.DefaultConfig = raw
+		if mem, ok := merged["memory"].(float64); ok && mem > 0 {
+			m := int32(mem)
+			params.DefaultRam = &m
+		}
+		hasUpdate = true
+	}
+	if input.SetAllowedNodes {
+		raw, _ := json.Marshal(input.AllowedNodeIDs)
+		params.AllowedNodeIds = raw
+		hasUpdate = true
+	}
+	if !hasUpdate {
+		return Data{}, common.Err("No updates provided", "NO_UPDATES")
+	}
+
+	resolvedSw := string(existing.ServerSoftware)
+	if params.ServerSoftware != nil {
+		resolvedSw = string(*params.ServerSoftware)
+	}
+	resolvedCat := string(existing.Category)
+	if params.Category != nil {
+		resolvedCat = string(*params.Category)
+	}
+	if err := ValidateTemplateCompatibility(
+		mappers.ServerSoftwareToJSON(mappers.ServerSoftwareFromDb(resolvedSw)),
+		templateCategoryToJSON(templateCategoryFromDB(resolvedCat)),
+	).ToServiceError("INVALID_COMPATIBILITY"); err != nil {
+		return Data{}, err
+	}
+
+	row, err := s.q.UpdateTemplate(ctx, params)
+	if err != nil {
+		return Data{}, common.Err("Failed to update template", "UPDATE_ERROR")
+	}
+	_ = s.q.MarkSyncedTemplateNodeSyncOutdated(ctx, id)
+	return mapTemplate(row, nil), nil
+}
+
+// SetEntryPoint updates the entry point JAR path.
+func (s *Service) SetEntryPoint(ctx context.Context, id string, entryPoint *string) (Data, *common.ServiceError) {
+	row, err := s.q.GetTemplateByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Data{}, common.Err("Template not found", "NOT_FOUND")
+	}
+	if err != nil {
+		return Data{}, common.Err("Failed to update entry point", "UPDATE_ERROR")
+	}
+	if entryPoint != nil && *entryPoint != "" {
+		files := parseFilesJSON(row.Files)
+		found := false
+		for _, f := range files {
+			if f.Path == *entryPoint && !f.IsDirectory {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return Data{}, common.Err("Specified JAR file not found in template", "FILE_NOT_FOUND")
+		}
+		if len(*entryPoint) < 4 || (*entryPoint)[len(*entryPoint)-4:] != ".jar" {
+			return Data{}, common.Err("Entry point must be a JAR file", "INVALID_FILE")
+		}
+	}
+	updated, err := s.q.UpdateTemplateEntryPoint(ctx, db.UpdateTemplateEntryPointParams{ID: id, EntryPointJar: entryPoint})
+	if err != nil {
+		return Data{}, common.Err("Failed to update entry point", "UPDATE_ERROR")
+	}
+	return mapTemplate(updated, nil), nil
+}
+
+// Delete removes a template from DB, disk and connected nodes.
+func (s *Service) Delete(ctx context.Context, id string) *common.ServiceError {
+	if _, err := s.q.GetTemplateByID(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+		return common.Err("Template not found", "NOT_FOUND")
+	} else if err != nil {
+		return common.Err("Failed to delete template", "DELETE_ERROR")
+	}
+	groups, err := s.q.CountGroupsUsingTemplate(ctx, id)
+	if err != nil {
+		return common.Err("Failed to delete template", "DELETE_ERROR")
+	}
+	if groups > 0 {
+		return common.Err("Template is used by server groups", "TEMPLATE_IN_USE")
+	}
+	servers, err := s.q.CountServersUsingTemplate(ctx, &id)
+	if err != nil {
+		return common.Err("Failed to delete template", "DELETE_ERROR")
+	}
+	if servers > 0 {
+		return common.Err("Template is used by servers", "TEMPLATE_IN_USE")
+	}
+
+	syncRows, _ := s.q.ListTemplateNodeSyncByTemplateID(ctx, id)
+	for _, row := range syncRows {
+		nodeID := row.NodeID
+		s.nodes.RequestNodeControl(ctx, nodeID, controls.DeleteTemplate(id), 0, true)
+	}
+	_ = s.q.DeleteTemplateNodeSyncByTemplateID(ctx, id)
+	_ = os.RemoveAll(filepath.Join(StorageDir, id))
+	if err := s.q.DeleteTemplate(ctx, id); err != nil {
+		return common.Err("Failed to delete template", "DELETE_ERROR")
+	}
+	return nil
+}
+
+func stringsTrim(s string) string {
+	for len(s) > 0 && (s[0] == ' ' || s[0] == '\t') {
+		s = s[1:]
+	}
+	for len(s) > 0 {
+		c := s[len(s)-1]
+		if c != ' ' && c != '\t' {
+			break
+		}
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+// silence unused import for types package used indirectly
+var _ = types.ServerSoftware_SERVER_SOFTWARE_PAPER

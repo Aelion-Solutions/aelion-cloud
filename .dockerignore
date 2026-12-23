@@ -1,0 +1,88 @@
+# Git
+.git
+.gitignore
+.gitattributes
+
+# Dependencies (rebuilt in Docker) - recursive patterns needed for monorepo
+node_modules
+**/node_modules
+
+# Yarn cache (not needed inside image)
+.yarn/cache
+.yarn/install-state.gz
+
+# Build outputs (rebuilt in Docker) - both root and nested
+dist
+**/dist
+build
+**/build
+out
+**/out
+.next
+**/.next
+coverage
+**/coverage
+tsconfig.tsbuildinfo
+**/tsconfig.tsbuildinfo
+
+# Daemon pre-built binaries and runtime data
+daemon/bin
+daemon/bundle
+daemon/servers
+
+# Runtime data directories (explicit paths only)
+/data
+/logs
+/servers
+/templates
+/backend/data
+/backend/logs
+/daemon/data
+/daemon/logs
+/daemon/servers
+/daemon/templates
+*.log
+**/aelion.db
+
+# Development
+.env.local
+.env.*.local
+.vscode
+.idea
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# CI/CD
+.github
+.gitlab-ci.yml
+
+# Testing
+__tests__
+**/tests
+*.test.ts
+*.test.js
+vitest.config.ts
+
+# Documentation
+docs
+README.md
+CHANGELOG.md
+*.md
+
+# Tools
+scripts
+.eslintrc*
+prettier.config.*
+eslint.config.*
+
+# Miscellaneous
+.env.example
+.editorconfig
+.gitkeep
+temp
+tmp
+tmp-scripts
+*.tar.gz

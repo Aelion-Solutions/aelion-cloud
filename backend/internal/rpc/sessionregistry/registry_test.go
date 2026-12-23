@@ -1,0 +1,141 @@
+package sessionregistry
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	services "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/services"
+	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+)
+
+func TestMain(m *testing.M) {
+	applog.InitTest()
+	m.Run()
+}
+
+func noopSender(*services.ControlEvent) error { return nil }
+
+func controlResponseEvent(resp *services.ControlResponse) *services.DaemonEvent {
+	return &services.DaemonEvent{Event: &services.DaemonEvent_ControlResponse{ControlResponse: resp}}
+}
+
+func TestRegisterReplacesSessionWithNewGeneration(t *testing.T) {
+	r := New()
+
+	gen1 := r.Register("node-1", noopSender, func() {})
+	gen2 := r.Register("node-1", noopSender, func() {})
+
+	assert.Greater(t, gen2, gen1)
+	require.NotNil(t, r.Get("node-1"))
+	assert.Equal(t, gen2, r.Get("node-1").Generation)
+	assert.True(t, r.IsConnected("node-1"))
+	assert.Equal(t, []string{"node-1"}, r.ConnectedNodeIDs())
+}
+
+func TestStaleUnregisterIsNoOp(t *testing.T) {
+	r := New()
+
+	gen1 := r.Register("node-1", noopSender, func() {})
+	gen2 := r.Register("node-1", noopSender, func() {})
+
+	// The stale (replaced) session's cleanup must not evict the new session.
+	assert.False(t, r.Unregister("node-1", &gen1))
+	assert.True(t, r.IsConnected("node-1"))
+
+	// The matching generation removes it.
+	assert.True(t, r.Unregister("node-1", &gen2))
+	assert.False(t, r.IsConnected("node-1"))
+
+	// Unregister with nil generation removes unconditionally.
+	r.Register("node-1", noopSender, func() {})
+	assert.True(t, r.Unregister("node-1", nil))
+	assert.False(t, r.IsConnected("node-1"))
+}
+
+func TestRequestTimesOut(t *testing.T) {
+	r := New()
+	r.Register("node-1", noopSender, func() {})
+
+	start := time.Now()
+	result := r.Request(context.Background(), "node-1", func(cid string) *services.ControlEvent {
+		return &services.ControlEvent{}
+	}, 50*time.Millisecond)
+
+	assert.False(t, result.Success)
+	assert.Equal(t, "Request timed out", result.Error)
+	assert.Less(t, time.Since(start), 2*time.Second)
+}
+
+func TestRequestNotConnected(t *testing.T) {
+	r := New()
+	result := r.Request(context.Background(), "ghost", func(string) *services.ControlEvent {
+		return &services.ControlEvent{}
+	}, time.Second)
+	assert.False(t, result.Success)
+	assert.Equal(t, "Node not connected", result.Error)
+}
+
+func TestRequestResolvedByControlResponse(t *testing.T) {
+	r := New()
+
+	sent := make(chan *services.ControlEvent, 1)
+	r.Register("node-1", func(event *services.ControlEvent) error {
+		sent <- event
+		return nil
+	}, func() {})
+
+	go func() {
+		event := <-sent
+		require.NotNil(t, event.CorrelationId)
+		resp := NewControlResponse(*event.CorrelationId, true, "", map[string]any{"healthy": true})
+		r.HandleDaemonEvent("node-1", controlResponseEvent(resp))
+	}()
+
+	result := r.Request(context.Background(), "node-1", func(cid string) *services.ControlEvent {
+		return &services.ControlEvent{}
+	}, 5*time.Second)
+
+	assert.True(t, result.Success)
+	assert.Empty(t, result.Error)
+	assert.JSONEq(t, `{"healthy":true}`, string(result.Data))
+}
+
+func TestRequestRejectedOnDisconnect(t *testing.T) {
+	r := New()
+
+	sent := make(chan struct{}, 1)
+	gen := r.Register("node-1", func(*services.ControlEvent) error {
+		sent <- struct{}{}
+		return nil
+	}, func() {})
+
+	done := make(chan Result, 1)
+	go func() {
+		done <- r.Request(context.Background(), "node-1", func(string) *services.ControlEvent {
+			return &services.ControlEvent{}
+		}, 5*time.Second)
+	}()
+
+	<-sent
+	r.Unregister("node-1", &gen)
+
+	result := <-done
+	assert.False(t, result.Success)
+	assert.Equal(t, "Node disconnected", result.Error)
+}
+
+func TestCloseSessionInvokesClose(t *testing.T) {
+	r := New()
+	closed := false
+	r.Register("node-1", noopSender, func() { closed = true })
+
+	assert.True(t, r.CloseSession("node-1"))
+	assert.True(t, closed)
+	// CloseSession does not unregister; the stream cleanup does.
+	assert.True(t, r.IsConnected("node-1"))
+	assert.False(t, r.CloseSession("ghost"))
+}

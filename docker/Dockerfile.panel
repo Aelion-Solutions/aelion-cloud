@@ -1,0 +1,79 @@
+# Aelion Cloud Panel - single Go binary (embedded UI)
+# Multi-stage: Next static export + Go compile → alpine runtime.
+
+FROM node:22-alpine AS frontend-build
+WORKDIR /app
+
+COPY package.json yarn.lock .yarnrc.yml tsconfig.base.json ./
+COPY shared/package.json ./shared/package.json
+COPY frontend/package.json ./frontend/package.json
+COPY spec/package.json ./spec/package.json
+
+RUN corepack enable && yarn install
+
+COPY shared ./shared
+COPY frontend ./frontend
+COPY openapi ./openapi
+
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_PUBLIC_API_URL=
+RUN yarn workspace @aelion/shared build \
+  && yarn workspace @aelion/frontend build
+
+FROM golang:1.26-alpine AS panel-build
+WORKDIR /app
+
+COPY backend/go.mod backend/go.sum ./backend/
+RUN cd backend && go mod download
+
+COPY backend ./backend
+COPY --from=frontend-build /app/frontend/out ./backend/internal/ui/dist
+
+RUN cd backend && CGO_ENABLED=0 go build -o /aelion-panel ./cmd/aelion-panel
+
+FROM alpine:3.21
+WORKDIR /app
+
+ARG VERSION=latest
+ARG BUILD_DATE=unknown
+ARG VCS_REF=unknown
+ARG MAINTAINER="Aelion Cloud Contributors"
+
+RUN apk add --no-cache wget ca-certificates libcap \
+  && addgroup -g 1000 aelion \
+  && adduser -D -u 1000 -G aelion aelion \
+  && mkdir -p /app/data /app/logs /app/uploads \
+  && chown -R aelion:aelion /app
+
+COPY --from=panel-build /aelion-panel /usr/local/bin/aelion-panel
+
+RUN setcap 'cap_net_bind_service=+ep' /usr/local/bin/aelion-panel \
+  && apk del libcap
+
+USER aelion
+
+ENV AELION_ENV=production
+ENV AELION_DATA_DIR=/app
+ENV PORT=80
+ENV HTTPS_PORT=443
+ENV SERVE_UI=true
+ENV TRUST_PROXY=true
+ENV LOG_LEVEL=info
+ENV DATABASE_URL=
+ENV REDIS_URL=
+
+EXPOSE 80 443
+
+LABEL org.opencontainers.image.title="Aelion Cloud Panel"
+LABEL org.opencontainers.image.description="Aelion Cloud panel (embedded UI + API + daemon RPC)"
+LABEL org.opencontainers.image.version="${VERSION}"
+LABEL org.opencontainers.image.created="${BUILD_DATE}"
+LABEL org.opencontainers.image.revision="${VCS_REF}"
+LABEL org.opencontainers.image.vendor="${MAINTAINER}"
+LABEL org.opencontainers.image.source="https://github.com/Aelion-Solutions/aelion-cloud"
+LABEL org.opencontainers.image.licenses="AGPL-3.0"
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=5 \
+  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1/api/health || exit 1
+
+CMD ["aelion-panel"]

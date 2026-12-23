@@ -1,0 +1,68 @@
+# Aelion Cloud - Daemon (Go node agent)
+# Lightweight image for running on game server nodes
+
+# Stage 1: Build daemon binaries
+FROM golang:1.26-alpine AS build
+WORKDIR /app
+
+COPY daemon/go.mod daemon/go.sum ./daemon/
+RUN cd daemon && go mod download
+
+COPY daemon ./daemon
+
+RUN apk add --no-cache make && cd daemon && CGO_ENABLED=0 make build
+
+# Stage 2: Production image
+FROM alpine:3.21
+WORKDIR /app
+
+# Build arguments for versioning and metadata
+ARG VERSION=latest
+ARG BUILD_DATE=unknown
+ARG VCS_REF=unknown
+ARG MAINTAINER="Aelion Cloud Contributors"
+
+# Java for Minecraft servers
+RUN apk add --no-cache openjdk21-jre-headless \
+  && addgroup -g 1000 aelion \
+  && adduser -D -u 1000 -G aelion aelion
+
+COPY --from=build /app/daemon/bin/aelion-daemon /usr/local/bin/aelion-daemon
+COPY --from=build /app/daemon/bin/daemonctl /usr/local/bin/daemonctl
+
+# Create directories for servers and data
+RUN mkdir -p /app/servers /app/data /app/logs /app/backups \
+  && chown -R aelion:aelion /app
+
+# Environment defaults
+ENV AELION_DATA_DIR=/app/data
+ENV AELION_PANEL_URL=http://localhost:80
+ENV SERVERS_PATH=/app/servers
+ENV BACKUPS_PATH=/app/backups
+ENV JAVA_PATH=/usr/bin/java
+ENV LOG_LEVEL=info
+
+# Minecraft game ports only - the daemon connects outbound to the panel RPC port.
+EXPOSE 25565-25575
+
+# OCI image labels for metadata
+LABEL org.opencontainers.image.title="Aelion Cloud Daemon"
+LABEL org.opencontainers.image.description="Aelion Cloud daemon agent for running on game server nodes"
+LABEL org.opencontainers.image.version="${VERSION}"
+LABEL org.opencontainers.image.created="${BUILD_DATE}"
+LABEL org.opencontainers.image.revision="${VCS_REF}"
+LABEL org.opencontainers.image.vendor="${MAINTAINER}"
+LABEL org.opencontainers.image.source="https://github.com/Aelion-Solutions/aelion-cloud"
+LABEL org.opencontainers.image.licenses="AGPL-3.0"
+
+COPY docker/healthcheck-daemon.sh ./healthcheck-daemon.sh
+COPY docker/entrypoint-daemon.sh ./entrypoint-daemon.sh
+RUN chmod +x /app/healthcheck-daemon.sh /app/entrypoint-daemon.sh
+
+USER aelion
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=45s --retries=3 \
+  CMD /app/healthcheck-daemon.sh || exit 1
+
+ENTRYPOINT ["/app/entrypoint-daemon.sh"]
+CMD ["aelion-daemon"]

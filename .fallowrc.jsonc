@@ -1,0 +1,71 @@
+{
+  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+  "workspaces": {
+    "packages": [
+      "shared",
+      "backend",
+      "frontend"
+    ]
+  },
+  "entry": [
+    "scripts/**/*.{js,mjs,cjs,ts}",
+    "shared/scripts/**/*.{js,mjs,cjs,ts}",
+    "backend/scripts/**/*.{js,mjs,cjs,ts}",
+    "daemon/scripts/**/*.{js,mjs,cjs,ts}",
+    "**/{next,vitest,vite,eslint,postcss,prisma}.config.{js,mjs,cjs,ts}",
+    "backend/tests/reporters/**/*.{js,mjs,cjs,ts}",
+    "frontend/src/app/**/{page,layout,route,default,error,loading,not-found,template}.{ts,tsx,js,jsx}",
+    "frontend/src/middleware.{ts,tsx,js,jsx}"
+  ],
+  "ignorePatterns": [
+    "**/node_modules/**",
+    ".yarn/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/out/**",
+    "**/.next/**",
+    "**/coverage/**",
+    "**/*.d.ts",
+    "backend/internal/generated/**",
+    "backend/data/**",
+    "backend/logs/**",
+    "daemon/data/**",
+    "daemon/logs/**",
+    "daemon/servers/**",
+    "daemon/templates/**",
+    "data/**",
+    "logs/**",
+    "tmp/**",
+    "temp/**",
+    ".cache/**",
+    ".tmp/**",
+    ".smoke/**"
+  ],
+  "rules": {
+    "unresolved-imports": "error",
+    "unlisted-dependencies": "error",
+    "unused-files": "warn",
+    "unused-dependencies": "warn",
+    "unused-dev-dependencies": "warn",
+    "unused-exports": "warn",
+    "unused-types": "warn",
+    "unused-class-members": "warn",
+    "duplicate-exports": "warn",
+    "circular-dependencies": "warn"
+  },
+  "duplicates": {
+    "mode": "mild",
+    "threshold": 12
+  },
+  "health": {
+    "maxCyclomatic": 20,
+    "maxCognitive": 15,
+    "ignore": [
+      "backend/internal/generated/**",
+      "**/*.d.ts"
+    ]
+  },
+  "audit": {
+    "gate": "new-only"
+  }
+}

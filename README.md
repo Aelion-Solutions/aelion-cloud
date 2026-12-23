@@ -1,0 +1,163 @@
+
+<p align="center">
+  <img width="778" height="270" alt="aelion-cloud-aero" src="https://github.com/user-attachments/assets/b5571abe-716d-47df-b528-972a720760b6" />
+</p>
+
+# Aelion Cloud
+
+[![CI](https://github.com/Aelion-Solutions/aelion-cloud/actions/workflows/ci.yml/badge.svg)](https://github.com/Aelion-Solutions/aelion-cloud/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/github/Aelion-Solutions/aelion-cloud/graph/badge.svg?token=9CAWOR0NZA)](https://codecov.io/github/Aelion-Solutions/aelion-cloud)
+[![Codacy](https://app.codacy.com/project/badge/Grade/4fde5c77a5ad46dab44a23ef311e9cf4)](https://app.codacy.com/gh/Aelion-Solutions/aelion-cloud/dashboard)
+
+![Panel](https://img.shields.io/badge/panel-0.8.0--nightly-3b82f6)
+![Daemon](https://img.shields.io/badge/daemon-0.5.0-0f766e)
+
+Aelion Cloud is the main platform repo. It runs Minecraft infrastructure across multiple nodes via daemons.
+
+> See `docs/CONTRIBUTING.md` for contribution flow and `docs/COMMIT_MESSAGE_FORMAT.md` for commit message examples.
+
+## Current Release States
+
+> Aelion Cloud is still in early stages (**Alpha**). Expect breaking changes at any time.
+
+> Aelion Cloud is a **hobby** project. See the Regarding AI-Paired Programming & Branch System section below for more context about AI usage and development flow.
+
+### Documentation Disclaimer
+Most docs and Markdown files in this repo were written with AI assistance. I'll rewrite and refine them manually when I find the time. I check Docs for errors and clarity, but if you see something that doesn't make sense, it might be an AI artifact. Please open an issue or PR to fix it when you do.
+
+
+### Regarding AI-Paired Programming & Branch System 
+I do not use AI to write code that I don't understand or can't test myself. 
+This project is a big scope for one person, and using AI to help with writing helps me and, in the end, also users of Aelion Cloud.
+All code is manually reviewed and tested by me to ensure quality and correctness.
+I try to keep the codebase clean and maintainable from AI garbage/artifacts/hallucinations, and I welcome contributions that fix mistakes I overlooked.
+
+Active development happens on branch **`devel`**. Pull requests and Dependabot updates target `devel`. When changes are tested by me, `devel` gets merged into **`master`** (RC line). Stable releases are cut from `master` only.
+Nightlies publish from `devel`, RCs from `master`.
+
+
+
+## What Is Here
+
+```text
+aelion-cloud/
+|- backend/    Go panel (`cmd/aelion-panel`)
+|- frontend/   Next.js dashboard source
+|- daemon/     AEmon node agent (Go)
+|- shared/     Shared TypeScript types and proto codegen
+|- spec/       TypeSpec source of truth (proto, OpenAPI, mappers)
+|- docker/     Compose files and images
+`- scripts/    Repo-level scripts
+```
+
+## Stack
+
+- Node.js 22+ (24+ recommended) - `frontend` and `shared` workspaces
+- Yarn 4 workspaces (`shared`, `frontend`, `spec`)
+- Go 1.26+ - panel (`backend/`) and AEmon (`daemon/`); not Yarn workspaces
+- TypeScript - frontend and shared
+- Next.js 16
+- PostgreSQL, Redis (required), River (jobs in Postgres)
+- Connect-RPC
+
+## Quick Start
+
+```bash
+corepack enable
+yarn install
+yarn build
+```
+
+If local setup needs Docker services first:
+
+```bash
+cd docker
+docker compose -f docker-compose.local.yml up -d
+cd ..
+```
+
+Environment loading is root-first for the main app bundle.
+
+- Use the repo root `.env` for shared panel, dashboard, and daemon values
+- Use `backend/.env` only when you need panel-process overrides
+- Use `daemon/.env` only when a node needs machine-specific overrides
+- Frontend env values that reach the browser must still use the `NEXT_PUBLIC_` prefix
+
+Product listens on **80/443**. Local `yarn dev:panel` is the panel on **:8080**; `yarn dev:ui` is Next HMR on **:3000** (rewrites `/api` and `/rpc` to :8080). Production UI is a static export embedded in `aelion-panel` (`yarn build:panel`), not a Node SSR process.
+
+## Daily Commands
+
+```bash
+yarn dev:panel      # panel (`aelion-panel`) on :8080
+yarn dev:ui         # Next.js HMR on :3000 (optional)
+yarn dev:daemon     # AEmon
+
+yarn lint
+yarn lint:fix
+yarn typecheck
+yarn test           # Go panel unit tests
+yarn scan
+yarn build          # shared + frontend export + aelion-panel + daemon
+```
+
+Useful full checks:
+
+```bash
+yarn ci
+yarn ci:full
+```
+
+`yarn ci` matches normal CI gate.
+
+`yarn lint:fix` runs frontend ESLint autofix from repo root.
+
+`yarn scan` runs `fallow` for repo-wide TypeScript and JavaScript analysis. Extra modes are flags on that same command (`yarn scan --summary`, `yarn scan dead-code --summary`, `yarn scan audit`).
+
+## Versioning
+
+Panel (shared + backend + frontend) and Daemon have independent version tracks.
+
+```bash
+yarn sync-versions                        # sync panel files from spec/project.tsp
+yarn set-version 1.1.0                    # set panel version
+yarn set-daemon-version 0.6.0             # set daemon version (version.go + badge)
+```
+
+- `yarn sync-versions` regenerates from `spec/project.tsp`, then syncs the panel version into root and workspace `package.json` files and the Panel README badge (does not touch daemon)
+- `yarn set-version <version>` updates `spec/project.tsp` and then runs the panel sync
+- `yarn set-daemon-version <version>` updates `daemon/internal/version/version.go` and the Daemon README badge
+- One Yarn/package module only: `node scripts/sync-versions.js set-module-version frontend 1.1.0` (`shared`, `frontend`, or `daemon`)
+
+## Docs
+
+- `frontend/src/app/docs/` - user-facing docs at `/docs`
+- `frontend/README.md` - dashboard package
+- `backend/README.md` - panel Go build and integration tests
+- `daemon/README.md` - AEmon build, register, `daemonctl`
+- `docker/README.md` - ports, images, compose
+- `docs/CONTRIBUTING.md` / `docs/CODE_CONVENTIONS.md` - contributor workflow and standards
+
+
+## Related Repos
+
+- Core Aero Plugins: [Aelion Aero](https://github.com/Aelion-Solutions/aelion-aero)
+- Utility Plugins: [Aelion Cloud Plugins](https://github.com/Aelion-Solutions/aelion-cloud-plugins)
+- CLI: [Aelion Cloud CLI (`aecli`)](https://github.com/Aelion-Solutions/aelioncloud-cli)
+
+## License
+
+- **Community Edition:** Licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** — see [`LICENSE`](./LICENSE). Free to self-host, inspect, modify, and contribute; modified versions operated over a network must disclose their source under AGPL-3.0.
+- **Commercial / Hosting Licenses:** Separate commercial licenses are available for hosting providers or networks requiring proprietary modifications or white-labeling without AGPL-3.0 source-disclosure obligations.
+- **Contributors:** Submitting a pull request is subject to [`CLA.md`](./CLA.md).
+
+
+![Node.js](https://img.shields.io/badge/node-%3E%3D22.0.0-339933?logo=node.js&logoColor=white)
+![Yarn](https://img.shields.io/badge/yarn-4.14.1-2C8EBB?logo=yarn&logoColor=white)
+![TypeScript](https://img.shields.io/badge/typescript-5.3.3-3178C6?logo=typescript&logoColor=white)
+![Next.js](https://img.shields.io/badge/next.js-16.2.12-000000?logo=next.js&logoColor=white)
+![Go](https://img.shields.io/badge/go-1.26+-00ADD8?logo=go&logoColor=white)
+
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/f7e2f22f-e1b2-4e03-beb7-bb9cc43489a9" alt="Foot Image" width="48"><br>
+  <sub>Built with 💞, 😭, 🤖 and 🦊</sub>
+</p>

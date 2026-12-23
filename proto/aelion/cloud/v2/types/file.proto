@@ -1,0 +1,165 @@
+syntax = "proto3";
+
+package aelion.cloud.v2;
+
+import "google/protobuf/timestamp.proto";
+
+enum FileCategory {
+  FILE_CATEGORY_UNSPECIFIED = 0;
+  FILE_CATEGORY_JAR = 1;
+  FILE_CATEGORY_CONFIG = 2;
+  FILE_CATEGORY_ARCHIVE = 3;
+  FILE_CATEGORY_IMAGE = 4;
+  FILE_CATEGORY_SCRIPT = 5;
+  FILE_CATEGORY_OTHER = 6;
+}
+message FileEntry {
+
+  string name = 1;
+  string path = 2;
+  string type = 3;
+  int64 size = 4;
+  google.protobuf.Timestamp modified = 5;
+  optional string permissions = 6;
+}
+
+message FileContent {
+
+  string path = 1;
+  string content = 2;
+  string encoding = 3;
+}
+
+message ListFilesRequest {
+
+  string server_id = 1;
+  string path = 2;
+}
+
+message ListFilesResponse {
+
+  repeated FileEntry entries = 1;
+}
+
+message ReadFileRequest {
+
+  string server_id = 1;
+  string path = 2;
+}
+
+message WriteFileRequest {
+
+  string server_id = 1;
+  string path = 2;
+  string content = 3;
+  optional string encoding = 4;
+}
+
+message DeleteFileRequest {
+
+  string server_id = 1;
+  string path = 2;
+}
+
+message CreateDirectoryRequest {
+
+  string server_id = 1;
+  string path = 2;
+}
+
+message MoveFileRequest {
+
+  string server_id = 1;
+  string source = 2;
+  string destination = 3;
+}
+
+message CopyFileRequest {
+
+  string server_id = 1;
+  string source = 2;
+  string destination = 3;
+}
+
+message WriteFileChunkRequest {
+
+  string server_id = 1;
+  string path = 2;
+  int64 offset = 3;
+  string content = 4;
+  optional string encoding = 5;
+  optional bool final = 6;
+}
+
+message ReadFileChunkRequest {
+
+  string server_id = 1;
+  string path = 2;
+  int64 offset = 3;
+  int64 length = 4;
+}
+
+message ReadFileChunkResponse {
+
+  string path = 1;
+  string content = 2;
+  string encoding = 3;
+  int64 offset = 4;
+  int64 length = 5;
+  int64 total_size = 6;
+  bool eof = 7;
+}
+
+message CompressFilesRequest {
+
+  string server_id = 1;
+  repeated string paths = 2;
+}
+
+message CompressFilesResponse {
+
+  string content = 1;
+  string encoding = 2;
+  string filename = 3;
+}
+
+message ExtractZipRequest {
+
+  string server_id = 1;
+  string target_path = 2;
+  optional string content = 3;
+  optional string encoding = 4;
+  optional string source_path = 5;
+  optional bool clear_existing = 6;
+}
+
+message SftpJail {
+  string server_id = 1;
+  string folder = 2;
+  bool writable = 3;
+}
+
+message UpsertSftpAccountRequest {
+
+  string username = 1;
+  string password_hash = 2;
+  // Deprecated: jail list is authoritative. Kept for proto field stability.
+  string server_id = 3;
+  bool enabled = 4;
+  repeated SftpJail jails = 5;
+}
+
+message RevokeSftpAccountRequest {
+
+  string username = 1;
+  optional string server_id = 2;
+}
+
+message SyncSftpAccountsRequest {
+
+  repeated UpsertSftpAccountRequest accounts = 1;
+}
+
+message SftpLoginEvent {
+  string username = 1;
+}

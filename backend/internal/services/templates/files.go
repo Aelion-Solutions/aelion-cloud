@@ -1,0 +1,501 @@
+// files.go ports backend/services/templates/files.ts.
+package templates
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+)
+
+// UploadFilesResult is returned after a multipart upload.
+type UploadFilesResult struct {
+	UploadedCount int        `json:"uploadedCount"`
+	Files         []FileMeta `json:"files"`
+	TotalSize     int64      `json:"totalSize"`
+	FileCount     int32      `json:"fileCount"`
+}
+
+// UploadedFile is one staged upload from the HTTP handler.
+type UploadedFile struct {
+	TempPath     string
+	OriginalName string
+}
+
+// UploadFiles moves staged files into the template tree.
+func (s *Service) UploadFiles(ctx context.Context, id string, files []UploadedFile, opts UploadOptions) (UploadFilesResult, *common.ServiceError) {
+	if _, err := s.q.GetTemplateByID(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+		return UploadFilesResult{}, common.Err("Template not found", "NOT_FOUND")
+	} else if err != nil {
+		return UploadFilesResult{}, common.Err("Failed to upload files", "UPLOAD_ERROR")
+	}
+	if len(files) == 0 {
+		return UploadFilesResult{}, common.Err("No files provided", "NO_FILES")
+	}
+	targetBase := SanitizeFilename(opts.TargetPath)
+	if targetBase != "" && !IsPathSafe(id, targetBase) {
+		return UploadFilesResult{}, common.Err("Invalid target path", "INVALID_PATH")
+	}
+
+	type plannedMove struct{ temp, dest string }
+	planned := make([]plannedMove, 0, len(files))
+	stagingDirs := map[string]struct{}{}
+
+	for i, file := range files {
+		relName := file.OriginalName
+		if i < len(opts.RelativePaths) && opts.RelativePaths[i] != "" {
+			relName = opts.RelativePaths[i]
+		}
+		relativePath := SanitizeFilename(relName)
+		if !IsRelativeUploadPathValid(relativePath) {
+			return UploadFilesResult{}, common.Err("Invalid upload path: "+relativePath, "INVALID_PATH")
+		}
+		ext := strings.ToLower(filepath.Ext(relativePath))
+		if ext != "" {
+			if _, ok := AllowedExtensions[ext]; !ok {
+				return UploadFilesResult{}, common.Err("File type "+ext+" not allowed", "INVALID_FILE")
+			}
+		}
+		destRel := relativePath
+		if targetBase != "" {
+			destRel = targetBase + "/" + relativePath
+		}
+		if !IsPathSafe(id, destRel) {
+			return UploadFilesResult{}, common.Err("Invalid target path", "INVALID_PATH")
+		}
+		dest := filepath.Join(StorageDir, id, filepath.FromSlash(destRel))
+		planned = append(planned, plannedMove{temp: file.TempPath, dest: dest})
+		stagingDirs[filepath.Dir(file.TempPath)] = struct{}{}
+	}
+
+	for _, move := range planned {
+		if err := os.MkdirAll(filepath.Dir(move.dest), 0o755); err != nil {
+			return UploadFilesResult{}, common.Err(err.Error(), "UPLOAD_ERROR")
+		}
+		_ = os.Remove(move.dest)
+		if err := moveUploadedFile(move.temp, move.dest); err != nil {
+			return UploadFilesResult{}, common.Err(err.Error(), "UPLOAD_ERROR")
+		}
+	}
+	for dir := range stagingDirs {
+		_ = os.RemoveAll(dir)
+	}
+
+	return s.finalizeFileMutation(ctx, id)
+}
+
+func moveUploadedFile(source, dest string) error {
+	if err := os.Rename(source, dest); err == nil {
+		return nil
+	}
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	out, err := os.Create(dest)
+	if err != nil {
+		return err
+	}
+	if _, err := out.ReadFrom(in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	_ = out.Close()
+	return os.Remove(source)
+}
+
+// ExtractZip imports a ZIP archive into a template.
+func (s *Service) ExtractZip(ctx context.Context, id string, zipPath string, clearExisting bool) (UploadFilesResult, *common.ServiceError) {
+	template, err := s.q.GetTemplateByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return UploadFilesResult{}, common.Err("Template not found", "NOT_FOUND")
+	} else if err != nil {
+		return UploadFilesResult{}, common.Err("Failed to extract ZIP file", "EXTRACT_ERROR")
+	}
+	templateDir := filepath.Join(StorageDir, id)
+	if err := os.MkdirAll(templateDir, 0o755); err != nil {
+		return UploadFilesResult{}, common.Err("Failed to extract ZIP file", "EXTRACT_ERROR")
+	}
+	stagingName := BuildExtractStagingName()
+	stagingDir := filepath.Join(templateDir, stagingName)
+	if err := os.MkdirAll(stagingDir, 0o755); err != nil {
+		return UploadFilesResult{}, common.Err("Failed to extract ZIP file", "EXTRACT_ERROR")
+	}
+	if err := ExtractZipToTemplate(id, zipPath, stagingName); err != nil {
+		if ze, ok := err.(*ZipSecurityError); ok {
+			return UploadFilesResult{}, common.Err(ze.Message, ze.Code)
+		}
+		return UploadFilesResult{}, common.Err("Failed to extract ZIP file", "EXTRACT_ERROR")
+	}
+	if clearExisting {
+		entries, _ := os.ReadDir(templateDir)
+		for _, entry := range entries {
+			if entry.Name() == stagingName {
+				continue
+			}
+			_ = os.RemoveAll(filepath.Join(templateDir, entry.Name()))
+		}
+	}
+	if err := moveDirectoryContents(stagingDir, templateDir); err != nil {
+		return UploadFilesResult{}, common.Err("Failed to extract ZIP file", "EXTRACT_ERROR")
+	}
+	_ = os.RemoveAll(stagingDir)
+
+	result, svcErr := s.finalizeFileMutation(ctx, id)
+	if svcErr != nil {
+		return result, svcErr
+	}
+	if result.TotalSize > MaxTemplateSize {
+		_ = os.RemoveAll(templateDir)
+		return UploadFilesResult{}, common.Err("Extracted content exceeds maximum size limit of 5GB", "SIZE_LIMIT")
+	}
+	_ = template
+	return result, nil
+}
+
+func (s *Service) finalizeFileMutation(ctx context.Context, id string) (UploadFilesResult, *common.ServiceError) {
+	scan, err := ScanTemplateDirectory(id)
+	if err != nil {
+		return UploadFilesResult{}, common.Err("Failed to upload files", "UPLOAD_ERROR")
+	}
+	if scan.TotalSize > MaxTemplateSize {
+		return UploadFilesResult{}, common.Err("Template exceeds maximum size limit of 5GB", "SIZE_LIMIT")
+	}
+	template, err := s.q.GetTemplateByID(ctx, id)
+	if err != nil {
+		return UploadFilesResult{}, common.Err("Failed to upload files", "UPLOAD_ERROR")
+	}
+	filesJSON, _ := json.Marshal(scan.Files)
+	entry := resolveEntryPointJar(template.EntryPointJar, scan.Files)
+	updated, err := s.q.UpdateTemplateFileMetadata(ctx, db.UpdateTemplateFileMetadataParams{
+		ID:            id,
+		Files:         filesJSON,
+		TotalSize:     scan.TotalSize,
+		FileCount:     scan.FileCount,
+		Checksum:      &scan.Checksum,
+		EntryPointJar: entry,
+	})
+	if err != nil {
+		return UploadFilesResult{}, common.Err("Failed to upload files", "UPLOAD_ERROR")
+	}
+	_ = s.q.MarkSyncedTemplateNodeSyncOutdated(ctx, id)
+	return UploadFilesResult{
+		UploadedCount: len(scan.Files),
+		Files:         scan.Files,
+		TotalSize:     updated.TotalSize,
+		FileCount:     updated.FileCount,
+	}, nil
+}
+
+// GetFiles returns stored file metadata for a template.
+func (s *Service) GetFiles(ctx context.Context, id string) (UploadFilesResult, *common.ServiceError) {
+	row, err := s.q.GetTemplateByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return UploadFilesResult{}, common.Err("Template not found", "NOT_FOUND")
+	} else if err != nil {
+		return UploadFilesResult{}, common.Err("Failed to fetch files", "FETCH_ERROR")
+	}
+	return UploadFilesResult{
+		Files:     parseFilesJSON(row.Files),
+		TotalSize: row.TotalSize,
+		FileCount: row.FileCount,
+	}, nil
+}
+
+// ReadFileContent returns editable text file content.
+func (s *Service) ReadFileContent(_ context.Context, id, filePath string) (map[string]any, *common.ServiceError) {
+	normalized := normalizeTemplatePath(filePath)
+	if !IsPathSafe(id, normalized) {
+		return nil, common.Err("Invalid file path", "INVALID_PATH")
+	}
+	full := filepath.Join(StorageDir, id, filepath.FromSlash(normalized))
+	info, err := os.Stat(full)
+	if err != nil {
+		return nil, common.Err("File not found", "NOT_FOUND")
+	}
+	ext := strings.ToLower(filepath.Ext(normalized))
+	if _, ok := EditableExtensions[ext]; !ok {
+		return nil, common.Err("This file type cannot be edited as text", "NOT_EDITABLE")
+	}
+	if info.Size() > MaxEditableFileSize {
+		return nil, common.Err("File is too large to edit (max 1MB)", "FILE_TOO_LARGE")
+	}
+	content, err := os.ReadFile(full)
+	if err != nil {
+		return nil, common.Err("Failed to read file content", "READ_ERROR")
+	}
+	return map[string]any{"content": string(content), "size": info.Size(), "path": normalized}, nil
+}
+
+// WriteFileContent saves editable text content.
+func (s *Service) WriteFileContent(ctx context.Context, id, filePath, content string) (map[string]any, *common.ServiceError) {
+	if _, err := s.q.GetTemplateByID(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+		return nil, common.Err("Template not found", "NOT_FOUND")
+	} else if err != nil {
+		return nil, common.Err("Failed to save file content", "WRITE_ERROR")
+	}
+	normalized := normalizeTemplatePath(filePath)
+	if !IsPathSafe(id, normalized) {
+		return nil, common.Err("Invalid file path", "INVALID_PATH")
+	}
+	ext := strings.ToLower(filepath.Ext(normalized))
+	if _, ok := EditableExtensions[ext]; !ok {
+		return nil, common.Err("This file type cannot be edited as text", "NOT_EDITABLE")
+	}
+	if int64(len(content)) > MaxEditableFileSize {
+		return nil, common.Err("Content is too large (max 1MB)", "CONTENT_TOO_LARGE")
+	}
+	full := filepath.Join(StorageDir, id, filepath.FromSlash(normalized))
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return nil, common.Err("Failed to save file content", "WRITE_ERROR")
+	}
+	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+		return nil, common.Err("Failed to save file content", "WRITE_ERROR")
+	}
+	_, svcErr := s.finalizeFileMutation(ctx, id)
+	if svcErr != nil {
+		return nil, svcErr
+	}
+	return map[string]any{"path": normalized, "size": len(content)}, nil
+}
+
+// DeleteFile removes a file or folder from a template.
+func (s *Service) DeleteFile(ctx context.Context, id, filePath string) *common.ServiceError {
+	if _, err := s.q.GetTemplateByID(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+		return common.Err("Template not found", "NOT_FOUND")
+	} else if err != nil {
+		return common.Err("Failed to delete file", "DELETE_ERROR")
+	}
+	normalized := normalizeTemplatePath(filePath)
+	if !IsPathSafe(id, normalized) {
+		return common.Err("Invalid file path", "INVALID_PATH")
+	}
+	full := filepath.Join(StorageDir, id, filepath.FromSlash(normalized))
+	info, err := os.Stat(full)
+	if err != nil {
+		return common.Err("File not found", "NOT_FOUND")
+	}
+	if info.IsDir() {
+		err = os.RemoveAll(full)
+	} else {
+		err = os.Remove(full)
+	}
+	if err != nil {
+		return common.Err("Failed to delete file", "DELETE_ERROR")
+	}
+	_, svcErr := s.finalizeFileMutation(ctx, id)
+	return svcErr
+}
+
+// MoveFile renames/moves a template path.
+func (s *Service) MoveFile(ctx context.Context, id, sourcePath, targetPath string) *common.ServiceError {
+	template, err := s.q.GetTemplateByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return common.Err("Template not found", "NOT_FOUND")
+	} else if err != nil {
+		return common.Err("Failed to move file", "MOVE_ERROR")
+	}
+	src := normalizeTemplatePath(sourcePath)
+	dst := normalizeTemplatePath(targetPath)
+	if !IsPathSafe(id, src) || !IsPathSafe(id, dst) {
+		return common.Err("Invalid file path", "INVALID_PATH")
+	}
+	fullSrc := filepath.Join(StorageDir, id, filepath.FromSlash(src))
+	fullDst := filepath.Join(StorageDir, id, filepath.FromSlash(dst))
+	if _, err := os.Stat(fullSrc); err != nil {
+		return common.Err("Source file not found", "NOT_FOUND")
+	}
+	if _, err := os.Stat(fullDst); err == nil {
+		return common.Err("Target path already exists", "CONFLICT")
+	}
+	if err := os.MkdirAll(filepath.Dir(fullDst), 0o755); err != nil {
+		return common.Err("Failed to move file", "MOVE_ERROR")
+	}
+	if err := os.Rename(fullSrc, fullDst); err != nil {
+		return common.Err("Failed to move file", "MOVE_ERROR")
+	}
+	scan, err := ScanTemplateDirectory(id)
+	if err != nil {
+		return common.Err("Failed to move file", "MOVE_ERROR")
+	}
+	filesJSON, _ := json.Marshal(scan.Files)
+	var entry *string
+	if template.EntryPointJar != nil {
+		if *template.EntryPointJar == src {
+			entry = &dst
+		} else if strings.HasPrefix(*template.EntryPointJar, src+"/") {
+			replaced := strings.Replace(*template.EntryPointJar, src, dst, 1)
+			entry = &replaced
+		} else {
+			entry = resolveEntryPointJar(template.EntryPointJar, scan.Files)
+		}
+	}
+	if _, err := s.q.UpdateTemplateFileMetadata(ctx, db.UpdateTemplateFileMetadataParams{
+		ID: id, Files: filesJSON, TotalSize: scan.TotalSize, FileCount: scan.FileCount,
+		Checksum: &scan.Checksum, EntryPointJar: entry,
+	}); err != nil {
+		return common.Err("Failed to move file", "MOVE_ERROR")
+	}
+	_ = s.q.MarkSyncedTemplateNodeSyncOutdated(ctx, id)
+	return nil
+}
+
+// CopyFile copies a file or directory within the template tree.
+func (s *Service) CopyFile(ctx context.Context, id, sourcePath, destPath string) *common.ServiceError {
+	if _, err := s.q.GetTemplateByID(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+		return common.Err("Template not found", "NOT_FOUND")
+	} else if err != nil {
+		return common.Err("Failed to copy file", "COPY_ERROR")
+	}
+	src := normalizeTemplatePath(sourcePath)
+	dst := normalizeTemplatePath(destPath)
+	if !IsPathSafe(id, src) || !IsPathSafe(id, dst) {
+		return common.Err("Invalid file path", "INVALID_PATH")
+	}
+	fullSrc := filepath.Join(StorageDir, id, filepath.FromSlash(src))
+	fullDst := filepath.Join(StorageDir, id, filepath.FromSlash(dst))
+	info, err := os.Stat(fullSrc)
+	if err != nil {
+		return common.Err("Source file not found", "NOT_FOUND")
+	}
+	if _, err := os.Stat(fullDst); err == nil {
+		return common.Err("Target path already exists", "CONFLICT")
+	}
+	if err := os.MkdirAll(filepath.Dir(fullDst), 0o755); err != nil {
+		return common.Err("Failed to copy file", "COPY_ERROR")
+	}
+	if info.IsDir() {
+		if err := copyTemplateDir(fullSrc, fullDst); err != nil {
+			return common.Err("Failed to copy file", "COPY_ERROR")
+		}
+	} else {
+		if err := copyTemplateFile(fullSrc, fullDst); err != nil {
+			return common.Err("Failed to copy file", "COPY_ERROR")
+		}
+	}
+	_, svcErr := s.finalizeFileMutation(ctx, id)
+	return svcErr
+}
+
+func copyTemplateFile(src, dst string) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, data, 0o644)
+}
+
+func copyTemplateDir(src, dst string) error {
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		s := filepath.Join(src, e.Name())
+		d := filepath.Join(dst, e.Name())
+		if e.IsDir() {
+			if err := copyTemplateDir(s, d); err != nil {
+				return err
+			}
+		} else if err := copyTemplateFile(s, d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CompressPaths builds a ZIP of the given relative template paths.
+func (s *Service) CompressPaths(_ context.Context, id string, paths []string) (filename string, data []byte, svcErr *common.ServiceError) {
+	if len(paths) == 0 {
+		return "", nil, common.Err("No paths provided", "VALIDATION_ERROR")
+	}
+	root := filepath.Join(StorageDir, id)
+	name, zipData, err := compressTemplatePaths(root, id, paths)
+	if err != nil {
+		return "", nil, common.Err(err.Error(), "ZIP_ERROR")
+	}
+	return name, zipData, nil
+}
+
+// CreateFolder creates an empty directory in the template tree.
+func (s *Service) CreateFolder(ctx context.Context, id, folderPath string) *common.ServiceError {
+	if _, err := s.q.GetTemplateByID(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+		return common.Err("Template not found", "NOT_FOUND")
+	} else if err != nil {
+		return common.Err("Failed to create folder", "CREATE_ERROR")
+	}
+	normalized := normalizeTemplatePath(folderPath)
+	if !IsPathSafe(id, normalized) {
+		return common.Err("Invalid folder path", "INVALID_PATH")
+	}
+	full := filepath.Join(StorageDir, id, filepath.FromSlash(normalized))
+	if err := os.MkdirAll(full, 0o755); err != nil {
+		return common.Err("Failed to create folder", "CREATE_ERROR")
+	}
+	_, svcErr := s.finalizeFileMutation(ctx, id)
+	return svcErr
+}
+
+// GetDownloadPath resolves an on-disk path for streaming/download.
+func (s *Service) GetDownloadPath(_ context.Context, id, filePath string) (string, *common.ServiceError) {
+	if !IsPathSafe(id, filePath) {
+		return "", common.Err("Invalid file path", "INVALID_PATH")
+	}
+	full := filepath.Join(StorageDir, id, filepath.FromSlash(filePath))
+	if _, err := os.Stat(full); err != nil {
+		return "", common.Err("File not found", "NOT_FOUND")
+	}
+	return full, nil
+}
+
+func normalizeTemplatePath(filePath string) string {
+	normalized := filepath.ToSlash(filepath.Clean(filePath))
+	for strings.HasPrefix(normalized, "../") {
+		normalized = strings.TrimPrefix(normalized, "../")
+	}
+	return normalized
+}
+
+func moveDirectoryContents(sourceDir, destinationDir string) error {
+	entries, err := os.ReadDir(sourceDir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		src := filepath.Join(sourceDir, entry.Name())
+		dst := filepath.Join(destinationDir, entry.Name())
+		if entry.IsDir() {
+			if err := os.MkdirAll(dst, 0o755); err != nil {
+				return err
+			}
+			if err := moveDirectoryContents(src, dst); err != nil {
+				return err
+			}
+			_ = os.RemoveAll(src)
+			continue
+		}
+		_ = os.Remove(dst)
+		if err := os.Rename(src, dst); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// StagingDirForUpload returns a unique upload staging directory for a template.
+func StagingDirForUpload(templateID string) (string, error) {
+	dir := filepath.Join(StorageDir, templateID, ".upload-tmp", fmt.Sprintf("%d", os.Getpid()))
+	return dir, os.MkdirAll(dir, 0o755)
+}

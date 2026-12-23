@@ -1,0 +1,114 @@
+syntax = "proto3";
+
+package aelion.cloud.v2;
+
+import "google/protobuf/timestamp.proto";
+import "aelion/cloud/v2/types/audit.proto";
+
+enum LogSource {
+  LOG_SOURCE_UNSPECIFIED = 0;
+  LOG_SOURCE_BACKEND = 1;
+  LOG_SOURCE_DAEMON = 2;
+  LOG_SOURCE_DATABASE = 3;
+  LOG_SOURCE_API = 4;
+  LOG_SOURCE_RPC = 5;
+  LOG_SOURCE_CLIENT = 6;
+  LOG_SOURCE_NODE = 7;
+  LOG_SOURCE_SERVER = 8;
+  LOG_SOURCE_JOBS = 9;
+  LOG_SOURCE_SYSTEM = 10;
+}
+
+enum LogLevel {
+  LOG_LEVEL_UNSPECIFIED = 0;
+  LOG_LEVEL_DEBUG = 1;
+  LOG_LEVEL_INFO = 2;
+  LOG_LEVEL_WARN = 3;
+  LOG_LEVEL_ERROR = 4;
+  LOG_LEVEL_FATAL = 5;
+}
+
+message LogEntry {
+
+  string id = 1;
+  LogSource source = 2;
+  LogLevel level = 3;
+  string message = 4;
+  optional string context = 5;
+  optional string stack_trace = 6;
+  optional string node_id = 7;
+  optional string server_id = 8;
+  optional string user_id = 9;
+  google.protobuf.Timestamp timestamp = 10;
+}
+
+message LogQueryParams {
+
+  repeated LogSource source = 1;
+  repeated LogLevel level = 2;
+  optional string node_id = 3;
+  optional string server_id = 4;
+  optional string user_id = 5;
+  optional string search = 6;
+  optional string start_date = 7;
+  optional string end_date = 8;
+  optional int32 limit = 9;
+  optional int32 offset = 10;
+  optional string sort_by = 11;
+  optional string sort_order = 12;
+}
+
+message CreateSystemLogRequest {
+
+  LogSource source = 1;
+  LogLevel level = 2;
+  string message = 3;
+  optional string context = 4;
+  optional string stack_trace = 5;
+  optional string node_id = 6;
+  optional string server_id = 7;
+  optional string user_id = 8;
+  optional string session_id = 9;
+}
+
+message LogStats {
+
+  int32 total_logs = 1;
+  map<string, int32> by_level = 2;
+  map<string, int32> by_source = 3;
+  int32 recent_errors = 4;
+  int32 recent_warnings = 5;
+}
+
+message LogStreamEvent {
+
+  string type = 1;
+
+  oneof log {
+    LogEntry system_log = 2;
+    AuditLogExtended audit_log = 3;
+  }
+}
+
+message SystemLogsResponse {
+
+  repeated LogEntry logs = 1;
+  int32 total = 2;
+  int32 limit = 3;
+  int32 offset = 4;
+  bool has_more = 5;
+}
+
+message AuditLogsResponse {
+
+  repeated AuditLogExtended logs = 1;
+  int32 total = 2;
+  int32 limit = 3;
+  int32 offset = 4;
+  bool has_more = 5;
+}
+
+message SubscribeLogsRequest {
+
+  LogQueryParams filter = 1;
+}

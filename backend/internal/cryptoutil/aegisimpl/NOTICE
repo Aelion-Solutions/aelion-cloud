@@ -1,0 +1,52 @@
+# Provenance
+
+This package implements AEGIS-128L and AEGIS-256
+(`draft-irtf-cfrg-aegis-aead-18`,
+<https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-aegis-aead-18>).
+
+It is vendored from
+[`github.com/ericlagergren/aegis`](https://github.com/ericlagergren/aegis)
+at commit `cd0defd64358` (module pseudo-version
+`v0.0.0-20250325060835-cd0defd64358`), BSD-2-Clause, see `LICENSE.aegis`.
+
+## Why vendored instead of a live dependency
+
+Aelion Cloud uses AEGIS-256 for at-rest encryption of the master secret,
+node private keys, Aero tokens, and TOTP 2FA secrets - all security-critical
+paths. `github.com/ericlagergren/aegis` has no tagged release and a single
+maintainer; vendoring removes that supply-chain surface (no upstream commit
+can change what ships here without a reviewed change to this directory) and
+lets this package be tested directly against the RFC's own known-answer
+vectors (see `aegis_rfc_vectors_test.go`) as part of this repo's CI.
+
+## What was changed vs. upstream
+
+The cipher-internals files - `aegis.go`, `aegis_generic.go`,
+`aes_generic.go`, `aegis_amd64.go`, `aegis_amd64.s`, `aegis_arm64.go`,
+`aegis_arm64.s`, `aegis_asm.go`, `aegis_noasm.go`, `stub_amd64.go`,
+`stub_arm64.go` - are **unmodified line-for-line except for two import
+substitutions**, so the actual AEAD algorithm (state init/update, AES round,
+seal/open, the AES-NI/NEON assembly) is exactly what upstream ships and has
+been fuzzed/tested against:
+
+1. `aegis_generic.go`: `github.com/ericlagergren/subtle` → the Go standard
+   library's `crypto/subtle` for the constant-time tag comparison
+   (`ConstantTimeCompare`) - same function signature, no call-site changes.
+2. `aegis.go`: the two small buffer-aliasing helpers it used from
+   `github.com/ericlagergren/subtle` (`SliceForAppend`, `InexactOverlap`) are
+   now defined locally in `subtle_helpers.go`, ported verbatim from that
+   package (BSD-3-Clause, see `LICENSE.subtle`) - again, no logic changes.
+
+No other files were touched. `aegis_test.go`, `aegis_arm64_test.go`,
+`aes_test.go`, `fuzz_test.go` from upstream were **not** vendored (they test
+against the same internals and would need the same import-path edits to
+compile standalone); `aegis_rfc_vectors_test.go` and `aegis_fuzz_test.go` in
+this directory are new, written for this vendoring pass against the RFC's
+official test vectors.
+
+## Updating
+
+To pick up an upstream fix: diff the new upstream source against this
+directory's cipher-internals files, apply the diff here (keeping the same
+two import substitutions), and re-run `go test ./...` including the RFC
+vector and fuzz tests before merging.

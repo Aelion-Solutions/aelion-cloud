@@ -1,0 +1,35 @@
+// Panel organization tags (GitHub-style labels). Not node placement tags.
+syntax = "proto3";
+
+package aelion.cloud.v2;
+
+import "google/protobuf/timestamp.proto";
+
+message Tag {
+
+  string id = 1;
+  string name = 2;
+  string color = 3; // Hex color, e.g. #d73a4a
+  optional string description = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message CreateTagRequest {
+
+  string name = 1;
+  string color = 2;
+  optional string description = 3;
+}
+
+message UpdateTagRequest {
+
+  optional string name = 1;
+  optional string color = 2;
+  optional string description = 3;
+}
+
+message SetResourceTagsRequest {
+
+  repeated string tag_ids = 1; // Full replacement set of tag IDs for the resource.
+}

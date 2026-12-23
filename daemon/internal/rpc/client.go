@@ -1,0 +1,539 @@
+package rpc
+
+//UNTESTED: The Connect/Disconnect/stream lifecycle requires a live backend server.
+// Testable with connectrpc test harness or by extracting transport behind an interface.
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"reflect"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"connectrpc.com/connect"
+	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services/cloudv2connect"
+	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/auth"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	sftpsvc "github.com/Aelion-Solutions/aelion-cloud/daemon/internal/sftp"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/version"
+	"golang.org/x/net/http2"
+)
+
+type Session interface {
+	Disconnect() error
+	IsConnected() bool
+	// FlushControl waits until buffered control-plane events are drained (or ctx done).
+	FlushControl(ctx context.Context) error
+}
+
+type StartSessionOptions struct {
+	OnConnected    func()
+	OnDisconnected func(reason string)
+	OnAuthError    func(message string)
+}
+
+// RPCBaseURL resolves the daemon RPC endpoint from env and the panel URL.
+// HTTPS uses {origin}/rpc. HTTP uses the same host and port as the panel
+// unless AELION_RPC_HTTP2_PORT is set as a rare override.
+func RPCBaseURL(backendURL string) string {
+	if explicit := strings.TrimSpace(os.Getenv("AELION_RPC_URL")); explicit != "" {
+		return strings.TrimRight(explicit, "/")
+	}
+	backendURL = strings.TrimRight(backendURL, "/")
+	if backendURL == "" {
+		backendURL = "http://localhost:8080"
+	}
+	u := backendURL
+	if strings.HasPrefix(u, "https://") {
+		if idx := strings.Index(u[8:], "/"); idx >= 0 {
+			u = u[:8+idx]
+		}
+		return u + "/rpc"
+	}
+	if port := strings.TrimSpace(os.Getenv("AELION_RPC_HTTP2_PORT")); port != "" && strings.HasPrefix(u, "http://") {
+		host := strings.TrimPrefix(u, "http://")
+		if slash := strings.Index(host, "/"); slash >= 0 {
+			host = host[:slash]
+		}
+		if colon := strings.LastIndex(host, ":"); colon >= 0 {
+			host = host[:colon]
+		}
+		return fmt.Sprintf("http://%s:%s/rpc", host, port)
+	}
+	if strings.HasPrefix(u, "http://") {
+		if idx := strings.Index(u[7:], "/"); idx >= 0 {
+			u = u[:7+idx]
+		}
+		return u + "/rpc"
+	}
+	return u + "/rpc"
+}
+
+type authInterceptor struct {
+	nodeID     string
+	privateKey string
+}
+
+func (a *authInterceptor) setHeaders(h http.Header) error {
+	ch, err := auth.CreateAuthChallenge(a.nodeID, a.privateKey)
+	if err != nil {
+		return err
+	}
+	h.Set("x-node-id", a.nodeID)
+	h.Set("x-challenge", ch.Challenge)
+	h.Set("x-signature", ch.Signature)
+	h.Set("x-timestamp", strconv.FormatInt(ch.Timestamp, 10))
+	h.Set("x-daemon-version", version.Version)
+	return nil
+}
+
+func (a *authInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
+	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+		if err := a.setHeaders(req.Header()); err != nil {
+			return nil, err
+		}
+		return next(ctx, req)
+	}
+}
+
+func (a *authInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
+	return func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
+		conn := next(ctx, spec)
+		_ = a.setHeaders(conn.RequestHeader())
+		return conn
+	}
+}
+
+func (a *authInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+	return next
+}
+
+func newHTTPClient(baseURL string) *http.Client {
+	if strings.HasPrefix(baseURL, "https://") {
+		transport := &http.Transport{}
+		if caPath := strings.TrimSpace(os.Getenv("AELION_RPC_TLS_CA")); caPath != "" {
+			data, err := os.ReadFile(caPath)
+			if err == nil {
+				pool := x509.NewCertPool()
+				pool.AppendCertsFromPEM(data)
+				transport.TLSClientConfig = &tls.Config{RootCAs: pool}
+			}
+		}
+		if os.Getenv("AELION_RPC_TLS_INSECURE") == "true" {
+			if transport.TLSClientConfig == nil {
+				transport.TLSClientConfig = &tls.Config{}
+			}
+			transport.TLSClientConfig.InsecureSkipVerify = true
+			log.Warn("TLS certificate verification disabled via AELION_RPC_TLS_INSECURE - do not use in production")
+		}
+		_ = http2.ConfigureTransport(transport)
+		return &http.Client{Transport: transport}
+	}
+	return &http.Client{
+		Transport: &http2.Transport{
+			AllowHTTP: true,
+			DialTLSContext: func(ctx context.Context, network, addr string, _ *tls.Config) (net.Conn, error) {
+				var d net.Dialer
+				return d.DialContext(ctx, network, addr)
+			},
+		},
+	}
+}
+
+func NewDaemonClient(nodeID, privateKey, backendURL string) cloudv2connect.DaemonServiceClient {
+	baseURL := RPCBaseURL(backendURL)
+	client := newHTTPClient(baseURL)
+	interceptor := &authInterceptor{nodeID: nodeID, privateKey: privateKey}
+	return cloudv2connect.NewDaemonServiceClient(client, baseURL, connect.WithInterceptors(interceptor))
+}
+
+type eventQueue struct {
+	ch           chan *services.DaemonEvent
+	done         chan struct{}
+	name         string
+	droppedTotal uint64
+}
+
+func newEventQueue(name string, capacity int) *eventQueue {
+	if capacity < 1 {
+		capacity = 1
+	}
+	return &eventQueue{ch: make(chan *services.DaemonEvent, capacity), done: make(chan struct{}), name: name}
+}
+
+// pushDroppable drops the oldest event when full (telemetry only).
+func (q *eventQueue) pushDroppable(ev *services.DaemonEvent) {
+	for {
+		select {
+		case q.ch <- ev:
+			return
+		case <-q.done:
+			return
+		default:
+			select {
+			case dropped := <-q.ch:
+				q.droppedTotal++
+				log.Warn("event queue full, dropping event",
+					"kind", q.name,
+					"droppedTotal", q.droppedTotal,
+					"droppedEvent", eventKind(dropped),
+				)
+			case <-q.done:
+				return
+			default:
+			}
+		}
+	}
+}
+
+// pushBlocking never drops (control plane). Blocks until the drain loop frees
+// space or the queue is shut down, so a dead send loop cannot stall handlers.
+func (q *eventQueue) pushBlocking(ev *services.DaemonEvent) {
+	select {
+	case q.ch <- ev:
+	case <-q.done:
+	}
+}
+
+func (q *eventQueue) close() {
+	close(q.done)
+}
+
+func (q *eventQueue) buffered() int {
+	return len(q.ch)
+}
+
+// egressMux prefers control events over telemetry when draining to the stream.
+type egressMux struct {
+	control   *eventQueue
+	telemetry *eventQueue
+	// controlOutstanding counts control-plane events accepted for send but not
+	// yet finished stream.Send (queued + in-flight). FlushControl waits on this
+	// so Disconnect cannot cancel a Send after the channel looks empty.
+	controlOutstanding atomic.Int32
+}
+
+func newEgressMux() *egressMux {
+	return &egressMux{
+		control:   newEventQueue("control", 128),
+		telemetry: newEventQueue("telemetry", 256),
+	}
+}
+
+func isControlPlaneEvent(ev *services.DaemonEvent) bool {
+	if ev == nil {
+		return false
+	}
+	switch ev.Event.(type) {
+	case *services.DaemonEvent_ControlResponse, *services.DaemonEvent_ServerStatusChanged:
+		return true
+	default:
+		return false
+	}
+}
+
+var daemonEventKinds = map[reflect.Type]string{
+	reflect.TypeOf((*services.DaemonEvent_ControlResponse)(nil)).Elem():       "control_response",
+	reflect.TypeOf((*services.DaemonEvent_ServerStatusChanged)(nil)).Elem():   "server_status_changed",
+	reflect.TypeOf((*services.DaemonEvent_ServerStats)(nil)).Elem():           "server_stats",
+	reflect.TypeOf((*services.DaemonEvent_ConsoleOutput)(nil)).Elem():         "console",
+	reflect.TypeOf((*services.DaemonEvent_ConsoleOutputBatch)(nil)).Elem():    "console",
+	reflect.TypeOf((*services.DaemonEvent_Heartbeat)(nil)).Elem():             "heartbeat",
+	reflect.TypeOf((*services.DaemonEvent_HardwareUpdate)(nil)).Elem():        "hardware_update",
+	reflect.TypeOf((*services.DaemonEvent_ProvisionProgress)(nil)).Elem():     "provision_progress",
+	reflect.TypeOf((*services.DaemonEvent_TemplateSyncProgress)(nil)).Elem():  "template_sync_progress",
+	reflect.TypeOf((*services.DaemonEvent_TemplateApplyProgress)(nil)).Elem(): "template_apply_progress",
+}
+
+func eventKind(ev *services.DaemonEvent) string {
+	if ev == nil || ev.Event == nil {
+		return "nil"
+	}
+	if kind, ok := daemonEventKinds[reflect.TypeOf(ev.Event)]; ok {
+		return kind
+	}
+	return "other"
+}
+
+func (m *egressMux) push(ev *services.DaemonEvent) {
+	if isControlPlaneEvent(ev) {
+		m.controlOutstanding.Add(1)
+		m.control.pushBlocking(ev)
+		return
+	}
+	m.telemetry.pushDroppable(ev)
+}
+
+func (m *egressMux) noteControlSent() {
+	m.controlOutstanding.Add(-1)
+}
+
+func (m *egressMux) controlPending() int {
+	return int(m.controlOutstanding.Load())
+}
+
+func (m *egressMux) close() {
+	m.control.close()
+	m.telemetry.close()
+}
+
+func (m *egressMux) next(ctx context.Context) (*services.DaemonEvent, error) {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case ev, ok := <-m.control.ch:
+			if !ok {
+				return nil, context.Canceled
+			}
+			return ev, nil
+		default:
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case ev, ok := <-m.control.ch:
+				if !ok {
+					return nil, context.Canceled
+				}
+				return ev, nil
+			case ev, ok := <-m.telemetry.ch:
+				if !ok {
+					return nil, context.Canceled
+				}
+				return ev, nil
+			}
+		}
+	}
+}
+
+type daemonSession struct {
+	mu        sync.Mutex
+	connected bool
+	aborted   bool
+	cancel    context.CancelFunc
+	queue     *egressMux
+	unbind    func()
+}
+
+func (s *daemonSession) IsConnected() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.connected && !s.aborted
+}
+
+func (s *daemonSession) Disconnect() error {
+	s.mu.Lock()
+	s.aborted = true
+	s.connected = false
+	cancel := s.cancel
+	unbind := s.unbind
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if unbind != nil {
+		unbind()
+	}
+	if s.queue != nil {
+		s.queue.close()
+	}
+	return nil
+}
+
+func (s *daemonSession) FlushControl(ctx context.Context) error {
+	if s.queue == nil {
+		return nil
+	}
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if s.queue.controlPending() == 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+// StartSession opens the bidirectional Connect-RPC session.
+func StartSession(nodeID, privateKey, backendURL string, opts StartSessionOptions) (Session, error) {
+	rpcURL := RPCBaseURL(backendURL)
+	label := "HTTP/2 h2c"
+	if strings.HasPrefix(rpcURL, "https://") {
+		label = "HTTP/2 TLS"
+	}
+	log.Info("opening daemon RPC session", "rpcUrl", rpcURL, "transport", label)
+
+	client := NewDaemonClient(nodeID, privateKey, backendURL)
+	queue := newEgressMux()
+	ctx, cancel := context.WithCancel(context.Background())
+
+	const maxConcurrentControlHandlers = 16
+	controlSem := make(chan struct{}, maxConcurrentControlHandlers)
+
+	sess := &daemonSession{cancel: cancel, queue: queue, connected: true}
+	sess.unbind = bindServiceEvents(nodeID, queue.push)
+
+	stream := client.Session(ctx)
+	unbindRecv := make(chan struct{})
+
+	go func() {
+		defer close(unbindRecv)
+		for {
+			ev, err := stream.Receive()
+			if err != nil {
+				if !sess.aborted {
+					sess.mu.Lock()
+					sess.connected = false
+					sess.mu.Unlock()
+					handleDisconnect(err, opts)
+				}
+				return
+			}
+			dispatchCtx := &DispatchContext{
+				NodeID: nodeID, PrivateKey: privateKey, BackendURL: backendURL,
+				Push: queue.push,
+				OnAuthRevoked: func(reason string) {
+					sess.aborted = true
+					if opts.OnAuthError != nil {
+						opts.OnAuthError(reason)
+					}
+				},
+			}
+			controlSem <- struct{}{}
+			go func(e *services.ControlEvent) {
+				defer func() { <-controlSem }()
+				if err := HandleControlEvent(ctx, e, dispatchCtx); err != nil {
+					log.Error("control event handler failed", "error", err)
+				}
+			}(ev)
+		}
+	}()
+
+	go func() {
+		for {
+			ev, err := queue.next(ctx)
+			if err != nil {
+				_ = stream.CloseRequest()
+				return
+			}
+			control := isControlPlaneEvent(ev)
+			if err := stream.Send(ev); err != nil {
+				if control {
+					queue.noteControlSent()
+				}
+				// Marshal failures (e.g. invalid UTF-8 in a console line) must not
+				// tear down the whole RPC session - skip the bad event and continue.
+				msg := strings.ToLower(err.Error())
+				if strings.Contains(msg, "invalid utf-8") || strings.Contains(msg, "marshal message") {
+					log.Error("skipping unmarshallable daemon event", "error", err)
+					continue
+				}
+				log.Error("failed to send daemon event", "error", err)
+				// Tear down the session so blocked control handlers and background
+				// loops observe the disconnect instead of waiting forever.
+				_ = sess.Disconnect()
+				_ = stream.CloseRequest()
+				return
+			}
+			if control {
+				queue.noteControlSent()
+			}
+		}
+	}()
+
+	sftpsvc.Default.SetLoginReporter(func(username string) {
+		queue.push(&services.DaemonEvent{
+			Event: &services.DaemonEvent_SftpLogin{
+				SftpLogin: &cloudv2.SftpLoginEvent{Username: username},
+			},
+		})
+	})
+	sendHeartbeat(nodeID, queue.push)
+	startHeartbeat(ctx, nodeID, queue.push)
+	startHardwareUpdates(ctx, queue.push)
+
+	if opts.OnConnected != nil {
+		opts.OnConnected()
+	}
+	return sess, nil
+}
+
+func handleDisconnect(err error, opts StartSessionOptions) {
+	if cerr, ok := err.(*connect.Error); ok {
+		code := cerr.Code()
+		msg := strings.ToLower(cerr.Message())
+		if code == connect.CodeUnauthenticated || code == connect.CodePermissionDenied ||
+			strings.Contains(msg, "authentication") || strings.Contains(msg, "unauthorized") ||
+			strings.Contains(msg, "invalid signature") || strings.Contains(msg, "node not registered") {
+			if opts.OnAuthError != nil {
+				opts.OnAuthError(cerr.Message())
+			}
+			return
+		}
+		if strings.Contains(msg, "locked") {
+			if opts.OnDisconnected != nil {
+				opts.OnDisconnected("locked")
+			}
+			return
+		}
+	}
+	reason := err.Error()
+	log.Error("RPC session error", "error", err)
+	if opts.OnDisconnected != nil {
+		opts.OnDisconnected(reason)
+	}
+}
+
+func startHeartbeat(ctx context.Context, nodeID string, push func(*services.DaemonEvent)) {
+	interval := time.Duration(config.C.Heartbeat.Interval) * time.Millisecond
+	if interval <= 0 {
+		interval = 30 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	go func() {
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				sendHeartbeat(nodeID, push)
+			}
+		}
+	}()
+}
+
+func startHardwareUpdates(ctx context.Context, push func(*services.DaemonEvent)) {
+	go func() {
+		if hw, err := collectHardwareInfo(); err == nil {
+			pushHardwareUpdate(push, hw)
+		}
+		ticker := time.NewTicker(60 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if hw, err := collectHardwareInfo(); err == nil {
+					pushHardwareUpdate(push, hw)
+				}
+			}
+		}
+	}()
+}

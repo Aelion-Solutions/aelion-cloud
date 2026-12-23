@@ -1,0 +1,580 @@
+// Package daemonservice ports backend/rpc/daemon-service.ts: the
+// DaemonService bidi Session handler (generation-aware session lifecycle,
+// serialized inbound event dispatch with immediate control_response handling)
+// and RotateDaemonKeys.
+package daemonservice
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+
+	services "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/services"
+	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/daemonauth"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/heartbeats"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/sessionregistry"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/secrets"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+)
+
+// NodeConnectSyncFallback ports NODE_CONNECT_SYNC_FALLBACK_MS.
+const NodeConnectSyncFallback = 2 * time.Second
+
+// Handler implements cloudv2connect.DaemonServiceHandler.
+type Handler struct {
+	registry   sessionregistry.Registry
+	manager    *nodes.Manager
+	heartbeats *heartbeats.Cache
+	events     events.Events
+	q          *db.Queries
+	secrets    *secrets.Manager
+	settings   *settings.Service
+	log        *slog.Logger
+
+	sftpLogins SftpLoginTouch
+
+	mu                  sync.Mutex
+	pendingConnectSync  map[string]bool
+	connectSyncInFlight map[string]bool
+}
+
+func New(
+	registry sessionregistry.Registry,
+	manager *nodes.Manager,
+	hbCache *heartbeats.Cache,
+	ev events.Events,
+	st *store.Store,
+	secretsMgr *secrets.Manager,
+	settingsSvc *settings.Service,
+) *Handler {
+	if ev == nil {
+		ev = events.Nop{}
+	}
+	return &Handler{
+		registry:            registry,
+		manager:             manager,
+		heartbeats:          hbCache,
+		events:              ev,
+		q:                   st.Queries,
+		secrets:             secretsMgr,
+		settings:            settingsSvc,
+		log:                 applog.With("rpc"),
+		pendingConnectSync:  map[string]bool{},
+		connectSyncInFlight: map[string]bool{},
+	}
+}
+
+// SftpLoginTouch records a successful SFTP password login.
+type SftpLoginTouch interface {
+	TouchLastUsed(ctx context.Context, nodeID, username string)
+}
+
+func (h *Handler) SetSftpLogins(t SftpLoginTouch) {
+	h.sftpLogins = t
+}
+
+// SetEvents swaps the event sink (phases 3/4 provide the real implementation).
+func (h *Handler) SetEvents(ev events.Events) {
+	if ev == nil {
+		ev = events.Nop{}
+	}
+	h.events = ev
+}
+
+// ---- outbound control queue (ports ControlEventQueue) ----
+
+type controlQueue struct {
+	mu     sync.Mutex
+	items  []*services.ControlEvent
+	closed bool
+	notify chan struct{}
+}
+
+func newControlQueue() *controlQueue {
+	return &controlQueue{notify: make(chan struct{}, 1)}
+}
+
+func (q *controlQueue) push(event *services.ControlEvent) error {
+	q.mu.Lock()
+	if q.closed {
+		q.mu.Unlock()
+		return errors.New("node session closed")
+	}
+	q.items = append(q.items, event)
+	q.mu.Unlock()
+	select {
+	case q.notify <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+func (q *controlQueue) close() {
+	q.mu.Lock()
+	q.closed = true
+	q.mu.Unlock()
+	select {
+	case q.notify <- struct{}{}:
+	default:
+	}
+}
+
+// take blocks until an event is available or the queue closes / ctx ends.
+func (q *controlQueue) take(ctx context.Context) (*services.ControlEvent, bool) {
+	for {
+		q.mu.Lock()
+		if len(q.items) > 0 {
+			event := q.items[0]
+			q.items = q.items[1:]
+			q.mu.Unlock()
+			return event, true
+		}
+		closed := q.closed
+		q.mu.Unlock()
+		if closed {
+			return nil, false
+		}
+		select {
+		case <-ctx.Done():
+			return nil, false
+		case <-q.notify:
+		}
+	}
+}
+
+// eventQueue is the unbounded inbound business-event queue (ports the TS
+// businessChain: the stream reader must never block on slow handlers, or
+// control_response frames could not be read).
+type eventQueue struct {
+	mu     sync.Mutex
+	items  []*services.DaemonEvent
+	closed bool
+	notify chan struct{}
+}
+
+func newEventQueue() *eventQueue {
+	return &eventQueue{notify: make(chan struct{}, 1)}
+}
+
+func (q *eventQueue) push(event *services.DaemonEvent) {
+	q.mu.Lock()
+	if q.closed {
+		q.mu.Unlock()
+		return
+	}
+	q.items = append(q.items, event)
+	q.mu.Unlock()
+	select {
+	case q.notify <- struct{}{}:
+	default:
+	}
+}
+
+func (q *eventQueue) close() {
+	q.mu.Lock()
+	q.closed = true
+	q.mu.Unlock()
+	select {
+	case q.notify <- struct{}{}:
+	default:
+	}
+}
+
+// take blocks until an event is available; returns false once closed and drained.
+func (q *eventQueue) take() (*services.DaemonEvent, bool) {
+	for {
+		q.mu.Lock()
+		if len(q.items) > 0 {
+			event := q.items[0]
+			q.items = q.items[1:]
+			q.mu.Unlock()
+			return event, true
+		}
+		closed := q.closed
+		q.mu.Unlock()
+		if closed {
+			return nil, false
+		}
+		<-q.notify
+	}
+}
+
+// ---- node connect sync (ports runNodeConnectSync / onNodeConnect) ----
+
+func (h *Handler) onNodeConnect(nodeID string) {
+	h.manager.RegisterNode(nodeID)
+	h.mu.Lock()
+	h.pendingConnectSync[nodeID] = true
+	h.mu.Unlock()
+	go h.runNodeConnectSync(nodeID)
+	time.AfterFunc(NodeConnectSyncFallback, func() { h.runNodeConnectSync(nodeID) })
+}
+
+func (h *Handler) runNodeConnectSync(nodeID string) {
+	h.mu.Lock()
+	if !h.pendingConnectSync[nodeID] || h.connectSyncInFlight[nodeID] {
+		h.mu.Unlock()
+		return
+	}
+	hb := h.heartbeats.Get(nodeID)
+	if hb == nil {
+		h.mu.Unlock()
+		return
+	}
+	delete(h.pendingConnectSync, nodeID)
+	h.connectSyncInFlight[nodeID] = true
+	h.mu.Unlock()
+
+	err := h.events.OnNodeConnectSync(context.Background(), nodeID, hb.RunningServers)
+
+	h.mu.Lock()
+	delete(h.connectSyncInFlight, nodeID)
+	if err != nil {
+		// Re-queue: the next heartbeat retries the sync.
+		h.pendingConnectSync[nodeID] = true
+	}
+	h.mu.Unlock()
+	if err != nil {
+		h.log.Error("Node connect sync failed", "source", "rpc", "nodeId", nodeID, "error", err)
+	}
+}
+
+func (h *Handler) onNodeDisconnect(nodeID string, generation uint64) {
+	h.heartbeats.Delete(nodeID)
+	h.mu.Lock()
+	delete(h.pendingConnectSync, nodeID)
+	h.mu.Unlock()
+	h.manager.UnregisterNode(nodeID, &generation)
+}
+
+// HandleDaemonEvent ports handleDaemonEvent (exported for tests).
+func (h *Handler) HandleDaemonEvent(ctx context.Context, dctx *daemonauth.Context, event *services.DaemonEvent) {
+	nodeID := dctx.NodeID
+	h.registry.HandleDaemonEvent(nodeID, event)
+
+	switch ev := event.GetEvent().(type) {
+	case *services.DaemonEvent_ControlResponse:
+		return
+
+	case *services.DaemonEvent_Heartbeat:
+		hb := ev.Heartbeat
+		now := time.Now()
+		snapshot := &heartbeats.Snapshot{
+			NodeID:         nodeID,
+			Timestamp:      now,
+			RunningServers: append([]string{}, hb.GetRunningServers()...),
+		}
+		if allocated := hb.GetAllocatedResources(); allocated != nil {
+			snapshot.Allocated = heartbeats.Resources{
+				Memory: allocated.GetMemory(),
+				Cpu:    allocated.GetCpu(),
+				Disk:   allocated.GetDisk(),
+			}
+		}
+		if total := hb.GetResources(); total != nil {
+			snapshot.Total = heartbeats.Resources{
+				Memory: total.GetMemory(),
+				Cpu:    total.GetCpu(),
+				Disk:   total.GetDisk(),
+			}
+		}
+		if ip := hb.GetPublicIp(); ip != "" {
+			snapshot.PublicIP = ip
+		}
+		if sftp := hb.GetSftp(); sftp != nil {
+			snapshot.SFTPEnabled = sftp.GetEnabled()
+			snapshot.SFTPListening = sftp.GetListening()
+			snapshot.SFTPPort = sftp.GetPort()
+			snapshot.SFTPFingerprint = sftp.GetHostKeyFingerprint()
+		}
+
+		h.heartbeats.Set(snapshot)
+		h.manager.UpdateHeartbeat(nodeID, snapshot)
+		go h.runNodeConnectSync(nodeID)
+
+		// Booking (allocated*) stays panel-authoritative via reserve/release/
+		// sync. Heartbeat may refresh capacity totals only.
+		total := hb.GetResources()
+		go func() {
+			bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := h.q.UpdateNodeLastHeartbeat(bgCtx, db.UpdateNodeLastHeartbeatParams{ID: nodeID, LastHeartbeat: &now}); err != nil {
+				h.log.Error("Failed to update node heartbeat:", "source", "rpc", "nodeId", nodeID, "error", err)
+				return
+			}
+			if total == nil {
+				return
+			}
+			params := db.UpdateNodeResourceTotalsParams{NodeID: nodeID}
+			hasTotals := false
+			if total.GetCpu() > 0 {
+				cpu := total.GetCpu()
+				params.TotalCpuCores = &cpu
+				hasTotals = true
+			}
+			if total.GetMemory() > 0 {
+				memory := total.GetMemory()
+				params.TotalMemoryMb = &memory
+				hasTotals = true
+			}
+			if total.GetDisk() > 0 {
+				disk := int64(total.GetDisk())
+				params.TotalDiskMb = &disk
+				hasTotals = true
+			}
+			if hasTotals {
+				if err := h.q.UpdateNodeResourceTotals(bgCtx, params); err != nil {
+					h.log.Error("Failed to update node heartbeat:", "source", "rpc", "nodeId", nodeID, "error", err)
+				}
+			}
+		}()
+
+		h.events.OnHeartbeat(ctx, nodeID, hb, now)
+		return
+
+	case *services.DaemonEvent_ServerStatusChanged:
+		h.events.OnServerStatusChanged(ctx, nodeID, ev.ServerStatusChanged)
+		return
+
+	case *services.DaemonEvent_ServerStats:
+		h.events.OnServerStats(ctx, nodeID, ev.ServerStats)
+		return
+
+	case *services.DaemonEvent_ConsoleOutput:
+		h.events.OnConsoleOutput(ctx, nodeID, ev.ConsoleOutput)
+		return
+
+	case *services.DaemonEvent_ConsoleOutputBatch:
+		h.events.OnConsoleOutputBatch(ctx, nodeID, ev.ConsoleOutputBatch)
+		return
+
+	case *services.DaemonEvent_ProvisionProgress:
+		h.events.OnProvisionProgress(ctx, nodeID, ev.ProvisionProgress)
+		return
+
+	case *services.DaemonEvent_TemplateSyncProgress:
+		h.events.OnTemplateSyncProgress(ctx, nodeID, ev.TemplateSyncProgress)
+		return
+
+	case *services.DaemonEvent_TemplateApplyProgress:
+		h.events.OnTemplateApplyProgress(ctx, nodeID, ev.TemplateApplyProgress)
+		return
+
+	case *services.DaemonEvent_SftpLogin:
+		if h.sftpLogins != nil && ev.SftpLogin != nil {
+			go h.sftpLogins.TouchLastUsed(context.Background(), nodeID, ev.SftpLogin.GetUsername())
+		}
+		return
+
+	case *services.DaemonEvent_HardwareUpdate:
+		hardware := ev.HardwareUpdate
+		h.manager.UpdateHardwareSnapshot(nodeID, hardware)
+
+		params := db.UpsertNodeHardwareParams{ID: store.NewID(), NodeID: nodeID}
+		if cpu := hardware.GetCpu(); cpu != nil {
+			if model := cpu.GetModel(); model != "" {
+				params.CpuModel = &model
+			}
+			cores := cpu.GetCores()
+			params.CpuCores = &cores
+			threads := cpu.GetThreads()
+			params.CpuThreads = &threads
+			speed := cpu.GetSpeed()
+			params.CpuFrequencyMhz = &speed
+		}
+		if memory := hardware.GetMemory(); memory != nil {
+			total := memory.GetTotal()
+			params.TotalMemoryMb = &total
+			available := memory.GetAvailable()
+			params.AvailableMemoryMb = &available
+		}
+		if storage := hardware.GetStorage(); storage != nil {
+			total := int64(storage.GetTotal())
+			params.TotalDiskMb = &total
+			available := int64(storage.GetAvailable())
+			params.AvailableDiskMb = &available
+			params.DiskType = storage.Type
+		}
+		if system := hardware.GetSystem(); system != nil {
+			if os := system.GetOs(); os != "" {
+				params.Platform = &os
+			}
+			if kernel := system.GetKernel(); kernel != "" {
+				params.PlatformVersion = &kernel
+			}
+			if hostname := system.GetHostname(); hostname != "" {
+				params.Hostname = &hostname
+			}
+		}
+		if dctx.DaemonVersion != "" {
+			version := dctx.DaemonVersion
+			params.DaemonVersion = &version
+		}
+
+		if err := h.q.UpsertNodeHardware(ctx, params); err != nil {
+			h.log.Error("Failed to update node hardware:", "source", "rpc", "nodeId", nodeID, "error", err)
+			return
+		}
+
+		// Host inventory belongs in node_hardware only. Do not overwrite
+		// node_resources totals (allocation capacity from create/daemon config).
+		h.events.OnHardwareUpdate(ctx, nodeID, hardware)
+		h.events.OnNodeUpdated(ctx, nodeID)
+		return
+
+	default:
+		return
+	}
+}
+
+// Session ports daemonServiceHandlers.session.
+func (h *Handler) Session(ctx context.Context, stream *connect.BidiStream[services.DaemonEvent, services.ControlEvent]) error {
+	dctx, err := daemonauth.FromContext(ctx)
+	if err != nil {
+		return err
+	}
+	nodeID := dctx.NodeID
+	outbound := newControlQueue()
+
+	generation := h.registry.Register(nodeID, outbound.push, outbound.close)
+
+	h.log.Info(fmt.Sprintf("Daemon RPC session opened: %s", nodeID), "source", "rpc", "nodeId", nodeID, "generation", generation)
+	go h.onNodeConnect(nodeID)
+
+	// Keep reading the inbound stream even while business handlers run.
+	// control_responses are handled inline to resolve pending correlated
+	// requests; other events are serialized through businessCh (ports the
+	// TS businessChain promise chain).
+	readerDone := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+
+		business := newEventQueue()
+		businessDone := make(chan struct{})
+		go func() {
+			defer close(businessDone)
+			for {
+				event, ok := business.take()
+				if !ok {
+					return
+				}
+				h.HandleDaemonEvent(context.Background(), dctx, event)
+			}
+		}()
+
+		for {
+			event, err := stream.Receive()
+			if err != nil {
+				if !errors.Is(err, io.EOF) && ctx.Err() == nil && connect.CodeOf(err) != connect.CodeCanceled {
+					h.log.Error("Daemon session read error", "source", "rpc", "nodeId", nodeID, "error", err)
+				}
+				break
+			}
+			if _, ok := event.GetEvent().(*services.DaemonEvent_ControlResponse); ok {
+				h.HandleDaemonEvent(ctx, dctx, event)
+				continue
+			}
+			business.push(event)
+		}
+
+		business.close()
+		<-businessDone
+
+		outbound.close()
+		h.onNodeDisconnect(nodeID, generation)
+		h.log.Info(fmt.Sprintf("Daemon RPC session closed: %s", nodeID), "source", "rpc", "nodeId", nodeID, "generation", generation)
+	}()
+
+	for {
+		event, ok := outbound.take(ctx)
+		if !ok {
+			break
+		}
+		if err := stream.Send(event); err != nil {
+			break
+		}
+	}
+
+	<-readerDone
+	return nil
+}
+
+// RotateDaemonKeys ports daemonServiceHandlers.rotateDaemonKeys.
+func (h *Handler) RotateDaemonKeys(ctx context.Context, req *connect.Request[services.RotateDaemonKeysRequest]) (*connect.Response[services.RotateDaemonKeysResponse], error) {
+	dctx, err := daemonauth.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	nodeID := dctx.NodeID
+	newPublicKey := req.Msg.GetNewPublicKey()
+
+	if newPublicKey == "" || !strings.Contains(newPublicKey, "-----BEGIN PUBLIC KEY-----") {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid public key format"))
+	}
+
+	node, err := h.q.GetNodeByID(ctx, nodeID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("node not found or not registered"))
+	}
+	security, err := h.q.GetNodeSecurityByNodeID(ctx, nodeID)
+	if err != nil || !security.IsRegistered {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("node not found or not registered"))
+	}
+
+	if !h.secrets.HasMasterSecret() {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("server not properly initialized"))
+	}
+	masterSecret, err := h.secrets.MasterSecret()
+	if err != nil {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("server not properly initialized"))
+	}
+
+	backendPublicKey, backendPrivateKey, err := secrets.GenerateNodeKeyPair()
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	encryptedPrivateKey, err := secrets.EncryptNodePrivateKey(backendPrivateKey, masterSecret, nodeID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+
+	rotationDays := h.settings.GetNumber(ctx, "node.keyRotationDays", 90)
+	now := time.Now()
+	keyRotationDue := now.Add(time.Duration(rotationDays) * 24 * time.Hour)
+	fingerprint := secrets.KeyFingerprint(newPublicKey)
+
+	if err := h.q.RotateNodeSecurityKeys(ctx, db.RotateNodeSecurityKeysParams{
+		NodeID:            nodeID,
+		PublicKey:         &newPublicKey,
+		BackendPublicKey:  &backendPublicKey,
+		BackendPrivateKey: &encryptedPrivateKey,
+		KeyFingerprint:    &fingerprint,
+		KeyCreatedAt:      &now,
+		KeyRotationDue:    &keyRotationDue,
+	}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, connect.NewError(connect.CodeNotFound, errors.New("node not found or not registered"))
+		}
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+
+	h.log.Info(fmt.Sprintf("Keys rotated for node via RPC: %s (%s)", node.Name, nodeID))
+
+	return connect.NewResponse(&services.RotateDaemonKeysResponse{
+		BackendPublicKey: backendPublicKey,
+		KeyRotationDueAt: keyRotationDue.UTC().Format("2006-01-02T15:04:05.000Z"),
+	}), nil
+}

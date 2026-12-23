@@ -1,0 +1,177 @@
+import "./models.tsp";
+
+using TypeSpec.Http;
+using TypeSpec.OpenAPI;
+
+namespace AelionCloud.Api;
+
+@tag("Templates")
+@route("/templates")
+interface TemplateRoutes {
+  @get
+  @useAuth(BearerAuth)
+  @summary("List templates")
+  listTemplates(): ApiSuccess<RestTemplate[]> | ApiError;
+
+  @get
+  @route("/{id}")
+  @useAuth(BearerAuth)
+  @summary("Get template")
+  getTemplate(@path id: string): ApiSuccess<RestTemplate> | ApiError;
+
+  @post
+  @useAuth(BearerAuth)
+  @summary("Create template")
+  createTemplate(@body body: CreateTemplateRequest): ApiSuccess<RestTemplate> | ApiError;
+
+  @put
+  @route("/{id}")
+  @useAuth(BearerAuth)
+  @summary("Update template")
+  updateTemplate(@path id: string, @body body: UpdateTemplateRequest): ApiSuccess<RestTemplate> | ApiError;
+
+  @put
+  @route("/{id}/entrypoint")
+  @useAuth(BearerAuth)
+  @summary("Set entry point JAR")
+  setEntrypoint(@path id: string, @body body: TemplateEntrypointRequest): ApiSuccess<RestTemplate> | ApiError;
+
+  @delete
+  @route("/{id}")
+  @useAuth(BearerAuth)
+  @summary("Delete template")
+  deleteTemplate(@path id: string): ApiSuccess<EmptyData> | ApiError;
+
+  @post
+  @route("/{id}/files")
+  @useAuth(BearerAuth)
+  @summary("Upload template files")
+  uploadTemplateFiles(@path id: string): ApiSuccess<Record<unknown>> | ApiError;
+
+  @post
+  @route("/{id}/files/extract-zip")
+  @useAuth(BearerAuth)
+  @summary("Extract ZIP into template")
+  extractZip(@path id: string): ApiSuccess<Record<unknown>> | ApiError;
+
+  @get
+  @route("/{id}/files")
+  @useAuth(BearerAuth)
+  @summary("List template files")
+  listTemplateFiles(@path id: string): ApiSuccess<Record<unknown>[]> | ApiError;
+
+  @get
+  @route("/{id}/files/{path}")
+  @useAuth(BearerAuth)
+  @summary("Download template file")
+  downloadTemplateFile(@path id: string, @path path: string): unknown;
+
+  @get
+  @route("/{id}/files/{path}/content")
+  @useAuth(BearerAuth)
+  @summary("Read template file content")
+  readTemplateFileContent(
+    @path id: string,
+    @path path: string,
+  ): ApiSuccess<{ content: string }> | ApiError;
+
+  @put
+  @route("/{id}/files/{path}/content")
+  @useAuth(BearerAuth)
+  @summary("Write template file content")
+  writeTemplateFileContent(
+    @path id: string,
+    @path path: string,
+    @body body: TemplateFileContentRequest,
+  ): ApiSuccess<EmptyData> | ApiError;
+
+  @delete
+  @route("/{id}/files/{path}")
+  @useAuth(BearerAuth)
+  @summary("Delete template file")
+  deleteTemplateFile(@path id: string, @path path: string): ApiSuccess<EmptyData> | ApiError;
+
+  @post
+  @route("/{id}/files/move")
+  @useAuth(BearerAuth)
+  @summary("Move template file")
+  moveTemplateFile(@path id: string, @body body: TemplateMoveRequest): ApiSuccess<EmptyData> | ApiError;
+
+  @post
+  @route("/{id}/files/copy")
+  @useAuth(BearerAuth)
+  @summary("Copy template file or folder")
+  copyTemplateFile(@path id: string, @body body: FileMoveRequest): ApiSuccess<EmptyData> | ApiError;
+
+  @post
+  @route("/{id}/files/download-zip")
+  @useAuth(BearerAuth)
+  @summary("Download template paths as ZIP")
+  downloadTemplateZip(@path id: string, @body body: FileZipDownloadRequest): unknown;
+
+  @post
+  @route("/{id}/files/folder")
+  @useAuth(BearerAuth)
+  @summary("Create template folder")
+  createTemplateFolder(@path id: string, @body body: TemplateFolderRequest): ApiSuccess<EmptyData> | ApiError;
+
+  @get
+  @route("/{id}/manifest")
+  @useAuth(BearerAuth)
+  @summary("Get template manifest")
+  getManifest(@path id: string): ApiSuccess<Record<unknown>> | ApiError;
+
+  @get
+  @route("/{id}/sync-status")
+  @useAuth(BearerAuth)
+  @summary("Get node sync status")
+  syncStatus(@path id: string): ApiSuccess<Record<unknown>[]> | ApiError;
+
+  @post
+  @route("/{id}/sync")
+  @useAuth(BearerAuth)
+  @summary("Queue template sync job")
+  syncTemplate(@path id: string): ApiSuccess<RestJob> | ApiError;
+}
+
+@tag("Daemon Templates")
+@route("/daemon/templates")
+interface DaemonTemplateRoutes {
+  @get
+  @route("/{id}/files")
+  @summary("Download template file (daemon auth)")
+  daemonTemplateFile(@path id: string, @query path: string): unknown;
+
+  @get
+  @route("/{id}/archive")
+  @summary("Download template archive (daemon auth)")
+  daemonTemplateArchive(@path id: string): unknown;
+}
+
+@tag("Plugins")
+@route("/plugins")
+interface PluginRoutes {
+  @get
+  @route("/aelion")
+  @useAuth(BearerAuth)
+  @summary("List Aelion plugin packages and cache status")
+  listPlugins(): ApiSuccess<Record<unknown>[]> | ApiError;
+
+  @post
+  @route("/aelion/{packageId}/prefetch")
+  @useAuth(BearerAuth)
+  @summary("Queue plugin prefetch job")
+  prefetchPlugin(@path packageId: string, @body body: PluginPrefetchRequest): ApiSuccess<RestJob> | ApiError;
+
+  @delete
+  @route("/aelion/{packageId}/cache/{version}")
+  @useAuth(BearerAuth)
+  @summary("Delete cached plugin version")
+  deletePluginCache(@path packageId: string, @path version: string): ApiSuccess<EmptyData> | ApiError;
+
+  @delete
+  @route("/aelion/{packageId}/cache")
+  @useAuth(BearerAuth)
+  @summary("Clear plugin cache")
+  clearPluginCache(@path packageId: string, @query mode?: string): ApiSuccess<EmptyData> | ApiError;
+}

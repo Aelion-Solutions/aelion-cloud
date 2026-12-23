@@ -1,0 +1,140 @@
+// selfstatus.go ports backend/services/aero/self-status-cache.ts: the
+// last Aero self-status (MOTD/players) push per server.
+//
+// DEBT FIX vs TS: the TS cache is in-process (lost across scale-out /
+// restarts); this Go port moves it to Redis so it survives backend
+// restarts and works across multiple panel replicas. TTL-based expiry is
+// delegated to Redis (SET ... EX on every push, matching "any push
+// refreshes TTL"), so no manual staleness check is needed on read.
+package aero
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+)
+
+// AeroSelfStatusTTL ports AERO_SELF_STATUS_TTL_MS.
+const AeroSelfStatusTTL = 60 * time.Second
+
+func selfStatusKey(serverID string) string {
+	return "aero:selfstatus:" + serverID
+}
+
+// aeroSelfStatus is the Redis-serialized cache entry (ports AeroSelfStatus).
+type aeroSelfStatus struct {
+	Motd           string `json:"motd"`
+	CurrentPlayers *int32 `json:"currentPlayers,omitempty"`
+	MaxPlayers     *int32 `json:"maxPlayers,omitempty"`
+	UpdatedAtMs    int64  `json:"updatedAtMs"`
+}
+
+// AeroSelfStatusPatch ports AeroSelfStatusPatch. A nil Motd/CurrentPlayers/
+// MaxPlayers means "omitted" (keep previous value); a non-nil pointer
+// (including a pointer to "") means "explicitly set".
+type AeroSelfStatusPatch struct {
+	ServerID       string
+	Motd           *string
+	CurrentPlayers *int32
+	MaxPlayers     *int32
+}
+
+// RememberAeroSelfStatus ports rememberAeroSelfStatus: merge a self-status
+// push into the cache. Omitted fields keep prior values; any push refreshes
+// the TTL.
+func (s *Service) RememberAeroSelfStatus(ctx context.Context, patch AeroSelfStatusPatch) {
+	if patch.ServerID == "" || s.redis == nil {
+		return
+	}
+
+	var prev aeroSelfStatus
+	if raw, err := s.redis.Get(ctx, selfStatusKey(patch.ServerID)).Result(); err == nil {
+		_ = json.Unmarshal([]byte(raw), &prev)
+	}
+
+	next := aeroSelfStatus{
+		Motd:           prev.Motd,
+		CurrentPlayers: prev.CurrentPlayers,
+		MaxPlayers:     prev.MaxPlayers,
+		UpdatedAtMs:    time.Now().UnixMilli(),
+	}
+	if patch.Motd != nil {
+		next.Motd = *patch.Motd
+	}
+	if patch.CurrentPlayers != nil {
+		next.CurrentPlayers = patch.CurrentPlayers
+	}
+	if patch.MaxPlayers != nil {
+		next.MaxPlayers = patch.MaxPlayers
+	}
+
+	data, err := json.Marshal(next)
+	if err != nil {
+		return
+	}
+	s.redis.Set(ctx, selfStatusKey(patch.ServerID), data, AeroSelfStatusTTL)
+}
+
+// GetAeroSelfStatus ports getAeroSelfStatus.
+func (s *Service) GetAeroSelfStatus(ctx context.Context, serverID string) (aeroSelfStatus, bool) {
+	if s.redis == nil {
+		return aeroSelfStatus{}, false
+	}
+	raw, err := s.redis.Get(ctx, selfStatusKey(serverID)).Result()
+	if err != nil {
+		return aeroSelfStatus{}, false
+	}
+	var entry aeroSelfStatus
+	if err := json.Unmarshal([]byte(raw), &entry); err != nil {
+		return aeroSelfStatus{}, false
+	}
+	return entry, true
+}
+
+// ClearAeroSelfStatus ports clearAeroSelfStatus.
+func (s *Service) ClearAeroSelfStatus(ctx context.Context, serverID string) {
+	if s.redis == nil {
+		return
+	}
+	s.redis.Del(ctx, selfStatusKey(serverID))
+}
+
+// GetAeroSelfMotd ports getAeroSelfMotd: (motd, true) only when a non-empty
+// MOTD is cached.
+func (s *Service) GetAeroSelfMotd(ctx context.Context, serverID string) (string, bool) {
+	entry, ok := s.GetAeroSelfStatus(ctx, serverID)
+	if !ok || entry.Motd == "" {
+		return "", false
+	}
+	return entry.Motd, true
+}
+
+// AeroSelfStatusBody ports AeroSelfStatusBody (POST /self/status request).
+type AeroSelfStatusBody struct {
+	Motd           *string `json:"motd"`
+	CurrentPlayers *int32  `json:"currentPlayers"`
+	MaxPlayers     *int32  `json:"maxPlayers"`
+}
+
+// RecordAeroSelfStatus ports recordAeroSelfStatus.
+func (s *Service) RecordAeroSelfStatus(ctx context.Context, serverID string, body AeroSelfStatusBody) {
+	patch := AeroSelfStatusPatch{ServerID: serverID}
+	if body.Motd != nil {
+		patch.Motd = body.Motd
+	}
+	if body.CurrentPlayers != nil {
+		v := *body.CurrentPlayers
+		if v < 0 {
+			v = 0
+		}
+		patch.CurrentPlayers = &v
+	}
+	if body.MaxPlayers != nil {
+		v := *body.MaxPlayers
+		if v < 0 {
+			v = 0
+		}
+		patch.MaxPlayers = &v
+	}
+	s.RememberAeroSelfStatus(ctx, patch)
+}

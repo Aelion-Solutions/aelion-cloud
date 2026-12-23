@@ -1,0 +1,201 @@
+package rpc
+
+import (
+	"path/filepath"
+	"strings"
+
+	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/aero"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/server"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/servermetadata"
+)
+
+func handleEnsureAeroConfig(ev *services.ControlEvent_EnsureAeroConfig, respond respondFn) {
+	req := ev.EnsureAeroConfig
+	serverID := strings.TrimSpace(req.GetServerId())
+	if serverID == "" {
+		respond(false, "server_id is required", nil)
+		return
+	}
+	token := strings.TrimSpace(req.GetToken())
+	if token == "" {
+		respond(false, "token is required", nil)
+		return
+	}
+
+	meta := servermetadata.Load(serverID, 0)
+	if !aero.SoftwareSupportsAero(meta.Software) {
+		respond(false, "software does not support Aero", nil)
+		return
+	}
+
+	bind := strings.TrimSpace(req.GetControlBind())
+	if bind == "" {
+		bind = "127.0.0.1"
+	}
+	port := int(req.GetControlPort())
+	if port <= 0 {
+		port = 25580
+	}
+
+	cfg := aero.Config{
+		PanelURL:         strings.TrimSpace(req.GetPanelUrl()),
+		ServerID:         serverID,
+		Token:            token,
+		PanelInsecureSsl: req.GetPanelInsecureSsl(),
+		Control: aero.Control{
+			Enabled: req.GetControlEnabled(),
+			Bind:    bind,
+			Port:    port,
+			Token:   strings.TrimSpace(req.GetControlToken()),
+		},
+	}
+
+	serverPath := filepath.Join(config.C.Paths.Servers, serverID)
+	written, err := aero.EnsureConfig(serverPath, meta.Software, cfg, strings.TrimSpace(req.GetContentHash()))
+	if err != nil {
+		respond(false, err.Error(), nil)
+		return
+	}
+	respond(true, "", map[string]any{
+		"written":     written,
+		"contentHash": aero.HashConfig(cfg),
+	})
+}
+
+func handleAeroKickPlayer(ev *services.ControlEvent_AeroKickPlayer, respond respondFn) {
+	req := ev.AeroKickPlayer
+	serverID := strings.TrimSpace(req.GetServerId())
+	playerUUID := strings.TrimSpace(req.GetPlayerUuid())
+	if serverID == "" {
+		respond(false, "server_id is required", nil)
+		return
+	}
+	if playerUUID == "" {
+		respond(false, "player_uuid is required", nil)
+		return
+	}
+	serverPath := filepath.Join(config.C.Paths.Servers, serverID)
+	cfg, err := aero.ReadSidecar(serverPath)
+	if err != nil {
+		respond(false, "aero sidecar missing: "+err.Error(), nil)
+		return
+	}
+	if err := aero.NotifyKickPlayer(cfg, playerUUID, req.GetMessage()); err != nil {
+		respond(false, err.Error(), nil)
+		return
+	}
+	respond(true, "", map[string]any{"ok": true})
+}
+
+func handleAeroTransferPlayer(ev *services.ControlEvent_AeroTransferPlayer, respond respondFn) {
+	req := ev.AeroTransferPlayer
+	serverID := strings.TrimSpace(req.GetServerId())
+	playerUUID := strings.TrimSpace(req.GetPlayerUuid())
+	if serverID == "" {
+		respond(false, "server_id is required", nil)
+		return
+	}
+	if playerUUID == "" {
+		respond(false, "player_uuid is required", nil)
+		return
+	}
+	serverPath := filepath.Join(config.C.Paths.Servers, serverID)
+	cfg, err := aero.ReadSidecar(serverPath)
+	if err != nil {
+		respond(false, "aero sidecar missing: "+err.Error(), nil)
+		return
+	}
+	if err := aero.NotifyTransferPlayer(
+		cfg,
+		playerUUID,
+		req.GetProxyServerName(),
+		req.GetTargetServerId(),
+		req.GetTargetServerName(),
+		req.GetTargetGroupId(),
+		req.GetTargetGroupName(),
+	); err != nil {
+		respond(false, err.Error(), nil)
+		return
+	}
+	respond(true, "", map[string]any{"ok": true})
+}
+
+// aeroServerTracked reports whether the daemon's process manager currently
+// tracks the given server ID. Swappable in tests to simulate a running
+// process without spinning up a real JVM.
+var aeroServerTracked = func(serverID string) bool {
+	if server.Default == nil {
+		return false
+	}
+	_, tracked := server.Default.GetServerStatus(serverID)
+	return tracked
+}
+
+func handleAeroListPlayers(ev *services.ControlEvent_AeroListPlayers, respond respondFn) {
+	req := ev.AeroListPlayers
+	serverID := strings.TrimSpace(req.GetServerId())
+	if serverID == "" {
+		respond(false, "server_id is required", nil)
+		return
+	}
+	serverPath := filepath.Join(config.C.Paths.Servers, serverID)
+	cfg, err := aero.ReadSidecar(serverPath)
+	if err != nil {
+		// No sidecar and process not tracked ⇒ no players (orphan / wiped dir).
+		// Still fail closed when the process is tracked so we don't claim empty.
+		if !aeroServerTracked(serverID) {
+			respond(true, "", map[string]any{"players": []map[string]string{}})
+			return
+		}
+		respond(false, "aero sidecar missing: "+err.Error(), nil)
+		return
+	}
+	players, err := aero.NotifyListPlayers(cfg)
+	if err != nil {
+		respond(false, err.Error(), nil)
+		return
+	}
+	out := make([]map[string]string, 0, len(players))
+	for _, p := range players {
+		out = append(out, map[string]string{
+			"uuid": p.UUID,
+			"name": p.Name,
+		})
+	}
+	respond(true, "", map[string]any{"players": out})
+}
+
+func handleAeroFleetNotify(ev *services.ControlEvent_AeroFleetNotify, respond respondFn) {
+	req := ev.AeroFleetNotify
+	serverID := strings.TrimSpace(req.GetServerId())
+	if serverID == "" {
+		respond(false, "server_id is required", nil)
+		return
+	}
+	serverPath := filepath.Join(config.C.Paths.Servers, serverID)
+	cfg, err := aero.ReadSidecar(serverPath)
+	if err != nil {
+		respond(false, "aero sidecar missing: "+err.Error(), nil)
+		return
+	}
+	events := make([]aero.FleetNotifyEvent, 0, len(req.GetEvents()))
+	for _, e := range req.GetEvents() {
+		if e == nil {
+			continue
+		}
+		events = append(events, aero.FleetNotifyEvent{
+			ID:        strings.TrimSpace(e.GetId()),
+			Name:      strings.TrimSpace(e.GetName()),
+			Status:    strings.TrimSpace(e.GetStatus()),
+			GroupID:   strings.TrimSpace(e.GetGroupId()),
+			GroupName: strings.TrimSpace(e.GetGroupName()),
+		})
+	}
+	if err := aero.NotifyFleetNotify(cfg, events); err != nil {
+		respond(false, err.Error(), nil)
+		return
+	}
+	respond(true, "", map[string]any{"ok": true})
+}

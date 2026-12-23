@@ -1,0 +1,241 @@
+syntax = "proto3";
+
+package aelion.cloud.v2;
+
+import "google/protobuf/timestamp.proto";
+import "aelion/cloud/v2/types/server.proto";
+
+enum GroupScaleAction {
+  GROUP_SCALE_ACTION_UNSPECIFIED = 0;
+  GROUP_SCALE_ACTION_SCALE_UP = 1;
+  GROUP_SCALE_ACTION_SCALE_DOWN = 2;
+  GROUP_SCALE_ACTION_HOLD = 3;
+  GROUP_SCALE_ACTION_COOLDOWN = 4;
+  GROUP_SCALE_ACTION_ERROR = 5;
+}
+
+message GroupScaleEvent {
+
+  GroupScaleAction action = 1;
+  string message = 2;
+  optional double utilization = 3;
+  optional int32 current_instances = 4;
+  optional int32 desired_instances = 5;
+  google.protobuf.Timestamp timestamp = 6;
+}
+
+message GroupCapacityDrain {
+
+  google.protobuf.Timestamp started_at = 1;
+  optional string kick_message = 2;
+}
+
+message GroupTemplateSummary {
+
+  optional string id = 1;
+  string name = 2;
+  optional int32 revision = 3;
+  optional int32 file_count = 4;
+}
+
+enum TemplateRolloutMode {
+  TEMPLATE_ROLLOUT_MODE_UNSPECIFIED = 0;
+  TEMPLATE_ROLLOUT_MODE_GRADUAL = 1;
+  TEMPLATE_ROLLOUT_MODE_FULL = 2;
+}
+
+message GroupTemplatePendingRollout {
+
+  TemplateRolloutMode mode = 1;
+  string target_template_id = 2;
+  int32 target_revision = 3;
+  google.protobuf.Timestamp requested_at = 4;
+}
+
+message GroupTemplateDeployRollout {
+
+  TemplateRolloutMode mode = 1;
+  string target_template_id = 2;
+  int32 target_revision = 3;
+  google.protobuf.Timestamp started_at = 4;
+}
+
+message GroupTemplateDeploy {
+
+  string template_id = 1;
+  int32 revision = 2;
+  optional GroupTemplateDeployRollout rollout = 3;
+  optional GroupTemplatePendingRollout pending_rollout = 4;
+}
+
+enum GroupTemplateDriftReason {
+  GROUP_TEMPLATE_DRIFT_REASON_UNSPECIFIED = 0;
+  GROUP_TEMPLATE_DRIFT_REASON_REVISION = 1;
+  GROUP_TEMPLATE_DRIFT_REASON_TEMPLATE_SWITCH = 2;
+}
+
+message GroupTemplateDrift {
+
+  bool detected = 1;
+  optional GroupTemplateDriftReason reason = 2;
+  string current_template_id = 3;
+  int32 current_revision = 4;
+  string deployed_template_id = 5;
+  int32 deployed_revision = 6;
+  int32 stale_server_count = 7;
+  bool rollout_active = 8;
+  optional TemplateRolloutMode rollout_mode = 9;
+  int32 template_file_count = 10;
+  bool template_empty = 11;
+}
+
+message GroupTemplateSyncNode {
+
+  string node_id = 1;
+  string node_name = 2;
+  string status = 3;
+  optional int32 progress = 4;
+  optional string error = 5;
+}
+
+message GroupTemplateSync {
+
+  bool ready = 1;
+  repeated string required_node_ids = 2;
+  repeated GroupTemplateSyncNode nodes = 3;
+}
+
+message ScalingSchedule {
+
+  repeated int32 days_of_week = 1;
+  string start_time = 2;
+  string end_time = 3;
+  int32 min_instances = 4;
+  optional string timezone = 5;
+}
+
+enum ScalingMetric {
+  SCALING_METRIC_UNSPECIFIED = 0;
+  SCALING_METRIC_PLAYER_COUNT = 1;
+  SCALING_METRIC_UTILIZATION = 2;
+  SCALING_METRIC_AVAILABLE_SLOTS = 3;
+  SCALING_METRIC_TIME_BASED = 4;
+}
+
+message GroupScaling {
+
+  bool enabled = 1;
+  int32 min_instances = 2;
+  int32 max_instances = 3;
+  int32 min_non_empty = 4;
+  optional int32 target_players_per_server = 5;
+  ScalingMetric scaling_metric = 6;
+  double scale_up_threshold = 7;
+  double scale_down_threshold = 8;
+  int32 evaluation_period = 9;
+  int32 cooldown_period = 10;
+  int32 scale_up_increment = 11;
+  int32 scale_down_increment = 12;
+  repeated ScalingSchedule schedule = 13;
+  optional GroupScaleEvent last_scale_event = 14;
+  optional GroupCapacityDrain capacity_drain = 15;
+}
+
+message GroupServerConfig {
+
+  int32 memory = 1;
+  int32 max_players = 2;
+  optional string java_path = 3;
+  repeated string jvm_args = 4;
+  repeated string server_args = 5;
+  map<string, string> environment = 6;
+  bool auto_start = 7;
+  bool restart_on_crash = 8;
+  int32 max_restarts = 9;
+}
+
+message NodeSelector {
+
+  repeated string tags = 1;
+  repeated string exclude_nodes = 2;
+  repeated string preferred_nodes = 3;
+}
+
+enum PlayerDistributionStrategy {
+  PLAYER_DISTRIBUTION_STRATEGY_UNSPECIFIED = 0;
+  PLAYER_DISTRIBUTION_STRATEGY_FILL_FIRST = 1;
+  PLAYER_DISTRIBUTION_STRATEGY_BALANCE = 2;
+  PLAYER_DISTRIBUTION_STRATEGY_LOWEST_PING = 3;
+  PLAYER_DISTRIBUTION_STRATEGY_RANDOM = 4;
+  PLAYER_DISTRIBUTION_STRATEGY_ROUND_ROBIN = 5;
+}
+
+enum GroupStatus {
+  GROUP_STATUS_UNSPECIFIED = 0;
+  GROUP_STATUS_ACTIVE = 1;
+  GROUP_STATUS_PAUSED = 2;
+  GROUP_STATUS_SCALING = 3;
+  GROUP_STATUS_ERROR = 4;
+}
+
+enum StaticTemplatePolicy {
+  STATIC_TEMPLATE_POLICY_UNSPECIFIED = 0;
+  STATIC_TEMPLATE_POLICY_NONE = 1;
+  STATIC_TEMPLATE_POLICY_ON_ASSIGN = 2;
+  STATIC_TEMPLATE_POLICY_ENFORCE = 3;
+}
+
+enum GroupMode {
+  GROUP_MODE_UNSPECIFIED = 0;
+  GROUP_MODE_STATIC = 1;
+  GROUP_MODE_AUTOSCALED = 2;
+}
+
+message ServerGroup {
+
+  string id = 1;
+  string name = 2;
+  optional string description = 3;
+  ServerType type = 4;
+  string template_id = 5;
+  GroupScaling scaling = 6;
+  GroupServerConfig server_config = 7;
+  optional NodeSelector node_selector = 8;
+  PlayerDistributionStrategy player_distribution = 9;
+  GroupStatus status = 10;
+  repeated string servers = 11;
+  google.protobuf.Timestamp created_at = 12;
+  google.protobuf.Timestamp updated_at = 13;
+  StaticTemplatePolicy static_template_policy = 14;
+  GroupMode group_mode = 15;
+  optional int32 static_member_count = 16;
+  optional GroupTemplateSummary template = 17;
+  optional GroupTemplateDeploy template_deploy = 18;
+  optional GroupTemplateDrift template_drift = 19;
+  optional GroupTemplateSync template_sync = 20;
+}
+
+message CreateGroupRequest {
+
+  string name = 1;
+  optional string description = 2;
+  ServerType type = 3;
+  string template_id = 4;
+  GroupScaling scaling = 5;
+  GroupServerConfig server_config = 6;
+  optional NodeSelector node_selector = 7;
+  optional PlayerDistributionStrategy player_distribution = 8;
+}
+
+message UpdateGroupRequest {
+
+  optional string name = 1;
+  optional string description = 2;
+  optional ServerType type = 3;
+  optional string template_id = 4;
+  optional GroupScaling scaling = 5;
+  optional GroupServerConfig server_config = 6;
+  optional NodeSelector node_selector = 7;
+  optional PlayerDistributionStrategy player_distribution = 8;
+  optional GroupStatus status = 9;
+}

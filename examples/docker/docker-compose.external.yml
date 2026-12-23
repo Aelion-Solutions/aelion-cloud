@@ -1,0 +1,55 @@
+name: ${COMPOSE_PROJECT_NAME:-aelion-example-external}
+
+services:
+  panel:
+    image: ${PANEL_IMAGE:-ghcr.io/aelion-solutions/aelion-cloud/panel:latest}
+    container_name: aelion-panel
+    ports:
+      - "80:80"
+    environment:
+      AELION_ENV: production
+      PORT: "80"
+      SERVE_UI: "true"
+      TRUST_PROXY: "true"
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      DAEMON_RPC_ALLOW_CLEARTEXT: "true"
+      DATABASE_URL: ${DATABASE_URL:-}
+      REDIS_URL: ${REDIS_URL:-}
+      LOG_LEVEL: info
+    volumes:
+      - panel-data:/app/data
+      - panel-logs:/app/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  daemon:
+    image: ${DAEMON_IMAGE:-ghcr.io/aelion-solutions/aelion-cloud/daemon:latest}
+    container_name: aelion-daemon
+    ports:
+      - "25565-25575:25565-25575"
+    environment:
+      AELION_ENV: production
+      AELION_DATA_DIR: /app/data
+      AELION_PANEL_URL: ${AELION_PANEL_URL:-http://panel:80}
+      LOG_LEVEL: info
+    volumes:
+      - daemon-servers:/app/servers
+      - daemon-backups:/app/backups
+      - daemon-data:/app/data
+    depends_on:
+      panel:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  panel-data:
+  panel-logs:
+  daemon-servers:
+  daemon-backups:
+  daemon-data:

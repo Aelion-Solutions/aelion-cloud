@@ -1,0 +1,62 @@
+//go:build !windows
+
+package monitor
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"syscall"
+
+	"golang.org/x/sys/unix"
+)
+
+func hostMemoryMb() (total, available int32) {
+	var info syscall.Sysinfo_t
+	if err := syscall.Sysinfo(&info); err != nil {
+		return 0, 0
+	}
+	unit := uint64(info.Unit)
+	total = int32(info.Totalram * unit / (1024 * 1024))
+	available = int32((info.Freeram + info.Bufferram) * unit / (1024 * 1024))
+	return total, available
+}
+
+func hostDiskMb(path string) (total, available int32) {
+	var stat syscall.Statfs_t
+	if err := syscall.Statfs(path, &stat); err != nil {
+		return 0, 0
+	}
+	blockSize := uint64(stat.Bsize)
+	totalBytes := stat.Blocks * blockSize
+	availableBytes := stat.Bavail * blockSize
+	return int32(totalBytes / (1024 * 1024)), int32(availableBytes / (1024 * 1024))
+}
+
+func cpuModel() string {
+	return runtime.GOARCH + " host"
+}
+
+func systemOSLabel() string {
+	return runtime.GOOS + " " + runtime.GOARCH
+}
+
+func systemKernelVersion() string {
+	var uts unix.Utsname
+	if err := unix.Uname(&uts); err != nil {
+		return ""
+	}
+	return unix.ByteSliceToString(uts.Release[:])
+}
+
+func hostUptimeSec() int32 {
+	data, err := os.ReadFile("/proc/uptime")
+	if err != nil {
+		return 0
+	}
+	var uptime float64
+	if _, err := fmt.Sscanf(string(data), "%f", &uptime); err != nil {
+		return 0
+	}
+	return int32(uptime)
+}

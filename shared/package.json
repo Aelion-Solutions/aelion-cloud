@@ -1,0 +1,52 @@
+{
+  "name": "@aelion/shared",
+  "version": "0.8.0-nightly",
+  "author": "Variiuz (https://github.com/Variiuz)",
+  "description": "Shared types and utilities for Aelion Cloud",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./proto": {
+      "types": "./dist/proto.d.ts",
+      "default": "./dist/proto.js"
+    },
+    "./proto/v2": {
+      "types": "./dist/proto-v2.d.ts",
+      "default": "./dist/proto-v2.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "build:with-proto": "yarn proto:generate && yarn build",
+    "proto:generate": "cd .. && buf generate --timeout 120s && buf generate --template buf.gen.backend.yaml --timeout 120s",
+    "proto:lint": "cd .. && buf lint proto",
+    "clean": "node -e \"require('fs').rmSync('./dist',{recursive:true,force:true})\"",
+    "dev": "tsc --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:coverage:only": "vitest run --coverage",
+    "test:changed": "vitest run --changed"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "^1.72.0",
+    "@bufbuild/protoc-gen-es": "^2.13.0",
+    "@vitest/coverage-v8": "^4.1.10",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.10"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.13.0",
+    "@connectrpc/connect": "^2.1.1"
+  }
+}

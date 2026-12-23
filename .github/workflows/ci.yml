@@ -1,0 +1,682 @@
+name: CI
+
+# Branch policy:
+# - devel: smart path-filtered quality / tests / build. Node 24 only.
+#   Any change in a package (src or tests) runs that package's full suite.
+#   Test-only PRs skip build; spec/proto/shared-src/root/ci still fan out widely.
+# - main/master + release/** / release-please/**: always full gate.
+#   Package tests + build on Node 24; one Node 22 compat test job + one Node 22 build.
+#
+# Runners: GitHub-hosted ubuntu-latest (safe for public fork PRs).
+# Required check for protected branches: ci-complete
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - master
+      - devel
+      - 'release/**'
+      - 'release-please/**'
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - '.vscode/**'
+      - '.gitignore'
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      run_tests: ${{ steps.plan.outputs.run_tests }}
+      test_matrix: ${{ steps.plan.outputs.test_matrix }}
+      full_suite: ${{ steps.plan.outputs.full_suite }}
+      node_matrix: ${{ steps.plan.outputs.node_matrix }}
+      run_node22: ${{ steps.plan.outputs.run_node22 }}
+      run_quality: ${{ steps.plan.outputs.run_quality }}
+      run_proto: ${{ steps.plan.outputs.run_proto }}
+      run_shared: ${{ steps.plan.outputs.run_shared }}
+      run_backend: ${{ steps.plan.outputs.run_backend }}
+      run_frontend: ${{ steps.plan.outputs.run_frontend }}
+      run_daemon: ${{ steps.plan.outputs.run_daemon }}
+      run_build: ${{ steps.plan.outputs.run_build }}
+      need_shared_build: ${{ steps.plan.outputs.need_shared_build }}
+      need_go: ${{ steps.plan.outputs.need_go }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: dorny/paths-filter@7b450fff21473bca461d4b92ce414b9d0420d706 # v4
+        id: filter
+        with:
+          # Use git diff instead of the PR files API (pagination caps ~300 files).
+          token: ''
+          filters: |
+            code:
+              - 'backend/**/*.go'
+              - 'backend/go.mod'
+              - 'backend/go.sum'
+              - 'frontend/src/**'
+              - 'shared/src/**'
+              - 'daemon/**/*.go'
+              - 'daemon/go.mod'
+              - 'daemon/go.sum'
+              - 'frontend/tests/**'
+              - 'shared/tests/**'
+              - '**/package.json'
+              - '**/tsconfig.json'
+              - '**/*.{ts,tsx,js,mjs}'
+              - '!**/*.d.ts'
+              - '!**/*.test.{ts,tsx}'
+              - 'docker/Dockerfile*'
+              - 'scripts/**'
+              - '.github/workflows/**'
+              - 'spec/**'
+              - '*.{css,scss}'
+              - 'yarn.lock'
+            spec:
+              - 'spec/**'
+            proto:
+              - 'proto/**'
+              - 'buf.gen.yaml'
+              - 'buf.yaml'
+            shared:
+              - 'shared/**'
+            backend:
+              - 'backend/**'
+            frontend:
+              - 'frontend/**'
+            daemon:
+              - 'daemon/**'
+            shared_src:
+              - 'shared/src/**'
+              - 'shared/package.json'
+              - 'shared/tsconfig.json'
+              - 'shared/sdk/**'
+            shared_tests:
+              - 'shared/tests/**'
+              - 'shared/**/*.test.{ts,tsx}'
+              - 'shared/vitest.config.*'
+            backend_src:
+              - 'backend/**/*.go'
+              - '!backend/**/*_test.go'
+              - 'backend/go.mod'
+              - 'backend/go.sum'
+              - 'backend/.golangci.yml'
+              - 'backend/sqlc.yaml'
+            backend_tests:
+              - 'backend/**/*_test.go'
+            frontend_src:
+              - 'frontend/src/**'
+              - 'frontend/package.json'
+              - 'frontend/tsconfig.json'
+              - 'frontend/eslint.config.*'
+              - 'frontend/next.config.*'
+              - 'frontend/postcss.config.*'
+              - 'frontend/public/**'
+              - 'frontend/**/*.{css,scss}'
+            frontend_tests:
+              - 'frontend/tests/**'
+              - 'frontend/**/*.test.{ts,tsx}'
+              - 'frontend/vitest.config.*'
+            daemon_src:
+              - 'daemon/**/*.go'
+              - '!daemon/**/*_test.go'
+              - 'daemon/go.mod'
+              - 'daemon/go.sum'
+              - 'daemon/Makefile'
+              - 'daemon/.golangci.yml'
+              - 'daemon/scripts/**'
+            daemon_tests:
+              - 'daemon/**/*_test.go'
+            root:
+              # Lockfile / workspace roots only - random scripts/** edits must not
+              # fan out the full matrix (e.g. deleting a dead helper).
+              - 'package.json'
+              - 'yarn.lock'
+              - 'tsconfig.base.json'
+            ci:
+              - '.github/**'
+              # Scripts that define CI gates / hygiene still need a wide check.
+              - 'scripts/ci-test-blocks.mjs'
+              - 'scripts/check-repo-hygiene.mjs'
+      - name: Plan CI gates
+        id: plan
+        env:
+          # Full suite only for stable lines - never for devel.
+          CI_FULL_SUITE: ${{ (github.event_name == 'push' && (contains(fromJSON('["main","master"]'), github.ref_name) || startsWith(github.ref_name, 'release-please/') || startsWith(github.ref_name, 'release/'))) || (github.event_name == 'pull_request' && (contains(fromJSON('["main","master"]'), github.base_ref) || startsWith(github.base_ref, 'release-please/') || startsWith(github.base_ref, 'release/'))) }}
+          CHANGED_PROTO: ${{ steps.filter.outputs.proto }}
+          CHANGED_SPEC: ${{ steps.filter.outputs.spec }}
+          CHANGED_SHARED: ${{ steps.filter.outputs.shared }}
+          CHANGED_BACKEND: ${{ steps.filter.outputs.backend }}
+          CHANGED_FRONTEND: ${{ steps.filter.outputs.frontend }}
+          CHANGED_DAEMON: ${{ steps.filter.outputs.daemon }}
+          CHANGED_SHARED_SRC: ${{ steps.filter.outputs.shared_src }}
+          CHANGED_SHARED_TESTS: ${{ steps.filter.outputs.shared_tests }}
+          CHANGED_BACKEND_SRC: ${{ steps.filter.outputs.backend_src }}
+          CHANGED_BACKEND_TESTS: ${{ steps.filter.outputs.backend_tests }}
+          CHANGED_FRONTEND_SRC: ${{ steps.filter.outputs.frontend_src }}
+          CHANGED_FRONTEND_TESTS: ${{ steps.filter.outputs.frontend_tests }}
+          CHANGED_DAEMON_SRC: ${{ steps.filter.outputs.daemon_src }}
+          CHANGED_DAEMON_TESTS: ${{ steps.filter.outputs.daemon_tests }}
+          CHANGED_ROOT: ${{ steps.filter.outputs.root }}
+          CHANGED_CI: ${{ steps.filter.outputs.ci }}
+        run: node scripts/ci-test-blocks.mjs --github-output="$GITHUB_OUTPUT"
+
+  quality:
+    needs: [changes]
+    if: needs.changes.outputs.run_quality == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: postgresql://localhost:5432/ci_test
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      # setup-node before corepack: runners may have no system Node/corepack.
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Set up Go
+        # Hygiene always runs `yarn codegen` (includes sqlc). Proto plugins also need Go.
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.sum
+            daemon/go.sum
+
+      - name: Install sqlc
+        # Pin matches generated headers in backend/internal/store/db/*.sql.go
+        run: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+
+      - name: Install local proto plugins
+        # Hygiene always runs `yarn codegen` → proto:generate; plugins must be on PATH.
+        run: yarn proto:install-plugins
+
+      - name: Run repository hygiene check
+        run: node scripts/check-repo-hygiene.mjs
+
+      - name: Regenerate proto artifacts
+        if: needs.changes.outputs.run_proto == 'true'
+        run: yarn proto:generate
+
+      - name: Lint proto definitions
+        if: needs.changes.outputs.run_proto == 'true'
+        run: yarn proto:lint
+
+      - name: Verify generated files are in sync
+        if: needs.changes.outputs.run_proto == 'true'
+        run: git diff --exit-code shared/src/generated/ daemon/gen/go/ backend/gen/go/ || (echo '::error::Generated proto files are out of sync. Run `yarn proto:generate` and commit the changes.' && exit 1)
+
+      - name: Lint backend
+        if: needs.changes.outputs.run_backend == 'true'
+        run: yarn lint:backend
+
+      - name: Lint frontend
+        if: needs.changes.outputs.run_frontend == 'true'
+        run: yarn workspace @aelion/frontend lint
+
+      - name: Lint daemon
+        if: needs.changes.outputs.run_daemon == 'true'
+        run: yarn lint:daemon
+
+      - name: Restore shared build cache
+        if: needs.changes.outputs.need_shared_build == 'true'
+        uses: actions/cache@v6
+        with:
+          path: shared/dist
+          key: shared-dist-${{ hashFiles('shared/src/**', 'shared/tsconfig.json', 'tsconfig.base.json') }}
+          restore-keys: shared-dist-
+
+      - name: Build shared (prerequisite)
+        if: needs.changes.outputs.need_shared_build == 'true'
+        run: yarn build:shared
+
+      - name: Type-check shared
+        if: needs.changes.outputs.run_shared == 'true'
+        run: yarn workspace @aelion/shared typecheck
+
+      - name: Type-check backend
+        if: needs.changes.outputs.run_backend == 'true'
+        run: cd backend && go build ./...
+
+      - name: Type-check frontend
+        if: needs.changes.outputs.run_frontend == 'true'
+        run: yarn workspace @aelion/frontend typecheck
+
+      - name: Type-check daemon
+        if: needs.changes.outputs.run_daemon == 'true'
+        run: cd daemon && go build ./...
+
+  test:
+    needs: [changes, quality]
+    if: |
+      always() &&
+      (needs.quality.result == 'success' || needs.quality.result == 'skipped') &&
+      needs.changes.outputs.run_tests == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://localhost:5432/ci_test
+    strategy:
+      fail-fast: false
+      matrix:
+        block: ${{ fromJson(needs.changes.outputs.test_matrix) }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Restore shared build cache
+        uses: actions/cache@v6
+        with:
+          path: shared/dist
+          key: shared-dist-node24-${{ hashFiles('shared/src/**', 'shared/tsconfig.json', 'tsconfig.base.json') }}
+          restore-keys: |
+            shared-dist-node24-
+            shared-dist-
+
+      - name: Build shared (prerequisite)
+        run: yarn build:shared
+
+      - name: Set up Go
+        if: matrix.block == 'daemon' || matrix.block == 'backend'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.sum
+            daemon/go.sum
+
+      - name: Run daemon tests with coverage
+        if: matrix.block == 'daemon'
+        run: yarn test:daemon
+
+      - name: Run backend tests with coverage
+        if: matrix.block == 'backend'
+        run: yarn test:backend
+
+      - name: Run ${{ matrix.block }} tests with coverage
+        if: matrix.block != 'daemon' && matrix.block != 'backend'
+        run: yarn workspace @aelion/${{ matrix.block }} test:coverage:only
+
+      - name: Upload daemon coverage artifact
+        if: matrix.block == 'daemon'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-daemon-node24
+          path: daemon/coverage.out
+          retention-days: 1
+
+      - name: Upload backend coverage artifact
+        if: matrix.block == 'backend'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-backend-node24
+          path: backend/coverage.out
+          retention-days: 1
+
+      - name: Upload ${{ matrix.block }} coverage artifact
+        if: matrix.block != 'daemon' && matrix.block != 'backend'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-${{ matrix.block }}-node24
+          path: ${{ matrix.block }}/coverage/
+          retention-days: 1
+
+      - name: Upload daemon coverage to Codecov
+        if: matrix.block == 'daemon'
+        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          slug: Aelion-Solutions/aelion-cloud
+          files: daemon/coverage.out
+          flags: daemon,node24
+          fail_ci_if_error: false
+          verbose: true
+
+      - name: Upload backend coverage to Codecov
+        if: matrix.block == 'backend'
+        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          slug: Aelion-Solutions/aelion-cloud
+          files: backend/coverage.out
+          flags: backend,node24
+          fail_ci_if_error: false
+          verbose: true
+
+      - name: Upload ${{ matrix.block }} coverage to Codecov
+        if: matrix.block != 'daemon' && matrix.block != 'backend'
+        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          slug: Aelion-Solutions/aelion-cloud
+          files: ${{ matrix.block }}/coverage/lcov.info
+          flags: ${{ matrix.block }},node24
+          fail_ci_if_error: false
+          verbose: true
+
+  # Stable gate only: one install, all packages sequentially on Node 22.
+  test-node22:
+    needs: [changes, quality]
+    if: |
+      always() &&
+      (needs.quality.result == 'success' || needs.quality.result == 'skipped') &&
+      needs.changes.outputs.run_node22 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: postgresql://localhost:5432/ci_test
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Restore shared build cache
+        uses: actions/cache@v6
+        with:
+          path: shared/dist
+          key: shared-dist-node22-${{ hashFiles('shared/src/**', 'shared/tsconfig.json', 'tsconfig.base.json') }}
+          restore-keys: |
+            shared-dist-node22-
+            shared-dist-
+
+      - name: Build shared (prerequisite)
+        run: yarn build:shared
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.sum
+            daemon/go.sum
+
+      - name: Run all package tests on Node 22
+        env:
+          TEST_MATRIX: ${{ needs.changes.outputs.test_matrix }}
+        run: |
+          node --input-type=module <<'EOF'
+          import { execSync } from 'node:child_process';
+          const blocks = JSON.parse(process.env.TEST_MATRIX || '[]');
+          for (const block of blocks) {
+            console.log(`::group::Node 22 tests: ${block}`);
+            if (block === 'daemon') {
+              execSync('yarn test:daemon', {
+                stdio: 'inherit',
+                shell: true,
+              });
+            } else if (block === 'backend') {
+              execSync('yarn test:backend', {
+                stdio: 'inherit',
+                shell: true,
+              });
+            } else {
+              execSync(`yarn workspace @aelion/${block} test:coverage:only`, {
+                stdio: 'inherit',
+                shell: true,
+              });
+            }
+            console.log('::endgroup::');
+          }
+          EOF
+
+      - name: Upload Node 22 coverage artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-node22
+          path: |
+            shared/coverage/
+            frontend/coverage/
+            backend/coverage.out
+            daemon/coverage.out
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Upload Node 22 coverage to Codecov
+        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          slug: Aelion-Solutions/aelion-cloud
+          flags: node22
+          fail_ci_if_error: false
+          verbose: true
+
+  build:
+    needs: [changes, quality, test]
+    if: |
+      always() &&
+      (needs.quality.result == 'success' || needs.quality.result == 'skipped') &&
+      (needs.test.result == 'success' || needs.test.result == 'skipped') &&
+      needs.changes.outputs.run_build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://localhost:5432/ci_test
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Restore shared build cache
+        uses: actions/cache@v6
+        with:
+          path: shared/dist
+          key: shared-dist-node24-${{ hashFiles('shared/src/**', 'shared/tsconfig.json', 'tsconfig.base.json') }}
+          restore-keys: |
+            shared-dist-node24-
+            shared-dist-
+
+      - name: Build shared (prerequisite)
+        run: yarn build:shared
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.sum
+            daemon/go.sum
+
+      - name: Build all packages
+        run: yarn build
+
+      - name: Build daemon binaries
+        run: cd daemon && make build
+
+  build-node22:
+    needs: [changes, quality, test, test-node22]
+    if: |
+      always() &&
+      (needs.quality.result == 'success' || needs.quality.result == 'skipped') &&
+      (needs.test.result == 'success' || needs.test.result == 'skipped') &&
+      (needs.test-node22.result == 'success' || needs.test-node22.result == 'skipped') &&
+      needs.changes.outputs.run_node22 == 'true' &&
+      needs.changes.outputs.run_build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://localhost:5432/ci_test
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Restore shared build cache
+        uses: actions/cache@v6
+        with:
+          path: shared/dist
+          key: shared-dist-node22-${{ hashFiles('shared/src/**', 'shared/tsconfig.json', 'tsconfig.base.json') }}
+          restore-keys: |
+            shared-dist-node22-
+            shared-dist-
+
+      - name: Build shared (prerequisite)
+        run: yarn build:shared
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.sum
+            daemon/go.sum
+
+      - name: Build all packages
+        run: yarn build
+
+      - name: Build daemon binaries
+        run: cd daemon && make build
+
+  ci-complete:
+    name: ci-complete
+    needs: [changes, quality, test, test-node22, build, build-node22]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify CI results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          FULL_SUITE: ${{ needs.changes.outputs.full_suite }}
+          RUN_QUALITY: ${{ needs.changes.outputs.run_quality }}
+          RUN_TESTS: ${{ needs.changes.outputs.run_tests }}
+          RUN_BUILD: ${{ needs.changes.outputs.run_build }}
+          RUN_NODE22: ${{ needs.changes.outputs.run_node22 }}
+          QUALITY: ${{ needs.quality.result }}
+          TEST: ${{ needs.test.result }}
+          TEST_NODE22: ${{ needs.test-node22.result }}
+          BUILD: ${{ needs.build.result }}
+          BUILD_NODE22: ${{ needs.build-node22.result }}
+        run: |
+          require() {
+            name="$1"
+            result="$2"
+            allow_skip="${3:-false}"
+            if [ "$result" = "success" ]; then
+              return 0
+            fi
+            if [ "$allow_skip" = "true" ] && [ "$result" = "skipped" ]; then
+              return 0
+            fi
+            echo "::error::$name finished with $result"
+            exit 1
+          }
+
+          # Path planning must succeed. Empty outputs from a failed/skipped
+          # changes job must not make skipped quality/test/build look green.
+          if [ "$CHANGES" = "skipped" ]; then
+            echo "::error::changes job was skipped"
+            exit 1
+          fi
+          require changes "$CHANGES"
+
+          if [ "$CODE" = "true" ] && [ "$RUN_QUALITY" != "true" ] && [ "$RUN_TESTS" != "true" ] && [ "$RUN_BUILD" != "true" ]; then
+            echo "::error::code paths changed but no quality, test, or build job was scheduled"
+            exit 1
+          fi
+
+          if [ "$FULL_SUITE" = "true" ]; then
+            # main/master/release: Node 24 gates + Node 22 compat jobs.
+            require quality "$QUALITY"
+            require test "$TEST"
+            require test-node22 "$TEST_NODE22"
+            require build "$BUILD"
+            require build-node22 "$BUILD_NODE22"
+            exit 0
+          fi
+
+          # devel: require scheduled gates; allow skip when path filters omit them.
+          if [ "$RUN_QUALITY" = "true" ]; then
+            require quality "$QUALITY"
+          else
+            require quality "$QUALITY" true
+          fi
+
+          if [ "$RUN_TESTS" = "true" ]; then
+            require test "$TEST"
+          else
+            require test "$TEST" true
+          fi
+
+          require test-node22 "$TEST_NODE22" true
+          require build-node22 "$BUILD_NODE22" true
+
+          if [ "$RUN_BUILD" = "true" ]; then
+            require build "$BUILD"
+          else
+            require build "$BUILD" true
+          fi

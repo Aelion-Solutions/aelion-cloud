@@ -1,0 +1,31 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "node",
+  "include-component-in-tag": false,
+  "include-v-in-tag": true,
+  "bump-minor-pre-major": true,
+  "bump-patch-for-minor-pre-major": true,
+  "prerelease": true,
+  "versioning": "prerelease",
+  "prerelease-type": "rc",
+  "label": "rc-release",
+  "release-label": "rc-released",
+  "pull-request-title-pattern": "chore: RC ${version}",
+  "packages": {
+    ".": {
+      "package-name": "aelion-cloud",
+      "changelog-path": "CHANGELOG.rc.md",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "generic",
+          "path": "spec/project.tsp"
+        }
+      ]
+    }
+  }
+}

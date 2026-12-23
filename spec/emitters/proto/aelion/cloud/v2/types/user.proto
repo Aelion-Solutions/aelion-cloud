@@ -1,0 +1,156 @@
+syntax = "proto3";
+
+package aelion.cloud.v2;
+
+import "google/protobuf/timestamp.proto";
+
+message TokenPayload {
+
+  string user_id = 1;
+  string username = 2;
+  string role = 3;
+  optional string session_id = 4;
+}
+
+message User {
+
+  string id = 1;
+  string username = 2;
+  string email = 3;
+  optional string first_name = 4;
+  optional string last_name = 5;
+  optional string avatar_url = 6;
+  string role = 7;
+  repeated string permissions = 8;
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp updated_at = 10;
+  optional google.protobuf.Timestamp last_login = 11;
+  bool is_active = 12;
+  bool two_factor_enabled = 13;
+}
+
+message LoginRequest {
+
+  string username = 1;
+  string password = 2;
+  optional string totp_code = 3;
+}
+
+message LoginResponse {
+
+  User user = 1;
+  string access_token = 2;
+  string refresh_token = 3;
+  int32 expires_in = 4;
+  optional string expires_at = 5;
+  optional string refresh_expires_at = 6;
+  optional string session_id = 7;
+  optional bool requires_two_factor = 8;
+  optional string two_factor_token = 9;
+  optional bool requires_two_factor_setup = 10;
+  optional string recovery_key = 11;
+}
+
+message UserRoleDetails {
+
+  string id = 1;
+  string slug = 2;
+  string name = 3;
+  optional string color = 4;
+  optional int32 hierarchy = 5;
+}
+
+message Role {
+
+  string id = 1;
+  string name = 2;
+  string slug = 3;
+  optional string description = 4;
+  string color = 5;
+  repeated string permissions = 6;
+  int32 hierarchy = 7;
+  bool is_system = 8;
+  bool is_default = 9;
+  optional int32 user_count = 10;
+}
+
+enum PermissionResource {
+  PERMISSION_RESOURCE_UNSPECIFIED = 0;
+  PERMISSION_RESOURCE_SERVERS = 1;
+  PERMISSION_RESOURCE_SERVER_GROUPS = 2;
+  PERMISSION_RESOURCE_NODES = 3;
+  PERMISSION_RESOURCE_USERS = 4;
+  PERMISSION_RESOURCE_TEMPLATES = 5;
+  PERMISSION_RESOURCE_CONSOLE = 6;
+  PERMISSION_RESOURCE_FILES = 7;
+  PERMISSION_RESOURCE_SETTINGS = 8;
+}
+
+enum PermissionAction {
+  PERMISSION_ACTION_UNSPECIFIED = 0;
+  PERMISSION_ACTION_CREATE = 1;
+  PERMISSION_ACTION_READ = 2;
+  PERMISSION_ACTION_UPDATE = 3;
+  PERMISSION_ACTION_DELETE = 4;
+  PERMISSION_ACTION_EXECUTE = 5;
+}
+
+message Permission {
+
+  PermissionResource resource = 1;
+  repeated PermissionAction actions = 2;
+  optional string resource_id = 3;
+}
+
+message TwoFactorSetupResponse {
+
+  string secret = 1;
+  string qr_code_url = 2;
+  repeated string recovery_codes = 3;
+}
+
+message TwoFactorVerifyRequest {
+
+  string code = 1;
+}
+
+message TwoFactorStatusResponse {
+
+  bool enabled = 1;
+  optional google.protobuf.Timestamp verified_at = 2;
+  int32 recovery_codes_remaining = 3;
+}
+
+message UserSession {
+
+  string id = 1;
+  string user_id = 2;
+  optional string ip_address = 3;
+  optional string user_agent = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp expires_at = 6;
+  optional google.protobuf.Timestamp last_activity = 7;
+  bool is_current = 8;
+}
+
+message CreateUserRequest {
+
+  string username = 1;
+  string email = 2;
+  string password = 3;
+  optional string first_name = 4;
+  optional string last_name = 5;
+  optional string role_id = 6;
+  optional bool is_active = 7;
+}
+
+message UpdateUserRequest {
+
+  optional string username = 1;
+  optional string email = 2;
+  optional string password = 3;
+  optional string first_name = 4;
+  optional string last_name = 5;
+  optional string role_id = 6;
+  optional bool is_active = 7;
+}

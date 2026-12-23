@@ -1,0 +1,250 @@
+package routes
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
+	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/logs"
+	serverssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+)
+
+// RegisterJobs mounts /api/jobs (ports routes/jobs.ts).
+func (d *Deps) RegisterJobs(r chi.Router) {
+	if d.Jobs == nil {
+		return
+	}
+	log := applog.With("api")
+	disp := d.Jobs
+
+	canReadAllJobs := func(p *auth.Principal) bool {
+		return p != nil && (p.Role == "admin" || auth.HasAllPermissions([]string{"jobs.read.all"}, p.Permissions))
+	}
+
+	r.Route("/jobs", func(r chi.Router) {
+		r.Use(d.Auth.Authenticate)
+
+		r.With(d.Auth.Authorize("jobs.read")).Get("/", func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			filter := jobs.JobFilter{
+				Type: queryMulti(q, "type"), Status: queryMulti(q, "status"),
+				ResourceType: q.Get("resourceType"), ResourceID: q.Get("resourceId"),
+				Limit: queryInt(q, "limit", 50), Offset: queryInt(q, "offset", 0),
+			}
+			p := principal(r)
+			if canReadAllJobs(p) {
+				filter.CreatedBy = q.Get("createdBy")
+			} else if p != nil {
+				filter.CreatedBy = p.UserID
+			}
+			rows, err := disp.List(r.Context(), filter)
+			if err != nil {
+				log.Error("List jobs error", "error", err)
+				fetchError(w, "jobs")
+				return
+			}
+			respond.Success(w, rows)
+		})
+
+		r.With(d.Auth.Authorize("jobs.read")).Get("/stats", func(w http.ResponseWriter, r *http.Request) {
+			stats, err := disp.Stats(r.Context())
+			if err != nil {
+				fetchError(w, "job statistics")
+				return
+			}
+			respond.Success(w, stats)
+		})
+
+		r.With(d.Auth.Authorize("jobs.delete")).Post("/maintenance", func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Action          string `json:"action"`
+				StaleMinutes    int    `json:"staleMinutes"`
+				IncludeTerminal bool   `json:"includeTerminal"`
+			}
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			if body.StaleMinutes <= 0 {
+				body.StaleMinutes = 3
+			}
+			switch body.Action {
+			case "recover-tracking":
+				n, err := disp.RecoverStaleTracking(r.Context(), body.StaleMinutes)
+				if err != nil {
+					respond.Error(w, http.StatusInternalServerError, "MAINTENANCE_FAILED", "Failed to run jobs maintenance action")
+					return
+				}
+				respond.Success(w, map[string]any{"action": body.Action, "recovered": n, "staleMinutes": body.StaleMinutes})
+			case "recover-stale":
+				n, err := disp.RecoverStaleTracking(r.Context(), body.StaleMinutes)
+				if err != nil {
+					respond.Error(w, http.StatusInternalServerError, "MAINTENANCE_FAILED", "Failed to run jobs maintenance action")
+					return
+				}
+				respond.Success(w, map[string]any{
+					"action": body.Action, "recovered": n, "processingRecovered": 0,
+					"staleMinutes": body.StaleMinutes, "processingStaleMinutes": max(body.StaleMinutes, 35),
+				})
+			case "clear-terminal":
+				cleared, err := disp.ClearTerminal(r.Context())
+				if err != nil {
+					respond.Error(w, http.StatusInternalServerError, "MAINTENANCE_FAILED", "Failed to run jobs maintenance action")
+					return
+				}
+				respond.Success(w, map[string]any{"action": body.Action, "cleared": cleared})
+			case "clear-tracking":
+				cleared, err := disp.ClearTracking(r.Context(), body.IncludeTerminal)
+				if err != nil {
+					respond.Error(w, http.StatusInternalServerError, "MAINTENANCE_FAILED", "Failed to run jobs maintenance action")
+					return
+				}
+				respond.Success(w, map[string]any{"action": body.Action, "cleared": cleared, "includeTerminal": body.IncludeTerminal})
+			default:
+				respond.ValidationError(w, "Invalid action")
+			}
+		})
+
+		r.With(d.Auth.Authorize("jobs.read")).Get("/{id}", func(w http.ResponseWriter, r *http.Request) {
+			row, err := disp.Get(r.Context(), chi.URLParam(r, "id"))
+			if err != nil {
+				if err == pgx.ErrNoRows {
+					respond.NotFound(w, "Job")
+					return
+				}
+				fetchError(w, "job")
+				return
+			}
+			p := principal(r)
+			if !canReadAllJobs(p) && p != nil {
+				createdBy, _ := row["createdBy"].(string)
+				if createdBy != p.UserID {
+					respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Permission denied: jobs.read.all required")
+					return
+				}
+			}
+			respond.Success(w, row)
+		})
+
+		r.With(d.Auth.Authorize("jobs.create")).Post("/", func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Type, ResourceType, ResourceID string
+				Payload                        map[string]any
+				Priority, MaxAttempts          *int
+			}
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			p := principal(r)
+			jobType := db.JobType(body.Type)
+			gate := jobs.CreateGateFor(jobType)
+			if gate.Executable {
+				if p == nil {
+					respond.Unauthorized(w, "")
+					return
+				}
+				if jobCreateExtraPermDenied(p, gate) {
+					respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Permission denied: "+gate.ExtraPerm+" required")
+					return
+				}
+				if gate.Scope != jobs.ResourceNone && strings.TrimSpace(body.ResourceID) == "" {
+					respond.ValidationError(w, "resourceId is required for "+string(jobType))
+					return
+				}
+				switch gate.Scope {
+				case jobs.ResourceServer:
+					if !ensureServerAccess(w, r, d.ServersAccess, body.ResourceID, serverssvc.AccessOperator) {
+						return
+					}
+				case jobs.ResourceGroup:
+					if !ensureGroupAccess(w, r, d.ServersAccess, body.ResourceID, serverssvc.AccessOperator) {
+						return
+					}
+				}
+			}
+			idempotencyKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+			var createdBy *string
+			if p != nil {
+				createdBy = &p.UserID
+			}
+			var messageID *string
+			if idempotencyKey != "" {
+				messageID = &idempotencyKey
+			}
+			row, err := d.Jobs.CreateFromREST(r.Context(), jobType, body.Payload, jobs.DispatchOptions{
+				Priority: intOr(body.Priority, 5), MaxAttempts: intOr(body.MaxAttempts, 3),
+				ResourceType: strPtrOrNil(body.ResourceType), ResourceID: strPtrOrNil(body.ResourceID),
+				CreatedBy: createdBy, MessageID: messageID,
+			})
+			if err != nil {
+				respond.Error(w, http.StatusInternalServerError, "JOB_CREATE_FAILED", "Failed to create job")
+				return
+			}
+			if d.Logs != nil && p != nil {
+				_, _ = d.Logs.CreateSystemLog(r.Context(), logs.CreateSystemLogInput{
+					Source: "jobs", Level: "info", Message: "Job created: " + string(jobType),
+					Context: map[string]any{"jobId": row.ID, "type": jobType, "createdBy": p.UserID},
+				})
+			}
+			rec, _ := disp.Get(r.Context(), row.ID)
+			respond.Created(w, rec)
+		})
+
+		r.With(d.Auth.Authorize("jobs.delete")).Delete("/{id}", func(w http.ResponseWriter, r *http.Request) {
+			p := principal(r)
+			var by *string
+			if p != nil {
+				by = &p.UserID
+			}
+			ok, err := disp.Cancel(r.Context(), chi.URLParam(r, "id"), by)
+			if err != nil {
+				if err == pgx.ErrNoRows {
+					respond.BadRequest(w, "Failed to cancel job - it may not exist or is already completed", "CANCEL_FAILED")
+					return
+				}
+				respond.Error(w, http.StatusInternalServerError, "CANCEL_FAILED", "Failed to cancel job")
+				return
+			}
+			_ = ok
+			rec, _ := disp.Get(r.Context(), chi.URLParam(r, "id"))
+			respond.Success(w, rec)
+		})
+
+		r.With(d.Auth.Authorize("jobs.delete")).Post("/cleanup", func(w http.ResponseWriter, r *http.Request) {
+			days := queryInt(r.URL.Query(), "olderThanDays", 30)
+			n, err := disp.Cleanup(r.Context(), days)
+			if err != nil {
+				fetchError(w, "jobs")
+				return
+			}
+			respond.Success(w, map[string]any{"deleted": n})
+		})
+	})
+}
+
+func intOr(v *int, def int) int {
+	if v == nil {
+		return def
+	}
+	return *v
+}
+
+func strPtrOrNil(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func max(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}

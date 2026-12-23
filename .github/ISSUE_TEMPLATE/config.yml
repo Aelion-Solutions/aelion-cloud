@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Usage and contribution guide
+    url: https://github.com/Aelion-Solutions/aelion-cloud/blob/devel/docs/CONTRIBUTING.md
+    about: Check setup, workflow, and pull request expectations first.

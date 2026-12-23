@@ -1,0 +1,170 @@
+syntax = "proto3";
+
+package aelion.cloud.v2;
+
+import "google/protobuf/timestamp.proto";
+
+enum SnapshotStatus {
+  SNAPSHOT_STATUS_UNSPECIFIED = 0;
+  SNAPSHOT_STATUS_PENDING = 1;
+  SNAPSHOT_STATUS_COMPLETED = 2;
+  SNAPSHOT_STATUS_FAILED = 3;
+  SNAPSHOT_STATUS_CORRUPTED = 4;
+  SNAPSHOT_STATUS_AVAILABLE = 5;
+  SNAPSHOT_STATUS_DELETED = 6;
+  SNAPSHOT_STATUS_RESTORED = 7;
+}
+
+enum SnapshotOffsiteStatus {
+  SNAPSHOT_OFFSITE_STATUS_UNSPECIFIED = 0;
+  SNAPSHOT_OFFSITE_STATUS_NOT_CONFIGURED = 1;
+  SNAPSHOT_OFFSITE_STATUS_PENDING = 2;
+  SNAPSHOT_OFFSITE_STATUS_UPLOADED = 3;
+  SNAPSHOT_OFFSITE_STATUS_FAILED = 4;
+}
+message ServerSnapshot {
+
+  string id = 1;
+  string server_id = 2;
+  optional string snapshot_id = 3;
+  optional string daemon_snapshot_id = 4;
+  optional string server_name = 5;
+  google.protobuf.Timestamp timestamp = 6;
+  optional int64 size_bytes = 7;
+  string path = 8;
+  bool compressed = 9;
+  optional bool include_worlds = 10;
+  SnapshotStatus status = 11;
+  optional string error = 12;
+  google.protobuf.Timestamp created_at = 13;
+}
+
+message CreateSnapshotRequest {
+
+  string server_id = 1;
+  optional string snapshot_id = 2;
+  optional bool include_worlds = 3;
+  optional bool include_logs = 4;
+  optional bool include_cache = 5;
+  optional bool compressed = 6;
+}
+
+message ListSnapshotsRequest {
+
+  string server_id = 1;
+}
+
+message ListSnapshotsResponse {
+
+  repeated ServerSnapshot snapshots = 1;
+}
+
+message RestoreSnapshotRequest {
+
+  string server_id = 1;
+  string snapshot_id = 2;
+  optional bool verify = 3;
+  optional bool auto_start = 4;
+}
+
+message DeleteSnapshotRequest {
+
+  string server_id = 1;
+  string snapshot_id = 2;
+}
+
+message SnapshotStatsRequest {
+
+  string server_id = 1;
+}
+
+message SnapshotStatsResponse {
+
+  int32 count = 1;
+  int64 total_bytes = 2;
+}
+
+message SnapshotScheduleSettings {
+
+  bool enabled = 1;
+  int32 interval_minutes = 2;
+  bool include_worlds = 3;
+  bool include_logs = 4;
+  bool include_cache = 5;
+  optional google.protobuf.Timestamp last_run_at = 6;
+}
+
+message SnapshotOffsiteConfig {
+
+  string provider = 1;
+  string bucket = 2;
+  optional string region = 3;
+  optional string endpoint = 4;
+  string access_key_id = 5;
+  string secret_access_key = 6;
+}
+
+message SnapshotOffsiteSettings {
+
+  bool enabled = 1;
+  optional string target = 2;
+  optional SnapshotOffsiteConfig config = 3;
+}
+
+message GetSnapshotSettingsResponse {
+
+  SnapshotScheduleSettings schedule = 1;
+  SnapshotOffsiteSettings offsite = 2;
+}
+
+message SnapshotOffsiteSettingsUpdate {
+
+  optional bool enabled = 1;
+  optional string target = 2;
+  optional SnapshotOffsiteConfig config = 3;
+}
+
+message UpdateSnapshotSettingsRequest {
+
+  optional SnapshotScheduleSettings schedule = 1;
+  optional SnapshotOffsiteSettingsUpdate offsite = 2;
+}
+
+message UpdateSnapshotSettingsResponse {
+
+  SnapshotScheduleSettings schedule = 1;
+  SnapshotOffsiteSettings offsite = 2;
+}
+
+message RestoreSnapshotSteps {
+
+  bool stopped = 1;
+  bool restored = 2;
+  bool verified = 3;
+  bool started = 4;
+}
+
+message SnapshotVerificationResult {
+
+  bool valid = 1;
+  optional string error = 2;
+  optional int64 size_bytes = 3;
+  optional int32 file_count = 4;
+}
+
+enum SnapshotRestoreStatus {
+  SNAPSHOT_RESTORE_STATUS_UNSPECIFIED = 0;
+  SNAPSHOT_RESTORE_STATUS_IN_PROGRESS = 1;
+  SNAPSHOT_RESTORE_STATUS_COMPLETED = 2;
+  SNAPSHOT_RESTORE_STATUS_FAILED = 3;
+  SNAPSHOT_RESTORE_STATUS_VERIFIED = 4;
+}
+
+message RestoreSnapshotResponse {
+
+  string snapshot_id = 1;
+  SnapshotRestoreStatus status = 2;
+  optional RestoreSnapshotSteps steps = 3;
+  optional SnapshotVerificationResult verification = 4;
+  optional string error = 5;
+}

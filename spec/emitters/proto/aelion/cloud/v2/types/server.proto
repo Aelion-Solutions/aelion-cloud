@@ -1,0 +1,296 @@
+syntax = "proto3";
+
+package aelion.cloud.v2;
+
+import "google/protobuf/timestamp.proto";
+
+enum ServerType {
+  SERVER_TYPE_UNSPECIFIED = 0;
+  SERVER_TYPE_JAVA = 1;
+  SERVER_TYPE_PROXY = 2;
+  SERVER_TYPE_LOBBY = 3;
+  SERVER_TYPE_GAME = 4;
+  SERVER_TYPE_CUSTOM = 5;
+}
+
+enum ServerSoftware {
+  SERVER_SOFTWARE_UNSPECIFIED = 0;
+  SERVER_SOFTWARE_PAPER = 1;
+  SERVER_SOFTWARE_SPIGOT = 2;
+  SERVER_SOFTWARE_VELOCITY = 3;
+  SERVER_SOFTWARE_BUNGEECORD = 4;
+  SERVER_SOFTWARE_FORGE = 5;
+  SERVER_SOFTWARE_FABRIC = 6;
+  SERVER_SOFTWARE_VANILLA = 7;
+  SERVER_SOFTWARE_CUSTOM = 8;
+}
+
+enum ServerStatus {
+  SERVER_STATUS_UNSPECIFIED = 0;
+  SERVER_STATUS_STOPPED = 1;
+  SERVER_STATUS_STARTING = 2;
+  SERVER_STATUS_RUNNING = 3;
+  SERVER_STATUS_STOPPING = 4;
+  SERVER_STATUS_CRASHED = 5;
+  SERVER_STATUS_RESTARTING = 6;
+  SERVER_STATUS_ERROR = 7;
+  SERVER_STATUS_PROVISIONING = 8;
+}
+
+enum ServerManagementType {
+  SERVER_MANAGEMENT_TYPE_UNSPECIFIED = 0;
+  SERVER_MANAGEMENT_TYPE_STANDALONE = 1;
+  SERVER_MANAGEMENT_TYPE_GROUP = 2;
+}
+
+enum ServerAccessLevel {
+  SERVER_ACCESS_LEVEL_UNSPECIFIED = 0;
+  SERVER_ACCESS_LEVEL_VIEWER = 1;
+  SERVER_ACCESS_LEVEL_OPERATOR = 2;
+  SERVER_ACCESS_LEVEL_OWNER = 3;
+}
+message Server {
+
+  string id = 1;
+  string name = 2;
+  optional string group_id = 3;
+  string node_id = 4;
+  ServerType type = 5;
+  ServerSoftware software = 6;
+  string version = 7;
+  bool proxy_mode = 8;
+  ServerStatus status = 9;
+  ServerManagementType management_type = 10;
+  int32 port = 11;
+  int32 memory = 12;
+  optional int32 disk = 13;
+  optional double cores = 14;
+  int32 max_players = 15;
+  int32 current_players = 16;
+  optional string template_id = 17;
+  optional string java_path = 18;
+  repeated string jvm_args = 19;
+  repeated string server_args = 20;
+  map<string, string> environment = 21;
+  bool auto_start = 22;
+  bool restart_on_crash = 23;
+  int32 max_restarts = 24;
+  google.protobuf.Timestamp created_at = 25;
+  google.protobuf.Timestamp updated_at = 26;
+  optional google.protobuf.Timestamp started_at = 27;
+  optional google.protobuf.Timestamp stopped_at = 28;
+}
+
+message ServerStats {
+
+  string server_id = 1;
+  double cpu = 2;
+  int32 memory = 3;
+  int32 memory_max = 4;
+  optional double tps = 5;
+  int32 players = 6;
+  int32 uptime = 7;
+  google.protobuf.Timestamp timestamp = 8;
+}
+
+message ServerStatusEvent {
+
+  string server_id = 1;
+  ServerStatus status = 2;
+  optional string reason = 3;
+  optional int32 exit_code = 4;
+  optional string signal = 5;
+  optional int64 boot_duration_ms = 6;
+}
+
+message ServerStartConfig {
+
+  string id = 1;
+  string name = 2;
+  int32 port = 3;
+  int32 memory = 4;
+  string java_path = 5;
+  repeated string jvm_args = 6;
+  repeated string server_args = 7;
+  map<string, string> environment = 8;
+  bool restart_on_crash = 9;
+  int32 max_restarts = 10;
+}
+
+message CreateServerRequest {
+
+  string name = 1;
+  optional string group_id = 2;
+  optional string node_id = 3;
+  optional ServerType type = 4;
+  optional ServerSoftware software = 5;
+  optional string version = 6;
+  optional bool proxy_mode = 7;
+  optional int32 port = 8;
+  int32 memory = 9;
+  optional int32 disk = 10;
+  optional double cores = 11;
+  optional int32 max_players = 12;
+  optional string template_id = 13;
+  optional string java_path = 14;
+  repeated string jvm_args = 15;
+  repeated string server_args = 16;
+  map<string, string> environment = 17;
+  optional bool auto_start = 18;
+  optional bool restart_on_crash = 19;
+  optional int32 max_restarts = 20;
+}
+
+message UpdateServerRequest {
+
+  optional string name = 1;
+  optional string group_id = 2;
+  optional bool proxy_mode = 3;
+  optional int32 memory = 4;
+  optional int32 disk = 5;
+  optional double cores = 6;
+  optional int32 max_players = 7;
+  optional string java_path = 8;
+  repeated string jvm_args = 9;
+  repeated string server_args = 10;
+  map<string, string> environment = 11;
+  optional bool auto_start = 12;
+  optional bool restart_on_crash = 13;
+  optional int32 max_restarts = 14;
+}
+
+message ProvisionProgress {
+
+  string node_id = 1;
+  string server_id = 2;
+  optional string stage = 3;
+  int32 progress = 4;
+  optional string message = 5;
+}
+
+// Role of a child server registered on a proxy (Velocity/BungeeCord).
+enum ProxyRelationRole {
+  PROXY_RELATION_ROLE_UNSPECIFIED = 0;
+  PROXY_RELATION_ROLE_BACKEND = 1;
+  PROXY_RELATION_ROLE_LOBBY = 2;
+  PROXY_RELATION_ROLE_TRY = 3;
+}
+
+message ProxyBackend {
+
+  string name = 1;
+  string address = 2; // host:port reachable from the proxy JVM
+  ProxyRelationRole role = 3;
+  // Panel group id when this backend is group-managed (lobby/game fleets).
+  optional string group_id = 4;
+  // Group player-distribution tactic for initial join / transfers:
+  // fill_first | balance | random | round_robin | lowest_ping.
+  optional string player_distribution = 5;
+  // Soft capacity ceiling from panel (Aero may prefer live proxy counts).
+  optional int32 max_players = 6;
+  // Panel snapshot of online players (stale between syncs).
+  optional int32 current_players = 7;
+  // Panel joinability hint (running and under max). Game plugins may later
+  // override soft-full / premium rules via Aero control APIs.
+  optional bool joinable = 8;
+}
+
+message UpdateProxyBackendsRequest {
+
+  string server_id = 1; // proxy server on this node
+  repeated ProxyBackend backends = 2;
+}
+
+// Replace only the server JAR (keep world/plugins/config). Used for version switches.
+message ReplaceServerJarRequest {
+
+  string server_id = 1;
+  ServerSoftware software = 2;
+  string version = 3;
+  optional string custom_jar_url = 4;
+}
+
+// Ensure Velocity modern player-info forwarding; returns secret in ControlResponse payload.
+message EnsureVelocityForwardingRequest {
+
+  string server_id = 1;
+}
+
+// Ensure Aelion Aero identity (aero.ae + sidecar) match content_hash.
+// Daemon hashes/compares local files and writes when missing or mismatched.
+// content_hash is sha256 hex of the canonical JSON
+// {"panelUrl","serverId","token","panelInsecureSsl","control":{"enabled","bind","port","token"}}.
+message EnsureAeroConfigRequest {
+
+  string server_id = 1;
+  string content_hash = 2;
+  string panel_url = 3;
+  string token = 4;
+  bool control_enabled = 5;
+  string control_bind = 6;
+  int32 control_port = 7;
+  string control_token = 8;
+  bool panel_insecure_ssl = 9;
+}
+
+// Kick a player via localhost Aero control API (POST /v1/players/kick).
+message AeroKickPlayerRequest {
+
+  string server_id = 1;
+  string player_uuid = 2;
+  string message = 3;
+}
+
+// Transfer a player via localhost Aero control API (POST /v1/players/transfer).
+message AeroTransferPlayerRequest {
+
+  string server_id = 1;
+  string player_uuid = 2;
+  string proxy_server_name = 3;
+  string target_server_id = 4;
+  string target_server_name = 5;
+  string target_group_id = 6;
+  string target_group_name = 7;
+}
+
+// List online players via localhost Aero control API (GET /v1/players).
+message AeroListPlayersRequest {
+
+  string server_id = 1;
+}
+
+message AeroPlayerEntry {
+
+  string uuid = 1;
+  string name = 2;
+}
+
+message AeroListPlayersResponse {
+
+  repeated AeroPlayerEntry players = 1;
+}
+
+// Push fleet lifecycle chat to a proxy Aero (POST /v1/fleet-notify).
+message AeroFleetNotifyEvent {
+
+  string id = 1;
+  string name = 2;
+  string status = 3;
+  string group_id = 4;
+  string group_name = 5;
+}
+
+message AeroFleetNotifyRequest {
+
+  string server_id = 1;
+  repeated AeroFleetNotifyEvent events = 2;
+}
+
+// Configure Paper (etc.) for Velocity modern forwarding (paper-global.yml proxies.velocity).
+message ConfigureBackendProxyModeRequest {
+
+  string server_id = 1;
+  bool enabled = 2;
+  string forwarding_secret = 3;
+  bool velocity_online_mode = 4;
+}

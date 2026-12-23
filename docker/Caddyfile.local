@@ -1,0 +1,74 @@
+{
+	# Local-dev PKI: default leaf is 12h and intermediate is 7d, which
+	# breaks Brave/Chromium + HSTS whenever the short-lived leaf expires.
+	# Root max is 3600d; intermediate/leaf must stay under that.
+	pki {
+		ca local {
+			intermediate_lifetime 3590d
+		}
+	}
+}
+
+http://{$LOCAL_DEV_DOMAIN:aelion.localhost}:{$LOCAL_DEV_HTTP_PORT:3080} {
+	redir https://{$LOCAL_DEV_DOMAIN:aelion.localhost}:{$LOCAL_DEV_HTTPS_PORT:3443}{uri} permanent
+}
+
+https://{$LOCAL_DEV_DOMAIN:aelion.localhost}:{$LOCAL_DEV_HTTPS_PORT:3443} {
+	tls {
+		issuer internal {
+			lifetime 3500d
+		}
+	}
+
+	encode gzip zstd
+
+	header {
+		X-Frame-Options "SAMEORIGIN"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy host.docker.internal:3001 {
+			header_up Host {host}
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto https
+		}
+	}
+
+	handle /health {
+		reverse_proxy host.docker.internal:3001 {
+			header_up Host {host}
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto https
+		}
+	}
+
+	handle /rpc/aelion.cloud.v2.DaemonService* {
+		reverse_proxy host.docker.internal:3002 {
+			transport http {
+				versions h2c
+			}
+			header_up Host {host}
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto https
+		}
+	}
+
+	handle /rpc/* {
+		reverse_proxy host.docker.internal:3001 {
+			header_up Host {host}
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto https
+		}
+	}
+
+	handle {
+		reverse_proxy host.docker.internal:3000 {
+			header_up Host {host}
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto https
+		}
+	}
+}

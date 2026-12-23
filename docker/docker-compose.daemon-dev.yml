@@ -1,0 +1,54 @@
+# Standalone daemon for local dev - connects to a panel already running on the host.
+#
+# First node (default ports 25576–25586 → container 25565–25575):
+#   AELION_TOKEN=<token> docker compose -f docker/docker-compose.daemon-dev.yml up -d --build
+#
+# Second node on the same host (isolated data + offset game ports):
+#   COMPOSE_PROJECT_NAME=aelion-daemon-2 \
+#   DAEMON_CONTAINER_NAME=aelion-daemon-2 \
+#   DAEMON_GAME_PORT_START=25587 \
+#   DAEMON_GAME_PORT_END=25597 \
+#   AELION_TOKEN=<token2> \
+#   docker compose -f docker/docker-compose.daemon-dev.yml up -d --build
+#
+# One-shot register without starting:
+#   docker compose -f docker/docker-compose.daemon-dev.yml run --rm daemon \
+#     daemonctl register --token <token> --panel-url http://host.docker.internal:8080
+
+name: ${COMPOSE_PROJECT_NAME:-aelion-daemon-dev}
+
+services:
+  daemon:
+    image: ${DAEMON_IMAGE:-aelion-cloud/daemon:dev}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.daemon
+    container_name: ${DAEMON_CONTAINER_NAME:-aelion-daemon-dev}
+    ports:
+      - "${DAEMON_GAME_PORT_START:-25576}-${DAEMON_GAME_PORT_END:-25586}:25565-25575"
+      # Publish SFTP only after setting AELION_SFTP_ENABLED=true (default off).
+      # - "${AELION_SFTP_HOST_PORT:-2222}:${AELION_SFTP_PORT:-2222}"
+    environment:
+      AELION_DATA_DIR: /app/data
+      AELION_PANEL_URL: ${AELION_PANEL_URL:-http://host.docker.internal:8080}
+      AELION_TOKEN: ${AELION_TOKEN:-}
+      AELION_RPC_HTTP2_PORT: ${AELION_RPC_HTTP2_PORT:-}
+      AELION_RPC_ALLOW_CLEARTEXT: ${AELION_RPC_ALLOW_CLEARTEXT:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      AELION_SFTP_ENABLED: ${AELION_SFTP_ENABLED:-false}
+      AELION_SFTP_PORT: ${AELION_SFTP_PORT:-2222}
+      AELION_PUBLIC_IP: ${AELION_PUBLIC_IP:-}
+    volumes:
+      - daemon-data:/app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/app/healthcheck-daemon.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  daemon-data:

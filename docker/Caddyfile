@@ -1,0 +1,40 @@
+# Aelion Cloud - Production Caddy (optional TLS terminator)
+#
+# Single upstream: the panel binary speaks h2c on :80 (UI, /api, /rpc).
+# Environment: DOMAIN, ACME_EMAIL
+
+{
+    email {$ACME_EMAIL:admin@example.com}
+    auto_https on
+    log {
+        output file /var/log/caddy/access.log
+        format json
+    }
+}
+
+http://{$DOMAIN:localhost} {
+    redir https://{host}{uri} permanent
+}
+
+{$DOMAIN:localhost} {
+    encode gzip zstd
+
+    header {
+        X-Frame-Options "DENY"
+        X-Content-Type-Options "nosniff"
+        X-XSS-Protection "1; mode=block"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        X-Robots-Tag "noindex, nofollow, noarchive, nosnippet"
+        -Server
+    }
+
+    reverse_proxy panel:80 {
+        transport http {
+            versions h2c
+        }
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+}

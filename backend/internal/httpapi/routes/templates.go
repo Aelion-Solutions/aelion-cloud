@@ -1,0 +1,518 @@
+// templates.go ports backend/routes/templates.ts (panel REST).
+package routes
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
+	templatessvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/templates"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+)
+
+func handleTemplateServiceErr(w http.ResponseWriter, err *common.ServiceError) {
+	switch err.Code {
+	case "NOT_FOUND":
+		respond.NotFound(w, strings.Replace(err.Message, " not found", "", 1))
+	case "CONFLICT", "TEMPLATE_IN_USE":
+		respond.Conflict(w, err.Message)
+	case "NO_UPDATES", "NO_FILES", "INVALID_PATH", "INVALID_FILE", "FILE_NOT_FOUND",
+		"NOT_EDITABLE", "FILE_TOO_LARGE", "CONTENT_TOO_LARGE", "SIZE_LIMIT",
+		"FILE_COUNT_LIMIT", "ZIP_BOMB_DETECTED", "EXTRACTION_TIMEOUT":
+		respond.Error(w, http.StatusBadRequest, err.Code, err.Message)
+	default:
+		respond.Error(w, http.StatusInternalServerError, err.Code, err.Message)
+	}
+}
+
+// RegisterTemplates mounts /api/templates.
+func (d *Deps) RegisterTemplates(r chi.Router) {
+	svc := d.Templates
+	if svc == nil {
+		return
+	}
+
+	templateAudit := func(r *http.Request, action, resourceID string, details map[string]any) {
+		p := principal(r)
+		if p == nil {
+			return
+		}
+		d.Audit.FromRequest(r, p.UserID, p.Username, action, "templates", resourceID, details)
+	}
+
+	r.Route("/templates", func(r chi.Router) {
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.read")).Get("/", func(w http.ResponseWriter, r *http.Request) {
+			data, err := svc.FindAll(r.Context())
+			if err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			respond.Success(w, data)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.read")).Get("/{id}", func(w http.ResponseWriter, r *http.Request) {
+			data, err := svc.FindByID(r.Context(), chi.URLParam(r, "id"))
+			if err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			respond.Success(w, data)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.create")).Post("/", func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]any
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			input, valid := restCreateTemplateInput(body)
+			if !valid {
+				validationFailed(w)
+				return
+			}
+			data, err := svc.Create(r.Context(), input)
+			if err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			templateAudit(r, "create", data.ID, map[string]any{"templateName": input.Name})
+			respond.Created(w, data)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.update")).Put("/{id}", func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]any
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			input, valid := restUpdateTemplateInput(body)
+			if !valid && len(body) == 0 {
+				validationFailed(w)
+				return
+			}
+			data, err := svc.Update(r.Context(), chi.URLParam(r, "id"), input)
+			if err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			templateAudit(r, "update", chi.URLParam(r, "id"), map[string]any{"updates": mapKeys(body)})
+			respond.Success(w, data)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.update")).Put("/{id}/entrypoint", func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				EntryPointJar *string `json:"entryPointJar"`
+			}
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			data, err := svc.SetEntryPoint(r.Context(), chi.URLParam(r, "id"), body.EntryPointJar)
+			if err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			templateAudit(r, "update", chi.URLParam(r, "id"), map[string]any{"field": "entryPointJar", "value": body.EntryPointJar})
+			respond.Success(w, data)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.delete")).Delete("/{id}", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			name, _ := d.q().GetTemplateNameByID(r.Context(), id)
+			if err := svc.Delete(r.Context(), id); err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			templateAudit(r, "delete", id, map[string]any{"templateName": name})
+			respond.Success(w, nil)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.update")).Post("/{id}/files", func(w http.ResponseWriter, r *http.Request) {
+			handleTemplateUploadFiles(w, r, svc, templateAudit)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.update")).Post("/{id}/files/extract-zip", func(w http.ResponseWriter, r *http.Request) {
+			handleTemplateExtractZip(w, r, svc, templateAudit)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.read")).Get("/{id}/files", func(w http.ResponseWriter, r *http.Request) {
+			data, err := svc.GetFiles(r.Context(), chi.URLParam(r, "id"))
+			if err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			respond.Success(w, data)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.read")).Get("/{id}/files/*", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			filePath := strings.TrimPrefix(chi.URLParam(r, "*"), "/")
+			if strings.HasSuffix(filePath, "/content") {
+				filePath = strings.TrimSuffix(filePath, "/content")
+				data, err := svc.ReadFileContent(r.Context(), id, filePath)
+				if err != nil {
+					handleTemplateServiceErr(w, err)
+					return
+				}
+				respond.Success(w, data)
+				return
+			}
+			if filePath == "" {
+				respond.Error(w, http.StatusBadRequest, "INVALID_PATH", "File path required")
+				return
+			}
+			full, err := svc.GetDownloadPath(r.Context(), id, filePath)
+			if err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			http.ServeFile(w, r, full)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.update")).Put("/{id}/files/*", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			filePath := strings.TrimPrefix(chi.URLParam(r, "*"), "/")
+			if !strings.HasSuffix(filePath, "/content") {
+				respond.Error(w, http.StatusBadRequest, "INVALID_PATH", "File path required")
+				return
+			}
+			filePath = strings.TrimSuffix(filePath, "/content")
+			var body struct {
+				Content string `json:"content"`
+			}
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			data, err := svc.WriteFileContent(r.Context(), id, filePath, body.Content)
+			if err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			templateAudit(r, "update", id, map[string]any{"editedFile": data["path"], "contentSize": data["size"]})
+			respond.Success(w, data)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.update")).Delete("/{id}/files/*", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			filePath := strings.TrimPrefix(chi.URLParam(r, "*"), "/")
+			if filePath == "" {
+				respond.Error(w, http.StatusBadRequest, "INVALID_PATH", "File path required")
+				return
+			}
+			if err := svc.DeleteFile(r.Context(), id, filePath); err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			templateAudit(r, "delete_file", id, map[string]any{"deletedPath": filePath})
+			respond.Success(w, nil)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.update")).Post("/{id}/files/move", func(w http.ResponseWriter, r *http.Request) {
+			sourcePath, destPath, ok := decodeMovePaths(w, r)
+			if !ok {
+				return
+			}
+			id := chi.URLParam(r, "id")
+			if err := svc.MoveFile(r.Context(), id, sourcePath, destPath); err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			templateAudit(r, "move_file", id, map[string]any{"sourcePath": sourcePath, "destPath": destPath})
+			respond.Success(w, nil)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.update")).Post("/{id}/files/copy", func(w http.ResponseWriter, r *http.Request) {
+			sourcePath, destPath, ok := decodeMovePaths(w, r)
+			if !ok {
+				return
+			}
+			id := chi.URLParam(r, "id")
+			if err := svc.CopyFile(r.Context(), id, sourcePath, destPath); err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			templateAudit(r, "copy_file", id, map[string]any{"sourcePath": sourcePath, "destPath": destPath})
+			respond.Success(w, nil)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.read")).Post("/{id}/files/download-zip", func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Paths []string `json:"paths"`
+			}
+			if !decodeJSON(w, r, &body) || len(body.Paths) == 0 {
+				validationFailed(w)
+				return
+			}
+			id := chi.URLParam(r, "id")
+			name, data, err := svc.CompressPaths(r.Context(), id, body.Paths)
+			if err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			w.Header().Set("Content-Type", "application/zip")
+			w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+			_, _ = w.Write(data)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.update")).Post("/{id}/files/folder", func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Path string `json:"path"`
+			}
+			if !decodeJSON(w, r, &body) || strings.TrimSpace(body.Path) == "" {
+				validationFailed(w)
+				return
+			}
+			if err := svc.CreateFolder(r.Context(), chi.URLParam(r, "id"), body.Path); err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			respond.Success(w, nil)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.read")).Get("/{id}/manifest", func(w http.ResponseWriter, r *http.Request) {
+			data, err := svc.GetManifest(r.Context(), chi.URLParam(r, "id"))
+			if err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			respond.Success(w, data)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.read")).Get("/{id}/sync-status", func(w http.ResponseWriter, r *http.Request) {
+			data, err := svc.GetSyncStatus(r.Context(), chi.URLParam(r, "id"))
+			if err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			respond.Success(w, data)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.update")).Post("/{id}/sync", func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				SyncAll bool     `json:"syncAll"`
+				NodeIDs []string `json:"nodeIds"`
+			}
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			id := chi.URLParam(r, "id")
+			if !body.SyncAll && len(body.NodeIDs) == 0 {
+				respond.Error(w, http.StatusBadRequest, "INVALID_REQUEST", "Either syncAll or nodeIds must be provided")
+				return
+			}
+			if d.Jobs == nil {
+				respond.Error(w, http.StatusInternalServerError, "JOB_CREATE_FAILED", "Failed to queue template sync job")
+				return
+			}
+			payload := jobs.TemplateSyncArgs{TemplateID: id, NodeIDs: body.NodeIDs}
+			resourceType := "template"
+			job, err := jobs.Enqueue(r.Context(), d.Jobs, db.JobTypeTEMPLATESYNC, payload, jobs.DispatchOptions{
+				ResourceType: &resourceType,
+				ResourceID:   &id,
+				CreatedBy:    createdBy(r),
+			})
+			if err != nil {
+				respond.Error(w, http.StatusInternalServerError, "JOB_CREATE_FAILED", "Failed to queue template sync job")
+				return
+			}
+			nodeIDs := any(body.NodeIDs)
+			if body.SyncAll {
+				nodeIDs = "all"
+			}
+			templateAudit(r, "sync", id, map[string]any{"syncAll": body.SyncAll, "nodeIds": nodeIDs, "jobId": job.ID})
+			respond.Success(w, map[string]any{"jobId": job.ID})
+		})
+	})
+}
+
+func createdBy(r *http.Request) *string {
+	if p := principal(r); p != nil {
+		return &p.UserID
+	}
+	return nil
+}
+
+func handleTemplateUploadFiles(w http.ResponseWriter, r *http.Request, svc *templatessvc.Service, auditFn func(*http.Request, string, string, map[string]any)) {
+	id := chi.URLParam(r, "id")
+	if err := r.ParseMultipartForm(templatessvc.MaxFileSize * templatessvc.MaxFilesPerUpload); err != nil {
+		respond.Error(w, http.StatusBadRequest, "UPLOAD_ERROR", "Failed to parse upload")
+		return
+	}
+	staging, err := templatessvc.StagingDirForUpload(id)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", "Failed to stage upload")
+		return
+	}
+	files := r.MultipartForm.File["files"]
+	if len(files) == 0 {
+		respond.Error(w, http.StatusBadRequest, "NO_FILES", "No files provided")
+		return
+	}
+	uploaded := make([]templatessvc.UploadedFile, 0, len(files))
+	names := make([]string, 0, len(files))
+	for _, header := range files {
+		src, err := header.Open()
+		if err != nil {
+			continue
+		}
+		dest := filepath.Join(staging, filepath.Base(header.Filename))
+		out, err := os.Create(dest)
+		if err != nil {
+			_ = src.Close()
+			continue
+		}
+		if _, err := io.Copy(out, src); err != nil {
+			_ = out.Close()
+			_ = src.Close()
+			continue
+		}
+		_ = out.Close()
+		_ = src.Close()
+		uploaded = append(uploaded, templatessvc.UploadedFile{TempPath: dest, OriginalName: header.Filename})
+		names = append(names, header.Filename)
+	}
+	var relativePaths []string
+	if raw := r.FormValue("relativePaths"); raw != "" {
+		_ = json.Unmarshal([]byte(raw), &relativePaths)
+	}
+	result, svcErr := svc.UploadFiles(r.Context(), id, uploaded, templatessvc.UploadOptions{
+		TargetPath: r.FormValue("targetPath"), RelativePaths: relativePaths,
+	})
+	if svcErr != nil {
+		handleTemplateServiceErr(w, svcErr)
+		return
+	}
+	auditFn(r, "upload", id, map[string]any{"uploadedFiles": names, "targetPath": r.FormValue("targetPath")})
+	respond.Success(w, result)
+}
+
+func handleTemplateExtractZip(w http.ResponseWriter, r *http.Request, svc *templatessvc.Service, auditFn func(*http.Request, string, string, map[string]any)) {
+	id := chi.URLParam(r, "id")
+	if err := r.ParseMultipartForm(templatessvc.MaxTemplateSize); err != nil {
+		respond.Error(w, http.StatusBadRequest, "EXTRACT_ERROR", "Failed to parse upload")
+		return
+	}
+	file, header, err := r.FormFile("zipFile")
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, "NO_FILE", "No ZIP file provided")
+		return
+	}
+	defer func() { _ = file.Close() }()
+	staging, err := templatessvc.StagingDirForUpload(id)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "EXTRACT_ERROR", "Failed to stage upload")
+		return
+	}
+	zipPath := filepath.Join(staging, filepath.Base(header.Filename))
+	out, err := os.Create(zipPath)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "EXTRACT_ERROR", "Failed to stage ZIP")
+		return
+	}
+	if _, err := io.Copy(out, file); err != nil {
+		_ = out.Close()
+		respond.Error(w, http.StatusInternalServerError, "EXTRACT_ERROR", "Failed to stage ZIP")
+		return
+	}
+	_ = out.Close()
+	clearExisting := r.FormValue("clearExisting") == "true"
+	result, svcErr := svc.ExtractZip(r.Context(), id, zipPath, clearExisting)
+	if svcErr != nil {
+		handleTemplateServiceErr(w, svcErr)
+		return
+	}
+	auditFn(r, "extract_zip", id, map[string]any{"zipFileName": header.Filename, "clearExisting": clearExisting, "extractedFiles": result.FileCount})
+	respond.Success(w, result)
+}
+
+func restCreateTemplateInput(body map[string]any) (templatessvc.CreateInput, bool) {
+	name, _ := body["name"].(string)
+	if strings.TrimSpace(name) == "" {
+		return templatessvc.CreateInput{}, false
+	}
+	cfg, ok := body["defaultConfig"].(map[string]any)
+	if !ok {
+		return templatessvc.CreateInput{}, false
+	}
+	mem, okMem := cfg["memory"].(float64)
+	if !okMem || mem < 512 {
+		return templatessvc.CreateInput{}, false
+	}
+	input := templatessvc.CreateInput{Name: name, DefaultConfig: cfg}
+	if v, ok := body["description"].(string); ok {
+		input.Description = &v
+	}
+	if v, ok := body["serverSoftware"].(string); ok {
+		input.ServerSoftware = v
+	}
+	if v, ok := body["minecraftVersion"].(string); ok {
+		input.MinecraftVersion = v
+	}
+	if v, ok := body["category"].(string); ok {
+		input.Category = v
+	}
+	if v, ok := body["type"].(string); ok {
+		input.Type = v
+	}
+	if v, ok := body["version"].(string); ok {
+		input.Version = v
+	}
+	if arr, ok := body["allowedNodeIds"].([]any); ok {
+		for _, item := range arr {
+			if s, ok := item.(string); ok {
+				input.AllowedNodeIDs = append(input.AllowedNodeIDs, s)
+			}
+		}
+	}
+	return input, true
+}
+
+func restUpdateTemplateInput(body map[string]any) (templatessvc.UpdateInput, bool) {
+	input := templatessvc.UpdateInput{}
+	if v, ok := body["name"].(string); ok {
+		input.Name = &v
+	}
+	if v, ok := body["description"].(string); ok {
+		input.Description = &v
+	}
+	if v, ok := body["serverSoftware"].(string); ok {
+		input.ServerSoftware = &v
+	}
+	if v, ok := body["minecraftVersion"].(string); ok {
+		input.MinecraftVersion = &v
+	}
+	if v, ok := body["category"].(string); ok {
+		input.Category = &v
+	}
+	if v, ok := body["type"].(string); ok {
+		input.Type = &v
+	}
+	if v, ok := body["version"].(string); ok {
+		input.Version = &v
+	}
+	if arr, ok := body["allowedNodeIds"].([]any); ok {
+		input.SetAllowedNodes = true
+		for _, item := range arr {
+			if s, ok := item.(string); ok {
+				input.AllowedNodeIDs = append(input.AllowedNodeIDs, s)
+			}
+		}
+	}
+	if cfg, ok := body["defaultConfig"].(map[string]any); ok {
+		input.DefaultConfig = cfg
+	}
+	return input, true
+}
+
+func mapKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	return keys
+}

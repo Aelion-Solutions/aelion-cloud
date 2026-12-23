@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package aelion.cloud.v2;
+
+import "aelion/cloud/v2/types/server.proto";
+import "aelion/cloud/v2/types/job.proto";
+import "aelion/cloud/v2/types/node.proto";
+import "aelion/cloud/v2/types/template.proto";
+import "aelion/cloud/v2/types/common.proto";
+import "aelion/cloud/v2/types/group.proto";
+import "aelion/cloud/v2/types/console.proto";
+import "aelion/cloud/v2/types/log.proto";
+
+message PanelSubscribeRequest {
+
+  repeated string server_ids = 1;
+  repeated string node_ids = 2;
+  bool include_jobs = 3;
+  bool include_all_jobs = 4;
+}
+
+message PanelEvent {
+
+  oneof event {
+    ServerStatusEvent server_status_changed = 1;
+    ServerStats server_stats = 2;
+    Server server_created = 3;
+    Server server_updated = 4;
+    string server_deleted = 5;
+    Job job_updated = 6;
+    NodeStatusEvent node_status_changed = 7;
+    NodeHeartbeat node_heartbeat = 8;
+    DetectedHardware node_hardware = 9;
+    string node_connected = 10;
+    string node_disconnected = 11;
+    NodeRegisteredEvent node_registered = 12;
+    NodeLockedEvent node_locked = 13;
+    ProvisionProgress provision_progress = 14;
+    TemplateSyncProgress template_sync_progress = 15;
+    TemplateApplyProgress template_apply_progress = 16;
+    aelion.cloud.v2.Error error = 17;
+    ServerGroup group_created = 18;
+    ServerGroup group_updated = 19;
+    string group_deleted = 20;
+    Node node_updated = 21;
+  }
+}
+
+service PanelService {
+// Global dashboard event stream (servers, nodes, jobs).
+  rpc Subscribe(PanelSubscribeRequest) returns (stream PanelEvent);
+
+  // Dedicated console stream with history on open.
+  rpc OpenConsole(ConsoleOpenRequest) returns (stream ConsoleEvent);
+
+  // Send a console command (replaces socket console:command).
+  rpc SendConsoleCommand(ConsoleCommand) returns (ActionResult);
+
+  // Admin log stream (implements previously missing log:new).
+  rpc SubscribeLogs(SubscribeLogsRequest) returns (stream LogEntry);
+}

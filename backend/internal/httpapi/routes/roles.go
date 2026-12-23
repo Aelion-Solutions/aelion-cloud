@@ -1,0 +1,322 @@
+package routes
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
+	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/roles"
+)
+
+// fetchError mirrors respond.fetchError(res, resource).
+func fetchError(w http.ResponseWriter, resource string) {
+	respond.Error(w, http.StatusInternalServerError, "FETCH_ERROR", "Failed to fetch "+resource)
+}
+
+// updateError mirrors respond.updateError(res, resource).
+func updateError(w http.ResponseWriter, resource string) {
+	respond.Error(w, http.StatusInternalServerError, "UPDATE_ERROR", "Failed to update "+resource)
+}
+
+func (d *Deps) checkRoleHierarchy(w http.ResponseWriter, r *http.Request, hierarchy int32) bool {
+	grantable, err := d.grantablePermissions(r)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "AUTH_ERROR", "Authorization failed")
+		return false
+	}
+	if _, ok := grantable["*"]; ok {
+		return true
+	}
+	if hierarchy >= d.callerHierarchy(r.Context(), principal(r)) {
+		respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Cannot set a role hierarchy at or above your own")
+		return false
+	}
+	return true
+}
+
+// RegisterRoles mounts /api/roles (ports routes/roles.ts).
+func (d *Deps) RegisterRoles(r chi.Router) {
+	log := applog.With("api")
+
+	r.Route("/roles", func(r chi.Router) {
+		r.Use(d.Auth.Authenticate)
+
+		// GET /api/roles
+		r.With(d.Auth.Authorize("settings.read")).Get("/", func(w http.ResponseWriter, r *http.Request) {
+			all, err := d.Roles.All(r.Context())
+			if err != nil {
+				log.Error("Failed to get roles", "error", err)
+				fetchError(w, "roles")
+				return
+			}
+			respond.Success(w, all)
+		})
+
+		// GET /api/roles/permissions (legacy format)
+		r.With(d.Auth.Authorize("settings.read")).Get("/permissions", func(w http.ResponseWriter, r *http.Request) {
+			permissions, err := d.Roles.AvailablePermissions(r.Context())
+			if err != nil {
+				log.Error("Failed to get available permissions", "error", err)
+				fetchError(w, "permissions")
+				return
+			}
+			respond.Success(w, permissions)
+		})
+
+		// GET /api/roles/permission-categories
+		r.With(d.Auth.Authorize("settings.read")).Get("/permission-categories", func(w http.ResponseWriter, r *http.Request) {
+			categories, err := d.Roles.PermissionCategoriesWithPermissions(r.Context())
+			if err != nil {
+				log.Error("Failed to get permission categories", "error", err)
+				fetchError(w, "permission categories")
+				return
+			}
+			respond.Success(w, categories)
+		})
+
+		// GET /api/roles/:idOrSlug
+		r.With(d.Auth.Authorize("settings.read")).Get("/{idOrSlug}", func(w http.ResponseWriter, r *http.Request) {
+			idOrSlug := chi.URLParam(r, "idOrSlug")
+			role, err := d.Roles.ByID(r.Context(), idOrSlug)
+			if err != nil {
+				log.Error("Failed to get role", "error", err)
+				fetchError(w, "role")
+				return
+			}
+			if role == nil {
+				role, err = d.Roles.BySlug(r.Context(), idOrSlug)
+				if err != nil {
+					log.Error("Failed to get role", "error", err)
+					fetchError(w, "role")
+					return
+				}
+			}
+			if role == nil {
+				respond.NotFound(w, "Role")
+				return
+			}
+			respond.Success(w, role)
+		})
+
+		// POST /api/roles
+		r.With(d.Auth.Authorize("settings.update")).Post("/", func(w http.ResponseWriter, r *http.Request) {
+			var input roles.CreateInput
+			if !decodeJSON(w, r, &input) {
+				return
+			}
+			if len(strings.TrimSpace(input.Name)) == 0 {
+				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Role name is required")
+				return
+			}
+			if input.Hierarchy != nil && (*input.Hierarchy < 1 || *input.Hierarchy > 999) {
+				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Hierarchy must be a number between 1 and 999")
+				return
+			}
+			if len(input.Permissions) > 0 && !d.checkGrantable(w, r, input.Permissions) {
+				return
+			}
+			hierarchy := roles.DefaultHierarchy
+			if input.Hierarchy != nil {
+				hierarchy = *input.Hierarchy
+			}
+			if !d.checkRoleHierarchy(w, r, hierarchy) {
+				return
+			}
+
+			role, err := d.Roles.Create(r.Context(), input)
+			if err != nil {
+				log.Error("Failed to create role", "error", err)
+				respond.Error(w, http.StatusBadRequest, "CREATE_ERROR", err.Error())
+				return
+			}
+
+			p := principal(r)
+			d.Audit.FromRequest(r, p.UserID, p.Username, "create", "roles", role.ID, map[string]any{
+				"roleName": role.Name, "permissions": input.Permissions,
+			})
+			log.Info(fmt.Sprintf("Role created: %s", role.Name),
+				"roleId", role.ID, "createdBy", p.Username, "userId", p.UserID)
+			respond.Created(w, role)
+		})
+
+		// PUT /api/roles/:id
+		r.With(d.Auth.Authorize("settings.update")).Put("/{id}", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			var input roles.UpdateInput
+			if !decodeJSON(w, r, &input) {
+				return
+			}
+			if input.Hierarchy != nil && (*input.Hierarchy < 1 || *input.Hierarchy > 999) {
+				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Hierarchy must be a number between 1 and 999")
+				return
+			}
+
+			existing, err := d.Roles.ByID(r.Context(), id)
+			if err != nil {
+				log.Error("Failed to get role", "error", err)
+				fetchError(w, "role")
+				return
+			}
+			if existing == nil {
+				respond.NotFound(w, "Role")
+				return
+			}
+			if !d.checkRoleHierarchy(w, r, existing.Hierarchy) {
+				return
+			}
+			if input.Permissions != nil && !d.checkGrantable(w, r, input.Permissions) {
+				return
+			}
+			if input.Hierarchy != nil && !d.checkRoleHierarchy(w, r, *input.Hierarchy) {
+				return
+			}
+
+			role, err := d.Roles.Update(r.Context(), id, input)
+			if err != nil {
+				log.Error("Failed to update role", "error", err)
+				if errors.Is(err, roles.ErrNotFound) {
+					respond.NotFound(w, "Role")
+					return
+				}
+				respond.Error(w, http.StatusBadRequest, "UPDATE_ERROR", err.Error())
+				return
+			}
+
+			p := principal(r)
+			d.Audit.FromRequest(r, p.UserID, p.Username, "update", "roles", role.ID, map[string]any{
+				"roleName": role.Name, "updates": input.FieldNames(),
+			})
+			log.Info(fmt.Sprintf("Role updated: %s", role.Name),
+				"roleId", role.ID, "updatedBy", p.Username, "userId", p.UserID)
+			respond.Success(w, role)
+		})
+
+		// DELETE /api/roles/:id
+		r.With(d.Auth.Authorize("settings.update")).Delete("/{id}", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			if err := d.Roles.Delete(r.Context(), id); err != nil {
+				log.Error("Failed to delete role", "error", err)
+				if errors.Is(err, roles.ErrNotFound) {
+					respond.NotFound(w, "Role")
+					return
+				}
+				respond.Error(w, http.StatusBadRequest, "DELETE_ERROR", err.Error())
+				return
+			}
+
+			p := principal(r)
+			d.Audit.FromRequest(r, p.UserID, p.Username, "delete", "roles", id, nil)
+			log.Info("Role deleted", "roleId", id, "deletedBy", p.Username, "userId", p.UserID)
+			respond.OK(w, "Role deleted successfully")
+		})
+
+		// GET /api/roles/:id/users
+		r.With(d.Auth.Authorize("settings.read")).Get("/{id}/users", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			roleUsers, err := d.Roles.Users(r.Context(), id)
+			if err != nil {
+				log.Error("Failed to get role users", "error", err)
+				if errors.Is(err, roles.ErrNotFound) {
+					respond.NotFound(w, "Role")
+					return
+				}
+				fetchError(w, "role users")
+				return
+			}
+			respond.Success(w, roleUsers)
+		})
+
+		// PUT /api/roles/:id/users
+		r.With(d.Auth.Authorize("settings.update")).Put("/{id}/users", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			var body struct {
+				UserIDs []string `json:"userIds"`
+			}
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			if body.UserIDs == nil {
+				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "userIds must be an array")
+				return
+			}
+
+			role, err := d.Roles.ByID(r.Context(), id)
+			if err != nil {
+				log.Error("Failed to get role", "error", err)
+				fetchError(w, "role")
+				return
+			}
+			if role == nil {
+				respond.NotFound(w, "Role")
+				return
+			}
+			if !d.checkRoleHierarchy(w, r, role.Hierarchy) {
+				return
+			}
+
+			count, roleName, err := d.Roles.AssignUsers(r.Context(), id, body.UserIDs)
+			if err != nil {
+				log.Error("Failed to bulk assign users to role", "error", err)
+				if errors.Is(err, roles.ErrNotFound) {
+					respond.NotFound(w, "Role")
+					return
+				}
+				updateError(w, "role users")
+				return
+			}
+
+			p := principal(r)
+			d.Audit.FromRequest(r, p.UserID, p.Username, "assign_users", "roles", id, map[string]any{
+				"roleName": roleName, "userCount": count, "userIds": body.UserIDs,
+			})
+			log.Info("Bulk assigned users to role",
+				"roleId", id, "roleName", roleName, "userCount", count, "assignedBy", p.Username)
+			respond.Success(w, map[string]any{
+				"message": fmt.Sprintf("%d user(s) assigned to role %q", count, roleName),
+				"count":   count,
+			})
+		})
+
+		// DELETE /api/roles/:id/users
+		r.With(d.Auth.Authorize("settings.update")).Delete("/{id}/users", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			var body struct {
+				UserIDs []string `json:"userIds"`
+			}
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			if body.UserIDs == nil {
+				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "userIds must be an array")
+				return
+			}
+
+			count, roleName, err := d.Roles.RemoveUsers(r.Context(), id, body.UserIDs)
+			if err != nil {
+				log.Error("Failed to remove users from role", "error", err)
+				if errors.Is(err, roles.ErrNotFound) {
+					respond.NotFound(w, "Role")
+					return
+				}
+				updateError(w, "role users")
+				return
+			}
+
+			p := principal(r)
+			d.Audit.FromRequest(r, p.UserID, p.Username, "remove_users", "roles", id, map[string]any{
+				"roleName": roleName, "userCount": count, "userIds": body.UserIDs,
+			})
+			log.Info("Bulk removed users from role",
+				"roleId", id, "roleName", roleName, "userCount", count, "removedBy", p.Username)
+			respond.Success(w, map[string]any{
+				"message": fmt.Sprintf("%d user(s) removed from role %q", count, roleName),
+				"count":   count,
+			})
+		})
+	})
+}

@@ -1,0 +1,72 @@
+# Aelion Cloud - Docker Compose
+# Combined panel binary (UI + API + daemon RPC) on 80.
+
+name: ${COMPOSE_PROJECT_NAME:-aelion}
+
+services:
+  panel:
+    image: ${PANEL_IMAGE:-aelion-cloud/panel:latest}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.panel
+    container_name: aelion-panel
+    ports:
+      - "80:80"
+    environment:
+      - AELION_ENV=production
+      - PORT=80
+      - SERVE_UI=true
+      - TRUST_PROXY=true
+      - DAEMON_RPC_ALLOW_CLEARTEXT=true
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
+      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
+      - DATABASE_URL=${DATABASE_URL:-postgresql://aelion:change-this-postgres-password@host.docker.internal:5432/aelion}
+      - REDIS_URL=${REDIS_URL:-redis://:change-this-redis-password@host.docker.internal:6379/0}
+      - LOG_LEVEL=info
+    volumes:
+      - panel-data:/app/data
+      - panel-logs:/app/logs
+      - panel-uploads:/app/uploads
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  daemon:
+    image: ${DAEMON_IMAGE:-aelion-cloud/daemon:latest}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.daemon
+    container_name: aelion-daemon
+    ports:
+      - "25565-25575:25565-25575"
+    environment:
+      - AELION_ENV=production
+      - AELION_DATA_DIR=/app/data
+      - AELION_PANEL_URL=${AELION_PANEL_URL:-http://panel:80}
+      - LOG_LEVEL=info
+    volumes:
+      - daemon-servers:/app/servers
+      - daemon-backups:/app/backups
+      - daemon-data:/app/data
+    depends_on:
+      panel:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/app/healthcheck-daemon.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
+
+volumes:
+  panel-data:
+  panel-logs:
+  panel-uploads:
+  daemon-servers:
+  daemon-backups:
+  daemon-data:

@@ -1,0 +1,130 @@
+version: 2
+# Yarn 4 monorepo: single root lockfile (yarn.lock). Use ONE npm entry at /
+# so Dependabot updates package.json and yarn.lock together.
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: devel
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    open-pull-requests-limit: 3
+    versioning-strategy: increase
+    labels:
+      - dependencies
+    groups:
+      root-dev:
+        patterns:
+          - "typescript"
+          - "fallow"
+        update-types:
+          - minor
+          - patch
+      types:
+        patterns:
+          - "@types/*"
+        update-types:
+          - minor
+          - patch
+      eslint:
+        patterns:
+          - "@typescript-eslint/*"
+          - "eslint-config-next"
+        update-types:
+          - minor
+          - patch
+      eslint-core:
+        patterns:
+          - "eslint"
+          - "eslint-formatter-compact"
+        update-types:
+          - minor
+          - patch
+      vitest:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
+          - "vitest-mock-extended"
+      connect:
+        patterns:
+          - "@connectrpc/*"
+          - "@bufbuild/*"
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react"
+          - "@types/react-dom"
+        update-types:
+          - minor
+          - patch
+      radix:
+        patterns:
+          - "@radix-ui/*"
+      tanstack:
+        patterns:
+          - "@tanstack/*"
+      next:
+        patterns:
+          - "next"
+      tailwind:
+        patterns:
+          - "tailwindcss"
+          - "@tailwindcss/*"
+      testing:
+        patterns:
+          - "@testing-library/*"
+          - "jsdom"
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "eslint-formatter-compact"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: gomod
+    directory: /backend
+    target-branch: devel
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+      - area:backend
+
+  - package-ecosystem: gomod
+    directory: /daemon
+    target-branch: devel
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+      - area:daemon
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: devel
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+      - area:ci
+    groups:
+      actions:
+        patterns:
+          - "*"

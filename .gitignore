@@ -1,0 +1,160 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+out/
+# Keep the Go UI embed placeholder so `go test` works without a frontend export.
+!backend/internal/ui/dist/
+backend/internal/ui/dist/**
+!backend/internal/ui/dist/index.html
+frontend/public/openapi/
+*.tsbuildinfo
+shared/src/**/*.js
+shared/src/**/*.d.ts
+shared/src/**/*.map
+
+# Environment files
+.env
+.env.local
+.env.*.local
+codacy.env
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+#logs/ blocks actual routing files rn, got to be more specific
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Database
+*.sqlite
+*.sqlite3
+*.db
+
+# Test coverage
+coverage/
+coverage.out
+daemon/coverage
+
+# Temporary files
+tmp/
+temp/
+.cache/
+.tmp/
+.smoke/
+
+# Yarn
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/sdks
+!.yarn/versions
+
+
+# Compiled binaries / local build artifacts (not TypeSpec outputs)
+# TypeSpec gens stay tracked: proto/, openapi/, */gen/, shared/src/generated/, mappers.
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.test.exe
+__debug_bin
+__debug_bin.exe
+
+# Daemon binaries
+daemon/bin/
+daemon/bundle/
+daemon/aelion-daemon
+daemon/daemonctl
+
+# Go backend binaries and runtime logs
+backend/bin/
+backend/logs/
+backend/aelion-backend
+backend/aelion-backend.exe
+backend/aelion-panel
+backend/aelion-panel.exe
+backend/cmd/aelion-backend/aelion-backend
+backend/cmd/aelion-backend/aelion-backend.exe
+backend/cmd/aelion-panel/aelion-panel
+backend/cmd/aelion-panel/aelion-panel.exe
+backend/cmd/paritycheck/paritycheck
+backend/cmd/paritycheck/paritycheck.exe
+
+# Docker
+docker-compose.override.yml
+docker/certs/*
+!docker/certs/caddy-local-root.crt
+
+# Local notes, secrets, and machine-specific artifacts
+alex_notes
+API_KEY_AI
+**/token.txt
+
+# Runtime/state data (keep local only)
+backend/data/*
+!backend/data/.gitkeep
+backend/logs/
+daemon/data/
+daemon/templates/
+daemon/servers/
+daemon/templates/
+# daemon data
+data/
+/logs/
+
+# Local tooling artifacts
+.github/*instructions*.md
+*_INSTRUCTIONS.md
+*.instructions.md
+*.prompt.md
+*.agent.md
+SKILL.md
+.copilot/
+.cursor/*
+!.cursor/rules/
+!.cursor/rules/**
+.claude/
+.windsurf/
+.aider*
+
+# Markdown files (keep README docs tracked)
+*.md
+!README.md
+!**/README.md
+!CLA.md
+!CONTRIBUTING.md
+!**/CONTRIBUTING.md
+!**/COMMIT_MESSAGE_FORMAT.md
+!CHANGELOG.md
+!CHANGELOG.nightly.md
+!CHANGELOG.rc.md
+!AGENTS.md
+!CLAUDE.md
+!**/CODE_CONVENTIONS.md
+!readme.md
+!**/readme.md
+
+.fallow/
+
+
+#Ignore vscode AI rules
+.github\instructions\codacy.instructions.md
+.codacy
+# Ignore coverage reports
+coverage
+coverage.out
+.codacy/

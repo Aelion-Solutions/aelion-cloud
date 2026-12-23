@@ -1,0 +1,136 @@
+import { FileCode, FileText, FileArchive, FileImage, File } from 'lucide-react'
+import {
+  formatBytes,
+  formatRelativeTime,
+  getFileCategory,
+  FileCategory,
+} from '@aelion/shared'
+import type { FileBrowserEntry } from './types'
+
+export { formatBytes, formatRelativeTime }
+
+export interface FileTreeNode {
+  name: string
+  path: string
+  isDirectory: boolean
+  children?: FileTreeNode[]
+  file?: FileBrowserEntry
+  dirSize?: number
+}
+
+export function getFileIconClass(filename: string): { icon: typeof File; colorClass: string } {
+  const category = getFileCategory(filename)
+  switch (category) {
+    case FileCategory.JAR:
+      return { icon: FileCode, colorClass: 'text-orange-500' }
+    case FileCategory.CONFIG:
+      return { icon: FileText, colorClass: 'text-blue-500' }
+    case FileCategory.ARCHIVE:
+      return { icon: FileArchive, colorClass: 'text-purple-500' }
+    case FileCategory.IMAGE:
+      return { icon: FileImage, colorClass: 'text-green-500' }
+    case FileCategory.SCRIPT:
+      return { icon: FileCode, colorClass: 'text-yellow-500' }
+    default:
+      return { icon: File, colorClass: 'text-muted-foreground' }
+  }
+}
+
+export function buildFileTree(files: FileBrowserEntry[]): FileTreeNode[] {
+  const root: FileTreeNode[] = []
+  const nodeMap = new Map<string, FileTreeNode>()
+
+  const sortedFiles = [...files].sort((a, b) => {
+    const aDepth = a.path.split('/').length
+    const bDepth = b.path.split('/').length
+    if (aDepth !== bDepth) return aDepth - bDepth
+    return a.path.localeCompare(b.path)
+  })
+
+  for (const file of sortedFiles) {
+    const parts = file.path.split('/')
+    let currentPath = ''
+    let currentLevel = root
+
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]
+      const isLast = i === parts.length - 1
+      currentPath = currentPath ? `${currentPath}/${part}` : part
+
+      let node = nodeMap.get(currentPath)
+
+      if (!node) {
+        const isDirectoryEntry = file.isDirectory === true && isLast
+        const isDir = !isLast || isDirectoryEntry
+        node = {
+          name: part,
+          path: currentPath,
+          isDirectory: isDir,
+          children: isDir ? [] : undefined,
+          file: isLast && !file.isDirectory ? file : undefined,
+          dirSize: 0,
+        }
+        nodeMap.set(currentPath, node)
+        currentLevel.push(node)
+      }
+
+      if (node && node.children) {
+        currentLevel = node.children
+      }
+    }
+  }
+
+  const accumulate = (nodes: FileTreeNode[]): number => {
+    let total = 0
+    for (const node of nodes) {
+      if (node.isDirectory && node.children) {
+        node.dirSize = accumulate(node.children)
+        total += node.dirSize
+      } else if (node.file) {
+        total += node.file.size
+      }
+    }
+    return total
+  }
+  accumulate(root)
+
+  const sortNodes = (nodes: FileTreeNode[]) => {
+    nodes.sort((a, b) => {
+      if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1
+      return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+    })
+    for (const n of nodes) {
+      if (n.children) sortNodes(n.children)
+    }
+  }
+  sortNodes(root)
+  return root
+}
+
+export function findNodeByPath(nodes: FileTreeNode[], path: string): FileTreeNode | null {
+  for (const node of nodes) {
+    if (node.path === path) return node
+    if (node.children) {
+      const found = findNodeByPath(node.children, path)
+      if (found) return found
+    }
+  }
+  return null
+}
+
+export function countChildren(node: FileTreeNode): { files: number; folders: number } {
+  let files = 0
+  let folders = 0
+  const walk = (n: FileTreeNode) => {
+    for (const child of n.children ?? []) {
+      if (child.isDirectory) {
+        folders++
+        walk(child)
+      } else {
+        files++
+      }
+    }
+  }
+  walk(node)
+  return { files, folders }
+}

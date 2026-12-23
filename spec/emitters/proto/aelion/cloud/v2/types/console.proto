@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package aelion.cloud.v2;
+
+import "google/protobuf/timestamp.proto";
+import "aelion/cloud/v2/types/common.proto";
+
+enum ConsoleLineType {
+  CONSOLE_LINE_UNSPECIFIED = 0;
+  CONSOLE_LINE_STDOUT = 1;
+  CONSOLE_LINE_STDERR = 2;
+  CONSOLE_LINE_SYSTEM = 3;
+  CONSOLE_LINE_COMMAND = 4;
+}
+
+message ConsoleLine {
+
+  string server_id = 1;
+  google.protobuf.Timestamp timestamp = 2;
+  ConsoleLineType type = 3;
+  string content = 4;
+}
+
+message ConsoleCommand {
+
+  string server_id = 1;
+  string command = 2;
+  optional string user_id = 3;
+}
+
+message ConsoleOpenRequest {
+
+  string server_id = 1;
+}
+
+message ConsoleHistory {
+
+  repeated ConsoleLine lines = 1;
+}
+
+message ConsoleEvent {
+
+  oneof event {
+    ConsoleLine line = 1;
+    ConsoleHistory history = 2;
+    aelion.cloud.v2.Error error = 3;
+  }
+}

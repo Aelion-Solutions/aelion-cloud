@@ -1,0 +1,127 @@
+// Package console ports backend/services/console.ts: console-message
+// persistence, paginated history and clear-history for a server.
+//
+// Scope note (phase 3b): cleanupOldMessages's sample-tail archival to the
+// system log store (createSystemLog) is out of scope - pruning still runs
+// but does not archive a sample of the deleted lines. See the TODO below.
+package console
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+
+	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+)
+
+// HistoryLimit ports CONSOLE_HISTORY_LIMIT (max messages per server / page).
+const HistoryLimit = 1000
+
+// Message mirrors StoredConsoleMessage.
+type Message struct {
+	ServerID  string
+	Timestamp string
+	Type      types.ConsoleLineType
+	Content   string
+}
+
+// Service ports ConsoleService.
+type Service struct {
+	q *db.Queries
+}
+
+func New(q *db.Queries) *Service {
+	return &Service{q: q}
+}
+
+// AddMessage ports addConsoleMessage: best-effort, logs (via the returned
+// error) rather than propagating to daemon-event callers.
+func (s *Service) AddMessage(ctx context.Context, serverID string, lineType types.ConsoleLineType, content string) error {
+	return s.q.InsertConsoleLog(ctx, db.InsertConsoleLogParams{
+		ServerID: serverID,
+		Type:     mappers.ConsoleLineTypeToDb(lineType),
+		Content:  content,
+	})
+}
+
+// HistoryOptions mirrors getConsoleHistory's options bag.
+type HistoryOptions struct {
+	Limit    int32
+	AfterID  *int64
+	BeforeID *int64
+}
+
+func rowToMessage(row db.ConsoleLog) Message {
+	return Message{
+		ServerID:  row.ServerID,
+		Timestamp: row.Timestamp.UTC().Format("2006-01-02T15:04:05.000Z"),
+		Type:      mappers.ConsoleLineTypeFromDb(string(row.Type)),
+		Content:   row.Content,
+	}
+}
+
+// GetHistory ports getConsoleHistory.
+func (s *Service) GetHistory(ctx context.Context, serverID string, opts HistoryOptions) ([]Message, error) {
+	limit := opts.Limit
+	if limit <= 0 || limit > HistoryLimit {
+		limit = HistoryLimit
+	}
+	rows, err := s.q.ListConsoleHistory(ctx, db.ListConsoleHistoryParams{
+		ServerID:   serverID,
+		AfterID:    opts.AfterID,
+		BeforeID:   opts.BeforeID,
+		LimitCount: limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Message, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, rowToMessage(row))
+	}
+	return out, nil
+}
+
+// LatestResult mirrors getLatestConsoleMessages's return shape.
+type LatestResult struct {
+	Messages []Message
+	LatestID *int64
+}
+
+// GetLatestMessages ports getLatestConsoleMessages (reversed to chronological order).
+func (s *Service) GetLatestMessages(ctx context.Context, serverID string, limit int32) (LatestResult, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	maxID, err := s.q.GetMaxConsoleLogID(ctx, serverID)
+	var latestID *int64
+	if err == nil {
+		latestID = &maxID
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return LatestResult{}, err
+	}
+
+	rows, err := s.q.ListLatestConsoleMessages(ctx, db.ListLatestConsoleMessagesParams{ServerID: serverID, Limit: limit})
+	if err != nil {
+		return LatestResult{}, err
+	}
+	messages := make([]Message, len(rows))
+	for i, row := range rows {
+		// rows are DESC (newest first); reverse in place for chronological order.
+		messages[len(rows)-1-i] = rowToMessage(row)
+	}
+	return LatestResult{Messages: messages, LatestID: latestID}, nil
+}
+
+// DeleteServerHistory ports deleteServerConsoleHistory.
+//
+// TODO(debt): TS also archives a short sample of the deleted tail
+// to the system log store via createSystemLog before pruning by count/age
+// (cleanupOldMessages); that periodic pruning job and its archival are not
+// ported here - only the explicit "clear" action (DELETE /:id/console) is.
+func (s *Service) DeleteServerHistory(ctx context.Context, serverID string) error {
+	return s.q.DeleteServerConsoleHistory(ctx, serverID)
+}

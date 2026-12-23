@@ -1,0 +1,180 @@
+// lifecycle.go ports the generic POST /:id/:action handler from
+// backend/services/servers/routes/actions.ts (start/stop/restart/kill):
+// validate the action against live status, flip the desired status, run the
+// Aero pre-start hook, dispatch the daemon control and publish the result.
+//
+// REST keeps this sync path (no River tracking row). Jobs API creates for
+// SERVER_START/STOP/RESTART use internal/jobs workers, which share
+// BuildStartConfig. Idempotency replay and action throttling stay in
+// internal/httpapi/routes (ActionThrottler/IdempotencyCache).
+package servers
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
+	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+)
+
+// LifecycleAction mirrors ServerLifecycleAction ('start' | 'stop' | 'restart' | 'kill').
+type LifecycleAction string
+
+const (
+	ActionStart   LifecycleAction = "start"
+	ActionStop    LifecycleAction = "stop"
+	ActionRestart LifecycleAction = "restart"
+	ActionKill    LifecycleAction = "kill"
+)
+
+// ActionControlTimeout ports the 15_000ms requestNodeControl timeout.
+const ActionControlTimeout = 15 * time.Second
+
+// LifecycleService implements the start/stop/restart/kill business logic.
+type LifecycleService struct {
+	q     *db.Queries
+	nodes *nodes.Manager
+	aero  AeroInjector
+	pub   events.Publisher
+	log   *slog.Logger
+}
+
+func NewLifecycleService(q *db.Queries, nodeManager *nodes.Manager, aero AeroInjector, pub events.Publisher) *LifecycleService {
+	if aero == nil {
+		aero = NopAeroInjector{}
+	}
+	if pub == nil {
+		pub = events.NopPublisher{}
+	}
+	return &LifecycleService{q: q, nodes: nodeManager, aero: aero, pub: pub, log: applog.With("server")}
+}
+
+// BuildStartConfig builds the daemon ServerStartConfig from persisted server
+// fields. Shared by REST lifecycle, Jobs API workers, and snapshot-restore
+// auto-start so start behavior stays consistent across paths.
+func BuildStartConfig(server db.Server) *types.ServerStartConfig {
+	javaPath := "java"
+	if server.JavaPath != nil && *server.JavaPath != "" {
+		javaPath = *server.JavaPath
+	}
+	return &types.ServerStartConfig{
+		Id:             server.ID,
+		Name:           server.Name,
+		Port:           server.Port,
+		Memory:         server.Memory,
+		JavaPath:       javaPath,
+		JvmArgs:        common.StringsFromJSON(server.JvmArgs),
+		ServerArgs:     common.StringsFromJSON(server.ServerArgs),
+		Environment:    common.StringMapFromJSON(server.Environment),
+		RestartOnCrash: server.RestartOnCrash,
+		MaxRestarts:    server.MaxRestarts,
+	}
+}
+
+func lifecycleControl(action LifecycleAction, server db.Server) controls.Builder {
+	switch action {
+	case ActionStart:
+		return controls.StartServerFromConfig(BuildStartConfig(server))
+	case ActionStop:
+		return controls.StopServer(server.ID)
+	case ActionRestart:
+		return controls.RestartServer(server.ID)
+	case ActionKill:
+		return controls.KillServer(server.ID)
+	default:
+		return nil
+	}
+}
+
+func lifecycleDesiredStatus(action LifecycleAction) db.ServerStatus {
+	switch action {
+	case ActionStart:
+		return db.ServerStatusSTARTING
+	case ActionStop:
+		return db.ServerStatusSTOPPING
+	case ActionRestart:
+		return db.ServerStatusRESTARTING
+	default: // kill
+		return db.ServerStatusSTOPPED
+	}
+}
+
+// ValidateAction ports the live-status guard (caller mistakes -> 400).
+func ValidateAction(action LifecycleAction, liveStatus types.ServerStatus) *common.ServiceError {
+	if action == ActionStart && (liveStatus == types.ServerStatus_SERVER_STATUS_RUNNING ||
+		liveStatus == types.ServerStatus_SERVER_STATUS_STARTING ||
+		liveStatus == types.ServerStatus_SERVER_STATUS_RESTARTING) {
+		return common.Err("Server is already running or starting", "INVALID_ACTION")
+	}
+	if (action == ActionStop || action == ActionRestart || action == ActionKill) &&
+		(liveStatus == types.ServerStatus_SERVER_STATUS_STOPPED || liveStatus == types.ServerStatus_SERVER_STATUS_STOPPING) {
+		return common.Err("Server is already stopped or stopping", "INVALID_ACTION")
+	}
+	return nil
+}
+
+// PerformAction ports the body of the generic /:id/:action handler from
+// "Set desired status before daemon work" through the daemon dispatch and
+// publish. The caller is responsible for: idempotency replay/storage,
+// action-throttle check, server lookup + live-status validation (via
+// ValidateAction), access control and audit logging.
+func (s *LifecycleService) PerformAction(ctx context.Context, server db.Server, action LifecycleAction) (message string, newStatus types.ServerStatus, svcErr *common.ServiceError) {
+	desiredStatus := lifecycleDesiredStatus(action)
+
+	var updateErr error
+	if action == ActionStart {
+		updateErr = s.q.UpdateServerStatusStarting(ctx, server.ID)
+	} else {
+		updateErr = s.q.UpdateServerStatusOnly(ctx, db.UpdateServerStatusOnlyParams{ID: server.ID, Status: desiredStatus})
+	}
+	if updateErr != nil {
+		return "", types.ServerStatus_SERVER_STATUS_UNSPECIFIED, common.Err(updateErr.Error(), "ACTION_ERROR")
+	}
+
+	if server.NodeID != "" && (action == ActionStop || action == ActionKill) {
+		s.nodes.RemoveServerFromHeartbeat(server.NodeID, server.ID)
+	}
+
+	if action == ActionStart || action == ActionRestart {
+		if err := s.aero.EnsureRuntimeConfig(ctx, server.ID); err != nil {
+			s.log.Warn("Aero runtime config inject before start failed", "source", "server", "serverId", server.ID, "error", err)
+		}
+	}
+
+	result := s.nodes.RequestNodeControl(ctx, server.NodeID, lifecycleControl(action, server), ActionControlTimeout, true)
+	if result == nil {
+		return "", types.ServerStatus_SERVER_STATUS_UNSPECIFIED, common.Err(fmt.Sprintf("Node is unavailable for %s operation", action), "ACTION_NODE_UNAVAILABLE")
+	}
+	if !result.Success {
+		msg := result.Error
+		if msg == "" {
+			msg = fmt.Sprintf("Failed to %s server", action)
+		}
+		return "", types.ServerStatus_SERVER_STATUS_UNSPECIFIED, common.Err(msg, "ACTION_FAILED")
+	}
+
+	statusEnum := lifecycleStatusEnum(action)
+	s.pub.PublishServerStatusChanged(server.ID, statusEnum, "")
+
+	return fmt.Sprintf("Server %s triggered successfully", action), statusEnum, nil
+}
+
+func lifecycleStatusEnum(action LifecycleAction) types.ServerStatus {
+	switch action {
+	case ActionStart:
+		return types.ServerStatus_SERVER_STATUS_STARTING
+	case ActionStop:
+		return types.ServerStatus_SERVER_STATUS_STOPPING
+	case ActionRestart:
+		return types.ServerStatus_SERVER_STATUS_RESTARTING
+	default: // kill
+		return types.ServerStatus_SERVER_STATUS_STOPPED
+	}
+}

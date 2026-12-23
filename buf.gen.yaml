@@ -1,0 +1,20 @@
+version: v2
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go
+inputs:
+  - directory: proto
+plugins:
+  # Local plugins only - avoid Buf Schema Registry remote codegen rate limits in CI.
+  - local: protoc-gen-es
+    out: shared/src/generated
+    opt: target=ts,import_extension=.js
+    include_imports: true
+  - local: protoc-gen-go
+    out: daemon/gen/go
+    opt: paths=source_relative
+  - local: protoc-gen-connect-go
+    out: daemon/gen/go
+    opt: paths=source_relative

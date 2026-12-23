@@ -1,0 +1,21 @@
+version: v2
+modules:
+  - path: .
+    name: buf.build/aelion/cloud
+lint:
+  use:
+    - STANDARD
+  except:
+    # v2 is one wire package; types/ + services/ are repo layout only.
+    - PACKAGE_VERSION_SUFFIX
+    - PACKAGE_DIRECTORY_MATCH
+    - PACKAGE_SAME_DIRECTORY
+    # Shared DTOs (ActionResult, ServerIdRequest) and stream payloads are intentional.
+    - RPC_REQUEST_STANDARD_NAME
+    - RPC_RESPONSE_STANDARD_NAME
+    - RPC_REQUEST_RESPONSE_UNIQUE
+    # ConsoleLineType values are wired through generated TS across the monorepo.
+    - ENUM_VALUE_PREFIX
+breaking:
+  use:
+    - FILE

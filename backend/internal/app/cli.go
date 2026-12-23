@@ -1,0 +1,149 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/appdir"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/osservice"
+	"github.com/kardianos/service"
+)
+
+type panelProgram struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	done   chan error
+}
+
+func (p *panelProgram) Start(_ service.Service) error {
+	p.ctx, p.cancel = context.WithCancel(context.Background())
+	p.done = make(chan error, 1)
+	go func() {
+		p.done <- Run(p.ctx)
+	}()
+	return nil
+}
+
+func (p *panelProgram) Stop(_ service.Service) error {
+	if p.cancel != nil {
+		p.cancel()
+	}
+	if p.done == nil {
+		return nil
+	}
+	select {
+	case err := <-p.done:
+		if err != nil && !errorsIsCanceled(err) {
+			return err
+		}
+		return nil
+	case <-time.After(20 * time.Second):
+		return nil
+	}
+}
+
+func errorsIsCanceled(err error) bool {
+	return err != nil && (err == context.Canceled || strings.Contains(err.Error(), "context canceled"))
+}
+
+// Main is the process entrypoint for aelion-panel and the aelion-backend alias.
+func Main(binaryName string) {
+	args, noUI := peelNoUI(os.Args[1:])
+	if noUI {
+		_ = os.Setenv("SERVE_UI", "false")
+	}
+
+	cmd := ""
+	if len(args) > 0 {
+		switch args[0] {
+		case "help", "--help", "-h":
+			printPanelHelp(binaryName)
+			return
+		default:
+			if !strings.HasPrefix(args[0], "-") {
+				cmd = args[0]
+			}
+		}
+	}
+
+	svcCfg := osservice.PanelConfig(binaryName)
+
+	switch cmd {
+	case "install":
+		_ = os.Setenv("AELION_SYSTEM", "1")
+		if err := appdir.Ensure(); err != nil {
+			fatal("install: create data dirs: %v", err)
+		}
+		if err := osservice.Install(svcCfg); err != nil {
+			fatal("install: %v", err)
+		}
+		fmt.Println("Service installed. Start it with your OS service manager, or run this binary in the foreground.")
+		return
+	case "uninstall":
+		if err := osservice.Uninstall(svcCfg); err != nil {
+			fatal("uninstall: %v", err)
+		}
+		fmt.Println("Service uninstalled.")
+		return
+	case "service":
+		_ = os.Setenv("AELION_SYSTEM", "1")
+		if err := osservice.Run(svcCfg, &panelProgram{}); err != nil {
+			fatal("%v", err)
+		}
+		return
+	}
+
+	if err := Run(context.Background()); err != nil {
+		fatal("%v", err)
+	}
+}
+
+func peelNoUI(args []string) (rest []string, noUI bool) {
+	rest = make([]string, 0, len(args))
+	for _, a := range args {
+		if a == "--no-ui" {
+			noUI = true
+			continue
+		}
+		rest = append(rest, a)
+	}
+	return rest, noUI
+}
+
+func printPanelHelp(name string) {
+	fmt.Printf(`
+  Aelion Cloud Panel
+
+  Usage:
+    %s                 Start the panel in the foreground (console logs)
+    %s --no-ui         API-only (no embedded dashboard)
+    %s install         Install as an OS service (systemd / Windows SCM)
+    %s uninstall       Remove the OS service
+
+  Linux production is a systemd service (aelion-panel install).
+  Data, logs, and a starter env file follow the host conventions
+  unless AELION_DATA_DIR is set (then <dir>/{.env,data,logs}):
+    Linux service:  /etc/aelion/panel.env
+                    /var/lib/aelion/panel
+                    /var/log/aelion/panel
+                    binary: /opt/aelion/bin/aelion-panel
+    Linux console:  XDG (~/.config, ~/.local/share, ~/.local/state)/aelion/panel
+    Windows service: %%ProgramData%%\Aelion\panel
+    Windows console: %%LOCALAPPDATA%%\Aelion\panel
+                     binary: %%ProgramFiles%%\Aelion\aelion-panel.exe
+  go run / yarn dev:backend keep repo-relative ./data and ./logs.
+
+  The panel serves UI, REST /api, and Connect-RPC /rpc (including DaemonService)
+  on PORT (dev default 8080, production 80). When TLS_CERT/TLS_KEY are set,
+  HTTPS_PORT (443) terminates TLS and PORT redirects to HTTPS.
+
+`, name, name, name, name)
+}
+
+func fatal(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "fatal: "+format+"\n", args...)
+	os.Exit(1)
+}

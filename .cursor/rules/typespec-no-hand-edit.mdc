@@ -1,0 +1,56 @@
+---
+description: Forbid hand-editing TypeSpec-generated OpenAPI, proto, baseline SQL, and related outputs
+alwaysApply: true
+---
+
+# TypeSpec-generated files - do not hand-edit
+
+TypeSpec under `spec/` is the source of truth for domain enums, protobuf, OpenAPI, and enum mappers. Postgres schema evolves via **incremental goose migrations**; `00001_init.sql` is a frozen baseline.
+
+## Forbidden
+
+Never create, edit, patch, or "quickly fix" these paths directly:
+
+- `openapi/**`
+- `proto/**`
+- `backend/internal/store/migrations/00001_init.sql` (baseline only - see below)
+- `shared/src/generated/**`
+- `backend/gen/**`
+- `daemon/gen/**`
+- `backend/internal/generated/mappers/**`
+- `backend/internal/store/db/**` (sqlc output)
+- `shared/src/project.ts`, `backend/internal/project/project_gen.go` (from `spec/project.tsp`)
+
+Default `yarn codegen` must **not** rewrite SQL. Do not run SQL emission as part of ordinary codegen.
+
+## Required workflow (proto / OpenAPI / mappers)
+
+1. Edit the matching TypeSpec source (`spec/types/`, `spec/services/`, `spec/rest/`, or `spec/project.tsp`).
+2. Run `yarn codegen`.
+3. Commit `spec/` changes **and** the regenerated outputs together.
+4. Optionally verify with `yarn check:repo-hygiene`.
+
+## Schema / migrations workflow
+
+1. Update `spec/models/*.tsp` to the desired end-state schema.
+2. Add a hand-written incremental goose file: `backend/internal/store/migrations/0000N_*.sql`.
+3. Update sqlc queries in `backend/internal/store/queries/` if needed, then `yarn codegen` (sqlc only for DB Go - no SQL baseline rewrite).
+4. **Never** edit `00001_init.sql` for day-to-day changes.
+
+### Baseline squash (rare)
+
+Only when merging all migrations into a new baseline:
+
+1. Align `spec/models/*.tsp` with the final applied schema.
+2. Run `yarn codegen:baseline` (rewrites `00001_init.sql` only).
+3. Delete superseded `00002+` migration files and reconcile databases.
+
+## Still hand-edited (allowed)
+
+- `backend/internal/store/queries/*.sql` - sqlc query sources
+- Goose migrations `00002+` - normal schema evolution
+- Application code that *consumes* generated types
+
+## If tempted to edit a forbidden file
+
+Stop. For proto/OpenAPI/mappers: change `spec/` and run `yarn codegen`. For schema: add an incremental migration (or `yarn codegen:baseline` only when squashing). Hand-edits of generated outputs cause drift.

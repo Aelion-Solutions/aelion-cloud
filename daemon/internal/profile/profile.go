@@ -1,0 +1,153 @@
+package profile
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
+)
+
+// Kind groups server stacks for shared behavior.
+type Kind int
+
+const (
+	KindJavaDedicated Kind = iota
+	KindProxy
+)
+
+// PlayerCountMethod describes how online players are observed.
+type PlayerCountMethod int
+
+const (
+	PlayerCountSLP PlayerCountMethod = iota
+)
+
+// LaunchInput is JVM launch configuration without server identity fields.
+type LaunchInput struct {
+	Memory     int
+	JvmArgs    []string
+	ServerArgs []string
+}
+
+// RuntimeContext is passed to observability hooks (player count, etc.).
+type RuntimeContext struct {
+	ServerID string
+	Port     int
+	Host     string
+}
+
+// ConfigRequest is provisioning input for initial config files.
+type ConfigRequest struct {
+	ServerID   string
+	Name       string
+	Software   cloudv2.ServerSoftware
+	Port       int
+	MaxPlayers int
+	ProxyMode  bool
+}
+
+// Profile describes per-software daemon behavior.
+type Profile struct {
+	Software      cloudv2.ServerSoftware
+	Kind          Kind
+	PrimaryConfig string
+	RequiresEula  bool
+	AppendNogui   bool
+	ReadyPatterns []*regexp.Regexp
+	StopCommand   string
+	PlayerCount   PlayerCountMethod
+}
+
+func (p *Profile) IsReadyLine(line string) bool {
+	plain := stripAnsi(line)
+	for _, re := range p.ReadyPatterns {
+		if re.MatchString(plain) {
+			return true
+		}
+	}
+	return false
+}
+
+// ParseReadyBootMs extracts Paper/Velocity "Done (12.345s)!" duration when present.
+func ParseReadyBootMs(line string) (int64, bool) {
+	m := readyDoneDuration.FindStringSubmatch(stripAnsi(line))
+	if len(m) < 2 {
+		return 0, false
+	}
+	secs, err := strconv.ParseFloat(m[1], 64)
+	if err != nil || secs < 0 {
+		return 0, false
+	}
+	return int64(secs * 1000), true
+}
+
+var (
+	ansiEscape        = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
+	readyDoneDuration = regexp.MustCompile(`(?i)Done \(([\d.]+)s\)!`)
+)
+
+func stripAnsi(s string) string {
+	return ansiEscape.ReplaceAllString(s, "")
+}
+
+func (p *Profile) BuildLaunchArgs(jar string, input LaunchInput) []string {
+	serverArgs := input.ServerArgs
+	if p.AppendNogui {
+		serverArgs = ensureNogui(serverArgs)
+	} else {
+		serverArgs = append([]string(nil), serverArgs...)
+	}
+	xms := input.Memory
+	if xms > 512 {
+		xms = 512
+	}
+	args := []string{
+		fmt.Sprintf("-Xmx%dM", input.Memory),
+		fmt.Sprintf("-Xms%dM", xms),
+	}
+	args = append(args, input.JvmArgs...)
+	args = append(args, "-jar", jar)
+	args = append(args, serverArgs...)
+	return args
+}
+
+func (p *Profile) QueryPlayerCount(ctx context.Context, rc RuntimeContext) (online, max int, err error) {
+	if p.PlayerCount != PlayerCountSLP {
+		return 0, 0, fmt.Errorf("unsupported player count method")
+	}
+	host := rc.Host
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	if rc.Port <= 0 {
+		return 0, 0, fmt.Errorf("invalid port")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return queryStatusPing(queryCtx, host, rc.Port)
+}
+
+func ensureNogui(args []string) []string {
+	for _, a := range args {
+		if strings.EqualFold(strings.TrimSpace(a), "nogui") {
+			return append([]string(nil), args...)
+		}
+	}
+	out := append([]string(nil), args...)
+	return append(out, "nogui")
+}
+
+func compilePatterns(patterns ...string) []*regexp.Regexp {
+	out := make([]*regexp.Regexp, 0, len(patterns))
+	for _, p := range patterns {
+		out = append(out, regexp.MustCompile(p))
+	}
+	return out
+}

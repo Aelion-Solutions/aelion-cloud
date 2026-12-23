@@ -1,0 +1,73 @@
+{
+  "name": "aelion-cloud",
+  "version": "0.8.0-nightly",
+  "description": "A modular Minecraft Cloud Server System with multi-node support",
+  "private": true,
+  "type": "module",
+  "packageManager": "yarn@4.14.1",
+  "workspaces": [
+    "shared",
+    "frontend",
+    "spec"
+  ],
+  "scripts": {
+    "prepare": "husky",
+    "dev:panel": "cd backend && go run ./cmd/aelion-panel",
+    "dev:ui": "yarn workspace @aelion/frontend dev",
+    "dev:backend": "yarn dev:panel",
+    "dev:frontend": "yarn dev:ui",
+    "dev:daemon": "node ./scripts/dev-daemon.mjs",
+    "daemonctl": "cd daemon && go run ./cmd/daemonctl",
+    "build": "yarn workspaces foreach -A -t --jobs 1 run build && node scripts/build-panel.mjs --go-only && yarn build:daemon",
+    "build:shared": "yarn workspace @aelion/shared build",
+    "build:frontend": "yarn workspace @aelion/frontend build",
+    "build:panel": "node scripts/build-panel.mjs",
+    "build:daemon": "node ./scripts/build-daemon.mjs",
+    "codegen": "yarn spec:generate && yarn proto:generate && cd backend && sqlc generate",
+    "codegen:baseline": "node spec/emitters/sql/generate.mjs",
+    "spec:generate": "node spec/generate-all.mjs",
+    "proto:generate": "yarn workspace @aelion/shared proto:generate",
+    "proto:install-plugins": "node ./scripts/install-proto-plugins.mjs",
+    "proto:lint": "yarn workspace @aelion/shared proto:lint",
+    "lint": "yarn lint:frontend && yarn lint:backend && yarn lint:daemon",
+    "lint:frontend": "yarn workspace @aelion/frontend lint",
+    "lint:fix": "yarn workspace @aelion/frontend lint:fix",
+    "lint:backend": "node scripts/backend-lint.mjs all",
+    "lint:daemon": "node scripts/daemon-lint.mjs all",
+    "fmt:backend": "node scripts/backend-lint.mjs fmt",
+    "fmt:daemon": "node scripts/daemon-lint.mjs fmt",
+    "clean": "yarn workspaces foreach -A run clean",
+    "typecheck": "yarn workspace @aelion/shared typecheck && yarn workspace @aelion/frontend typecheck && cd backend && go build ./... && cd ../daemon && go build ./...",
+    "test": "cd backend && go test ./...",
+    "test:backend": "node ./scripts/go-test-coverage.mjs backend",
+    "test:daemon": "node ./scripts/go-test-coverage.mjs daemon",
+    "test:all": "yarn build:shared && yarn workspaces foreach -A -p --no-private run test:run && yarn test:backend && yarn test:daemon",
+    "test:coverage": "yarn build:shared && yarn workspaces foreach -A -p --no-private run test:coverage && yarn test:backend && yarn test:daemon",
+    "test:changed": "yarn workspaces foreach -A -t --no-private run test:changed",
+    "check:repo-hygiene": "node scripts/check-repo-hygiene.mjs",
+    "scan": "fallow",
+    "ci": "yarn check:repo-hygiene && yarn build:shared && yarn typecheck && yarn test:coverage && yarn build",
+    "ci:full": "yarn check:repo-hygiene && yarn build:shared && yarn lint && yarn typecheck && yarn test:coverage && yarn build",
+    "sync-versions": "node scripts/sync-versions.js sync",
+    "set-version": "node scripts/sync-versions.js set-version",
+    "set-daemon-version": "node scripts/sync-versions.js set-daemon-version"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.2.1",
+    "@commitlint/config-conventional": "^21.1.0",
+    "fallow": "^3.9.1",
+    "husky": "^9.1.7",
+    "typescript": "^5.3.3"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "keywords": [
+    "minecraft",
+    "cloud",
+    "server-management",
+    "multi-node"
+  ],
+  "author": "Variiuz (https://github.com/Variiuz)",
+  "license": "AGPL-3.0-only"
+}

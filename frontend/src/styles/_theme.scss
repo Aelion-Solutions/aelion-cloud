@@ -1,0 +1,81 @@
+/* Aelion Cloud - light/dark semantic color values */
+/* Keep in sync with DEFAULT_COLORS in @aelion/shared (hex defaults for admin branding). */
+/* BrandingStyles overrides --primary / --accent / status vars at runtime. */
+
+:root {
+  --background: oklch(0.985 0.002 250);
+  --foreground: oklch(0.15 0.01 250);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.15 0.01 250);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.15 0.01 250);
+  --primary: oklch(0.48 0.18 250);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.93 0.005 250);
+  --secondary-foreground: oklch(0.25 0.01 250);
+  --muted: oklch(0.92 0.005 250);
+  --muted-foreground: oklch(0.4 0.01 250);
+  --accent: oklch(0.55 0.2 290);
+  --accent-foreground: oklch(0.99 0 0);
+  --success: oklch(0.55 0.17 145);
+  --success-foreground: oklch(0.99 0 0);
+  --warning: oklch(0.75 0.15 85);
+  --warning-foreground: oklch(0.15 0.01 85);
+  --destructive: oklch(0.55 0.22 25);
+  --destructive-foreground: oklch(0.99 0 0);
+  --border: oklch(0.85 0.01 250);
+  --input: oklch(0.88 0.01 250);
+  --ring: oklch(0.48 0.18 250);
+  --chart-1: oklch(0.55 0.22 250);
+  --chart-2: oklch(0.6 0.15 165);
+  --chart-3: oklch(0.65 0.18 45);
+  --chart-4: oklch(0.55 0.2 320);
+  --chart-5: oklch(0.6 0.2 25);
+  --sidebar: oklch(0.97 0.003 250);
+  --sidebar-foreground: oklch(0.15 0.01 250);
+  --sidebar-primary: oklch(0.48 0.18 250);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.93 0.01 250);
+  --sidebar-accent-foreground: oklch(0.2 0.01 250);
+  --sidebar-border: oklch(0.88 0.01 250);
+  --sidebar-ring: oklch(0.48 0.18 250);
+}
+
+.dark {
+  --background: oklch(0.13 0.015 250);
+  --foreground: oklch(0.95 0.005 250);
+  --card: oklch(0.18 0.015 250);
+  --card-foreground: oklch(0.95 0.005 250);
+  --popover: oklch(0.18 0.015 250);
+  --popover-foreground: oklch(0.95 0.005 250);
+  --primary: oklch(0.62 0.2 250);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.25 0.015 250);
+  --secondary-foreground: oklch(0.92 0.005 250);
+  --muted: oklch(0.28 0.015 250);
+  --muted-foreground: oklch(0.65 0.01 250);
+  --accent: oklch(0.6 0.2 290);
+  --accent-foreground: oklch(0.99 0 0);
+  --success: oklch(0.65 0.2 145);
+  --success-foreground: oklch(0.99 0 0);
+  --warning: oklch(0.78 0.15 85);
+  --warning-foreground: oklch(0.15 0.01 85);
+  --destructive: oklch(0.65 0.22 25);
+  --destructive-foreground: oklch(0.99 0 0);
+  --border: oklch(0.3 0.015 250);
+  --input: oklch(0.25 0.015 250);
+  --ring: oklch(0.62 0.2 250);
+  --chart-1: oklch(0.65 0.2 250);
+  --chart-2: oklch(0.7 0.17 165);
+  --chart-3: oklch(0.75 0.18 85);
+  --chart-4: oklch(0.65 0.22 320);
+  --chart-5: oklch(0.7 0.22 25);
+  --sidebar: oklch(0.15 0.015 250);
+  --sidebar-foreground: oklch(0.95 0.005 250);
+  --sidebar-primary: oklch(0.62 0.2 250);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.22 0.02 250);
+  --sidebar-accent-foreground: oklch(0.95 0.005 250);
+  --sidebar-border: oklch(0.28 0.015 250);
+  --sidebar-ring: oklch(0.62 0.2 250);
+}

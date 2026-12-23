@@ -1,0 +1,56 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { useAuthStore } from '@/stores/auth'
+import { api } from '@/lib/api'
+import { AppLoader } from '@/components/app-loader'
+
+export default function HomePage() {
+  const router = useRouter()
+  const { isAuthenticated } = useAuthStore()
+  const [checked, setChecked] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+
+    const route = async () => {
+      try {
+        const response = await api.get('/api/setup/status')
+        if (cancelled) return
+        if (response.data.data?.setupRequired) {
+          router.replace('/setup')
+          return
+        }
+      } catch {
+        // Panel down or status unavailable: fall through to login/dashboard
+      }
+      if (cancelled) return
+      setChecked(true)
+      if (isAuthenticated) {
+        router.replace('/dashboard')
+      } else {
+        router.replace('/login')
+      }
+    }
+
+    void route()
+    return () => {
+      cancelled = true
+    }
+  }, [isAuthenticated, router])
+
+  if (!checked) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <AppLoader size="md" />
+      </div>
+    )
+  }
+
+  return (
+    <div className="min-h-screen flex items-center justify-center">
+      <AppLoader size="md" />
+    </div>
+  )
+}

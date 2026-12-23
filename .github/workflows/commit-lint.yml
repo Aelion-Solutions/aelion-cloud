@@ -1,0 +1,61 @@
+name: Commit Lint
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  commitlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Fetch PR base ref
+        run: git fetch --no-tags origin "${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
+
+      - name: Validate PR title
+        uses: amannn/action-semantic-pull-request@48f256284bd46cdaab1048c3721360e808335d50 # v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            style
+            db
+            refactor
+            perf
+            test
+            build
+            ci
+            chore
+            revert
+          requireScope: false
+          subjectPattern: ^[a-z].+$
+          subjectPatternError: |
+            Subject must start with a lowercase letter and use imperative mood
+            (e.g. "add feature" not "Added feature" or "Adds feature")
+
+      # Install outside the yarn workspace so npm does not hit workspace:*.
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Validate commit messages
+        run: |
+          TOOL_DIR="${RUNNER_TEMP}/commitlint-ci"
+          mkdir -p "$TOOL_DIR"
+          npm install --prefix "$TOOL_DIR" @commitlint/cli@21 @commitlint/config-conventional@21
+          "$TOOL_DIR/node_modules/.bin/commitlint" --config .commitlintrc.cjs \
+            --from "origin/${{ github.base_ref }}" \
+            --to "${{ github.event.pull_request.head.sha }}" \
+            --verbose

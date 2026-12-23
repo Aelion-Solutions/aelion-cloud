@@ -1,0 +1,10 @@
+# TypeSpec project config - OpenAPI REST contract (spec/rest/).
+# Proto is emitted per-file via spec/emit-proto.mjs (no project emit).
+kind: project
+entrypoint: rest/main.tsp
+emit:
+  - "@typespec/openapi3"
+options:
+  "@typespec/openapi3":
+    emitter-output-dir: "{project-root}/emitters/openapi"
+    output-file: openapi.yaml

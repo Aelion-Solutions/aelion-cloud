@@ -1,0 +1,362 @@
+// Package app wires the panel HTTP routes, panel RPC mount and daemon RPC mux.
+package app
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/redis/go-redis/v9"
+
+	"github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/services/cloudv2connect"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/appdir"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/audit"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/middleware/ratelimit"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/routes"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
+	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/loops"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/daemonauth"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/daemonservice"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/eventbus"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/heartbeats"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/panelservice"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/sessionregistry"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/secrets"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/aero"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/backups"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/clienthealth"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/console"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/email"
+	filessvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/files"
+	groupssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/groups"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/health"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/logs"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/roles"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/setuptoken"
+	sftpsvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/sftp"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/softwareversions"
+	tagssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/tags"
+	templatessvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/templates"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/topology"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/users"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
+
+	"connectrpc.com/connect"
+)
+
+// Options tunes filesystem paths used during module registration.
+type Options struct {
+	DataDir     string
+	InstallPath string
+}
+
+// Modules holds handles returned from RegisterModules for tests and shutdown.
+type Modules struct {
+	RouteDeps   *routes.Deps
+	DaemonMux   http.Handler
+	NodeManager *nodes.Manager
+	Registry    sessionregistry.Registry
+	Dispatcher  *jobs.Dispatcher
+	StopJobs    func(context.Context) error
+}
+
+// RegisterModules wires route modules and the panel+daemon RPC mount into deps.
+func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *store.Store, rdb *redis.Client, bus *eventbus.Bus, publisher *eventbus.Publisher) (*Modules, error) {
+	cfg := deps.Config
+	logger := applog.With("startup")
+
+	auditLog := audit.New(st)
+	rolesSvc := roles.NewService(st)
+	settingsSvc := settings.NewService(st, cfg)
+	cipher, err := auth.NewTOTPCipher(cfg.Server.Env)
+	if err != nil {
+		return nil, fmt.Errorf("totp cipher: %w", err)
+	}
+	usersSvc := users.NewService(st, rdb, cfg, rolesSvc, settingsSvc, cipher)
+	authMW := auth.NewMiddleware(cfg, st, rolesSvc, auditLog)
+	cookies := auth.Cookies{Env: cfg.Server.Env}
+	csrf := auth.CSRF{Secret: cfg.JWT.Secret, Cookies: cookies}
+	limiter := ratelimit.New(rdb)
+
+	dataDir := opts.DataDir
+	installPath := opts.InstallPath
+	if dataDir == "" {
+		dataDir = appdir.DataDir()
+	}
+	if installPath == "" {
+		installPath = appdir.InstallPath()
+	}
+	secretsMgr := secrets.NewManager()
+	if secrets.FileExists(dataDir) {
+		result := secrets.Unlock(dataDir, installPath, "")
+		switch {
+		case result.Success:
+			secretsMgr.SetMasterSecret(result.MasterSecret)
+			logger.Info("Secrets unlocked successfully")
+			if result.RequiresMigration {
+				logger.Warn("Secrets file needs migration (HWID changed). Use recovery key to migrate.")
+			}
+		case result.RequiresMigration:
+			logger.Warn("Secrets file needs migration (HWID changed). Use recovery key to migrate.")
+		default:
+			return nil, fmt.Errorf("unlock secrets: %s", result.Error)
+		}
+	} else {
+		logger.Info("No secrets file found - will be generated on first admin login")
+	}
+
+	registry := sessionregistry.New()
+	hbCache := heartbeats.NewCache()
+	nodeManager := nodes.NewManager(registry, st.Queries, events.Nop{}, 0)
+	publisher.SetNodeManager(nodeManager)
+
+	consoleSvc := console.New(st.Queries)
+	orphanSuppressor := servers.NewOrphanSuppressor(rdb)
+	statsCache := servers.NewStatsCache()
+
+	aeroSvc := aero.NewService(st.Queries, nodeManager, settingsSvc, secretsMgr, statsCache, rdb)
+
+	desiredSync := servers.NewDesiredSync(st.Queries, nodeManager, aeroSvc, publisher)
+
+	proxyModeSvc := servers.NewProxyModeService(st.Queries, nodeManager, publisher)
+	topologySvc := topology.NewService(st.Queries, nodeManager, proxyModeSvc)
+	eventsImpl := servers.NewEvents(st.Queries, nodeManager, statsCache, orphanSuppressor, consoleSvc, desiredSync, topologySvc, aeroSvc, aeroSvc, publisher)
+	eventsImpl.SetProxyModeEnsurer(proxyModeSvc)
+	nodeManager.SetEvents(eventsImpl)
+
+	offsiteUploader := &servers.S3OffsiteUploader{Log: applog.With("backups")}
+
+	nodesSvc := nodes.NewService(st, nodeManager, settingsSvc, secretsMgr, cfg, eventsImpl, auditLog)
+	nodeManager.StartHeartbeatLoop(ctx)
+	nodesSvc.StartSecurityEnforcementLoop(ctx, 0)
+
+	sftpSvc := sftpsvc.New(st, nodesSvc, hbCache)
+	eventsImpl.SetSftpSyncer(sftpSvc)
+
+	provisioner := servers.NewDaemonProvisioner(st.Queries, nodeManager, aeroSvc, proxyModeSvc)
+	serversSvc := servers.NewService(st, nodeManager, settingsSvc, provisioner, aeroSvc, publisher)
+	serversAccess := servers.NewAccessService(st, rolesSvc)
+	sftpSvc.SetAccess(serversAccess)
+	resyncSftp := func(ctx context.Context, nodeID string) { sftpSvc.SyncNode(ctx, nodeID) }
+	serversAccess.SetSftpResync(resyncSftp)
+
+	provisioningRecovery := servers.NewProvisioningRecovery(st.Queries, nodeManager, 0)
+	provisioningRecovery.StartLoop(ctx)
+
+	actionThrottle := servers.NewActionThrottler(rdb)
+	idempotency := servers.NewIdempotencyCache(rdb)
+	lifecycleSvc := servers.NewLifecycleService(st.Queries, nodeManager, aeroSvc, publisher)
+	versionCatalog := softwareversions.VersionCatalogAdapter{RDB: rdb}
+	changeVersionSvc := servers.NewChangeVersionService(st.Queries, nodeManager, versionCatalog, publisher)
+	templatesSvc := templatessvc.NewService(st.Queries, nodeManager, dataDir)
+	serversSvc.SetTemplateSyncer(templatesSvc)
+	serversSvc.SetSftpResync(resyncSftp)
+	groupsSvc := groupssvc.NewService(st.Queries, nodeManager, serversSvc, serversAccess, settingsSvc, templatesSvc, topologySvc, aeroSvc, publisher, nil)
+	aeroCreator := aero.NewCreator(st.Queries, serversSvc, groupssvc.AeroAdapter{Svc: groupsSvc}, serversAccess, topologySvc, auditLog)
+	groupLifecycle := groupssvc.NewNodeLifecycle(groupsSvc)
+	pluginsSvc := plugins.NewService(st.Queries, nodeManager, settingsSvc, cfg.Plugins.AeroGithubToken, dataDir)
+	filesSvc := filessvc.NewService(nodeManager, st.Queries)
+	logsSvc := logs.New(st.Queries)
+	healthChecker := health.New(st.Pool, st.Queries, rdb, nodeManager)
+	clientHealthSvc := clienthealth.New(st.Queries)
+	emailSender := &email.Sender{Settings: settingsSvc}
+	backupSvc := &backups.PanelService{
+		Q: st.Queries, Settings: settingsSvc, Roles: rolesSvc,
+	}
+	templateApplier := templatessvc.Applier{Dispatcher: nil}
+	eventsImpl.SetTemplateSyncHandler(templatesSvc)
+	eventsImpl.SetTemplateReconciler(templatesSvc)
+	eventsImpl.SetPluginInstaller(pluginInstallerAdapter{pluginsSvc})
+	eventsImpl.SetGroupHooks(nil, groupLifecycle, offlinePurgerAdapter{groupsSvc, groupLifecycle})
+
+	jobsLog := applog.With("jobs")
+	trackingHooks := jobs.TrackingHooks(st.Queries, publisher, jobsLog)
+	jobErrorHandler := &jobs.ErrorHandler{Log: jobsLog}
+	jobWorkers := jobs.RegisterWorkers(jobs.WorkerDeps{
+		Queries:         st.Queries,
+		Nodes:           nodeManager,
+		OffsiteUploader: offsiteUploader,
+		TemplateDomain:  templatessvc.JobDomain{Svc: templatesSvc, Q: st.Queries, Groups: groupsSvc, Pub: publisher},
+		PluginDomain:    pluginsSvc,
+		EmailSender:     emailSender,
+		Publisher:       publisher,
+		Log:             jobsLog,
+	})
+	riverClient, err := jobs.NewClient(st.Pool, jobWorkers, trackingHooks, jobErrorHandler)
+	if err != nil {
+		return nil, fmt.Errorf("build river client: %w", err)
+	}
+	if err := riverClient.Start(ctx); err != nil {
+		return nil, fmt.Errorf("start river client: %w", err)
+	}
+	dispatcher := jobs.NewDispatcher(st, riverClient)
+	dispatcher.SetPublisher(publisher)
+	templateApplier.Dispatcher = dispatcher
+	groupsSvc.SetJobs(dispatcher)
+
+	loops.NewBackupScheduler(st.Queries, nodeManager, offsiteUploader).StartLoop(ctx)
+	loops.NewReconciliation(nodeManager, templatesSvc, groupsSvc, groupLifecycle).StartLoop(ctx)
+	groupScalerLoop := loops.NewGroupScaler(groupsSvc)
+	eventsImpl.SetGroupHooks(groupScalerLoop.Scaler(), groupLifecycle, offlinePurgerAdapter{groupsSvc, groupLifecycle})
+	groupScalerLoop.StartLoop(ctx)
+	loops.NewTrackingRecovery(st.Queries, 0).StartLoop(ctx)
+
+	consoleCmdLimiter := servers.NewConsoleCommandLimiter(rdb)
+	panelSvc := panelservice.New(st.Queries, rolesSvc, serversAccess, consoleSvc, statsCache, nodeManager, bus, consoleCmdLimiter, auditLog)
+	panelJWTInterceptor := panelservice.NewJWTAuthInterceptor(cfg.JWT.Secret)
+	panelPath, panelHandler := cloudv2connect.NewPanelServiceHandler(panelSvc, connect.WithInterceptors(panelJWTInterceptor))
+
+	if err := st.Queries.EnsureSetupState(ctx); err != nil {
+		return nil, fmt.Errorf("ensure setup state: %w", err)
+	}
+	setupState, err := st.Queries.GetSetupState(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get setup state: %w", err)
+	}
+	if setupState.IsCompleted {
+		if err := setuptoken.Clear(dataDir); err != nil {
+			return nil, fmt.Errorf("clear setup token: %w", err)
+		}
+	} else {
+		token, err := setuptoken.EnsureToken(dataDir)
+		if err != nil {
+			return nil, fmt.Errorf("ensure setup token: %w", err)
+		}
+		_, _ = fmt.Fprintf(os.Stdout, "\n================ SETUP TOKEN ================\n%s\n===============================================\n\n", token)
+	}
+	if err := settingsSvc.Initialize(ctx); err != nil {
+		return nil, fmt.Errorf("initialize settings: %w", err)
+	}
+	if err := rolesSvc.SeedPermissions(ctx); err != nil {
+		return nil, fmt.Errorf("seed permissions: %w", err)
+	}
+	if err := rolesSvc.Initialize(ctx); err != nil {
+		return nil, fmt.Errorf("initialize roles: %w", err)
+	}
+
+	routeDeps := &routes.Deps{
+		Cfg:           cfg,
+		Store:         st,
+		Redis:         rdb,
+		Auth:          authMW,
+		Cookies:       cookies,
+		CSRF:          csrf,
+		Users:         usersSvc,
+		Roles:         rolesSvc,
+		Settings:      settingsSvc,
+		Audit:         auditLog,
+		RateLimit:     limiter,
+		Cipher:        cipher,
+		Nodes:         nodesSvc,
+		Servers:       serversSvc,
+		ServersAccess: serversAccess,
+		Aero:          aeroSvc,
+		AeroCreator:   aeroCreator,
+		SFTP:          sftpSvc,
+
+		Console:         consoleSvc,
+		Lifecycle:       lifecycleSvc,
+		ChangeVersion:   changeVersionSvc,
+		DesiredSync:     desiredSync,
+		ActionThrottle:  actionThrottle,
+		Idempotency:     idempotency,
+		Topology:        topologySvc,
+		Templates:       templatesSvc,
+		Groups:          groupsSvc,
+		Tags:            tagssvc.NewService(st),
+		Plugins:         pluginsSvc,
+		Files:           filesSvc,
+		Logs:            logsSvc,
+		Health:          healthChecker,
+		ClientHealth:    clientHealthSvc,
+		Backup:          backupSvc,
+		OffsiteUploader: offsiteUploader,
+		Jobs:            dispatcher,
+
+		Secrets:            secretsMgr,
+		SecretsDataDir:     dataDir,
+		SecretsInstallPath: installPath,
+	}
+
+	daemonAuthenticator := daemonauth.New(st, rdb, settingsSvc, eventsImpl)
+
+	deps.APIRoutes = append(deps.APIRoutes, func(r chi.Router) {
+		if cfg.RateLimit.Enabled {
+			r.Use(limiter.API())
+		}
+
+		routeDeps.RegisterHealth(r)
+		routeDeps.RegisterAuth(r)
+		routeDeps.RegisterUsers(r)
+		routeDeps.RegisterTwoFactor(r)
+		routeDeps.RegisterRoles(r)
+		routeDeps.RegisterSettings(r)
+		routeDeps.RegisterSetup(r)
+		routeDeps.RegisterNodes(r)
+		routeDeps.RegisterServers(r)
+		routeDeps.RegisterTemplates(r)
+		routeDeps.RegisterGroups(r)
+		routeDeps.RegisterTags(r)
+		routeDeps.RegisterPlugins(r)
+		routeDeps.RegisterLogs(r)
+		routeDeps.RegisterJobs(r)
+		routeDeps.RegisterBackup(r)
+		routeDeps.RegisterSoftwareVersions(r)
+		routeDeps.RegisterClientHealth(r)
+		routeDeps.RegisterDaemonTemplates(r, daemonAuthenticator)
+		routeDeps.RegisterAeroV1(r)
+	})
+
+	deps.Mounts["/uploads/avatars"] = avatarStatic(users.AvatarsDir())
+
+	interceptor := daemonauth.NewInterceptor(daemonAuthenticator)
+	daemonHandler := daemonservice.New(registry, nodeManager, hbCache, eventsImpl, st, secretsMgr, settingsSvc)
+	daemonHandler.SetSftpLogins(sftpSvc)
+	daemonPath, daemonRPC := cloudv2connect.NewDaemonServiceHandler(daemonHandler, connect.WithInterceptors(interceptor))
+
+	rpcMux := http.NewServeMux()
+	rpcMux.Handle(panelPath, panelHandler)
+	rpcMux.Handle(daemonPath, daemonRPC)
+	deps.Mounts["/rpc"] = http.StripPrefix("/rpc", rpcMux)
+
+	daemonMux := http.NewServeMux()
+	daemonMux.Handle("/rpc/", http.StripPrefix("/rpc", rpcMux))
+	return &Modules{
+		RouteDeps:   routeDeps,
+		DaemonMux:   daemonMux,
+		NodeManager: nodeManager,
+		Registry:    registry,
+		Dispatcher:  dispatcher,
+		StopJobs:    riverClient.Stop,
+	}, nil
+}
+
+func avatarStatic(dir string) http.Handler {
+	fs := http.FileServer(http.Dir(dir))
+	return http.StripPrefix("/uploads/avatars", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := filepath.Base(strings.TrimPrefix(r.URL.Path, "/"))
+		if name == "" || strings.HasPrefix(name, ".") || strings.Contains(r.URL.Path, "..") {
+			respond.NotFound(w, "Resource")
+			return
+		}
+		if r.URL.Path == "/" || r.URL.Path == "" {
+			respond.NotFound(w, "Resource")
+			return
+		}
+		w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
+		fs.ServeHTTP(w, r)
+	}))
+}

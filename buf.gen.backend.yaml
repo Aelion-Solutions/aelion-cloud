@@ -1,0 +1,16 @@
+version: v2
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/Aelion-Solutions/aelion-cloud/backend/gen/go
+inputs:
+  - directory: proto
+plugins:
+  # Backend Go codegen (panel + daemon services). Daemon keeps its own template.
+  - local: protoc-gen-go
+    out: backend/gen/go
+    opt: paths=source_relative
+  - local: protoc-gen-connect-go
+    out: backend/gen/go
+    opt: paths=source_relative

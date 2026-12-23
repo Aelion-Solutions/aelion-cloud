@@ -1,0 +1,33 @@
+name: ${COMPOSE_PROJECT_NAME:-aelion-local-https}
+
+services:
+  caddy-local:
+    image: caddy:2-alpine
+    container_name: aelion-local-caddy
+    environment:
+      LOCAL_DEV_DOMAIN: ${LOCAL_DEV_DOMAIN:-aelion.localhost}
+      LOCAL_DEV_HTTP_PORT: ${LOCAL_DEV_HTTP_PORT:-3080}
+      LOCAL_DEV_HTTPS_PORT: ${LOCAL_DEV_HTTPS_PORT:-3443}
+    ports:
+      - "${LOCAL_DEV_HTTP_PORT:-3080}:${LOCAL_DEV_HTTP_PORT:-3080}"
+      - "${LOCAL_DEV_HTTPS_PORT:-3443}:${LOCAL_DEV_HTTPS_PORT:-3443}"
+    volumes:
+      - ./Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - caddy-local-data:/data
+      - caddy-local-config:/config
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    networks:
+      - aelion-local
+
+volumes:
+  caddy-local-data:
+    name: aelion_local_caddy_data
+  caddy-local-config:
+    name: aelion_local_caddy_config
+
+networks:
+  aelion-local:
+    name: aelion_local_network
+    driver: bridge

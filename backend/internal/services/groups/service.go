@@ -1,0 +1,75 @@
+// service.go is the groups domain entry point.
+package groups
+
+import (
+	"log/slog"
+
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
+	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/aero"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
+	templatessvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/templates"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/topology"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+)
+
+// Service ports backend/services/groups/*.
+type Service struct {
+	q         *db.Queries
+	nodes     *nodes.Manager
+	servers   *servers.Service
+	access    *servers.AccessService
+	settings  *settings.Service
+	templates *templatessvc.Service
+	topology  *topology.Service
+	aero      *aero.Service
+	publisher events.Publisher
+	jobs      *jobs.Dispatcher
+	scaler    *AutoScaler
+	log       *slog.Logger
+}
+
+// NewService constructs the groups service.
+func NewService(
+	q *db.Queries,
+	nodeManager *nodes.Manager,
+	serversSvc *servers.Service,
+	access *servers.AccessService,
+	settingsSvc *settings.Service,
+	templatesSvc *templatessvc.Service,
+	topologySvc *topology.Service,
+	aeroSvc *aero.Service,
+	publisher events.Publisher,
+	jobDispatcher *jobs.Dispatcher,
+) *Service {
+	if publisher == nil {
+		publisher = events.NopPublisher{}
+	}
+	return &Service{
+		q:         q,
+		nodes:     nodeManager,
+		servers:   serversSvc,
+		access:    access,
+		settings:  settingsSvc,
+		templates: templatesSvc,
+		topology:  topologySvc,
+		aero:      aeroSvc,
+		publisher: publisher,
+		jobs:      jobDispatcher,
+		log:       applog.With("groups"),
+	}
+}
+
+// SetJobs wires the River dispatcher after construction (avoids duplicate Service instances).
+func (s *Service) SetJobs(d *jobs.Dispatcher) { s.jobs = d }
+
+// SetScaler wires the active auto-scaler loop so group updates can wake it.
+func (s *Service) SetScaler(a *AutoScaler) { s.scaler = a }
+
+// Scaler returns the auto-scaler engine bound to this service.
+func (s *Service) Scaler() *AutoScaler {
+	return &AutoScaler{svc: s}
+}
