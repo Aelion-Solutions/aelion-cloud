@@ -1,0 +1,113 @@
+name: Security
+
+on:
+  push:
+    branches:
+      - devel
+      - master
+  pull_request:
+    branches:
+      - devel
+      - master
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+jobs:
+  govulncheck:
+    name: Go Vulnerability Scan (govulncheck)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up latest Go 1.26.x
+        uses: actions/setup-go@v7
+        with:
+          go-version: '^1.26.0'
+          cache-dependency-path: |
+            backend/go.sum
+            daemon/go.sum
+
+      - name: Run govulncheck (backend & daemon)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          STATUS=0
+          for mod in backend daemon; do
+            echo "=== govulncheck: ${mod} ==="
+            (cd "$mod" && govulncheck -format sarif ./... > "../${mod}-govulncheck.sarif" || true)
+            if ! (cd "$mod" && govulncheck ./...); then
+              STATUS=1
+            fi
+          done
+          exit "$STATUS"
+
+      - name: Upload govulncheck SARIF (public repo)
+        if: always() && github.event.repository.private == false
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          sarif_file: backend-govulncheck.sarif
+          category: govulncheck-backend
+        continue-on-error: true
+
+      - name: Upload daemon govulncheck SARIF (public repo)
+        if: always() && github.event.repository.private == false
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          sarif_file: daemon-govulncheck.sarif
+          category: govulncheck-daemon
+        continue-on-error: true
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    # Code Scanning is free on public repos; skip cleanly while private.
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: go
+            build-mode: autobuild
+          - language: javascript-typescript
+            build-mode: none
+          - language: actions
+            build-mode: none
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go for CodeQL
+        if: matrix.language == 'go'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.sum
+            daemon/go.sum
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          category: "/language:${{ matrix.language }}"

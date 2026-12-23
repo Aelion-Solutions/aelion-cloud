@@ -83,7 +83,7 @@ function writeJson(filePath, value) {
 }
 
 function runSpecGenerate() {
-  execFileSync('node', ['spec/generate.mjs'], {
+  execFileSync('node', ['spec/generate-all.mjs'], {
     cwd: rootDir,
     stdio: 'inherit',
   })
