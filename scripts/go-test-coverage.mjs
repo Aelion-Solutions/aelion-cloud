@@ -17,7 +17,7 @@ if (mod !== 'backend' && mod !== 'daemon') {
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cwd = path.join(repoRoot, mod);
 
-/** Paths that must never affect Codecov (generated / frozen codegen). */
+/** Paths that must never affect coverage reports / SonarQube (generated / frozen codegen). */
 const excludeRe =
   /\/(gen|internal\/store\/db|internal\/generated)(\/|$)|\/project_gen\.go$|project_gen\.go/;
 
