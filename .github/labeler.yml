@@ -70,7 +70,7 @@
           - 'backend/go.sum'
           - 'daemon/go.mod'
           - 'daemon/go.sum'
-          - '.github/dependabot.yml'
+          - 'renovate.json'
 
 'area:config':
   - changed-files:
