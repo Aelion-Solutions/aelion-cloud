@@ -14,6 +14,15 @@
   "prConcurrentLimit": 5,
   "packageRules": [
     {
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "aquasecurity/trivy-action"
+      ],
+      "overrideDatasource": "github-releases"
+    },
+    {
       "groupName": "GitHub Actions",
       "matchManagers": [
         "github-actions"
