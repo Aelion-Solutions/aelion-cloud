@@ -4,7 +4,7 @@ go 1.26
 
 require (
 	connectrpc.com/connect v1.20.0
-	github.com/alicebob/miniredis/v2 v2.38.0
+	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/denisbrodbeck/machineid v1.0.1
 	github.com/go-chi/chi/v5 v5.3.1
 	github.com/go-chi/cors v1.2.2
