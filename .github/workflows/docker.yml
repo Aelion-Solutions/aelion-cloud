@@ -1,9 +1,6 @@
 name: Docker
 
 on:
-  push:
-    tags:
-      - 'v*'
   release:
     types:
       - published
@@ -15,16 +12,17 @@ on:
         required: true
 
 concurrency:
-  group: docker-${{ github.workflow }}-${{ github.ref }}
+  group: docker-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
   cancel-in-progress: true
 
 permissions:
   contents: read
   packages: write
+  id-token: write
+  attestations: write
 
 jobs:
   publish:
-    if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -37,15 +35,24 @@ jobs:
             dockerfile: docker/Dockerfile.daemon
 
     steps:
+      - name: Resolve release tag
+        id: resolve
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${{ github.event.release.tag_name }}" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check out repository
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ steps.resolve.outputs.tag }}
 
-      - name: Resolve tag name and commit
+      - name: Resolve commit SHA
         id: tag
         run: |
-          echo "name=${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+          echo "name=${{ steps.resolve.outputs.tag }}" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
@@ -67,13 +74,12 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/aelion-cloud/${{ matrix.image_name }}
           tags: |
-            type=ref,event=tag
-            type=raw,value=${{ steps.tag.outputs.name }},enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=raw,value=${{ steps.tag.outputs.name }}
             type=semver,pattern={{version}},value=${{ steps.tag.outputs.name }}
             type=semver,pattern={{major}}.{{minor}},value=${{ steps.tag.outputs.name }}
             type=semver,pattern={{major}},value=${{ steps.tag.outputs.name }}
             type=sha,format=short,prefix=sha-
-            type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease && !contains(steps.tag.outputs.name, '-') }}
+            type=raw,value=latest,enable=${{ !contains(steps.tag.outputs.name, '-') && (github.event_name == 'workflow_dispatch' || !github.event.release.prerelease) }}
             type=raw,value=nightly,enable=${{ contains(steps.tag.outputs.name, '-nightly.') }}
             type=raw,value=rc,enable=${{ contains(steps.tag.outputs.name, '-rc.') }}
 
@@ -84,6 +90,8 @@ jobs:
           file: ${{ matrix.dockerfile }}
           platforms: linux/amd64,linux/arm64
           push: true
+          provenance: true
+          sbom: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |

@@ -148,14 +148,29 @@ jobs:
             " "$manifest" "$version"
           done
 
-      - name: Commit and push version sync
+      - name: Open version sync PR if needed
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
+          set -euo pipefail
           git config user.name "aelion-bot[bot]"
           git config user.email "316607275+aelion-bot[bot]@users.noreply.github.com"
           git add -A
           if git diff --staged --quiet; then
-            echo "No version changes to commit"
-          else
-            git commit -m "chore: sync version to ${{ env.TAG_NAME }} [skip ci]"
-            git push origin "${{ env.TARGET_BRANCH }}"
+            echo "No version changes to sync"
+            exit 0
+          fi
+
+          sync_branch="chore/sync-version-${TAG_NAME}"
+          git checkout -B "$sync_branch"
+          git commit -m "chore: sync generated metadata to ${TAG_NAME}"
+          git push --force-with-lease origin "$sync_branch"
+
+          existing_pr="$(gh pr list --base "$TARGET_BRANCH" --head "$sync_branch" --json number --jq '.[0].number // empty')"
+          if [ -z "$existing_pr" ]; then
+            gh pr create \
+              --base "$TARGET_BRANCH" \
+              --head "$sync_branch" \
+              --title "chore: sync generated metadata to ${TAG_NAME}" \
+              --body "Automated post-release sync of generated TypeSpec metadata, README panel badge, and prerelease manifests after \`${TAG_NAME}\`."
           fi

@@ -25,6 +25,7 @@ on:
       - 'LICENSE'
       - '.vscode/**'
       - '.gitignore'
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -362,39 +363,6 @@ jobs:
           path: ${{ matrix.block }}/coverage/
           retention-days: 1
 
-      - name: Upload daemon coverage to Codecov
-        if: matrix.block == 'daemon'
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          slug: Aelion-Solutions/aelion-cloud
-          files: daemon/coverage.out
-          flags: daemon,node24
-          fail_ci_if_error: false
-          verbose: true
-
-      - name: Upload backend coverage to Codecov
-        if: matrix.block == 'backend'
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          slug: Aelion-Solutions/aelion-cloud
-          files: backend/coverage.out
-          flags: backend,node24
-          fail_ci_if_error: false
-          verbose: true
-
-      - name: Upload ${{ matrix.block }} coverage to Codecov
-        if: matrix.block != 'daemon' && matrix.block != 'backend'
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          slug: Aelion-Solutions/aelion-cloud
-          files: ${{ matrix.block }}/coverage/lcov.info
-          flags: ${{ matrix.block }},node24
-          fail_ci_if_error: false
-          verbose: true
-
   # Stable gate only: one install, all packages sequentially on Node 22.
   test-node22:
     needs: [changes, quality]
@@ -482,15 +450,6 @@ jobs:
             daemon/coverage.out
           if-no-files-found: ignore
           retention-days: 1
-
-      - name: Upload Node 22 coverage to Codecov
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          slug: Aelion-Solutions/aelion-cloud
-          flags: node22
-          fail_ci_if_error: false
-          verbose: true
 
   build:
     needs: [changes, quality, test]

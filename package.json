@@ -43,6 +43,7 @@
     "test:daemon": "node ./scripts/go-test-coverage.mjs daemon",
     "test:all": "yarn build:shared && yarn workspaces foreach -A -p --no-private run test:run && yarn test:backend && yarn test:daemon",
     "test:coverage": "yarn build:shared && yarn workspaces foreach -A -p --no-private run test:coverage && yarn test:backend && yarn test:daemon",
+    "coverage:report": "node ./scripts/coverage-report.mjs",
     "test:changed": "yarn workspaces foreach -A -t --no-private run test:changed",
     "check:repo-hygiene": "node scripts/check-repo-hygiene.mjs",
     "scan": "fallow",

@@ -154,7 +154,9 @@ SKILL.md
 #Ignore vscode AI rules
 .github\instructions\codacy.instructions.md
 .codacy
-# Ignore coverage reports
+# Ignore coverage & scanner reports
 coverage
 coverage.out
+coverage.html
+.scannerwork/
 .codacy/

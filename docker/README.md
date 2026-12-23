@@ -28,7 +28,7 @@ Product ports are **80** and **443**. UI, REST `/api`, and Connect-RPC `/rpc` (p
 | `aelion-cloud/panel` | `docker/Dockerfile.panel` | Single Go binary with embedded UI | `80`, `443` |
 | `aelion-cloud/daemon` | `docker/Dockerfile.daemon` | Node agent on game hosts | Game ports only (`25565+`) |
 
-The daemon image includes OpenJDK 21. The panel runtime image is Alpine with **no Node.js**.
+The daemon image includes Eclipse Temurin OpenJDK 25 (multi-arch `linux/amd64` + `linux/arm64`). The panel runtime image is Alpine with **no Node.js**.
 
 ## Build
 
@@ -49,7 +49,7 @@ Install as an OS service: `aelion-panel install` / `aelion-daemon install`.
 
 ## Release pipeline
 
-`.github/workflows/docker.yml` builds and publishes both images (`linux/amd64` + `linux/arm64`) to GHCR on every `v*` tag push and on GitHub Release publish.
+`.github/workflows/docker.yml` builds and publishes both images (`linux/amd64` + `linux/arm64`, with provenance & SBOM attestations) to GHCR whenever a GitHub Release is published (or via `workflow_dispatch`).
 
 - **Path:** `ghcr.io/aelion-solutions/aelion-cloud/panel`, `ghcr.io/aelion-solutions/aelion-cloud/daemon` (GHCR paths are always lowercase, regardless of the `Aelion-Solutions` org casing).
 - **Tags applied per build:**
@@ -78,6 +78,7 @@ Install as an OS service: `aelion-panel install` / `aelion-daemon install`.
 | `docker/docker-compose.local.yml` | Postgres, Redis, MinIO for host-native dev |
 | `docker/docker-compose.local-https.yml` | Local Caddy HTTPS proxy to host Next :3000 + panel :8080 |
 | `docker/docker-compose.daemon-dev.yml` | Standalone daemon against host panel (auto-register via `AELION_TOKEN`) |
+| `docker/docker-compose.sonarqube.yml` | Self-hosted SonarQube Community Build + Postgres for local/homelab code quality & coverage |
 
 Examples in `examples/docker/`:
 
