@@ -121,7 +121,7 @@ model ProjectGlobals {
 }
 
 const globals: ProjectGlobals = #{
-  version: "0.8.0-nightly", // x-release-please-version
+  version: "0.8.0-nightly.1", // x-release-please-version
   versionLabel: "Alpha",
   supportedDaemonVersions: #{
     min: "0.5.0",
