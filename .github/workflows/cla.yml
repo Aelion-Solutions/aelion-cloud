@@ -1,0 +1,55 @@
+name: CLA Assistant
+
+# Ensures external contributors have signed CLA.md (stored centrally in
+# Aelion-Solutions/.github on branch `cla-signatures` so contributors only sign once).
+# Does NOT check out PR code — safe to run on pull_request_target for fork PRs.
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  cla:
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request != null)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Generate Aelion Bot token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: Aelion-Solutions
+          repositories: |
+            aelion-cloud
+            .github
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - name: Verify CLA signature
+        uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          PERSONAL_ACCESS_TOKEN: ${{ steps.app-token.outputs.token }}
+        with:
+          path-to-signatures: signatures/cla.json
+          path-to-document: https://github.com/Aelion-Solutions/aelion-cloud/blob/devel/CLA.md
+          branch: cla-signatures
+          remote-organization-name: Aelion-Solutions
+          remote-repository-name: .github
+          allowlist: Variiuz,aelion-bot,aelion-bot[bot],dependabot[bot],renovate[bot]
+          lock-pullrequest-aftermerge: false
+          signed-commit-message: 'chore(cla): record CLA signature for $contributorName'
+          signed-empty-commit-message: 'chore(cla): record CLA signature (empty)'
+          create-file-commit-message: 'chore(cla): initialize CLA signature file'

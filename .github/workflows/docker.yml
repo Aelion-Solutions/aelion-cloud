@@ -20,6 +20,7 @@ permissions:
   packages: write
   id-token: write
   attestations: write
+  security-events: write
 
 jobs:
   publish:
@@ -101,3 +102,20 @@ jobs:
             MAINTAINER=${{ github.repository_owner }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Scan published image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        continue-on-error: true
+        with:
+          image-ref: ghcr.io/${{ github.repository_owner }}/aelion-cloud/${{ matrix.image_name }}:${{ steps.tag.outputs.name }}
+          format: sarif
+          output: trivy-${{ matrix.image_name }}.sarif
+          severity: CRITICAL,HIGH
+
+      - name: Upload Trivy SARIF (public repo)
+        if: always() && github.event.repository.private == false
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+        with:
+          sarif_file: trivy-${{ matrix.image_name }}.sarif
+          category: trivy-${{ matrix.image_name }}
+        continue-on-error: true

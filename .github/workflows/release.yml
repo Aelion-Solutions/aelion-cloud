@@ -7,7 +7,8 @@ name: Release
 #   release/**         → stable   (same as release-please/**)
 #
 # Each channel opens/updates a release PR that accumulates commits.
-# Merge that PR when you want to publish the corresponding tag/release.
+# sync-release-pr keeps generated TypeSpec/OpenAPI outputs & README badge fresh
+# on that PR branch so CI passes automatically before merge.
 
 on:
   workflow_run:
@@ -37,6 +38,7 @@ jobs:
     outputs:
       release-created: ${{ steps.release.outputs.releases_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
+      pr: ${{ steps.release.outputs.pr }}
       channel: ${{ steps.channel.outputs.channel }}
     env:
       TARGET_BRANCH: ${{ inputs.target_branch || github.event.workflow_run.head_branch }}
@@ -92,6 +94,55 @@ jobs:
           config-file: ${{ steps.channel.outputs.config }}
           manifest-file: ${{ steps.channel.outputs.manifest }}
           target-branch: ${{ env.TARGET_BRANCH }}
+
+  # Regenerate TypeSpec/OpenAPI outputs and README badge directly on the open
+  # release-please PR branch so check-repo-hygiene / CI passes before merge.
+  sync-release-pr:
+    needs: release-please
+    if: needs.release-please.outputs.pr != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PR_BRANCH: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+
+    steps:
+      - name: Generate Aelion Bot token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.PR_BRANCH }}
+          token: ${{ steps.app-token.outputs.token }}
+
+      - run: corepack enable
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - run: yarn install --immutable
+
+      - name: Sync generated metadata and versions on Release PR
+        run: node scripts/sync-versions.js sync
+
+      - name: Push synced metadata to Release PR branch
+        run: |
+          set -euo pipefail
+          git config user.name "aelion-bot[bot]"
+          git config user.email "316607275+aelion-bot[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --staged --quiet; then
+            echo "Release PR metadata already up to date"
+            exit 0
+          fi
+          git commit -m "chore: sync generated metadata for release"
+          git push origin "${PR_BRANCH}"
 
   sync-version:
     needs: release-please
