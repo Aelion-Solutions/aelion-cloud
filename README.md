@@ -8,7 +8,7 @@
 [![CI](https://github.com/Aelion-Solutions/aelion-cloud/actions/workflows/ci.yml/badge.svg)](https://github.com/Aelion-Solutions/aelion-cloud/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](./LICENSE)
 
-![Panel](https://img.shields.io/badge/panel-0.8.0--nightly-3b82f6)
+![Panel](https://img.shields.io/badge/panel-0.8.0--nightly.1-3b82f6)
 ![Daemon](https://img.shields.io/badge/daemon-0.5.0-0f766e)
 
 Aelion Cloud is the main platform repo. It runs Minecraft infrastructure across multiple nodes via daemons.

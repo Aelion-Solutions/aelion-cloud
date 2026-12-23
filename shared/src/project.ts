@@ -6,7 +6,7 @@
  * @module @aelion/shared/project
  */
 
-export const VERSION = "0.8.0-nightly"
+export const VERSION = "0.8.0-nightly.1"
 export const VERSION_LABEL = "Alpha"
 export const BUILD_ID = process.env.BUILD_ID || 'dev'
 
