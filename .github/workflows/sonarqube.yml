@@ -1,16 +1,15 @@
 name: SonarQube
 
 # Runs code quality and coverage analysis against your self-hosted SonarQube
-# Community Build instance once repository variable SONAR_HOST_URL and secret
-# SONAR_TOKEN are configured. Stays cleanly skipped until configured.
+# Community Build instance on pushes to `devel` (or manual workflow_dispatch)
+# once repository variable SONAR_HOST_URL and secret SONAR_TOKEN are configured.
+# Scoped to `devel` pushes (not pull_request) so PRs never overwrite the main
+# branch dashboard in SonarQube Community Build.
 
 on:
   push:
     branches:
       - devel
-      - master
-  pull_request:
-    types: [opened, synchronize, reopened]
   workflow_dispatch:
 
 concurrency:
@@ -22,9 +21,7 @@ permissions:
 
 jobs:
   sonarqube:
-    if: >-
-      vars.SONAR_HOST_URL != '' &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: vars.SONAR_HOST_URL != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
