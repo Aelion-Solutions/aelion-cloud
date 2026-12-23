@@ -124,6 +124,56 @@ func (d *Deps) RegisterPlugins(r chi.Router) {
 			}
 			respond.Success(w, data)
 		})
+
+		// Generic operator-configured custom/private GitHub Release plugin sources (tokens redacted).
+		r.With(d.Auth.Authorize("settings.read")).Get("/custom", func(w http.ResponseWriter, r *http.Request) {
+			respond.Success(w, map[string]any{"sources": svc.ListCustomSourceViews(r.Context())})
+		})
+
+		r.With(d.Auth.Authorize("settings.update")).Post("/custom/{sourceId}/prefetch", func(w http.ResponseWriter, r *http.Request) {
+			sourceID := chi.URLParam(r, "sourceId")
+			results, err := svc.PrefetchCustomSource(r.Context(), sourceID)
+			if err != nil {
+				switch err.Code {
+				case "PLUGIN_UNKNOWN":
+					respond.Error(w, http.StatusNotFound, err.Code, err.Message)
+				case "PLUGIN_DISABLED":
+					respond.Error(w, http.StatusConflict, err.Code, err.Message)
+				default:
+					respond.Error(w, http.StatusInternalServerError, err.Code, err.Message)
+				}
+				return
+			}
+			if p := principal(r); p != nil {
+				d.Audit.FromRequest(r, p.UserID, p.Username, "plugins.custom_prefetch", "settings", sourceID, map[string]any{
+					"sourceId": sourceID,
+				})
+			}
+			respond.Success(w, map[string]any{"sourceId": sourceID, "results": results})
+		})
+
+		r.With(d.Auth.Authorize("servers.execute")).Post("/custom/{sourceId}/install/{serverId}", func(w http.ResponseWriter, r *http.Request) {
+			sourceID := chi.URLParam(r, "sourceId")
+			serverID := chi.URLParam(r, "serverId")
+			written, filename, version, err := svc.InstallCustomJarOnDaemon(r.Context(), serverID, sourceID)
+			if err != nil {
+				switch err.Code {
+				case "PLUGIN_UNKNOWN", "NOT_FOUND":
+					respond.Error(w, http.StatusNotFound, err.Code, err.Message)
+				default:
+					respond.Error(w, http.StatusBadGateway, err.Code, err.Message)
+				}
+				return
+			}
+			if p := principal(r); p != nil {
+				d.Audit.FromRequest(r, p.UserID, p.Username, "plugins.custom_install", "server", serverID, map[string]any{
+					"sourceId": sourceID, "written": written, "filename": filename, "version": version,
+				})
+			}
+			respond.Success(w, map[string]any{
+				"sourceId": sourceID, "serverId": serverID, "written": written, "filename": filename, "version": version,
+			})
+		})
 	})
 }
 

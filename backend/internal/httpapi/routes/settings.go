@@ -307,6 +307,9 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 			if s, isString := value.(string); isString {
 				auditValue = s
 			}
+			if key == "plugins.customSources" {
+				auditValue = "[redacted]"
+			}
 			p := principal(r)
 			d.Audit.FromRequest(r, p.UserID, p.Username, "settings.update", "settings", key, map[string]any{
 				"key": key, "value": auditValue,

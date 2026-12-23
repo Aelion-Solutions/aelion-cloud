@@ -147,12 +147,19 @@ var defaultSettings = map[string]defaultSetting{
 	"urls.backendUrl":  {"", "string", "urls"},
 
 	// Aelion Aero / first-party plugin defaults
-	"aero.controlPort":      {"25580", "number", "aero"},
-	"aero.panelInsecureSsl": {"false", "boolean", "aero"},
-	"aero.plugins.enabled":  {"true", "boolean", "aero"},
-	"aero.pluginVersion":    {"", "string", "aero"},
-	"aero.minPluginVersion": {"", "string", "aero"},
-	"aero.githubRepo":       {"Aelion-Solutions/aelion-aero", "string", "aero"},
+	"aero.controlPort":            {"25580", "number", "aero"},
+	"aero.panelInsecureSsl":       {"false", "boolean", "aero"},
+	"aero.plugins.enabled":        {"true", "boolean", "aero"},
+	"aero.pluginVersion":          {"", "string", "aero"},
+	"aero.minPluginVersion":       {"", "string", "aero"},
+	"aero.githubRepo":             {"Aelion-Solutions/aelion-aero", "string", "aero"},
+	"plugins.signs.githubRepo":    {"Aelion-Solutions/aelion-cloud-plugins", "string", "aero"},
+	"plugins.signs.pluginVersion": {"", "string", "aero"},
+	"plugins.npcs.githubRepo":     {"Aelion-Solutions/aelion-cloud-plugins", "string", "aero"},
+	"plugins.npcs.pluginVersion":  {"", "string", "aero"},
+	// Operator-configured custom/private GitHub Release plugin sources (JSON array).
+	// Prefer tokenEnv (referencing a *_TOKEN or *_PAT env var) over inline token.
+	"plugins.customSources": {"[]", "json", "aero"},
 
 	// Node authentication settings
 	"node.registrationTokenExpiry": {"3600", "number", "nodes"},
@@ -359,7 +366,7 @@ func (s *Service) ByCategory(ctx context.Context, category string) (map[string]a
 	out := make(map[string]any, len(rows))
 	for _, row := range rows {
 		shortKey := strings.TrimPrefix(row.Key, category+".")
-		out[shortKey] = parseValue(row.Value, row.Type)
+		out[shortKey] = redactSettingValue(row.Key, parseValue(row.Value, row.Type))
 	}
 	return out, nil
 }
@@ -372,9 +379,39 @@ func (s *Service) All(ctx context.Context) (map[string]any, error) {
 	}
 	out := make(map[string]any, len(rows))
 	for _, row := range rows {
-		out[row.Key] = parseValue(row.Value, row.Type)
+		out[row.Key] = redactSettingValue(row.Key, parseValue(row.Value, row.Type))
 	}
 	return out, nil
+}
+
+func redactSettingValue(key string, val any) any {
+	if key != "plugins.customSources" {
+		return val
+	}
+	items, ok := val.([]any)
+	if !ok {
+		return val
+	}
+	out := make([]any, 0, len(items))
+	for _, item := range items {
+		m, ok := item.(map[string]any)
+		if !ok {
+			out = append(out, item)
+			continue
+		}
+		cp := make(map[string]any, len(m)+1)
+		for k, v := range m {
+			if k == "token" {
+				if tok, isStr := v.(string); isStr && strings.TrimSpace(tok) != "" {
+					cp["tokenConfigured"] = true
+				}
+				continue
+			}
+			cp[k] = v
+		}
+		out = append(out, cp)
+	}
+	return out
 }
 
 // Set upserts a setting and records history when the value changed.
@@ -429,12 +466,21 @@ func (s *Service) Set(ctx context.Context, key string, value any, changedBy stri
 		if changedBy != "" {
 			changedByPtr = &changedBy
 		}
+		historyOld := previous
+		historyNew := stringValue
+		if key == "plugins.customSources" {
+			redacted := "[redacted]"
+			if previous != nil {
+				historyOld = &redacted
+			}
+			historyNew = redacted
+		}
 		if err := s.q.InsertSettingHistory(ctx, db.InsertSettingHistoryParams{
 			ID:        store.NewID(),
 			Key:       key,
 			Category:  category,
-			OldValue:  previous,
-			NewValue:  stringValue,
+			OldValue:  historyOld,
+			NewValue:  historyNew,
 			ChangedBy: changedByPtr,
 		}); err != nil {
 			return err
