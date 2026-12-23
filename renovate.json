@@ -1,0 +1,79 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "baseBranchPatterns": [
+    "devel"
+  ],
+  "labels": [
+    "dependencies"
+  ],
+  "commitMessagePrefix": "chore(deps):",
+  "prConcurrentLimit": 5,
+  "packageRules": [
+    {
+      "groupName": "GitHub Actions",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "addLabels": [
+        "area:ci"
+      ]
+    },
+    {
+      "groupName": "Go backend dependencies",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchFileNames": [
+        "backend/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "addLabels": [
+        "area:backend"
+      ]
+    },
+    {
+      "groupName": "Go daemon dependencies",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchFileNames": [
+        "daemon/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "addLabels": [
+        "area:daemon"
+      ]
+    },
+    {
+      "groupName": "Docker base images",
+      "matchManagers": [
+        "dockerfile",
+        "docker-compose"
+      ],
+      "addLabels": [
+        "area:docker"
+      ]
+    },
+    {
+      "matchPackageNames": [
+        "typescript",
+        "eslint",
+        "eslint-formatter-compact"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    }
+  ]
+}

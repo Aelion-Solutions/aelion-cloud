@@ -6,8 +6,7 @@
 # Aelion Cloud
 
 [![CI](https://github.com/Aelion-Solutions/aelion-cloud/actions/workflows/ci.yml/badge.svg)](https://github.com/Aelion-Solutions/aelion-cloud/actions/workflows/ci.yml)
-[![codecov](https://codecov.io/github/Aelion-Solutions/aelion-cloud/graph/badge.svg?token=9CAWOR0NZA)](https://codecov.io/github/Aelion-Solutions/aelion-cloud)
-[![Codacy](https://app.codacy.com/project/badge/Grade/4fde5c77a5ad46dab44a23ef311e9cf4)](https://app.codacy.com/gh/Aelion-Solutions/aelion-cloud/dashboard)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](./LICENSE)
 
 ![Panel](https://img.shields.io/badge/panel-0.8.0--nightly-3b82f6)
 ![Daemon](https://img.shields.io/badge/daemon-0.5.0-0f766e)
@@ -95,9 +94,11 @@ yarn dev:daemon     # AEmon
 yarn lint
 yarn lint:fix
 yarn typecheck
-yarn test           # Go panel unit tests
+yarn test               # Go panel unit tests
+yarn test:coverage      # full Go + Vitest coverage (feeds SonarQube)
+yarn coverage:report    # generate local HTML coverage reports
 yarn scan
-yarn build          # shared + frontend export + aelion-panel + daemon
+yarn build              # shared + frontend export + aelion-panel + daemon
 ```
 
 Useful full checks:

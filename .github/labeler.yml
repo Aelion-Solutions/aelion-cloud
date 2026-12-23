@@ -78,7 +78,7 @@
           - 'tsconfig.base.json'
           - '.env.example'
           - '.fallowrc.*'
-          - 'codecov.yml'
+          - 'sonar-project.properties'
 
 'type:test':
   - changed-files:
