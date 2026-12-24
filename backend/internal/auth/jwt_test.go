@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -54,6 +55,15 @@ func TestJWTExpired(t *testing.T) {
 	assert.ErrorIs(t, err, ErrTokenExpired)
 }
 
+func TestJWTRejectsNonHMACAlgorithm(t *testing.T) {
+	tok := jwt.NewWithClaims(jwt.SigningMethodNone, Claims{UserID: "u"})
+	signed, err := tok.SignedString(jwt.UnsafeAllowNoneSignatureType)
+	require.NoError(t, err)
+
+	_, err = VerifyAccessToken("secret", signed)
+	assert.Error(t, err)
+}
+
 func TestParseLifetime(t *testing.T) {
 	assert.Equal(t, 15*time.Minute, ParseLifetime("15m", time.Hour))
 	assert.Equal(t, 12*time.Hour, ParseLifetime("12h", time.Hour))
@@ -61,4 +71,5 @@ func TestParseLifetime(t *testing.T) {
 	assert.Equal(t, 30*time.Second, ParseLifetime("30", time.Hour))
 	assert.Equal(t, time.Hour, ParseLifetime("", time.Hour))
 	assert.Equal(t, time.Hour, ParseLifetime("bogus", time.Hour))
+	assert.Equal(t, time.Hour, ParseLifetime("xd", time.Hour))
 }

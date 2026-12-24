@@ -1,11 +1,13 @@
 package auth
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
 )
@@ -32,6 +34,52 @@ func TestCSRFTokenTampered(t *testing.T) {
 	// Token signed with a different secret is rejected.
 	other := CSRF{Secret: "other-secret", Cookies: Cookies{Env: config.EnvTest}}
 	assert.False(t, c.IsTokenValid(other.CreateToken()))
+}
+
+func TestCSRFTokenHandler(t *testing.T) {
+	c := newTestCSRF()
+
+	// Fresh request issues a new token and sets the CSRF cookie.
+	rec := httptest.NewRecorder()
+	c.TokenHandler(rec, httptest.NewRequest(http.MethodGet, "/api/auth/csrf", nil))
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	var env struct {
+		Success bool `json:"success"`
+		Data    struct {
+			CSRFToken string `json:"csrfToken"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &env))
+	assert.True(t, env.Success)
+	assert.True(t, c.IsTokenValid(env.Data.CSRFToken))
+	cookies := rec.Result().Cookies()
+	require.Len(t, cookies, 1)
+	assert.Equal(t, env.Data.CSRFToken, cookies[0].Value)
+
+	// Valid existing cookie is reused without emitting a new Set-Cookie.
+	reqReuse := httptest.NewRequest(http.MethodGet, "/api/auth/csrf", nil)
+	reqReuse.AddCookie(&http.Cookie{Name: CSRFCookie, Value: env.Data.CSRFToken})
+	recReuse := httptest.NewRecorder()
+	c.TokenHandler(recReuse, reqReuse)
+	assert.Equal(t, http.StatusOK, recReuse.Code)
+	assert.Empty(t, recReuse.Result().Cookies())
+	var envReuse struct {
+		Data struct {
+			CSRFToken string `json:"csrfToken"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(recReuse.Body.Bytes(), &envReuse))
+	assert.Equal(t, env.Data.CSRFToken, envReuse.Data.CSRFToken)
+
+	// Invalid existing cookie rotates to a fresh token.
+	reqBad := httptest.NewRequest(http.MethodGet, "/api/auth/csrf", nil)
+	reqBad.AddCookie(&http.Cookie{Name: CSRFCookie, Value: "tampered.token"})
+	recBad := httptest.NewRecorder()
+	c.TokenHandler(recBad, reqBad)
+	assert.Equal(t, http.StatusOK, recBad.Code)
+	require.Len(t, recBad.Result().Cookies(), 1)
+	assert.True(t, c.IsTokenValid(recBad.Result().Cookies()[0].Value))
 }
 
 func TestCSRFRequireMiddleware(t *testing.T) {
