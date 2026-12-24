@@ -29,6 +29,12 @@ var allowedGithubHosts = map[string]struct{}{
 	"api.github.com": {}, "github.com": {}, "objects.githubusercontent.com": {}, "release-assets.githubusercontent.com": {},
 }
 
+// authGithubHosts restricts Authorization bearer headers to GitHub API/web hosts so PATs are never
+// forwarded to redirected pre-signed CDN/S3 download URLs.
+var authGithubHosts = map[string]struct{}{
+	"api.github.com": {}, "github.com": {},
+}
+
 // Service ports backend/services/plugins/*.
 type Service struct {
 	q        *db.Queries
@@ -77,11 +83,11 @@ func probesForPackage(id PackageID) []struct{ software, version string } {
 	case PackageAero:
 		return []struct{ software, version string }{
 			{"SPIGOT", "1.8.8"}, {"PAPER", "1.16.5"}, {"PAPER", "1.20.4"}, {"PAPER", "1.21.4"},
-			{"PAPER", "26.1.2"}, {"VELOCITY", "3.4.0"}, {"BUNGEECORD", "1.21"},
+			{"PAPER", "26.4.1"}, {"VELOCITY", "4.4.1"}, {"BUNGEECORD", "1.21"},
 		}
 	case PackageSigns:
 		return []struct{ software, version string }{
-			{"SPIGOT", "1.8.8"}, {"PAPER", "1.16.5"}, {"PAPER", "1.20.4"}, {"PAPER", "1.21.4"}, {"PAPER", "26.1.2"},
+			{"SPIGOT", "1.8.8"}, {"PAPER", "1.16.5"}, {"PAPER", "1.20.4"}, {"PAPER", "1.21.4"}, {"PAPER", "26.4.1"},
 		}
 	default:
 		return nil
@@ -219,18 +225,22 @@ type ghAsset struct {
 }
 
 func (s *Service) fetchRelease(ctx context.Context, repo, pin string) (ghRelease, *common.ServiceError) {
+	return s.fetchReleaseWithToken(ctx, repo, pin, s.token)
+}
+
+func (s *Service) fetchReleaseWithToken(ctx context.Context, repo, pin, token string) (ghRelease, *common.ServiceError) {
 	url := fmt.Sprintf("https://api.github.com/repos/%s/releases/latest", repo)
 	if pin != "" {
 		url = fmt.Sprintf("https://api.github.com/repos/%s/releases/tags/v%s", repo, strings.TrimPrefix(pin, "v"))
 	}
-	resp, err := s.githubFetch(ctx, url, "application/vnd.github+json")
+	resp, err := s.githubFetchWithToken(ctx, url, "application/vnd.github+json", token)
 	if err != nil {
 		return ghRelease{}, common.Err(err.Error(), "AERO_GITHUB_VALIDATION")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == 401 || resp.StatusCode == 403 {
-		if s.token != "" {
-			return ghRelease{}, common.Err("GitHub rejected AERO_GITHUB_TOKEN", "AERO_GITHUB_AUTH")
+		if strings.TrimSpace(token) != "" {
+			return ghRelease{}, common.Err("GitHub rejected the configured GitHub token", "AERO_GITHUB_AUTH")
 		}
 		return ghRelease{}, common.Err("GitHub rate-limited or forbade this request", "AERO_GITHUB_HTTP")
 	}
@@ -248,7 +258,12 @@ func (s *Service) fetchRelease(ctx context.Context, repo, pin string) (ghRelease
 }
 
 func (s *Service) githubFetch(ctx context.Context, url, accept string) (*http.Response, error) {
+	return s.githubFetchWithToken(ctx, url, accept, s.token)
+}
+
+func (s *Service) githubFetchWithToken(ctx context.Context, url, accept, token string) (*http.Response, error) {
 	current := url
+	tok := strings.TrimSpace(token)
 	for hop := 0; hop < 5; hop++ {
 		if err := assertGithubURL(current); err != nil {
 			return nil, err
@@ -260,8 +275,8 @@ func (s *Service) githubFetch(ctx context.Context, url, accept string) (*http.Re
 		req.Header.Set("Accept", accept)
 		req.Header.Set("User-Agent", "Aelion-Cloud-Panel")
 		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-		if s.token != "" {
-			req.Header.Set("Authorization", "Bearer "+s.token)
+		if tok != "" && isGithubAuthHost(current) {
+			req.Header.Set("Authorization", "Bearer "+tok)
 		}
 		resp, err := s.client.Do(req)
 		if err != nil {
@@ -281,14 +296,27 @@ func (s *Service) githubFetch(ctx context.Context, url, accept string) (*http.Re
 	return nil, fmt.Errorf("too many GitHub redirects")
 }
 
-func assertGithubURL(urlString string) error {
-	if !strings.HasPrefix(urlString, "https://") {
-		return fmt.Errorf("GitHub URL must use https")
-	}
+func extractGithubHost(urlString string) string {
 	host := strings.TrimPrefix(strings.TrimPrefix(urlString, "https://"), "www.")
 	if i := strings.Index(host, "/"); i >= 0 {
 		host = host[:i]
 	}
+	return strings.ToLower(host)
+}
+
+func isGithubAuthHost(urlString string) bool {
+	if !strings.HasPrefix(urlString, "https://") {
+		return false
+	}
+	_, ok := authGithubHosts[extractGithubHost(urlString)]
+	return ok
+}
+
+func assertGithubURL(urlString string) error {
+	if !strings.HasPrefix(urlString, "https://") {
+		return fmt.Errorf("GitHub URL must use https")
+	}
+	host := extractGithubHost(urlString)
 	if _, ok := allowedGithubHosts[host]; !ok {
 		return fmt.Errorf("refusing non-GitHub host: %s", host)
 	}
@@ -296,16 +324,20 @@ func assertGithubURL(urlString string) error {
 }
 
 func (s *Service) ensureCachedArtifact(ctx context.Context, pkg *Package, release ghRelease, kind ArtifactKind, assetPrefix string) (*CachedArtifact, *common.ServiceError) {
+	return s.ensureCachedArtifactWithToken(ctx, pkg.ID, release, kind, assetPrefix, s.token)
+}
+
+func (s *Service) ensureCachedArtifactWithToken(ctx context.Context, packageID PackageID, release ghRelease, kind ArtifactKind, assetPrefix, token string) (*CachedArtifact, *common.ServiceError) {
 	asset := pickAssetByPrefix(release, assetPrefix)
 	if asset == nil {
 		return nil, common.Err(fmt.Sprintf("Release %s missing %s*.jar asset", release.TagName, assetPrefix), "AERO_ASSET_MISSING")
 	}
 	version := safeSegment(strings.TrimPrefix(release.TagName, "v"), "release version")
 	filename := safeSegment(asset.Name, "asset filename")
-	dir := containedUnder(s.cacheRoot(), string(pkg.ID), version)
+	dir := containedUnder(s.cacheRoot(), string(packageID), version)
 	abs := containedUnder(dir, filename)
 	if st, err := os.Stat(abs); err == nil && st.Size() == asset.Size && st.Size() > 0 {
-		return &CachedArtifact{PackageID: pkg.ID, Version: version, Kind: kind, Filename: filename, AbsolutePath: abs, Size: st.Size()}, nil
+		return &CachedArtifact{PackageID: packageID, Version: version, Kind: kind, Filename: filename, AbsolutePath: abs, Size: st.Size()}, nil
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, common.Err("Failed to create cache dir", "PLUGIN_RESOLVE_ERROR")
@@ -314,7 +346,7 @@ func (s *Service) ensureCachedArtifact(ctx context.Context, pkg *Package, releas
 	if downloadURL == "" {
 		downloadURL = asset.BrowserDownloadURL
 	}
-	resp, err := s.githubFetch(ctx, downloadURL, "application/octet-stream")
+	resp, err := s.githubFetchWithToken(ctx, downloadURL, "application/octet-stream", token)
 	if err != nil {
 		return nil, common.Err(err.Error(), "AERO_DOWNLOAD_FAILED")
 	}
@@ -332,7 +364,7 @@ func (s *Service) ensureCachedArtifact(ctx context.Context, pkg *Package, releas
 	if err := os.WriteFile(abs, data, 0o644); err != nil {
 		return nil, common.Err("Failed to write cache file", "PLUGIN_RESOLVE_ERROR")
 	}
-	return &CachedArtifact{PackageID: pkg.ID, Version: version, Kind: kind, Filename: filename, AbsolutePath: abs, Size: int64(len(data))}, nil
+	return &CachedArtifact{PackageID: packageID, Version: version, Kind: kind, Filename: filename, AbsolutePath: abs, Size: int64(len(data))}, nil
 }
 
 func (s *Service) ensureCachedCompat(ctx context.Context, pkg *Package, release ghRelease, repo string) (compat.CompatMatrix, *common.ServiceError) {
@@ -375,16 +407,37 @@ func (s *Service) ensureCachedCompat(ctx context.Context, pkg *Package, release 
 }
 
 func pickAssetByPrefix(release ghRelease, prefix string) *ghAsset {
+	expectedTagVer := strings.TrimPrefix(strings.TrimPrefix(release.TagName, "v"), "V")
+	exactName := ""
+	if expectedTagVer != "" {
+		exactName = prefix + expectedTagVer + ".jar"
+	}
 	var matches []ghAsset
 	for _, a := range release.Assets {
-		if strings.HasPrefix(a.Name, prefix) && strings.HasSuffix(a.Name, ".jar") && !strings.Contains(a.Name, "sources") {
-			matches = append(matches, a)
+		lower := strings.ToLower(a.Name)
+		if !strings.HasPrefix(a.Name, prefix) || !strings.HasSuffix(lower, ".jar") {
+			continue
 		}
+		if strings.Contains(lower, "-sources") || strings.Contains(lower, "-javadoc") {
+			continue
+		}
+		if exactName != "" && a.Name == exactName {
+			cp := a
+			return &cp
+		}
+		matches = append(matches, a)
 	}
 	if len(matches) == 0 {
 		return nil
 	}
-	sort.Slice(matches, func(i, j int) bool { return matches[j].Name > matches[i].Name })
+	sort.Slice(matches, func(i, j int) bool {
+		vi := strings.TrimSuffix(strings.TrimPrefix(matches[i].Name, prefix), ".jar")
+		vj := strings.TrimSuffix(strings.TrimPrefix(matches[j].Name, prefix), ".jar")
+		if cmp := compat.CompareVersions(vi, vj); cmp != 0 {
+			return cmp > 0
+		}
+		return matches[i].Name > matches[j].Name
+	})
 	return &matches[0]
 }
 
@@ -414,22 +467,91 @@ func containedUnder(root string, segments ...string) string {
 	return resolved
 }
 
+func normalizeGithubRepo(raw string) string {
+	repo := strings.TrimSpace(raw)
+	repo = strings.TrimPrefix(strings.TrimPrefix(repo, "https://github.com/"), "http://github.com/")
+	return strings.TrimSuffix(strings.TrimSuffix(repo, "/"), ".git")
+}
+
 func (s *Service) resolveRepo(ctx context.Context, pkg Package) (string, error) {
+	key := "plugins." + string(pkg.ID) + ".githubRepo"
 	if pkg.ID == PackageAero {
-		repo := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(s.settings.GetString(ctx, "aero.githubRepo", "")), "https://github.com/"), "http://github.com/")
-		repo = strings.TrimSuffix(repo, ".git")
-		if repo != "" {
-			return repo, nil
-		}
+		key = "aero.githubRepo"
+	}
+	repo := normalizeGithubRepo(s.settings.GetString(ctx, key, ""))
+	if repo != "" {
+		return repo, nil
 	}
 	return pkg.DefaultGithubRepo, nil
 }
 
 func (s *Service) resolvePinnedVersion(ctx context.Context, pkg Package) (string, error) {
-	if pkg.ID != PackageAero {
-		return "", nil
+	key := "plugins." + string(pkg.ID) + ".pluginVersion"
+	if pkg.ID == PackageAero {
+		key = "aero.pluginVersion"
 	}
-	return strings.TrimPrefix(strings.TrimSpace(s.settings.GetString(ctx, "aero.pluginVersion", "")), "v"), nil
+	return strings.TrimPrefix(strings.TrimSpace(s.settings.GetString(ctx, key, "")), "v"), nil
+}
+
+func decodeFileEntries(raw json.RawMessage) []struct{ Name, Type string } {
+	if len(raw) == 0 {
+		return nil
+	}
+	type rawEntry struct {
+		Name string `json:"name"`
+		Type string `json:"type"`
+	}
+	var direct []rawEntry
+	if err := json.Unmarshal(raw, &direct); err == nil {
+		out := make([]struct{ Name, Type string }, 0, len(direct))
+		for _, e := range direct {
+			out = append(out, struct{ Name, Type string }{Name: e.Name, Type: e.Type})
+		}
+		return out
+	}
+	var wrapper struct {
+		Entries []rawEntry `json:"entries"`
+		Files   []rawEntry `json:"files"`
+	}
+	if err := json.Unmarshal(raw, &wrapper); err == nil {
+		src := wrapper.Entries
+		if len(src) == 0 {
+			src = wrapper.Files
+		}
+		out := make([]struct{ Name, Type string }, 0, len(src))
+		for _, e := range src {
+			out = append(out, struct{ Name, Type string }{Name: e.Name, Type: e.Type})
+		}
+		return out
+	}
+	return nil
+}
+
+func (s *Service) cleanupStaleJars(ctx context.Context, nodeID, serverID, prefix, keepFilename string) {
+	if prefix == "" {
+		return
+	}
+	listRes := s.nodes.RequestNodeControl(ctx, nodeID, controls.ListFiles(&types.ListFilesRequest{
+		ServerId: serverID, Path: "plugins",
+	}), 20*time.Second, false)
+	if listRes == nil || !listRes.Success {
+		return
+	}
+	stale := ListStaleJarNamesForPrefix(decodeFileEntries(listRes.Data), prefix, keepFilename)
+	for _, name := range stale {
+		delRes := s.nodes.RequestNodeControl(ctx, nodeID, controls.DeleteFile(&types.DeleteFileRequest{
+			ServerId: serverID, Path: "plugins/" + name,
+		}), 20*time.Second, false)
+		if delRes == nil || !delRes.Success {
+			msg := "daemon rejected delete"
+			if delRes != nil && delRes.Error != "" {
+				msg = delRes.Error
+			}
+			s.log.Warn("Failed to remove stale plugin JAR", "serverId", serverID, "file", name, "error", msg)
+		} else {
+			s.log.Info("Removed stale plugin JAR", "serverId", serverID, "file", name)
+		}
+	}
 }
 
 func min(a, b int) int {
@@ -469,10 +591,12 @@ func (s *Service) InstallJarOnDaemon(ctx context.Context, serverID string, packa
 		}
 		return false, "", "", common.Err(msg, "PLUGIN_WRITE_FAILED")
 	}
+	s.cleanupStaleJars(ctx, server.NodeID, server.ID, JarCleanupPrefix(packageID), artifact.Filename)
 	return true, artifact.Filename, artifact.Version, nil
 }
 
-// InstallAllOnDaemon ports injectInstallablePluginJarsOnDaemon (Aero first).
+// InstallAllOnDaemon ports injectInstallablePluginJarsOnDaemon (Aero first, then optional
+// built-in packages and enabled autoInstall custom/private sources).
 func (s *Service) InstallAllOnDaemon(ctx context.Context, serverID string) *common.ServiceError {
 	pkgs := ListInstallablePackages()
 	sort.Slice(pkgs, func(i, j int) bool {
@@ -493,6 +617,17 @@ func (s *Service) InstallAllOnDaemon(ctx context.Context, serverID string) *comm
 			s.log.Warn("Optional plugin install failed", "serverId", serverID, "packageId", pkg.ID, "error", svcErr.Message)
 		} else if written {
 			s.log.Info("Installed plugin JAR", "serverId", serverID, "packageId", pkg.ID)
+		}
+	}
+	for _, src := range s.ListCustomSources(ctx) {
+		if !src.Enabled || !src.AutoInstall {
+			continue
+		}
+		written, filename, _, svcErr := s.InstallCustomJarOnDaemon(ctx, serverID, src.ID)
+		if svcErr != nil {
+			s.log.Warn("Optional custom plugin install failed", "serverId", serverID, "sourceId", src.ID, "error", svcErr.Message)
+		} else if written {
+			s.log.Info("Installed custom plugin JAR", "serverId", serverID, "sourceId", src.ID, "file", filename)
 		}
 	}
 	return nil

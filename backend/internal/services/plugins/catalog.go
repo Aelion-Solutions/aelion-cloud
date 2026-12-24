@@ -110,7 +110,15 @@ func JarCleanupPrefix(id PackageID) string { return jarCleanupPrefix[id] }
 
 // ListStaleJarNames ports listStalePluginJarNames.
 func ListStaleJarNames(entries []struct{ Name, Type string }, packageID PackageID, keepFilename string) []string {
-	prefix := JarCleanupPrefix(packageID)
+	return ListStaleJarNamesForPrefix(entries, JarCleanupPrefix(packageID), keepFilename)
+}
+
+// ListStaleJarNamesForPrefix returns stale JAR filenames in a plugins directory matching prefix
+// other than keepFilename.
+func ListStaleJarNamesForPrefix(entries []struct{ Name, Type string }, prefix, keepFilename string) []string {
+	if prefix == "" {
+		return nil
+	}
 	var out []string
 	for _, e := range entries {
 		name := e.Name

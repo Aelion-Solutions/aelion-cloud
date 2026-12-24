@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins/compat"
 )
 
 // CacheStatus mirrors PluginPackageStatus from TS fetch.ts.
@@ -68,7 +69,12 @@ func (s *Service) listCachedVersions(packageID PackageID) ([]string, []map[strin
 		})
 		summaries = append(summaries, map[string]any{"version": ver, "jarCount": jarCount})
 	}
-	sort.Sort(sort.Reverse(sort.StringSlice(versions)))
+	sort.Slice(versions, func(i, j int) bool {
+		if cmp := compat.CompareVersions(versions[i], versions[j]); cmp != 0 {
+			return cmp > 0
+		}
+		return versions[i] > versions[j]
+	})
 	return versions, summaries, files
 }
 
