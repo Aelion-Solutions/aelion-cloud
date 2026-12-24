@@ -124,6 +124,7 @@ const navigation: NavItem[] = [
       { title: 'Overview', href: '/docs/deployment' },
       { title: 'Docker', href: '/docs/deployment/docker' },
       { title: 'Exposing to Internet', href: '/docs/deployment/expose' },
+      { title: 'Upgrading', href: '/docs/deployment/upgrading' },
     ],
   },
   {

@@ -1,0 +1,757 @@
+#!/usr/bin/env bash
+# Official Aelion Cloud bare-metal installer and signed upgrader for Linux.
+#
+# Usage:
+#   ./scripts/install.sh --component panel|daemon|all [options]
+#
+# Options:
+#   --component <panel|daemon|all>  Component(s) to install or upgrade (default: panel)
+#   --channel <stable|rc|nightly>   Release channel (default: stable)
+#   --version <tag>                 Install/upgrade a specific release tag (e.g. v0.8.0)
+#   --upgrade                       Upgrade existing installation with .bak backup,
+#                                   service restart, health check, and automatic rollback
+#   --install-dir <dir>             Destination binary directory (default: /opt/aelion/bin)
+#   --pubkey <base64|pem|file>      Ed25519 release public key (or set AELION_RELEASE_PUBLIC_KEY)
+#   --allow-unsigned                Bypass Ed25519 signature check (SHA256 is still required)
+#   --health-url <url>              Panel health check URL (default: http://127.0.0.1/api/health)
+#   --no-restart                    Do not restart systemd services after upgrade
+#   --dry-run                       Download and verify checksums/signatures without modifying host
+#   --repo <owner/repo>             GitHub repository (default: Aelion-Solutions/aelion-cloud)
+#   -h, --help                      Show this help message
+
+set -euo pipefail
+
+REPO="${AELION_REPO:-Aelion-Solutions/aelion-cloud}"
+API_BASE="${AELION_UPDATE_API_BASE:-https://api.github.com}"
+COMPONENT="panel"
+CHANNEL="stable"
+VERSION=""
+UPGRADE=0
+INSTALL_DIR="/opt/aelion/bin"
+RELEASE_PUBLIC_KEY="${AELION_RELEASE_PUBLIC_KEY:-}"
+ALLOW_UNSIGNED=0
+HEALTH_URL=""
+NO_RESTART=0
+DRY_RUN=0
+HEALTH_TIMEOUT=15
+
+WORK_DIR=""
+
+cleanup() {
+  if [[ -n "${WORK_DIR}" && -d "${WORK_DIR}" ]]; then
+    rm -rf "${WORK_DIR}"
+  fi
+}
+trap cleanup EXIT
+
+log() {
+  printf '[aelion-install] %s\n' "$*"
+}
+
+warn() {
+  printf '[aelion-install] warning: %s\n' "$*" >&2
+}
+
+die() {
+  printf '[aelion-install] error: %s\n' "$*" >&2
+  exit 1
+}
+
+usage() {
+  sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+parse_args() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --component)
+        COMPONENT="${2:-}"
+        shift 2
+        ;;
+      --component=*)
+        COMPONENT="${1#*=}"
+        shift
+        ;;
+      --channel)
+        CHANNEL="${2:-}"
+        shift 2
+        ;;
+      --channel=*)
+        CHANNEL="${1#*=}"
+        shift
+        ;;
+      --version)
+        VERSION="${2:-}"
+        shift 2
+        ;;
+      --version=*)
+        VERSION="${1#*=}"
+        shift
+        ;;
+      --upgrade)
+        UPGRADE=1
+        shift
+        ;;
+      --install-dir)
+        INSTALL_DIR="${2:-}"
+        shift 2
+        ;;
+      --install-dir=*)
+        INSTALL_DIR="${1#*=}"
+        shift
+        ;;
+      --pubkey)
+        RELEASE_PUBLIC_KEY="${2:-}"
+        shift 2
+        ;;
+      --pubkey=*)
+        RELEASE_PUBLIC_KEY="${1#*=}"
+        shift
+        ;;
+      --allow-unsigned)
+        ALLOW_UNSIGNED=1
+        shift
+        ;;
+      --health-url)
+        HEALTH_URL="${2:-}"
+        shift 2
+        ;;
+      --health-url=*)
+        HEALTH_URL="${1#*=}"
+        shift
+        ;;
+      --no-restart)
+        NO_RESTART=1
+        shift
+        ;;
+      --dry-run)
+        DRY_RUN=1
+        shift
+        ;;
+      --repo)
+        REPO="${2:-}"
+        shift 2
+        ;;
+      --repo=*)
+        REPO="${1#*=}"
+        shift
+        ;;
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      *)
+        die "Unknown argument: $1 (use --help for usage)"
+        ;;
+    esac
+  done
+
+  case "${COMPONENT}" in
+    panel|daemon|all) ;;
+    *) die "Invalid --component '${COMPONENT}' (expected panel, daemon, or all)" ;;
+  esac
+
+  case "${CHANNEL}" in
+    stable|rc|nightly) ;;
+    *) die "Invalid --channel '${CHANNEL}' (expected stable, rc, or nightly)" ;;
+  esac
+}
+
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || die "Required command '$1' not found in PATH"
+}
+
+detect_platform() {
+  local os arch
+  os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  [[ "${os}" == "linux" ]] || die "Unsupported OS '${os}'. This script supports Linux hosts."
+
+  arch="$(uname -m)"
+  case "${arch}" in
+    x86_64|amd64) ARCH="amd64" ;;
+    aarch64|arm64) ARCH="arm64" ;;
+    *) die "Unsupported architecture '${arch}' (expected amd64 or arm64)" ;;
+  esac
+}
+
+detect_default_health_url() {
+  if [[ -n "${HEALTH_URL}" ]]; then
+    return
+  fi
+  local port=""
+  if [[ -f /etc/aelion/panel.env ]]; then
+    port="$(grep -E '^PORT=' /etc/aelion/panel.env 2>/dev/null | tail -n 1 | cut -d= -f2 | tr -d "\"'[:space:]" || true)"
+  fi
+  if [[ -n "${port}" && "${port}" != "80" ]]; then
+    HEALTH_URL="http://127.0.0.1:${port}/api/health"
+  else
+    HEALTH_URL="http://127.0.0.1/api/health"
+  fi
+}
+
+fetch_release_json() {
+  local out="$1"
+  if [[ -n "${VERSION}" ]]; then
+    local tag="${VERSION}"
+    if ! curl -fsSL -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
+      "${API_BASE}/repos/${REPO}/releases/tags/${tag}" -o "${out}" 2>/dev/null; then
+      if [[ "${tag}" != v* ]]; then
+        tag="v${tag}"
+        curl -fsSL -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
+          "${API_BASE}/repos/${REPO}/releases/tags/${tag}" -o "${out}" \
+          || die "Release tag '${VERSION}' not found in ${REPO}"
+      else
+        die "Release tag '${VERSION}' not found in ${REPO}"
+      fi
+    fi
+  else
+    curl -fsSL -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
+      "${API_BASE}/repos/${REPO}/releases?per_page=30" -o "${out}" \
+      || die "Failed to fetch releases from ${API_BASE}/repos/${REPO}/releases"
+  fi
+}
+
+resolve_release_tag() {
+  local json_file="$1"
+  if [[ -n "${VERSION}" ]]; then
+    if command -v jq >/dev/null 2>&1; then
+      jq -r '.tag_name // empty' "${json_file}"
+    elif command -v python3 >/dev/null 2>&1; then
+      python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("tag_name",""))' "${json_file}"
+    elif command -v node >/dev/null 2>&1; then
+      node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(d.tag_name||"")' "${json_file}"
+    else
+      die "One of jq, python3, or node is required to parse GitHub release metadata"
+    fi
+    return
+  fi
+
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "${json_file}" "${CHANNEL}" <<'PY'
+import json, re, sys
+
+releases = json.load(open(sys.argv[1]))
+channel = sys.argv[2]
+
+def matches(r):
+    if r.get("draft"):
+        return False
+    tag = (r.get("tag_name") or "").strip()
+    if not tag:
+        return False
+    lower = tag.lower()
+    if channel == "stable":
+        return (not r.get("prerelease")) and ("-" not in tag.lstrip("v"))
+    if channel == "rc":
+        return "-rc" in lower
+    if channel == "nightly":
+        return "-nightly" in lower
+    return False
+
+def semver_key(tag):
+    s = tag.lstrip("v").split("+", 1)[0]
+    core, _, pre = s.partition("-")
+    parts = core.split(".")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        return (0, 0, 0, 0, ())
+    nums = tuple(int(p) for p in parts)
+    if not pre:
+        return nums + (1, ())
+    pre_key = tuple((0, int(p)) if p.isdigit() else (1, p) for p in pre.split("."))
+    return nums + (0, pre_key)
+
+candidates = [r for r in releases if matches(r)]
+if not candidates:
+    sys.exit(1)
+candidates.sort(key=lambda r: semver_key(r["tag_name"]), reverse=True)
+print(candidates[0]["tag_name"])
+PY
+  elif command -v node >/dev/null 2>&1; then
+    node - "${json_file}" "${CHANNEL}" <<'JS'
+const fs = require('node:fs');
+const releases = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const channel = process.argv[3];
+const matched = releases.filter((r) => {
+  if (r.draft || !r.tag_name) return false;
+  const tag = r.tag_name.trim();
+  const lower = tag.toLowerCase();
+  if (channel === 'stable') return !r.prerelease && !tag.replace(/^v/, '').includes('-');
+  if (channel === 'rc') return lower.includes('-rc');
+  if (channel === 'nightly') return lower.includes('-nightly');
+  return false;
+});
+if (matched.length === 0) process.exit(1);
+console.log(matched[0].tag_name);
+JS
+  elif command -v jq >/dev/null 2>&1; then
+    case "${CHANNEL}" in
+      stable)
+        jq -r '[.[] | select(.draft == false and .prerelease == false and ((.tag_name | ltrimstr("v") | contains("-")) | not))][0].tag_name // empty' "${json_file}"
+        ;;
+      rc)
+        jq -r '[.[] | select(.draft == false and (.tag_name | ascii_downcase | contains("-rc")))][0].tag_name // empty' "${json_file}"
+        ;;
+      nightly)
+        jq -r '[.[] | select(.draft == false and (.tag_name | ascii_downcase | contains("-nightly")))][0].tag_name // empty' "${json_file}"
+        ;;
+    esac
+  else
+    die "One of python3, node, or jq is required to resolve releases for channel '${CHANNEL}'"
+  fi
+}
+
+asset_download_url() {
+  local json_file="$1"
+  local tag="$2"
+  local name="$3"
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "${json_file}" "${tag}" "${name}" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+tag, name = sys.argv[2], sys.argv[3]
+rels = data if isinstance(data, list) else [data]
+for r in rels:
+    if r.get("tag_name") == tag:
+        for a in r.get("assets", []):
+            if a.get("name") == name:
+                print(a.get("browser_download_url", ""))
+                sys.exit(0)
+PY
+  elif command -v jq >/dev/null 2>&1; then
+    jq -r --arg tag "${tag}" --arg name "${name}" '
+      (if type == "array" then . else [.] end)
+      | map(select(.tag_name == $tag))[0].assets[]
+      | select(.name == $name) | .browser_download_url // empty
+    ' "${json_file}" | head -n 1
+  elif command -v node >/dev/null 2>&1; then
+    node - "${json_file}" "${tag}" "${name}" <<'JS'
+const fs = require('node:fs');
+const data = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const rels = Array.isArray(data) ? data : [data];
+const rel = rels.find((r) => r.tag_name === process.argv[3]);
+const asset = rel?.assets?.find((a) => a.name === process.argv[4]);
+if (asset?.browser_download_url) console.log(asset.browser_download_url);
+JS
+  fi
+}
+
+prepare_pubkey_pem() {
+  local input="$1"
+  local out_pem="$2"
+
+  if [[ -f "${input}" ]]; then
+    if grep -q -- "-----BEGIN" "${input}"; then
+      cp "${input}" "${out_pem}"
+      return 0
+    fi
+    input="$(tr -d '[:space:]' < "${input}")"
+  fi
+
+  if [[ "${input}" == *"-----BEGIN"* ]]; then
+    printf '%b\n' "${input}" > "${out_pem}"
+    return 0
+  fi
+
+  local compact raw_len
+  compact="$(printf '%s' "${input}" | tr -d '[:space:]')"
+  printf '%s' "${compact}" | base64 -d > "${WORK_DIR}/pub.bin" 2>/dev/null \
+    || die "Failed to base64-decode Ed25519 public key"
+  raw_len="$(wc -c < "${WORK_DIR}/pub.bin" | tr -d '[:space:]')"
+
+  if [[ "${raw_len}" -eq 32 ]]; then
+    # Wrap raw 32-byte Ed25519 key with RFC 8410 SPKI DER header.
+    {
+      printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'
+      cat "${WORK_DIR}/pub.bin"
+    } > "${WORK_DIR}/pub.der"
+  elif [[ "${raw_len}" -eq 44 ]]; then
+    cp "${WORK_DIR}/pub.bin" "${WORK_DIR}/pub.der"
+  else
+    die "Invalid Ed25519 public key length (${raw_len} bytes; expected 32 raw or 44 SPKI DER)"
+  fi
+
+  {
+    printf '%s\n' '-----BEGIN PUBLIC KEY-----'
+    base64 < "${WORK_DIR}/pub.der" | fold -w 64
+    printf '%s\n' '-----END PUBLIC KEY-----'
+  } > "${out_pem}"
+}
+
+prepare_raw_sig() {
+  local sig_file="$1"
+  local out_raw="$2"
+  local sz
+  sz="$(wc -c < "${sig_file}" | tr -d '[:space:]')"
+  if [[ "${sz}" -eq 64 ]]; then
+    cp "${sig_file}" "${out_raw}"
+    return 0
+  fi
+  tr -d '[:space:]' < "${sig_file}" | base64 -d > "${out_raw}" 2>/dev/null \
+    || die "Failed to base64-decode SHA256SUMS.sig"
+  sz="$(wc -c < "${out_raw}" | tr -d '[:space:]')"
+  [[ "${sz}" -eq 64 ]] || die "Invalid Ed25519 signature length (${sz} bytes; expected 64)"
+}
+
+verify_ed25519_signature() {
+  local sums_file="$1"
+  local sig_file="$2"
+  local pubkey="$3"
+
+  local pub_pem="${WORK_DIR}/release-pub.pem"
+  local sig_raw="${WORK_DIR}/SHA256SUMS.sig.raw"
+  prepare_pubkey_pem "${pubkey}" "${pub_pem}"
+  prepare_raw_sig "${sig_file}" "${sig_raw}"
+
+  if command -v openssl >/dev/null 2>&1; then
+    if openssl pkeyutl -verify -pubin -inkey "${pub_pem}" -rawin -in "${sums_file}" -sigfile "${sig_raw}" >/dev/null 2>&1; then
+      log "Verified SHA256SUMS Ed25519 signature (openssl)"
+      return 0
+    fi
+    die "Ed25519 signature verification FAILED for SHA256SUMS"
+  fi
+
+  if command -v python3 >/dev/null 2>&1; then
+    if python3 - "${pub_pem}" "${sums_file}" "${sig_raw}" <<'PY'
+import sys
+from cryptography.hazmat.primitives.serialization import load_pem_public_key
+
+pub = load_pem_public_key(open(sys.argv[1], "rb").read())
+payload = open(sys.argv[2], "rb").read()
+sig = open(sys.argv[3], "rb").read()
+pub.verify(sig, payload)
+PY
+    then
+      log "Verified SHA256SUMS Ed25519 signature (python3)"
+      return 0
+    fi
+    die "Ed25519 signature verification FAILED (python3 cryptography)"
+  fi
+
+  if command -v node >/dev/null 2>&1; then
+    if node - "${pub_pem}" "${sums_file}" "${sig_raw}" <<'JS'
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const pub = crypto.createPublicKey(fs.readFileSync(process.argv[2], 'utf8'));
+const ok = crypto.verify(null, fs.readFileSync(process.argv[3]), pub, fs.readFileSync(process.argv[4]));
+process.exit(ok ? 0 : 1);
+JS
+    then
+      log "Verified SHA256SUMS Ed25519 signature (node)"
+      return 0
+    fi
+    die "Ed25519 signature verification FAILED (node)"
+  fi
+
+  die "Cannot verify Ed25519 signature: install openssl, python3-cryptography, or node"
+}
+
+verify_sha256() {
+  local sums_file="$1"
+  local archive_file="$2"
+  local archive_name="$3"
+
+  local expected actual
+  expected="$(awk -v target="${archive_name}" '
+    {
+      name = $2
+      sub(/^\*/, "", name)
+      sub(/^\.\//, "", name)
+      if (name == target) {
+        print tolower($1)
+        exit
+      }
+    }
+  ' "${sums_file}")"
+
+  [[ -n "${expected}" ]] || die "No SHA256 entry found for '${archive_name}' in SHA256SUMS"
+
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual="$(sha256sum "${archive_file}" | awk '{print tolower($1)}')"
+  elif command -v shasum >/dev/null 2>&1; then
+    actual="$(shasum -a 256 "${archive_file}" | awk '{print tolower($1)}')"
+  else
+    die "Neither sha256sum nor shasum found in PATH"
+  fi
+
+  [[ "${actual}" == "${expected}" ]] \
+    || die "SHA256 checksum mismatch for ${archive_name}: expected ${expected}, got ${actual}"
+  log "Verified SHA256 for ${archive_name}"
+}
+
+safe_extract_tar() {
+  local archive_file="$1"
+  local dest_dir="$2"
+  mkdir -p "${dest_dir}"
+
+  # Inspect archive members before extracting to block traversal and symlinks/hardlinks.
+  while IFS= read -r entry; do
+    case "${entry}" in
+      /*|*/..|../*|..|*/../*)
+        die "Refusing unsafe archive entry path: ${entry}"
+        ;;
+    esac
+  done < <(tar -tzf "${archive_file}")
+
+  if tar -tvzf "${archive_file}" | grep -Eq '^[lhcbps]'; then
+    die "Refusing archive containing symlinks, hardlinks, or special device entries"
+  fi
+
+  tar -xzf "${archive_file}" -C "${dest_dir}"
+}
+
+apply_selinux_context() {
+  local target="$1"
+  if command -v restorecon >/dev/null 2>&1; then
+    restorecon -F "${target}" >/dev/null 2>&1 || true
+  fi
+  if command -v getenforce >/dev/null 2>&1 && [[ "$(getenforce 2>/dev/null || true)" == "Enforcing" ]]; then
+    if command -v chcon >/dev/null 2>&1; then
+      local current_ctx
+      current_ctx="$(ls -Z "${target}" 2>/dev/null || true)"
+      if [[ "${current_ctx}" != *":bin_t:"* ]]; then
+        chcon -t bin_t "${target}" >/dev/null 2>&1 || true
+      fi
+    fi
+  fi
+}
+
+install_binary_atomic() {
+  local src="$1"
+  local target="$2"
+  local dir mode staged bak
+
+  dir="$(dirname "${target}")"
+  mkdir -p "${dir}"
+
+  mode="0755"
+  if [[ -f "${target}" ]]; then
+    mode="$(stat -c '%a' "${target}" 2>/dev/null || echo '0755')"
+  fi
+
+  staged="${target}.new.$$"
+  bak="${target}.bak"
+
+  cp "${src}" "${staged}"
+  chmod "${mode}" "${staged}"
+
+  if [[ -f "${target}" ]]; then
+    cp -p "${target}" "${bak}"
+  fi
+
+  mv -f "${staged}" "${target}"
+  apply_selinux_context "${target}"
+  log "Installed ${target} (mode ${mode})"
+}
+
+rollback_binary() {
+  local target="$1"
+  local bak="${target}.bak"
+  if [[ -f "${bak}" ]]; then
+    cp -p "${bak}" "${target}.rollback.$$"
+    mv -f "${target}.rollback.$$" "${target}"
+    apply_selinux_context "${target}"
+    log "Rolled back ${target} from ${bak}"
+  fi
+}
+
+systemd_unit_exists() {
+  local unit="$1"
+  command -v systemctl >/dev/null 2>&1 && systemctl cat "${unit}.service" >/dev/null 2>&1
+}
+
+poll_panel_health() {
+  local url="$1"
+  local deadline=$((SECONDS + HEALTH_TIMEOUT))
+  while (( SECONDS <= deadline )); do
+    if curl -fsS --max-time 3 "${url}" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+poll_daemon_health() {
+  local ctl_bin="$1"
+  local deadline=$((SECONDS + HEALTH_TIMEOUT))
+  while (( SECONDS <= deadline )); do
+    if systemctl is-active --quiet aelion-daemon; then
+      if [[ -f /var/lib/aelion/daemon/credentials.json ]] && [[ -x "${ctl_bin}" ]]; then
+        if "${ctl_bin}" health >/dev/null 2>&1; then
+          return 0
+        fi
+      else
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+install_panel() {
+  local tag="$1"
+  local json_file="$2"
+  local sums_file="$3"
+
+  local archive_name="aelion-panel-${tag}-linux-${ARCH}.tar.gz"
+  local archive_url
+  archive_url="$(asset_download_url "${json_file}" "${tag}" "${archive_name}")"
+  [[ -n "${archive_url}" ]] || die "Release asset '${archive_name}' not found in ${tag}"
+
+  local archive_path="${WORK_DIR}/${archive_name}"
+  log "Downloading ${archive_name}..."
+  curl -fsSL -H 'User-Agent: aelion-install-script' "${archive_url}" -o "${archive_path}"
+  verify_sha256 "${sums_file}" "${archive_path}" "${archive_name}"
+
+  local extract_dir="${WORK_DIR}/extract-panel"
+  safe_extract_tar "${archive_path}" "${extract_dir}"
+  [[ -f "${extract_dir}/aelion-panel" && ! -L "${extract_dir}/aelion-panel" ]] \
+    || die "Expected binary 'aelion-panel' not found inside ${archive_name}"
+
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    log "[dry-run] Would install ${INSTALL_DIR}/aelion-panel from ${archive_name}"
+    return 0
+  fi
+
+  local target="${INSTALL_DIR}/aelion-panel"
+  install_binary_atomic "${extract_dir}/aelion-panel" "${target}"
+
+  if [[ "${UPGRADE}" -eq 1 && "${NO_RESTART}" -eq 0 ]]; then
+    if systemd_unit_exists "aelion-panel"; then
+      log "Restarting aelion-panel service..."
+      if ! systemctl restart aelion-panel; then
+        warn "systemctl restart aelion-panel failed; rolling back"
+        rollback_binary "${target}"
+        systemctl restart aelion-panel || true
+        die "Upgrade aborted and rolled back to ${target}.bak"
+      fi
+      log "Waiting up to ${HEALTH_TIMEOUT}s for panel health at ${HEALTH_URL}..."
+      if ! poll_panel_health "${HEALTH_URL}"; then
+        warn "Panel health check at ${HEALTH_URL} failed; rolling back"
+        rollback_binary "${target}"
+        systemctl restart aelion-panel || true
+        die "Post-upgrade health check failed; rolled back to ${target}.bak"
+      fi
+      log "Panel health check passed (${HEALTH_URL})"
+    else
+      log "systemd unit aelion-panel.service not installed; restart manually if running"
+    fi
+  fi
+}
+
+install_daemon() {
+  local tag="$1"
+  local json_file="$2"
+  local sums_file="$3"
+
+  local archive_name="aelion-daemon-${tag}-linux-${ARCH}.tar.gz"
+  local archive_url
+  archive_url="$(asset_download_url "${json_file}" "${tag}" "${archive_name}")"
+  [[ -n "${archive_url}" ]] || die "Release asset '${archive_name}' not found in ${tag}"
+
+  local archive_path="${WORK_DIR}/${archive_name}"
+  log "Downloading ${archive_name}..."
+  curl -fsSL -H 'User-Agent: aelion-install-script' "${archive_url}" -o "${archive_path}"
+  verify_sha256 "${sums_file}" "${archive_path}" "${archive_name}"
+
+  local extract_dir="${WORK_DIR}/extract-daemon"
+  safe_extract_tar "${archive_path}" "${extract_dir}"
+  [[ -f "${extract_dir}/aelion-daemon" && ! -L "${extract_dir}/aelion-daemon" ]] \
+    || die "Expected binary 'aelion-daemon' not found inside ${archive_name}"
+  [[ -f "${extract_dir}/daemonctl" && ! -L "${extract_dir}/daemonctl" ]] \
+    || die "Expected binary 'daemonctl' not found inside ${archive_name}"
+
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    log "[dry-run] Would install ${INSTALL_DIR}/aelion-daemon and ${INSTALL_DIR}/daemonctl from ${archive_name}"
+    return 0
+  fi
+
+  local daemon_target="${INSTALL_DIR}/aelion-daemon"
+  local ctl_target="${INSTALL_DIR}/daemonctl"
+  install_binary_atomic "${extract_dir}/aelion-daemon" "${daemon_target}"
+  install_binary_atomic "${extract_dir}/daemonctl" "${ctl_target}"
+
+  if [[ "${UPGRADE}" -eq 1 && "${NO_RESTART}" -eq 0 ]]; then
+    if systemd_unit_exists "aelion-daemon"; then
+      log "Restarting aelion-daemon service..."
+      if ! systemctl restart aelion-daemon; then
+        warn "systemctl restart aelion-daemon failed; rolling back both binaries"
+        rollback_binary "${daemon_target}"
+        rollback_binary "${ctl_target}"
+        systemctl restart aelion-daemon || true
+        die "Daemon upgrade aborted and rolled back"
+      fi
+      log "Waiting up to ${HEALTH_TIMEOUT}s for aelion-daemon health..."
+      if ! poll_daemon_health "${ctl_target}"; then
+        warn "Daemon health check failed; rolling back both binaries"
+        rollback_binary "${daemon_target}"
+        rollback_binary "${ctl_target}"
+        systemctl restart aelion-daemon || true
+        die "Post-upgrade daemon health check failed; rolled back both binaries"
+      fi
+      log "Daemon health check passed"
+    else
+      log "systemd unit aelion-daemon.service not installed; restart manually if running"
+    fi
+  fi
+}
+
+main() {
+  parse_args "$@"
+  require_cmd curl
+  require_cmd tar
+  detect_platform
+  detect_default_health_url
+
+  WORK_DIR="$(mktemp -d -t aelion-install-XXXXXX)"
+
+  local release_json="${WORK_DIR}/releases.json"
+  log "Fetching release metadata from ${REPO} (channel=${CHANNEL}${VERSION:+, version=${VERSION}})..."
+  fetch_release_json "${release_json}"
+
+  local tag
+  tag="$(resolve_release_tag "${release_json}")"
+  [[ -n "${tag}" ]] || die "No matching release found for channel '${CHANNEL}'"
+  log "Selected release: ${tag} (linux/${ARCH})"
+
+  local sums_url sums_file
+  sums_url="$(asset_download_url "${release_json}" "${tag}" "SHA256SUMS")"
+  [[ -n "${sums_url}" ]] || die "Release ${tag} is missing SHA256SUMS"
+  sums_file="${WORK_DIR}/SHA256SUMS"
+  curl -fsSL -H 'User-Agent: aelion-install-script' "${sums_url}" -o "${sums_file}"
+
+  if [[ "${ALLOW_UNSIGNED}" -eq 1 ]]; then
+    warn "Ed25519 signature verification bypassed via --allow-unsigned (SHA256 is still verified)"
+  elif [[ -n "${RELEASE_PUBLIC_KEY}" ]]; then
+    local sig_url sig_file
+    sig_url="$(asset_download_url "${release_json}" "${tag}" "SHA256SUMS.sig")"
+    [[ -n "${sig_url}" ]] || die "Release ${tag} is missing SHA256SUMS.sig (pass --allow-unsigned to bypass)"
+    sig_file="${WORK_DIR}/SHA256SUMS.sig"
+    curl -fsSL -H 'User-Agent: aelion-install-script' "${sig_url}" -o "${sig_file}"
+    verify_ed25519_signature "${sums_file}" "${sig_file}" "${RELEASE_PUBLIC_KEY}"
+  else
+    warn "No Ed25519 public key provided (--pubkey or AELION_RELEASE_PUBLIC_KEY); verifying SHA256SUMS only"
+  fi
+
+  case "${COMPONENT}" in
+    panel)
+      install_panel "${tag}" "${release_json}" "${sums_file}"
+      ;;
+    daemon)
+      install_daemon "${tag}" "${release_json}" "${sums_file}"
+      ;;
+    all)
+      install_panel "${tag}" "${release_json}" "${sums_file}"
+      install_daemon "${tag}" "${release_json}" "${sums_file}"
+      ;;
+  esac
+
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    log "Dry run complete for ${COMPONENT} (${tag})."
+  else
+    log "Completed ${COMPONENT} $([[ "${UPGRADE}" -eq 1 ]] && echo 'upgrade' || echo 'installation') (${tag})."
+  fi
+}
+
+main "$@"

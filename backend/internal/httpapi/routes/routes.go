@@ -40,6 +40,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/users"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/updater"
 )
 
 // Deps carries the constructed services shared by all route modules.
@@ -79,6 +80,7 @@ type Deps struct {
 	Logs              *logs.Service
 	Health            *health.Checker
 	ClientHealth      *clienthealth.Service
+	UpdateChecker     *updater.StatusChecker
 	Backup            *backups.PanelService
 	OffsiteUploader   serverssvc.OffsiteUploader
 	// Jobs is the River-backed dispatch API used by /api/jobs and by

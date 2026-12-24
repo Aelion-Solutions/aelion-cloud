@@ -59,6 +59,20 @@ jobs:
             backend/go.sum
             daemon/go.sum
 
+      - name: Resolve release signing public key
+        env:
+          RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -n "${RELEASE_PUBLIC_KEY:-}" ]; then
+            echo "AELION_RELEASE_PUBLIC_KEY=${RELEASE_PUBLIC_KEY}" >> "$GITHUB_ENV"
+          elif [ -n "${RELEASE_SIGNING_KEY:-}" ]; then
+            PUB_KEY="$(node scripts/sign-checksums.mjs --print-public-key)"
+            echo "AELION_RELEASE_PUBLIC_KEY=${PUB_KEY}" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Neither vars.RELEASE_PUBLIC_KEY nor secrets.RELEASE_SIGNING_KEY is set; binaries will ship without an embedded Ed25519 release public key."
+          fi
+
       - name: Cross-compile panel binaries
         run: node scripts/build-panel.mjs --cross
 
@@ -69,6 +83,19 @@ jobs:
         run: |
           node scripts/package-daemon-release.mjs "${{ steps.version.outputs.tag }}"
           node scripts/package-panel-release.mjs "${{ steps.version.outputs.tag }}"
+
+      - name: Sign release checksums
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "${RELEASE_SIGNING_KEY:-}" ]; then
+            echo "::warning::secrets.RELEASE_SIGNING_KEY is not configured; skipping SHA256SUMS.sig generation."
+            exit 0
+          fi
+          node scripts/sign-checksums.mjs --sign dist/release/SHA256SUMS --out dist/release/SHA256SUMS.sig
+          if [ -n "${AELION_RELEASE_PUBLIC_KEY:-}" ]; then
+            node scripts/sign-checksums.mjs --verify dist/release/SHA256SUMS --sig dist/release/SHA256SUMS.sig --pub "${AELION_RELEASE_PUBLIC_KEY}"
+          fi
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2

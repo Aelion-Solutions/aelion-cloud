@@ -40,6 +40,9 @@ func New(st *store.Store) *Logger {
 
 // Log records an entry in the background (non-blocking, errors are logged).
 func (l *Logger) Log(entry Entry) {
+	if l == nil || l.q == nil {
+		return
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

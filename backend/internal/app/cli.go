@@ -9,6 +9,8 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/appdir"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/osservice"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/project"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/updater"
 	"github.com/kardianos/service"
 )
 
@@ -94,6 +96,11 @@ func Main(binaryName string) {
 			fatal("%v", err)
 		}
 		return
+	case "upgrade":
+		if err := updater.RunCLI(binaryName, args[1:], project.Version, os.Stdout, os.Stderr); err != nil {
+			fatal("upgrade: %v", err)
+		}
+		return
 	}
 
 	if err := Run(context.Background()); err != nil {
@@ -122,6 +129,7 @@ func printPanelHelp(name string) {
     %s --no-ui         API-only (no embedded dashboard)
     %s install         Install as an OS service (systemd / Windows SCM)
     %s uninstall       Remove the OS service
+    %s upgrade         Upgrade panel binary from a signed GitHub release
 
   Linux production is a systemd service (aelion-panel install).
   Data, logs, and a starter env file follow the host conventions
@@ -140,7 +148,7 @@ func printPanelHelp(name string) {
   on PORT (dev default 8080, production 80). When TLS_CERT/TLS_KEY are set,
   HTTPS_PORT (443) terminates TLS and PORT redirects to HTTPS.
 
-`, name, name, name, name)
+`, name, name, name, name, name)
 }
 
 func fatal(format string, args ...any) {
