@@ -11,6 +11,7 @@
     "dependencies"
   ],
   "commitMessagePrefix": "chore(deps):",
+  "commitMessageAction": "update",
   "prConcurrentLimit": 5,
   "packageRules": [
     {
@@ -71,6 +72,15 @@
       ],
       "addLabels": [
         "area:docker"
+      ]
+    },
+    {
+      "groupName": "TypeSpec",
+      "matchPackageNames": [
+        "@typespec/*"
+      ],
+      "addLabels": [
+        "area:spec"
       ]
     },
     {
