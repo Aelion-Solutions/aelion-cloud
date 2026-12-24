@@ -17,6 +17,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/eventbus"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/secrets"
 	aerosvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/aero"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/backups"
@@ -43,41 +44,43 @@ import (
 
 // Deps carries the constructed services shared by all route modules.
 type Deps struct {
-	Cfg             *config.Config
-	Store           *store.Store
-	Redis           *redis.Client
-	Auth            *auth.Middleware
-	Cookies         auth.Cookies
-	CSRF            auth.CSRF
-	Users           *users.Service
-	Roles           *roles.Service
-	Settings        *settings.Service
-	Audit           *audit.Logger
-	RateLimit       *ratelimit.Limiter
-	Cipher          *auth.TOTPCipher
-	Nodes           *nodessvc.Service
-	Servers         *serverssvc.Service
-	ServersAccess   *serverssvc.AccessService
-	Aero            *aerosvc.Service
-	AeroCreator     *aerosvc.Creator
-	SFTP            *sftpsvc.Service
-	Console         *console.Service
-	Lifecycle       *serverssvc.LifecycleService
-	ChangeVersion   *serverssvc.ChangeVersionService
-	DesiredSync     *serverssvc.DesiredSync
-	ActionThrottle  *serverssvc.ActionThrottler
-	Idempotency     *serverssvc.IdempotencyCache
-	Topology        *topologysvc.Service
-	Templates       *templatessvc.Service
-	Groups          *groupssvc.Service
-	Tags            *tagssvc.Service
-	Plugins         *plugins.Service
-	Files           *filessvc.Service
-	Logs            *logs.Service
-	Health          *health.Checker
-	ClientHealth    *clienthealth.Service
-	Backup          *backups.PanelService
-	OffsiteUploader serverssvc.OffsiteUploader
+	Cfg               *config.Config
+	Store             *store.Store
+	Redis             *redis.Client
+	Auth              *auth.Middleware
+	Cookies           auth.Cookies
+	CSRF              auth.CSRF
+	Users             *users.Service
+	Roles             *roles.Service
+	Settings          *settings.Service
+	Audit             *audit.Logger
+	RateLimit         *ratelimit.Limiter
+	Cipher            *auth.TOTPCipher
+	Nodes             *nodessvc.Service
+	Servers           *serverssvc.Service
+	ServersAccess     *serverssvc.AccessService
+	Aero              *aerosvc.Service
+	AeroCreator       *aerosvc.Creator
+	SFTP              *sftpsvc.Service
+	Console           *console.Service
+	ConsoleCmdLimiter *serverssvc.ConsoleCommandLimiter
+	Bus               *eventbus.Bus
+	Lifecycle         *serverssvc.LifecycleService
+	ChangeVersion     *serverssvc.ChangeVersionService
+	DesiredSync       *serverssvc.DesiredSync
+	ActionThrottle    *serverssvc.ActionThrottler
+	Idempotency       *serverssvc.IdempotencyCache
+	Topology          *topologysvc.Service
+	Templates         *templatessvc.Service
+	Groups            *groupssvc.Service
+	Tags              *tagssvc.Service
+	Plugins           *plugins.Service
+	Files             *filessvc.Service
+	Logs              *logs.Service
+	Health            *health.Checker
+	ClientHealth      *clienthealth.Service
+	Backup            *backups.PanelService
+	OffsiteUploader   serverssvc.OffsiteUploader
 	// Jobs is the River-backed dispatch API used by /api/jobs and by
 	// template/plugin workers. REST POST /servers/{id}/{action} stays on
 	// sync LifecycleService; Jobs API creates use River workers.
