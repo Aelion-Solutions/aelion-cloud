@@ -1,0 +1,106 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { TemplateCategory } from '@aelion/shared'
+import TemplatesPage from '@/app/(dashboard)/templates/page'
+import { renderWithProviders } from '../utils/render'
+import { getTestMocks } from '../vitest.mocks'
+
+vi.mock('@/hooks/use-job', () => ({
+  useJob: () => ({ data: null }),
+}))
+
+describe('TemplatesPage', () => {
+  const { apiMocks, toastMocks } = getTestMocks()
+
+  const sampleTemplates = [
+    {
+      id: 'tpl-1',
+      name: 'Lobby Paper',
+      description: 'Core lobby files',
+      serverSoftware: 'paper',
+      minecraftVersion: '1.21.4',
+      category: TemplateCategory.LOBBY,
+      allowedNodeIds: ['node-1'],
+      fileCount: 12,
+      totalSize: 20480,
+      entryPointJar: 'jars/paper.jar',
+      revision: 3,
+      defaultConfig: { memory: 2048, maxPlayers: 40 },
+      updatedAt: '2026-06-24T10:00:00.000Z',
+      usageCount: { groups: 2 },
+      nodeSync: [
+        { nodeId: 'node-1', status: 'synced' },
+        { nodeId: 'node-2', status: 'outdated' },
+        { nodeId: 'node-3', status: 'error' },
+      ],
+    },
+    {
+      id: 'tpl-2',
+      name: 'Empty Game',
+      serverSoftware: 'paper',
+      minecraftVersion: '1.21.1',
+      category: TemplateCategory.GAME,
+      allowedNodeIds: [],
+      fileCount: 0,
+      totalSize: 0,
+      defaultConfig: { memory: 1024, maxPlayers: 20 },
+      updatedAt: '2026-06-24T09:00:00.000Z',
+      nodeSync: [],
+    },
+  ]
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    apiMocks.get.mockImplementation(async (url: string) => {
+      if (url === '/api/templates') return { data: { data: sampleTemplates } }
+      return { data: { data: [] } }
+    })
+    apiMocks.post.mockResolvedValue({ data: { data: { jobId: 'job-sync-1' } } })
+  })
+
+  it('renders template cards with sync summaries, empty-file alert, and queues sync now', async () => {
+    renderWithProviders(<TemplatesPage />)
+
+    expect(await screen.findByText('Lobby Paper')).toBeInTheDocument()
+    expect(screen.getByText('rev 3')).toBeInTheDocument()
+    expect(screen.getByText('1 outdated')).toBeInTheDocument()
+    expect(screen.getByText('1 error')).toBeInTheDocument()
+    expect(screen.getByText('1/3 nodes')).toBeInTheDocument()
+    expect(screen.getByText('Used by 2 groups')).toBeInTheDocument()
+    expect(screen.getByText(/No files uploaded/i)).toBeInTheDocument()
+
+    // Trigger Sync now
+    fireEvent.click(screen.getByRole('button', { name: /Sync now/i }))
+    await waitFor(() => {
+      expect(apiMocks.post).toHaveBeenCalledWith('/api/templates/tpl-1/sync', { syncAll: true })
+    })
+    expect(toastMocks.info).toHaveBeenCalledWith('Template sync started', expect.any(Object))
+  })
+
+  it('renders empty state and API error / forbidden states', async () => {
+    apiMocks.get.mockImplementation(async (url: string) => {
+      if (url === '/api/templates') return { data: { data: [] } }
+      return { data: { data: [] } }
+    })
+    const { unmount } = renderWithProviders(<TemplatesPage />)
+    expect(await screen.findByText('No templates created')).toBeInTheDocument()
+    unmount()
+
+    apiMocks.get.mockImplementation(async (url: string) => {
+      if (url === '/api/templates') throw { response: { status: 403 } }
+      return { data: { data: [] } }
+    })
+    const { unmount: unmount2 } = renderWithProviders(<TemplatesPage />)
+    expect(
+      await screen.findByText(/You don't have permission to view server templates/i),
+    ).toBeInTheDocument()
+    unmount2()
+
+    apiMocks.get.mockImplementation(async (url: string) => {
+      if (url === '/api/templates') throw new Error('DB offline')
+      return { data: { data: [] } }
+    })
+    renderWithProviders(<TemplatesPage />)
+    expect(await screen.findByText('Failed to load templates')).toBeInTheDocument()
+  })
+})
