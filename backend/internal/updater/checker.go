@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	pkgupdater "github.com/Aelion-Solutions/aelion-cloud/pkg/updater"
 )
 
 const DefaultStatusCacheTTL = 1 * time.Hour
@@ -55,7 +57,7 @@ type StatusChecker struct {
 func NewStatusChecker(cfg StatusCheckerConfig) *StatusChecker {
 	ch := cfg.DefaultChannel
 	if ch == "" {
-		ch = DetectChannel(cfg.CurrentVersion)
+		ch = pkgupdater.DetectChannel(cfg.CurrentVersion)
 	}
 	ttl := cfg.CacheTTL
 	if ttl <= 0 {
@@ -72,8 +74,8 @@ func NewStatusChecker(cfg StatusCheckerConfig) *StatusChecker {
 	return &StatusChecker{
 		currentVersion: strings.TrimSpace(cfg.CurrentVersion),
 		defaultChannel: ch,
-		repo:           firstNonEmpty(cfg.Repo, DefaultRepo),
-		apiBaseURL:     firstNonEmpty(cfg.APIBaseURL, DefaultAPIBaseURL),
+		repo:           pkgupdater.FirstNonEmpty(cfg.Repo, pkgupdater.DefaultRepo),
+		apiBaseURL:     pkgupdater.FirstNonEmpty(cfg.APIBaseURL, pkgupdater.DefaultAPIBaseURL),
 		cacheTTL:       ttl,
 		httpClient:     client,
 		now:            nowFn,
@@ -103,12 +105,12 @@ func (c *StatusChecker) Check(ctx context.Context, channel Channel) UpdateStatus
 	}
 	c.mu.Unlock()
 
-	releases, err := FetchReleases(ctx, c.httpClient, c.apiBaseURL, c.repo)
+	releases, err := pkgupdater.FetchReleases(ctx, c.httpClient, c.apiBaseURL, c.repo)
 	if err != nil {
 		return c.degradedStatus(channel, now, hasCached, entry.status)
 	}
 
-	rel, err := SelectReleaseForChannel(releases, channel)
+	rel, err := pkgupdater.SelectReleaseForChannel(releases, channel)
 	if err != nil {
 		return c.degradedStatus(channel, now, hasCached, entry.status)
 	}
@@ -117,7 +119,7 @@ func (c *StatusChecker) Check(ctx context.Context, channel Channel) UpdateStatus
 		CurrentVersion:  c.currentVersion,
 		LatestVersion:   rel.TagName,
 		Channel:         string(channel),
-		UpdateAvailable: IsNewer(c.currentVersion, rel.TagName),
+		UpdateAvailable: pkgupdater.IsNewer(c.currentVersion, rel.TagName),
 		ReleaseURL:      rel.HTMLURL,
 		CheckedAt:       now.Format(time.RFC3339),
 	}

@@ -101,7 +101,7 @@ export function ConnectionMonitor() {
       config.connection.healthCheckIntervalDisconnected
     
     checkTimeoutRef.current = setTimeout(() => {
-      checkConnection().then(() => scheduleNextCheckRef.current())
+      void checkConnection().then(() => scheduleNextCheckRef.current())
     }, interval)
   }, [status, checkConnection, clearScheduledCheck])
 
@@ -113,26 +113,28 @@ export function ConnectionMonitor() {
   useEffect(() => {
     if (retryTrigger > 0) {
       clearScheduledCheck()
-      checkConnection(true).then(scheduleNextCheck)
+      void checkConnection(true).then(scheduleNextCheck)
     }
   }, [retryTrigger, checkConnection, scheduleNextCheck, clearScheduledCheck])
   
   // Initial check and setup
   useEffect(() => {
-    checkConnection().then(scheduleNextCheck)
+    void checkConnection().then(scheduleNextCheck)
     
     const handleFocus = () => {
       if (!document.hidden) {
-        checkConnection()
+        void checkConnection()
       }
     }
-    const handleOnline = () => checkConnection().then(scheduleNextCheck)
+    const handleOnline = () => {
+      void checkConnection().then(scheduleNextCheck)
+    }
     const handleVisibility = () => {
       if (document.hidden) {
         clearScheduledCheck()
         return
       }
-      checkConnection().then(scheduleNextCheck)
+      void checkConnection().then(scheduleNextCheck)
     }
     
     window.addEventListener('focus', handleFocus)

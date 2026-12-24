@@ -5,6 +5,7 @@
 FROM golang:1.26-alpine AS build
 WORKDIR /app
 
+COPY pkg/updater ./pkg/updater
 COPY daemon/go.mod daemon/go.sum ./daemon/
 RUN cd daemon && go mod download
 

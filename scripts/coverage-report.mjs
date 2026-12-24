@@ -29,7 +29,7 @@ if (!skipRun) {
 
 console.log('\n=== Aelion Cloud Local Coverage Reports ===\n');
 
-for (const mod of ['backend', 'daemon']) {
+for (const mod of ['pkg/updater', 'backend', 'daemon']) {
   const modDir = path.join(root, mod);
   const coverOut = path.join(modDir, 'coverage.out');
   const coverHtml = path.join(modDir, 'coverage.html');

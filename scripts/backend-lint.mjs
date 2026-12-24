@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const backendDir = path.join(repoRoot, 'backend');
+const updaterDir = path.join(repoRoot, 'pkg', 'updater');
 const fmtPaths = ['./cmd', './internal'];
 const golangciLint = 'github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.1.6';
 
@@ -16,9 +17,9 @@ function run(command, args, options = {}) {
   execFileSync(command, args, { cwd: backendDir, stdio: 'inherit', ...options });
 }
 
-function runCapture(command, args) {
+function runCapture(command, args, cwd = backendDir) {
   return execFileSync(command, args, {
-    cwd: backendDir,
+    cwd,
     encoding: 'utf8',
     stdio: ['pipe', 'pipe', 'inherit'],
   });
@@ -26,14 +27,20 @@ function runCapture(command, args) {
 
 function fmt() {
   run('gofmt', ['-s', '-w', ...fmtPaths]);
+  run('gofmt', ['-s', '-w', '.'], { cwd: updaterDir });
 }
 
 function fmtCheck() {
-  const unformatted = runCapture('gofmt', ['-s', '-l', ...fmtPaths]).trim();
-  if (unformatted) {
+  const backendUnformatted = runCapture('gofmt', ['-s', '-l', ...fmtPaths]).trim();
+  const updaterUnformatted = runCapture('gofmt', ['-s', '-l', '.'], updaterDir).trim();
+  const lines = [
+    ...backendUnformatted.split(/\r?\n/).filter(Boolean),
+    ...updaterUnformatted.split(/\r?\n/).filter(Boolean).map((f) => `pkg/updater/${f}`),
+  ];
+  if (lines.length > 0) {
     console.error('::error::Unformatted Go files (run `yarn fmt:backend`):');
-    for (const line of unformatted.split(/\r?\n/)) {
-      if (line) console.error(`  ${line}`);
+    for (const line of lines) {
+      console.error(`  ${line}`);
     }
     process.exit(1);
   }
@@ -45,6 +52,7 @@ function golangci() {
 
 function vet() {
   run('go', ['vet', './...']);
+  run('go', ['vet', './...'], { cwd: updaterDir });
 }
 
 function all() {

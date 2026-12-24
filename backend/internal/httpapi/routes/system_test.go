@@ -237,3 +237,12 @@ func TestSystemUpdateStatusOfflineDegradation(t *testing.T) {
 		t.Fatalf("unexpected offline payload: %+v", env)
 	}
 }
+
+func TestRegisterSystemNilCheckerFallback(t *testing.T) {
+	router, _ := setupSystemTestRouter(t, nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/system/update-status", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}

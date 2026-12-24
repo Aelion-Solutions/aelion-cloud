@@ -4,6 +4,7 @@ WORKDIR /app/backend
 
 RUN apk add --no-cache git
 
+COPY pkg/updater /app/pkg/updater
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 

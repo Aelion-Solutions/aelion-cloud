@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 /**
  * Run Go tests with coverage, excluding TypeSpec/sqlc/protobuf generated packages.
- * Usage: node scripts/go-test-coverage.mjs <backend|daemon>
+ * Usage: node scripts/go-test-coverage.mjs <backend|daemon|pkg/updater>
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const allowedMods = new Set(['backend', 'daemon', 'pkg/updater']);
 const mod = process.argv[2];
-if (mod !== 'backend' && mod !== 'daemon') {
-  console.error('Usage: node scripts/go-test-coverage.mjs <backend|daemon>');
+if (!allowedMods.has(mod)) {
+  console.error('Usage: node scripts/go-test-coverage.mjs <backend|daemon|pkg/updater>');
   process.exit(2);
 }
 
@@ -40,7 +41,10 @@ execFileSync('go', ['test', '-coverprofile=coverage.out', '-covermode=atomic', .
 const coverageFile = path.join(cwd, 'coverage.out');
 const lines = fs.readFileSync(coverageFile, 'utf8').split(/\r?\n/);
 const filtered = lines.filter((line, index) => {
-  if (index === 0 || line === '') {
+  if (line === '') {
+    return false;
+  }
+  if (index === 0) {
     return true;
   }
   return !excludeRe.test(line);

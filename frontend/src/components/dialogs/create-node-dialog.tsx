@@ -160,7 +160,7 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
                   id="hostname"
                   value={formData.hostname}
                   onChange={(e) => setFormData({ ...formData, hostname: e.target.value })}
-                  placeholder="192.168.1.100"
+                  placeholder="node-01.example.com"
                   required
                 />
                 <p className="text-xs text-muted-foreground">

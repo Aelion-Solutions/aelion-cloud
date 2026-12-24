@@ -92,6 +92,7 @@ services:
       LOG_LEVEL: debug
     volumes:
       - ../backend:/app/backend
+      - ../pkg:/app/pkg
       - backend-data:/app/data
       - backend-logs:/app/logs
       - backend-uploads:/app/uploads

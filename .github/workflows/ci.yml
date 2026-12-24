@@ -70,6 +70,8 @@ jobs:
           token: ''
           filters: |
             code:
+              - 'pkg/**/*.go'
+              - 'pkg/**/go.mod'
               - 'backend/**/*.go'
               - 'backend/go.mod'
               - 'backend/go.sum'
@@ -101,10 +103,12 @@ jobs:
               - 'shared/**'
             backend:
               - 'backend/**'
+              - 'pkg/updater/**'
             frontend:
               - 'frontend/**'
             daemon:
               - 'daemon/**'
+              - 'pkg/updater/**'
             shared_src:
               - 'shared/src/**'
               - 'shared/package.json'
@@ -121,8 +125,12 @@ jobs:
               - 'backend/go.sum'
               - 'backend/.golangci.yml'
               - 'backend/sqlc.yaml'
+              - 'pkg/updater/**/*.go'
+              - '!pkg/updater/**/*_test.go'
+              - 'pkg/updater/go.mod'
             backend_tests:
               - 'backend/**/*_test.go'
+              - 'pkg/updater/**/*_test.go'
             frontend_src:
               - 'frontend/src/**'
               - 'frontend/package.json'
@@ -144,8 +152,12 @@ jobs:
               - 'daemon/Makefile'
               - 'daemon/.golangci.yml'
               - 'daemon/scripts/**'
+              - 'pkg/updater/**/*.go'
+              - '!pkg/updater/**/*_test.go'
+              - 'pkg/updater/go.mod'
             daemon_tests:
               - 'daemon/**/*_test.go'
+              - 'pkg/updater/**/*_test.go'
             root:
               # Lockfile / workspace roots only - random scripts/** edits must not
               # fan out the full matrix (e.g. deleting a dead helper).
@@ -264,6 +276,10 @@ jobs:
         if: needs.changes.outputs.run_shared == 'true'
         run: yarn workspace @aelion/shared typecheck
 
+      - name: Type-check shared updater
+        if: needs.changes.outputs.run_backend == 'true' || needs.changes.outputs.run_daemon == 'true'
+        run: cd pkg/updater && go vet ./... && go build ./...
+
       - name: Type-check backend
         if: needs.changes.outputs.run_backend == 'true'
         run: cd backend && go build ./...
@@ -331,6 +347,10 @@ jobs:
         if: matrix.block == 'daemon'
         run: yarn test:daemon
 
+      - name: Run shared updater tests with coverage
+        if: matrix.block == 'backend'
+        run: yarn test:updater
+
       - name: Run backend tests with coverage
         if: matrix.block == 'backend'
         run: yarn test:backend
@@ -352,7 +372,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage-backend-node24
-          path: backend/coverage.out
+          path: |
+            backend/coverage.out
+            pkg/updater/coverage.out
           retention-days: 1
 
       - name: Upload ${{ matrix.block }} coverage artifact
@@ -425,7 +447,7 @@ jobs:
                 shell: true,
               });
             } else if (block === 'backend') {
-              execSync('yarn test:backend', {
+              execSync('yarn test:updater && yarn test:backend', {
                 stdio: 'inherit',
                 shell: true,
               });
@@ -446,6 +468,7 @@ jobs:
           path: |
             shared/coverage/
             frontend/coverage/
+            pkg/updater/coverage.out
             backend/coverage.out
             daemon/coverage.out
           if-no-files-found: ignore

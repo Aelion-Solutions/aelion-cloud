@@ -4,6 +4,7 @@ go 1.26
 
 require (
 	connectrpc.com/connect v1.20.0
+	github.com/Aelion-Solutions/aelion-cloud/pkg/updater v0.0.0
 	github.com/alicebob/miniredis/v2 v2.38.0
 	github.com/denisbrodbeck/machineid v1.0.1
 	github.com/go-chi/chi/v5 v5.4.0
@@ -66,3 +67,5 @@ require (
 	golang.org/x/text v0.41.0 // indirect
 	gopkg.in/ini.v1 v1.67.2 // indirect
 )
+
+replace github.com/Aelion-Solutions/aelion-cloud/pkg/updater => ../pkg/updater
