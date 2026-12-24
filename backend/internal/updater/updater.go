@@ -496,9 +496,13 @@ func PanelBinaryName(goos string) string {
 // only regular files whose base name matches one of wantedNames are written
 // to disk (while still inspecting all entries for unsafe paths/links).
 func ExtractArchive(archivePath, destDir string, wantedNames ...string) (map[string]string, error) {
-	wanted := make(map[string]struct{}, len(wantedNames))
+	wanted := make(map[string]string, len(wantedNames))
 	for _, n := range wantedNames {
-		wanted[n] = struct{}{}
+		base := filepath.Base(n)
+		if base == "" || base == "." || base == ".." || strings.Contains(base, "..") {
+			return nil, fmt.Errorf("%w: invalid wanted binary name %q", ErrUnsafeArchivePath, n)
+		}
+		wanted[base] = base
 	}
 
 	lower := strings.ToLower(archivePath)
@@ -512,7 +516,7 @@ func ExtractArchive(archivePath, destDir string, wantedNames ...string) (map[str
 	}
 }
 
-func validateArchiveEntryPath(destDir, rawName string) (string, string, error) {
+func validateArchiveEntryPath(absDest, rawName string) (string, string, error) {
 	if rawName == "" {
 		return "", "", fmt.Errorf("%w: empty entry name", ErrUnsafeArchivePath)
 	}
@@ -522,6 +526,9 @@ func validateArchiveEntryPath(destDir, rawName string) (string, string, error) {
 	// Reject Windows drive letters or absolute Unix/Windows paths.
 	if strings.HasPrefix(rawName, "/") || strings.HasPrefix(rawName, `\`) || strings.Contains(rawName, ":") {
 		return "", "", fmt.Errorf("%w: absolute or drive-qualified path %q", ErrUnsafeArchivePath, rawName)
+	}
+	if strings.Contains(rawName, "..") {
+		return "", "", fmt.Errorf("%w: path traversal sequence in %q", ErrUnsafeArchivePath, rawName)
 	}
 
 	normalized := strings.ReplaceAll(rawName, `\`, "/")
@@ -540,19 +547,32 @@ func validateArchiveEntryPath(destDir, rawName string) (string, string, error) {
 		return "", "", fmt.Errorf("%w: %q escapes destination", ErrUnsafeArchivePath, rawName)
 	}
 
-	absDest, err := filepath.Abs(destDir)
-	if err != nil {
-		return "", "", err
-	}
 	target := filepath.Join(absDest, cleanRel)
+	destPrefix := absDest + string(os.PathSeparator)
+	if !strings.HasPrefix(target, destPrefix) {
+		return "", "", fmt.Errorf("%w: %q escapes %q", ErrUnsafeArchivePath, rawName, absDest)
+	}
 	rel, err := filepath.Rel(absDest, target)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-		return "", "", fmt.Errorf("%w: %q escapes %q", ErrUnsafeArchivePath, rawName, destDir)
+		return "", "", fmt.Errorf("%w: %q escapes %q", ErrUnsafeArchivePath, rawName, absDest)
 	}
 	return target, cleanRel, nil
 }
 
-func extractTarGz(archivePath, destDir string, wanted map[string]struct{}) (map[string]string, error) {
+func extractTarGz(archivePath, destDir string, wanted map[string]string) (map[string]string, error) {
+	absDest, err := filepath.Abs(destDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(absDest, 0o750); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(absDest)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+
 	f, err := os.Open(archivePath)
 	if err != nil {
 		return nil, err
@@ -567,6 +587,7 @@ func extractTarGz(archivePath, destDir string, wanted map[string]struct{}) (map[
 
 	tr := tar.NewReader(gz)
 	extracted := make(map[string]string)
+	destPrefix := absDest + string(os.PathSeparator)
 
 	for {
 		hdr, err := tr.Next()
@@ -584,23 +605,33 @@ func extractTarGz(archivePath, destDir string, wanted map[string]struct{}) (map[
 		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeDir {
 			return nil, fmt.Errorf("%w: unsupported tar entry type %q for %q", ErrUnsafeArchivePath, hdr.Typeflag, hdr.Name)
 		}
+		if strings.Contains(hdr.Name, "..") {
+			return nil, fmt.Errorf("%w: path traversal in %q", ErrUnsafeArchivePath, hdr.Name)
+		}
 
-		target, cleanRel, err := validateArchiveEntryPath(destDir, hdr.Name)
+		target, cleanRel, err := validateArchiveEntryPath(absDest, hdr.Name)
 		if err != nil {
 			return nil, err
 		}
 		if hdr.Typeflag == tar.TypeDir || cleanRel == "." {
 			continue
 		}
-
-		base := filepath.Base(cleanRel)
-		if len(wanted) > 0 {
-			if _, ok := wanted[base]; !ok {
-				continue
-			}
+		if !strings.HasPrefix(target, destPrefix) {
+			return nil, fmt.Errorf("%w: %q escapes %q", ErrUnsafeArchivePath, hdr.Name, destDir)
 		}
 
-		if err := writeLimitedFile(target, tr, sanitizeExtractMode(hdr.FileInfo().Mode())); err != nil {
+		base := filepath.Base(cleanRel)
+		relOut := cleanRel
+		if len(wanted) > 0 {
+			safeName, ok := wanted[base]
+			if !ok {
+				continue
+			}
+			relOut = safeName
+			target = filepath.Join(absDest, safeName)
+		}
+
+		if err := writeLimitedFileInRoot(root, relOut, tr, sanitizeExtractMode(hdr.FileInfo().Mode())); err != nil {
 			return nil, err
 		}
 		extracted[base] = target
@@ -608,7 +639,20 @@ func extractTarGz(archivePath, destDir string, wanted map[string]struct{}) (map[
 	return extracted, nil
 }
 
-func extractZip(archivePath, destDir string, wanted map[string]struct{}) (map[string]string, error) {
+func extractZip(archivePath, destDir string, wanted map[string]string) (map[string]string, error) {
+	absDest, err := filepath.Abs(destDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(absDest, 0o750); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(absDest)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+
 	zr, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return nil, fmt.Errorf("open zip: %w", err)
@@ -616,30 +660,42 @@ func extractZip(archivePath, destDir string, wanted map[string]struct{}) (map[st
 	defer func() { _ = zr.Close() }()
 
 	extracted := make(map[string]string)
+	destPrefix := absDest + string(os.PathSeparator)
+
 	for _, zf := range zr.File {
 		if zf.Mode()&os.ModeSymlink != 0 {
 			return nil, fmt.Errorf("%w: symlink entry %q is not allowed", ErrUnsafeArchivePath, zf.Name)
 		}
-		target, cleanRel, err := validateArchiveEntryPath(destDir, zf.Name)
+		if strings.Contains(zf.Name, "..") {
+			return nil, fmt.Errorf("%w: path traversal in %q", ErrUnsafeArchivePath, zf.Name)
+		}
+		target, cleanRel, err := validateArchiveEntryPath(absDest, zf.Name)
 		if err != nil {
 			return nil, err
 		}
 		if zf.FileInfo().IsDir() || cleanRel == "." {
 			continue
 		}
+		if !strings.HasPrefix(target, destPrefix) {
+			return nil, fmt.Errorf("%w: %q escapes %q", ErrUnsafeArchivePath, zf.Name, destDir)
+		}
 
 		base := filepath.Base(cleanRel)
+		relOut := cleanRel
 		if len(wanted) > 0 {
-			if _, ok := wanted[base]; !ok {
+			safeName, ok := wanted[base]
+			if !ok {
 				continue
 			}
+			relOut = safeName
+			target = filepath.Join(absDest, safeName)
 		}
 
 		rc, err := zf.Open()
 		if err != nil {
 			return nil, fmt.Errorf("open zip entry %q: %w", zf.Name, err)
 		}
-		writeErr := writeLimitedFile(target, rc, sanitizeExtractMode(zf.Mode()))
+		writeErr := writeLimitedFileInRoot(root, relOut, rc, sanitizeExtractMode(zf.Mode()))
 		_ = rc.Close()
 		if writeErr != nil {
 			return nil, writeErr
@@ -658,26 +714,32 @@ func sanitizeExtractMode(m os.FileMode) os.FileMode {
 	return perm & 0o755
 }
 
-func writeLimitedFile(target string, r io.Reader, perm os.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
-		return err
+func writeLimitedFileInRoot(root *os.Root, relPath string, r io.Reader, perm os.FileMode) error {
+	clean := filepath.Clean(relPath)
+	if strings.Contains(clean, "..") || filepath.IsAbs(clean) {
+		return fmt.Errorf("%w: invalid relative path %q", ErrUnsafeArchivePath, relPath)
 	}
-	out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+	if dir := filepath.Dir(clean); dir != "." {
+		if err := root.MkdirAll(dir, 0o750); err != nil {
+			return err
+		}
+	}
+	out, err := root.OpenFile(clean, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
 	if err != nil {
 		return err
 	}
 	n, copyErr := io.Copy(out, io.LimitReader(r, maxExtractBytes+1))
 	closeErr := out.Close()
 	if copyErr != nil {
-		_ = os.Remove(target)
+		_ = root.Remove(clean)
 		return copyErr
 	}
 	if closeErr != nil {
-		_ = os.Remove(target)
+		_ = root.Remove(clean)
 		return closeErr
 	}
 	if n > maxExtractBytes {
-		_ = os.Remove(target)
+		_ = root.Remove(clean)
 		return fmt.Errorf("%w: extracted entry exceeds %d bytes", ErrUnsafeArchivePath, maxExtractBytes)
 	}
 	return nil
