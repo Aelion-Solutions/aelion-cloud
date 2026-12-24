@@ -1,0 +1,327 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import axios, { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
+
+vi.unmock('@/lib/api')
+
+import { api, getApiErrorMessage, redirectToError, snapshotApi } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth'
+import { useConnectionStore } from '@/stores/connection'
+import { useClientHealthStore } from '@/stores/client-health'
+import { clearCsrfTokenCache } from '@/lib/csrf'
+import { getTestMocks } from '../vitest.mocks'
+
+function makeAxiosResponse<T>(
+  data: T,
+  config: InternalAxiosRequestConfig,
+  status = 200,
+): AxiosResponse<T> {
+  return {
+    data,
+    status,
+    statusText: status === 200 ? 'OK' : 'ERR',
+    headers: {},
+    config,
+  }
+}
+
+describe('lib/api', () => {
+  const { toastMocks } = getTestMocks()
+  const originalAdapter = api.defaults.adapter
+  const originalLocation = window.location
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    clearCsrfTokenCache()
+    useAuthStore.setState({
+      user: null,
+      accessToken: null,
+      accessTokenExpiresAt: null,
+      refreshTokenExpiresAt: null,
+      isAuthenticated: false,
+    })
+    useConnectionStore.setState({
+      status: 'connected',
+      consecutiveFailures: 0,
+      lastChecked: null,
+      errorMessage: null,
+      isRetrying: false,
+    })
+  })
+
+  afterEach(() => {
+    api.defaults.adapter = originalAdapter
+    vi.restoreAllMocks()
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      writable: true,
+      value: originalLocation,
+    })
+  })
+
+  it('attaches Bearer token, CSRF token for auth mutations, and strips Content-Type for FormData', async () => {
+    useAuthStore.setState({ accessToken: 'tok-abc' })
+
+    const csrfSpy = vi.spyOn(axios, 'get').mockResolvedValue({
+      data: { data: { csrfToken: 'csrf-xyz' } },
+    })
+
+    const seenConfigs: InternalAxiosRequestConfig[] = []
+    api.defaults.adapter = async (cfg) => {
+      seenConfigs.push(cfg)
+      return makeAxiosResponse({ success: true, data: { ok: true } }, cfg)
+    }
+
+    await api.post('/api/auth/logout', {})
+    expect(csrfSpy).toHaveBeenCalledTimes(1)
+    expect(seenConfigs[0]?.headers.Authorization).toBe('Bearer tok-abc')
+    expect(seenConfigs[0]?.headers['X-CSRF-Token']).toBe('csrf-xyz')
+
+    const formData = new FormData()
+    formData.append('file', new Blob(['hi']), 'a.txt')
+    await api.post('/api/templates/t1/files', formData)
+    expect(seenConfigs[1]?.headers['Content-Type']).not.toBe('application/json')
+    expect(useConnectionStore.getState().status).toBe('connected')
+  })
+
+  it('tracks network failures and toasts on request timeout', async () => {
+    const trackNetworkError = vi.spyOn(useClientHealthStore.getState(), 'trackNetworkError')
+
+    api.defaults.adapter = async (cfg) => {
+      throw new AxiosError('timeout exceeded', 'ECONNABORTED', cfg)
+    }
+
+    await expect(api.get('/api/slow')).rejects.toMatchObject({
+      code: 'ECONNABORTED',
+      isHandled: true,
+    })
+    expect(toastMocks.error).toHaveBeenCalledWith(
+      'Request timed out. Server may be slow or unreachable.',
+    )
+    expect(useConnectionStore.getState().consecutiveFailures).toBe(1)
+    expect(trackNetworkError).toHaveBeenCalledWith(
+      expect.objectContaining({ endpoint: '/api/slow', errorMessage: 'timeout exceeded' }),
+    )
+  })
+
+  it('tracks 5xx errors, rate-limit 429 toasts, and 403 GET vs mutation behavior', async () => {
+    const trackError = vi.spyOn(useClientHealthStore.getState(), 'trackError')
+    const trackWarning = vi.spyOn(useClientHealthStore.getState(), 'trackWarning')
+
+    api.defaults.adapter = async (cfg) => {
+      if (cfg.url === '/api/fail500') {
+        throw new AxiosError(
+          'Server Error',
+          'ERR_BAD_RESPONSE',
+          cfg,
+          undefined,
+          makeAxiosResponse({ success: false, error: { code: 'INTERNAL', message: 'boom' } }, cfg, 500),
+        )
+      }
+      if (cfg.url === '/api/limited') {
+        throw new AxiosError(
+          'Too Many Requests',
+          'ERR_BAD_REQUEST',
+          cfg,
+          undefined,
+          makeAxiosResponse(
+            { success: false, error: { code: 'RATE_LIMIT', message: 'slow down', details: { retryAfter: 15 } } },
+            cfg,
+            429,
+          ),
+        )
+      }
+      if (cfg.url === '/api/limited-default') {
+        throw new AxiosError(
+          'Too Many Requests',
+          'ERR_BAD_REQUEST',
+          cfg,
+          undefined,
+          makeAxiosResponse({ success: false, error: { code: 'RATE_LIMIT', message: 'slow' } }, cfg, 429),
+        )
+      }
+      throw new AxiosError(
+        'Forbidden',
+        'ERR_BAD_REQUEST',
+        cfg,
+        undefined,
+        makeAxiosResponse({ success: false, error: { code: 'FORBIDDEN', message: 'No access' } }, cfg, 403),
+      )
+    }
+
+    await expect(api.get('/api/fail500')).rejects.toThrow()
+    expect(trackError).toHaveBeenCalledWith(
+      expect.objectContaining({ statusCode: 500, endpoint: '/api/fail500', errorCode: 'INTERNAL' }),
+    )
+
+    await expect(api.get('/api/limited')).rejects.toMatchObject({ isHandled: true })
+    expect(toastMocks.error).toHaveBeenCalledWith('Rate limited. Please wait 15 seconds.')
+    expect(trackWarning).toHaveBeenCalledWith(
+      expect.objectContaining({ statusCode: 429, endpoint: '/api/limited' }),
+    )
+
+    await expect(api.get('/api/limited-default')).rejects.toMatchObject({ isHandled: true })
+    expect(toastMocks.error).toHaveBeenCalledWith('Rate limited. Please wait 60 seconds.')
+
+    toastMocks.error.mockClear()
+    await expect(api.get('/api/secret')).rejects.toThrow()
+    expect(toastMocks.error).not.toHaveBeenCalled()
+
+    await expect(api.delete('/api/secret')).rejects.toThrow()
+    expect(toastMocks.error).toHaveBeenCalledWith('No access')
+  })
+
+  it('refreshes access token on 401 and replays queued concurrent requests', async () => {
+    useAuthStore.setState({
+      accessToken: 'expired-tok',
+      refreshTokenExpiresAt: Date.now() + 60_000,
+      isAuthenticated: true,
+    })
+
+    vi.spyOn(axios, 'get').mockResolvedValue({
+      data: { data: { csrfToken: 'csrf-refresh' } },
+    })
+
+    const refreshSpy = vi.spyOn(axios, 'post').mockResolvedValue({
+      data: { data: { accessToken: 'fresh-tok', expiresAt: Date.now() + 300_000 } },
+    })
+
+    api.defaults.adapter = async (cfg) => {
+      if (cfg.headers.Authorization === 'Bearer fresh-tok') {
+        return makeAxiosResponse({ success: true, data: { url: cfg.url } }, cfg)
+      }
+      throw new AxiosError(
+        'Unauthorized',
+        'ERR_BAD_REQUEST',
+        cfg,
+        undefined,
+        makeAxiosResponse({ success: false }, cfg, 401),
+      )
+    }
+
+    const [res1, res2] = await Promise.all([api.get('/api/servers'), api.get('/api/nodes')])
+    expect(refreshSpy).toHaveBeenCalledTimes(1)
+    expect(res1.data.data).toEqual({ url: '/api/servers' })
+    expect(res2.data.data).toEqual({ url: '/api/nodes' })
+    expect(useAuthStore.getState().accessToken).toBe('fresh-tok')
+  })
+
+  it('skips refresh on auth login 401 and expires session when refresh token is missing or fails', async () => {
+    const logoutSpy = vi.fn()
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      writable: true,
+      value: { pathname: '/servers', href: 'http://localhost/servers' },
+    })
+
+    api.defaults.adapter = async (cfg) => {
+      throw new AxiosError(
+        'Unauthorized',
+        'ERR_BAD_REQUEST',
+        cfg,
+        undefined,
+        makeAxiosResponse({ success: false }, cfg, 401),
+      )
+    }
+
+    // Auth login endpoint does not trigger refresh (skip CSRF fetch by setting header)
+    await expect(
+      api.post('/api/auth/login', {}, { headers: { 'X-CSRF-Token': 'preset' } }),
+    ).rejects.toThrow()
+
+    // Missing refreshTokenExpiresAt expires authenticated session
+    useAuthStore.setState({
+      isAuthenticated: true,
+      refreshTokenExpiresAt: null,
+      logout: logoutSpy,
+    })
+    await expect(api.get('/api/auth/me')).rejects.toThrow()
+    expect(logoutSpy).toHaveBeenCalledTimes(1)
+    expect(window.location.href).toBe('/login?redirect=%2Fservers&reason=session_expired')
+
+    // Failed refresh request rejects queued calls and expires session
+    logoutSpy.mockClear()
+    useAuthStore.setState({
+      isAuthenticated: true,
+      refreshTokenExpiresAt: Date.now() + 60_000,
+      logout: logoutSpy,
+    })
+    vi.spyOn(axios, 'get').mockResolvedValue({
+      data: { data: { csrfToken: 'csrf-1' } },
+    })
+    vi.spyOn(axios, 'post').mockRejectedValue(new Error('refresh failed'))
+
+    await expect(api.get('/api/servers')).rejects.toThrow('refresh failed')
+    expect(logoutSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('extracts friendly API error messages across Axios and non-Axios errors', () => {
+    const baseCfg = { headers: new AxiosHeaders() } as InternalAxiosRequestConfig
+    const timeoutErr = new AxiosError('timeout', 'ECONNABORTED', baseCfg)
+    expect(getApiErrorMessage(timeoutErr, 'fallback')).toContain('Request timed out')
+
+    const networkErr = new AxiosError('Network Error', 'ERR_NETWORK', baseCfg)
+    expect(getApiErrorMessage(networkErr, 'fallback')).toContain('Could not reach the server')
+
+    const apiMsgErr = new AxiosError(
+      'Bad Request',
+      'ERR_BAD_REQUEST',
+      baseCfg,
+      undefined,
+      makeAxiosResponse({ success: false, error: { code: 'BAD', message: 'Invalid port' } }, baseCfg, 400),
+    )
+    expect(getApiErrorMessage(apiMsgErr, 'fallback')).toBe('Invalid port')
+
+    expect(getApiErrorMessage(new Error('Disk full'), 'fallback')).toBe('Disk full')
+    expect(getApiErrorMessage(new Error(''), 'fallback')).toBe('fallback')
+    expect(getApiErrorMessage('unknown', 'fallback')).toBe('fallback')
+  })
+
+  it('builds redirectToError URLs and exposes snapshotApi routes', async () => {
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      writable: true,
+      value: { pathname: '/', href: '' },
+    })
+
+    redirectToError('forbidden', {
+      path: '/admin',
+      message: 'Denied',
+      details: 'Missing perm',
+      role: 'user',
+      permission: 'admin.read',
+      code: 'E403',
+      id: 'srv-1',
+      resourceType: 'server',
+    })
+    expect(window.location.href).toContain('/error/forbidden?')
+    expect(window.location.href).toContain('permission=admin.read')
+    expect(window.location.href).toContain('type=server')
+
+    redirectToError('not-found')
+    expect(window.location.href).toBe('/error/not-found')
+
+    const requests: Array<{ method?: string; url?: string }> = []
+    api.defaults.adapter = async (cfg) => {
+      requests.push({ method: cfg.method, url: cfg.url })
+      return makeAxiosResponse({ success: true, data: {} }, cfg)
+    }
+
+    await snapshotApi.getSettings('s1')
+    await snapshotApi.updateSettings('s1', { enabled: true })
+    await snapshotApi.getSnapshots('s1')
+    await snapshotApi.createSnapshot('s1')
+    await snapshotApi.deleteSnapshot('s1', 'b1')
+    await snapshotApi.getSnapshotStats('s1')
+    await snapshotApi.restoreSnapshot('s1', 'b1', { wipe: true })
+
+    expect(requests).toEqual([
+      { method: 'get', url: '/api/servers/s1/backups/settings' },
+      { method: 'put', url: '/api/servers/s1/backups/settings' },
+      { method: 'get', url: '/api/servers/s1/backups' },
+      { method: 'post', url: '/api/servers/s1/backups' },
+      { method: 'delete', url: '/api/servers/s1/backups/b1' },
+      { method: 'get', url: '/api/servers/s1/backups/stats' },
+      { method: 'post', url: '/api/servers/s1/backups/b1/restore' },
+    ])
+  })
+})

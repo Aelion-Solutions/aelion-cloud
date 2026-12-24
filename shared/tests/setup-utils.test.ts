@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { inferSetupUrls } from '../src/utils/setup-utils.js'
+import { buildSetupSubmissionPayload, inferSetupUrls } from '../src/utils/setup-utils.js'
 
 describe('inferSetupUrls', () => {
   it('returns the same origin for both advertised URLs', () => {
@@ -20,10 +20,37 @@ describe('inferSetupUrls', () => {
     })
   })
 
-  it('keeps combined panel origin on :8080', () => {
-    expect(inferSetupUrls('http://localhost:8080')).toEqual({
+  it('keeps combined panel origin on :8080 and falls back on malformed URLs', () => {
+    expect(inferSetupUrls('http://localhost:8080/')).toEqual({
       frontendUrl: 'http://localhost:8080',
       backendUrl: 'http://localhost:8080',
     })
+    expect(inferSetupUrls('not-a-valid-url/')).toEqual({
+      frontendUrl: 'not-a-valid-url',
+      backendUrl: 'not-a-valid-url',
+    })
+  })
+})
+
+describe('buildSetupSubmissionPayload', () => {
+  const baseData = {
+    setupToken: 'tok-1',
+    adminUsername: 'admin',
+    adminEmail: 'admin@example.com',
+    adminPassword: 'SecretPassword123!',
+    siteName: 'Aelion',
+    siteDescription: 'Cloud',
+    frontendUrl: 'https://panel.example.com',
+    backendUrl: 'https://panel.example.com',
+    allowRegistration: false,
+    requireEmailVerification: true,
+    sessionTimeout: '24h',
+    maxLoginAttempts: 5,
+    twoFactorEnabled: true,
+  }
+
+  it('includes adminPassword only when useCustomPassword is true', () => {
+    expect(buildSetupSubmissionPayload(baseData, true).adminPassword).toBe('SecretPassword123!')
+    expect(buildSetupSubmissionPayload(baseData, false).adminPassword).toBeUndefined()
   })
 })

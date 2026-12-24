@@ -1,0 +1,184 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderHook } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { create } from '@bufbuild/protobuf'
+import { timestampFromDate } from '@bufbuild/protobuf/wkt'
+import {
+  NodeLiveStatus,
+  NodeResourcesSchema,
+  NodeSchema,
+  ServerGroupSchema,
+  ServerSchema,
+  ServerStatus,
+  ServerType,
+  type RestServerGroup,
+} from '@aelion/shared'
+import type { NodeCardApiData } from '@/types/api-responses'
+import { useDashboardPanelSync } from '@/hooks/use-dashboard-panel-sync'
+import type { usePanelSubscription } from '@/lib/rpc'
+
+type PanelHandlers = Parameters<typeof usePanelSubscription>[1]
+
+const panelMock = vi.hoisted(() => {
+  let latestHandlers: PanelHandlers | undefined
+  const usePanelSubscriptionMock = vi.fn(
+    (_options?: unknown, handlers?: PanelHandlers) => {
+      latestHandlers = handlers
+      return { status: 'connected' as const }
+    },
+  )
+  return {
+    usePanelSubscription: usePanelSubscriptionMock,
+    getHandlers: () => latestHandlers,
+    reset: () => {
+      latestHandlers = undefined
+      usePanelSubscriptionMock.mockClear()
+    },
+  }
+})
+
+vi.mock('@/lib/rpc', () => ({
+  usePanelSubscription: panelMock.usePanelSubscription,
+}))
+
+describe('useDashboardPanelSync', () => {
+  let queryClient: QueryClient
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    panelMock.reset()
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    })
+  })
+
+  function mountSync() {
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    )
+    return renderHook(() => useDashboardPanelSync(true), { wrapper })
+  }
+
+  it('syncs server create/update/status/delete events and preserves provisioning state', () => {
+    queryClient.setQueryData<RestServerGroup[]>(['groups'], [
+      {
+        id: 'grp-1',
+        name: 'Lobby',
+        type: 'lobby',
+        templateId: 'tpl-1',
+        servers: [],
+      } as unknown as RestServerGroup,
+    ])
+    queryClient.setQueryData(['servers'], [])
+
+    mountSync()
+    const handlers = panelMock.getHandlers()!
+
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+    handlers.onConnect?.()
+    expect(invalidateSpy).toHaveBeenCalled()
+
+    // Server created in STARTING collapses to provisioning snapshot
+    const createdProto = create(ServerSchema, {
+      id: 'srv-1',
+      name: 'Lobby-1',
+      groupId: 'grp-1',
+      nodeId: 'node-1',
+      type: ServerType.LOBBY,
+      status: ServerStatus.STARTING,
+      memory: 1024,
+    })
+    handlers.onServerCreated?.(createdProto)
+
+    const serversAfterCreate = queryClient.getQueryData<Array<{ id: string; statusRaw: string }>>(['servers'])
+    expect(serversAfterCreate).toHaveLength(1)
+    expect(serversAfterCreate?.[0]?.statusRaw).toBe('provisioning')
+
+    const groupsAfterCreate = queryClient.getQueryData<RestServerGroup[]>(['groups'])
+    expect(groupsAfterCreate?.[0]?.servers).toContain('srv-1')
+
+    // Server update while provisioning keeps provisioning if proto still reports STARTING
+    queryClient.setQueryData(['server', 'srv-1'], serversAfterCreate?.[0])
+    handlers.onServerUpdated?.(
+      create(ServerSchema, {
+        ...createdProto,
+        name: 'Lobby-1-renamed',
+        status: ServerStatus.STARTING,
+      }),
+    )
+    expect(
+      queryClient.getQueryData<{ name: string; statusRaw: string }>(['server', 'srv-1']),
+    ).toMatchObject({ name: 'Lobby-1-renamed', statusRaw: 'provisioning' })
+
+    // Live status patch updates server to RUNNING
+    handlers.onServerStatus?.({ serverId: 'srv-1', status: ServerStatus.RUNNING })
+    expect(
+      queryClient.getQueryData<{ status: ServerStatus }>(['server', 'srv-1'])?.status,
+    ).toBe(ServerStatus.RUNNING)
+
+    // Delete removes server from list, detail cache, and group membership
+    handlers.onServerDeleted?.('srv-1')
+    expect(queryClient.getQueryData<unknown[]>(['servers'])).toEqual([])
+    expect(queryClient.getQueryData(['server', 'srv-1'])).toBeUndefined()
+    expect(queryClient.getQueryData<RestServerGroup[]>(['groups'])?.[0]?.servers).toEqual([])
+  })
+
+  it('syncs group and node lifecycle, heartbeat, and hardware events', () => {
+    queryClient.setQueryData<RestServerGroup[]>(['groups'], [])
+    queryClient.setQueryData<NodeCardApiData[]>(['nodes'], [])
+
+    mountSync()
+    const handlers = panelMock.getHandlers()!
+
+    const groupProto = create(ServerGroupSchema, {
+      id: 'grp-2',
+      name: 'Minigames',
+      type: ServerType.GAME,
+      templateId: 'tpl-2',
+    })
+    handlers.onGroupCreated?.(groupProto)
+    expect(queryClient.getQueryData<RestServerGroup[]>(['groups'])).toHaveLength(1)
+
+    handlers.onGroupUpdated?.(create(ServerGroupSchema, { ...groupProto, name: 'Minigames v2' }))
+    expect(queryClient.getQueryData<RestServerGroup>(['group', 'grp-2'])?.name).toBe('Minigames v2')
+
+    handlers.onGroupDeleted?.('grp-2')
+    expect(queryClient.getQueryData<RestServerGroup[]>(['groups'])).toEqual([])
+    expect(queryClient.getQueryData(['group', 'grp-2'])).toBeUndefined()
+
+    // Node events
+    const nodeProto = create(NodeSchema, {
+      id: 'node-1',
+      name: 'Edge-1',
+      hostname: 'edge-1.example.test',
+      resources: create(NodeResourcesSchema, { cpu: 8, memory: 16384, disk: 500000 }),
+      allocatedResources: create(NodeResourcesSchema, { cpu: 2, memory: 4096, disk: 10000 }),
+      isConnected: false,
+    })
+    handlers.onNodeUpdated?.(nodeProto)
+    expect(queryClient.getQueryData<NodeCardApiData[]>(['nodes'])).toHaveLength(1)
+    expect(queryClient.getQueryData<NodeCardApiData>(['node', 'node-1'])?.name).toBe('Edge-1')
+
+    handlers.onNodeConnected?.('node-1')
+    expect(queryClient.getQueryData<NodeCardApiData>(['node', 'node-1'])?.isConnected).toBe(true)
+
+    handlers.onNodeStatus?.({ nodeId: 'node-1', status: NodeLiveStatus.MAINTENANCE })
+    expect(queryClient.getQueryData<NodeCardApiData>(['node', 'node-1'])?.liveStatus).toBe('maintenance')
+
+    handlers.onNodeHeartbeat?.({
+      nodeId: 'node-1',
+      timestamp: timestampFromDate(new Date('2026-06-24T12:00:00.000Z')),
+      resources: create(NodeResourcesSchema, { cpu: 16, memory: 32768, disk: 1000000 }),
+      allocatedResources: create(NodeResourcesSchema, { cpu: 4, memory: 8192, disk: 20000 }),
+    } as never)
+    expect(queryClient.getQueryData<NodeCardApiData>(['node', 'node-1'])?.resources.cpu).toBe(16)
+
+    handlers.onNodeDisconnected?.('node-1')
+    expect(queryClient.getQueryData<NodeCardApiData>(['node', 'node-1'])?.isConnected).toBe(false)
+
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+    handlers.onNodeHardware?.()
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes'] })
+  })
+})
