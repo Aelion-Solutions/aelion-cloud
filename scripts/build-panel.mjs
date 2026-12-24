@@ -54,7 +54,7 @@ if (releasePubKey && !/^[A-Za-z0-9+/=_-]+$/.test(releasePubKey)) {
   process.exit(1)
 }
 const ldflagsArgs = releasePubKey
-  ? ['-ldflags', `-X github.com/Aelion-Solutions/aelion-cloud/backend/internal/updater.ReleasePublicKeyBase64=${releasePubKey}`]
+  ? ['-ldflags', `-X github.com/Aelion-Solutions/aelion-cloud/pkg/updater.ReleasePublicKeyBase64=${releasePubKey}`]
   : []
 
 function runGo(cmdArgs, env = process.env) {

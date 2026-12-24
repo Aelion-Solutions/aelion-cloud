@@ -4,6 +4,7 @@ go 1.26.1
 
 require (
 	connectrpc.com/connect v1.20.0
+	github.com/Aelion-Solutions/aelion-cloud/pkg/updater v0.0.0
 	github.com/google/uuid v1.6.0
 	github.com/joho/godotenv v1.5.1
 	github.com/kardianos/service v1.2.4
@@ -23,3 +24,5 @@ require (
 	golang.org/x/text v0.41.0 // indirect
 	gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c // indirect
 )
+
+replace github.com/Aelion-Solutions/aelion-cloud/pkg/updater => ../pkg/updater

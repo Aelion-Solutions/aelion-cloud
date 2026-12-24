@@ -31,7 +31,7 @@ const starterEnv = `# Aelion Cloud panel config - created on first run. Edit and
 # Override all paths with AELION_DATA_DIR.
 
 PORT=8080
-# DATABASE_URL=postgresql://aelion:aelion@localhost:5432/aelion
+# DATABASE_URL=postgresql://localhost:5432/aelion
 # REDIS_URL=redis://localhost:6379
 # JWT_SECRET=
 # JWT_REFRESH_SECRET=

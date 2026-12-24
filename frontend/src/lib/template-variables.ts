@@ -34,7 +34,7 @@ export const TEMPLATE_VARIABLES: TemplateVariable[] = [
     name: 'SERVER_IP',
     placeholder: '{{SERVER_IP}}',
     description: 'Advertised IP of the host node',
-    example: '192.168.1.100',
+    example: 'node-01.example.com',
     category: 'server',
   },
   {
@@ -157,7 +157,7 @@ export function getPreviewValues(): Record<string, string> {
     SERVER_NAME: 'My-Server',
     SERVER_ID: 'srv_example',
     SERVER_PORT: '25565',
-    SERVER_IP: '192.168.1.100',
+    SERVER_IP: 'node-01.example.com',
     SERVER_VERSION: '1.20.4',
     MAX_PLAYERS: '100',
     SERVER_TYPE: 'paper',

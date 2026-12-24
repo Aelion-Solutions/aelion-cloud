@@ -31,10 +31,32 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 )
 
-const (
-	defaultTestDatabaseURL = "postgresql://aelion:aelion_dev@localhost:5432/aelion_dev"
-	defaultTestRedisURL    = "redis://:aelion_redis_dev@localhost:6380/0"
-)
+func envOrDefault(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func defaultTestDatabaseURL() string {
+	u := &url.URL{
+		Scheme: "postgresql",
+		User:   url.UserPassword(envOrDefault("TEST_DB_USER", "aelion"), envOrDefault("TEST_DB_PASSWORD", "aelion_dev")),
+		Host:   envOrDefault("TEST_DB_HOST", "localhost:5432"),
+		Path:   "/" + envOrDefault("TEST_DB_NAME", "aelion_dev"),
+	}
+	return u.String()
+}
+
+func defaultTestRedisURL() string {
+	u := &url.URL{
+		Scheme: "redis",
+		User:   url.UserPassword("", envOrDefault("TEST_REDIS_PASSWORD", "aelion_redis_dev")),
+		Host:   envOrDefault("TEST_REDIS_HOST", "localhost:6380"),
+		Path:   "/0",
+	}
+	return u.String()
+}
 
 func SkipIfUnavailable(t *testing.T) {
 	t.Helper()
@@ -52,14 +74,14 @@ func DatabaseAdminURL() string {
 	if v := os.Getenv("TEST_DATABASE_URL"); v != "" {
 		return v
 	}
-	return defaultTestDatabaseURL
+	return defaultTestDatabaseURL()
 }
 
 func RedisURL() string {
 	if v := os.Getenv("TEST_REDIS_URL"); v != "" {
 		return v
 	}
-	return defaultTestRedisURL
+	return defaultTestRedisURL()
 }
 
 type Harness struct {
