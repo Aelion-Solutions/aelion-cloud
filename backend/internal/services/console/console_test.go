@@ -1,0 +1,147 @@
+package console
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+)
+
+func scanConsoleStruct(v any, dest []any) error {
+	rv := reflect.ValueOf(v)
+	if rv.Kind() == reflect.Ptr {
+		rv = rv.Elem()
+	}
+	for i := 0; i < rv.NumField() && i < len(dest); i++ {
+		reflect.ValueOf(dest[i]).Elem().Set(rv.Field(i))
+	}
+	return nil
+}
+
+type conRow struct{ scan func(...any) error }
+
+func (r conRow) Scan(dest ...any) error { return r.scan(dest...) }
+
+type conRows struct {
+	items []db.ConsoleLog
+	idx   int
+}
+
+func (r *conRows) Close()                                       {}
+func (r *conRows) Err() error                                   { return nil }
+func (r *conRows) CommandTag() pgconn.CommandTag                { return pgconn.CommandTag{} }
+func (r *conRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
+func (r *conRows) Next() bool {
+	if r.idx < len(r.items) {
+		r.idx++
+		return true
+	}
+	return false
+}
+func (r *conRows) Scan(dest ...any) error { return scanConsoleStruct(r.items[r.idx-1], dest) }
+func (r *conRows) Values() ([]any, error) { return nil, nil }
+func (r *conRows) RawValues() [][]byte    { return nil }
+func (r *conRows) Conn() *pgx.Conn        { return nil }
+
+type conStubDB struct {
+	logs      []db.ConsoleLog
+	maxID     int64
+	maxIDErr  error
+	queryErr  error
+	execErr   error
+	lastLimit int32
+}
+
+func (d *conStubDB) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+	return pgconn.CommandTag{}, d.execErr
+}
+
+func (d *conStubDB) Query(_ context.Context, _ string, args ...any) (pgx.Rows, error) {
+	if d.queryErr != nil {
+		return nil, d.queryErr
+	}
+	for _, a := range args {
+		if n, ok := a.(int32); ok {
+			d.lastLimit = n
+		}
+	}
+	return &conRows{items: d.logs}, nil
+}
+
+func (d *conStubDB) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
+	if strings.Contains(sql, "GetMaxConsoleLogID") {
+		return conRow{scan: func(dest ...any) error {
+			if d.maxIDErr != nil {
+				return d.maxIDErr
+			}
+			*dest[0].(*int64) = d.maxID
+			return nil
+		}}
+	}
+	return conRow{scan: func(...any) error { return pgx.ErrNoRows }}
+}
+
+func TestConsoleService(t *testing.T) {
+	t1 := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
+	t2 := t1.Add(time.Second)
+	stub := &conStubDB{
+		maxID: 2,
+		logs: []db.ConsoleLog{
+			{ID: 2, ServerID: "srv-1", Type: "STDOUT", Content: "second", Timestamp: t2},
+			{ID: 1, ServerID: "srv-1", Type: "COMMAND", Content: "> say hi", Timestamp: t1},
+		},
+	}
+	svc := New(db.New(stub))
+	ctx := context.Background()
+
+	if err := svc.AddMessage(ctx, "srv-1", types.ConsoleLineType_CONSOLE_LINE_STDOUT, "hello"); err != nil {
+		t.Fatalf("AddMessage: %v", err)
+	}
+
+	hist, err := svc.GetHistory(ctx, "srv-1", HistoryOptions{Limit: 0})
+	if err != nil || len(hist) != 2 || stub.lastLimit != HistoryLimit {
+		t.Fatalf("GetHistory: len=%d limit=%d err=%v", len(hist), stub.lastLimit, err)
+	}
+	if _, err := svc.GetHistory(ctx, "srv-1", HistoryOptions{Limit: HistoryLimit + 50}); err != nil || stub.lastLimit != HistoryLimit {
+		t.Fatalf("GetHistory clamp: limit=%d err=%v", stub.lastLimit, err)
+	}
+
+	// GetLatestMessages reverses DESC rows into chronological order
+	latest, err := svc.GetLatestMessages(ctx, "srv-1", 0)
+	if err != nil || latest.LatestID == nil || *latest.LatestID != 2 || len(latest.Messages) != 2 {
+		t.Fatalf("GetLatestMessages: %+v err=%v", latest, err)
+	}
+	if latest.Messages[0].Content != "> say hi" || latest.Messages[1].Content != "second" {
+		t.Fatalf("expected chronological order, got %+v", latest.Messages)
+	}
+
+	// No rows on maxID leaves LatestID nil
+	stub.maxIDErr = pgx.ErrNoRows
+	latestNoMax, err := svc.GetLatestMessages(ctx, "srv-1", 50)
+	if err != nil || latestNoMax.LatestID != nil {
+		t.Fatalf("no maxID: %+v err=%v", latestNoMax, err)
+	}
+
+	// Real DB error on maxID propagates
+	stub.maxIDErr = errors.New("db fail")
+	if _, err := svc.GetLatestMessages(ctx, "srv-1", 50); err == nil {
+		t.Fatal("expected maxID error")
+	}
+
+	stub.queryErr = errors.New("query fail")
+	if _, err := svc.GetHistory(ctx, "srv-1", HistoryOptions{Limit: 10}); err == nil {
+		t.Fatal("expected GetHistory error")
+	}
+
+	if err := svc.DeleteServerHistory(ctx, "srv-1"); err != nil {
+		t.Fatalf("DeleteServerHistory: %v", err)
+	}
+}
