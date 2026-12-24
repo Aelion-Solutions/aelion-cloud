@@ -9,12 +9,18 @@ export default defineConfig({
     exclude: ['tests/e2e/**'],
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'html', 'json', 'lcov'],
+      reporter: [
+        'text',
+        'html',
+        'json',
+        ['lcov', { projectRoot: path.resolve(import.meta.dirname, '..') }],
+      ],
       include: ['src/**/*.{ts,tsx}'],
       exclude: [
         'src/**/*.d.ts',
         'src/**/index.ts',
         'src/components/ui/**',
+        'src/app/docs/**',
       ],
     },
     setupFiles: ['tests/vitest.mocks.ts', 'tests/setup.ts'],

@@ -4,7 +4,7 @@ import { resolve } from 'path'
 export default defineConfig({
   resolve: {
     alias: {
-      '@aelion/shared': resolve(__dirname, 'src/index.ts'),
+      '@aelion/shared': resolve(import.meta.dirname, 'src/index.ts'),
     },
   },
   test: {
@@ -13,7 +13,12 @@ export default defineConfig({
     include: ['tests/**/*.test.ts'],
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'html', 'json', 'lcov'],
+      reporter: [
+        'text',
+        'html',
+        'json',
+        ['lcov', { projectRoot: resolve(import.meta.dirname, '..') }],
+      ],
       include: ['src/**/*.ts'],
       exclude: [
         'src/**/*.d.ts',

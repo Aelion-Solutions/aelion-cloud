@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Generate combined local HTML & terminal coverage reports across Go (backend, daemon)
+ * Generate combined local HTML & terminal coverage reports across Go (pkg/updater, backend, daemon)
  * and TypeScript (shared, frontend) without external SaaS dependencies.
  *
  * Usage:
@@ -58,9 +58,12 @@ for (const mod of ['pkg/updater', 'backend', 'daemon']) {
 for (const mod of ['shared', 'frontend']) {
   const htmlReport = path.join(root, mod, 'coverage', 'index.html');
   const lcovReport = path.join(root, mod, 'coverage', 'lcov.info');
-  if (fs.existsSync(htmlReport)) {
+  if (fs.existsSync(htmlReport) && fs.existsSync(lcovReport)) {
     console.log(`- ${mod}: HTML -> ${htmlReport} (LCOV: ${lcovReport})`);
   } else {
-    console.log(`- ${mod}: missing ${path.relative(root, htmlReport)}`);
+    const missing = [];
+    if (!fs.existsSync(htmlReport)) missing.push(path.relative(root, htmlReport));
+    if (!fs.existsSync(lcovReport)) missing.push(path.relative(root, lcovReport));
+    console.log(`- ${mod}: missing ${missing.join(', ')}`);
   }
 }
