@@ -16,7 +16,7 @@ const targets = [
   { out: `bin/daemonctl${ext}`, pkg: './cmd/daemonctl' },
 ]
 
-const releasePubKey = (process.env.AELION_RELEASE_PUBLIC_KEY || process.env.RELEASE_PUBLIC_KEY || '').trim()
+const releasePubKey = (process.env.AELION_RELEASE_PUBKEY || process.env.AELION_RELEASE_PUBLIC_KEY || process.env.RELEASE_PUBLIC_KEY || '').trim()
 if (releasePubKey && !/^[A-Za-z0-9+/=_-]+$/.test(releasePubKey)) {
   console.error('Invalid AELION_RELEASE_PUBLIC_KEY format (expected base64)')
   process.exit(1)

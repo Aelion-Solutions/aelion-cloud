@@ -436,4 +436,14 @@ func TestDaemonUpgradeBothBinariesAndRollback(t *testing.T) {
 			t.Fatalf("expected ErrChecksumMismatch, got %v", err)
 		}
 	})
+
+	t.Run("embedded default release public key is valid Ed25519", func(t *testing.T) {
+		pub, err := ParsePublicKey(ReleasePublicKeyBase64)
+		if err != nil {
+			t.Fatalf("embedded ReleasePublicKeyBase64 invalid: %v", err)
+		}
+		if len(pub) != ed25519.PublicKeySize {
+			t.Fatalf("embedded public key length = %d, want %d", len(pub), ed25519.PublicKeySize)
+		}
+	})
 }

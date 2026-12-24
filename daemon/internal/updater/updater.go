@@ -35,7 +35,7 @@ import (
 // Override at build time via:
 //
 //	-ldflags "-X github.com/Aelion-Solutions/aelion-cloud/daemon/internal/updater.ReleasePublicKeyBase64=<base64>"
-var ReleasePublicKeyBase64 = ""
+var ReleasePublicKeyBase64 = "nxs46zrzWzGhUhfYgmpK3wUgBXNTp/iYLNUt0JWZmyw="
 
 const (
 	DefaultRepo           = "Aelion-Solutions/aelion-cloud"

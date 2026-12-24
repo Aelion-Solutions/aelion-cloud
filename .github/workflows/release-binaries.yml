@@ -61,16 +61,22 @@ jobs:
 
       - name: Resolve release signing public key
         env:
+          AELION_RELEASE_PUBKEY: ${{ vars.AELION_RELEASE_PUBKEY }}
           RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
-          if [ -n "${RELEASE_PUBLIC_KEY:-}" ]; then
+          if [ -n "${AELION_RELEASE_PUBKEY:-}" ]; then
+            echo "AELION_RELEASE_PUBKEY=${AELION_RELEASE_PUBKEY}" >> "$GITHUB_ENV"
+            echo "AELION_RELEASE_PUBLIC_KEY=${AELION_RELEASE_PUBKEY}" >> "$GITHUB_ENV"
+          elif [ -n "${RELEASE_PUBLIC_KEY:-}" ]; then
+            echo "AELION_RELEASE_PUBKEY=${RELEASE_PUBLIC_KEY}" >> "$GITHUB_ENV"
             echo "AELION_RELEASE_PUBLIC_KEY=${RELEASE_PUBLIC_KEY}" >> "$GITHUB_ENV"
           elif [ -n "${RELEASE_SIGNING_KEY:-}" ]; then
             PUB_KEY="$(node scripts/sign-checksums.mjs --print-public-key)"
+            echo "AELION_RELEASE_PUBKEY=${PUB_KEY}" >> "$GITHUB_ENV"
             echo "AELION_RELEASE_PUBLIC_KEY=${PUB_KEY}" >> "$GITHUB_ENV"
           else
-            echo "::warning::Neither vars.RELEASE_PUBLIC_KEY nor secrets.RELEASE_SIGNING_KEY is set; binaries will ship without an embedded Ed25519 release public key."
+            echo "::warning::Neither vars.AELION_RELEASE_PUBKEY nor secrets.RELEASE_SIGNING_KEY is set; binaries will use their default embedded Ed25519 release public key."
           fi
 
       - name: Cross-compile panel binaries

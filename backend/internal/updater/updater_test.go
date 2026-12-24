@@ -367,6 +367,11 @@ func TestRunSecurityFailClosedAndSHA256Enforcement(t *testing.T) {
 	}
 
 	t.Run("missing public key fails closed", func(t *testing.T) {
+		origKey := ReleasePublicKeyBase64
+		ReleasePublicKeyBase64 = ""
+		t.Cleanup(func() { ReleasePublicKeyBase64 = origKey })
+		t.Setenv("AELION_RELEASE_PUBLIC_KEY", "")
+
 		fix := newMockReleaseServer(t, "v1.2.0", goos, goarch, []byte("new-panel"))
 		_, err := Run(ctx, Options{
 			APIBaseURL:       fix.server.URL,
@@ -381,6 +386,16 @@ func TestRunSecurityFailClosedAndSHA256Enforcement(t *testing.T) {
 		})
 		if !errors.Is(err, ErrMissingPublicKey) {
 			t.Fatalf("expected ErrMissingPublicKey, got %v", err)
+		}
+	})
+
+	t.Run("embedded default release public key is valid Ed25519", func(t *testing.T) {
+		pub, err := ParsePublicKey(ReleasePublicKeyBase64)
+		if err != nil {
+			t.Fatalf("embedded ReleasePublicKeyBase64 invalid: %v", err)
+		}
+		if len(pub) != ed25519.PublicKeySize {
+			t.Fatalf("embedded public key length = %d, want %d", len(pub), ed25519.PublicKeySize)
 		}
 	})
 
