@@ -16,8 +16,17 @@ const targets = [
   { out: `bin/daemonctl${ext}`, pkg: './cmd/daemonctl' },
 ]
 
+const releasePubKey = (process.env.AELION_RELEASE_PUBLIC_KEY || process.env.RELEASE_PUBLIC_KEY || '').trim()
+if (releasePubKey && !/^[A-Za-z0-9+/=_-]+$/.test(releasePubKey)) {
+  console.error('Invalid AELION_RELEASE_PUBLIC_KEY format (expected base64)')
+  process.exit(1)
+}
+const ldflagsArgs = releasePubKey
+  ? ['-ldflags', `-X github.com/Aelion-Solutions/aelion-cloud/daemon/internal/updater.ReleasePublicKeyBase64=${releasePubKey}`]
+  : []
+
 for (const { out, pkg } of targets) {
-  const result = spawnSync('go', ['build', '-o', out, pkg], {
+  const result = spawnSync('go', ['build', ...ldflagsArgs, '-o', out, pkg], {
     cwd: daemonDir,
     stdio: 'inherit',
   })

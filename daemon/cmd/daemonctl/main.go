@@ -5,11 +5,15 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
 
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/admin"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/app"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
@@ -18,6 +22,8 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/rpc"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/status"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/updater"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/version"
 )
 
 func main() {
@@ -61,6 +67,8 @@ func main() {
 		err = rpc.RotateKeys(paths.DataDir())
 	case "unregister", "unreg":
 		err = cmdUnregister()
+	case "upgrade":
+		err = cmdUpgrade(flagArgs)
 	case "help", "h", "--help", "-h":
 		showHelp()
 	default:
@@ -254,6 +262,60 @@ func cmdUnregister() error {
 	return nil
 }
 
+func cmdUpgrade(args []string) error {
+	daemonBin := paths.DaemonBinary()
+	if !filepath.IsAbs(daemonBin) {
+		if exe, err := os.Executable(); err == nil {
+			if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+				exe = resolved
+			}
+			daemonBin = filepath.Join(filepath.Dir(exe), updater.DaemonBinaryName(runtime.GOOS))
+		}
+	}
+
+	restartFn := func(ctx context.Context, serviceName string) error {
+		if !updater.IsValidServiceName(serviceName) {
+			return fmt.Errorf("invalid service name %q", serviceName)
+		}
+		if runtime.GOOS == "linux" {
+			if systemctl, err := exec.LookPath("systemctl"); err == nil {
+				if exec.CommandContext(ctx, systemctl, "cat", serviceName+".service").Run() == nil {
+					out, err := exec.CommandContext(ctx, systemctl, "restart", serviceName).CombinedOutput()
+					if err != nil {
+						return fmt.Errorf("systemctl restart %s: %w: %s", serviceName, err, strings.TrimSpace(string(out)))
+					}
+					return nil
+				}
+			}
+		}
+		st, err := ctl.RestartDaemon()
+		if err != nil {
+			return err
+		}
+		if !st.Running {
+			return fmt.Errorf("daemon did not start after upgrade: %s", st.ErrorOutput)
+		}
+		return nil
+	}
+
+	healthFn := func(ctx context.Context, _ string) error {
+		if auth.CredentialsExist(paths.DataDir()) {
+			return admin.CheckHealth(ctx)
+		}
+		_, err := admin.GetStatus(ctx)
+		return err
+	}
+
+	return updater.RunCLI(args, updater.CLIConfig{
+		CurrentVersion:   version.Version,
+		DaemonBinaryPath: daemonBin,
+		RestartService:   restartFn,
+		CheckHealth:      healthFn,
+		Stdout:           os.Stdout,
+		Stderr:           os.Stderr,
+	})
+}
+
 func cmdKill(flags map[string]string) error {
 	st, _ := ctl.GetDaemonStatus()
 	if !st.Running {
@@ -320,6 +382,7 @@ Commands:
   unregister   Remove local registration credentials
   kill         Stop the daemon, asking it to shut down managed servers first (--yes/-y to skip confirm, --force/-f to force)
   rotate-keys  Rotate authentication keys
+  upgrade      Upgrade aelion-daemon and daemonctl from a signed GitHub release
   help         Show this help message
 
 `)

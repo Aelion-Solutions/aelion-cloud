@@ -103,6 +103,28 @@ func NewService(st *store.Store) *Service {
 	return &Service{q: st.Queries, log: applog.With("roles")}
 }
 
+// NewStaticService returns a pre-cached in-memory role service for unit tests.
+func NewStaticService(seed ...Role) *Service {
+	bySlug := make(map[string]Role, len(seed))
+	byID := make(map[string]Role, len(seed))
+	ordered := make([]string, 0, len(seed))
+	for _, r := range seed {
+		bySlug[r.Slug] = r
+		if r.ID != "" {
+			byID[r.ID] = r
+		}
+		ordered = append(ordered, r.Slug)
+	}
+	return &Service{
+		log:      applog.With("roles"),
+		bySlug:   bySlug,
+		byID:     byID,
+		ordered:  ordered,
+		loadedAt: time.Now(),
+		valid:    true,
+	}
+}
+
 type seedRole struct {
 	Name        string
 	Slug        string

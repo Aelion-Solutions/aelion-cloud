@@ -23,6 +23,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/loops"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/project"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/daemonauth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/daemonservice"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/eventbus"
@@ -53,6 +54,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/topology"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/users"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/updater"
 
 	"connectrpc.com/connect"
 )
@@ -284,6 +286,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 		Logs:              logsSvc,
 		Health:            healthChecker,
 		ClientHealth:      clientHealthSvc,
+		UpdateChecker:     updater.NewStatusChecker(updater.StatusCheckerConfig{CurrentVersion: project.Version}),
 		Backup:            backupSvc,
 		OffsiteUploader:   offsiteUploader,
 		Jobs:              dispatcher,
@@ -301,6 +304,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 		}
 
 		routeDeps.RegisterHealth(r)
+		routeDeps.RegisterSystem(r)
 		routeDeps.RegisterAuth(r)
 		routeDeps.RegisterUsers(r)
 		routeDeps.RegisterTwoFactor(r)

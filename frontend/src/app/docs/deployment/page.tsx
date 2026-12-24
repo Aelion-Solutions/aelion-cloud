@@ -177,6 +177,19 @@ server {
               See the <a href="/docs/deployment/docker" className="text-slate-300 underline-offset-2 hover:text-white hover:underline">Docker deployment guide</a> for compose files and ports.
             </p>
           </div>
+
+          {/* Upgrading */}
+          <div className="p-4 rounded-lg bg-slate-900/50 border border-slate-700">
+            <h4 className="font-semibold text-white mb-3">Upgrading &amp; Signed Releases</h4>
+            <p className="text-slate-400 mb-3">
+              Upgrade bare-metal hosts with{' '}
+              <code className="bg-slate-800 px-1 rounded">aelion-panel upgrade</code>,{' '}
+              <code className="bg-slate-800 px-1 rounded">daemonctl upgrade</code>, or{' '}
+              <code className="bg-slate-800 px-1 rounded">scripts/install.sh --upgrade</code>{' '}
+              with Ed25519 signature verification, SELinux context preservation, and automatic health-check rollback.
+              See the <a href="/docs/deployment/upgrading" className="text-slate-300 underline-offset-2 hover:text-white hover:underline">Upgrading guide</a> for full instructions and pre-upgrade PostgreSQL backup steps.
+            </p>
+          </div>
         </CardContent>
       </Card>
 

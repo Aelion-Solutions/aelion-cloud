@@ -48,6 +48,26 @@ if (existsSync(frontendOut)) {
 
 mkdirSync(path.join(backendDir, 'bin'), { recursive: true })
 
+const releasePubKey = (process.env.AELION_RELEASE_PUBLIC_KEY || process.env.RELEASE_PUBLIC_KEY || '').trim()
+if (releasePubKey && !/^[A-Za-z0-9+/=_-]+$/.test(releasePubKey)) {
+  console.error('Invalid AELION_RELEASE_PUBLIC_KEY format (expected base64)')
+  process.exit(1)
+}
+const ldflagsArgs = releasePubKey
+  ? ['-ldflags', `-X github.com/Aelion-Solutions/aelion-cloud/backend/internal/updater.ReleasePublicKeyBase64=${releasePubKey}`]
+  : []
+
+function runGo(cmdArgs, env = process.env) {
+  const result = spawnSync('go', cmdArgs, {
+    cwd: backendDir,
+    stdio: 'inherit',
+    env,
+  })
+  if (result.status !== 0) {
+    process.exit(result.status ?? 1)
+  }
+}
+
 if (cross) {
   const targets = [
     { goos: 'linux', goarch: 'amd64', ext: '' },
@@ -56,16 +76,12 @@ if (cross) {
   ]
   for (const t of targets) {
     const out = `bin/aelion-panel-${t.goos}-${t.goarch}${t.ext}`
-    const result = spawnSync('go', ['build', '-o', out, './cmd/aelion-panel'], {
-      cwd: backendDir,
-      stdio: 'inherit',
-      env: { ...process.env, GOOS: t.goos, GOARCH: t.goarch, CGO_ENABLED: '0' },
-    })
-    if (result.status !== 0) {
-      process.exit(result.status ?? 1)
-    }
+    runGo(
+      ['build', ...ldflagsArgs, '-o', out, './cmd/aelion-panel'],
+      { ...process.env, GOOS: t.goos, GOARCH: t.goarch, CGO_ENABLED: '0' },
+    )
   }
 } else {
-  run('go', ['build', '-o', `bin/aelion-panel${ext}`, './cmd/aelion-panel'], backendDir)
-  run('go', ['build', '-o', `bin/aelion-backend${ext}`, './cmd/aelion-backend'], backendDir)
+  runGo(['build', ...ldflagsArgs, '-o', `bin/aelion-panel${ext}`, './cmd/aelion-panel'])
+  runGo(['build', ...ldflagsArgs, '-o', `bin/aelion-backend${ext}`, './cmd/aelion-backend'])
 }

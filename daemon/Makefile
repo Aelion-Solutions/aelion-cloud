@@ -4,11 +4,13 @@ BINARY_DAEMON=aelion-daemon
 BINARY_CTL=daemonctl
 OUT_DIR=bin
 GO=go
+RELEASE_PUBKEY ?= $(or $(AELION_RELEASE_PUBLIC_KEY),$(RELEASE_PUBLIC_KEY))
+LDFLAGS := $(if $(RELEASE_PUBKEY),-ldflags "-X github.com/Aelion-Solutions/aelion-cloud/daemon/internal/updater.ReleasePublicKeyBase64=$(RELEASE_PUBKEY)",)
 
 build:
 	mkdir -p $(OUT_DIR)
-	$(GO) build -o $(OUT_DIR)/$(BINARY_DAEMON)$(EXE) ./cmd/aelion-daemon
-	$(GO) build -o $(OUT_DIR)/$(BINARY_CTL)$(EXE) ./cmd/daemonctl
+	$(GO) build $(LDFLAGS) -o $(OUT_DIR)/$(BINARY_DAEMON)$(EXE) ./cmd/aelion-daemon
+	$(GO) build $(LDFLAGS) -o $(OUT_DIR)/$(BINARY_CTL)$(EXE) ./cmd/daemonctl
 
 test:
 	$(GO) test ./...
@@ -31,12 +33,12 @@ clean:
 
 cross-compile:
 	mkdir -p $(OUT_DIR)
-	GOOS=linux GOARCH=amd64 $(GO) build -o $(OUT_DIR)/$(BINARY_DAEMON)-linux-amd64 ./cmd/aelion-daemon
-	GOOS=linux GOARCH=amd64 $(GO) build -o $(OUT_DIR)/$(BINARY_CTL)-linux-amd64 ./cmd/daemonctl
-	GOOS=linux GOARCH=arm64 $(GO) build -o $(OUT_DIR)/$(BINARY_DAEMON)-linux-arm64 ./cmd/aelion-daemon
-	GOOS=linux GOARCH=arm64 $(GO) build -o $(OUT_DIR)/$(BINARY_CTL)-linux-arm64 ./cmd/daemonctl
-	GOOS=windows GOARCH=amd64 $(GO) build -o $(OUT_DIR)/$(BINARY_DAEMON)-windows-amd64.exe ./cmd/aelion-daemon
-	GOOS=windows GOARCH=amd64 $(GO) build -o $(OUT_DIR)/$(BINARY_CTL)-windows-amd64.exe ./cmd/daemonctl
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build $(LDFLAGS) -o $(OUT_DIR)/$(BINARY_DAEMON)-linux-amd64 ./cmd/aelion-daemon
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 $(GO) build $(LDFLAGS) -o $(OUT_DIR)/$(BINARY_CTL)-linux-amd64 ./cmd/daemonctl
+	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 $(GO) build $(LDFLAGS) -o $(OUT_DIR)/$(BINARY_DAEMON)-linux-arm64 ./cmd/aelion-daemon
+	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 $(GO) build $(LDFLAGS) -o $(OUT_DIR)/$(BINARY_CTL)-linux-arm64 ./cmd/daemonctl
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 $(GO) build $(LDFLAGS) -o $(OUT_DIR)/$(BINARY_DAEMON)-windows-amd64.exe ./cmd/aelion-daemon
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 $(GO) build $(LDFLAGS) -o $(OUT_DIR)/$(BINARY_CTL)-windows-amd64.exe ./cmd/daemonctl
 
 # Windows-friendly empty EXE suffix when not set
 ifeq ($(OS),Windows_NT)
