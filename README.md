@@ -1,12 +1,16 @@
 
 <p align="center">
-  <img width="778" height="270" alt="aelion-cloud-aero" src="https://github.com/user-attachments/assets/b5571abe-716d-47df-b528-972a720760b6" />
+  <img width="778" height="270" alt="Aelion Cloud" src="./docs/assets/aelion-cloud-banner.svg" />
 </p>
 
 # Aelion Cloud
 
 [![CI](https://github.com/Aelion-Solutions/aelion-cloud/actions/workflows/ci.yml/badge.svg)](https://github.com/Aelion-Solutions/aelion-cloud/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](./LICENSE)
+[![Quality Gate Status](https://sonar.vrsn.dev/api/project_badges/measure?project=aelion-cloud&metric=alert_status&token=sqb_92bbc80ff883a98d4f53f2428347a6faad730b34)](https://sonar.vrsn.dev/summary/new_code?id=aelion-cloud)
+[![Coverage](https://sonar.vrsn.dev/api/project_badges/measure?project=aelion-cloud&metric=coverage&token=sqb_92bbc80ff883a98d4f53f2428347a6faad730b34)](https://sonar.vrsn.dev/summary/new_code?id=aelion-cloud)
+[![Maintainability Rating](https://sonar.vrsn.dev/api/project_badges/measure?project=aelion-cloud&metric=software_quality_maintainability_rating&token=sqb_92bbc80ff883a98d4f53f2428347a6faad730b34)](https://sonar.vrsn.dev/summary/new_code?id=aelion-cloud)
+[![Security Rating](https://sonar.vrsn.dev/api/project_badges/measure?project=aelion-cloud&metric=software_quality_security_rating&token=sqb_92bbc80ff883a98d4f53f2428347a6faad730b34)](https://sonar.vrsn.dev/summary/new_code?id=aelion-cloud)
 
 ![Panel](https://img.shields.io/badge/panel-0.8.0--nightly.1-3b82f6)
 ![Daemon](https://img.shields.io/badge/daemon-0.5.0-0f766e)
@@ -188,6 +192,6 @@ yarn set-daemon-version 0.6.0             # set daemon version (version.go + bad
 ![Go](https://img.shields.io/badge/go-1.26+-00ADD8?logo=go&logoColor=white)
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/f7e2f22f-e1b2-4e03-beb7-bb9cc43489a9" alt="Foot Image" width="48"><br>
+  <img src="./docs/assets/aelion-footer-icon.svg" alt="Aelion Cloud" width="48" /><br>
   <sub>Built with 💞, 😭, 🤖 and 🦊</sub>
 </p>
