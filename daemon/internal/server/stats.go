@@ -17,19 +17,21 @@ func (m *Manager) StartStatsCollection(interval time.Duration) {
 		m.mu.Unlock()
 		return
 	}
-	m.statsStop = make(chan struct{})
-	m.statsTicker = time.NewTicker(interval)
+	stopCh := make(chan struct{})
+	ticker := time.NewTicker(interval)
+	m.statsStop = stopCh
+	m.statsTicker = ticker
 	m.mu.Unlock()
-	go func() {
+	go func(t *time.Ticker, stop <-chan struct{}) {
 		for {
 			select {
-			case <-m.statsTicker.C:
+			case <-t.C:
 				m.collectStats()
-			case <-m.statsStop:
+			case <-stop:
 				return
 			}
 		}
-	}()
+	}(ticker, stopCh)
 }
 
 func (m *Manager) StopStatsCollection() {
