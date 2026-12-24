@@ -83,6 +83,8 @@ export function ConnectionMonitor() {
     }
   }, [])
 
+  const scheduleNextCheckRef = useRef<() => void>(() => {})
+
   const scheduleNextCheck = useCallback(() => {
     clearScheduledCheck()
     
@@ -99,9 +101,13 @@ export function ConnectionMonitor() {
       config.connection.healthCheckIntervalDisconnected
     
     checkTimeoutRef.current = setTimeout(() => {
-      checkConnection().then(scheduleNextCheck)
+      checkConnection().then(() => scheduleNextCheckRef.current())
     }, interval)
   }, [status, checkConnection, clearScheduledCheck])
+
+  useEffect(() => {
+    scheduleNextCheckRef.current = scheduleNextCheck
+  }, [scheduleNextCheck])
   
   // Respond to manual retry trigger
   useEffect(() => {
