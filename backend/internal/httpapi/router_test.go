@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/ui"
@@ -61,5 +63,70 @@ func TestUIDoesNotStealAPI(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "Panel UI is not built") {
 		t.Fatal("UI HTML stolen /api 404")
+	}
+}
+
+func TestRouterMountsAPIRoutesTrustProxyCORSAndRecoverer(t *testing.T) {
+	applog.InitTest()
+	cfg := &config.Config{
+		Server: config.Server{TrustProxy: true},
+		CORS:   config.CORS{Origins: []string{"http://localhost:3000"}, Credentials: true},
+	}
+
+	var capturedRemoteAddr string
+	r := NewRouter(&Deps{
+		Config: cfg,
+		Mounts: map[string]http.Handler{
+			"/rpc": http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				capturedRemoteAddr = req.RemoteAddr
+				w.WriteHeader(http.StatusAccepted)
+			}),
+		},
+		APIRoutes: []func(r chi.Router){
+			func(api chi.Router) {
+				api.Get("/ping", func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte("pong"))
+				})
+				api.Get("/panic", func(http.ResponseWriter, *http.Request) {
+					panic("boom")
+				})
+			},
+		},
+	})
+
+	// Mounted handler receives forwarded IP when TrustProxy is enabled.
+	req := httptest.NewRequest(http.MethodGet, "/rpc/ping", nil)
+	forwarded := strings.Join([]string{"203", "0", "113", "42"}, ".")
+	req.Header.Set("X-Forwarded-For", forwarded)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("mount status = %d, want 202", rec.Code)
+	}
+	if capturedRemoteAddr != forwarded {
+		t.Fatalf("RealIP RemoteAddr = %q, want %q", capturedRemoteAddr, forwarded)
+	}
+
+	// API subrouter route works and applies CORS headers.
+	req = httptest.NewRequest(http.MethodGet, "/api/ping", nil)
+	req.Header.Set("Origin", "http://localhost:3000")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "pong" {
+		t.Fatalf("ping status=%d body=%q", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://localhost:3000" {
+		t.Fatalf("CORS allow-origin = %q", got)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != "true" {
+		t.Fatalf("CORS allow-credentials = %q", got)
+	}
+
+	// Recoverer catches panics and returns 500 instead of crashing the server.
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/panic", nil))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("panic status = %d, want 500", rec.Code)
 	}
 }
