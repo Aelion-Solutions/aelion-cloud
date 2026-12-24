@@ -34,7 +34,36 @@ I try to keep the codebase clean and maintainable from AI garbage/artifacts/hall
 Active development happens on branch **`devel`**. Pull requests and Dependabot updates target `devel`. When changes are tested by me, `devel` gets merged into **`master`** (RC line). Stable releases are cut from `master` only.
 Nightlies publish from `devel`, RCs from `master`.
 
+## Web UI
 
+![Aelion Cloud Dashboard](docs/screenshots/dashboard.png)
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/server-console.png" alt="Server detail view with live console output, tags, and lifecycle controls" />
+      <br />
+      <sub><b>Live Server Console</b> — streaming logs, commands, tags, and lifecycle controls</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/groups.png" alt="Auto-scaling game server groups with template rollout status" />
+      <br />
+      <sub><b>Auto-Scaling Server Groups</b> — elastic scaling rules, drift detection, and rollouts</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/templates.png" alt="Versioned server templates with multi-node sync status" />
+      <br />
+      <sub><b>Versioned Templates</b> — reusable blueprints synced across all AEmon nodes</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/dashboard-light.png" alt="Aelion Cloud Dashboard in Light Mode" />
+      <br />
+      <sub><b>Light &amp; Dark Themes</b> — full theme support across the dashboard</sub>
+    </td>
+  </tr>
+</table>
 
 ## What Is Here
 
@@ -155,7 +184,7 @@ yarn set-daemon-version 0.6.0             # set daemon version (version.go + bad
 ![Node.js](https://img.shields.io/badge/node-%3E%3D22.0.0-339933?logo=node.js&logoColor=white)
 ![Yarn](https://img.shields.io/badge/yarn-4.14.1-2C8EBB?logo=yarn&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/typescript-5.3.3-3178C6?logo=typescript&logoColor=white)
-![Next.js](https://img.shields.io/badge/next.js-16.2.12-000000?logo=next.js&logoColor=white)
+![Next.js](https://img.shields.io/badge/next.js-16.4.5-000000?logo=next.js&logoColor=white)
 ![Go](https://img.shields.io/badge/go-1.26+-00ADD8?logo=go&logoColor=white)
 
 <p align="center">
