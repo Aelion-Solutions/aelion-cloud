@@ -526,6 +526,7 @@ func (d *Deps) RegisterServers(r chi.Router) {
 		d.RegisterServerTopology(r)
 		d.RegisterServerPorts(r)
 		d.RegisterServerActions(r)
+		d.RegisterServerCommand(r)
 		d.RegisterServerFiles(r)
 		d.RegisterServerSnapshots(r)
 		d.RegisterServerSftp(r)
