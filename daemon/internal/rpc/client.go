@@ -43,6 +43,9 @@ type StartSessionOptions struct {
 	OnConnected    func()
 	OnDisconnected func(reason string)
 	OnAuthError    func(message string)
+	// OnHealthy fires at most once per session when the first valid frame
+	// arrives from the panel, proving the stream is actually established.
+	OnHealthy func()
 }
 
 // RPCBaseURL resolves the daemon RPC endpoint from env and the panel URL.
@@ -121,33 +124,108 @@ func (a *authInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc
 	return next
 }
 
+const (
+	rpcDialTimeout       = 15 * time.Second
+	rpcTCPKeepAlive      = 30 * time.Second
+	rpcTLSHandshakeLimit = 15 * time.Second
+	rpcH2ReadIdleTimeout = 30 * time.Second
+	rpcH2PingTimeout     = 15 * time.Second
+)
+
+func rpcDialer() *net.Dialer {
+	return &net.Dialer{
+		Timeout:   rpcDialTimeout,
+		KeepAlive: rpcTCPKeepAlive,
+	}
+}
+
+func loadRPCCAPool(caPath string) (*x509.CertPool, error) {
+	data, err := os.ReadFile(caPath)
+	if err != nil {
+		return nil, fmt.Errorf("read AELION_RPC_TLS_CA %q: %w", caPath, err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(data) {
+		return nil, fmt.Errorf("parse AELION_RPC_TLS_CA %q: no valid certificates found", caPath)
+	}
+	return pool, nil
+}
+
+func buildRPCTLSConfig() (*tls.Config, error) {
+	caPath := strings.TrimSpace(os.Getenv("AELION_RPC_TLS_CA"))
+	insecure := os.Getenv("AELION_RPC_TLS_INSECURE") == "true"
+	if caPath == "" && !insecure {
+		return nil, nil
+	}
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	var caErr error
+	if caPath != "" {
+		pool, err := loadRPCCAPool(caPath)
+		if err != nil {
+			caErr = err
+		} else {
+			tlsCfg.RootCAs = pool
+		}
+	}
+	if insecure {
+		tlsCfg.InsecureSkipVerify = true
+		log.Warn("TLS certificate verification disabled via AELION_RPC_TLS_INSECURE - do not use in production")
+		return tlsCfg, nil
+	}
+	if caErr != nil {
+		// Fail closed with an empty root pool so callers cannot silently fall back to system CAs.
+		tlsCfg.RootCAs = x509.NewCertPool()
+		return tlsCfg, caErr
+	}
+	return tlsCfg, nil
+}
+
+func newTemplateHTTPClient(timeout time.Duration) (*http.Client, error) {
+	dialer := rpcDialer()
+	transport := &http.Transport{
+		DialContext:         dialer.DialContext,
+		TLSHandshakeTimeout: rpcTLSHandshakeLimit,
+	}
+	tlsCfg, err := buildRPCTLSConfig()
+	if err != nil {
+		return nil, err
+	}
+	if tlsCfg != nil {
+		transport.TLSClientConfig = tlsCfg
+	}
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: transport,
+	}, nil
+}
+
 func newHTTPClient(baseURL string) *http.Client {
+	dialer := rpcDialer()
 	if strings.HasPrefix(baseURL, "https://") {
-		transport := &http.Transport{}
-		if caPath := strings.TrimSpace(os.Getenv("AELION_RPC_TLS_CA")); caPath != "" {
-			data, err := os.ReadFile(caPath)
-			if err == nil {
-				pool := x509.NewCertPool()
-				pool.AppendCertsFromPEM(data)
-				transport.TLSClientConfig = &tls.Config{RootCAs: pool}
-			}
+		transport := &http.Transport{
+			DialContext:         dialer.DialContext,
+			TLSHandshakeTimeout: rpcTLSHandshakeLimit,
 		}
-		if os.Getenv("AELION_RPC_TLS_INSECURE") == "true" {
-			if transport.TLSClientConfig == nil {
-				transport.TLSClientConfig = &tls.Config{}
-			}
-			transport.TLSClientConfig.InsecureSkipVerify = true
-			log.Warn("TLS certificate verification disabled via AELION_RPC_TLS_INSECURE - do not use in production")
+		tlsCfg, err := buildRPCTLSConfig()
+		if err != nil {
+			log.Error("failed to load configured RPC TLS CA; failing closed", "error", err)
 		}
-		_ = http2.ConfigureTransport(transport)
+		if tlsCfg != nil {
+			transport.TLSClientConfig = tlsCfg
+		}
+		if h2t, err := http2.ConfigureTransports(transport); err == nil && h2t != nil {
+			h2t.ReadIdleTimeout = rpcH2ReadIdleTimeout
+			h2t.PingTimeout = rpcH2PingTimeout
+		}
 		return &http.Client{Transport: transport}
 	}
 	return &http.Client{
 		Transport: &http2.Transport{
-			AllowHTTP: true,
+			AllowHTTP:       true,
+			ReadIdleTimeout: rpcH2ReadIdleTimeout,
+			PingTimeout:     rpcH2PingTimeout,
 			DialTLSContext: func(ctx context.Context, network, addr string, _ *tls.Config) (net.Conn, error) {
-				var d net.Dialer
-				return d.DialContext(ctx, network, addr)
+				return dialer.DialContext(ctx, network, addr)
 			},
 		},
 	}
@@ -246,7 +324,7 @@ type egressMux struct {
 
 func newEgressMux() *egressMux {
 	return &egressMux{
-		control:   newEventQueue("control", 128),
+		control:   newEventQueue("control", 256),
 		telemetry: newEventQueue("telemetry", 256),
 	}
 }
@@ -256,7 +334,11 @@ func isControlPlaneEvent(ev *services.DaemonEvent) bool {
 		return false
 	}
 	switch ev.Event.(type) {
-	case *services.DaemonEvent_ControlResponse, *services.DaemonEvent_ServerStatusChanged:
+	case *services.DaemonEvent_ControlResponse,
+		*services.DaemonEvent_ServerStatusChanged,
+		*services.DaemonEvent_ProvisionProgress,
+		*services.DaemonEvent_TemplateSyncProgress,
+		*services.DaemonEvent_TemplateApplyProgress:
 		return true
 	default:
 		return false
@@ -354,8 +436,16 @@ type daemonSession struct {
 	queue              *egressMux
 	unbind             func()
 	teardownOnce       sync.Once
+	healthyOnce        sync.Once
 	recvDone           chan struct{}
 	sendDone           chan struct{}
+}
+
+func (s *daemonSession) markHealthy(fn func()) {
+	if fn == nil {
+		return
+	}
+	s.healthyOnce.Do(fn)
 }
 
 func (s *daemonSession) IsConnected() bool {
@@ -468,6 +558,7 @@ func (s *daemonSession) runReceiveLoop(
 			s.handleTransportError(err, opts)
 			return
 		}
+		s.markHealthy(opts.OnHealthy)
 		dispatchCtx := &DispatchContext{
 			NodeID: nodeID, PrivateKey: privateKey, BackendURL: backendURL,
 			Push: s.queue.push,
@@ -476,6 +567,9 @@ func (s *daemonSession) runReceiveLoop(
 				if opts.OnAuthError != nil {
 					opts.OnAuthError(reason)
 				}
+				go func() {
+					_ = s.Disconnect()
+				}()
 			},
 		}
 		select {

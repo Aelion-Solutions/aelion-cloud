@@ -10,15 +10,25 @@ package loops
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 )
+
+var activeWG sync.WaitGroup
 
 // Start runs fn immediately in its own goroutine, then again every interval
 // until ctx is cancelled - the shape shared by every loop in this package
 // and by servers.ProvisioningRecovery.StartLoop.
 func Start(ctx context.Context, interval time.Duration, fn func(context.Context)) {
-	go fn(ctx)
+	activeWG.Add(2)
 	go func() {
+		defer activeWG.Done()
+		if ctx.Err() == nil {
+			fn(ctx)
+		}
+	}()
+	go func() {
+		defer activeWG.Done()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -30,6 +40,21 @@ func Start(ctx context.Context, interval time.Duration, fn func(context.Context)
 			}
 		}
 	}()
+}
+
+// Wait blocks until all goroutines started via Start have exited or ctx expires.
+func Wait(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		activeWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // recoverPanic ports the try/catch-all-and-log pattern every TS loop body

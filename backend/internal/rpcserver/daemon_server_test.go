@@ -1,6 +1,7 @@
 package rpcserver
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -163,17 +164,85 @@ func TestNewServerTLSAndCleartextConfigurations(t *testing.T) {
 		}
 	})
 
-	t.Run("TLS with bad CA logs error and disables mTLS", func(t *testing.T) {
+	t.Run("TLS with bad CA fails closed and refuses to start", func(t *testing.T) {
 		certPath, keyPath := generateTestCertFiles(t)
 		srv := New("127.0.0.1:0", handler, &config.TLS{
 			CertPath: certPath,
 			KeyPath:  keyPath,
 			CAPath:   filepath.Join(t.TempDir(), "nonexistent.pem"),
 		})
-		if srv.http.TLSConfig.ClientCAs != nil || srv.http.TLSConfig.ClientAuth != tls.NoClientCert {
-			t.Fatal("expected mTLS disabled on invalid CA")
+		if srv.initErr == nil {
+			t.Fatal("expected initErr when CAPath cannot be loaded")
+		}
+		if srv.http.TLSConfig.ClientCAs == nil || srv.http.TLSConfig.ClientAuth != tls.RequireAndVerifyClientCert {
+			t.Fatalf("expected fail-closed mTLS config on invalid CA, got auth=%v", srv.http.TLSConfig.ClientAuth)
+		}
+		if err := srv.Start(); err == nil || !strings.Contains(err.Error(), "load TLS client CA") {
+			t.Fatalf("expected Start() to fail closed with CA error, got %v", err)
 		}
 	})
+
+	t.Run("HTTP/2 server configures ReadIdleTimeout and PingTimeout", func(t *testing.T) {
+		h2s := newHTTP2Server()
+		if h2s.ReadIdleTimeout != 30*time.Second || h2s.PingTimeout != 15*time.Second || h2s.IdleTimeout != 5*time.Minute {
+			t.Fatalf("unexpected http2 server timeouts: %+v", h2s)
+		}
+	})
+}
+
+func TestServerBaseContextAndForceClose(t *testing.T) {
+	applog.InitTest()
+	streamStarted := make(chan struct{})
+	streamCanceled := make(chan struct{})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(streamStarted)
+		<-r.Context().Done()
+		close(streamCanceled)
+		w.WriteHeader(http.StatusOK)
+	})
+
+	addr := reserveFreeAddr(t)
+	srv := New(addr, handler, nil)
+	baseCtx, cancelBase := context.WithCancel(context.Background())
+	defer cancelBase()
+	srv.SetBaseContext(func(net.Listener) context.Context { return baseCtx })
+
+	done := make(chan error, 1)
+	go func() { done <- srv.Start() }()
+	waitForTCPReady(t, addr, 2*time.Second)
+
+	reqDone := make(chan struct{})
+	go func() {
+		defer close(reqDone)
+		resp, err := http.Get("http://" + addr)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+
+	select {
+	case <-streamStarted:
+	case <-time.After(2 * time.Second):
+		_ = srv.Close()
+		t.Fatal("handler did not start")
+	}
+
+	cancelBase()
+	select {
+	case <-streamCanceled:
+	case <-time.After(2 * time.Second):
+		_ = srv.Close()
+		t.Fatal("SetBaseContext cancellation did not propagate to active request")
+	}
+
+	if err := srv.Shutdown(2 * time.Second); err != nil {
+		t.Fatalf("Shutdown after BaseContext cancel failed: %v", err)
+	}
+	if err := srv.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+	<-reqDone
+	<-done
 }
 
 func TestServerStartAndShutdownCleartextAndTLS(t *testing.T) {

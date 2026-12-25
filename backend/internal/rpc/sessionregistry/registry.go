@@ -54,7 +54,8 @@ type Registry interface {
 }
 
 type pendingRequest struct {
-	ch chan *services.ControlResponse
+	ch         chan *services.ControlResponse
+	generation uint64
 }
 
 type memoryRegistry struct {
@@ -75,7 +76,7 @@ func New() Registry {
 
 func (r *memoryRegistry) Register(nodeID string, send ControlSender, closeFn func()) uint64 {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	prev := r.sessions[nodeID]
 	r.generationCounter++
 	generation := r.generationCounter
 	r.sessions[nodeID] = &Session{
@@ -83,6 +84,25 @@ func (r *memoryRegistry) Register(nodeID string, send ControlSender, closeFn fun
 		Generation:  generation,
 		SendControl: send,
 		Close:       closeFn,
+	}
+
+	var toReject []*pendingRequest
+	if prev != nil {
+		prefix := nodeID + ":"
+		for id, pending := range r.pending {
+			if strings.HasPrefix(id, prefix) && pending.generation == prev.Generation {
+				toReject = append(toReject, pending)
+				delete(r.pending, id)
+			}
+		}
+	}
+	r.mu.Unlock()
+
+	for _, pending := range toReject {
+		close(pending.ch) // nil response => "Node disconnected"
+	}
+	if prev != nil && prev.Close != nil {
+		go prev.Close()
 	}
 	return generation
 }
@@ -204,7 +224,10 @@ func (r *memoryRegistry) Request(
 	event := build(correlationID)
 	event.CorrelationId = &correlationID
 
-	pending := &pendingRequest{ch: make(chan *services.ControlResponse, 1)}
+	pending := &pendingRequest{
+		ch:         make(chan *services.ControlResponse, 1),
+		generation: session.Generation,
+	}
 	r.mu.Lock()
 	r.pending[correlationID] = pending
 	r.mu.Unlock()

@@ -113,11 +113,17 @@ func applyTemplate(_ context.Context, req *cloudv2.ApplyTemplateRequest, dc *Dis
 	}
 	if wasRunning {
 		emit(cloudv2.TemplateApplyStage_TEMPLATE_APPLY_STAGE_STOPPING_SERVER, 10, "Stopping server...", 0, 0)
-		_, _ = server.Default.StopServer(req.GetServerId(), true)
+		if _, err := server.Default.StopServer(req.GetServerId(), true); err != nil {
+			emit(cloudv2.TemplateApplyStage_TEMPLATE_APPLY_STAGE_FAILED, 0, err.Error(), 0, 0)
+			return applyResult{success: false, errMsg: err.Error()}, nil
+		}
 	}
 	if req.GetCreateSnapshot() {
 		emit(cloudv2.TemplateApplyStage_TEMPLATE_APPLY_STAGE_CREATING_SNAPSHOT, 25, "Creating snapshot...", 0, 0)
-		_, _ = snapshot.Default.CreateSnapshot(req.GetServerId(), req.GetServerName(), nil)
+		if _, err := snapshot.Default.CreateSnapshot(req.GetServerId(), req.GetServerName(), nil); err != nil {
+			emit(cloudv2.TemplateApplyStage_TEMPLATE_APPLY_STAGE_FAILED, 0, err.Error(), 0, 0)
+			return applyResult{success: false, errMsg: err.Error()}, nil
+		}
 	}
 	emit(cloudv2.TemplateApplyStage_TEMPLATE_APPLY_STAGE_APPLYING_FILES, 40, "Applying template files...", 0, 0)
 	err := provision.Default.ApplyTemplateToServer(req.GetTemplateId(), serverPath, req.GetOverwriteFiles(), true, func(p provision.TemplateApplyProgress) {
@@ -144,7 +150,7 @@ func applyTemplate(_ context.Context, req *cloudv2.ApplyTemplateRequest, dc *Dis
 		_, _ = server.Default.StartServerQueued(server.Info{
 			ID: req.GetServerId(), Name: req.GetServerName(), Port: int(req.GetPort()), Memory: int(req.GetMemory()),
 			JavaPath: req.GetJavaPath(), JvmArgs: req.GetJvmArgs(), ServerArgs: req.GetServerArgs(),
-			Environment: req.GetEnvironment(), RestartOnCrash: req.GetRestartOnCrash(), MaxRestarts: int(req.GetMaxRestarts()),
+			Environment: stripAeroProcessEnv(req.GetEnvironment()), RestartOnCrash: req.GetRestartOnCrash(), MaxRestarts: int(req.GetMaxRestarts()),
 		})
 		restarted = true
 	}
@@ -243,7 +249,10 @@ func downloadTemplateArchive(backendURL, nodeID, privateKey, templateID string) 
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	client := &http.Client{Timeout: 30 * time.Minute}
+	client, err := newTemplateHTTPClient(30 * time.Minute)
+	if err != nil {
+		return nil, 0, err
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, 0, err
@@ -253,7 +262,10 @@ func downloadTemplateArchive(backendURL, nodeID, privateKey, templateID string) 
 
 func downloadTemplateFiles(backendURL, nodeID, privateKey, templateID string, manifest template.CachedTemplateManifest) (map[string][]byte, error) {
 	out := make(map[string][]byte)
-	client := &http.Client{Timeout: 120 * time.Second}
+	client, err := newTemplateHTTPClient(120 * time.Second)
+	if err != nil {
+		return nil, err
+	}
 	for _, f := range manifest.Files {
 		if f.IsDirectory {
 			continue

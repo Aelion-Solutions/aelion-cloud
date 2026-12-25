@@ -314,17 +314,6 @@ func (a *Authenticator) Authenticate(ctx context.Context, h *Headers) (*Context,
 		return nil, fail(FailChallengeExpired, "Challenge expired", 401)
 	}
 
-	// Replay check (read-only here; the nonce is stored after the signature
-	// verifies, matching the TS ordering).
-	reused, err := a.rdb.Exists(ctx, nonceKey(h.NodeID, h.Challenge)).Result()
-	if err != nil {
-		a.log.Error("Daemon auth nonce check failed", "nodeId", h.NodeID, "error", err)
-		return nil, fail(FailChallengeReused, "Authentication challenge already used", 401)
-	}
-	if reused > 0 {
-		return nil, fail(FailChallengeReused, "Authentication challenge already used", 401)
-	}
-
 	node, err := a.q.GetNodeByID(ctx, h.NodeID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -373,14 +362,23 @@ func (a *Authenticator) Authenticate(ctx context.Context, h *Headers) (*Context,
 		return nil, fail(FailInvalidSignature, "Invalid signature", 401)
 	}
 
+	// Atomically claim the nonce after signature verification so concurrent
+	// replays cannot slip past a check-then-set window and Redis failures
+	// fail closed rather than allowing replay.
+	claimed, err := a.rdb.SetNX(ctx, nonceKey(h.NodeID, h.Challenge), now.UnixMilli(), nonceRetention).Result()
+	if err != nil {
+		a.log.Error("Daemon auth nonce claim failed", "nodeId", h.NodeID, "error", err)
+		return nil, fail(FailChallengeReused, "Authentication challenge already used", 401)
+	}
+	if !claimed {
+		return nil, fail(FailChallengeReused, "Authentication challenge already used", 401)
+	}
+
 	if err := a.q.ResetNodeSecurityAuth(ctx, db.ResetNodeSecurityAuthParams{
 		NodeID:     h.NodeID,
 		LastAuthAt: &now,
 	}); err != nil {
 		a.log.Error("Failed to reset node auth state", "nodeId", h.NodeID, "error", err)
-	}
-	if err := a.rdb.Set(ctx, nonceKey(h.NodeID, h.Challenge), now.UnixMilli(), nonceRetention).Err(); err != nil {
-		a.log.Error("Failed to store daemon auth nonce", "nodeId", h.NodeID, "error", err)
 	}
 
 	a.log.Info(fmt.Sprintf("Node authenticated: %s (%s)", node.Name, h.NodeID), "source", "node", "nodeId", h.NodeID)

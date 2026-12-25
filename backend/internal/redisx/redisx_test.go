@@ -1,9 +1,13 @@
 package redisx
 
 import (
+	"bufio"
 	"context"
+	"io"
 	"net"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -68,5 +72,103 @@ func TestConnectPingFailureClosesClient(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "redis ping") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestResolveConnectRetryBudget(t *testing.T) {
+	t.Setenv("REDIS_CONNECT_RETRY_TIMEOUT", "")
+	if got := resolveConnectRetryBudget(); got != defaultConnectRetryBudget {
+		t.Fatalf("default budget = %v, want %v", got, defaultConnectRetryBudget)
+	}
+	t.Setenv("REDIS_CONNECT_RETRY_TIMEOUT", "30s")
+	if got := resolveConnectRetryBudget(); got != 30*time.Second {
+		t.Fatalf("duration budget = %v, want 30s", got)
+	}
+	t.Setenv("REDIS_CONNECT_RETRY_TIMEOUT", "7")
+	if got := resolveConnectRetryBudget(); got != 7*time.Second {
+		t.Fatalf("seconds budget = %v, want 7s", got)
+	}
+}
+
+func readRESPCommand(r *bufio.Reader) ([]string, error) {
+	line, err := r.ReadString('\n')
+	if err != nil {
+		return nil, err
+	}
+	line = strings.TrimRight(line, "\r\n")
+	if !strings.HasPrefix(line, "*") {
+		return strings.Fields(line), nil
+	}
+	count, err := strconv.Atoi(line[1:])
+	if err != nil || count <= 0 {
+		return nil, io.EOF
+	}
+	args := make([]string, 0, count)
+	for i := 0; i < count; i++ {
+		lenLine, err := r.ReadString('\n')
+		if err != nil {
+			return nil, err
+		}
+		n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimRight(lenLine, "\r\n"), "$"))
+		if err != nil || n < 0 {
+			return nil, io.EOF
+		}
+		buf := make([]byte, n+2)
+		if _, err := io.ReadFull(r, buf); err != nil {
+			return nil, err
+		}
+		args = append(args, string(buf[:n]))
+	}
+	return args, nil
+}
+
+func TestConnectRetriesUntilRedisReady(t *testing.T) {
+	t.Setenv("REDIS_CONNECT_RETRY_TIMEOUT", "5s")
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer func() { _ = ln.Close() }()
+
+	var attempts atomic.Int32
+	go func() {
+		for {
+			conn, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+			if attempts.Add(1) <= 2 {
+				_ = conn.Close()
+				continue
+			}
+			go func(c net.Conn) {
+				defer func() { _ = c.Close() }()
+				r := bufio.NewReader(c)
+				for {
+					args, readErr := readRESPCommand(r)
+					if readErr != nil || len(args) == 0 {
+						return
+					}
+					switch strings.ToUpper(args[0]) {
+					case "HELLO":
+						_, _ = c.Write([]byte("-ERR unknown command 'HELLO'\r\n"))
+					case "PING":
+						_, _ = c.Write([]byte("+PONG\r\n"))
+					default:
+						_, _ = c.Write([]byte("+OK\r\n"))
+					}
+				}
+			}(conn)
+		}
+	}()
+
+	client, err := Connect(context.Background(), "redis://"+ln.Addr().String()+"/0")
+	if err != nil {
+		t.Fatalf("Connect with transient startup failures failed: %v", err)
+	}
+	_ = client.Close()
+	if got := attempts.Load(); got < 3 {
+		t.Fatalf("expected at least 3 connection attempts, got %d", got)
 	}
 }

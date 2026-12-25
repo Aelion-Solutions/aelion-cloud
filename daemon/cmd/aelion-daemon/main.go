@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/app"
@@ -18,27 +20,45 @@ import (
 	"github.com/kardianos/service"
 )
 
+var daemonServiceStartFn = app.StartDaemonContext
+
 type daemonProgram struct {
-	done chan error
+	mu     sync.Mutex
+	cancel context.CancelFunc
+	done   chan error
 }
 
 func (p *daemonProgram) Start(_ service.Service) error {
-	p.done = make(chan error, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	p.mu.Lock()
+	p.cancel = cancel
+	p.done = done
+	p.mu.Unlock()
 	go func() {
-		p.done <- app.StartDaemon()
+		done <- daemonServiceStartFn(ctx)
 	}()
 	return nil
 }
 
 func (p *daemonProgram) Stop(_ service.Service) error {
+	p.mu.Lock()
+	cancel := p.cancel
+	done := p.done
+	p.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	app.RequestShutdown()
-	if p.done == nil {
+	if done == nil {
 		return nil
 	}
+	timer := time.NewTimer(90 * time.Second)
+	defer timer.Stop()
 	select {
-	case err := <-p.done:
+	case err := <-done:
 		return err
-	case <-time.After(90 * time.Second):
+	case <-timer.C:
 		return nil
 	}
 }

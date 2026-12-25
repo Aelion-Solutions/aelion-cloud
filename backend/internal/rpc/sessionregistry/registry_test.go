@@ -147,3 +147,60 @@ func TestCloseSessionInvokesClose(t *testing.T) {
 	assert.True(t, r.IsConnected("node-1"))
 	assert.False(t, r.CloseSession("ghost"))
 }
+
+func TestRegisterSupersedesOldSessionAndRejectsPendingRequests(t *testing.T) {
+	r := New()
+
+	gen1Closed := make(chan struct{}, 1)
+	gen1Sent := make(chan struct{}, 1)
+	r.Register("node-1", func(*services.ControlEvent) error {
+		gen1Sent <- struct{}{}
+		return nil
+	}, func() {
+		select {
+		case gen1Closed <- struct{}{}:
+		default:
+		}
+	})
+
+	pendingDone := make(chan Result, 1)
+	go func() {
+		pendingDone <- r.Request(context.Background(), "node-1", func(string) *services.ControlEvent {
+			return &services.ControlEvent{}
+		}, 10*time.Second)
+	}()
+
+	<-gen1Sent
+
+	// Reconnected gen 2 replaces gen 1: gen 1 must be closed and its pending request rejected.
+	gen2Sent := make(chan *services.ControlEvent, 1)
+	r.Register("node-1", func(ev *services.ControlEvent) error {
+		gen2Sent <- ev
+		return nil
+	}, func() {})
+
+	select {
+	case <-gen1Closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("superseded gen 1 Close() was not invoked")
+	}
+
+	select {
+	case res := <-pendingDone:
+		assert.False(t, res.Success)
+		assert.Equal(t, "Node disconnected", res.Error)
+	case <-time.After(2 * time.Second):
+		t.Fatal("pending request from superseded gen 1 was not rejected")
+	}
+
+	// Gen 2 handles new correlated requests normally.
+	go func() {
+		ev := <-gen2Sent
+		resp := NewControlResponse(ev.GetCorrelationId(), true, "", map[string]any{"ok": true})
+		r.HandleDaemonEvent("node-1", controlResponseEvent(resp))
+	}()
+	res2 := r.Request(context.Background(), "node-1", func(string) *services.ControlEvent {
+		return &services.ControlEvent{}
+	}, 2*time.Second)
+	assert.True(t, res2.Success)
+}

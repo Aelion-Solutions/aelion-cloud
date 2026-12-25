@@ -6,11 +6,13 @@ package daemonservice
 
 import (
 	"context"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -139,7 +141,11 @@ func (q *controlQueue) take(ctx context.Context) (*services.ControlEvent, bool) 
 		q.mu.Lock()
 		if len(q.items) > 0 {
 			event := q.items[0]
+			q.items[0] = nil
 			q.items = q.items[1:]
+			if len(q.items) == 0 {
+				q.items = nil
+			}
 			q.mu.Unlock()
 			return event, true
 		}
@@ -200,7 +206,11 @@ func (q *eventQueue) take() (*services.DaemonEvent, bool) {
 		q.mu.Lock()
 		if len(q.items) > 0 {
 			event := q.items[0]
+			q.items[0] = nil
 			q.items = q.items[1:]
+			if len(q.items) == 0 {
+				q.items = nil
+			}
 			q.mu.Unlock()
 			return event, true
 		}
@@ -239,7 +249,9 @@ func (h *Handler) runNodeConnectSync(nodeID string) {
 	h.connectSyncInFlight[nodeID] = true
 	h.mu.Unlock()
 
-	err := h.events.OnNodeConnectSync(context.Background(), nodeID, hb.RunningServers)
+	syncCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	err := h.events.OnNodeConnectSync(syncCtx, nodeID, hb.RunningServers)
+	cancel()
 
 	h.mu.Lock()
 	delete(h.connectSyncInFlight, nodeID)
@@ -254,11 +266,13 @@ func (h *Handler) runNodeConnectSync(nodeID string) {
 }
 
 func (h *Handler) onNodeDisconnect(nodeID string, generation uint64) {
+	if !h.manager.UnregisterNode(nodeID, &generation) {
+		return
+	}
 	h.heartbeats.Delete(nodeID)
 	h.mu.Lock()
 	delete(h.pendingConnectSync, nodeID)
 	h.mu.Unlock()
-	h.manager.UnregisterNode(nodeID, &generation)
 }
 
 func buildHeartbeatSnapshot(nodeID string, hb *types.NodeHeartbeat, now time.Time) *heartbeats.Snapshot {
@@ -419,11 +433,55 @@ func (h *Handler) HandleDaemonEvent(ctx context.Context, dctx *daemonauth.Contex
 		h.events.OnTemplateApplyProgress(ctx, nodeID, ev.TemplateApplyProgress)
 	case *services.DaemonEvent_SftpLogin:
 		if h.sftpLogins != nil && ev.SftpLogin != nil {
-			go h.sftpLogins.TouchLastUsed(context.Background(), nodeID, ev.SftpLogin.GetUsername())
+			username := ev.SftpLogin.GetUsername()
+			go func() {
+				touchCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				h.sftpLogins.TouchLastUsed(touchCtx, nodeID, username)
+			}()
 		}
 	case *services.DaemonEvent_HardwareUpdate:
 		h.handleHardwareUpdateEvent(ctx, dctx, ev.HardwareUpdate)
 	}
+}
+
+func (h *Handler) runSessionInbound(
+	ctx context.Context,
+	dctx *daemonauth.Context,
+	stream *connect.BidiStream[services.DaemonEvent, services.ControlEvent],
+	disconnect func(),
+) {
+	business := newEventQueue()
+	businessDone := make(chan struct{})
+	go func() {
+		defer close(businessDone)
+		for {
+			event, ok := business.take()
+			if !ok {
+				return
+			}
+			h.HandleDaemonEvent(context.Background(), dctx, event)
+		}
+	}()
+
+	for {
+		event, err := stream.Receive()
+		if err != nil {
+			if !errors.Is(err, io.EOF) && ctx.Err() == nil && connect.CodeOf(err) != connect.CodeCanceled {
+				h.log.Error("Daemon session read error", "source", "rpc", "nodeId", dctx.NodeID, "error", err)
+			}
+			break
+		}
+		if _, ok := event.GetEvent().(*services.DaemonEvent_ControlResponse); ok {
+			h.HandleDaemonEvent(ctx, dctx, event)
+			continue
+		}
+		business.push(event)
+	}
+
+	business.close()
+	<-businessDone
+	disconnect()
 }
 
 // Session ports daemonServiceHandlers.session.
@@ -440,49 +498,19 @@ func (h *Handler) Session(ctx context.Context, stream *connect.BidiStream[servic
 	h.log.Info(fmt.Sprintf("Daemon RPC session opened: %s", nodeID), "source", "rpc", "nodeId", nodeID, "generation", generation)
 	go h.onNodeConnect(nodeID)
 
+	var disconnectOnce sync.Once
+	disconnect := func() {
+		disconnectOnce.Do(func() {
+			outbound.close()
+			h.onNodeDisconnect(nodeID, generation)
+			h.log.Info(fmt.Sprintf("Daemon RPC session closed: %s", nodeID), "source", "rpc", "nodeId", nodeID, "generation", generation)
+		})
+	}
+
 	// Keep reading the inbound stream even while business handlers run.
 	// control_responses are handled inline to resolve pending correlated
-	// requests; other events are serialized through businessCh (ports the
-	// TS businessChain promise chain).
-	readerDone := make(chan struct{})
-	go func() {
-		defer close(readerDone)
-
-		business := newEventQueue()
-		businessDone := make(chan struct{})
-		go func() {
-			defer close(businessDone)
-			for {
-				event, ok := business.take()
-				if !ok {
-					return
-				}
-				h.HandleDaemonEvent(context.Background(), dctx, event)
-			}
-		}()
-
-		for {
-			event, err := stream.Receive()
-			if err != nil {
-				if !errors.Is(err, io.EOF) && ctx.Err() == nil && connect.CodeOf(err) != connect.CodeCanceled {
-					h.log.Error("Daemon session read error", "source", "rpc", "nodeId", nodeID, "error", err)
-				}
-				break
-			}
-			if _, ok := event.GetEvent().(*services.DaemonEvent_ControlResponse); ok {
-				h.HandleDaemonEvent(ctx, dctx, event)
-				continue
-			}
-			business.push(event)
-		}
-
-		business.close()
-		<-businessDone
-
-		outbound.close()
-		h.onNodeDisconnect(nodeID, generation)
-		h.log.Info(fmt.Sprintf("Daemon RPC session closed: %s", nodeID), "source", "rpc", "nodeId", nodeID, "generation", generation)
-	}()
+	// requests; other events are serialized through businessCh.
+	go h.runSessionInbound(ctx, dctx, stream, disconnect)
 
 	for {
 		event, ok := outbound.take(ctx)
@@ -494,8 +522,25 @@ func (h *Handler) Session(ctx context.Context, stream *connect.BidiStream[servic
 		}
 	}
 
-	<-readerDone
+	// Run generation-safe disconnect immediately before returning so server-initiated
+	// close (ForceOffline, RevokeConnection, superseded Register, or shutdown) never
+	// deadlocks waiting on a half-open stream.Receive(). Returning closes the HTTP/2
+	// stream (END_STREAM/RST_STREAM), which unblocks the reader goroutine cleanly.
+	disconnect()
 	return nil
+}
+
+func validateRSAPublicKeyPEM(raw string) bool {
+	block, _ := pem.Decode([]byte(raw))
+	if block == nil || block.Type != "PUBLIC KEY" {
+		return false
+	}
+	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return false
+	}
+	rsaKey, ok := parsed.(*rsa.PublicKey)
+	return ok && rsaKey.N.BitLen() >= 2048
 }
 
 // RotateDaemonKeys ports daemonServiceHandlers.rotateDaemonKeys.
@@ -507,7 +552,7 @@ func (h *Handler) RotateDaemonKeys(ctx context.Context, req *connect.Request[ser
 	nodeID := dctx.NodeID
 	newPublicKey := req.Msg.GetNewPublicKey()
 
-	if newPublicKey == "" || !strings.Contains(newPublicKey, "-----BEGIN PUBLIC KEY-----") {
+	if !validateRSAPublicKeyPEM(newPublicKey) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid public key format"))
 	}
 
