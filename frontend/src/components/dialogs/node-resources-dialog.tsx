@@ -50,6 +50,45 @@ function toFiniteNumber(value: number | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
+function toPositiveFiniteNumber(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback
+}
+
+export interface ResourceSliderBounds {
+  min: number
+  max: number
+}
+
+/**
+ * Computes safe slider bounds (`min <= max`) that respect existing overcommit values
+ * and expose overcommit headroom when enabled instead of wedging the slider.
+ */
+export function computeResourceSliderBounds(params: {
+  allocated: number
+  minFloor: number
+  physicalCap: number
+  hardwareTotal: number
+  effectiveMax: number
+  allowOvercommit: boolean
+  overcommitMultiplier?: number
+}): ResourceSliderBounds {
+  const {
+    allocated,
+    minFloor,
+    physicalCap,
+    hardwareTotal,
+    effectiveMax,
+    allowOvercommit,
+    overcommitMultiplier = 4,
+  } = params
+  const min = allocated > 0 ? allocated : minFloor
+  const baseCap = allowOvercommit
+    ? Math.max(physicalCap, hardwareTotal) * overcommitMultiplier
+    : physicalCap
+  const max = Math.max(min, baseCap, effectiveMax)
+  return { min, max }
+}
+
 function getInitialNodeResourcesFormData(node: NodeResourcesDialogNode): NodeResourcesFormData {
   const resources = node.resources || { cpu: 0, memory: 0, disk: 0 }
   const reservedRam = node.reservedRam ?? 1024
@@ -85,9 +124,9 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
   const [formData, setFormData] = useState<NodeResourcesFormData>(() => getInitialNodeResourcesFormData(node))
 
   const nodeResources = node.resources || { cpu: 0, memory: 0, disk: 0 }
-  const hardwareMemory = toFiniteNumber(node.hardware?.memory?.total, toFiniteNumber(nodeResources.memory, 0))
-  const hardwareCores = toFiniteNumber(node.hardware?.cpu?.cores, toFiniteNumber(nodeResources.cpu, 0))
-  const hardwareDisk = toFiniteNumber(node.hardware?.storage?.total, toFiniteNumber(nodeResources.disk, 0))
+  const hardwareMemory = toPositiveFiniteNumber(node.hardware?.memory?.total, toFiniteNumber(nodeResources.memory, 0))
+  const hardwareCores = toPositiveFiniteNumber(node.hardware?.cpu?.cores, toFiniteNumber(nodeResources.cpu, 0))
+  const hardwareDisk = toPositiveFiniteNumber(node.hardware?.storage?.total, toFiniteNumber(nodeResources.disk, 0))
 
   const reservedRam = toFiniteNumber(formData.reservedRam, 0)
   const reservedDisk = toFiniteNumber(formData.reservedDisk, 0)
@@ -108,15 +147,43 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
     : allocatableCoresCap
 
   const allocatedRes = node.allocatedResources || { cpu: 0, memory: 0, disk: 0 }
-  const ramUtilization = effectiveMaxRam > 0 ? (allocatedRes.memory / effectiveMaxRam) * 100 : 0
-  const diskUtilization = effectiveMaxDisk > 0 ? (allocatedRes.disk / effectiveMaxDisk) * 100 : 0
-  const coresUtilization = effectiveMaxCores > 0 ? (allocatedRes.cpu / effectiveMaxCores) * 100 : 0
+  const ramUtilization = effectiveMaxRam > 0 ? Math.min(100, (allocatedRes.memory / effectiveMaxRam) * 100) : 0
+  const diskUtilization = effectiveMaxDisk > 0 ? Math.min(100, (allocatedRes.disk / effectiveMaxDisk) * 100) : 0
+  const coresUtilization = effectiveMaxCores > 0 ? Math.min(100, (allocatedRes.cpu / effectiveMaxCores) * 100) : 0
+
+  const ramBounds = computeResourceSliderBounds({
+    allocated: allocatedRes.memory,
+    minFloor: 512,
+    physicalCap: allocatableRamCap,
+    hardwareTotal: hardwareMemory,
+    effectiveMax: effectiveMaxRam,
+    allowOvercommit: formData.allowMemoryOverallocation,
+    overcommitMultiplier: 2,
+  })
+  const diskBounds = computeResourceSliderBounds({
+    allocated: allocatedRes.disk,
+    minFloor: 1024,
+    physicalCap: allocatableDiskCap,
+    hardwareTotal: hardwareDisk,
+    effectiveMax: effectiveMaxDisk,
+    allowOvercommit: true,
+    overcommitMultiplier: 4,
+  })
+  const coresBounds = computeResourceSliderBounds({
+    allocated: allocatedRes.cpu,
+    minFloor: 0.5,
+    physicalCap: allocatableCoresCap,
+    hardwareTotal: hardwareCores,
+    effectiveMax: effectiveMaxCores,
+    allowOvercommit: formData.allowCpuOverallocation,
+    overcommitMultiplier: 4,
+  })
 
   const portCount = formData.portRangeEnd - formData.portRangeStart + 1
   const reservedPortsArray = formData.reservedPorts
     .split(',')
-    .map(p => Number.parseInt(p.trim()))
-    .filter(p => !Number.isNaN(p))
+    .map((p) => Number.parseInt(p.trim(), 10))
+    .filter((p) => !Number.isNaN(p))
 
   const updateMutation = useMutation({
     mutationFn: async (data: typeof formData) => {
@@ -134,7 +201,7 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
         reservedPorts: reservedPortsArray,
         tags: node.tags,
       }
-      const response = await api.put(`/nodes/${node.id}`, payload)
+      const response = await api.put(`/api/nodes/${node.id}`, payload)
       return response.data
     },
     onSuccess: () => {
@@ -158,13 +225,9 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
   }
 
   const canReduceAllocatable = (type: 'ram' | 'disk' | 'cores') => {
-    const allocatedVal = type === 'ram' ? allocatedRes.memory
-      : type === 'disk' ? allocatedRes.disk
-      : allocatedRes.cpu
-    const newMax = type === 'ram' ? formData.maxAllocatableRam
-      : type === 'disk' ? formData.maxAllocatableDisk
-      : formData.maxAllocatableCores
-    return newMax >= allocatedVal
+    if (type === 'ram') return formData.maxAllocatableRam >= allocatedRes.memory
+    if (type === 'disk') return formData.maxAllocatableDisk >= allocatedRes.disk
+    return formData.maxAllocatableCores >= allocatedRes.cpu
   }
 
   return (
@@ -206,12 +269,14 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
                     </div>
                     <ResourceSlider
                       label="Max RAM"
-                       min={allocatedRes.memory || 512}
-                      max={allocatableRamCap}
+                      min={ramBounds.min}
+                      max={ramBounds.max}
                       value={effectiveMaxRam}
                       onChange={(value) => setFormData({ ...formData, maxAllocatableRam: value })}
                       formatValue={formatMemory}
                       unit="MB"
+                      showAvailable={allocatableRamCap > 0 && ramBounds.max > allocatableRamCap}
+                      available={allocatableRamCap}
                     />
                     <Progress value={ramUtilization} className="h-1.5" />
                     {!canReduceAllocatable('ram') && (
@@ -234,12 +299,14 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
                     </div>
                     <ResourceSlider
                       label="Max Disk"
-                       min={allocatedRes.disk || 1024}
-                      max={allocatableDiskCap}
+                      min={diskBounds.min}
+                      max={diskBounds.max}
                       value={effectiveMaxDisk}
                       onChange={(value) => setFormData({ ...formData, maxAllocatableDisk: value })}
                       formatValue={formatMemory}
                       unit="MB"
+                      showAvailable={allocatableDiskCap > 0 && diskBounds.max > allocatableDiskCap}
+                      available={allocatableDiskCap}
                     />
                     <Progress value={diskUtilization} className="h-1.5" />
                   </div>
@@ -256,12 +323,14 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
                     </div>
                     <ResourceSlider
                       label="Max CPU"
-                       min={allocatedRes.cpu || 0.5}
-                      max={allocatableCoresCap}
+                      min={coresBounds.min}
+                      max={coresBounds.max}
                       value={effectiveMaxCores}
                       onChange={(value) => setFormData({ ...formData, maxAllocatableCores: value })}
                       formatValue={(v) => `${v.toFixed(1)} cores`}
                       step={0.5}
+                      showAvailable={allocatableCoresCap > 0 && coresBounds.max > allocatableCoresCap}
+                      available={allocatableCoresCap}
                     />
                     <Progress value={coresUtilization} className="h-1.5" />
                   </div>
@@ -318,7 +387,7 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
                       min={256}
                       max={8192}
                       value={formData.reservedRam}
-                      onChange={(e) => setFormData({ ...formData, reservedRam: Number.parseInt(e.target.value) || 1024 })}
+                      onChange={(e) => setFormData({ ...formData, reservedRam: Number.parseInt(e.target.value, 10) || 1024 })}
                     />
                     <p className="text-xs text-muted-foreground">Recommended: 1024 MB (1 GB) minimum for OS</p>
                   </div>
@@ -331,7 +400,7 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
                       min={1024}
                       max={102400}
                       value={formData.reservedDisk}
-                      onChange={(e) => setFormData({ ...formData, reservedDisk: Number.parseInt(e.target.value) || 10240 })}
+                      onChange={(e) => setFormData({ ...formData, reservedDisk: Number.parseInt(e.target.value, 10) || 10240 })}
                     />
                     <p className="text-xs text-muted-foreground">Recommended: 10240 MB (10 GB) minimum for OS and daemon</p>
                   </div>
@@ -372,7 +441,7 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
                         min={1024}
                         max={65535}
                         value={formData.portRangeStart}
-                        onChange={(e) => setFormData({ ...formData, portRangeStart: Number.parseInt(e.target.value) || 25565 })}
+                        onChange={(e) => setFormData({ ...formData, portRangeStart: Number.parseInt(e.target.value, 10) || 25565 })}
                       />
                     </div>
                     <div className="grid gap-2">
@@ -383,7 +452,7 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
                         min={1024}
                         max={65535}
                         value={formData.portRangeEnd}
-                        onChange={(e) => setFormData({ ...formData, portRangeEnd: Number.parseInt(e.target.value) || 25665 })}
+                        onChange={(e) => setFormData({ ...formData, portRangeEnd: Number.parseInt(e.target.value, 10) || 25665 })}
                       />
                     </div>
                   </div>

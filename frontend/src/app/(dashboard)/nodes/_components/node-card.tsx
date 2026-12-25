@@ -42,7 +42,10 @@ import { cn } from '@/lib/utils'
 import { formatMemory, ServerStatus } from '@aelion/shared'
 import { formatNodeSessionUptime } from '@/lib/node-session'
 import {
+  getNodeAllocatableDiskMb,
   getNodeAllocatableMemoryMb,
+  getNodeDiskWarningThreshold,
+  getNodeHostDisk,
   getNodeHostMemory,
   getNodeMemoryWarningThreshold,
 } from '@/lib/node-capacity'
@@ -78,6 +81,13 @@ const statusConfig: Record<string | number, { color: string; variant: 'default' 
   maintenance: { color: 'bg-warning', variant: 'outline' },
 }
 
+function getUsageToneClass(percent: number | null | undefined, warningAt: number): string {
+  if (percent == null) return 'text-muted-foreground'
+  if (percent >= warningAt + 10) return 'text-destructive'
+  if (percent >= warningAt) return 'text-warning'
+  return 'text-muted-foreground'
+}
+
 export function NodeCard({ node, servers, canUpdate, canDelete, onInventory, onEdit, onDelete, onAuth, onRemoteConfig, onResources }: NodeCardProps) {
   const runningServers = servers.filter((s) => getServerDisplayStatus(s) === ServerStatus.RUNNING).length
   const sessionUptimeLabel = formatNodeSessionUptime(node)
@@ -90,8 +100,10 @@ export function NodeCard({ node, servers, canUpdate, canDelete, onInventory, onE
   const memoryWarningAt = getNodeMemoryWarningThreshold(node)
   
   const diskUsed = node.allocatedResources?.disk || 0
-  const diskTotal = node.resources?.disk || 0
+  const diskTotal = getNodeAllocatableDiskMb(node)
   const diskPercent = diskTotal > 0 ? (diskUsed / diskTotal) * 100 : 0
+  const hostDisk = getNodeHostDisk(node)
+  const diskWarningAt = getNodeDiskWarningThreshold(node)
 
   const cpuCores = node.resources?.cpu || node.hardware?.cpu?.cores || 0
   const displayStatus = node.liveStatus || (node.isConnected ? 'online' : 'offline')
@@ -269,16 +281,12 @@ export function NodeCard({ node, servers, canUpdate, canDelete, onInventory, onE
         {/* Usage Bars */}
         <div className="space-y-2">
           <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground w-14">Alloc</span>
-            <Progress value={memoryPercent} className="h-1.5 flex-1" />
+            <span className="text-xs text-muted-foreground w-16 shrink-0">Alloc</span>
+            <Progress value={Math.min(100, memoryPercent)} className="h-1.5 flex-1" />
             <span
               className={cn(
                 'w-16 text-right text-xs tabular-nums',
-                memoryPercent >= memoryWarningAt + 10
-                  ? 'text-destructive'
-                  : memoryPercent >= memoryWarningAt
-                    ? 'text-warning'
-                    : 'text-muted-foreground',
+                getUsageToneClass(memoryPercent, memoryWarningAt),
               )}
             >
               {memoryPercent.toFixed(0)}%
@@ -286,16 +294,12 @@ export function NodeCard({ node, servers, canUpdate, canDelete, onInventory, onE
           </div>
           {hostMemory ? (
             <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground w-14">Host</span>
-              <Progress value={hostMemory.usedPercent ?? 0} className="h-1.5 flex-1" />
+              <span className="text-xs text-muted-foreground w-16 shrink-0">Host</span>
+              <Progress value={Math.min(100, hostMemory.usedPercent ?? 0)} className="h-1.5 flex-1" />
               <span
                 className={cn(
                   'w-16 text-right text-xs tabular-nums',
-                  hostMemory.usedPercent != null && hostMemory.usedPercent >= memoryWarningAt + 10
-                    ? 'text-destructive'
-                    : hostMemory.usedPercent != null && hostMemory.usedPercent >= memoryWarningAt
-                      ? 'text-warning'
-                      : 'text-muted-foreground',
+                  getUsageToneClass(hostMemory.usedPercent, memoryWarningAt),
                 )}
               >
                 {hostMemory.usedPercent != null ? `${hostMemory.usedPercent.toFixed(0)}%` : '-'}
@@ -303,12 +307,31 @@ export function NodeCard({ node, servers, canUpdate, canDelete, onInventory, onE
             </div>
           ) : null}
           <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground w-14">Disk</span>
-            <Progress value={diskPercent} className="h-1.5 flex-1" />
-            <span className="text-xs text-muted-foreground w-16 text-right">
+            <span className="text-xs text-muted-foreground w-16 shrink-0">Disk</span>
+            <Progress value={Math.min(100, diskPercent)} className="h-1.5 flex-1" />
+            <span
+              className={cn(
+                'w-16 text-right text-xs tabular-nums',
+                getUsageToneClass(diskPercent, diskWarningAt),
+              )}
+            >
               {diskPercent.toFixed(0)}%
             </span>
           </div>
+          {hostDisk ? (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground w-16 shrink-0">Host disk</span>
+              <Progress value={Math.min(100, hostDisk.usedPercent ?? 0)} className="h-1.5 flex-1" />
+              <span
+                className={cn(
+                  'w-16 text-right text-xs tabular-nums',
+                  getUsageToneClass(hostDisk.usedPercent, diskWarningAt),
+                )}
+              >
+                {hostDisk.usedPercent != null ? `${hostDisk.usedPercent.toFixed(0)}%` : '-'}
+              </span>
+            </div>
+          ) : null}
         </div>
 
         {/* Live System Info (only when connected) */}
@@ -334,6 +357,13 @@ export function NodeCard({ node, servers, canUpdate, canDelete, onInventory, onE
                 <Activity className="h-3 w-3 text-muted-foreground" />
                 <span className="text-muted-foreground">Free:</span>
                 <span className="font-medium">{formatMemory(node.hardware.memory.available)}</span>
+              </div>
+            )}
+            {hostDisk?.available != null && (
+              <div className="flex items-center gap-1.5">
+                <HardDrive className="h-3 w-3 text-muted-foreground" />
+                <span className="text-muted-foreground">Disk free:</span>
+                <span className="font-medium">{formatMemory(hostDisk.available)}</span>
               </div>
             )}
             {node.hardware?.java && node.hardware.java.length > 0 && (

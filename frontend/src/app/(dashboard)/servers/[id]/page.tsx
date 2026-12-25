@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { useQueryClient } from '@tanstack/react-query'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, usePathname, useRouter } from 'next/navigation'
 import { useState, useEffect, useRef } from 'react'
 import { useSessionTab } from '@/hooks/use-session-tab'
 import { useConsoleCommandHistory } from '@/hooks/use-console-command-history'
@@ -20,6 +20,7 @@ import {
 import { ConnectError } from '@connectrpc/connect'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { getIdempotencyKey } from '@/lib/idempotency'
+import { resolveDynamicRouteParam } from '@/lib/route-param'
 import {
   useConsoleStream,
   usePanelSubscription,
@@ -217,10 +218,12 @@ interface ServerDetailResponse extends Omit<Server, 'createdAt' | 'updatedAt' | 
 export default function ServerDetailPage() {
   const queryClient = useQueryClient()
   const params = useParams()
+  const pathname = usePathname()
   const router = useRouter()
   const { checkPermission } = usePermission()
   const canEditTags = checkPermission('tags.update')
-  const serverId = params.id as string
+  const serverId = resolveDynamicRouteParam(params.id, pathname, 'servers')
+  const hasServerId = Boolean(serverId)
   const userId = useAuthStore((state) => state.user?.id)
   const touchRecentServer = useRecentServersStore((state) => state.touch)
   const removeRecentServer = useRecentServersStore((state) => state.remove)
@@ -246,6 +249,7 @@ export default function ServerDetailPage() {
 
   const { data: server, isLoading, error, refetch, isError } = useQuery({
     queryKey: ['server', serverId],
+    enabled: hasServerId,
     queryFn: async () => {
       const response = await api.get<ApiResponse<ServerDetailResponse>>(`/api/servers/${serverId}`)
       const data = response.data.data
@@ -255,21 +259,21 @@ export default function ServerDetailPage() {
   })
 
   useEffect(() => {
-    if (!userId || !server?.id || !server.name || serverId === '__dynamic__') return
+    if (!userId || !server?.id || !server.name || !hasServerId) return
     touchRecentServer(userId, { id: server.id, name: server.name })
-  }, [userId, server?.id, server?.name, serverId, touchRecentServer])
+  }, [userId, server?.id, server?.name, hasServerId, touchRecentServer])
 
   useEffect(() => {
-    if (!userId || !isError || !isNotFoundError(error) || !serverId || serverId === '__dynamic__') return
+    if (!userId || !isError || !isNotFoundError(error) || !hasServerId) return
     removeRecentServer(userId, serverId)
-  }, [userId, isError, error, serverId, removeRecentServer])
+  }, [userId, isError, error, hasServerId, serverId, removeRecentServer])
 
   const isProxyServer = softwareIsProxy(server?.software)
 
   // Non-proxy servers only show the Proxy tab when registered under a proxy.
   const { data: proxyParents = [] } = useQuery({
     queryKey: ['proxy-parents', serverId],
-    enabled: Boolean(server) && !isProxyServer,
+    enabled: hasServerId && Boolean(server) && !isProxyServer,
     queryFn: async () => {
       const response = await api.get<ApiResponse<unknown[]>>(`/api/servers/${serverId}/proxy-parents`)
       return response.data.data ?? []
@@ -317,10 +321,10 @@ export default function ServerDetailPage() {
         toast.error('Console stream disconnected. Reconnecting automatically…')
       }
     },
-  })
+  }, hasServerId)
 
   usePanelSubscription(
-    { serverIds: [serverId] },
+    { serverIds: hasServerId ? [serverId] : [], enabled: hasServerId },
     {
       onServerStatus: (data) => {
         if (data.serverId !== serverId) return
@@ -449,7 +453,7 @@ export default function ServerDetailPage() {
     }
   }
 
-  if (isLoading) {
+  if (!hasServerId || isLoading) {
     return <ServerDetailLoading />
   }
 

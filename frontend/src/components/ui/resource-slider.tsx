@@ -45,6 +45,7 @@ export function ResourceSlider({
   presets,
   className,
 }: ResourceSliderProps) {
+  const safeMax = Math.max(min, max)
   const [inputValue, setInputValue] = React.useState(String(value))
   const [isFocused, setIsFocused] = React.useState(false)
 
@@ -66,14 +67,14 @@ export function ResourceSlider({
 
   const handleInputBlur = () => {
     setIsFocused(false)
-    let newValue = parseInt(inputValue, 10)
-    
-    if (isNaN(newValue)) {
+    let newValue = step < 1 ? Number.parseFloat(inputValue) : Number.parseInt(inputValue, 10)
+
+    if (Number.isNaN(newValue)) {
       newValue = value
     } else {
-      newValue = Math.max(min, Math.min(max, newValue))
+      newValue = Math.max(min, Math.min(safeMax, newValue))
     }
-    
+
     onChange(newValue)
     setInputValue(String(newValue))
   }
@@ -85,6 +86,10 @@ export function ResourceSlider({
   }
 
   const isOverAllocated = showAvailable && available !== undefined && value > available
+  const availableOffsetPercent =
+    available !== undefined && safeMax > min
+      ? Math.max(0, Math.min(100, ((available - min) / (safeMax - min)) * 100))
+      : 0
 
   return (
     <div className={cn('space-y-3', className)}>
@@ -93,13 +98,14 @@ export function ResourceSlider({
         <div className="flex items-center gap-2">
           <Input
             type="number"
+            aria-label={label}
             value={inputValue}
             onChange={handleInputChange}
             onFocus={() => setIsFocused(true)}
             onBlur={handleInputBlur}
             onKeyDown={handleKeyDown}
             min={min}
-            max={max}
+            max={safeMax}
             step={step}
             disabled={disabled}
             className={cn(
@@ -117,7 +123,7 @@ export function ResourceSlider({
           value={[value]}
           onValueChange={handleSliderChange}
           min={min}
-          max={max}
+          max={safeMax}
           step={step}
           disabled={disabled}
           className={cn(
@@ -125,11 +131,11 @@ export function ResourceSlider({
             isOverAllocated && '**:data-[slot=slider-range]:bg-warning'
           )}
         />
-        
+
         {showAvailable && available !== undefined && (
-          <div 
+          <div
             className="absolute top-1/2 -translate-y-1/2 w-0.5 h-4 bg-success/70 pointer-events-none"
-            style={{ left: `${(available / max) * 100}%` }}
+            style={{ left: `${availableOffsetPercent}%` }}
             title={`Available: ${formatValue ? formatValue(available) : available}${unit}`}
           />
         )}
@@ -152,10 +158,10 @@ export function ResourceSlider({
             </span>
           ) : (
             <span className="text-muted-foreground/60">
-              {formatValue ? formatValue(max) : `${max}${unit}`} max
+              {formatValue ? formatValue(safeMax) : `${safeMax}${unit}`} max
             </span>
           )}
-          <span>{formatValue ? formatValue(max) : `${max}${unit}`}</span>
+          <span>{formatValue ? formatValue(safeMax) : `${safeMax}${unit}`}</span>
         </div>
       )}
 

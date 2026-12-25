@@ -2,10 +2,11 @@
 
 import { useState, useMemo } from 'react'
 import Link from 'next/link'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, usePathname, useRouter } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { usePanelSubscription } from '@/lib/rpc'
+import { resolveDynamicRouteParam } from '@/lib/route-param'
 import { useSessionTab } from '@/hooks/use-session-tab'
 import { Button } from '@/components/ui/button'
 import {
@@ -58,7 +59,7 @@ import {
 import { cn } from '@/lib/utils'
 import { formatMemory, formatDuration, ServerStatus } from '@aelion/shared'
 import { formatNodeSessionUptime } from '@/lib/node-session'
-import { getNodeAllocatableMemoryMb } from '@/lib/node-capacity'
+import { getNodeAllocatableDiskMb, getNodeAllocatableMemoryMb } from '@/lib/node-capacity'
 import { normalizeServersFromApi, getServerDisplayStatus, getServerDisplayStatusRaw } from '@/lib/server-normalize'
 import { buildNodeMetricStripItems } from './node-metric-strip'
 import { usePermission } from '@/hooks/use-permission'
@@ -95,7 +96,9 @@ const statusConfig: Record<number, { color: string; bgColor: string; label: stri
 
 export default function NodeDetailPage() {
   const params = useParams<{ id: string }>()
-  const id = params.id
+  const pathname = usePathname()
+  const id = resolveDynamicRouteParam(params.id, pathname, 'nodes')
+  const hasNodeId = Boolean(id)
   const router = useRouter()
   const queryClient = useQueryClient()
   const { checkPermission } = usePermission()
@@ -114,6 +117,7 @@ export default function NodeDetailPage() {
 
   const { data: node, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['node', id],
+    enabled: hasNodeId,
     queryFn: async () => {
       const response = await api.get(`/api/nodes/${id}`)
       return response.data.data as NodeData
@@ -123,6 +127,7 @@ export default function NodeDetailPage() {
 
   const { data: servers = [] } = useQuery({
     queryKey: ['servers', 'node', id],
+    enabled: hasNodeId,
     queryFn: async () => {
       const response = await api.get('/api/servers')
       const allServers = response.data.data as ServerData[]
@@ -131,7 +136,7 @@ export default function NodeDetailPage() {
   })
 
   usePanelSubscription(
-    { nodeIds: [id] },
+    { nodeIds: hasNodeId ? [id] : [], enabled: hasNodeId },
     {
       onNodeStatus: (data) => {
         if (data.nodeId === id) {
@@ -170,10 +175,11 @@ export default function NodeDetailPage() {
     const memoryAllocated = Math.max(0, allocatedResources.memory)
     const diskAllocated = Math.max(0, allocatedResources.disk)
     const allocatableMemory = getNodeAllocatableMemoryMb(node)
+    const allocatableDisk = getNodeAllocatableDiskMb(node)
     return {
       cpu: resources.cpu > 0 ? Math.min(100, (cpuAllocated / resources.cpu) * 100) : 0,
       memory: allocatableMemory > 0 ? Math.min(100, (memoryAllocated / allocatableMemory) * 100) : 0,
-      disk: resources.disk > 0 ? Math.min(100, (diskAllocated / resources.disk) * 100) : 0,
+      disk: allocatableDisk > 0 ? Math.min(100, (diskAllocated / allocatableDisk) * 100) : 0,
     }
   }, [node])
 
@@ -211,7 +217,7 @@ export default function NodeDetailPage() {
     })
   }, [node, serverStats, resourceUsage, liveMemoryUsage, liveDiskUsage])
 
-  if (isLoading) {
+  if (!hasNodeId || isLoading) {
     return <NodeDetailSkeleton />
   }
 
@@ -427,7 +433,7 @@ export default function NodeDetailPage() {
                       <span>Disk Space</span>
                     </div>
                     <span className="font-medium">
-                      {formatMemory(node.allocatedResources.disk)} / {formatMemory(node.resources.disk)}
+                      {formatMemory(node.allocatedResources.disk)} / {formatMemory(getNodeAllocatableDiskMb(node))}
                     </span>
                   </div>
                   <Progress value={resourceUsage.disk} className="h-1.5" />

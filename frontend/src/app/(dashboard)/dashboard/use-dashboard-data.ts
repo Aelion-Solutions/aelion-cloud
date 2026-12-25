@@ -2,11 +2,12 @@ import { useQuery } from '@tanstack/react-query'
 import type { ApiResponse, JobData, JobStats, Server as CloudServer, RestServerGroup, User } from '@aelion/shared'
 import type { NodeApiResponse } from '@/types/api-responses'
 import { api } from '@/lib/api'
-import { getNodeAllocatableMemoryMb } from '@/lib/node-capacity'
+import { getNodeAllocatableDiskMb, getNodeAllocatableMemoryMb } from '@/lib/node-capacity'
 import { normalizeServersFromApi, getServerDisplayStatus, type NormalizedServer } from '@/lib/server-normalize'
 import { JobStatus, ServerStatus } from '@aelion/shared'
 import { useMemo } from 'react'
 import {
+  computeHostDisk,
   computeHostMemory,
   getMemoryThresholds,
   getPlatformStatus,
@@ -117,7 +118,8 @@ export function useDashboardData(permissions: DashboardPermissions) {
     const memoryPercent = allocatableMemory > 0 ? (allocatedMemory / allocatableMemory) * 100 : 0
     const { memoryWarningAt, memoryCriticalAt } = getMemoryThresholds(nodes)
     const hostMemory = computeHostMemory(nodes)
-    const totalDisk = nodes?.reduce((t, n) => t + (n.resources?.disk || 0), 0) ?? 0
+    const hostDisk = computeHostDisk(nodes)
+    const totalDisk = nodes?.reduce((t, n) => t + getNodeAllocatableDiskMb(n), 0) ?? 0
     const allocatedDisk = nodes?.reduce((t, n) => t + (n.allocatedResources?.disk || 0), 0) ?? 0
     const diskPercent = totalDisk > 0 ? (allocatedDisk / totalDisk) * 100 : 0
     const totalPlayers = servers?.reduce((t, s) => t + (s.currentPlayers || 0), 0) ?? 0
@@ -152,6 +154,7 @@ export function useDashboardData(permissions: DashboardPermissions) {
       memoryWarningAt,
       memoryCriticalAt,
       hostMemory,
+      hostDisk,
       totalDisk,
       allocatedDisk,
       diskPercent,
