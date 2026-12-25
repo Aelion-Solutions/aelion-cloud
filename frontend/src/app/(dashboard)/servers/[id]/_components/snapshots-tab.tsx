@@ -188,8 +188,8 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
     onSuccess: () => {
       toast.success('Snapshot created')
       setCreateDialogOpen(false)
-      queryClient.invalidateQueries({ queryKey: ['server-backups', serverId] })
-      queryClient.invalidateQueries({ queryKey: ['backup-stats', serverId] })
+      void queryClient.invalidateQueries({ queryKey: ['server-backups', serverId] })
+      void queryClient.invalidateQueries({ queryKey: ['backup-stats', serverId] })
     },
     onError: (error: unknown) => {
       toast.error(
@@ -210,7 +210,7 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
       toast.success('Snapshot settings updated')
       setScheduleEditing(false)
       setOffsiteEditing(false)
-      queryClient.invalidateQueries({ queryKey: ['backup-settings', serverId] })
+      void queryClient.invalidateQueries({ queryKey: ['backup-settings', serverId] })
     },
     onError: (error: unknown) => {
       toast.error(
@@ -226,8 +226,8 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
     onSuccess: () => {
       toast.success('Snapshot deleted')
       setDeleteConfirmId(null)
-      queryClient.invalidateQueries({ queryKey: ['server-backups', serverId] })
-      queryClient.invalidateQueries({ queryKey: ['backup-stats', serverId] })
+      void queryClient.invalidateQueries({ queryKey: ['server-backups', serverId] })
+      void queryClient.invalidateQueries({ queryKey: ['backup-stats', serverId] })
     },
     onError: (error: unknown) => {
       toast.error(
@@ -485,7 +485,7 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
                             ...prev,
                             intervalMinutes: Math.max(
                               SNAPSHOT_INTERVAL_MIN,
-                              parseInt(e.target.value, 10) || SNAPSHOT_INTERVAL_MIN,
+                              Number.parseInt(e.target.value, 10) || SNAPSHOT_INTERVAL_MIN,
                             ),
                           }))
                         }
@@ -765,7 +765,7 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
           serverId={serverId}
           snapshotId={selectedSnapshotId}
           onSuccess={() => {
-            queryClient.invalidateQueries({ queryKey: ['server-backups', serverId] })
+            void queryClient.invalidateQueries({ queryKey: ['server-backups', serverId] })
           }}
         />
       )}

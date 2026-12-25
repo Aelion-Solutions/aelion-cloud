@@ -105,8 +105,8 @@ function getEnvString(key: string, fallback: string): string {
 function getEnvNumber(key: string, fallback: number): number {
   const value = getEnvString(key, '')
   if (!value) return fallback
-  const parsed = parseInt(value, 10)
-  return isNaN(parsed) ? fallback : parsed
+  const parsed = Number.parseInt(value, 10)
+  return Number.isNaN(parsed) ? fallback : parsed
 }
 
 function getEnvBoolean(key: string, fallback: boolean): boolean {

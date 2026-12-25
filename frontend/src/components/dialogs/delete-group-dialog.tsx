@@ -38,7 +38,7 @@ export function DeleteGroupDialog({ group, serverCount, open, onOpenChange }: De
     onSuccess: async () => {
       toast.success('Servers released from group')
       await queryClient.refetchQueries({ queryKey: ['servers'] })
-      queryClient.invalidateQueries({ queryKey: ['groups'] })
+      void queryClient.invalidateQueries({ queryKey: ['groups'] })
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to release servers'))
@@ -56,7 +56,7 @@ export function DeleteGroupDialog({ group, serverCount, open, onOpenChange }: De
     },
     onSuccess: () => {
       toast.success('Server group deleted successfully')
-      queryClient.invalidateQueries({ queryKey: ['groups'] })
+      void queryClient.invalidateQueries({ queryKey: ['groups'] })
       onOpenChange(false)
     },
     onError: (error: unknown) => {

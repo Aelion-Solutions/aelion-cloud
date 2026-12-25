@@ -15,12 +15,12 @@ interface ClientLogOptions {
 export const clientLogger = {
   warn(message: string, context?: Record<string, unknown>) {
     console.warn(message, context)
-    sendLog({ level: 'warn', message, context })
+    void sendLog({ level: 'warn', message, context })
   },
 
   error(message: string, context?: Record<string, unknown>, error?: Error) {
     console.error(message, context, error)
-    sendLog({
+    void sendLog({
       level: 'error',
       message,
       context,
@@ -30,7 +30,7 @@ export const clientLogger = {
 
   fatal(message: string, context?: Record<string, unknown>, error?: Error) {
     console.error('[FATAL]', message, context, error)
-    sendLog({
+    void sendLog({
       level: 'fatal',
       message,
       context,

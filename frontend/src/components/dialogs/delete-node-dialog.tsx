@@ -35,7 +35,7 @@ export function DeleteNodeDialog({ node, open, onOpenChange }: DeleteNodeDialogP
     },
     onSuccess: () => {
       toast.success('Node deleted successfully')
-      queryClient.invalidateQueries({ queryKey: ['nodes'] })
+      void queryClient.invalidateQueries({ queryKey: ['nodes'] })
       onOpenChange(false)
     },
     onError: (error: unknown) => {

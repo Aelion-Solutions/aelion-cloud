@@ -57,7 +57,7 @@ export function TemplateFileManagerDialog({ template, open, onOpenChange }: Temp
       } else {
         toast.success('Template sync queued')
       }
-      queryClient.invalidateQueries({ queryKey: ['templates'] })
+      void queryClient.invalidateQueries({ queryKey: ['templates'] })
       setHasChanges(false)
       setShowSyncPrompt(false)
       onOpenChange(false)
@@ -73,7 +73,7 @@ export function TemplateFileManagerDialog({ template, open, onOpenChange }: Temp
     },
     onSuccess: () => {
       toast.success('Entry point updated')
-      queryClient.invalidateQueries({ queryKey: ['templates'] })
+      void queryClient.invalidateQueries({ queryKey: ['templates'] })
       setHasChanges(true)
     },
     onError: (error: unknown) => {

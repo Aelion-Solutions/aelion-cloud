@@ -29,9 +29,9 @@ export function hexToOklch(hex: string): OklchColor | null {
   if (!/^[0-9A-Fa-f]{6}$/.test(hex)) return null
   
   // Convert hex to RGB (0-1 range)
-  const r = parseInt(hex.slice(0, 2), 16) / 255
-  const g = parseInt(hex.slice(2, 4), 16) / 255
-  const b = parseInt(hex.slice(4, 6), 16) / 255
+  const r = Number.parseInt(hex.slice(0, 2), 16) / 255
+  const g = Number.parseInt(hex.slice(2, 4), 16) / 255
+  const b = Number.parseInt(hex.slice(4, 6), 16) / 255
   
   // Convert sRGB to linear RGB
   const toLinear = (c: number) => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)

@@ -106,8 +106,8 @@ export function JobsTab({ enabled }: JobsTabProps) {
     },
     onSuccess: () => {
       toast.success('Job cancelled successfully')
-      queryClient.invalidateQueries({ queryKey: ['jobs'] })
-      queryClient.invalidateQueries({ queryKey: ['job-stats'] })
+      void queryClient.invalidateQueries({ queryKey: ['jobs'] })
+      void queryClient.invalidateQueries({ queryKey: ['job-stats'] })
     },
     onError: () => {
       toast.error('Failed to cancel job')
@@ -120,8 +120,8 @@ export function JobsTab({ enabled }: JobsTabProps) {
     },
     onSuccess: () => {
       toast.success('Old jobs cleaned up successfully')
-      queryClient.invalidateQueries({ queryKey: ['jobs'] })
-      queryClient.invalidateQueries({ queryKey: ['job-stats'] })
+      void queryClient.invalidateQueries({ queryKey: ['jobs'] })
+      void queryClient.invalidateQueries({ queryKey: ['job-stats'] })
     },
     onError: () => {
       toast.error('Failed to cleanup jobs')
@@ -139,8 +139,8 @@ export function JobsTab({ enabled }: JobsTabProps) {
     onSuccess: (data) => {
       const total = (data?.recovered ?? 0) + (data?.processingRecovered ?? 0)
       toast.success(total > 0 ? `Recovered ${total} stale job(s)` : 'No stale jobs found')
-      queryClient.invalidateQueries({ queryKey: ['jobs'] })
-      queryClient.invalidateQueries({ queryKey: ['job-stats'] })
+      void queryClient.invalidateQueries({ queryKey: ['jobs'] })
+      void queryClient.invalidateQueries({ queryKey: ['job-stats'] })
     },
     onError: () => {
       toast.error('Failed to recover stale jobs')

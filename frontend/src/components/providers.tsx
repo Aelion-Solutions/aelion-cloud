@@ -38,7 +38,7 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
   const connectionStatus = useConnectionStore((state) => state.status)
 
   useEffect(() => {
-    initializeSettings()
+    void initializeSettings()
     
     // Setup global error handler for client-side logging
     setupGlobalErrorHandler()
@@ -49,7 +49,7 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
 
     // Once hydrated, validate the session if user appears to be logged in
     if (isAuthenticated) {
-      validateSession().finally(() => {
+      void validateSession().finally(() => {
         queueMicrotask(() => {
           setIsReady(true)
         })

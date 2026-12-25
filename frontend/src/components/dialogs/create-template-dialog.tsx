@@ -146,7 +146,7 @@ export function CreateTemplateDialog({ open, onOpenChange }: CreateTemplateDialo
     },
     onSuccess: () => {
       toast.success('Template created successfully')
-      queryClient.invalidateQueries({ queryKey: ['templates'] })
+      void queryClient.invalidateQueries({ queryKey: ['templates'] })
       onOpenChange(false)
       resetForm()
     },

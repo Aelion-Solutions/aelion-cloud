@@ -195,7 +195,7 @@ export default function SetupPage() {
       }
     }
 
-    checkSetup()
+    void checkSetup()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -241,7 +241,7 @@ export default function SetupPage() {
     const idx = STEPS.findIndex(s => s.id === currentStep)
     if (idx < STEPS.length - 1) {
       if (currentStep === 'security') {
-        handleSubmit()
+        void handleSubmit()
       } else {
         const nextStep = currentStep === 'connection' ? 'welcome' : STEPS[idx + 1].id
         setCurrentStep(nextStep)

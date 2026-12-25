@@ -73,8 +73,8 @@ export function NodeRemoteConfigDialog({ node, open, onOpenChange }: NodeRemoteC
           : 'Configuration saved (daemon offline)'
       )
       setDraftConfig(null)
-      refetch()
-      queryClient.invalidateQueries({ queryKey: ['nodes'] })
+      void refetch()
+      void queryClient.invalidateQueries({ queryKey: ['nodes'] })
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to save configuration'))
@@ -88,7 +88,7 @@ export function NodeRemoteConfigDialog({ node, open, onOpenChange }: NodeRemoteC
     },
     onSuccess: () => {
       toast.success('Configuration pushed to daemon')
-      refetch()
+      void refetch()
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to push configuration'))

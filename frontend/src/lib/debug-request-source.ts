@@ -6,12 +6,23 @@ function isDebugSourceEnabled(): boolean {
   return process.env.NODE_ENV !== 'production'
 }
 
+function trimEdgeDashes(value: string): string {
+  let start = 0
+  let end = value.length
+  while (start < end && value.charCodeAt(start) === 45) {
+    start++
+  }
+  while (end > start && value.charCodeAt(end - 1) === 45) {
+    end--
+  }
+  return value.slice(start, end)
+}
+
 function sanitizeToken(value: string): string {
-  return value
+  const collapsed = value
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 64)
+  return trimEdgeDashes(collapsed).slice(0, 64)
 }
 
 function normalizePathSegment(segment: string): string {

@@ -120,7 +120,7 @@ export function MailTab({ enabled }: MailTabProps) {
                 id="mailPort"
                 type="number"
                 value={mail.port}
-                onChange={(e) => handleChange('port', parseInt(e.target.value) || 587)}
+                onChange={(e) => handleChange('port', Number.parseInt(e.target.value) || 587)}
                 placeholder="587"
                 disabled={!mail.enabled}
               />

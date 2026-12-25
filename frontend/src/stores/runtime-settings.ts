@@ -182,7 +182,7 @@ export const useRuntimeSettingsStore = create<RuntimeSettingsState>((set, get) =
         const cacheAge = Date.now() - state.lastFetchedAt
         if (cacheAge < CACHE_MAX_AGE) {
           // Refresh in background anyway
-          state.fetchSettings()
+          void state.fetchSettings()
           return
         }
       }

@@ -82,7 +82,7 @@ const TOKEN_REFRESH_MARGIN_MS = 60 * 1000
 function parseExpiresAt(expiresAt: string | undefined): number | null {
   if (!expiresAt) return null
   const date = new Date(expiresAt)
-  return isNaN(date.getTime()) ? null : date.getTime()
+  return Number.isNaN(date.getTime()) ? null : date.getTime()
 }
 
 async function parseAuthResponse<T>(response: Response): Promise<T> {
@@ -196,7 +196,7 @@ export const useAuthStore = create<AuthState>()(
         // Don't refresh if refresh token has expired (based on stored expiry time)
         if (refreshTokenExpiresAt && Date.now() > refreshTokenExpiresAt) {
           console.log('Refresh token expired, logging out')
-          get().logout()
+          void get().logout()
           return false
         }
 
@@ -232,7 +232,7 @@ export const useAuthStore = create<AuthState>()(
 
               if (response.status === 401) {
                 // Token is invalid, log out
-                get().logout()
+                void get().logout()
               }
 
               return false
@@ -273,14 +273,14 @@ export const useAuthStore = create<AuthState>()(
         
         if (delay <= 0) {
           // Token already needs refresh, do it now
-          state.refreshAccessToken()
+          void state.refreshAccessToken()
           return
         }
         
         // Schedule refresh
         const timerId = setTimeout(() => {
           if (get().isAuthenticated) {
-            get().refreshAccessToken()
+            void get().refreshAccessToken()
           }
         }, delay)
         

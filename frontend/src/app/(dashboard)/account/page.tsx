@@ -138,11 +138,11 @@ export default function AccountSettingsPage() {
   }, [currentSessionId])
 
   useEffect(() => {
-    fetchApiKeys()
+    void fetchApiKeys()
   }, [fetchApiKeys])
 
   useEffect(() => {
-    fetchApiKeyPermissions()
+    void fetchApiKeyPermissions()
   }, [fetchApiKeyPermissions])
 
   useEffect(() => {
@@ -156,7 +156,7 @@ export default function AccountSettingsPage() {
   }, [permissionCategories, selectedApiKeyPermissions.length])
 
   useEffect(() => {
-    fetchSessions()
+    void fetchSessions()
   }, [fetchSessions])
 
   const handleRevokeSession = async (sessionId: string) => {
@@ -293,7 +293,7 @@ export default function AccountSettingsPage() {
       setNewlyCreatedKey(response.data.data.key)
       setNewKeyName('')
       setNewKeyExpiry('')
-      fetchApiKeys()
+      void fetchApiKeys()
       toast.success('API key created successfully')
     } catch (error: unknown) {
       toast.error(getApiErrorMessage(error, 'Failed to create API key'))
@@ -305,7 +305,7 @@ export default function AccountSettingsPage() {
   const handleDeleteApiKey = async (keyId: string) => {
     try {
       await api.delete(`/api/users/me/api-keys/${keyId}`)
-      fetchApiKeys()
+      void fetchApiKeys()
       toast.success('API key deleted')
     } catch (error: unknown) {
       const err = error as { response?: { data?: { error?: { message?: string } } } }
@@ -314,7 +314,7 @@ export default function AccountSettingsPage() {
   }
 
   const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text)
+    void navigator.clipboard.writeText(text)
     toast.success('Copied to clipboard')
   }
 

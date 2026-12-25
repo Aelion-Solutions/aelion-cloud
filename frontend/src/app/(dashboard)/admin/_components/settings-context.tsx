@@ -273,7 +273,7 @@ export function SettingsProvider({ children }: SettingsProviderProps) {
         })
         // Refetch runtime settings if branding was saved
         if (saved.includes('branding')) {
-          refetchRuntimeSettings()
+          void refetchRuntimeSettings()
         }
         if (saved.includes('serverDefaults')) {
           void queryClient.invalidateQueries({ queryKey: ['server-defaults'] })

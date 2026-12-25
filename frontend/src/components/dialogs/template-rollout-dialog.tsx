@@ -46,7 +46,7 @@ export function TemplateRolloutDialog({ group, mode, open, onOpenChange }: Templ
 
     if (syncJob.status === JobStatus.COMPLETED) {
       toast.success('Template sync completed', {description: 'Rollout started...'})
-      queryClient.invalidateQueries({ queryKey: ['groups'] })
+      void queryClient.invalidateQueries({ queryKey: ['groups'] })
       setPendingSyncJobId(null)
       onOpenChange(false)
     } else if (syncJob.status === JobStatus.FAILED) {
@@ -73,8 +73,8 @@ export function TemplateRolloutDialog({ group, mode, open, onOpenChange }: Templ
       return response.data.data
     },
     onSuccess: (data, rolloutMode) => {
-      queryClient.invalidateQueries({ queryKey: ['groups'] })
-      queryClient.invalidateQueries({ queryKey: ['servers'] })
+      void queryClient.invalidateQueries({ queryKey: ['groups'] })
+      void queryClient.invalidateQueries({ queryKey: ['servers'] })
       if (data?.needsSync && data.syncJobId) {
         setPendingSyncJobId(data.syncJobId)
         toast.info('Template sync started', {

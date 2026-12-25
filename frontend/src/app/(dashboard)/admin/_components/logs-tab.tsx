@@ -286,16 +286,16 @@ export function LogsTab({ enabled }: LogsTabProps) {
   // Initial fetch
   useEffect(() => {
     if (enabled) {
-      fetchStats()
+      void fetchStats()
     }
   }, [enabled, fetchStats])
 
   useEffect(() => {
     if (!enabled) return
     if (activeTab === 'system') {
-      fetchSystemLogs(0)
+      void fetchSystemLogs(0)
     } else {
-      fetchAuditLogs(0)
+      void fetchAuditLogs(0)
     }
   }, [enabled, activeTab, fetchSystemLogs, fetchAuditLogs])
 
@@ -379,11 +379,11 @@ export function LogsTab({ enabled }: LogsTabProps) {
       toast.success(`Cleaned up ${activeTab === 'system' ? deletedSystem : deletedAudit} logs`)
       setCleanupConfirmOpen(false)
       if (activeTab === 'system') {
-        fetchSystemLogs(0)
+        void fetchSystemLogs(0)
       } else {
-        fetchAuditLogs(0)
+        void fetchAuditLogs(0)
       }
-      fetchStats()
+      void fetchStats()
     } catch {
       toast.error('Failed to cleanup logs')
     }
@@ -398,9 +398,9 @@ export function LogsTab({ enabled }: LogsTabProps) {
   const handlePageChange = (page: number) => {
     const offset = (page - 1) * limit
     if (activeTab === 'system') {
-      fetchSystemLogs(offset)
+      void fetchSystemLogs(offset)
     } else {
-      fetchAuditLogs(offset)
+      void fetchAuditLogs(offset)
     }
   }
 

@@ -39,8 +39,8 @@ export function useAdminBrandingSettings(enabled: boolean) {
     },
     onSuccess: () => {
       toast.success('Branding settings saved')
-      query.refetch()
-      refetchRuntimeSettings()
+      void query.refetch()
+      void refetchRuntimeSettings()
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to save branding settings'))
@@ -60,7 +60,7 @@ export function useMailSettings(enabled: boolean) {
     },
     onSuccess: () => {
       toast.success('Mail settings saved')
-      query.refetch()
+      void query.refetch()
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to save mail settings'))
@@ -92,7 +92,7 @@ export function useSecuritySettings(enabled: boolean) {
     },
     onSuccess: () => {
       toast.success('Security settings saved')
-      query.refetch()
+      void query.refetch()
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to save security settings'))
@@ -120,7 +120,7 @@ export function useServerDefaultSettings(enabled: boolean) {
     },
     onSuccess: () => {
       toast.success('Server settings saved')
-      query.refetch()
+      void query.refetch()
       // Create server/template dialogs read starting resources from this key
       void queryClient.invalidateQueries({ queryKey: ['server-defaults'] })
     },
@@ -169,7 +169,7 @@ export function useNodeSettings(enabled: boolean) {
     },
     onSuccess: () => {
       toast.success('Node authentication settings saved')
-      query.refetch()
+      void query.refetch()
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to save node settings'))

@@ -35,7 +35,7 @@ export function DeleteUserDialog({ user, open, onOpenChange }: DeleteUserDialogP
     },
     onSuccess: () => {
       toast.success('User deleted successfully')
-      queryClient.invalidateQueries({ queryKey: ['users'] })
+      void queryClient.invalidateQueries({ queryKey: ['users'] })
       onOpenChange(false)
     },
     onError: (error: unknown) => {

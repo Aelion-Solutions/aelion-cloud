@@ -31,7 +31,7 @@ export function useServerConfigFile({ serverId, path, enabled = true }: UseServe
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
-    ;(async () => {
+    void (async () => {
       try {
         setLoading(true)
         setError(null)

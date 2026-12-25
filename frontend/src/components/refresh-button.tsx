@@ -93,7 +93,3 @@ export function RefreshButton({
     </Tooltip>
   )
 }
-
-export function refreshIconClass(isRefreshing: boolean, className?: string) {
-  return cn('h-4 w-4', isRefreshing && 'animate-spin', className)
-}

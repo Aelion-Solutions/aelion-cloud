@@ -84,10 +84,18 @@ export function parentDir(path: string): string {
   return idx >= 0 ? path.slice(0, idx) : ''
 }
 
+function trimTrailingSlashes(value: string): string {
+  let end = value.length
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end--
+  }
+  return value.slice(0, end)
+}
+
 export function joinPath(dir: string, name: string): string {
   const clean = name.replace(/^\/+/, '').replace(/\.\./g, '')
   if (!dir) return clean
-  return `${dir.replace(/\/+$/, '')}/${clean}`
+  return `${trimTrailingSlashes(dir)}/${clean}`
 }
 
 export function renamePath(sourcePath: string, newName: string): string {

@@ -42,7 +42,7 @@ export function DeleteServerDialog({ server, open, onOpenChange, onDeleted }: De
     },
     onSuccess: () => {
       toast.success('Server deleted successfully')
-      queryClient.invalidateQueries({ queryKey: ['servers'] })
+      void queryClient.invalidateQueries({ queryKey: ['servers'] })
       onOpenChange(false)
       onDeleted?.()
     },

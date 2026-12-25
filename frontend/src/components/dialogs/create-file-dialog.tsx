@@ -110,7 +110,7 @@ export function CreateFileDialog({
     },
     onSuccess: ({ fullPath }) => {
       toast.success('File created')
-      queryClient.invalidateQueries({ queryKey: ['template-files', templateId] })
+      void queryClient.invalidateQueries({ queryKey: ['template-files', templateId] })
       onOpenChange(false)
       onFileCreated?.(fullPath, fileName)
     },

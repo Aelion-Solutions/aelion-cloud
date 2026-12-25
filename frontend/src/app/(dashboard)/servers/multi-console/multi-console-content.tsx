@@ -80,7 +80,7 @@ export function MultiConsoleContent() {
   }, [idsParam])
 
   const historyScopeId = useMemo(
-    () => `multi:${[...requestedIds].sort().join(',')}`,
+    () => `multi:${[...requestedIds].sort((a, b) => a.localeCompare(b)).join(',')}`,
     [requestedIds],
   )
   const commandHistory = useConsoleCommandHistory(historyScopeId)

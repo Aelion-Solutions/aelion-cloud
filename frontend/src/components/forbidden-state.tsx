@@ -40,7 +40,7 @@ export function ForbiddenState({
 
   const handleCopyRef = () => {
     const refText = requestId || `ERR-${timestamp.getTime()}`
-    navigator.clipboard.writeText(refText)
+    void navigator.clipboard.writeText(refText)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }

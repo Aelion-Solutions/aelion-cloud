@@ -116,7 +116,7 @@ export function AccessTab({
     onSuccess: () => {
       toast.success('Member access updated')
       setSelectedUserId('')
-      queryClient.invalidateQueries({ queryKey: ['server-members', serverId] })
+      void queryClient.invalidateQueries({ queryKey: ['server-members', serverId] })
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to add member'))
@@ -129,7 +129,7 @@ export function AccessTab({
     },
     onSuccess: () => {
       toast.success('Access level updated')
-      queryClient.invalidateQueries({ queryKey: ['server-members', serverId] })
+      void queryClient.invalidateQueries({ queryKey: ['server-members', serverId] })
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to update access level'))
@@ -143,7 +143,7 @@ export function AccessTab({
     onSuccess: () => {
       toast.success('Member removed')
       setRemoveUserId(null)
-      queryClient.invalidateQueries({ queryKey: ['server-members', serverId] })
+      void queryClient.invalidateQueries({ queryKey: ['server-members', serverId] })
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to remove member'))

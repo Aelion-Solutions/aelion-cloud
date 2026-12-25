@@ -241,7 +241,7 @@ export function NodesTab({ enabled }: NodesTabProps) {
                 min={60}
                 max={86400}
                 value={nodeSettings.registrationTokenExpiry ?? 3600}
-                onChange={(e) => handleChange('registrationTokenExpiry', parseInt(e.target.value) || 3600)}
+                onChange={(e) => handleChange('registrationTokenExpiry', Number.parseInt(e.target.value) || 3600)}
                 placeholder="3600"
               />
               <p className="text-xs text-muted-foreground">
@@ -256,7 +256,7 @@ export function NodesTab({ enabled }: NodesTabProps) {
                 min={7}
                 max={365}
                 value={nodeSettings.keyRotationDays ?? 90}
-                onChange={(e) => handleChange('keyRotationDays', parseInt(e.target.value) || 90)}
+                onChange={(e) => handleChange('keyRotationDays', Number.parseInt(e.target.value) || 90)}
                 placeholder="90"
               />
               <p className="text-xs text-muted-foreground">
@@ -284,7 +284,7 @@ export function NodesTab({ enabled }: NodesTabProps) {
                 min={1}
                 max={20}
                 value={nodeSettings.maxAuthFailures ?? 5}
-                onChange={(e) => handleChange('maxAuthFailures', parseInt(e.target.value) || 5)}
+                onChange={(e) => handleChange('maxAuthFailures', Number.parseInt(e.target.value) || 5)}
                 placeholder="5"
               />
               <p className="text-xs text-muted-foreground">
@@ -299,7 +299,7 @@ export function NodesTab({ enabled }: NodesTabProps) {
                 min={60}
                 max={86400}
                 value={nodeSettings.lockoutDuration ?? 900}
-                onChange={(e) => handleChange('lockoutDuration', parseInt(e.target.value) || 900)}
+                onChange={(e) => handleChange('lockoutDuration', Number.parseInt(e.target.value) || 900)}
                 placeholder="900"
               />
               <p className="text-xs text-muted-foreground">

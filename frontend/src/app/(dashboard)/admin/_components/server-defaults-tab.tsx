@@ -133,7 +133,7 @@ export function ServerDefaultsTab({ enabled }: ServerDefaultsTabProps) {
                 id="defaultMemory"
                 type="number"
                 value={serverDefaults.defaultMemory}
-                onChange={(e) => handleChange('defaultMemory', parseInt(e.target.value) || 2048)}
+                onChange={(e) => handleChange('defaultMemory', Number.parseInt(e.target.value) || 2048)}
                 placeholder="2048"
               />
             </div>
@@ -143,7 +143,7 @@ export function ServerDefaultsTab({ enabled }: ServerDefaultsTabProps) {
                 id="maxMemory"
                 type="number"
                 value={serverDefaults.maxMemory}
-                onChange={(e) => handleChange('maxMemory', parseInt(e.target.value) || 8192)}
+                onChange={(e) => handleChange('maxMemory', Number.parseInt(e.target.value) || 8192)}
                 placeholder="8192"
               />
             </div>
@@ -156,7 +156,7 @@ export function ServerDefaultsTab({ enabled }: ServerDefaultsTabProps) {
                 id="defaultDisk"
                 type="number"
                 value={serverDefaults.defaultDisk}
-                onChange={(e) => handleChange('defaultDisk', parseInt(e.target.value) || 10240)}
+                onChange={(e) => handleChange('defaultDisk', Number.parseInt(e.target.value) || 10240)}
                 placeholder="10240"
               />
             </div>
@@ -166,7 +166,7 @@ export function ServerDefaultsTab({ enabled }: ServerDefaultsTabProps) {
                 id="backupRetention"
                 type="number"
                 value={serverDefaults.backupRetention}
-                onChange={(e) => handleChange('backupRetention', parseInt(e.target.value) || 7)}
+                onChange={(e) => handleChange('backupRetention', Number.parseInt(e.target.value) || 7)}
                 placeholder="7"
               />
             </div>
@@ -248,7 +248,7 @@ export function ServerDefaultsTab({ enabled }: ServerDefaultsTabProps) {
                           handleStartingResourceChange(
                             key,
                             'memory',
-                            parseInt(e.target.value, 10) || 512,
+                            Number.parseInt(e.target.value, 10) || 512,
                           )
                         }
                       />
@@ -263,7 +263,7 @@ export function ServerDefaultsTab({ enabled }: ServerDefaultsTabProps) {
                           handleStartingResourceChange(
                             key,
                             'disk',
-                            parseInt(e.target.value, 10) || 256,
+                            Number.parseInt(e.target.value, 10) || 256,
                           )
                         }
                       />
@@ -278,7 +278,7 @@ export function ServerDefaultsTab({ enabled }: ServerDefaultsTabProps) {
                           handleStartingResourceChange(
                             key,
                             'cores',
-                            parseInt(e.target.value, 10) || 1,
+                            Number.parseInt(e.target.value, 10) || 1,
                           )
                         }
                       />

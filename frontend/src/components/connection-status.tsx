@@ -318,6 +318,3 @@ export function ConnectionStatusIndicator({ className }: { className?: string })
     </div>
   )
 }
-
-// Legacy export for backwards compatibility
-export const ConnectionStatusBanner = ConnectionToast

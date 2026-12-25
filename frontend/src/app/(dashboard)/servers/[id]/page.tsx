@@ -231,12 +231,12 @@ export default function ServerDetailPage() {
         })
       },
       onNodeDisconnected: () => {
-        queryClient.invalidateQueries({ queryKey: ['server', serverId] })
-        queryClient.invalidateQueries({ queryKey: ['servers'] })
+        void queryClient.invalidateQueries({ queryKey: ['server', serverId] })
+        void queryClient.invalidateQueries({ queryKey: ['servers'] })
       },
       onNodeConnected: () => {
-        queryClient.invalidateQueries({ queryKey: ['server', serverId] })
-        queryClient.invalidateQueries({ queryKey: ['servers'] })
+        void queryClient.invalidateQueries({ queryKey: ['server', serverId] })
+        void queryClient.invalidateQueries({ queryKey: ['servers'] })
       },
       onServerStats: (stats) => {
         if (stats.serverId !== serverId) return
@@ -284,7 +284,7 @@ export default function ServerDetailPage() {
         },
       })
       toast.success(`Server ${action} initiated`)
-      refetch()
+      void refetch()
     } catch (error: unknown) {
       toast.error(`Failed to ${action} server: ${getApiErrorMessage(error, `Failed to ${action} server`)}`)
     }
@@ -337,7 +337,7 @@ export default function ServerDetailPage() {
         jvmArgs: jvmArgsList,
       })
       toast.success('Advanced settings updated')
-      refetch()
+      void refetch()
     } catch (error: unknown) {
       toast.error(`Failed to update advanced settings: ${getApiErrorMessage(error, 'Failed to update advanced settings')}`)
     } finally {

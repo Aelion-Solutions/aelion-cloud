@@ -136,7 +136,7 @@ export function FileEditorDialog({
 
   useEffect(() => {
     if (open && !isNewFile) {
-      loadFile()
+      void loadFile()
     }
     if (open) {
       setSelectedLanguage(getLanguageFromFilename(fileName))
@@ -168,8 +168,8 @@ export function FileEditorDialog({
       toast.success('File saved')
       setOriginalContent(content)
       setHasChanges(false)
-      queryClient.invalidateQueries({ queryKey: ['template', templateId] })
-      queryClient.invalidateQueries({ queryKey: ['template-files', templateId] })
+      void queryClient.invalidateQueries({ queryKey: ['template', templateId] })
+      void queryClient.invalidateQueries({ queryKey: ['template-files', templateId] })
       onSaveSuccess?.()
     },
     onError: (error: unknown) => {

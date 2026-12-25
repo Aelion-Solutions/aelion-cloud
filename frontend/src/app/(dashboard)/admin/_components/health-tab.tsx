@@ -110,7 +110,7 @@ export function HealthTab({ enabled }: HealthTabProps) {
   }, [period])
 
   useEffect(() => {
-    fetchStats()
+    void fetchStats()
   }, [fetchStats])
 
   const handleCleanup = async (olderThan: string) => {
@@ -119,7 +119,7 @@ export function HealthTab({ enabled }: HealthTabProps) {
       const response = await api.delete(`/api/client-health/cleanup?olderThan=${olderThan}`)
       if (response.data.success) {
         toast.success(`Cleaned up ${response.data.data.deleted} old events`)
-        fetchStats()
+        void fetchStats()
       }
     } catch {
       toast.error('Failed to cleanup events')

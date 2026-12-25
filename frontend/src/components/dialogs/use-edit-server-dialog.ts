@@ -179,10 +179,10 @@ export function useEditServerDialogState(server: EditableServer | null) {
     onSuccess: () => {
       if (!server) return
       toast.success(versionChanged ? 'Server updated and JAR version changed' : 'Server updated successfully')
-      queryClient.invalidateQueries({ queryKey: ['servers'] })
-      queryClient.invalidateQueries({ queryKey: ['server', server.id] })
-      queryClient.invalidateQueries({ queryKey: ['proxy-parents', server.id] })
-      queryClient.invalidateQueries({ queryKey: ['proxy-children'] })
+      void queryClient.invalidateQueries({ queryKey: ['servers'] })
+      void queryClient.invalidateQueries({ queryKey: ['server', server.id] })
+      void queryClient.invalidateQueries({ queryKey: ['proxy-parents', server.id] })
+      void queryClient.invalidateQueries({ queryKey: ['proxy-children'] })
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to update server'))

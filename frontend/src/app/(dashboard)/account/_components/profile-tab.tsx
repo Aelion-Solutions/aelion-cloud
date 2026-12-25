@@ -65,16 +65,19 @@ export function ProfileTab({
             </Avatar>
             
             {/* Upload overlay */}
-            <div 
-              className="absolute inset-0 flex cursor-pointer items-center justify-center rounded-full bg-black/60 opacity-0 transition-opacity group-hover:opacity-100"
+            <button
+              type="button"
+              aria-label="Upload avatar"
+              className="absolute inset-0 flex cursor-pointer items-center justify-center rounded-full bg-black/60 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
               onClick={() => avatarInputRef.current?.click()}
+              disabled={avatarUploading}
             >
               {avatarUploading ? (
                 <AppLoader size="sm" className="text-white" />
               ) : (
                 <Camera className="h-4 w-4 text-white" />
               )}
-            </div>
+            </button>
             
             {/* Hidden file input */}
             <input

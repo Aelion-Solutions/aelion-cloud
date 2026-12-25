@@ -114,7 +114,7 @@ function EditUserDialogContent({ user, open, onOpenChange }: EditUserDialogProps
     },
     onSuccess: () => {
       toast.success('User updated successfully')
-      queryClient.invalidateQueries({ queryKey: ['users'] })
+      void queryClient.invalidateQueries({ queryKey: ['users'] })
       onOpenChange(false)
     },
     onError: (error: unknown) => {

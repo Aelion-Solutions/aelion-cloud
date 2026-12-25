@@ -142,6 +142,8 @@ export function FileTreeItem({
       <ContextMenu>
         <ContextMenuTrigger>
           <div
+            role="button"
+            tabIndex={0}
             draggable={!isMultiSelectMode && canMutate}
             onDragStart={handleDragStart}
             onDragEnd={() => onDragEnd?.()}
@@ -164,6 +166,16 @@ export function FileTreeItem({
             onClick={(e) => {
               if (isMultiSelectMode && !node.isDirectory) {
                 e.stopPropagation()
+                onToggleMultiSelect?.(node.path)
+              } else {
+                onSelect(node.path)
+                if (node.isDirectory) onToggleExpand(node.path)
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return
+              e.preventDefault()
+              if (isMultiSelectMode && !node.isDirectory) {
                 onToggleMultiSelect?.(node.path)
               } else {
                 onSelect(node.path)

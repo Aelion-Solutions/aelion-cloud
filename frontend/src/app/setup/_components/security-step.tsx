@@ -88,7 +88,7 @@ export function SecurityStep({ formData, updateFormData }: SecurityStepProps) {
             min="3"
             max="20"
             value={formData.maxLoginAttempts}
-            onChange={(e) => updateFormData({ maxLoginAttempts: parseInt(e.target.value) || DEFAULT_SECURITY.maxLoginAttempts })}
+            onChange={(e) => updateFormData({ maxLoginAttempts: Number.parseInt(e.target.value) || DEFAULT_SECURITY.maxLoginAttempts })}
             className="bg-muted/40 border-border"
           />
           <p className="text-[11px] text-muted-foreground">

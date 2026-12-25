@@ -125,7 +125,7 @@ export function TwoFactorSetupDialog({
   
   const copyBackupCodes = () => {
     if (setupData?.backupCodes) {
-      navigator.clipboard.writeText(setupData.backupCodes.join('\n'))
+      void navigator.clipboard.writeText(setupData.backupCodes.join('\n'))
       setBackupCodesCopied(true)
       toast.success('Backup codes copied to clipboard')
     }
@@ -218,7 +218,7 @@ export function TwoFactorSetupDialog({
                   variant="ghost"
                   size="icon"
                   onClick={() => {
-                    navigator.clipboard.writeText(setupData.secret)
+                    void navigator.clipboard.writeText(setupData.secret)
                     toast.success('Secret copied')
                   }}
                 >

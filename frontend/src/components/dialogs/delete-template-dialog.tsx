@@ -35,7 +35,7 @@ export function DeleteTemplateDialog({ template, open, onOpenChange }: DeleteTem
     },
     onSuccess: () => {
       toast.success('Template deleted successfully')
-      queryClient.invalidateQueries({ queryKey: ['templates'] })
+      void queryClient.invalidateQueries({ queryKey: ['templates'] })
       onOpenChange(false)
     },
     onError: (error: unknown) => {

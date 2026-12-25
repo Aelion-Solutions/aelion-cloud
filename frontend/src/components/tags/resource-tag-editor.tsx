@@ -31,9 +31,9 @@ const PRESET_COLORS = [
 
 function contrastText(hex: string): string {
   const c = hex.replace('#', '')
-  const r = parseInt(c.slice(0, 2), 16)
-  const g = parseInt(c.slice(2, 4), 16)
-  const b = parseInt(c.slice(4, 6), 16)
+  const r = Number.parseInt(c.slice(0, 2), 16)
+  const g = Number.parseInt(c.slice(2, 4), 16)
+  const b = Number.parseInt(c.slice(4, 6), 16)
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
   return luminance > 0.6 ? '#1f2937' : '#ffffff'
 }
@@ -104,8 +104,8 @@ export function ResourceTagEditor({
       return res.data.data ?? []
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [resourceType, resourceId, 'tags'] })
-      queryClient.invalidateQueries({ queryKey: [resourceType] })
+      void queryClient.invalidateQueries({ queryKey: [resourceType, resourceId, 'tags'] })
+      void queryClient.invalidateQueries({ queryKey: [resourceType] })
     },
     onError: (err) => toast.error(getApiErrorMessage(err, 'Failed to update tags')),
   })
@@ -119,7 +119,7 @@ export function ResourceTagEditor({
       return res.data.data!
     },
     onSuccess: async (created) => {
-      queryClient.invalidateQueries({ queryKey: ['tags'] })
+      void queryClient.invalidateQueries({ queryKey: ['tags'] })
       setNewName('')
       await setMutation.mutateAsync([...assignedIds, created.id])
       toast.success('Tag created')

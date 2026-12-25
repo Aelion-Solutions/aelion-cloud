@@ -112,7 +112,7 @@ export function FileBrowser({
   const files = data?.files ?? []
   const fileTree = useMemo(() => buildFileTree(files), [files])
   const directories = useMemo(
-    () => files.filter((f) => f.isDirectory).map((f) => f.path).sort(),
+    () => files.filter((f) => f.isDirectory).map((f) => f.path).sort((a, b) => a.localeCompare(b)),
     [files],
   )
 
