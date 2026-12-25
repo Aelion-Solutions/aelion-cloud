@@ -4,6 +4,7 @@ package templates
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -203,6 +204,21 @@ func checkDeclaredZipSizes(f *zip.File, st *zipExtractState) error {
 	return nil
 }
 
+func computeEntryByteCap(st *zipExtractState) (int64, bool) {
+	perFileCap := min(int64(MaxFileSize), int64(MaxTemplateSize)-st.writtenTotal)
+	if st.zipSize <= 0 {
+		return perFileCap, false
+	}
+	maxRatioBytes := int64(MaxTemplateSize)
+	if st.zipSize < int64(MaxTemplateSize)/maxZipCompressionRatio {
+		maxRatioBytes = st.zipSize * maxZipCompressionRatio
+	}
+	if remainingRatio := maxRatioBytes - st.writtenTotal; remainingRatio < perFileCap {
+		return remainingRatio, true
+	}
+	return perFileCap, false
+}
+
 func writeZipFileBounded(f *zip.File, cleanRel string, st *zipExtractState) error {
 	if parent := filepath.Dir(cleanRel); parent != "." && parent != "" {
 		if err := mkdirAllInRoot(st.destRoot, parent); err != nil {
@@ -220,23 +236,7 @@ func writeZipFileBounded(f *zip.File, cleanRel string, st *zipExtractState) erro
 		return err
 	}
 
-	remainingTemplate := int64(MaxTemplateSize) - st.writtenTotal
-	perFileCap := int64(MaxFileSize)
-	if remainingTemplate < perFileCap {
-		perFileCap = remainingTemplate
-	}
-	ratioLimited := false
-	if st.zipSize > 0 {
-		maxRatioBytes := int64(MaxTemplateSize)
-		if st.zipSize < int64(MaxTemplateSize)/maxZipCompressionRatio {
-			maxRatioBytes = st.zipSize * maxZipCompressionRatio
-		}
-		remainingRatio := maxRatioBytes - st.writtenTotal
-		if remainingRatio < perFileCap {
-			perFileCap = remainingRatio
-			ratioLimited = true
-		}
-	}
+	perFileCap, ratioLimited := computeEntryByteCap(st)
 	if perFileCap < 0 {
 		_ = out.Close()
 		_ = st.destRoot.Remove(cleanRel)
@@ -250,6 +250,9 @@ func writeZipFileBounded(f *zip.File, cleanRel string, st *zipExtractState) erro
 	closeErr := out.Close()
 	if copyErr != nil {
 		_ = st.destRoot.Remove(cleanRel)
+		if errors.Is(copyErr, zip.ErrFormat) {
+			return &ZipSecurityError{Code: "ZIP_BOMB_DETECTED", Message: "ZIP entry decompressed size exceeds declared header size"}
+		}
 		return copyErr
 	}
 	if closeErr != nil {

@@ -147,6 +147,69 @@ func TestW2ExtractZipSecurityHardening(t *testing.T) {
 		}
 	})
 
+	t.Run("writeZipFileBounded enforces io.LimitReader ratio and template size caps", func(t *testing.T) {
+		zipPath := createZipFile(t, tmp, "bounded.zip", map[string]string{
+			"big.txt": strings.Repeat("B", 4096),
+		})
+		zr, err := zip.OpenReader(zipPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = zr.Close() }()
+
+		destDir := filepath.Join(tmp, "bounded-out")
+		if err := os.MkdirAll(destDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		destRoot, err := os.OpenRoot(destDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = destRoot.Close() }()
+
+		// Ratio cap (zipSize=10 -> maxRatioBytes=1000 < 4096)
+		err = writeZipFileBounded(zr.File[0], "big.txt", &zipExtractState{
+			destRoot: destRoot,
+			destDir:  destDir,
+			zipSize:  10,
+		})
+		if ze, ok := err.(*ZipSecurityError); !ok || ze.Code != "ZIP_BOMB_DETECTED" {
+			t.Fatalf("expected ZIP_BOMB_DETECTED from io.LimitReader ratio cap, got %T %v", err, err)
+		}
+		if _, statErr := os.Stat(filepath.Join(destDir, "big.txt")); !os.IsNotExist(statErr) {
+			t.Fatal("partial ratio-capped file should have been removed")
+		}
+
+		// Remaining template size cap (writtenTotal near MaxTemplateSize)
+		err = writeZipFileBounded(zr.File[0], "big.txt", &zipExtractState{
+			destRoot:     destRoot,
+			destDir:      destDir,
+			writtenTotal: int64(MaxTemplateSize) - 100,
+		})
+		if ze, ok := err.(*ZipSecurityError); !ok || ze.Code != "SIZE_LIMIT" {
+			t.Fatalf("expected SIZE_LIMIT from io.LimitReader template cap, got %T %v", err, err)
+		}
+
+		// Negative remaining budget fails immediately for both ratio and template caps.
+		err = writeZipFileBounded(zr.File[0], "big.txt", &zipExtractState{
+			destRoot:     destRoot,
+			destDir:      destDir,
+			zipSize:      10,
+			writtenTotal: 2000,
+		})
+		if ze, ok := err.(*ZipSecurityError); !ok || ze.Code != "ZIP_BOMB_DETECTED" {
+			t.Fatalf("expected ZIP_BOMB_DETECTED when ratio budget exhausted, got %T %v", err, err)
+		}
+		err = writeZipFileBounded(zr.File[0], "big.txt", &zipExtractState{
+			destRoot:     destRoot,
+			destDir:      destDir,
+			writtenTotal: int64(MaxTemplateSize) + 1,
+		})
+		if ze, ok := err.(*ZipSecurityError); !ok || ze.Code != "SIZE_LIMIT" {
+			t.Fatalf("expected SIZE_LIMIT when template budget exhausted, got %T %v", err, err)
+		}
+	})
+
 	t.Run("extracts nested dirs with dot entry and rejects bad compressTemplatePaths inputs", func(t *testing.T) {
 		nestedZip := createZipFile(t, tmp, "nested.zip", map[string]string{
 			"./":                     "",
