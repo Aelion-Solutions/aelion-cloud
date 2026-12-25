@@ -312,6 +312,32 @@ var blockedProcessEnvKeys = map[string]struct{}{
 	"AELION_SERVER_NAME":        {},
 }
 
+// normalizeLegacyUpdateJvmArgs strips the exact legacy default "-Xms512M" from
+// an update payload ONLY when the existing server record already persisted it,
+// so operators editing pre-hardening servers in the UI can save cleanly while
+// migrating off the redundant heap flag (daemon manages -Xms/-Xmx automatically).
+// All other -Xms*, -Xmx*, and unsafe flags remain untouched and are rejected.
+func normalizeLegacyUpdateJvmArgs(existingArgs, incomingArgs []string) []string {
+	hadLegacyXms := false
+	for _, a := range existingArgs {
+		if strings.EqualFold(a, "-xms512m") {
+			hadLegacyXms = true
+			break
+		}
+	}
+	if !hadLegacyXms {
+		return incomingArgs
+	}
+	out := make([]string, 0, len(incomingArgs))
+	for _, a := range incomingArgs {
+		if strings.EqualFold(a, "-xms512m") {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
 // ValidateJvmArgs validates every JVM argument against the strict allow-list.
 func ValidateJvmArgs(args []string) error {
 	if len(args) > maxJvmArgsCount {

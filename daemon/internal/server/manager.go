@@ -198,6 +198,25 @@ func isJavaExecutableName(name string) bool {
 	return base == "java" || base == "java.exe" || base == "javaw.exe" || javaVersionBinRE.MatchString(base)
 }
 
+// stripLegacyDefaultXms removes the exact legacy default "-Xms512M" that pre-hardening
+// servers stored in Postgres (daemon BuildLaunchArgs manages -Xms/-Xmx automatically),
+// while leaving any other -Xms* or -Xmx* flag intact so ValidateJvmArgs rejects it.
+func stripLegacyDefaultXms(args []string) ([]string, bool) {
+	if len(args) == 0 {
+		return args, false
+	}
+	out := make([]string, 0, len(args))
+	stripped := false
+	for _, a := range args {
+		if strings.EqualFold(a, "-xms512m") {
+			stripped = true
+			continue
+		}
+		out = append(out, a)
+	}
+	return out, stripped
+}
+
 func isValidJavaPath(javaPath string) bool {
 	if javaPath == "" || len(javaPath) > 512 {
 		return false
@@ -762,9 +781,14 @@ func (m *Manager) StartServer(info Info) (bool, error) {
 	if err := validateJavaBinary(info.JavaPath); err != nil {
 		return false, err
 	}
-	if err := profile.ValidateJvmArgs(info.JvmArgs); err != nil {
+	jvmArgs, strippedLegacyXms := stripLegacyDefaultXms(info.JvmArgs)
+	if strippedLegacyXms {
+		log.Info("ignoring legacy default -Xms512M JVM arg (daemon manages heap sizing)", "serverId", info.ID)
+	}
+	if err := profile.ValidateJvmArgs(jvmArgs); err != nil {
 		return false, fmt.Errorf("unsafe jvm argument rejected: %w", err)
 	}
+	info.JvmArgs = jvmArgs
 
 	meta := servermetadata.Load(info.ID, info.Port)
 	if info.Software == cloudv2.ServerSoftware_SERVER_SOFTWARE_UNSPECIFIED {

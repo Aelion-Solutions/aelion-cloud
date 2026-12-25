@@ -61,11 +61,6 @@ func resolveBasePath(resolvedBase string) (realBase string, exists bool, err err
 	var missing []string
 	cur := resolvedBase
 	for {
-		if linfo, lerr := os.Lstat(cur); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
-			return "", false, errors.New("access denied: symlink points outside server directory")
-		} else if lerr != nil && !os.IsNotExist(lerr) {
-			return "", false, lerr
-		}
 		realCur, evalErr := filepath.EvalSymlinks(cur)
 		if evalErr == nil {
 			parts := make([]string, 0, len(missing)+1)
@@ -77,6 +72,14 @@ func resolveBasePath(resolvedBase string) (realBase string, exists bool, err err
 		}
 		if !os.IsNotExist(evalErr) {
 			return "", false, evalErr
+		}
+		// Only reject when cur itself exists as a dangling symlink (EvalSymlinks
+		// returned IsNotExist while Lstat sees ModeSymlink). Valid symlinked
+		// ancestor roots (e.g. SERVERS_PATH -> /mnt/nvme/servers) resolve above.
+		if linfo, lerr := os.Lstat(cur); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
+			return "", false, errors.New("access denied: symlink points outside server directory")
+		} else if lerr != nil && !os.IsNotExist(lerr) {
+			return "", false, lerr
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {

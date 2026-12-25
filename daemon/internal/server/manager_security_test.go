@@ -132,6 +132,7 @@ func TestStartServer_RejectsUnsafeJvmArgs(t *testing.T) {
 	badArgSets := [][]string{
 		{"-Xmx16G"},
 		{"-Xms4G"},
+		{"-Xms512M", "-Xmx16G"},
 		{"-XX:OnOutOfMemoryError=/bin/sh"},
 		{"-javaagent:/tmp/evil.jar"},
 		{"@/etc/passwd"},
@@ -148,6 +149,40 @@ func TestStartServer_RejectsUnsafeJvmArgs(t *testing.T) {
 			t.Errorf("StartServer allowed unsafe JvmArgs %v", args)
 		}
 	}
+
+	// Legacy pre-hardening servers stored ["-Xms512M"] in Postgres; stripLegacyDefaultXms
+	// must strip only that exact legacy default while preserving safe flags and rejecting others.
+	got, stripped := stripLegacyDefaultXms([]string{"-Xms512M", "-XX:+UseG1GC"})
+	if !stripped || len(got) != 1 || got[0] != "-XX:+UseG1GC" {
+		t.Fatalf("stripLegacyDefaultXms(legacy) = %v, stripped=%v", got, stripped)
+	}
+	got2, stripped2 := stripLegacyDefaultXms([]string{"-Xms4G", "-Xmx8G"})
+	if stripped2 || len(got2) != 2 {
+		t.Fatalf("stripLegacyDefaultXms must not strip arbitrary -Xms/-Xmx: got=%v stripped=%v", got2, stripped2)
+	}
+
+	// Live StartServer with legacy ["-Xms512M", "-XX:+UseG1GC"] starts cleanly.
+	javaBin := w3FakeJavaPath(t)
+	statusCh := make(chan StatusEvent, 8)
+	mgr.SetEventHandlers(nil, func(ev StatusEvent) {
+		select {
+		case statusCh <- ev:
+		default:
+		}
+	}, nil)
+	started, err := mgr.StartServer(Info{
+		ID:       "srv-jvm",
+		Name:     "LegacyXms",
+		Software: cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER,
+		JavaPath: javaBin,
+		Memory:   1024,
+		JvmArgs:  []string{"-Xms512M", "-XX:+UseG1GC"},
+	})
+	if err != nil || !started {
+		t.Fatalf("StartServer must allow legacy -Xms512M server to start: started=%v err=%v", started, err)
+	}
+	w3WaitStatus(t, statusCh, cloudv2.ServerStatus_SERVER_STATUS_RUNNING, 5*time.Second)
+	_, _ = mgr.StopServer("srv-jvm", true)
 }
 
 func TestReadOutput_HandlesOversizedLineWithoutDeadlockAndDetectsReady(t *testing.T) {

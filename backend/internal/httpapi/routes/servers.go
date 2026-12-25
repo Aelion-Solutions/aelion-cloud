@@ -402,10 +402,6 @@ func (d *Deps) RegisterServers(r chi.Router) {
 				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "javaPath cannot be modified on update")
 				return
 			}
-			if err := serverssvc.ValidateJvmArgs(body.JvmArgs); err != nil {
-				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
-				return
-			}
 			if err := serverssvc.ValidateProcessEnvironment(body.Environment); err != nil {
 				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 				return

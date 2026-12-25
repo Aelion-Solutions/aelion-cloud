@@ -72,6 +72,7 @@ func TestSecW1ServersRouteJvmArgsJavaPathAndEnvHardening(t *testing.T) {
 		badUpdates := []map[string]any{
 			{"jvmArgs": []string{"-Xmx32G"}},
 			{"jvmArgs": []string{"-Xms4G"}},
+			{"jvmArgs": []string{"-Xms512M"}},
 			{"jvmArgs": []string{"-XX:OnError=/tmp/pwn.sh"}},
 			{"jvmArgs": []string{"-agentpath:/tmp/pwn.so"}},
 			{"jvmArgs": []string{"@argfile"}},
@@ -82,6 +83,23 @@ func TestSecW1ServersRouteJvmArgsJavaPathAndEnvHardening(t *testing.T) {
 			rec := doReq(r, http.MethodPut, "/api/servers/s1", adminTok, body)
 			assert.Equal(t, http.StatusBadRequest, rec.Code, "expected 400 for PUT body %+v", body)
 		}
+
+		// Legacy pre-hardening server whose DB row still holds ["-Xms512M"] can save
+		// unchanged ["-Xms512M"] (or migrate while adding safe flags), while still
+		// rejecting arbitrary -Xms4G/-Xmx32G/RCE flags.
+		legacyRow := srvRow
+		legacyRow.JvmArgs = []byte(`["-Xms512M"]`)
+		env.db.onRow("GetServerByID", legacyRow, nil)
+		env.db.onRow("UpdateServerRow", srvRow, nil)
+		recLegacyOK := doReq(r, http.MethodPut, "/api/servers/s1", adminTok, map[string]any{
+			"jvmArgs": []string{"-Xms512M", "-XX:+UseG1GC"},
+		})
+		assert.Equal(t, http.StatusOK, recLegacyOK.Code, "legacy server save should succeed: %s", recLegacyOK.Body.String())
+		recLegacyBad := doReq(r, http.MethodPut, "/api/servers/s1", adminTok, map[string]any{
+			"jvmArgs": []string{"-Xms512M", "-Xmx32G"},
+		})
+		assert.Equal(t, http.StatusBadRequest, recLegacyBad.Code)
+		env.db.onRow("GetServerByID", srvRow, nil)
 
 		// Valid Aikar's G1GC + Paper/Velocity flags succeed cleanly.
 		recOK := doReq(r, http.MethodPut, "/api/servers/s1", adminTok, map[string]any{

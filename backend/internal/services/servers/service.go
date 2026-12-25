@@ -788,10 +788,11 @@ func (s *Service) Update(ctx context.Context, serverID string, in UpdateInput) (
 	}
 	jvmArgs := existing.JvmArgs
 	if in.JvmArgs != nil {
-		if err := ValidateJvmArgs(in.JvmArgs); err != nil {
+		candidate := normalizeLegacyUpdateJvmArgs(common.StringsFromJSON(existing.JvmArgs), in.JvmArgs)
+		if err := ValidateJvmArgs(candidate); err != nil {
 			return db.Server{}, common.Err(err.Error(), "VALIDATION_ERROR")
 		}
-		jvmArgs = common.StringsToJSON(in.JvmArgs)
+		jvmArgs = common.StringsToJSON(candidate)
 	}
 	serverArgs := existing.ServerArgs
 	if in.ServerArgs != nil {

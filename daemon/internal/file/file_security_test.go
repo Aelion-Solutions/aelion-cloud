@@ -281,4 +281,22 @@ func TestReadFile_NonExistentServerDirReturnsErrNotExistNotAccessDenied(t *testi
 			t.Fatal("expected dangling symlink server root to be rejected")
 		}
 	}
+
+	// Valid symlinked SERVERS_PATH mount (e.g. /srv/servers -> /mnt/nvme/servers)
+	// must work cleanly for not-yet-created server dirs (returning os.ErrNotExist).
+	realServers := filepath.Join(t.TempDir(), "nvme-servers")
+	if err := os.MkdirAll(realServers, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symlinkServers := filepath.Join(t.TempDir(), "servers-link")
+	if err := os.Symlink(realServers, symlinkServers); err == nil {
+		missingUnderSymlinkRoot := filepath.Join(symlinkServers, "new-group-srv")
+		validated, err := validatePath(missingUnderSymlinkRoot, filepath.Join(missingUnderSymlinkRoot, "server.properties"))
+		if err != nil {
+			t.Fatalf("expected valid symlinked SERVERS_PATH mount to validate cleanly, got: %v", err)
+		}
+		if _, statErr := os.Stat(validated); !os.IsNotExist(statErr) {
+			t.Fatalf("expected os.ErrNotExist on missing file under symlinked SERVERS_PATH, got: %v", statErr)
+		}
+	}
 }
