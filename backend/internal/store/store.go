@@ -22,6 +22,7 @@ import (
 const (
 	defaultMinPoolConns       int32 = 4
 	defaultMinMaxPoolConns          = 32
+	maxPoolConnsLimit               = 1024
 	defaultConnectRetryBudget       = 15 * time.Second
 	connectRetryInitialDelay        = 250 * time.Millisecond
 	connectRetryMaxDelay            = 2 * time.Second
@@ -29,9 +30,9 @@ const (
 )
 
 func resolveMaxPoolConns() int32 {
-	fallback := max(defaultMinMaxPoolConns, runtime.NumCPU()*4)
+	fallback := min(max(defaultMinMaxPoolConns, runtime.NumCPU()*4), maxPoolConnsLimit)
 	if raw := strings.TrimSpace(os.Getenv("DB_MAX_CONNS")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+		if n, err := strconv.ParseInt(raw, 10, 32); err == nil && n > 0 && n <= maxPoolConnsLimit {
 			return int32(n)
 		}
 	}

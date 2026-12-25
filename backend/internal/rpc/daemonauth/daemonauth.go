@@ -365,9 +365,9 @@ func (a *Authenticator) Authenticate(ctx context.Context, h *Headers) (*Context,
 	// Atomically claim the nonce after signature verification so concurrent
 	// replays cannot slip past a check-then-set window and Redis failures
 	// fail closed rather than allowing replay.
-	claimed, err := a.rdb.SetNX(ctx, nonceKey(h.NodeID, h.Challenge), now.UnixMilli(), nonceRetention).Result()
+	claimed, err := a.rdb.SetNX(ctx, nonceKey(node.ID, h.Challenge), now.UnixMilli(), nonceRetention).Result()
 	if err != nil {
-		a.log.Error("Daemon auth nonce claim failed", "nodeId", h.NodeID, "error", err)
+		a.log.Error("Daemon auth nonce claim failed", "nodeId", node.ID, "error", err)
 		return nil, fail(FailChallengeReused, "Authentication challenge already used", 401)
 	}
 	if !claimed {
@@ -375,13 +375,13 @@ func (a *Authenticator) Authenticate(ctx context.Context, h *Headers) (*Context,
 	}
 
 	if err := a.q.ResetNodeSecurityAuth(ctx, db.ResetNodeSecurityAuthParams{
-		NodeID:     h.NodeID,
+		NodeID:     node.ID,
 		LastAuthAt: &now,
 	}); err != nil {
-		a.log.Error("Failed to reset node auth state", "nodeId", h.NodeID, "error", err)
+		a.log.Error("Failed to reset node auth state", "nodeId", node.ID, "error", err)
 	}
 
-	a.log.Info(fmt.Sprintf("Node authenticated: %s (%s)", node.Name, h.NodeID), "source", "node", "nodeId", h.NodeID)
+	a.log.Info(fmt.Sprintf("Node authenticated: %s (%s)", node.Name, node.ID), "source", "node", "nodeId", node.ID)
 
-	return &Context{NodeID: h.NodeID, NodeName: node.Name, DaemonVersion: h.DaemonVersion}, nil
+	return &Context{NodeID: node.ID, NodeName: node.Name, DaemonVersion: h.DaemonVersion}, nil
 }

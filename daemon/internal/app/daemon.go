@@ -31,13 +31,16 @@ import (
 const (
 	shutdownTimeout      = 90 * time.Second
 	reconnectBaseDelay   = 1 * time.Second
-	reconnectMaxDelay    = 60 * time.Second
 	reconnectJitterRatio = 0.2
 )
 
+// reconnectMaxDelay caps jittered exponential reconnect backoff.
 // reconnectStableWindow is how long a session must stay connected without
 // receiving a control frame before reconnect backoff resets to attempt 0.
-var reconnectStableWindow = 10 * time.Second
+var (
+	reconnectMaxDelay     = 60 * time.Second
+	reconnectStableWindow = 10 * time.Second
+)
 
 var (
 	processCancelMu sync.Mutex

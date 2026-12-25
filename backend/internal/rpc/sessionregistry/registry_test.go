@@ -204,3 +204,56 @@ func TestRegisterSupersedesOldSessionAndRejectsPendingRequests(t *testing.T) {
 	}, 2*time.Second)
 	assert.True(t, res2.Success)
 }
+
+func TestRegistryEdgeCasesAndErrorPaths(t *testing.T) {
+	r := New()
+
+	// Generation and Unregister on missing node.
+	_, ok := r.Generation("missing")
+	assert.False(t, ok)
+	assert.False(t, r.Unregister("missing", nil))
+
+	// Non-control-response event is ignored cleanly.
+	r.HandleDaemonEvent("node-1", &services.DaemonEvent{})
+
+	// SendControl error cleans up pending and returns error message.
+	r.Register("node-err", func(*services.ControlEvent) error {
+		return errors.New("broken pipe")
+	}, func() {})
+	gen, ok := r.Generation("node-err")
+	assert.True(t, ok)
+	assert.Greater(t, gen, uint64(0))
+
+	resErr := r.Request(context.Background(), "node-err", func(string) *services.ControlEvent {
+		return &services.ControlEvent{}
+	}, 0) // timeout <= 0 uses default 30s
+	assert.False(t, resErr.Success)
+	assert.Equal(t, "broken pipe", resErr.Error)
+
+	// Request canceled via caller context returns timeout error.
+	r.Register("node-cancel", noopSender, func() {})
+	cctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	resCancel := r.Request(cctx, "node-cancel", func(string) *services.ControlEvent {
+		return &services.ControlEvent{}
+	}, 5*time.Second)
+	assert.False(t, resCancel.Success)
+	assert.Equal(t, "Request timed out", resCancel.Error)
+
+	// ControlResponse with explicit error field propagates error text.
+	sent := make(chan *services.ControlEvent, 1)
+	r.Register("node-resp-err", func(ev *services.ControlEvent) error {
+		sent <- ev
+		return nil
+	}, func() {})
+	go func() {
+		ev := <-sent
+		resp := NewControlResponse(ev.GetCorrelationId(), false, "daemon rejected", nil)
+		r.HandleDaemonEvent("node-resp-err", controlResponseEvent(resp))
+	}()
+	resFail := r.Request(context.Background(), "node-resp-err", func(string) *services.ControlEvent {
+		return &services.ControlEvent{}
+	}, 2*time.Second)
+	assert.False(t, resFail.Success)
+	assert.Equal(t, "daemon rejected", resFail.Error)
+}

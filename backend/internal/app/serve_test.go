@@ -201,10 +201,20 @@ func TestGracefulDrainCancelsStreamsClosesSessionsAndJoinsLoops(t *testing.T) {
 	mgr.StartHeartbeatLoop(runCtx)
 
 	var loopExited atomic.Bool
+	loopStarted := make(chan struct{})
 	loops.Start(runCtx, time.Hour, func(c context.Context) {
+		close(loopStarted)
 		<-c.Done()
 		loopExited.Store(true)
 	})
+	select {
+	case <-loopStarted:
+	case <-time.After(2 * time.Second):
+		cancelRun()
+		cancelStreams()
+		_ = srv.Close()
+		t.Fatal("background loop did not start")
+	}
 
 	var stopJobsCalled atomic.Bool
 	mods := &Modules{
@@ -230,4 +240,57 @@ func TestGracefulDrainCancelsStreamsClosesSessionsAndJoinsLoops(t *testing.T) {
 	if !loopExited.Load() {
 		t.Fatal("expected background loop to exit before gracefulDrain returned")
 	}
+}
+
+func TestGracefulDrainForceClosesStubbornServerOnTimeout(t *testing.T) {
+	applog.InitTest()
+	logger := applog.With("test")
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	srv := rpcserver.New(addr, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		<-release
+		w.WriteHeader(http.StatusOK)
+	}), nil)
+	srvDone := make(chan error, 1)
+	go func() { srvDone <- srv.Start() }()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		c, dialErr := net.DialTimeout("tcp", addr, 50*time.Millisecond)
+		if dialErr == nil {
+			_ = c.Close()
+			break
+		}
+	}
+
+	reqDone := make(chan struct{})
+	go func() {
+		defer close(reqDone)
+		resp, reqErr := http.Get("http://" + addr)
+		if reqErr == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		close(release)
+		_ = srv.Close()
+		t.Fatal("stubborn handler did not start")
+	}
+
+	// Short shutdown timeout triggers forced s.Close() without hanging.
+	gracefulDrain(logger, nil, nil, []*rpcserver.Server{srv}, nil, 30*time.Millisecond, 30*time.Millisecond, 30*time.Millisecond)
+	close(release)
+	<-reqDone
+	<-srvDone
 }

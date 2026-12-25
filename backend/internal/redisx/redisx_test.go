@@ -172,3 +172,24 @@ func TestConnectRetriesUntilRedisReady(t *testing.T) {
 		t.Fatalf("expected at least 3 connection attempts, got %d", got)
 	}
 }
+
+func TestConnectPreCanceledContextExitsImmediately(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	closedAddr := ln.Addr().String()
+	_ = ln.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	client, err := Connect(ctx, "redis://"+closedAddr+"/0")
+	if err == nil {
+		_ = client.Close()
+		t.Fatal("expected ping error on canceled context")
+	}
+	if !strings.Contains(err.Error(), "redis ping") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}

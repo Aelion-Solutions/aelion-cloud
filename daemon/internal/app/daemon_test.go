@@ -101,6 +101,10 @@ func TestComputeReconnectDelay_ExponentialCappedWithJitter(t *testing.T) {
 
 func TestScheduleReconnect_InfiniteWhenMaxZero(t *testing.T) {
 	log.InitTest()
+	origMax := reconnectMaxDelay
+	reconnectMaxDelay = 20 * time.Millisecond
+	t.Cleanup(func() { reconnectMaxDelay = origMax })
+
 	d := &Daemon{}
 	defer d.stopReconnectTimer()
 	adm := newTestAdminServer(t)
