@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -359,18 +360,20 @@ func (s *Service) beginFullRollout(ctx context.Context, groupID string, prevStat
 func (s *Service) rollbackFullRolloutState(ctx context.Context, groupID string, prevStatus db.GroupStatus, prevDeployRaw []byte) {
 	rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rolloutRollbackTimeout)
 	defer cancel()
+	safeGroupID := strings.ReplaceAll(strings.ReplaceAll(groupID, "\r", ""), "\n", "")
 	if err := s.q.UpdateServerGroupTemplateDeploy(rbCtx, db.UpdateServerGroupTemplateDeployParams{
 		ID: groupID, TemplateDeploy: prevDeployRaw,
 	}); err != nil {
 		s.log.Error("Failed to roll back template deploy after rollout enqueue failure",
-			"source", "groups", "groupId", groupID, "error", err)
+			"source", "groups", "groupId", safeGroupID, "error", err)
 	}
 	if prevStatus != "" {
 		if err := s.q.UpdateServerGroupStatus(rbCtx, db.UpdateServerGroupStatusParams{
 			ID: groupID, Status: prevStatus,
 		}); err != nil {
+			safeStatus := strings.ReplaceAll(strings.ReplaceAll(string(prevStatus), "\r", ""), "\n", "")
 			s.log.Error("Failed to roll back group status after rollout enqueue failure",
-				"source", "groups", "groupId", groupID, "status", prevStatus, "error", err)
+				"source", "groups", "groupId", safeGroupID, "status", safeStatus, "error", err)
 		}
 	}
 }

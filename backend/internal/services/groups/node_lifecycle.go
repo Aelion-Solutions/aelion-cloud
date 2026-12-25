@@ -4,6 +4,7 @@ package groups
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -96,8 +97,9 @@ func (l *NodeLifecycle) HasPendingPurge(nodeID string) bool {
 // PurgeEphemeralGroupServersOnNode ports purgeEphemeralGroupServersOnNode.
 func (s *Service) PurgeEphemeralGroupServersOnNode(ctx context.Context, nodeID string) (PurgeResult, error) {
 	if s.nodes != nil && s.nodes.IsNodeConnected(nodeID) {
+		safeNodeID := strings.ReplaceAll(strings.ReplaceAll(nodeID, "\r", ""), "\n", "")
 		s.log.Info("Skipping ephemeral group server purge: node is connected",
-			"source", "groups", "nodeId", nodeID)
+			"source", "groups", "nodeId", safeNodeID)
 		return PurgeResult{NodeIDs: []string{nodeID}}, nil
 	}
 	ids, err := s.q.ListGroupManagedServerIDsOnNode(ctx, nodeID)

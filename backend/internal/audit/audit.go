@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -93,7 +94,9 @@ func (l *Logger) Log(entry Entry) {
 	case l.queue <- entry:
 	default:
 		l.mu.Unlock()
-		l.log.Warn("Audit log queue full, dropping event", "action", entry.Action, "resource", entry.Resource)
+		safeAction := strings.ReplaceAll(strings.ReplaceAll(entry.Action, "\r", ""), "\n", "")
+		safeResource := strings.ReplaceAll(strings.ReplaceAll(entry.Resource, "\r", ""), "\n", "")
+		l.log.Warn("Audit log queue full, dropping event", "action", safeAction, "resource", safeResource)
 		return
 	}
 	if l.workers < l.maxWorkers {
@@ -148,15 +151,17 @@ func (l *Logger) worker() {
 }
 
 func (l *Logger) writeWithTimeout(entry Entry) {
+	safeAction := strings.ReplaceAll(strings.ReplaceAll(entry.Action, "\r", ""), "\n", "")
+	safeResource := strings.ReplaceAll(strings.ReplaceAll(entry.Resource, "\r", ""), "\n", "")
 	defer func() {
 		if r := recover(); r != nil {
-			l.log.Error("Panic while creating audit log", "error", r, "action", entry.Action, "resource", entry.Resource)
+			l.log.Error("Panic while creating audit log", "error", r, "action", safeAction, "resource", safeResource)
 		}
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), auditWriteTimeout)
 	defer cancel()
 	if err := l.write(ctx, entry); err != nil {
-		l.log.Error("Failed to create audit log", "error", err, "action", entry.Action, "resource", entry.Resource)
+		l.log.Error("Failed to create audit log", "error", err, "action", safeAction, "resource", safeResource)
 	}
 }
 

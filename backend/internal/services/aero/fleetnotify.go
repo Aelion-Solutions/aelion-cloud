@@ -51,7 +51,9 @@ func (s *Service) PushFleetNotify(ctx context.Context, event servers.FleetNotify
 	case fleetNotifySem <- struct{}{}:
 	default:
 		if s.log != nil {
-			s.log.Warn("Dropping fleet notify: concurrency limit reached", "serverId", event.ID, "status", event.Status)
+			safeID := strings.ReplaceAll(strings.ReplaceAll(event.ID, "\r", ""), "\n", "")
+			safeStatus := strings.ReplaceAll(strings.ReplaceAll(event.Status, "\r", ""), "\n", "")
+			s.log.Warn("Dropping fleet notify: concurrency limit reached", "serverId", safeID, "status", safeStatus)
 		}
 		return
 	}
