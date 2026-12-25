@@ -109,7 +109,11 @@ func (p *Profile) BuildLaunchArgs(jar string, input LaunchInput) []string {
 		fmt.Sprintf("-Xmx%dM", input.Memory),
 		fmt.Sprintf("-Xms%dM", xms),
 	}
-	args = append(args, input.JvmArgs...)
+	for _, flag := range input.JvmArgs {
+		if err := ValidateJvmArg(flag); err == nil {
+			args = append(args, flag)
+		}
+	}
 	args = append(args, "-jar", jar)
 	args = append(args, serverArgs...)
 	return args

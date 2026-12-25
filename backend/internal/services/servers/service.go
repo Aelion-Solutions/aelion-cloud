@@ -265,6 +265,9 @@ func resolveCreateResources(
 	if in.JavaPath != nil && strings.TrimSpace(*in.JavaPath) != "" {
 		javaPath = strings.TrimSpace(*in.JavaPath)
 	}
+	if err := ValidateJavaPath(javaPath, defaultJavaPath); err != nil {
+		return 0, 0, 0, "", common.Err(err.Error(), "VALIDATION_ERROR")
+	}
 
 	if !isFinite(float64(memory)) || memory < 512 {
 		return 0, 0, 0, "", common.Err("Memory must be at least 512 MB", "VALIDATION_ERROR")
@@ -322,7 +325,13 @@ func (s *Service) resolveCreateInput(ctx context.Context, in CreateInput) (resol
 	}
 	jvmArgs := in.JvmArgs
 	if jvmArgs == nil {
-		jvmArgs = []string{"-Xms512M"}
+		jvmArgs = []string{}
+	} else if managementType == db.ServerManagementTypeGROUP && len(jvmArgs) == 1 && jvmArgs[0] == "-Xms512M" {
+		// Normalize legacy internal scaler default; daemon sets -Xms automatically.
+		jvmArgs = []string{}
+	}
+	if err := ValidateJvmArgs(jvmArgs); err != nil {
+		return resolvedCreateInput{}, common.Err(err.Error(), "VALIDATION_ERROR")
 	}
 	serverArgs := in.ServerArgs
 	if serverArgs == nil {
@@ -335,6 +344,9 @@ func (s *Service) resolveCreateInput(ctx context.Context, in CreateInput) (resol
 	environment := in.Environment
 	if environment == nil {
 		environment = map[string]string{}
+	}
+	if err := ValidateProcessEnvironment(environment); err != nil {
+		return resolvedCreateInput{}, common.Err(err.Error(), "VALIDATION_ERROR")
 	}
 	maxPlayers := int32(20)
 	if in.MaxPlayers != nil {
@@ -776,7 +788,11 @@ func (s *Service) Update(ctx context.Context, serverID string, in UpdateInput) (
 	}
 	jvmArgs := existing.JvmArgs
 	if in.JvmArgs != nil {
-		jvmArgs = common.StringsToJSON(in.JvmArgs)
+		candidate := normalizeLegacyUpdateJvmArgs(common.StringsFromJSON(existing.JvmArgs), in.JvmArgs)
+		if err := ValidateJvmArgs(candidate); err != nil {
+			return db.Server{}, common.Err(err.Error(), "VALIDATION_ERROR")
+		}
+		jvmArgs = common.StringsToJSON(candidate)
 	}
 	serverArgs := existing.ServerArgs
 	if in.ServerArgs != nil {
@@ -784,6 +800,9 @@ func (s *Service) Update(ctx context.Context, serverID string, in UpdateInput) (
 	}
 	environment := existing.Environment
 	if in.Environment != nil {
+		if err := ValidateProcessEnvironment(in.Environment); err != nil {
+			return db.Server{}, common.Err(err.Error(), "VALIDATION_ERROR")
+		}
 		environment = common.StringMapToJSON(in.Environment)
 	}
 

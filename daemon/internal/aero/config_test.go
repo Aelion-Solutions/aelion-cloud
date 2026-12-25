@@ -108,7 +108,12 @@ func TestWriteAndReadConfig(t *testing.T) {
 		t.Fatalf("sidecar = %+v", got)
 	}
 
-	for _, path := range []string{identityPath, filepath.Join(dir, SidecarName)} {
+	// Sidecar must NOT be placed inside the user-accessible server directory.
+	if _, err := os.Stat(filepath.Join(dir, SidecarName)); !os.IsNotExist(err) {
+		t.Fatalf("legacy sidecar %s must not exist inside server dir", SidecarName)
+	}
+
+	for _, path := range []string{identityPath, SidecarPath(dir)} {
 		info, err := os.Stat(path)
 		if err != nil {
 			t.Fatal(err)
@@ -147,7 +152,7 @@ func TestWriteConfig_SkipsUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	identityPath := filepath.Join(dir, "plugins", "aelionaero", "aero.ae")
-	sidecarPath := filepath.Join(dir, SidecarName)
+	sidecarPath := SidecarPath(dir)
 
 	beforeIdentity, err := os.Stat(identityPath)
 	if err != nil {

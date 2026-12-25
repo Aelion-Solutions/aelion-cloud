@@ -27,15 +27,20 @@ type zipBuilder struct {
 	buf        *bytes.Buffer
 	zw         *zip.Writer
 	basePath   string
+	realBase   string
+	root       *os.Root
 	entryCount int
 }
 
-func (zb *zipBuilder) addFile(absPath, zipName string) error {
-	info, err := os.Stat(absPath)
+func (zb *zipBuilder) addFile(relFromBase, zipName string) error {
+	st, err := zb.root.Lstat(relFromBase)
 	if err != nil {
 		return err
 	}
-	if info.IsDir() {
+	if st.Mode()&os.ModeSymlink != 0 {
+		return errSymlinkNotAllowed
+	}
+	if st.IsDir() {
 		return nil
 	}
 	zb.entryCount++
@@ -45,7 +50,7 @@ func (zb *zipBuilder) addFile(absPath, zipName string) error {
 	if zb.buf.Len() > maxZipOutputSize {
 		return errors.New("compressed archive exceeds size limit")
 	}
-	f, err := os.Open(absPath)
+	f, err := zb.root.Open(relFromBase)
 	if err != nil {
 		return err
 	}
@@ -54,33 +59,92 @@ func (zb *zipBuilder) addFile(absPath, zipName string) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(w, f)
-	return err
+	written, err := io.Copy(w, io.LimitReader(f, maxZipUncompressedSize+1))
+	if err != nil {
+		return err
+	}
+	if written > maxZipUncompressedSize || zb.buf.Len() > maxZipOutputSize {
+		return errors.New("compressed archive exceeds size limit")
+	}
+	return nil
 }
 
 func (zb *zipBuilder) addPath(rel string) error {
 	rel = strings.TrimPrefix(filepath.ToSlash(rel), "/")
-	abs := filepath.Join(zb.basePath, filepath.FromSlash(rel))
-	if _, err := validatePath(zb.basePath, abs); err != nil {
-		return err
+	if IsProtectedInternalPath(rel) {
+		return errProtectedInternalPath
 	}
-	info, err := os.Stat(abs)
+	abs := filepath.Join(zb.basePath, filepath.FromSlash(rel))
+	validated, err := validatePath(zb.basePath, abs)
 	if err != nil {
 		return err
 	}
-	if !info.IsDir() {
-		return zb.addFile(abs, filepath.Base(rel))
+	if err := checkProtectedTarget(zb.basePath, rel, validated); err != nil {
+		return err
 	}
-	return filepath.Walk(abs, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return err
+	linfo, err := os.Lstat(abs)
+	if err != nil {
+		return err
+	}
+	if linfo.Mode()&os.ModeSymlink != 0 {
+		return errSymlinkNotAllowed
+	}
+	relFromBase, err := filepath.Rel(zb.realBase, validated)
+	if err != nil {
+		return err
+	}
+	if !linfo.IsDir() {
+		return zb.addFile(relFromBase, filepath.Base(rel))
+	}
+	zipPrefix := filepath.Base(rel)
+	if zipPrefix == "." || zipPrefix == "/" || zipPrefix == "" {
+		zipPrefix = ""
+	}
+	return zb.walkDir(relFromBase, zipPrefix)
+}
+
+func (zb *zipBuilder) walkDir(relDir, zipPrefix string) error {
+	absDir := zb.realBase
+	if relDir != "." && relDir != "" {
+		absDir = filepath.Join(zb.realBase, relDir)
+	}
+	entries, err := os.ReadDir(absDir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Type()&os.ModeSymlink != 0 {
+			return errSymlinkNotAllowed
 		}
-		relInside, err := filepath.Rel(abs, path)
+		childRel := entry.Name()
+		if relDir != "." && relDir != "" {
+			childRel = filepath.Join(relDir, entry.Name())
+		}
+		if IsProtectedInternalPath(childRel) {
+			continue
+		}
+		st, err := zb.root.Lstat(childRel)
 		if err != nil {
 			return err
 		}
-		return zb.addFile(path, filepath.Join(filepath.Base(rel), relInside))
-	})
+		if st.Mode()&os.ModeSymlink != 0 {
+			return errSymlinkNotAllowed
+		}
+		childZip := entry.Name()
+		if zipPrefix != "" {
+			childZip = filepath.Join(zipPrefix, entry.Name())
+		}
+		if st.IsDir() {
+			if err := zb.walkDir(childRel, childZip); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := zb.addFile(childRel, childZip); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func zipArchiveName(paths []string) string {
@@ -97,9 +161,22 @@ func (m *Manager) Compress(serverID string, paths []string) (string, []byte, err
 	if len(paths) == 0 {
 		return "", nil, errors.New("no paths to compress")
 	}
+	basePath := m.Root(serverID)
+	root, realBase, err := m.openServerRoot(serverID)
+	if err != nil {
+		return "", nil, err
+	}
+	defer func() { _ = root.Close() }()
+
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
-	zb := &zipBuilder{buf: &buf, zw: zw, basePath: m.Root(serverID)}
+	zb := &zipBuilder{
+		buf:      &buf,
+		zw:       zw,
+		basePath: basePath,
+		realBase: realBase,
+		root:     root,
+	}
 	for _, p := range paths {
 		if err := zb.addPath(p); err != nil {
 			_ = zw.Close()
@@ -129,9 +206,12 @@ func (m *Manager) ExtractZipFile(serverID, targetPath, zipRelativePath string, c
 	if err != nil {
 		return err
 	}
-	info, err := os.Stat(zipAbs)
+	info, err := os.Lstat(zipAbs)
 	if err != nil {
 		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return errSymlinkNotAllowed
 	}
 	f, err := os.Open(zipAbs)
 	if err != nil {
@@ -161,75 +241,378 @@ func (m *Manager) clearDirectoryContents(basePath, destDir string) error {
 	return nil
 }
 
-func extractZipFileEntry(basePath, destDir string, f *zip.File) error {
-	normalized := filepath.ToSlash(filepath.Clean(f.Name))
+func validateZipEntryRel(targetPath, rawName string) (cleanRel string, skip bool, err error) {
+	if rawName == "" || strings.ContainsRune(rawName, '\x00') {
+		return "", false, fmt.Errorf("invalid path in ZIP: %q", rawName)
+	}
+	if strings.HasPrefix(rawName, "/") || strings.HasPrefix(rawName, `\`) || strings.Contains(rawName, `\`) || strings.Contains(rawName, ":") {
+		return "", false, fmt.Errorf("invalid path in ZIP: %s", rawName)
+	}
+	normalized := filepath.ToSlash(filepath.Clean(rawName))
+	if normalized == "." {
+		return "", true, nil
+	}
 	if strings.HasPrefix(normalized, "..") || filepath.IsAbs(normalized) || strings.Contains(normalized, ":") {
-		return fmt.Errorf("invalid path in ZIP: %s", f.Name)
+		return "", false, fmt.Errorf("invalid path in ZIP: %s", rawName)
 	}
-	target := filepath.Join(destDir, filepath.FromSlash(normalized))
-	if _, err := validatePath(basePath, target); err != nil {
-		return fmt.Errorf("invalid path in ZIP: %s", f.Name)
+	serverRel := filepath.ToSlash(filepath.Join(targetPath, normalized))
+	if IsProtectedInternalPath(serverRel) {
+		return "", false, fmt.Errorf("%w: %s", errProtectedInternalPath, rawName)
 	}
-	if f.FileInfo().IsDir() {
-		return fsperm.MkdirAll(target)
+	return filepath.FromSlash(normalized), false, nil
+}
+
+func mkdirAllInZipRoot(root *os.Root, stageDir, rel string) error {
+	if rel == "" || rel == "." {
+		return nil
 	}
-	if err := fsperm.MkdirAll(filepath.Dir(target)); err != nil {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	cur := ""
+	for _, p := range parts {
+		if p == "" || p == "." {
+			continue
+		}
+		if cur == "" {
+			cur = p
+		} else {
+			cur = filepath.Join(cur, p)
+		}
+		info, err := root.Lstat(cur)
+		if err == nil {
+			if info.Mode()&os.ModeSymlink != 0 {
+				return errSymlinkNotAllowed
+			}
+			if !info.IsDir() {
+				return fmt.Errorf("path component is not a directory: %s", cur)
+			}
+			continue
+		}
+		if !os.IsNotExist(err) {
+			return err
+		}
+		if err := root.Mkdir(cur, fsperm.Dir); err != nil {
+			return err
+		}
+		fsperm.ChmodDir(filepath.Join(stageDir, cur))
+	}
+	return nil
+}
+
+func extractZipEntryToStage(
+	stageRoot *os.Root,
+	stageDir, targetPath string,
+	f *zip.File,
+	archiveSize int64,
+	totalWritten *int64,
+) error {
+	if f.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: %s", errSymlinkNotAllowed, f.Name)
+	}
+	rel, skip, err := validateZipEntryRel(targetPath, f.Name)
+	if err != nil {
 		return err
 	}
+	if skip {
+		return nil
+	}
+	if f.FileInfo().IsDir() {
+		return mkdirAllInZipRoot(stageRoot, stageDir, rel)
+	}
+	parentRel := filepath.Dir(rel)
+	if parentRel != "." && parentRel != "" {
+		if err := mkdirAllInZipRoot(stageRoot, stageDir, parentRel); err != nil {
+			return err
+		}
+	}
+
+	remainingSize := maxZipUncompressedSize - *totalWritten
+	if remainingSize < 0 {
+		return errors.New("ZIP contents exceed the maximum allowed size")
+	}
+	allowed := remainingSize
+	if archiveSize > 0 {
+		maxByRatio := archiveSize * maxZipCompressionRatio
+		if maxByRatio < 0 {
+			maxByRatio = maxZipUncompressedSize
+		}
+		remainingRatio := maxByRatio - *totalWritten
+		if remainingRatio < 0 {
+			return errors.New("ZIP compression ratio is suspiciously high")
+		}
+		if remainingRatio < allowed {
+			allowed = remainingRatio
+		}
+	}
+
 	rc, err := f.Open()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rc.Close() }()
-	out, err := fsperm.CreateFile(target)
+
+	out, err := stageRoot.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fsperm.File)
 	if err != nil {
 		return err
 	}
-	_, copyErr := io.Copy(out, rc)
-	_ = out.Close()
-	return copyErr
+	written, copyErr := io.Copy(out, io.LimitReader(rc, allowed+1))
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	if written > allowed {
+		if *totalWritten+written > maxZipUncompressedSize {
+			return errors.New("ZIP contents exceed the maximum allowed size")
+		}
+		return errors.New("ZIP compression ratio is suspiciously high")
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	fsperm.ChmodFile(filepath.Join(stageDir, rel))
+	*totalWritten += written
+	return nil
+}
+
+func checkDestPathCreatable(basePath, destDir string) error {
+	cur := destDir
+	for {
+		st, err := os.Lstat(cur)
+		if err == nil {
+			if st.Mode()&os.ModeSymlink != 0 {
+				return errSymlinkNotAllowed
+			}
+			if !st.IsDir() {
+				return fmt.Errorf("destination path blocked by file: %s", cur)
+			}
+			return nil
+		}
+		if !os.IsNotExist(err) {
+			return err
+		}
+		if cur == basePath {
+			return nil
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return nil
+		}
+		cur = parent
+	}
+}
+
+func checkMergeCompatibility(stageDir, destDir string) error {
+	return filepath.Walk(stageDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(stageDir, path)
+		if err != nil || rel == "." {
+			return err
+		}
+		dst := filepath.Join(destDir, rel)
+		dstInfo, statErr := os.Lstat(dst)
+		if statErr != nil {
+			if os.IsNotExist(statErr) {
+				return nil
+			}
+			return statErr
+		}
+		if dstInfo.Mode()&os.ModeSymlink != 0 {
+			return errSymlinkNotAllowed
+		}
+		if info.IsDir() != dstInfo.IsDir() {
+			return fmt.Errorf("extraction conflict at %s", rel)
+		}
+		return nil
+	})
+}
+
+func mergeStageIntoDest(stageDir, destDir string) error {
+	return filepath.Walk(stageDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(stageDir, path)
+		if err != nil || rel == "." {
+			return err
+		}
+		dst := filepath.Join(destDir, rel)
+		if info.IsDir() {
+			return fsperm.MkdirAll(dst)
+		}
+		if err := fsperm.MkdirAll(filepath.Dir(dst)); err != nil {
+			return err
+		}
+		if err := os.Rename(path, dst); err != nil {
+			return copyFile(path, dst)
+		}
+		return nil
+	})
+}
+
+func swapDirWithRollback(stageDir, destDir string) error {
+	if err := fsperm.MkdirAll(filepath.Dir(destDir)); err != nil {
+		return err
+	}
+	_, statErr := os.Lstat(destDir)
+	if os.IsNotExist(statErr) {
+		return os.Rename(stageDir, destDir)
+	}
+	if statErr != nil {
+		return statErr
+	}
+	backupDir := filepath.Join(filepath.Dir(destDir), fmt.Sprintf(".aelion-extract-prev-%d", time.Now().UnixNano()))
+	if err := os.Rename(destDir, backupDir); err != nil {
+		return err
+	}
+	if err := os.Rename(stageDir, destDir); err != nil {
+		_ = os.Rename(backupDir, destDir)
+		return err
+	}
+	_ = os.RemoveAll(backupDir)
+	return nil
+}
+
+func replaceRootContentsWithRollback(stageDir, destDir string) error {
+	backupDir, err := os.MkdirTemp(filepath.Dir(destDir), ".aelion-extract-prev-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(backupDir) }()
+
+	existing, err := os.ReadDir(destDir)
+	if err != nil {
+		return err
+	}
+	movedExisting := make([]string, 0, len(existing))
+	for _, entry := range existing {
+		name := entry.Name()
+		if IsProtectedInternalPath(name) {
+			continue
+		}
+		src := filepath.Join(destDir, name)
+		dst := filepath.Join(backupDir, name)
+		if err := os.Rename(src, dst); err != nil {
+			for _, prev := range movedExisting {
+				_ = os.Rename(filepath.Join(backupDir, prev), filepath.Join(destDir, prev))
+			}
+			return err
+		}
+		movedExisting = append(movedExisting, name)
+	}
+
+	staged, err := os.ReadDir(stageDir)
+	if err != nil {
+		for _, prev := range movedExisting {
+			_ = os.Rename(filepath.Join(backupDir, prev), filepath.Join(destDir, prev))
+		}
+		return err
+	}
+	placed := make([]string, 0, len(staged))
+	for _, entry := range staged {
+		name := entry.Name()
+		if err := os.Rename(filepath.Join(stageDir, name), filepath.Join(destDir, name)); err != nil {
+			for _, p := range placed {
+				_ = os.RemoveAll(filepath.Join(destDir, p))
+			}
+			for _, prev := range movedExisting {
+				_ = os.Rename(filepath.Join(backupDir, prev), filepath.Join(destDir, prev))
+			}
+			return err
+		}
+		placed = append(placed, name)
+	}
+	return nil
 }
 
 func (m *Manager) extractZipReader(serverID, targetPath string, r io.ReaderAt, size int64, clearExisting bool) error {
 	basePath := m.Root(serverID)
 	destDir := filepath.Join(basePath, filepath.FromSlash(targetPath))
-	if _, err := validatePath(basePath, destDir); err != nil {
+	validatedDest, err := validatePath(basePath, destDir)
+	if err != nil {
 		return err
 	}
-	if err := fsperm.MkdirAll(destDir); err != nil {
+	if err := checkProtectedTarget(basePath, targetPath, validatedDest); err != nil {
 		return err
 	}
-	if clearExisting {
-		if err := m.clearDirectoryContents(basePath, destDir); err != nil {
-			return err
-		}
+	if err := checkDestPathCreatable(basePath, validatedDest); err != nil {
+		return err
 	}
+
+	// Validate ZIP structure BEFORE mutating or clearing destination directory.
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
 		return err
 	}
+
+	realBase, err := filepath.EvalSymlinks(basePath)
+	if err != nil {
+		realBase, _ = filepath.Abs(basePath)
+	}
+	stageParent := filepath.Dir(validatedDest)
+	if validatedDest == realBase {
+		stageParent = filepath.Dir(realBase)
+	} else {
+		if err := fsperm.MkdirAll(stageParent); err != nil {
+			return err
+		}
+	}
+	stageDir, err := os.MkdirTemp(stageParent, ".aelion-extract-stage-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(stageDir) }()
+	fsperm.ChmodDir(stageDir)
+
+	stageRoot, err := os.OpenRoot(stageDir)
+	if err != nil {
+		return err
+	}
+
 	deadline := time.Now().Add(maxZipExtractionTime)
 	var extractedCount int
-	var totalUncompressed int64
+	var totalWritten int64
 	for _, f := range zr.File {
 		if time.Now().After(deadline) {
+			_ = stageRoot.Close()
 			return errors.New("ZIP extraction timed out")
 		}
 		extractedCount++
 		if extractedCount > maxZipFileCount {
+			_ = stageRoot.Close()
 			return fmt.Errorf("ZIP contains too many files (max %d)", maxZipFileCount)
 		}
-		totalUncompressed += int64(f.UncompressedSize64)
-		if totalUncompressed > maxZipUncompressedSize {
-			return errors.New("ZIP contents exceed the maximum allowed size")
-		}
-		if size > 0 && float64(totalUncompressed)/float64(size) > maxZipCompressionRatio {
-			return errors.New("ZIP compression ratio is suspiciously high")
-		}
-		if err := extractZipFileEntry(basePath, destDir, f); err != nil {
+		if err := extractZipEntryToStage(stageRoot, stageDir, targetPath, f, size, &totalWritten); err != nil {
+			_ = stageRoot.Close()
 			return err
 		}
 	}
-	log.Info("zip extracted", "server", serverID, "target", targetPath, "entries", extractedCount, "clearExisting", clearExisting)
+	if err := stageRoot.Close(); err != nil {
+		return err
+	}
+
+	if clearExisting {
+		if validatedDest == realBase {
+			if err := replaceRootContentsWithRollback(stageDir, validatedDest); err != nil {
+				return err
+			}
+		} else {
+			if err := swapDirWithRollback(stageDir, validatedDest); err != nil {
+				return err
+			}
+		}
+	} else {
+		if err := fsperm.MkdirAll(validatedDest); err != nil {
+			return err
+		}
+		if err := checkMergeCompatibility(stageDir, validatedDest); err != nil {
+			return err
+		}
+		if err := mergeStageIntoDest(stageDir, validatedDest); err != nil {
+			return err
+		}
+	}
+
+	log.Info("zip extracted", "server", serverID, "target", targetPath, "entries", extractedCount, "bytes", totalWritten, "clearExisting", clearExisting)
 	return nil
 }

@@ -1,5 +1,10 @@
 package file
 
+import (
+	"path/filepath"
+	"strings"
+)
+
 // SandboxFS is the path-validated filesystem API for a single server root
 // under {SERVERS_PATH}/{serverID}. Control-event handlers and the SFTP
 // listener should both use this interface - never raw os paths.
@@ -35,6 +40,35 @@ type CompressResult struct {
 	Content  string `json:"content"`
 	Encoding string `json:"encoding"`
 	Filename string `json:"filename"`
+}
+
+// IsProtectedInternalPath reports whether a server-relative path refers to an
+// Aelion-managed internal metadata or credential file that must never be
+// listed, read, written, deleted, moved, copied, compressed, or overwritten
+// through the File Manager or SFTP.
+//
+// Protected patterns:
+//   - .aelion-*.ae (e.g. .aelion-aero.ae, .aelion-runtime.ae, .aelion-start.ae,
+//     .aelion-environment.ae, .aelion-server.ae) anywhere in the server tree
+//   - plugins/*/aero.ae (Aero plugin identity & tokens) and any aero.ae file
+func IsProtectedInternalPath(relPath string) bool {
+	trimmed := strings.TrimSpace(relPath)
+	if trimmed == "" || trimmed == "." || trimmed == "/" {
+		return false
+	}
+	norm := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(filepath.FromSlash(trimmed))), "/")
+	if norm == "" || norm == "." {
+		return false
+	}
+	parts := strings.Split(norm, "/")
+	for _, part := range parts {
+		lower := strings.ToLower(part)
+		if strings.HasPrefix(lower, ".aelion-") && strings.HasSuffix(lower, ".ae") {
+			return true
+		}
+	}
+	last := strings.ToLower(parts[len(parts)-1])
+	return last == "aero.ae"
 }
 
 var _ SandboxFS = (*Manager)(nil)

@@ -73,6 +73,12 @@ func StartDaemon() error {
 		return err
 	}
 	d.lockHandle = handle
+	defer func() {
+		if d.lockHandle != nil {
+			_ = d.lockHandle.Release()
+			d.lockHandle = nil
+		}
+	}()
 
 	if startup.IsTTY() {
 		startup.DisplayBanner()
@@ -353,6 +359,7 @@ func (d *Daemon) gracefulShutdown(creds *auth.Credentials) error {
 	}
 	if d.lockHandle != nil {
 		_ = d.lockHandle.Release()
+		d.lockHandle = nil
 	}
 	return nil
 }

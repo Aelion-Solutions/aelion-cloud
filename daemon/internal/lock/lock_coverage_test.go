@@ -32,7 +32,7 @@ func TestLockEdgeCases(t *testing.T) {
 		t.Fatal("expected error releasing lock owned by another process")
 	}
 
-	// Release succeeds for owner, then fails on second release (file gone).
+	// Release succeeds for owner, then fails on second release.
 	if err := h.Release(); err != nil {
 		t.Fatalf("Release: %v", err)
 	}
@@ -40,7 +40,9 @@ func TestLockEdgeCases(t *testing.T) {
 		t.Fatal("expected error on second Release")
 	}
 
-	if processAlive(0) || processAlive(-1) {
-		t.Fatal("expected non-positive PID not alive")
+	// Nil handle release returns error.
+	var nilHandle *Handle
+	if err := nilHandle.Release(); err == nil {
+		t.Fatal("expected error on nil handle Release")
 	}
 }

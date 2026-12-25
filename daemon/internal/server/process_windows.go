@@ -5,6 +5,7 @@ package server
 import (
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 
 	"golang.org/x/sys/windows"
@@ -38,8 +39,36 @@ func processAlive(pid int) bool {
 	return code == windowsStillActive
 }
 
+func inspectProcess(pid int) (processIdentity, bool) {
+	if pid <= 0 {
+		return processIdentity{}, false
+	}
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return processIdentity{}, false
+	}
+	defer func() { _ = windows.CloseHandle(handle) }()
+
+	var creation, exit, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(handle, &creation, &exit, &kernel, &user); err != nil {
+		return processIdentity{}, false
+	}
+
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	size := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(handle, 0, &buf[0], &size); err != nil {
+		return processIdentity{}, false
+	}
+	exePath := windows.UTF16ToString(buf[:size])
+	return processIdentity{
+		ExePath:         exePath,
+		ExeName:         filepath.Base(exePath),
+		StartTimeUnixNS: creation.Nanoseconds(),
+	}, true
+}
+
 func terminateProcess(pid int) error {
-	if pid == 0 {
+	if pid <= 0 {
 		return nil
 	}
 	cmd := exec.Command("taskkill", "/PID", fmt.Sprintf("%d", pid), "/T", "/F")
@@ -56,7 +85,7 @@ func terminateProcess(pid int) error {
 
 // signalStopProcess asks the process tree to exit without /F (best-effort on Windows).
 func signalStopProcess(pid int) error {
-	if pid == 0 {
+	if pid <= 0 {
 		return nil
 	}
 	cmd := exec.Command("taskkill", "/PID", fmt.Sprintf("%d", pid), "/T")

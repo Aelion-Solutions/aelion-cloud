@@ -20,6 +20,11 @@ const (
 	maxFileSize  = 512 * 1024 * 1024 // WriteChunk total
 )
 
+var (
+	errProtectedInternalPath = errors.New("access denied: protected internal file")
+	errSymlinkNotAllowed     = errors.New("access denied: symlinks are not allowed")
+)
+
 type Entry struct {
 	Name     string `json:"name"`
 	Path     string `json:"path"`
@@ -42,6 +47,49 @@ func (m *Manager) Root(serverID string) string {
 	return filepath.Join(config.C.Paths.Servers, serverID)
 }
 
+func resolveBasePath(resolvedBase string) (realBase string, exists bool, err error) {
+	realBase, err = filepath.EvalSymlinks(resolvedBase)
+	if err == nil {
+		return realBase, true, nil
+	}
+	if !os.IsNotExist(err) {
+		return "", false, err
+	}
+	// Walk up from resolvedBase to its nearest existing ancestor so we canonicalize
+	// OS-level ancestor symlinks (e.g. /var -> /private/var) while rejecting any
+	// dangling symlink sitting at resolvedBase or along its missing suffix.
+	var missing []string
+	cur := resolvedBase
+	for {
+		realCur, evalErr := filepath.EvalSymlinks(cur)
+		if evalErr == nil {
+			parts := make([]string, 0, len(missing)+1)
+			parts = append(parts, realCur)
+			for i := len(missing) - 1; i >= 0; i-- {
+				parts = append(parts, missing[i])
+			}
+			return filepath.Join(parts...), false, nil
+		}
+		if !os.IsNotExist(evalErr) {
+			return "", false, evalErr
+		}
+		// Only reject when cur itself exists as a dangling symlink (EvalSymlinks
+		// returned IsNotExist while Lstat sees ModeSymlink). Valid symlinked
+		// ancestor roots (e.g. SERVERS_PATH -> /mnt/nvme/servers) resolve above.
+		if linfo, lerr := os.Lstat(cur); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
+			return "", false, errors.New("access denied: symlink points outside server directory")
+		} else if lerr != nil && !os.IsNotExist(lerr) {
+			return "", false, lerr
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return resolvedBase, false, nil
+		}
+		missing = append(missing, filepath.Base(cur))
+		cur = parent
+	}
+}
+
 func validatePath(basePath, targetPath string) (string, error) {
 	resolvedBase, err := filepath.Abs(basePath)
 	if err != nil {
@@ -54,12 +102,24 @@ func validatePath(basePath, targetPath string) (string, error) {
 	if !pathWithin(resolvedBase, resolvedTarget) {
 		return "", errors.New("access denied: path outside server directory")
 	}
-	realBase, err := filepath.EvalSymlinks(resolvedBase)
-	if err != nil && !os.IsNotExist(err) {
+	realBase, baseExists, err := resolveBasePath(resolvedBase)
+	if err != nil {
 		return "", err
 	}
-	if realBase == "" {
-		realBase = resolvedBase
+	if !baseExists {
+		// Reject invalid OS path characters (e.g. NUL bytes) even before basePath exists.
+		if strings.ContainsRune(resolvedTarget, '\x00') {
+			return "", errors.New("invalid path: contains NUL byte")
+		}
+		rel, relErr := filepath.Rel(resolvedBase, resolvedTarget)
+		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			return "", errors.New("access denied: path outside server directory")
+		}
+		joined := filepath.Join(realBase, rel)
+		if !pathWithin(realBase, joined) {
+			return "", errors.New("access denied: path outside server directory")
+		}
+		return joined, nil
 	}
 	realTarget, err := filepath.EvalSymlinks(resolvedTarget)
 	if err != nil {
@@ -119,10 +179,30 @@ func pathWithin(base, target string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
 }
 
+func checkProtectedTarget(basePath, relativePath, validatedPath string) error {
+	if IsProtectedInternalPath(relativePath) {
+		return errProtectedInternalPath
+	}
+	realBase, err := filepath.EvalSymlinks(basePath)
+	if err != nil {
+		realBase, _ = filepath.Abs(basePath)
+	}
+	if realBase != "" {
+		if rel, err := filepath.Rel(realBase, validatedPath); err == nil && IsProtectedInternalPath(rel) {
+			return errProtectedInternalPath
+		}
+	}
+	return nil
+}
+
 func (m *Manager) resolve(serverID, relativePath string) (basePath, fullPath string, err error) {
 	basePath = m.Root(serverID)
 	fullPath = filepath.Join(basePath, filepath.FromSlash(relativePath))
-	if _, err = validatePath(basePath, fullPath); err != nil {
+	validated, err := validatePath(basePath, fullPath)
+	if err != nil {
+		return "", "", err
+	}
+	if err := checkProtectedTarget(basePath, relativePath, validated); err != nil {
 		return "", "", err
 	}
 	return basePath, fullPath, nil
@@ -133,7 +213,27 @@ func (m *Manager) resolve(serverID, relativePath string) (basePath, fullPath str
 func (m *Manager) ResolvePath(serverID, relativePath string) (string, error) {
 	basePath := m.Root(serverID)
 	fullPath := filepath.Join(basePath, filepath.FromSlash(relativePath))
-	return validatePath(basePath, fullPath)
+	validated, err := validatePath(basePath, fullPath)
+	if err != nil {
+		return "", err
+	}
+	if err := checkProtectedTarget(basePath, relativePath, validated); err != nil {
+		return "", err
+	}
+	return validated, nil
+}
+
+func (m *Manager) openServerRoot(serverID string) (*os.Root, string, error) {
+	basePath := m.Root(serverID)
+	realBase, err := filepath.EvalSymlinks(basePath)
+	if err != nil {
+		return nil, "", err
+	}
+	root, err := os.OpenRoot(realBase)
+	if err != nil {
+		return nil, "", err
+	}
+	return root, realBase, nil
 }
 
 func (m *Manager) List(serverID, relativePath string) ([]Entry, error) {
@@ -141,29 +241,31 @@ func (m *Manager) List(serverID, relativePath string) ([]Entry, error) {
 }
 
 func (m *Manager) ListDirectory(serverID, relativePath string) ([]Entry, error) {
-	basePath, fullPath, err := m.resolve(serverID, relativePath)
+	_, fullPath, err := m.resolve(serverID, relativePath)
 	if err != nil {
 		return nil, err
 	}
-	_ = basePath
 	entries, err := os.ReadDir(fullPath)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Entry, 0, len(entries))
 	for _, e := range entries {
+		entryPath := filepath.ToSlash(filepath.Join(relativePath, e.Name()))
+		if IsProtectedInternalPath(entryPath) {
+			continue
+		}
 		info, err := e.Info()
 		if err != nil {
 			continue
 		}
-		entryPath := filepath.Join(relativePath, e.Name())
 		typ := "file"
 		if e.IsDir() {
 			typ = "directory"
 		}
 		out = append(out, Entry{
 			Name:     e.Name(),
-			Path:     filepath.ToSlash(entryPath),
+			Path:     entryPath,
 			Type:     typ,
 			Size:     info.Size(),
 			Modified: info.ModTime().UTC().Format("2006-01-02T15:04:05.000Z"),
@@ -197,13 +299,43 @@ func (m *Manager) resolvePair(serverID, sourcePath, destPath string) (fullSource
 	basePath := m.Root(serverID)
 	fullSource = filepath.Join(basePath, filepath.FromSlash(sourcePath))
 	fullDest = filepath.Join(basePath, filepath.FromSlash(destPath))
-	if _, err = validatePath(basePath, fullSource); err != nil {
+	valSrc, err := validatePath(basePath, fullSource)
+	if err != nil {
 		return "", "", err
 	}
-	if _, err = validatePath(basePath, fullDest); err != nil {
+	if err := checkProtectedTarget(basePath, sourcePath, valSrc); err != nil {
+		return "", "", err
+	}
+	valDst, err := validatePath(basePath, fullDest)
+	if err != nil {
+		return "", "", err
+	}
+	if err := checkProtectedTarget(basePath, destPath, valDst); err != nil {
 		return "", "", err
 	}
 	return fullSource, fullDest, nil
+}
+
+func containsProtectedDescendant(dirPath, relPrefix string) bool {
+	entries, err := os.ReadDir(dirPath)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		rel := filepath.ToSlash(filepath.Join(relPrefix, e.Name()))
+		if IsProtectedInternalPath(rel) {
+			return true
+		}
+		if e.IsDir() {
+			if containsProtectedDescendant(filepath.Join(dirPath, e.Name()), rel) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (m *Manager) Read(serverID, relativePath string) (*Content, error) {
@@ -218,9 +350,26 @@ func (m *Manager) ReadFile(serverID, relativePath string) (*Content, error) {
 	if info.Size() > maxReadSize {
 		return nil, errors.New("file too large")
 	}
-	data, err := os.ReadFile(validated)
+	root, realBase, err := m.openServerRoot(serverID)
 	if err != nil {
 		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	rel, err := filepath.Rel(realBase, validated)
+	if err != nil {
+		return nil, err
+	}
+	f, err := root.Open(rel)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxReadSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxReadSize {
+		return nil, errors.New("file too large")
 	}
 	if isTextFile(relativePath) {
 		return &Content{Path: relativePath, Content: string(data), Encoding: "utf-8"}, nil
@@ -325,7 +474,16 @@ func (m *Manager) ReadChunk(serverID, relativePath string, offset, length int64)
 	if offset+length > total {
 		length = total - offset
 	}
-	f, err := os.Open(validated)
+	root, realBase, err := m.openServerRoot(serverID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	rel, err := filepath.Rel(realBase, validated)
+	if err != nil {
+		return nil, err
+	}
+	f, err := root.Open(rel)
 	if err != nil {
 		return nil, err
 	}
@@ -357,6 +515,9 @@ func (m *Manager) DeleteFile(serverID, relativePath string) error {
 		return err
 	}
 	if info.IsDir() {
+		if containsProtectedDescendant(validated, relativePath) {
+			return errProtectedInternalPath
+		}
 		err = os.RemoveAll(validated)
 	} else {
 		err = os.Remove(validated)
@@ -393,6 +554,11 @@ func (m *Manager) MoveFile(serverID, sourcePath, destPath string) error {
 	if err != nil {
 		return err
 	}
+	if info, statErr := os.Lstat(fullSource); statErr == nil && info.IsDir() {
+		if containsProtectedDescendant(fullSource, sourcePath) {
+			return errProtectedInternalPath
+		}
+	}
 	if err := fsperm.MkdirAll(filepath.Dir(fullDest)); err != nil {
 		return err
 	}
@@ -412,46 +578,136 @@ func (m *Manager) CopyFile(serverID, sourcePath, destPath string) error {
 	if err != nil {
 		return err
 	}
-	info, err := os.Stat(fullSource)
+	linfo, err := os.Lstat(fullSource)
 	if err != nil {
 		return err
 	}
-	if info.IsDir() {
-		return copyDir(fullSource, fullDest)
+	if linfo.Mode()&os.ModeSymlink != 0 {
+		return errSymlinkNotAllowed
+	}
+	if linfo.IsDir() {
+		return copyDirFiltered(fullSource, fullDest, sourcePath, true)
 	}
 	return copyFile(fullSource, fullDest)
 }
 
 func copyDir(src, dst string) error {
-	if err := fsperm.MkdirAll(dst); err != nil {
-		return err
-	}
-	entries, err := os.ReadDir(src)
+	return copyDirFiltered(src, dst, "", false)
+}
+
+func copyDirFiltered(src, dst, relPrefix string, skipProtected bool) error {
+	linfo, err := os.Lstat(src)
 	if err != nil {
 		return err
 	}
-	for _, e := range entries {
-		s := filepath.Join(src, e.Name())
-		d := filepath.Join(dst, e.Name())
-		if e.IsDir() {
-			if err := copyDir(s, d); err != nil {
-				return err
+	if linfo.Mode()&os.ModeSymlink != 0 {
+		return errSymlinkNotAllowed
+	}
+	srcRoot, err := os.OpenRoot(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = srcRoot.Close() }()
+
+	if err := fsperm.MkdirAll(dst); err != nil {
+		return err
+	}
+
+	var walk func(curRel string) error
+	walk = func(curRel string) error {
+		curSrc := src
+		curDst := dst
+		if curRel != "" {
+			curSrc = filepath.Join(src, curRel)
+			curDst = filepath.Join(dst, curRel)
+		}
+		entries, err := os.ReadDir(curSrc)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if e.Type()&os.ModeSymlink != 0 {
+				return errSymlinkNotAllowed
 			}
-		} else {
-			if err := copyFile(s, d); err != nil {
-				return err
+			entryRel := e.Name()
+			if curRel != "" {
+				entryRel = filepath.Join(curRel, e.Name())
+			}
+			logicalRel := filepath.ToSlash(filepath.Join(relPrefix, entryRel))
+			if skipProtected && IsProtectedInternalPath(logicalRel) {
+				continue
+			}
+			if _, statErr := srcRoot.Lstat(entryRel); statErr != nil {
+				return statErr
+			} else if st, _ := srcRoot.Lstat(entryRel); st.Mode()&os.ModeSymlink != 0 {
+				return errSymlinkNotAllowed
+			}
+			dstPath := filepath.Join(curDst, e.Name())
+			if e.IsDir() {
+				if err := fsperm.MkdirAll(dstPath); err != nil {
+					return err
+				}
+				if err := walk(entryRel); err != nil {
+					return err
+				}
+			} else {
+				if err := copyFileFromRoot(srcRoot, entryRel, dstPath); err != nil {
+					return err
+				}
 			}
 		}
+		return nil
 	}
+	return walk("")
+}
+
+func copyFileFromRoot(srcRoot *os.Root, rel, dst string) error {
+	st, err := srcRoot.Lstat(rel)
+	if err != nil {
+		return err
+	}
+	if st.Mode()&os.ModeSymlink != 0 {
+		return errSymlinkNotAllowed
+	}
+	in, err := srcRoot.Open(rel)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+
+	if err := fsperm.MkdirAll(filepath.Dir(dst)); err != nil {
+		return err
+	}
+	out, err := fsperm.CreateFile(dst)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	log.Info("file copied", "from", rel, "to", dst)
 	return nil
 }
 
 func copyFile(src, dst string) error {
-	if err := fsperm.CopyFile(src, dst); err != nil {
+	linfo, err := os.Lstat(src)
+	if err != nil {
 		return err
 	}
-	log.Info("file copied", "from", src, "to", dst)
-	return nil
+	if linfo.Mode()&os.ModeSymlink != 0 {
+		return errSymlinkNotAllowed
+	}
+	srcRoot, err := os.OpenRoot(filepath.Dir(src))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = srcRoot.Close() }()
+	return copyFileFromRoot(srcRoot, filepath.Base(src), dst)
 }
 
 func isTextFile(filename string) bool {

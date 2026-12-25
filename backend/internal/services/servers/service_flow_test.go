@@ -428,7 +428,7 @@ func TestServerServiceListDefaultsResolveCreateUpdateDelete(t *testing.T) {
 		Name: strPtr("Lobby-Renamed"), ProxyMode: boolPtr(true), Memory: int32Ptr(3072),
 		Disk: int64Ptr(12000), Cores: f64Ptr(2), MaxPlayers: int32Ptr(50),
 		AutoStart: boolPtr(true), AutoStartOnBoot: boolPtr(true), RestartOnCrash: boolPtr(true),
-		MaxRestarts: int32Ptr(4), JvmArgs: []string{"-Xmx3G"}, ServerArgs: []string{"nogui"},
+		MaxRestarts: int32Ptr(4), JvmArgs: []string{"-XX:+UseG1GC"}, ServerArgs: []string{"nogui"},
 		Environment: map[string]string{"A": "B"},
 	})
 	if svcErr != nil || upd.Name != "Lobby-Renamed" || resyncedNode != "n1" {

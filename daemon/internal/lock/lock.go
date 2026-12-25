@@ -4,16 +4,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
+	"sync"
 	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 )
+
+const maxAcquireAttempts = 5
 
 type PIDFile struct {
 	PID       int    `json:"pid"`
@@ -22,10 +25,17 @@ type PIDFile struct {
 }
 
 type Handle struct {
-	path string
-	pid  int
+	mu       sync.Mutex
+	path     string
+	pid      int
+	file     *os.File
+	released bool
 }
 
+// Acquire takes an OS-level exclusive lock (flock on Unix, LockFileEx on Windows)
+// on {dataDir}/daemon.pid and writes the current PID metadata. It never recurses,
+// never deletes another live process's lock file, and automatically recovers from
+// crashed processes or OS PID reuse after host reboot.
 func Acquire(dataDir string) (*Handle, error) {
 	dataDir = filepath.Clean(dataDir)
 	lockPath, err := paths.JoinUnder(dataDir, "daemon.pid")
@@ -37,48 +47,117 @@ func Acquire(dataDir string) (*Handle, error) {
 	}
 	fsperm.ChmodDir(dataDir)
 
-	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fsperm.File)
-	if err != nil {
-		if !os.IsExist(err) {
+	for attempt := 0; attempt < maxAcquireAttempts; attempt++ {
+		f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, fsperm.File)
+		if err != nil {
 			return nil, err
 		}
-		existing, readErr := readPID(lockPath)
-		if readErr != nil {
-			_ = os.Remove(lockPath)
-			return Acquire(dataDir)
+		fsperm.ChmodFile(lockPath)
+
+		locked, lockErr := tryLockFile(f)
+		if lockErr != nil {
+			_ = f.Close()
+			return nil, lockErr
 		}
-		if processAlive(existing.PID) {
-			return nil, fmt.Errorf("daemon already running (PID %d)", existing.PID)
+		if !locked {
+			_ = f.Close()
+			if existing, readErr := readPID(lockPath); readErr == nil && existing.PID > 0 {
+				return nil, fmt.Errorf("daemon already running (PID %d)", existing.PID)
+			}
+			return nil, errors.New("daemon already running")
 		}
-		_ = os.Remove(lockPath)
-		return Acquire(dataDir)
+
+		// On Unix, verify our locked descriptor still matches the path on disk
+		// in case a releasing holder unlinked daemon.pid between OpenFile and Flock.
+		if runtime.GOOS != "windows" {
+			fStat, err1 := f.Stat()
+			pStat, err2 := os.Stat(lockPath)
+			if err1 != nil || err2 != nil || !os.SameFile(fStat, pStat) {
+				_ = unlockFile(f)
+				_ = f.Close()
+				continue
+			}
+		}
+
+		info := PIDFile{
+			PID:       os.Getpid(),
+			CreatedAt: time.Now().UTC().Format(time.RFC3339),
+			Command:   strings.Join(os.Args, " "),
+		}
+		data, err := json.MarshalIndent(info, "", "  ")
+		if err != nil {
+			_ = unlockFile(f)
+			_ = f.Close()
+			return nil, err
+		}
+		if err := f.Truncate(0); err != nil {
+			_ = unlockFile(f)
+			_ = f.Close()
+			return nil, err
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			_ = unlockFile(f)
+			_ = f.Close()
+			return nil, err
+		}
+		if _, err := f.Write(data); err != nil {
+			_ = unlockFile(f)
+			_ = f.Close()
+			return nil, err
+		}
+		_ = f.Sync()
+		fsperm.ChmodFile(lockPath)
+
+		return &Handle{
+			path: lockPath,
+			pid:  os.Getpid(),
+			file: f,
+		}, nil
 	}
 
-	info := PIDFile{
-		PID:       os.Getpid(),
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-		Command:   strings.Join(os.Args, " "),
-	}
-	data, _ := json.MarshalIndent(info, "", "  ")
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		_ = os.Remove(lockPath)
-		return nil, err
-	}
-	_ = f.Close()
-	fsperm.ChmodFile(lockPath)
-	return &Handle{path: lockPath, pid: os.Getpid()}, nil
+	return nil, errors.New("failed to acquire daemon lock after retries")
 }
 
 func (h *Handle) Release() error {
-	existing, err := readPID(h.path)
-	if err != nil {
-		return err
+	if h == nil {
+		return errors.New("lock handle is nil")
 	}
-	if existing.PID != h.pid {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if h.released {
+		return errors.New("lock already released")
+	}
+
+	existing, readErr := readPID(h.path)
+	if h.file == nil {
+		if readErr != nil {
+			return readErr
+		}
+		if existing.PID != h.pid {
+			return errors.New("lock file owned by another process")
+		}
+		h.released = true
+		return os.Remove(h.path)
+	}
+
+	if readErr == nil && existing.PID != 0 && existing.PID != h.pid {
 		return errors.New("lock file owned by another process")
 	}
-	return os.Remove(h.path)
+
+	h.released = true
+	if runtime.GOOS == "windows" {
+		_ = unlockFile(h.file)
+		_ = h.file.Close()
+		h.file = nil
+		return os.Remove(h.path)
+	}
+
+	removeErr := os.Remove(h.path)
+	_ = unlockFile(h.file)
+	_ = h.file.Close()
+	h.file = nil
+	return removeErr
 }
 
 func readPID(path string) (*PIDFile, error) {
@@ -91,21 +170,6 @@ func readPID(path string) (*PIDFile, error) {
 		return nil, err
 	}
 	return &info, nil
-}
-
-func processAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	if runtime.GOOS == "windows" {
-		return windowsProcessAlive(pid)
-	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	err = proc.Signal(syscall.Signal(0))
-	return err == nil
 }
 
 func ReadPIDFile(dataDir string) (*PIDFile, error) {
