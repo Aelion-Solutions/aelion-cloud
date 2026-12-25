@@ -4,7 +4,10 @@ import (
 	"context"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -57,17 +60,22 @@ func (r *sfRows) RawValues() [][]byte    { return nil }
 func (r *sfRows) Conn() *pgx.Conn        { return nil }
 
 type sfStubDB struct {
-	creds          map[string]db.UserSftpCredential
-	accts          map[string]db.UserSftpNodeAccount
-	nodes          []db.Node
-	eligibleByNode map[string][]db.ListSftpEligibleServersByNodeIDRow
-	serversByID    map[string]db.Server
-	usersByID      map[string]db.User
-	userRoleSlug   string
-	touchCount     int
+	mu                     sync.Mutex
+	creds                  map[string]db.UserSftpCredential
+	accts                  map[string]db.UserSftpNodeAccount
+	nodes                  []db.Node
+	eligibleByNode         map[string][]db.ListSftpEligibleServersByNodeIDRow
+	serversByID            map[string]db.Server
+	usersByID              map[string]db.User
+	userRoleSlug           string
+	touchCount             int
+	eligibleServersQueries int
+	getNodeByIDCtx         context.Context
 }
 
 func (d *sfStubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if strings.Contains(sql, "TouchSftpCredentialsLastUsed") {
 		d.touchCount++
 	}
@@ -81,6 +89,8 @@ func (d *sfStubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.Comm
 }
 
 func (d *sfStubDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	toAny := func(slice any) []any {
 		rv := reflect.ValueOf(slice)
 		out := make([]any, rv.Len())
@@ -93,6 +103,7 @@ func (d *sfStubDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows, 
 	case strings.Contains(sql, "ListNodes"):
 		return &sfRows{items: toAny(d.nodes)}, nil
 	case strings.Contains(sql, "ListSftpEligibleServersByNodeID"):
+		d.eligibleServersQueries++
 		return &sfRows{items: toAny(d.eligibleByNode[args[0].(string)])}, nil
 	case strings.Contains(sql, "ListSftpNodeAccountsByUserID"):
 		items := make([]any, 0, len(d.accts))
@@ -119,7 +130,9 @@ func (d *sfStubDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows, 
 	}
 }
 
-func (d *sfStubDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
+func (d *sfStubDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	strArg := ""
 	if len(args) > 0 {
 		if s, ok := args[0].(string); ok {
@@ -161,9 +174,15 @@ func (d *sfStubDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row 
 		}
 		return sfRow{scan: func(dest ...any) error { return scanSftpStruct(s, dest) }}
 	case strings.Contains(sql, "GetNodeByID"):
+		d.getNodeByIDCtx = ctx
+		if ctx != nil && ctx.Err() != nil {
+			err := ctx.Err()
+			return sfRow{scan: func(...any) error { return err }}
+		}
 		for _, n := range d.nodes {
 			if n.ID == strArg {
-				return sfRow{scan: func(dest ...any) error { return scanSftpStruct(n, dest) }}
+				node := n
+				return sfRow{scan: func(dest ...any) error { return scanSftpStruct(node, dest) }}
 			}
 		}
 		return sfRow{scan: func(...any) error { return pgx.ErrNoRows }}
@@ -206,6 +225,7 @@ func TestSFTPServiceLifecycle(t *testing.T) {
 	accessSvc := serverssvc.NewAccessService(st, roles.NewStaticService(roles.Role{ID: "r1", Slug: "admin"}))
 
 	svc := New(st, nodeSvc, hb)
+	svc.syncDebounce = 5 * time.Millisecond
 	svc.SetAccess(accessSvc)
 	ctx := context.Background()
 
@@ -227,10 +247,10 @@ func TestSFTPServiceLifecycle(t *testing.T) {
 	}
 
 	// Register live daemon
-	var syncCalls int
+	var syncCalls atomic.Int32
 	reg.Register("n1", func(ev *services.ControlEvent) error {
 		if _, ok := ev.GetEvent().(*services.ControlEvent_SyncSftpAccounts); ok {
-			syncCalls++
+			syncCalls.Add(1)
 		}
 		go reg.HandleDaemonEvent("n1", &services.DaemonEvent{
 			Event: &services.DaemonEvent_ControlResponse{
@@ -258,8 +278,9 @@ func TestSFTPServiceLifecycle(t *testing.T) {
 		t.Fatalf("Rotate: %+v err=%+v", rot, svcErr)
 	}
 	svc.SyncNode(ctx, "n1")
-	if syncCalls != 1 {
-		t.Fatalf("SyncNode calls = %d, want 1", syncCalls)
+	svc.waitSync()
+	if syncCalls.Load() != 1 {
+		t.Fatalf("SyncNode calls = %d, want 1", syncCalls.Load())
 	}
 
 	// TouchLastUsed debounces second call within 1 minute
@@ -273,7 +294,146 @@ func TestSFTPServiceLifecycle(t *testing.T) {
 	if err := svc.Revoke(ctx, "u1"); err != nil {
 		t.Fatalf("Revoke: %+v", err)
 	}
-	if h, p, _, _ := svc.resolveHostPort(""); h != "127.0.0.1" || p != 2222 {
+	if h, p, _, _ := svc.resolveHostPort(ctx, ""); h != "127.0.0.1" || p != 2222 {
 		t.Fatalf("empty resolveHostPort: %s:%d", h, p)
+	}
+}
+
+func TestSFTPSyncNodeAsyncDebouncedCoalescedAndBounded(t *testing.T) {
+	applog.InitTest()
+	stub := &sfStubDB{
+		creds: map[string]db.UserSftpCredential{
+			"u1": {UserID: "u1", PasswordHash: "h1", Enabled: true},
+			"u2": {UserID: "u2", PasswordHash: "h2", Enabled: true},
+			"u3": {UserID: "u3", PasswordHash: "h3", Enabled: true},
+		},
+		accts: map[string]db.UserSftpNodeAccount{},
+		nodes: []db.Node{
+			{ID: "n1", Name: "Node 1", Hostname: "n1.example.com"},
+			{ID: "n2", Name: "Node 2", Hostname: "n2.example.com"},
+			{ID: "n3", Name: "Node 3", Hostname: "n3.example.com"},
+			{ID: "n4", Name: "Node 4", Hostname: "n4.example.com"},
+			{ID: "n5", Name: "Node 5", Hostname: "n5.example.com"},
+			{ID: "n6", Name: "Node 6", Hostname: "n6.example.com"},
+		},
+		eligibleByNode: map[string][]db.ListSftpEligibleServersByNodeIDRow{
+			"n1": {{ID: "s1", Name: "Lobby"}},
+			"n2": {{ID: "s2", Name: "Lobby"}},
+			"n3": {{ID: "s3", Name: "Lobby"}},
+			"n4": {{ID: "s4", Name: "Lobby"}},
+			"n5": {{ID: "s5", Name: "Lobby"}},
+			"n6": {{ID: "s6", Name: "Lobby"}},
+		},
+		usersByID: map[string]db.User{
+			"u1": {ID: "u1", Username: "u1"},
+			"u2": {ID: "u2", Username: "u2"},
+			"u3": {ID: "u3", Username: "u3"},
+		},
+		userRoleSlug: "admin",
+	}
+
+	q := db.New(stub)
+	st := &store.Store{Queries: q}
+	reg := sessionregistry.New()
+	mgr := nodessvc.NewManager(reg, q, nil, 0)
+	nodeSvc := nodessvc.NewService(st, mgr, nil, nil, nil, nil, nil)
+	accessSvc := serverssvc.NewAccessService(st, roles.NewStaticService(roles.Role{ID: "r1", Slug: "admin"}))
+
+	var active atomic.Int32
+	var maxActive atomic.Int32
+	var n1Calls atomic.Int32
+	firstN1Started := make(chan struct{}, 1)
+	releaseFirstN1 := make(chan struct{})
+
+	for _, n := range stub.nodes {
+		nodeID := n.ID
+		reg.Register(nodeID, func(ev *services.ControlEvent) error {
+			cur := active.Add(1)
+			for {
+				prev := maxActive.Load()
+				if cur <= prev || maxActive.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			go func() {
+				defer active.Add(-1)
+				if nodeID == "n1" && n1Calls.Add(1) == 1 {
+					select {
+					case firstN1Started <- struct{}{}:
+					default:
+					}
+					<-releaseFirstN1
+				} else {
+					time.Sleep(15 * time.Millisecond)
+				}
+				reg.HandleDaemonEvent(nodeID, &services.DaemonEvent{
+					Event: &services.DaemonEvent_ControlResponse{
+						ControlResponse: &services.ControlResponse{CorrelationId: ev.GetCorrelationId(), Success: true},
+					},
+				})
+			}()
+			return nil
+		}, func() {})
+	}
+
+	svc := New(st, nodeSvc, nil)
+	svc.syncDebounce = 10 * time.Millisecond
+	svc.SetAccess(accessSvc)
+	ctx := context.Background()
+
+	// 1. Burst calls on n1 before debounce fires coalesce into 1 pass and return non-blocking.
+	start := time.Now()
+	svc.SyncNode(ctx, "n1")
+	svc.SyncNode(ctx, "n1")
+	svc.SyncNode(ctx, "n1")
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Fatalf("SyncNode blocked caller for %v", elapsed)
+	}
+
+	// Wait until pass 1 is actively in-flight, then trigger 2 more SyncNode("n1") calls -> coalesced into 1 dirty rerun.
+	select {
+	case <-firstN1Started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for first n1 sync")
+	}
+	svc.SyncNode(ctx, "n1")
+	svc.SyncNode(ctx, "n1")
+	close(releaseFirstN1)
+	svc.waitSync()
+
+	if got := n1Calls.Load(); got != 2 {
+		t.Fatalf("expected 2 total passes for n1 (1 initial + 1 dirty rerun), got %d", got)
+	}
+
+	// 2. Verify ListSftpEligibleServersByNodeID was queried ONCE per pass (2 total across 3 users, not 6!).
+	stub.mu.Lock()
+	eligibleQueries := stub.eligibleServersQueries
+	stub.mu.Unlock()
+	if eligibleQueries != 2 {
+		t.Fatalf("expected 2 ListSftpEligibleServersByNodeID queries (1 per pass), got %d", eligibleQueries)
+	}
+
+	// 3. Fan out across 6 nodes simultaneously and verify concurrency is bounded to <= maxConcurrentNodeSyncs (4).
+	maxActive.Store(0)
+	for _, n := range stub.nodes {
+		svc.SyncNode(ctx, n.ID)
+	}
+	svc.waitSync()
+	if peak := maxActive.Load(); peak > maxConcurrentNodeSyncs {
+		t.Fatalf("peak concurrent node syncs = %d, want <= %d", peak, maxConcurrentNodeSyncs)
+	}
+
+	// 4. resolveHostPort forwards caller context (not context.Background()).
+	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	host, _, _, _ := svc.resolveHostPort(cancelledCtx, "n1")
+	if host != "127.0.0.1" {
+		t.Fatalf("expected fallback 127.0.0.1 when caller ctx cancelled, got %q", host)
+	}
+	stub.mu.Lock()
+	lookupCtx := stub.getNodeByIDCtx
+	stub.mu.Unlock()
+	if lookupCtx == nil || lookupCtx.Err() == nil {
+		t.Fatal("expected resolveHostPort to propagate caller context cancellation to GetNodeByID")
 	}
 }

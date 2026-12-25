@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -57,12 +58,14 @@ func (d *w3SftpDB) Exec(ctx context.Context, sql string, args ...any) (pgconn.Co
 	}
 	if strings.Contains(sql, "DeleteSftpNodeAccount") && !strings.Contains(sql, "ByUserID") && len(args) > 0 {
 		id := args[0].(string)
+		d.mu.Lock()
 		d.deletedAccts = append(d.deletedAccts, id)
 		for k, v := range d.accts {
 			if v.ID == id {
 				delete(d.accts, k)
 			}
 		}
+		d.mu.Unlock()
 	}
 	return d.sfStubDB.Exec(ctx, sql, args...)
 }
@@ -164,6 +167,7 @@ func TestW3SFTPServiceErrorAndAccessPaths(t *testing.T) {
 		nodeSvc := nodessvc.NewService(st, mgr, nil, nil, nil, nil, nil)
 		hb := heartbeats.NewCache()
 		svc := New(st, nodeSvc, hb)
+		svc.syncDebounce = 5 * time.Millisecond
 		svc.SetAccess(serverssvc.NewAccessService(st, roles.NewStaticService(roles.Role{ID: "r1", Slug: roleSlug})))
 		if daemonRespond != nil {
 			reg.Register("n1", func(ev *services.ControlEvent) error {
@@ -286,6 +290,7 @@ func TestW3SFTPServiceErrorAndAccessPaths(t *testing.T) {
 	})
 	okSvc.SyncNode(ctx, "")
 	okSvc.SyncNode(ctx, "n1")
+	okSvc.waitSync()
 	if len(stub.deletedAccts) < 2 {
 		t.Fatalf("expected stale & empty-jail accounts deleted in SyncNode, got %v", stub.deletedAccts)
 	}
@@ -328,25 +333,21 @@ func TestW3SFTPServiceErrorAndAccessPaths(t *testing.T) {
 			t.Fatalf("%s: expected INTERNAL_ERROR, got %+v", tc.name, e)
 		}
 	}
-	// CanAccessServer & EffectiveLevel error branches inside jailsForUserOnNode.
+	// EffectiveLevel error branch inside jailsForUserOnNode (single query per server).
 	stub.errBySQL = nil
 	stub.accessErrSrv = map[string]error{"srv-op": dbErr}
 	if _, e := okSvc.jailsForUserOnNode(ctx, "u1", "n1"); e == nil || e.Code != "INTERNAL_ERROR" {
-		t.Fatalf("CanAccessServer err: %+v", e)
-	}
-	stub.accessErrSrv = nil
-	stub.errBySQL = map[string]error{"GetServerAccessContext": dbErr}
-	stub.failNthQuery = map[string]int{"GetServerAccessContext": 2}
-	if _, e := okSvc.jailsForUserOnNode(ctx, "u1", "n1"); e == nil || e.Code != "INTERNAL_ERROR" {
 		t.Fatalf("EffectiveLevel err: %+v", e)
 	}
-	stub.failNthQuery = nil
+	stub.accessErrSrv = nil
 
-	// SyncNode DB error early returns.
+	// SyncNode DB error early returns (syncNodeOnce runs directly under bounded context).
 	stub.errBySQL = map[string]error{"ListEnabledSftpCredentials": dbErr}
-	okSvc.SyncNode(ctx, "n1")
+	okSvc.syncNodeOnce(ctx, "n1")
 	stub.errBySQL = map[string]error{"ListEnabledSftpNodeAccountsByNodeID": dbErr}
-	okSvc.SyncNode(ctx, "n1")
+	okSvc.syncNodeOnce(ctx, "n1")
+	stub.errBySQL = map[string]error{"ListSftpEligibleServersByNodeID": dbErr}
+	okSvc.syncNodeOnce(ctx, "n1")
 	stub.errBySQL = map[string]error{"GetSftpNodeAccount": dbErr}
-	okSvc.SyncNode(ctx, "n1")
+	okSvc.syncNodeOnce(ctx, "n1")
 }

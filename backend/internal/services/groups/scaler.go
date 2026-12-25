@@ -2,6 +2,7 @@ package groups
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -24,14 +25,29 @@ const (
 	drainOnlyEvaluationPeriodSec  = 30
 	terminalStatusTriggerDebounce = time.Second
 	maxConsecutiveCreateFailures  = 3
+	scalerTriggerTimeout          = 60 * time.Second
+	scalerNodeConnectTimeout      = 2 * time.Minute
+	stuckStoppingThreshold        = 2 * time.Minute
+	stuckStartingThreshold        = 5 * time.Minute
+	stuckProvisioningThreshold    = 5 * time.Minute
+	stuckRestartingThreshold      = 5 * time.Minute
+	transitionalPruneThreshold    = 256
+	transitionalStaleEntryAge     = time.Hour
 )
 
+type transitionalState struct {
+	status db.ServerStatus
+	since  time.Time
+}
+
 type AutoScaler struct {
-	svc *Service
+	svc   *Service
+	nowFn func() time.Time
 
 	mu                          sync.Mutex
 	timer                       *time.Ticker
 	stop                        chan struct{}
+	runCtx                      context.Context
 	cancel                      context.CancelFunc
 	lastScaleActionAt           map[string]time.Time
 	lastEvacuateAt              map[string]time.Time
@@ -43,6 +59,24 @@ type AutoScaler struct {
 	consecutiveCreateFailures   map[string]int
 	pendingTerminalTriggers     map[string]*time.Timer
 	pendingRetryAfterInProgress map[string]struct{}
+	transitionalSince           map[string]transitionalState
+}
+
+func (a *AutoScaler) now() time.Time {
+	if a.nowFn != nil {
+		return a.nowFn()
+	}
+	return time.Now()
+}
+
+func (a *AutoScaler) baseContext() context.Context {
+	a.mu.Lock()
+	ctx := a.runCtx
+	a.mu.Unlock()
+	if ctx != nil {
+		return ctx
+	}
+	return context.Background()
 }
 
 func (a *AutoScaler) Start(ctx context.Context, interval time.Duration) {
@@ -61,11 +95,13 @@ func (a *AutoScaler) Start(ctx context.Context, interval time.Duration) {
 	a.consecutiveCreateFailures = map[string]int{}
 	a.pendingTerminalTriggers = map[string]*time.Timer{}
 	a.pendingRetryAfterInProgress = map[string]struct{}{}
+	a.transitionalSince = map[string]transitionalState{}
 	stop := make(chan struct{})
 	ticker := time.NewTicker(interval)
 	runCtx, cancel := context.WithCancel(ctx)
 	a.stop = stop
 	a.timer = ticker
+	a.runCtx = runCtx
 	a.cancel = cancel
 	a.mu.Unlock()
 
@@ -115,6 +151,7 @@ func (a *AutoScaler) stopLocked() {
 		a.cancel()
 		a.cancel = nil
 	}
+	a.runCtx = nil
 	if a.timer != nil {
 		a.timer.Stop()
 		a.timer = nil
@@ -143,14 +180,18 @@ func (a *AutoScaler) TriggerForGroup(groupID, reason string) {
 	var timer *time.Timer
 	timer = time.AfterFunc(terminalStatusTriggerDebounce, func() {
 		a.mu.Lock()
-		if a.pendingTerminalTriggers[groupID] == timer {
-			delete(a.pendingTerminalTriggers, groupID)
+		if a.pendingTerminalTriggers[groupID] != timer {
+			a.mu.Unlock()
+			return
 		}
+		delete(a.pendingTerminalTriggers, groupID)
 		a.mu.Unlock()
 		safeGroupID := strings.ReplaceAll(strings.ReplaceAll(groupID, "\r", ""), "\n", "")
 		safeReason := strings.ReplaceAll(strings.ReplaceAll(reason, "\r", ""), "\n", "")
 		a.svc.log.Info("Group scaler terminal trigger", "source", "server", "groupId", safeGroupID, "reason", safeReason)
-		a.evaluateGroupByID(context.Background(), groupID)
+		ctx, cancel := context.WithTimeout(a.baseContext(), scalerTriggerTimeout)
+		defer cancel()
+		a.evaluateGroupByID(ctx, groupID)
 	})
 	a.pendingTerminalTriggers[groupID] = timer
 	a.mu.Unlock()
@@ -165,7 +206,11 @@ func (a *AutoScaler) TriggerOnNodeConnect() {
 		return
 	}
 	a.mu.Unlock()
-	go a.evaluateAllGroups(context.Background())
+	go func() {
+		ctx, cancel := context.WithTimeout(a.baseContext(), scalerNodeConnectTimeout)
+		defer cancel()
+		a.evaluateAllGroups(ctx)
+	}()
 }
 
 func (a *AutoScaler) evaluateAllGroups(ctx context.Context) {
@@ -181,7 +226,6 @@ func (a *AutoScaler) evaluateAllGroups(ctx context.Context) {
 	defer func() {
 		a.mu.Lock()
 		a.evaluationInProgress = false
-		a.evaluationPending = false
 		a.mu.Unlock()
 	}()
 
@@ -191,7 +235,6 @@ func (a *AutoScaler) evaluateAllGroups(ctx context.Context) {
 			a.nodeConnectPending = false
 			a.lastEvaluatedAt = map[string]time.Time{}
 		}
-		pending := a.evaluationPending
 		a.evaluationPending = false
 		a.mu.Unlock()
 
@@ -205,11 +248,20 @@ func (a *AutoScaler) evaluateAllGroups(ctx context.Context) {
 			return
 		}
 		for _, g := range groups {
+			if ctx.Err() != nil {
+				return
+			}
 			a.evaluateGroup(ctx, g)
 		}
-		if !pending {
+
+		a.mu.Lock()
+		shouldRepeat := (a.evaluationPending || a.nodeConnectPending) && ctx.Err() == nil
+		if !shouldRepeat {
+			a.evaluationInProgress = false
+			a.mu.Unlock()
 			return
 		}
+		a.mu.Unlock()
 	}
 }
 
@@ -350,6 +402,10 @@ func (a *AutoScaler) scaleDownGroup(
 		result := a.svc.nodes.RequestNodeControl(ctx, srv.NodeID, controls.StopServer(srv.ID), 15*time.Second, true)
 		if result != nil && result.Success {
 			stopped++
+		} else {
+			a.svc.log.Warn("Scale-down stop RPC failed, reverting server status",
+				"source", "groups", "groupId", group.ID, "serverId", srv.ID, "previousStatus", srv.Status)
+			_ = a.svc.q.UpdateServerStatusOnly(ctx, db.UpdateServerStatusOnlyParams{ID: srv.ID, Status: srv.Status})
 		}
 	}
 	if stopped > 0 {
@@ -398,7 +454,7 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 		return
 	}
 
-	now := time.Now()
+	now := a.now()
 	evalPeriod := scaling.EvaluationPeriod
 	if !scaling.Enabled {
 		if capacityDrainActive {
@@ -424,6 +480,7 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 			autoscale = append(autoscale, srv)
 		}
 	}
+	a.recoverStuckTransitionalMembers(ctx, group.ID, autoscale, runtimeMap, now)
 	healthy := filterHealthy(autoscale, runtimeMap)
 	healthyCount := len(healthy)
 	belowMin := scaling.Enabled && scaling.MinInstances > 0 && healthyCount < scaling.MinInstances
@@ -532,10 +589,126 @@ func aggregateStats(healthy []db.ListGroupServersForScalerRow) (players, capacit
 	return players, capacity, nonEmpty
 }
 
+func stuckThresholdForStatus(status db.ServerStatus) (time.Duration, bool) {
+	switch status {
+	case db.ServerStatusSTOPPING:
+		return stuckStoppingThreshold, true
+	case db.ServerStatusSTARTING:
+		return stuckStartingThreshold, true
+	case db.ServerStatusPROVISIONING:
+		return stuckProvisioningThreshold, true
+	case db.ServerStatusRESTARTING:
+		return stuckRestartingThreshold, true
+	default:
+		return 0, false
+	}
+}
+
+func (a *AutoScaler) recoverStuckTransitionalMembers(
+	ctx context.Context,
+	groupID string,
+	autoscale []db.ListGroupServersForScalerRow,
+	runtimeMap livestatus.RuntimeMap,
+	now time.Time,
+) {
+	for i := range autoscale {
+		if next, recovered := a.recoverSingleTransitionalMember(ctx, groupID, autoscale[i], runtimeMap, now); recovered {
+			autoscale[i].Status = next
+		}
+	}
+}
+
+func isLiveRunningStartup(srv db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap) bool {
+	if srv.Status != db.ServerStatusSTARTING && srv.Status != db.ServerStatusRESTARTING {
+		return false
+	}
+	return livestatus.ComputeWithRuntime(srv.ID, srv.NodeID, string(srv.Status), runtimeMap.RuntimeFor(srv.NodeID)) == types.ServerStatus_SERVER_STATUS_RUNNING
+}
+
+func (a *AutoScaler) recoverSingleTransitionalMember(
+	ctx context.Context,
+	groupID string,
+	srv db.ListGroupServersForScalerRow,
+	runtimeMap livestatus.RuntimeMap,
+	now time.Time,
+) (db.ServerStatus, bool) {
+	threshold, transitional := stuckThresholdForStatus(srv.Status)
+	if !transitional || isLiveRunningStartup(srv, runtimeMap) {
+		a.clearTransitionalState(srv.ID)
+		return "", false
+	}
+	if srv.Status == db.ServerStatusSTOPPING && srv.CurrentPlayers > 0 {
+		return "", false
+	}
+	elapsed := a.recordTransitionalObserved(srv.ID, srv.Status, now)
+	if elapsed < threshold {
+		return "", false
+	}
+	nextStatus := db.ServerStatusERROR
+	if srv.Status == db.ServerStatusSTOPPING && livestatus.IsServerLiveStopped(srv.ID, srv.NodeID, string(srv.Status), runtimeMap) {
+		nextStatus = db.ServerStatusSTOPPED
+	}
+	a.svc.log.Warn("Recovering group server stuck in transitional status",
+		"source", "groups", "groupId", groupID, "serverId", srv.ID,
+		"stuckStatus", srv.Status, "nextStatus", nextStatus, "elapsed", elapsed.Round(time.Second))
+	if err := a.svc.q.UpdateServerStatusOnly(ctx, db.UpdateServerStatusOnlyParams{ID: srv.ID, Status: nextStatus}); err != nil {
+		return "", false
+	}
+	a.clearTransitionalState(srv.ID)
+	return nextStatus, true
+}
+
+func (a *AutoScaler) clearTransitionalState(serverID string) {
+	a.mu.Lock()
+	delete(a.transitionalSince, serverID)
+	a.mu.Unlock()
+}
+
+func (a *AutoScaler) recordTransitionalObserved(serverID string, status db.ServerStatus, now time.Time) time.Duration {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.transitionalSince == nil {
+		a.transitionalSince = map[string]transitionalState{}
+	}
+	if len(a.transitionalSince) > transitionalPruneThreshold {
+		for id, st := range a.transitionalSince {
+			if now.Sub(st.since) > transitionalStaleEntryAge {
+				delete(a.transitionalSince, id)
+			}
+		}
+	}
+	prev, ok := a.transitionalSince[serverID]
+	if !ok || prev.status != status {
+		a.transitionalSince[serverID] = transitionalState{status: status, since: now}
+		return 0
+	}
+	return now.Sub(prev.since)
+}
+
+func patchScalingLastScaleEvent(raw []byte, fallback ScalingConfig, event GroupScaleEvent) []byte {
+	if len(raw) > 0 {
+		var doc map[string]any
+		if json.Unmarshal(raw, &doc) == nil && doc != nil {
+			doc["lastScaleEvent"] = event
+			if out, err := json.Marshal(doc); err == nil {
+				return out
+			}
+		}
+	}
+	fallback.LastScaleEvent = &event
+	return marshalScaling(fallback)
+}
+
 func (a *AutoScaler) persistScaleEvent(ctx context.Context, groupID string, scaling ScalingConfig, event GroupScaleEvent) {
-	scaling.LastScaleEvent = &event
-	_ = a.svc.q.UpdateServerGroupScaling(ctx, db.UpdateServerGroupScalingParams{
-		ID: groupID, Scaling: marshalScaling(scaling),
+	a.svc.withGroupScalingLock(groupID, func() {
+		raw, err := a.svc.q.GetServerGroupScaling(ctx, groupID)
+		if err != nil {
+			raw = nil
+		}
+		updated := patchScalingLastScaleEvent(raw, scaling, event)
+		_ = a.svc.q.UpdateServerGroupScaling(ctx, db.UpdateServerGroupScalingParams{
+			ID: groupID, Scaling: updated,
+		})
 	})
 	a.svc.publishUpdated(ctx, groupID)
 }
@@ -620,7 +793,13 @@ func (a *AutoScaler) handleCapacityDrain(ctx context.Context, group db.ListServe
 		if srv.CurrentPlayers == 0 && srv.NodeID != "" && string(srv.Status) != "STOPPING" && string(srv.Status) != "STOPPED" {
 			stopping := db.ServerStatusSTOPPING
 			_ = a.svc.q.UpdateServerStatusOnly(ctx, db.UpdateServerStatusOnlyParams{ID: srv.ID, Status: stopping})
-			_ = a.svc.nodes.RequestNodeControl(ctx, srv.NodeID, controls.StopServer(srv.ID), 15*time.Second, true)
+			res := a.svc.nodes.RequestNodeControl(ctx, srv.NodeID, controls.StopServer(srv.ID), 15*time.Second, true)
+			if res == nil || !res.Success {
+				a.svc.log.Warn("Capacity drain stop RPC failed, reverting server status",
+					"source", "groups", "groupId", group.ID, "serverId", srv.ID, "previousStatus", srv.Status)
+				_ = a.svc.q.UpdateServerStatusOnly(ctx, db.UpdateServerStatusOnlyParams{ID: srv.ID, Status: srv.Status})
+				continue
+			}
 			return
 		}
 	}

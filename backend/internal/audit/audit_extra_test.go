@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -172,4 +173,113 @@ func TestLogAsyncSuccessAndErrorAndFromRequest(t *testing.T) {
 			t.Fatalf("ClientIP(IPv6) = %q, want ::1", got)
 		}
 	})
+}
+
+type gatedAuditDB struct {
+	active    atomic.Int32
+	maxActive atomic.Int32
+	completed atomic.Int32
+	gate      chan struct{}
+	entered   chan struct{}
+}
+
+func (d *gatedAuditDB) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+	cur := d.active.Add(1)
+	for {
+		prev := d.maxActive.Load()
+		if cur <= prev || d.maxActive.CompareAndSwap(prev, cur) {
+			break
+		}
+	}
+	if d.entered != nil {
+		select {
+		case d.entered <- struct{}{}:
+		default:
+		}
+	}
+	if d.gate != nil {
+		<-d.gate
+	} else {
+		time.Sleep(10 * time.Millisecond)
+	}
+	d.active.Add(-1)
+	d.completed.Add(1)
+	return pgconn.NewCommandTag("INSERT 0 1"), nil
+}
+
+func (d *gatedAuditDB) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	return nil, errors.New("unexpected query")
+}
+
+func (d *gatedAuditDB) QueryRow(context.Context, string, ...any) pgx.Row { return nil }
+
+func TestAuditLoggerBoundedWorkersBackpressureAndDrain(t *testing.T) {
+	applog.InitTest()
+
+	// 1. Bounded concurrency: 12 events with maxWorkers=2 never exceed 2 concurrent workers and Close drains all 12.
+	slowDB := &gatedAuditDB{}
+	l := newWithLimits(db.New(slowDB), 32, 2)
+	for i := 0; i < 12; i++ {
+		l.Log(Entry{Action: "CREATE", Resource: "server"})
+	}
+	closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := l.Close(closeCtx); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+	if got := slowDB.completed.Load(); got != 12 {
+		t.Fatalf("expected 12 drained writes, got %d", got)
+	}
+	if peak := slowDB.maxActive.Load(); peak > 2 {
+		t.Fatalf("peak concurrent audit workers = %d, want <= 2", peak)
+	}
+	// Post-close Log is ignored cleanly.
+	l.Log(Entry{Action: "AFTER_CLOSE", Resource: "server"})
+	if slowDB.completed.Load() != 12 {
+		t.Fatal("expected post-close Log to be ignored")
+	}
+
+	// 2. Queue-full backpressure drops cleanly without blocking.
+	gate := make(chan struct{})
+	entered := make(chan struct{}, 1)
+	blockedDB := &gatedAuditDB{gate: gate, entered: entered}
+	bounded := newWithLimits(db.New(blockedDB), 2, 1)
+	bounded.Log(Entry{Action: "FIRST", Resource: "server"})
+	<-entered // worker 1 is now blocked inside Exec
+	// Queue capacity is 2; enqueue 5 more -> 2 buffer, 3 drop cleanly without blocking.
+	for i := 0; i < 5; i++ {
+		bounded.Log(Entry{Action: "BURST", Resource: "server"})
+	}
+	close(gate)
+	if err := bounded.Close(context.Background()); err != nil {
+		t.Fatalf("Close after burst failed: %v", err)
+	}
+	if got := blockedDB.completed.Load(); got != 3 {
+		t.Fatalf("expected 1 in-flight + 2 queued = 3 writes (3 dropped), got %d", got)
+	}
+
+	// 3. Close returns context error when workers do not drain before deadline.
+	gate2 := make(chan struct{})
+	entered2 := make(chan struct{}, 1)
+	slowCloseDB := &gatedAuditDB{gate: gate2, entered: entered2}
+	timeoutLogger := newWithLimits(db.New(slowCloseDB), 4, 1)
+	timeoutLogger.Log(Entry{Action: "SLOW", Resource: "server"})
+	<-entered2
+	shortCtx, shortCancel := context.WithTimeout(context.Background(), 15*time.Millisecond)
+	defer shortCancel()
+	if err := timeoutLogger.Close(shortCtx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected DeadlineExceeded on Close timeout, got %v", err)
+	}
+	close(gate2)
+
+	// 4. Nil store / nil logger Close are safe no-ops.
+	nilStoreLogger := New(nil)
+	nilStoreLogger.Log(Entry{Action: "NOOP", Resource: "system"})
+	if err := nilStoreLogger.Close(context.Background()); err != nil {
+		t.Fatalf("nil-store Close error: %v", err)
+	}
+	var nilLogger *Logger
+	if err := nilLogger.Close(context.Background()); err != nil {
+		t.Fatalf("nil Close error: %v", err)
+	}
 }

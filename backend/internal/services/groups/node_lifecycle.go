@@ -4,6 +4,7 @@ package groups
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -11,7 +12,10 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 )
 
-const ephemeralPurgeGrace = nodes.HeartbeatInterval * nodes.MaxMissedHeartbeats
+const (
+	ephemeralPurgeGrace   = nodes.HeartbeatInterval * nodes.MaxMissedHeartbeats
+	ephemeralPurgeTimeout = 60 * time.Second
+)
 
 // PurgeResult mirrors PurgeResult from TS.
 type PurgeResult struct {
@@ -23,14 +27,20 @@ type PurgeResult struct {
 
 // NodeLifecycle manages ephemeral GROUP server purge timers on node disconnect.
 type NodeLifecycle struct {
-	svc    *Service
-	log    *slog.Logger
-	mu     sync.Mutex
-	timers map[string]*time.Timer
+	svc        *Service
+	log        *slog.Logger
+	purgeGrace time.Duration
+	mu         sync.Mutex
+	timers     map[string]*time.Timer
 }
 
 func NewNodeLifecycle(svc *Service) *NodeLifecycle {
-	return &NodeLifecycle{svc: svc, log: applog.With("groups"), timers: make(map[string]*time.Timer)}
+	return &NodeLifecycle{
+		svc:        svc,
+		log:        applog.With("groups"),
+		purgeGrace: ephemeralPurgeGrace,
+		timers:     make(map[string]*time.Timer),
+	}
 }
 
 // ScheduleEphemeralPurge ports scheduleEphemeralPurge.
@@ -40,17 +50,30 @@ func (l *NodeLifecycle) ScheduleEphemeralPurge(nodeID string) {
 	if t, ok := l.timers[nodeID]; ok {
 		t.Stop()
 	}
-	l.timers[nodeID] = time.AfterFunc(ephemeralPurgeGrace, func() {
+	grace := l.purgeGrace
+	if grace <= 0 {
+		grace = ephemeralPurgeGrace
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(grace, func() {
 		l.mu.Lock()
+		if l.timers[nodeID] != timer {
+			l.mu.Unlock()
+			return
+		}
 		delete(l.timers, nodeID)
 		l.mu.Unlock()
-		result, err := l.svc.PurgeEphemeralGroupServersOnNode(context.Background(), nodeID)
+
+		ctx, cancel := context.WithTimeout(context.Background(), ephemeralPurgeTimeout)
+		defer cancel()
+		result, err := l.svc.PurgeEphemeralGroupServersOnNode(ctx, nodeID)
 		if err != nil {
 			l.log.Warn("Ephemeral group server purge failed", "source", "groups", "nodeId", nodeID, "error", err)
 			return
 		}
 		logPurgeResult(l.log, "Ephemeral group server purge after disconnect", result)
 	})
+	l.timers[nodeID] = timer
 }
 
 // CancelEphemeralPurge ports cancelEphemeralPurge.
@@ -73,6 +96,12 @@ func (l *NodeLifecycle) HasPendingPurge(nodeID string) bool {
 
 // PurgeEphemeralGroupServersOnNode ports purgeEphemeralGroupServersOnNode.
 func (s *Service) PurgeEphemeralGroupServersOnNode(ctx context.Context, nodeID string) (PurgeResult, error) {
+	if s.nodes != nil && s.nodes.IsNodeConnected(nodeID) {
+		safeNodeID := strings.ReplaceAll(strings.ReplaceAll(nodeID, "\r", ""), "\n", "")
+		s.log.Info("Skipping ephemeral group server purge: node is connected",
+			"source", "groups", "nodeId", safeNodeID)
+		return PurgeResult{NodeIDs: []string{nodeID}}, nil
+	}
 	ids, err := s.q.ListGroupManagedServerIDsOnNode(ctx, nodeID)
 	if err != nil {
 		return PurgeResult{}, err

@@ -14,6 +14,37 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
+func (s *Service) loadGroupSummariesAndNodes(ctx context.Context, groupID string) ([]db.ListGroupServerSummariesRow, []string, error) {
+	includeAll := true
+	rows, err := s.q.ListGroupServersForScaler(ctx, db.ListGroupServersForScalerParams{
+		GroupID:           &groupID,
+		IncludeStandalone: &includeAll,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	summaries := make([]db.ListGroupServerSummariesRow, 0, len(rows))
+	nodeSeen := make(map[string]struct{}, len(rows))
+	nodeIDs := make([]string, 0, len(rows))
+	for _, r := range rows {
+		summaries = append(summaries, db.ListGroupServerSummariesRow{
+			ID:               r.ID,
+			TemplateID:       r.TemplateID,
+			TemplateRevision: r.TemplateRevision,
+			Status:           r.Status,
+			CurrentPlayers:   r.CurrentPlayers,
+			ManagementType:   r.ManagementType,
+		})
+		if r.NodeID != "" {
+			if _, ok := nodeSeen[r.NodeID]; !ok {
+				nodeSeen[r.NodeID] = struct{}{}
+				nodeIDs = append(nodeIDs, r.NodeID)
+			}
+		}
+	}
+	return summaries, nodeIDs, nil
+}
+
 func (s *Service) loadGroupData(ctx context.Context, id string) (Data, error) {
 	row, err := s.q.GetServerGroupByID(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -22,12 +53,13 @@ func (s *Service) loadGroupData(ctx context.Context, id string) (Data, error) {
 	if err != nil {
 		return Data{}, common.Err("Failed to fetch group", "FETCH_ERROR")
 	}
-	summaries, err := s.q.ListGroupServerSummaries(ctx, &id)
+	summaries, memberNodeIDs, err := s.loadGroupSummariesAndNodes(ctx, id)
 	if err != nil {
 		return Data{}, common.Err("Failed to fetch group", "FETCH_ERROR")
 	}
 	data := mapGroupRow(row, summaries)
-	sync, syncErr := s.computeGroupTemplateSync(ctx, id, row.TemplateID, row.TemplateChecksum)
+	cache := newTemplateSyncCache()
+	sync, syncErr := s.computeGroupTemplateSyncWithCache(ctx, id, row.TemplateID, row.TemplateChecksum, memberNodeIDs, cache)
 	if syncErr == nil {
 		data.TemplateSync = &sync
 	}
@@ -59,14 +91,15 @@ func (s *Service) FindAll(ctx context.Context, userID string) ([]Data, *common.S
 	if err != nil {
 		return nil, common.Err("Failed to fetch groups", "FETCH_ERROR")
 	}
+	cache := newTemplateSyncCache()
 	out := make([]Data, 0, len(rows))
 	for _, row := range rows {
-		summaries, err := s.q.ListGroupServerSummaries(ctx, &row.ID)
+		summaries, memberNodeIDs, err := s.loadGroupSummariesAndNodes(ctx, row.ID)
 		if err != nil {
 			return nil, common.Err("Failed to fetch groups", "FETCH_ERROR")
 		}
 		data := mapListGroupRow(row, summaries)
-		if sync, err := s.computeGroupTemplateSync(ctx, row.ID, row.TemplateID, row.TemplateChecksum); err == nil {
+		if sync, err := s.computeGroupTemplateSyncWithCache(ctx, row.ID, row.TemplateID, row.TemplateChecksum, memberNodeIDs, cache); err == nil {
 			data.TemplateSync = &sync
 		}
 		out = append(out, data)
@@ -103,7 +136,8 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Data, *common.Ser
 		return Data{}, common.Err("Failed to create group", "CREATE_ERROR")
 	}
 
-	if _, err := s.q.GetTemplateByID(ctx, in.TemplateID); errors.Is(err, pgx.ErrNoRows) {
+	tpl, err := s.q.GetTemplateByID(ctx, in.TemplateID)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return Data{}, common.Err("Template not found", "INVALID_TEMPLATE")
 	} else if err != nil {
 		return Data{}, common.Err("Failed to create group", "CREATE_ERROR")
@@ -118,9 +152,8 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Data, *common.Ser
 		return Data{}, err
 	}
 
-	tpl, _ := s.q.GetTemplateByID(ctx, in.TemplateID)
 	groupID := store.NewID()
-	_, err := s.q.InsertServerGroup(ctx, db.InsertServerGroupParams{
+	_, err = s.q.InsertServerGroup(ctx, db.InsertServerGroupParams{
 		ID:                 groupID,
 		Name:               in.Name,
 		Description:        in.Description,
@@ -239,92 +272,12 @@ func (s *Service) applyGroupScalingUpdate(ctx context.Context, id string, existi
 
 // Update ports update.
 func (s *Service) Update(ctx context.Context, id string, in UpdateInput) (Data, *common.ServiceError) {
-	existing, err := s.q.GetServerGroupByID(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Data{}, common.Err("Group not found", "NOT_FOUND")
-	}
-	if err != nil {
-		return Data{}, common.Err("Failed to update group", "UPDATE_ERROR")
-	}
-
-	params := db.UpdateServerGroupFieldsParams{ID: id}
-	hasUpdate := false
-
-	if in.Name != nil {
-		if _, err := s.q.FindServerGroupIDByNameExcluding(ctx, db.FindServerGroupIDByNameExcludingParams{Name: *in.Name, ID: id}); err == nil {
-			return Data{}, common.Err("Group name already exists", "CONFLICT")
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			return Data{}, common.Err("Failed to update group", "UPDATE_ERROR")
-		}
-		params.Name = in.Name
-		hasUpdate = true
-	}
-	if in.Description != nil {
-		params.Description = in.Description
-		hasUpdate = true
-	}
-	if in.Type != nil {
-		t := mappers.ServerTypeToDb(mappers.ServerTypeFromJSON(*in.Type))
-		params.Type = &t
-		hasUpdate = true
-	}
-	if in.TemplateID != nil {
-		if _, err := s.q.GetTemplateByID(ctx, *in.TemplateID); errors.Is(err, pgx.ErrNoRows) {
-			return Data{}, common.Err("Template not found", "INVALID_TEMPLATE")
-		} else if err != nil {
-			return Data{}, common.Err("Failed to update group", "UPDATE_ERROR")
-		}
-		params.TemplateID = in.TemplateID
-		hasUpdate = true
-	}
-	if in.PlayerDistribution != nil {
-		pd := mappers.PlayerDistributionStrategyToDb(mappers.PlayerDistributionStrategyFromJSON(*in.PlayerDistribution))
-		params.PlayerDistribution = &pd
-		hasUpdate = true
-	}
-	// StaticTemplatePolicy is obsolete (no standalone assign); ignore updates.
-	if in.ServerConfig != nil {
-		if svcErr := s.topology.ValidateProxyServerID(ctx, in.ServerConfig["proxyServerId"]); svcErr != nil {
-			return Data{}, svcErr
-		}
-		params.ServerConfig = marshalServerConfig(in.ServerConfig)
-		hasUpdate = true
-	}
-	if in.NodeSelector != nil {
-		params.NodeSelector = marshalNodeSelector(in.NodeSelector)
-		hasUpdate = true
-	}
-
-	if in.Scaling != nil {
-		if svcErr := s.applyGroupScalingUpdate(ctx, id, existing.Scaling, in, &params); svcErr != nil {
-			return Data{}, svcErr
-		}
-		hasUpdate = true
-	}
-
-	if in.Status != nil {
-		st := mappers.GroupStatusToDb(mappers.GroupStatusFromJSON(*in.Status))
-		scalingForGate := existing.Scaling
-		if params.Scaling != nil {
-			scalingForGate = params.Scaling
-		}
-		if mappers.GroupStatusFromJSON(*in.Status) == types.GroupStatus_GROUP_STATUS_ACTIVE &&
-			HasActiveCapacityDrain(scalingForGate) {
-			return Data{}, common.Err(
-				"Cancel capacity drain before resuming scaling",
-				"CAPACITY_DRAIN_IN_PROGRESS",
-			)
-		}
-		params.Status = &st
-		hasUpdate = true
-	}
-
-	if !hasUpdate {
-		return Data{}, common.Err("No updates provided", "NO_UPDATES")
-	}
-
-	if _, err := s.q.UpdateServerGroupFields(ctx, params); err != nil {
-		return Data{}, common.Err("Failed to update group", "UPDATE_ERROR")
+	var updateErr *common.ServiceError
+	s.withGroupScalingLock(id, func() {
+		updateErr = s.updateLocked(ctx, id, in)
+	})
+	if updateErr != nil {
+		return Data{}, updateErr
 	}
 
 	if in.Scaling != nil && s.scaler != nil {
@@ -340,6 +293,125 @@ func (s *Service) Update(ctx context.Context, id string, in UpdateInput) (Data, 
 	}
 	s.publisher.PublishGroupUpdated(data)
 	return data, nil
+}
+
+func (s *Service) updateLocked(ctx context.Context, id string, in UpdateInput) *common.ServiceError {
+	existing, err := s.q.GetServerGroupByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return common.Err("Group not found", "NOT_FOUND")
+	}
+	if err != nil {
+		return common.Err("Failed to update group", "UPDATE_ERROR")
+	}
+
+	params := db.UpdateServerGroupFieldsParams{ID: id}
+	hasUpdate, svcErr := s.applyGroupMetadataUpdates(ctx, id, in, &params)
+	if svcErr != nil {
+		return svcErr
+	}
+	if in.Scaling != nil {
+		if svcErr := s.applyGroupScalingUpdate(ctx, id, existing.Scaling, in, &params); svcErr != nil {
+			return svcErr
+		}
+		hasUpdate = true
+	}
+	if in.Status != nil {
+		if svcErr := applyGroupStatusUpdate(existing.Scaling, *in.Status, &params); svcErr != nil {
+			return svcErr
+		}
+		hasUpdate = true
+	}
+	if !hasUpdate {
+		return common.Err("No updates provided", "NO_UPDATES")
+	}
+	if _, err := s.q.UpdateServerGroupFields(ctx, params); err != nil {
+		return common.Err("Failed to update group", "UPDATE_ERROR")
+	}
+	return nil
+}
+
+func (s *Service) applyGroupMetadataUpdates(ctx context.Context, id string, in UpdateInput, params *db.UpdateServerGroupFieldsParams) (bool, *common.ServiceError) {
+	hasUpdate := false
+	if in.Name != nil {
+		if err := s.validateUniqueGroupNameExcluding(ctx, *in.Name, id); err != nil {
+			return false, err
+		}
+		params.Name = in.Name
+		hasUpdate = true
+	}
+	if in.Description != nil {
+		params.Description = in.Description
+		hasUpdate = true
+	}
+	if in.Type != nil {
+		t := mappers.ServerTypeToDb(mappers.ServerTypeFromJSON(*in.Type))
+		params.Type = &t
+		hasUpdate = true
+	}
+	if in.TemplateID != nil {
+		if err := s.validateTemplateExistsForUpdate(ctx, *in.TemplateID); err != nil {
+			return false, err
+		}
+		params.TemplateID = in.TemplateID
+		hasUpdate = true
+	}
+	if in.PlayerDistribution != nil {
+		pd := mappers.PlayerDistributionStrategyToDb(mappers.PlayerDistributionStrategyFromJSON(*in.PlayerDistribution))
+		params.PlayerDistribution = &pd
+		hasUpdate = true
+	}
+	// StaticTemplatePolicy is obsolete (no standalone assign); ignore updates.
+	if in.ServerConfig != nil {
+		if svcErr := s.topology.ValidateProxyServerID(ctx, in.ServerConfig["proxyServerId"]); svcErr != nil {
+			return false, svcErr
+		}
+		params.ServerConfig = marshalServerConfig(in.ServerConfig)
+		hasUpdate = true
+	}
+	if in.NodeSelector != nil {
+		params.NodeSelector = marshalNodeSelector(in.NodeSelector)
+		hasUpdate = true
+	}
+	return hasUpdate, nil
+}
+
+func (s *Service) validateUniqueGroupNameExcluding(ctx context.Context, name, id string) *common.ServiceError {
+	_, err := s.q.FindServerGroupIDByNameExcluding(ctx, db.FindServerGroupIDByNameExcludingParams{Name: name, ID: id})
+	if err == nil {
+		return common.Err("Group name already exists", "CONFLICT")
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return common.Err("Failed to update group", "UPDATE_ERROR")
+	}
+	return nil
+}
+
+func (s *Service) validateTemplateExistsForUpdate(ctx context.Context, templateID string) *common.ServiceError {
+	_, err := s.q.GetTemplateByID(ctx, templateID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return common.Err("Template not found", "INVALID_TEMPLATE")
+	}
+	if err != nil {
+		return common.Err("Failed to update group", "UPDATE_ERROR")
+	}
+	return nil
+}
+
+func applyGroupStatusUpdate(existingScaling []byte, statusJSON string, params *db.UpdateServerGroupFieldsParams) *common.ServiceError {
+	st := mappers.GroupStatusToDb(mappers.GroupStatusFromJSON(statusJSON))
+	scalingForGate := existingScaling
+	if params.Scaling != nil {
+		scalingForGate = params.Scaling
+	}
+	if mappers.GroupStatusFromJSON(statusJSON) == types.GroupStatus_GROUP_STATUS_ACTIVE &&
+		HasActiveCapacityDrain(scalingForGate) {
+		return common.Err(
+			"Cancel capacity drain before resuming scaling",
+			"CAPACITY_DRAIN_IN_PROGRESS",
+		)
+	}
+	params.Status = &st
+	return nil
 }
 
 // DeleteGroup ports deleteGroup.

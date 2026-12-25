@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	apicommon "github.com/Aelion-Solutions/aelion-cloud/backend/internal/common"
@@ -16,6 +17,21 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
+
+const (
+	proxySyncTimeout        = 30 * time.Second
+	proxySyncControlTimeout = 15 * time.Second
+)
+
+func withBoundedTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= d {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, d)
+}
 
 // SyncResult ports ProxySyncResultData.
 type SyncResult struct {
@@ -79,9 +95,99 @@ func buildProxyBackendList(children []Relation) ([]*types.ProxyBackend, int) {
 	return backends, activeCount
 }
 
-// syncProxyBackends ports syncProxyBackends (no software validation - see
-// ResyncProxyBackends for the validated public entry point).
+func (s *Service) enterProxySyncSlot(proxyServerID string) (*proxySyncSlot, <-chan proxySyncOutcome) {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	if s.syncSlots == nil {
+		s.syncSlots = make(map[string]*proxySyncSlot)
+	}
+	if slot, running := s.syncSlots[proxyServerID]; running {
+		slot.dirty = true
+		ch := make(chan proxySyncOutcome, 1)
+		slot.nextWaiters = append(slot.nextWaiters, ch)
+		return nil, ch
+	}
+	slot := &proxySyncSlot{}
+	s.syncSlots[proxyServerID] = slot
+	return slot, nil
+}
+
+func (s *Service) takeNextDirtyWaiters(proxyServerID string, slot *proxySyncSlot) ([]chan proxySyncOutcome, bool) {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	if !slot.dirty {
+		if s.syncSlots[proxyServerID] == slot {
+			delete(s.syncSlots, proxyServerID)
+		}
+		return nil, false
+	}
+	slot.dirty = false
+	waiters := slot.nextWaiters
+	slot.nextWaiters = nil
+	return waiters, true
+}
+
+func (s *Service) abortProxySyncSlot(proxyServerID string, slot *proxySyncSlot) {
+	s.syncMu.Lock()
+	waiters := slot.nextWaiters
+	slot.nextWaiters = nil
+	if s.syncSlots[proxyServerID] == slot {
+		delete(s.syncSlots, proxyServerID)
+	}
+	s.syncMu.Unlock()
+	notifyProxySyncWaiters(waiters, proxySyncOutcome{err: common.Err("Proxy sync aborted", "DAEMON_ERROR")})
+}
+
+func notifyProxySyncWaiters(waiters []chan proxySyncOutcome, out proxySyncOutcome) {
+	for _, ch := range waiters {
+		ch <- out
+	}
+}
+
+// syncProxyBackends serializes and coalesces backend registry pushes per
+// proxyServerID (single-flight + dirty-rerun + 30s timeout) so concurrent
+// child lifecycle events can never push stale topology out of order.
 func (s *Service) syncProxyBackends(ctx context.Context, proxyServerID string) (SyncResult, *common.ServiceError) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	slot, waiter := s.enterProxySyncSlot(proxyServerID)
+	if waiter != nil {
+		select {
+		case out := <-waiter:
+			return out.res, out.err
+		case <-ctx.Done():
+			return SyncResult{}, common.Err("Proxy sync cancelled", "SYNC_CANCELLED")
+		}
+	}
+
+	completed := false
+	defer func() {
+		if !completed {
+			s.abortProxySyncSlot(proxyServerID, slot)
+		}
+	}()
+
+	syncCtx, cancel := withBoundedTimeout(ctx, proxySyncTimeout)
+	firstRes, firstErr := s.syncProxyBackendsOnce(syncCtx, proxyServerID)
+	cancel()
+
+	for {
+		waiters, rerun := s.takeNextDirtyWaiters(proxyServerID, slot)
+		if !rerun {
+			completed = true
+			return firstRes, firstErr
+		}
+		rerunCtx, rerunCancel := context.WithTimeout(context.Background(), proxySyncTimeout)
+		res, svcErr := s.syncProxyBackendsOnce(rerunCtx, proxyServerID)
+		rerunCancel()
+		notifyProxySyncWaiters(waiters, proxySyncOutcome{res: res, err: svcErr})
+	}
+}
+
+// syncProxyBackendsOnce executes a single proxy backend push + disk rewrite
+// (no software validation - see ResyncProxyBackends for the validated entry).
+func (s *Service) syncProxyBackendsOnce(ctx context.Context, proxyServerID string) (SyncResult, *common.ServiceError) {
 	proxy, err := s.q.GetServerByID(ctx, proxyServerID)
 	if err != nil {
 		return SyncResult{}, common.Err("Proxy server not found", "NOT_FOUND")
@@ -99,7 +205,7 @@ func (s *Service) syncProxyBackends(ctx context.Context, proxyServerID string) (
 	result := s.nodes.RequestNodeControl(ctx, proxy.NodeID, controls.UpdateProxyBackends(&types.UpdateProxyBackendsRequest{
 		ServerId: proxy.ID,
 		Backends: backends,
-	}), 0, false)
+	}), proxySyncControlTimeout, false)
 	if result == nil {
 		s.log.Warn("Proxy backend sync skipped - node offline", "proxyServerId", proxyServerID, "nodeId", proxy.NodeID)
 		return SyncResult{}, common.Err("Proxy node unavailable", "NODE_OFFLINE")
@@ -162,7 +268,9 @@ func (s *Service) ResyncProxyBackends(ctx context.Context, proxyServerID string)
 // every proxy currently listing this child (e.g. after it stops). Errors are
 // logged per-parent, matching the TS fire-and-forget call sites.
 func (s *Service) SyncProxiesForChild(ctx context.Context, childServerID string) {
-	parents, svcErr := s.ListParentsOfServer(ctx, childServerID)
+	listCtx, cancel := withBoundedTimeout(ctx, proxySyncTimeout)
+	parents, svcErr := s.ListParentsOfServer(listCtx, childServerID)
+	cancel()
 	if svcErr != nil {
 		return
 	}

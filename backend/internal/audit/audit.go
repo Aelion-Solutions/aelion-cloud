@@ -9,11 +9,19 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
+	"sync"
 	"time"
 
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+)
+
+const (
+	defaultAuditQueueSize  = 512
+	defaultAuditMaxWorkers = 4
+	auditWriteTimeout      = 10 * time.Second
 )
 
 // Entry mirrors the TS AuditLogData shape.
@@ -28,28 +36,133 @@ type Entry struct {
 	UserAgent  string
 }
 
-// Logger writes audit entries asynchronously.
+// Logger writes audit entries asynchronously using a bounded on-demand worker
+// pool so bursts never spawn unbounded goroutines and idle loggers leak none.
 type Logger struct {
-	q   *db.Queries
-	log *slog.Logger
+	q          *db.Queries
+	log        *slog.Logger
+	queue      chan Entry
+	maxWorkers int
+
+	mu      sync.Mutex
+	workers int
+	closed  bool
+	wg      sync.WaitGroup
 }
 
 func New(st *store.Store) *Logger {
-	return &Logger{q: st.Queries, log: applog.With("audit")}
+	var q *db.Queries
+	if st != nil {
+		q = st.Queries
+	}
+	return newWithLimits(q, defaultAuditQueueSize, defaultAuditMaxWorkers)
 }
 
-// Log records an entry in the background (non-blocking, errors are logged).
+func newWithLimits(q *db.Queries, queueSize, maxWorkers int) *Logger {
+	if queueSize <= 0 {
+		queueSize = defaultAuditQueueSize
+	}
+	if maxWorkers <= 0 {
+		maxWorkers = defaultAuditMaxWorkers
+	}
+	return &Logger{
+		q:          q,
+		log:        applog.With("audit"),
+		queue:      make(chan Entry, queueSize),
+		maxWorkers: maxWorkers,
+	}
+}
+
+// Log records an entry in the background (non-blocking, bounded concurrency,
+// errors and backpressure drops are logged).
 func (l *Logger) Log(entry Entry) {
 	if l == nil || l.q == nil {
 		return
 	}
+	l.mu.Lock()
+	if l.closed {
+		l.mu.Unlock()
+		return
+	}
+	if l.queue == nil {
+		l.queue = make(chan Entry, defaultAuditQueueSize)
+	}
+	if l.maxWorkers <= 0 {
+		l.maxWorkers = defaultAuditMaxWorkers
+	}
+	select {
+	case l.queue <- entry:
+	default:
+		l.mu.Unlock()
+		safeAction := strings.ReplaceAll(strings.ReplaceAll(entry.Action, "\r", ""), "\n", "")
+		safeResource := strings.ReplaceAll(strings.ReplaceAll(entry.Resource, "\r", ""), "\n", "")
+		l.log.Warn("Audit log queue full, dropping event", "action", safeAction, "resource", safeResource)
+		return
+	}
+	if l.workers < l.maxWorkers {
+		l.workers++
+		l.wg.Add(1)
+		go l.worker()
+	}
+	l.mu.Unlock()
+}
+
+// Close stops accepting new audit entries and waits for queued writes to drain
+// until ctx expires.
+func (l *Logger) Close(ctx context.Context) error {
+	if l == nil {
+		return nil
+	}
+	l.mu.Lock()
+	l.closed = true
+	l.mu.Unlock()
+
+	done := make(chan struct{})
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := l.write(ctx, entry); err != nil {
-			l.log.Error("Failed to create audit log", "error", err, "action", entry.Action, "resource", entry.Resource)
+		l.wg.Wait()
+		close(done)
+	}()
+	if ctx == nil {
+		<-done
+		return nil
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (l *Logger) worker() {
+	defer l.wg.Done()
+	for {
+		l.mu.Lock()
+		select {
+		case entry := <-l.queue:
+			l.mu.Unlock()
+			l.writeWithTimeout(entry)
+		default:
+			l.workers--
+			l.mu.Unlock()
+			return
+		}
+	}
+}
+
+func (l *Logger) writeWithTimeout(entry Entry) {
+	safeAction := strings.ReplaceAll(strings.ReplaceAll(entry.Action, "\r", ""), "\n", "")
+	safeResource := strings.ReplaceAll(strings.ReplaceAll(entry.Resource, "\r", ""), "\n", "")
+	defer func() {
+		if r := recover(); r != nil {
+			l.log.Error("Panic while creating audit log", "error", r, "action", safeAction, "resource", safeResource)
 		}
 	}()
+	ctx, cancel := context.WithTimeout(context.Background(), auditWriteTimeout)
+	defer cancel()
+	if err := l.write(ctx, entry); err != nil {
+		l.log.Error("Failed to create audit log", "error", err, "action", safeAction, "resource", safeResource)
+	}
 }
 
 func (l *Logger) write(ctx context.Context, entry Entry) error {

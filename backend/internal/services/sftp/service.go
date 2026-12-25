@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
+	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/heartbeats"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
@@ -22,7 +24,26 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
-const lastUsedDebounce = time.Minute
+const (
+	lastUsedDebounce         = time.Minute
+	touchedMapPruneThreshold = 512
+	sftpSyncDebounce         = 250 * time.Millisecond
+	sftpSyncTimeout          = 60 * time.Second
+	sftpControlRPCTimeout    = 30 * time.Second
+	sftpHostLookupTimeout    = 5 * time.Second
+	maxConcurrentNodeSyncs   = 4
+)
+
+type nodeSyncState struct {
+	timer   *time.Timer
+	running bool
+	dirty   bool
+}
+
+type nodeJailsEntry struct {
+	node  db.Node
+	jails []JailInfo
+}
 
 // Service manages per-user SFTP credentials synced to daemons.
 type Service struct {
@@ -30,13 +51,46 @@ type Service struct {
 	nodes      *nodessvc.Service
 	heartbeats *heartbeats.Cache
 	access     *serverssvc.AccessService
+	log        *slog.Logger
 
 	touchMu sync.Mutex
 	touched map[string]time.Time
+
+	syncMu       sync.Mutex
+	syncDebounce time.Duration
+	syncPending  map[string]*nodeSyncState
+	syncSem      chan struct{}
+	syncWG       sync.WaitGroup
 }
 
 func New(st *store.Store, nodes *nodessvc.Service, hb *heartbeats.Cache) *Service {
-	return &Service{store: st, nodes: nodes, heartbeats: hb, touched: map[string]time.Time{}}
+	return &Service{
+		store:        st,
+		nodes:        nodes,
+		heartbeats:   hb,
+		log:          applog.With("sftp"),
+		touched:      map[string]time.Time{},
+		syncDebounce: sftpSyncDebounce,
+		syncPending:  map[string]*nodeSyncState{},
+		syncSem:      make(chan struct{}, maxConcurrentNodeSyncs),
+	}
+}
+
+func (s *Service) logger() *slog.Logger {
+	if s.log != nil {
+		return s.log
+	}
+	return applog.With("sftp")
+}
+
+func withBoundedTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= d {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, d)
 }
 
 func (s *Service) SetAccess(access *serverssvc.AccessService) {
@@ -162,7 +216,7 @@ func (s *Service) GetForServer(ctx context.Context, userID, serverID string) (*C
 	if err != nil {
 		return nil, common.Err("Failed to load server", "INTERNAL_ERROR")
 	}
-	host, port, listening, fingerprint := s.resolveHostPort(server.NodeID)
+	host, port, listening, fingerprint := s.resolveHostPort(ctx, server.NodeID)
 	info := &ConnectionInfo{Enabled: false, Host: host, Port: port, Listening: listening, Fingerprint: fingerprint}
 	if node, nerr := s.q().GetNodeByID(ctx, server.NodeID); nerr == nil {
 		info.NodeName = node.Name
@@ -202,19 +256,127 @@ func (s *Service) GetForServer(ctx context.Context, userID, serverID string) (*C
 	return info, nil
 }
 
-// SyncNode pushes every enabled user with jails on this node (full replace).
-func (s *Service) SyncNode(ctx context.Context, nodeID string) {
+// SyncNode schedules a debounced, bounded asynchronous full-replace push of
+// enabled SFTP accounts for nodeID so server/ACL CRUD paths never block on
+// N*M ACL queries or 60s daemon RPCs.
+func (s *Service) SyncNode(_ context.Context, nodeID string) {
+	if s == nil || s.nodes == nil || s.nodes.Manager() == nil || nodeID == "" {
+		return
+	}
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	if s.syncPending == nil {
+		s.syncPending = map[string]*nodeSyncState{}
+	}
+	if s.syncSem == nil {
+		s.syncSem = make(chan struct{}, maxConcurrentNodeSyncs)
+	}
+	if state, exists := s.syncPending[nodeID]; exists {
+		if state.running {
+			state.dirty = true
+		}
+		return
+	}
+	delay := s.syncDebounce
+	if delay <= 0 {
+		delay = sftpSyncDebounce
+	}
+	state := &nodeSyncState{}
+	s.syncPending[nodeID] = state
+	s.syncWG.Add(1)
+	state.timer = time.AfterFunc(delay, func() {
+		s.onNodeSyncTimer(nodeID, state)
+	})
+}
+
+// waitSync blocks until all scheduled/in-flight SyncNode runs finish.
+func (s *Service) waitSync() {
+	s.syncWG.Wait()
+}
+
+func (s *Service) onNodeSyncTimer(nodeID string, state *nodeSyncState) {
+	s.syncMu.Lock()
+	if s.syncPending[nodeID] != state {
+		s.syncMu.Unlock()
+		return
+	}
+	state.timer = nil
+	state.running = true
+	sem := s.syncSem
+	s.syncMu.Unlock()
+
+	defer s.syncWG.Done()
+	sem <- struct{}{}
+	defer func() { <-sem }()
+
+	for {
+		syncCtx, cancel := context.WithTimeout(context.Background(), sftpSyncTimeout)
+		s.syncNodeOnce(syncCtx, nodeID)
+		cancel()
+
+		s.syncMu.Lock()
+		if !state.dirty {
+			if s.syncPending[nodeID] == state {
+				delete(s.syncPending, nodeID)
+			}
+			s.syncMu.Unlock()
+			return
+		}
+		state.dirty = false
+		s.syncMu.Unlock()
+	}
+}
+
+func (s *Service) syncNodeOnce(ctx context.Context, nodeID string) {
+	defer func() {
+		if r := recover(); r != nil {
+			s.logger().Error("SFTP node sync panicked", "nodeId", nodeID, "error", r)
+		}
+	}()
 	if s.nodes == nil || s.nodes.Manager() == nil || nodeID == "" {
 		return
 	}
+	creds, existing, eligibleServers, ok := s.loadNodeSyncInputs(ctx, nodeID)
+	if !ok {
+		return
+	}
+	accounts, keep, complete := s.buildNodeSyncAccounts(ctx, nodeID, creds, existing, eligibleServers)
+	if !complete {
+		return
+	}
+	s.pruneOrphanNodeAccounts(ctx, nodeID, existing, keep)
+	s.pushNodeSyncAccounts(ctx, nodeID, accounts)
+}
+
+func (s *Service) loadNodeSyncInputs(
+	ctx context.Context,
+	nodeID string,
+) ([]db.UserSftpCredential, []db.ListEnabledSftpNodeAccountsByNodeIDRow, []db.ListSftpEligibleServersByNodeIDRow, bool) {
 	creds, err := s.q().ListEnabledSftpCredentials(ctx)
 	if err != nil {
-		return
+		s.logger().Warn("SFTP node sync failed to list credentials", "nodeId", nodeID, "error", err)
+		return nil, nil, nil, false
 	}
 	existing, err := s.q().ListEnabledSftpNodeAccountsByNodeID(ctx, nodeID)
 	if err != nil {
-		return
+		s.logger().Warn("SFTP node sync failed to list node accounts", "nodeId", nodeID, "error", err)
+		return nil, nil, nil, false
 	}
+	eligibleServers, err := s.q().ListSftpEligibleServersByNodeID(ctx, nodeID)
+	if err != nil {
+		s.logger().Warn("SFTP node sync failed to list eligible servers", "nodeId", nodeID, "error", err)
+		return nil, nil, nil, false
+	}
+	return creds, existing, eligibleServers, true
+}
+
+func (s *Service) buildNodeSyncAccounts(
+	ctx context.Context,
+	nodeID string,
+	creds []db.UserSftpCredential,
+	existing []db.ListEnabledSftpNodeAccountsByNodeIDRow,
+	eligibleServers []db.ListSftpEligibleServersByNodeIDRow,
+) ([]*types.UpsertSftpAccountRequest, map[string]bool, bool) {
 	byUser := make(map[string]db.ListEnabledSftpNodeAccountsByNodeIDRow, len(existing))
 	for _, row := range existing {
 		byUser[row.UserID] = row
@@ -222,28 +384,65 @@ func (s *Service) SyncNode(ctx context.Context, nodeID string) {
 	accounts := make([]*types.UpsertSftpAccountRequest, 0, len(creds))
 	keep := make(map[string]bool, len(creds))
 	for _, cred := range creds {
-		jails, svcErr := s.jailsForUserOnNode(ctx, cred.UserID, nodeID)
-		if svcErr != nil || len(jails) == 0 {
-			if row, ok := byUser[cred.UserID]; ok {
-				_ = s.q().DeleteSftpNodeAccount(ctx, row.ID)
-			}
-			continue
+		if ctx.Err() != nil {
+			s.logger().Warn("SFTP node sync cancelled before completion", "nodeId", nodeID, "error", ctx.Err())
+			return nil, nil, false
 		}
-		acct, svcErr := s.ensureNodeAccount(ctx, cred.UserID, nodeID)
-		if svcErr != nil {
+		acct, req, ok := s.resolveSyncedAccountForUser(ctx, nodeID, cred, byUser, eligibleServers)
+		if !ok {
 			continue
 		}
 		keep[acct.ID] = true
-		accounts = append(accounts, protoAccount(acct.Username, cred.PasswordHash, jails))
+		accounts = append(accounts, req)
 	}
+	return accounts, keep, true
+}
+
+func (s *Service) resolveSyncedAccountForUser(
+	ctx context.Context,
+	nodeID string,
+	cred db.UserSftpCredential,
+	byUser map[string]db.ListEnabledSftpNodeAccountsByNodeIDRow,
+	eligibleServers []db.ListSftpEligibleServersByNodeIDRow,
+) (db.UserSftpNodeAccount, *types.UpsertSftpAccountRequest, bool) {
+	jails, svcErr := s.jailsForUserWithServers(ctx, cred.UserID, eligibleServers)
+	if svcErr != nil || len(jails) == 0 {
+		if row, ok := byUser[cred.UserID]; ok {
+			s.deleteNodeAccountLogged(ctx, nodeID, row.ID, "stale")
+		}
+		return db.UserSftpNodeAccount{}, nil, false
+	}
+	acct, svcErr := s.ensureNodeAccount(ctx, cred.UserID, nodeID)
+	if svcErr != nil {
+		s.logger().Warn("Failed to ensure SFTP node account during sync", "nodeId", nodeID, "userId", cred.UserID, "error", svcErr.Message)
+		return db.UserSftpNodeAccount{}, nil, false
+	}
+	return acct, protoAccount(acct.Username, cred.PasswordHash, jails), true
+}
+
+func (s *Service) pruneOrphanNodeAccounts(ctx context.Context, nodeID string, existing []db.ListEnabledSftpNodeAccountsByNodeIDRow, keep map[string]bool) {
 	for _, row := range existing {
 		if !keep[row.ID] {
-			_ = s.q().DeleteSftpNodeAccount(ctx, row.ID)
+			s.deleteNodeAccountLogged(ctx, nodeID, row.ID, "orphan")
 		}
 	}
-	_ = s.nodes.Manager().RequestNodeControl(ctx, nodeID,
+}
+
+func (s *Service) deleteNodeAccountLogged(ctx context.Context, nodeID, accountID, reason string) {
+	if err := s.q().DeleteSftpNodeAccount(ctx, accountID); err != nil {
+		s.logger().Warn("Failed to delete SFTP node account", "nodeId", nodeID, "accountId", accountID, "reason", reason, "error", err)
+	}
+}
+
+func (s *Service) pushNodeSyncAccounts(ctx context.Context, nodeID string, accounts []*types.UpsertSftpAccountRequest) {
+	result := s.nodes.Manager().RequestNodeControl(ctx, nodeID,
 		controls.SyncSftpAccounts(&types.SyncSftpAccountsRequest{Accounts: accounts}),
-		60*time.Second, true)
+		sftpSyncTimeout, true)
+	if result == nil {
+		s.logger().Debug("SFTP node sync skipped: node unavailable", "nodeId", nodeID)
+	} else if !result.Success {
+		s.logger().Warn("SFTP node sync rejected by daemon", "nodeId", nodeID, "error", result.Error)
+	}
 }
 
 func (s *Service) TouchLastUsed(_ context.Context, nodeID, username string) {
@@ -258,18 +457,29 @@ func (s *Service) TouchLastUsed(_ context.Context, nodeID, username string) {
 	if err != nil {
 		return
 	}
+	now := time.Now()
 	s.touchMu.Lock()
-	if last, ok := s.touched[acct.UserID]; ok && time.Since(last) < lastUsedDebounce {
+	if s.touched == nil {
+		s.touched = map[string]time.Time{}
+	}
+	if last, ok := s.touched[acct.UserID]; ok && now.Sub(last) < lastUsedDebounce {
 		s.touchMu.Unlock()
 		return
 	}
-	s.touched[acct.UserID] = time.Now()
+	if len(s.touched) > touchedMapPruneThreshold {
+		for uid, ts := range s.touched {
+			if now.Sub(ts) >= lastUsedDebounce {
+				delete(s.touched, uid)
+			}
+		}
+	}
+	s.touched[acct.UserID] = now
 	s.touchMu.Unlock()
 	_ = s.q().TouchSftpCredentialsLastUsed(ctx, acct.UserID)
 }
 
 func (s *Service) syncUserAccounts(ctx context.Context, userID, passwordHash string) ([]NodeConnection, *common.ServiceError) {
-	nodeIDs, svcErr := s.nodesWithJails(ctx, userID)
+	entries, svcErr := s.nodesWithJails(ctx, userID)
 	if svcErr != nil {
 		return nil, svcErr
 	}
@@ -277,24 +487,20 @@ func (s *Service) syncUserAccounts(ctx context.Context, userID, passwordHash str
 	if err != nil {
 		return nil, common.Err("Failed to load SFTP accounts", "INTERNAL_ERROR")
 	}
-	want := make(map[string]bool, len(nodeIDs))
-	for _, id := range nodeIDs {
-		want[id] = true
+	want := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		want[entry.node.ID] = true
 	}
-	out := make([]NodeConnection, 0, len(nodeIDs))
-	for _, nodeID := range nodeIDs {
-		acct, svcErr := s.ensureNodeAccount(ctx, userID, nodeID)
+	out := make([]NodeConnection, 0, len(entries))
+	for _, entry := range entries {
+		acct, svcErr := s.ensureNodeAccount(ctx, userID, entry.node.ID)
 		if svcErr != nil {
 			return nil, svcErr
 		}
-		jails, svcErr := s.jailsForUserOnNode(ctx, userID, nodeID)
-		if svcErr != nil {
+		if svcErr := ignoreUnavailable(s.pushUpsert(ctx, entry.node.ID, passwordHash, acct.Username, entry.jails)); svcErr != nil {
 			return nil, svcErr
 		}
-		if svcErr := ignoreUnavailable(s.pushUpsert(ctx, nodeID, passwordHash, acct.Username, jails)); svcErr != nil {
-			return nil, svcErr
-		}
-		out = append(out, s.nodeConnection(ctx, nodeID, acct.Username, jails))
+		out = append(out, s.nodeConnectionWithNode(ctx, entry.node, acct.Username, entry.jails))
 	}
 	for _, acct := range existing {
 		if want[acct.NodeID] {
@@ -306,31 +512,41 @@ func (s *Service) syncUserAccounts(ctx context.Context, userID, passwordHash str
 	return out, nil
 }
 
-func (s *Service) nodesWithJails(ctx context.Context, userID string) ([]string, *common.ServiceError) {
+func (s *Service) nodesWithJails(ctx context.Context, userID string) ([]nodeJailsEntry, *common.ServiceError) {
 	nodes, err := s.q().ListNodes(ctx)
 	if err != nil {
 		return nil, common.Err("Failed to list nodes", "INTERNAL_ERROR")
 	}
-	ids := make([]string, 0)
+	entries := make([]nodeJailsEntry, 0, len(nodes))
 	seen := map[string]bool{}
 	for _, node := range nodes {
+		if seen[node.ID] {
+			continue
+		}
 		jails, svcErr := s.jailsForUserOnNode(ctx, userID, node.ID)
 		if svcErr != nil {
 			return nil, svcErr
 		}
-		if len(jails) == 0 || seen[node.ID] {
+		if len(jails) == 0 {
 			continue
 		}
 		seen[node.ID] = true
-		ids = append(ids, node.ID)
+		entries = append(entries, nodeJailsEntry{node: node, jails: jails})
 	}
-	return ids, nil
+	return entries, nil
 }
 
 func (s *Service) jailsForUserOnNode(ctx context.Context, userID, nodeID string) ([]JailInfo, *common.ServiceError) {
 	rows, err := s.q().ListSftpEligibleServersByNodeID(ctx, nodeID)
 	if err != nil {
 		return nil, common.Err("Failed to list servers", "INTERNAL_ERROR")
+	}
+	return s.jailsForUserWithServers(ctx, userID, rows)
+}
+
+func (s *Service) jailsForUserWithServers(ctx context.Context, userID string, rows []db.ListSftpEligibleServersByNodeIDRow) ([]JailInfo, *common.ServiceError) {
+	if len(rows) == 0 {
+		return assignFolders(nil), nil
 	}
 	isAdmin := false
 	if s.access != nil {
@@ -349,18 +565,14 @@ func (s *Service) jailsForUserOnNode(ctx context.Context, userID, nodeID string)
 		if s.access == nil {
 			continue
 		}
-		ok, aerr := s.access.CanAccessServer(ctx, userID, row.ID, serverssvc.AccessViewer)
-		if aerr != nil {
-			return nil, common.Err("Failed to resolve access", "INTERNAL_ERROR")
-		}
-		if !ok {
-			continue
-		}
 		level, has, aerr := s.access.EffectiveLevel(ctx, userID, row.ID)
 		if aerr != nil {
 			return nil, common.Err("Failed to resolve access", "INTERNAL_ERROR")
 		}
-		writable := has && serverssvc.MeetsLevel(level, serverssvc.AccessOperator)
+		if !has || !serverssvc.MeetsLevel(level, serverssvc.AccessViewer) {
+			continue
+		}
+		writable := serverssvc.MeetsLevel(level, serverssvc.AccessOperator)
 		named = append(named, namedServer{ID: row.ID, Name: row.Name, Writable: writable})
 	}
 	return assignFolders(named), nil
@@ -392,7 +604,7 @@ func (s *Service) ensureNodeAccount(ctx context.Context, userID, nodeID string) 
 }
 
 func (s *Service) nodeConnection(ctx context.Context, nodeID, username string, jails []JailInfo) NodeConnection {
-	host, port, listening, fingerprint := s.resolveHostPort(nodeID)
+	host, port, listening, fingerprint := s.resolveHostPort(ctx, nodeID)
 	name := nodeID
 	if node, err := s.q().GetNodeByID(ctx, nodeID); err == nil {
 		name = node.Name
@@ -402,6 +614,27 @@ func (s *Service) nodeConnection(ctx context.Context, nodeID, username string, j
 	}
 	return NodeConnection{
 		NodeID:      nodeID,
+		NodeName:    name,
+		Host:        host,
+		Port:        port,
+		Username:    username,
+		Listening:   listening,
+		Fingerprint: fingerprint,
+		Servers:     jails,
+	}
+}
+
+func (s *Service) nodeConnectionWithNode(ctx context.Context, node db.Node, username string, jails []JailInfo) NodeConnection {
+	host, port, listening, fingerprint := s.resolveHostPortWithFallback(ctx, node.ID, node.Hostname)
+	name := node.Name
+	if name == "" {
+		name = node.ID
+	}
+	if jails == nil {
+		jails = []JailInfo{}
+	}
+	return NodeConnection{
+		NodeID:      node.ID,
 		NodeName:    name,
 		Host:        host,
 		Port:        port,
@@ -433,8 +666,10 @@ func (s *Service) pushUpsert(ctx context.Context, nodeID, hash, username string,
 	if s.nodes == nil || s.nodes.Manager() == nil {
 		return common.Err("Node is unavailable for SFTP operations", "FILE_NODE_UNAVAILABLE")
 	}
-	result := s.nodes.Manager().RequestNodeControl(ctx, nodeID,
-		controls.UpsertSftpAccount(protoAccount(username, hash, jails)), 30*time.Second, false)
+	rpcCtx, cancel := withBoundedTimeout(ctx, sftpControlRPCTimeout)
+	defer cancel()
+	result := s.nodes.Manager().RequestNodeControl(rpcCtx, nodeID,
+		controls.UpsertSftpAccount(protoAccount(username, hash, jails)), sftpControlRPCTimeout, false)
 	if result == nil {
 		return common.Err("Node is unavailable for SFTP operations", "FILE_NODE_UNAVAILABLE")
 	}
@@ -448,12 +683,21 @@ func (s *Service) pushRevoke(ctx context.Context, nodeID, username string) {
 	if s.nodes == nil || s.nodes.Manager() == nil || nodeID == "" || username == "" {
 		return
 	}
-	_ = s.nodes.Manager().RequestNodeControl(ctx, nodeID,
+	rpcCtx, cancel := withBoundedTimeout(ctx, sftpControlRPCTimeout)
+	defer cancel()
+	result := s.nodes.Manager().RequestNodeControl(rpcCtx, nodeID,
 		controls.RevokeSftpAccount(&types.RevokeSftpAccountRequest{Username: username}),
-		30*time.Second, true)
+		sftpControlRPCTimeout, true)
+	if result != nil && !result.Success {
+		s.logger().Warn("Failed to revoke SFTP account on daemon", "nodeId", nodeID, "username", username, "error", result.Error)
+	}
 }
 
-func (s *Service) resolveHostPort(nodeID string) (host string, port int32, listening bool, fingerprint string) {
+func (s *Service) resolveHostPort(ctx context.Context, nodeID string) (host string, port int32, listening bool, fingerprint string) {
+	return s.resolveHostPortWithFallback(ctx, nodeID, "")
+}
+
+func (s *Service) resolveHostPortWithFallback(ctx context.Context, nodeID, fallbackHostname string) (host string, port int32, listening bool, fingerprint string) {
 	port = 2222
 	if nodeID == "" {
 		return "127.0.0.1", port, false, ""
@@ -470,8 +714,13 @@ func (s *Service) resolveHostPort(nodeID string) (host string, port int32, liste
 			fingerprint = snap.SFTPFingerprint
 		}
 	}
-	if host == "" {
-		node, err := s.q().GetNodeByID(context.Background(), nodeID)
+	if host == "" && fallbackHostname != "" {
+		host = strings.TrimSpace(fallbackHostname)
+	}
+	if host == "" && s.store != nil && s.store.Queries != nil {
+		lookupCtx, cancel := withBoundedTimeout(ctx, sftpHostLookupTimeout)
+		node, err := s.q().GetNodeByID(lookupCtx, nodeID)
+		cancel()
 		if err == nil {
 			host = strings.TrimSpace(node.Hostname)
 		}

@@ -13,8 +13,10 @@ package topology
 import (
 	"context"
 	"log/slog"
+	"sync"
 
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
@@ -33,6 +35,16 @@ type NopProxyModeConfigurer struct{}
 func (NopProxyModeConfigurer) Enable(context.Context, string, string) error { return nil }
 func (NopProxyModeConfigurer) Disable(context.Context, string) error        { return nil }
 
+type proxySyncOutcome struct {
+	res SyncResult
+	err *common.ServiceError
+}
+
+type proxySyncSlot struct {
+	dirty       bool
+	nextWaiters []chan proxySyncOutcome
+}
+
 // Service implements the topology domain. It also satisfies
 // internal/services/servers.TopologySyncer structurally (SyncProxyBackends /
 // SyncProxiesForChild have matching signatures) so it can be wired into
@@ -42,11 +54,20 @@ type Service struct {
 	nodes     *nodes.Manager
 	proxyMode ProxyModeConfigurer
 	log       *slog.Logger
+
+	syncMu    sync.Mutex
+	syncSlots map[string]*proxySyncSlot
 }
 
 func NewService(q *db.Queries, nodeManager *nodes.Manager, proxyMode ProxyModeConfigurer) *Service {
 	if proxyMode == nil {
 		proxyMode = NopProxyModeConfigurer{}
 	}
-	return &Service{q: q, nodes: nodeManager, proxyMode: proxyMode, log: applog.With("topology")}
+	return &Service{
+		q:         q,
+		nodes:     nodeManager,
+		proxyMode: proxyMode,
+		log:       applog.With("topology"),
+		syncSlots: make(map[string]*proxySyncSlot),
+	}
 }

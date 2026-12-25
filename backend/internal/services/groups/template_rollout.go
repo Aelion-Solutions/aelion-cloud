@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,29 +18,96 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
+const rolloutRollbackTimeout = 5 * time.Second
+
+// templateSyncCache memoizes fleet-wide/template-scoped lookups across groups
+// within a single FindAll or loadGroupData request, eliminating N+4 query storms.
+type templateSyncCache struct {
+	nodesLoaded   bool
+	nodesBasic    []db.ListNodesBasicRow
+	nodeNameByID  map[string]string
+	templatesByID map[string]db.Template
+	syncByTpl     map[string]map[string]db.ListTemplateNodeSyncRowsRow
+}
+
+func newTemplateSyncCache() *templateSyncCache {
+	return &templateSyncCache{
+		templatesByID: make(map[string]db.Template),
+		syncByTpl:     make(map[string]map[string]db.ListTemplateNodeSyncRowsRow),
+	}
+}
+
+func (c *templateSyncCache) loadNodesBasic(ctx context.Context, q *db.Queries) ([]db.ListNodesBasicRow, map[string]string, error) {
+	if c.nodesLoaded {
+		return c.nodesBasic, c.nodeNameByID, nil
+	}
+	rows, err := q.ListNodesBasic(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	names := make(map[string]string, len(rows))
+	for _, n := range rows {
+		names[n.ID] = n.Name
+	}
+	c.nodesBasic = rows
+	c.nodeNameByID = names
+	c.nodesLoaded = true
+	return c.nodesBasic, c.nodeNameByID, nil
+}
+
+func (c *templateSyncCache) loadTemplate(ctx context.Context, q *db.Queries, templateID string) (db.Template, error) {
+	if tpl, ok := c.templatesByID[templateID]; ok {
+		return tpl, nil
+	}
+	tpl, err := q.GetTemplateByID(ctx, templateID)
+	if err != nil {
+		return db.Template{}, err
+	}
+	c.templatesByID[templateID] = tpl
+	return tpl, nil
+}
+
+func (c *templateSyncCache) loadSyncByNode(ctx context.Context, q *db.Queries, templateID string) (map[string]db.ListTemplateNodeSyncRowsRow, error) {
+	if m, ok := c.syncByTpl[templateID]; ok {
+		return m, nil
+	}
+	rows, err := q.ListTemplateNodeSyncRows(ctx, templateID)
+	if err != nil {
+		return nil, err
+	}
+	byNode := make(map[string]db.ListTemplateNodeSyncRowsRow, len(rows))
+	for _, row := range rows {
+		byNode[row.NodeID] = row
+	}
+	c.syncByTpl[templateID] = byNode
+	return byNode, nil
+}
+
 func (s *Service) computeGroupTemplateSync(ctx context.Context, groupID, templateID string, checksum *string) (GroupTemplateSync, error) {
-	required, err := s.resolveRequiredNodeIDsForGroup(ctx, groupID, templateID)
+	return s.computeGroupTemplateSyncWithCache(ctx, groupID, templateID, checksum, nil, newTemplateSyncCache())
+}
+
+func (s *Service) computeGroupTemplateSyncWithCache(
+	ctx context.Context,
+	groupID, templateID string,
+	checksum *string,
+	preloadedMemberNodeIDs []string,
+	cache *templateSyncCache,
+) (GroupTemplateSync, error) {
+	required, err := s.resolveRequiredNodeIDsForGroupWithCache(ctx, groupID, templateID, preloadedMemberNodeIDs, cache)
 	if err != nil {
 		return GroupTemplateSync{}, err
 	}
 	if len(required) == 0 {
 		return GroupTemplateSync{Ready: true, RequiredNodeIDs: []string{}, Nodes: []GroupTemplateSyncNode{}}, nil
 	}
-	nodesBasic, err := s.q.ListNodesBasic(ctx)
+	_, nameByID, err := cache.loadNodesBasic(ctx, s.q)
 	if err != nil {
 		return GroupTemplateSync{}, err
 	}
-	nameByID := map[string]string{}
-	for _, n := range nodesBasic {
-		nameByID[n.ID] = n.Name
-	}
-	syncRows, err := s.q.ListTemplateNodeSyncRows(ctx, templateID)
+	syncByNode, err := cache.loadSyncByNode(ctx, s.q, templateID)
 	if err != nil {
 		return GroupTemplateSync{}, err
-	}
-	syncByNode := map[string]db.ListTemplateNodeSyncRowsRow{}
-	for _, row := range syncRows {
-		syncByNode[row.NodeID] = row
 	}
 	expected := ""
 	if checksum != nil {
@@ -53,9 +122,7 @@ func (s *Service) computeGroupTemplateSync(ctx context.Context, groupID, templat
 		if ok {
 			status = mappers.TemplateSyncStateToJSON(mappers.TemplateSyncStateFromDb(string(row.Status)))
 			errMsg = row.ErrorMessage
-			if row.Status == db.TemplateSyncStateSYNCED && row.Checksum != nil && *row.Checksum == expected {
-				// node ready
-			} else {
+			if row.Status != db.TemplateSyncStateSYNCED || row.Checksum == nil || *row.Checksum != expected {
 				ready = false
 			}
 		} else {
@@ -76,25 +143,28 @@ func (s *Service) computeGroupTemplateSync(ctx context.Context, groupID, templat
 }
 
 func (s *Service) resolveRequiredNodeIDsForGroup(ctx context.Context, groupID, templateID string) ([]string, error) {
-	servers, err := s.q.ListServerIDsInGroup(ctx, &groupID)
-	if err != nil {
-		return nil, err
+	return s.resolveRequiredNodeIDsForGroupWithCache(ctx, groupID, templateID, nil, newTemplateSyncCache())
+}
+
+func (s *Service) resolveRequiredNodeIDsForGroupWithCache(
+	ctx context.Context,
+	groupID, templateID string,
+	preloadedMemberNodeIDs []string,
+	cache *templateSyncCache,
+) ([]string, error) {
+	if len(preloadedMemberNodeIDs) > 0 {
+		return preloadedMemberNodeIDs, nil
 	}
-	if len(servers) > 0 {
-		nodeSet := map[string]struct{}{}
-		for _, sid := range servers {
-			srv, err := s.q.GetServerByID(ctx, sid)
-			if err == nil {
-				nodeSet[srv.NodeID] = struct{}{}
-			}
+	if preloadedMemberNodeIDs == nil {
+		_, memberNodes, err := s.loadGroupSummariesAndNodes(ctx, groupID)
+		if err != nil {
+			return nil, err
 		}
-		out := make([]string, 0, len(nodeSet))
-		for id := range nodeSet {
-			out = append(out, id)
+		if len(memberNodes) > 0 {
+			return memberNodes, nil
 		}
-		return out, nil
 	}
-	tpl, err := s.q.GetTemplateByID(ctx, templateID)
+	tpl, err := cache.loadTemplate(ctx, s.q, templateID)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +179,7 @@ func (s *Service) resolveRequiredNodeIDsForGroup(ctx context.Context, groupID, t
 	if len(connected) > 0 {
 		return connected, nil
 	}
-	all, err := s.q.ListNodesBasic(ctx)
+	all, _, err := cache.loadNodesBasic(ctx, s.q)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +221,7 @@ func (s *Service) startRollout(ctx context.Context, groupID, mode, createdBy str
 	if mode == "gradual" {
 		return s.beginGradualRollout(ctx, groupID, row.TemplateDeploy, row.TemplateID, int(*row.TemplateRevision))
 	}
-	return s.beginFullRollout(ctx, groupID, row.TemplateDeploy, row.TemplateID, int(*row.TemplateRevision), createdBy)
+	return s.beginFullRollout(ctx, groupID, row.Status, row.TemplateDeploy, row.TemplateID, int(*row.TemplateRevision), createdBy)
 }
 
 func (s *Service) validateRolloutPreconditions(ctx context.Context, groupID string) (db.GetServerGroupByIDRow, []db.ListGroupServerSummariesRow, GroupTemplateDrift, *common.ServiceError) {
@@ -253,7 +323,10 @@ func (s *Service) beginGradualRollout(ctx context.Context, groupID string, deplo
 	return RolloutStartResult{Group: &data}, nil
 }
 
-func (s *Service) beginFullRollout(ctx context.Context, groupID string, deployRaw []byte, templateID string, revision int, createdBy string) (RolloutStartResult, *common.ServiceError) {
+func (s *Service) beginFullRollout(ctx context.Context, groupID string, prevStatus db.GroupStatus, deployRaw []byte, templateID string, revision int, createdBy string) (RolloutStartResult, *common.ServiceError) {
+	if s.jobs == nil {
+		return RolloutStartResult{}, common.Err("Failed to queue full template rollout job", "JOB_CREATE_FAILED")
+	}
 	deploy := ParseTemplateDeploy(deployRaw)
 	deploy.PendingRollout = nil
 	deploy.Rollout = &GroupTemplateRolloutActive{
@@ -267,15 +340,14 @@ func (s *Service) beginFullRollout(ctx context.Context, groupID string, deployRa
 	}
 	scaling := db.GroupStatusSCALING
 	_ = s.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: scaling})
-	if s.jobs == nil {
-		return RolloutStartResult{}, common.Err("Failed to queue full template rollout job", "JOB_CREATE_FAILED")
-	}
+
 	args := jobs.GroupTemplateRolloutArgs{GroupID: groupID}
 	resourceType := "server_groups"
 	job, err := jobs.Enqueue(ctx, s.jobs, db.JobTypeGROUPTEMPLATEROLLOUT, args, jobs.DispatchOptions{
 		CreatedBy: optionalCreatedBy(createdBy), ResourceType: &resourceType, ResourceID: &groupID,
 	})
 	if err != nil {
+		s.rollbackFullRolloutState(ctx, groupID, prevStatus, deployRaw)
 		return RolloutStartResult{}, common.Err("Failed to queue full template rollout job", "JOB_CREATE_FAILED")
 	}
 	data, loadErr := s.loadGroupData(ctx, groupID)
@@ -283,6 +355,27 @@ func (s *Service) beginFullRollout(ctx context.Context, groupID string, deployRa
 		return RolloutStartResult{}, se
 	}
 	return RolloutStartResult{JobID: job.ID, Group: &data}, nil
+}
+
+func (s *Service) rollbackFullRolloutState(ctx context.Context, groupID string, prevStatus db.GroupStatus, prevDeployRaw []byte) {
+	rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rolloutRollbackTimeout)
+	defer cancel()
+	safeGroupID := strings.ReplaceAll(strings.ReplaceAll(groupID, "\r", ""), "\n", "")
+	if err := s.q.UpdateServerGroupTemplateDeploy(rbCtx, db.UpdateServerGroupTemplateDeployParams{
+		ID: groupID, TemplateDeploy: prevDeployRaw,
+	}); err != nil {
+		s.log.Error("Failed to roll back template deploy after rollout enqueue failure",
+			"source", "groups", "groupId", safeGroupID, "error", err)
+	}
+	if prevStatus != "" {
+		if err := s.q.UpdateServerGroupStatus(rbCtx, db.UpdateServerGroupStatusParams{
+			ID: groupID, Status: prevStatus,
+		}); err != nil {
+			safeStatus := strings.ReplaceAll(strings.ReplaceAll(string(prevStatus), "\r", ""), "\n", "")
+			s.log.Error("Failed to roll back group status after rollout enqueue failure",
+				"source", "groups", "groupId", safeGroupID, "status", safeStatus, "error", err)
+		}
+	}
 }
 
 // ResumePendingRollout ports resumePendingRollout.
@@ -297,14 +390,15 @@ func (s *Service) ResumePendingRollout(ctx context.Context, groupID string) {
 	}
 	pending := *deploy.PendingRollout
 	deploy.PendingRollout = nil
+	clearedDeploy := marshalTemplateDeploy(deploy)
 	_ = s.q.UpdateServerGroupTemplateDeploy(ctx, db.UpdateServerGroupTemplateDeployParams{
-		ID: groupID, TemplateDeploy: marshalTemplateDeploy(deploy),
+		ID: groupID, TemplateDeploy: clearedDeploy,
 	})
 	if pending.Mode == "gradual" {
-		_, _ = s.beginGradualRollout(ctx, groupID, marshalTemplateDeploy(deploy), pending.TargetTemplateID, pending.TargetRevision)
+		_, _ = s.beginGradualRollout(ctx, groupID, clearedDeploy, pending.TargetTemplateID, pending.TargetRevision)
 		return
 	}
-	_, _ = s.beginFullRollout(ctx, groupID, marshalTemplateDeploy(deploy), pending.TargetTemplateID, pending.TargetRevision, "")
+	_, _ = s.beginFullRollout(ctx, groupID, row.Status, clearedDeploy, pending.TargetTemplateID, pending.TargetRevision, "")
 }
 
 // CompleteRollout ports completeRollout.
@@ -372,7 +466,8 @@ func (s *Service) ExecuteFullRollout(ctx context.Context, groupID string) (map[s
 				warning = fmt.Sprintf("Reprovisioned %d of %d servers - no available nodes", provisioned, minInstances)
 				break
 			}
-			if _, createErr := s.CreateGroupManagedServer(ctx, scalerRow, row.Name+"-"+time.Now().Format("150405"), nodeID); createErr != nil {
+			name := fmt.Sprintf("%s-%s-%d", row.Name, strconv.FormatInt(time.Now().UnixMilli(), 36), i+1)
+			if _, createErr := s.CreateGroupManagedServer(ctx, scalerRow, name, nodeID); createErr != nil {
 				warning = fmt.Sprintf("Reprovisioned %d of %d servers - %s", provisioned, minInstances, createErr.Message)
 				break
 			}
@@ -380,11 +475,7 @@ func (s *Service) ExecuteFullRollout(ctx context.Context, groupID string) (map[s
 		}
 		_ = s.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: db.GroupStatusACTIVE})
 	} else {
-		st := db.GroupStatusACTIVE
-		if !scaling.Enabled {
-			st = db.GroupStatusPAUSED
-		}
-		_ = s.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: st})
+		_ = s.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: db.GroupStatusACTIVE})
 	}
 	s.publishUpdated(ctx, groupID)
 	return map[string]any{"deleted": deleted, "provisioned": provisioned, "applied": applied, "warning": warning}, nil

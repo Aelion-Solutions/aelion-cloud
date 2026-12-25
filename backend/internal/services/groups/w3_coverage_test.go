@@ -738,12 +738,12 @@ func TestW3GroupsAdapterEvacuatePurgeProvisionAndRollout(t *testing.T) {
 
 	// 6. Rollout & resolveRequiredNodeIDsForGroup & ensureTemplateSyncedForGroup & beginFullRollout.
 	// With servers in group:
-	stub.serverIDs = []string{"srv-1"}
+	stub.scalerRows = []db.ListGroupServersForScalerRow{{ID: "srv-1", NodeID: "n1"}}
 	if reqNodes, err := svc.resolveRequiredNodeIDsForGroup(ctx, gid, "tpl-1"); err != nil || len(reqNodes) != 1 {
 		t.Fatalf("resolveRequiredNodeIDsForGroup with servers: %v err=%v", reqNodes, err)
 	}
 	// Empty servers + allowedNodeIds, then empty allowedNodeIds + connected, then empty connected -> ListNodesBasic.
-	stub.serverIDs = nil
+	stub.scalerRows = nil
 	if reqNodes, err := svc.resolveRequiredNodeIDsForGroup(ctx, gid, "tpl-1"); err != nil || len(reqNodes) != 1 {
 		t.Fatalf("resolveRequiredNodeIDsForGroup allowed: %v err=%v", reqNodes, err)
 	}

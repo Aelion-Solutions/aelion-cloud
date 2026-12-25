@@ -24,14 +24,20 @@ const SnapshotSchedulerInterval = 60 * time.Second
 // scheduledSnapshotControlTimeout matches the 120_000ms daemon control
 // timeout runScheduledSnapshotForServer uses (longer than the interactive
 // 15s default since scheduled backups can be large).
-const scheduledSnapshotControlTimeout = 120 * time.Second
+const (
+	scheduledSnapshotControlTimeout = 120 * time.Second
+	scheduledSnapshotRunTimeout     = 150 * time.Second
+	scheduledSnapshotListTimeout    = 15 * time.Second
+	maxConcurrentScheduledSnapshots = 3
+)
 
 // BackupScheduler ports the module-level schedulerTimer/activeRuns state.
 type BackupScheduler struct {
-	q        *db.Queries
-	nodes    *nodes.Manager
-	uploader servers.OffsiteUploader
-	log      *slog.Logger
+	q              *db.Queries
+	nodes          *nodes.Manager
+	uploader       servers.OffsiteUploader
+	log            *slog.Logger
+	maxConcurrency int
 
 	mu         sync.Mutex
 	activeRuns map[string]bool
@@ -39,11 +45,12 @@ type BackupScheduler struct {
 
 func NewBackupScheduler(q *db.Queries, nodeManager *nodes.Manager, uploader servers.OffsiteUploader) *BackupScheduler {
 	return &BackupScheduler{
-		q:          q,
-		nodes:      nodeManager,
-		uploader:   uploader,
-		log:        applog.With("server"),
-		activeRuns: make(map[string]bool),
+		q:              q,
+		nodes:          nodeManager,
+		uploader:       uploader,
+		log:            applog.With("server"),
+		maxConcurrency: maxConcurrentScheduledSnapshots,
+		activeRuns:     make(map[string]bool),
 	}
 }
 
@@ -53,17 +60,60 @@ func (s *BackupScheduler) StartLoop(ctx context.Context) {
 	s.log.Info("Snapshot scheduler started", "source", "server", "intervalMs", SnapshotSchedulerInterval.Milliseconds())
 }
 
-// tick ports tickScheduler.
+// tick ports tickScheduler with bounded concurrent fan-out so one slow
+// 120s snapshot cannot stall scheduled backups for the rest of the fleet.
 func (s *BackupScheduler) tick(ctx context.Context) {
 	defer recoverPanic(s.log, "backup-scheduler")
 
 	now := time.Now()
-	rows, err := s.q.ListServersWithSnapshotScheduleEnabled(ctx)
+	listCtx, listCancel := context.WithTimeout(ctx, scheduledSnapshotListTimeout)
+	rows, err := s.q.ListServersWithSnapshotScheduleEnabled(listCtx)
+	listCancel()
 	if err != nil {
 		s.log.Error("Snapshot scheduler tick failed", "source", "server", "error", err)
 		return
 	}
 
+	due := collectDueSnapshotRows(rows, now)
+	if len(due) == 0 {
+		return
+	}
+
+	concurrency := s.maxConcurrency
+	if concurrency <= 0 {
+		concurrency = maxConcurrentScheduledSnapshots
+	}
+	sem := make(chan struct{}, concurrency)
+	var wg sync.WaitGroup
+	for _, row := range due {
+		if ctx.Err() != nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return
+		case sem <- struct{}{}:
+		}
+		if ctx.Err() != nil {
+			<-sem
+			break
+		}
+		wg.Add(1)
+		go func(r db.ListServersWithSnapshotScheduleEnabledRow) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			defer recoverPanic(s.log, "backup-scheduler-worker")
+			runCtx, runCancel := context.WithTimeout(ctx, scheduledSnapshotRunTimeout)
+			defer runCancel()
+			s.runScheduledSnapshot(runCtx, r)
+		}(row)
+	}
+	wg.Wait()
+}
+
+func collectDueSnapshotRows(rows []db.ListServersWithSnapshotScheduleEnabledRow, now time.Time) []db.ListServersWithSnapshotScheduleEnabledRow {
+	due := make([]db.ListServersWithSnapshotScheduleEnabledRow, 0, len(rows))
 	for _, row := range rows {
 		var intervalMinutes int32
 		if row.SnapshotScheduleIntervalMinutes != nil {
@@ -72,18 +122,16 @@ func (s *BackupScheduler) tick(ctx context.Context) {
 		if intervalMinutes <= 0 {
 			continue
 		}
-
 		var lastRunAt time.Time
 		if row.SnapshotScheduleLastRunAt != nil {
 			lastRunAt = *row.SnapshotScheduleLastRunAt
 		}
-
 		if !snapshotScheduleDue(now, lastRunAt, intervalMinutes) {
 			continue
 		}
-
-		s.runScheduledSnapshot(ctx, row)
+		due = append(due, row)
 	}
+	return due
 }
 
 // runScheduledSnapshot ports runScheduledSnapshotForServer.
