@@ -111,7 +111,7 @@ export default function DocsPage() {
         <div className="docs-page-header__text">
           <div className="flex items-center gap-2">
             <h1>{PROJECT_INFO.name}</h1>
-            <Badge variant="outline" className="text-xs border-slate-600 text-slate-400">
+            <Badge variant="outline" className="text-xs border-border text-muted-foreground">
               {PROJECT_INFO.shortName}
             </Badge>
           </div>
@@ -123,18 +123,18 @@ export default function DocsPage() {
       <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
         {sections.map((section) => (
           <Link key={section.href} href={section.href} className="block h-full">
-            <Card className="h-full border-slate-700 bg-slate-800/50 hover:bg-slate-800 transition-colors cursor-pointer group">
+            <Card className="h-full border-border bg-card hover:bg-muted/70 transition-colors cursor-pointer group">
               <CardHeader className="pb-2">
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-md bg-slate-700/60">
-                    <section.icon className="h-4 w-4 text-slate-400" />
+                  <div className="flex h-8 w-8 items-center justify-center rounded-md bg-muted">
+                    <section.icon className="h-4 w-4 text-muted-foreground" />
                   </div>
-                  <ArrowRight className="h-4 w-4 text-slate-500 group-hover:text-slate-300 transition-colors" />
+                  <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors" />
                 </div>
-                <CardTitle className="text-white">{section.title}</CardTitle>
+                <CardTitle className="text-foreground">{section.title}</CardTitle>
               </CardHeader>
               <CardContent>
-                <CardDescription className="text-slate-400">
+                <CardDescription className="text-muted-foreground">
                   {section.description}
                 </CardDescription>
               </CardContent>
@@ -144,12 +144,12 @@ export default function DocsPage() {
       </div>
 
       {/* Requirements overview - full matrix lives on /docs/requirements */}
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="text-white">System Requirements</CardTitle>
+          <CardTitle className="text-foreground">System Requirements</CardTitle>
           <CardDescription>
             Linux systemd for production; Windows services supported. macOS is not a host OS. Full matrix on{' '}
-            <Link href="/docs/requirements" className="text-slate-300 hover:text-white underline underline-offset-2">
+            <Link href="/docs/requirements" className="text-foreground/90 hover:text-foreground underline underline-offset-2">
               Requirements
             </Link>
             .
@@ -158,24 +158,24 @@ export default function DocsPage() {
         <CardContent>
           <div className="grid gap-4 md:grid-cols-3">
             <div className="space-y-2">
-              <h4 className="font-medium text-white">Panel host</h4>
-              <ul className="text-sm text-slate-400 space-y-1">
+              <h4 className="font-medium text-foreground">Panel host</h4>
+              <ul className="text-sm text-muted-foreground space-y-1">
                 <li>• Node.js 22+ and PostgreSQL</li>
                 <li>• 1 CPU / 512MB RAM minimum</li>
                 <li>• HTTPS reverse proxy in production</li>
               </ul>
             </div>
             <div className="space-y-2">
-              <h4 className="font-medium text-white">Frontend clients</h4>
-              <ul className="text-sm text-slate-400 space-y-1">
+              <h4 className="font-medium text-foreground">Frontend clients</h4>
+              <ul className="text-sm text-muted-foreground space-y-1">
                 <li>• Modern browser</li>
                 <li>• Panel is not a static export</li>
                 <li>• Needs Node or Docker to host</li>
               </ul>
             </div>
             <div className="space-y-2">
-              <h4 className="font-medium text-white">Daemon (per node)</h4>
-              <ul className="text-sm text-slate-400 space-y-1">
+              <h4 className="font-medium text-foreground">Daemon (per node)</h4>
+              <ul className="text-sm text-muted-foreground space-y-1">
                 <li>• Linux recommended</li>
                 <li>• Java 17+ for Minecraft</li>
                 <li>• RAM/disk for your game servers</li>
@@ -186,23 +186,23 @@ export default function DocsPage() {
       </Card>
 
       {/* Project Info Card */}
-      <Card className="border-slate-700 bg-linear-to-br from-slate-800/50 to-slate-900/50">
+      <Card className="border-border bg-card">
         <CardHeader>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-slate-700/60">
-                <Code2 className="h-5 w-5 text-emerald-400" />
+              <div className="p-2 rounded-lg bg-muted">
+                <Code2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
               </div>
               <div>
-                <CardTitle className="text-white">About {PROJECT_INFO.name}</CardTitle>
+                <CardTitle className="text-foreground">About {PROJECT_INFO.name}</CardTitle>
                 <CardDescription>Project information and credits</CardDescription>
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <Badge className="bg-slate-700/60 text-slate-300 border-slate-600">
+              <Badge className="bg-muted text-foreground/90 border-border">
                 v{PROJECT_INFO.version}
               </Badge>
-              <Badge className="bg-slate-700/40 text-slate-400 border-slate-600">
+              <Badge className="bg-muted/60 text-muted-foreground border-border">
                 {PROJECT_INFO.versionLabel}
               </Badge>
             </div>
@@ -211,45 +211,45 @@ export default function DocsPage() {
         <CardContent className="space-y-6">
           {/* Version Info */}
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-            <div className="p-4 rounded-lg bg-slate-800/50 border border-slate-700/50">
-              <p className="text-xs text-slate-500 uppercase tracking-wide mb-1">Version</p>
-              <p className="text-lg font-semibold text-white">{PROJECT_INFO.version}</p>
-              <p className="text-xs text-slate-400">{PROJECT_INFO.versionLabel} Release</p>
+            <div className="p-4 rounded-lg bg-muted/50 border border-border/60">
+              <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Version</p>
+              <p className="text-lg font-semibold text-foreground">{PROJECT_INFO.version}</p>
+              <p className="text-xs text-muted-foreground">{PROJECT_INFO.versionLabel} Release</p>
             </div>
-            <div className="p-4 rounded-lg bg-slate-800/50 border border-slate-700/50">
-              <p className="text-xs text-slate-500 uppercase tracking-wide mb-1">License</p>
-              <p className="text-lg font-semibold text-white">{PROJECT_INFO.license}</p>
-              <p className="text-xs text-slate-400">GNU AGPL-3.0</p>
+            <div className="p-4 rounded-lg bg-muted/50 border border-border/60">
+              <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">License</p>
+              <p className="text-lg font-semibold text-foreground">{PROJECT_INFO.license}</p>
+              <p className="text-xs text-muted-foreground">GNU AGPL-3.0</p>
             </div>
-            <div className="p-4 rounded-lg bg-slate-800/50 border border-slate-700/50">
-              <p className="text-xs text-slate-500 uppercase tracking-wide mb-1">Platforms</p>
-              <p className="text-lg font-semibold text-white">Cross-Platform</p>
-              <p className="text-xs text-slate-400">Linux and Windows</p>
+            <div className="p-4 rounded-lg bg-muted/50 border border-border/60">
+              <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Platforms</p>
+              <p className="text-lg font-semibold text-foreground">Cross-Platform</p>
+              <p className="text-xs text-muted-foreground">Linux and Windows</p>
             </div>
-            <div className="p-4 rounded-lg bg-slate-800/50 border border-slate-700/50">
-              <p className="text-xs text-slate-500 uppercase tracking-wide mb-1">Database</p>
-              <p className="text-lg font-semibold text-white">PostgreSQL</p>
-              <p className="text-xs text-slate-400">Required for panel</p>
+            <div className="p-4 rounded-lg bg-muted/50 border border-border/60">
+              <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Database</p>
+              <p className="text-lg font-semibold text-foreground">PostgreSQL</p>
+              <p className="text-xs text-muted-foreground">Required for panel</p>
             </div>
           </div>
 
           {/* Developer Info */}
-          <div className="p-4 rounded-lg bg-slate-800/50 border border-slate-700/50">
+          <div className="p-4 rounded-lg bg-muted/50 border border-border/60">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
-                <div className="h-12 w-12 rounded-full bg-linear-to-br from-emerald-500 to-blue-500 flex items-center justify-center">
-                  <span className="text-white font-bold text-lg">V</span>
+                <div className="h-12 w-12 rounded-full bg-primary flex items-center justify-center">
+                  <span className="text-primary-foreground font-bold text-lg">V</span>
                 </div>
                 <div>
-                  <p className="font-semibold text-white">{PROJECT_INFO.developer.name}</p>
-                  <p className="text-sm text-slate-400">Project Developer</p>
+                  <p className="font-semibold text-foreground">{PROJECT_INFO.developer.name}</p>
+                  <p className="text-sm text-muted-foreground">Project Developer</p>
                 </div>
               </div>
               <a
                 href={PROJECT_INFO.developer.website}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="p-2 rounded-lg hover:bg-slate-700/50 transition-colors text-slate-400 hover:text-white"
+                className="p-2 rounded-lg hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
               >
                 <ExternalLink className="h-5 w-5" />
               </a>
@@ -257,14 +257,14 @@ export default function DocsPage() {
           </div>
 
           {/* Copyright */}
-          <div className="text-center pt-4 border-t border-slate-700/50">
-            <p className="text-sm text-slate-400 flex items-center justify-center gap-1">
-              Made with <Heart className="h-4 w-4 text-slate-400" /> by {PROJECT_INFO.developer.name}
+          <div className="text-center pt-4 border-t border-border/60">
+            <p className="text-sm text-muted-foreground flex items-center justify-center gap-1">
+              Made with <Heart className="h-4 w-4 text-muted-foreground" /> by {PROJECT_INFO.developer.name}
             </p>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-xs text-muted-foreground mt-1">
               {LEGAL_INFO.getCopyrightNotice()}
             </p>
-            <p className="text-xs text-slate-600 mt-1">
+            <p className="text-xs text-muted-foreground mt-1">
               A product of {PROJECT_INFO.company.name}
             </p>
           </div>

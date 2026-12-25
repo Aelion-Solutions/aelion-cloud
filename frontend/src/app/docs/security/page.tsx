@@ -13,18 +13,18 @@ export default function SecurityPage() {
     <div className="space-y-8">
       <div>
         <div className="flex items-center gap-3 mb-2">
-          <Shield className="h-8 w-8 text-slate-400" />
-          <h1 className="text-3xl font-bold text-white">Security</h1>
+          <Shield className="h-8 w-8 text-muted-foreground" />
+          <h1 className="text-3xl font-bold text-foreground">Security</h1>
         </div>
-        <p className="text-slate-400">
+        <p className="text-muted-foreground">
           Secure the panel, backend, database, daemon nodes, and Minecraft server hosts.
         </p>
       </div>
 
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="text-white">Security model</CardTitle>
-          <CardDescription className="text-slate-400">What the shipped product does today</CardDescription>
+          <CardTitle className="text-foreground">Security model</CardTitle>
+          <CardDescription className="text-muted-foreground">What the shipped product does today</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="grid gap-4 md:grid-cols-2">
@@ -34,28 +34,28 @@ export default function SecurityPage() {
               { icon: Server, title: 'Node key auth', desc: 'Registered daemons use RSA key material for node authentication.' },
               { icon: FileKey, title: 'Master secret', desc: 'Encrypts node private keys. It is not used to decrypt API keys.' },
             ].map((item) => (
-              <div key={item.title} className="p-4 rounded-lg bg-slate-900/50 border border-slate-700">
+              <div key={item.title} className="p-4 rounded-lg bg-muted/50 border border-border">
                 <div className="flex items-center gap-2 mb-2">
-                  <item.icon className="h-4 w-4 text-emerald-400" />
-                  <span className="font-medium text-white">{item.title}</span>
+                  <item.icon className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <span className="font-medium text-foreground">{item.title}</span>
                 </div>
-                <p className="text-sm text-slate-400">{item.desc}</p>
+                <p className="text-sm text-muted-foreground">{item.desc}</p>
               </div>
             ))}
           </div>
         </CardContent>
       </Card>
 
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-white">
-            <Globe className="h-5 w-5 text-slate-400" />
+          <CardTitle className="flex items-center gap-2 text-foreground">
+            <Globe className="h-5 w-5 text-muted-foreground" />
             Network exposure
           </CardTitle>
-          <CardDescription className="text-slate-400">Expose only what needs to be public</CardDescription>
+          <CardDescription className="text-muted-foreground">Expose only what needs to be public</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-slate-400">
+          <p className="text-muted-foreground">
             Use HTTPS in production and put the panel behind a reverse proxy.
             Daemons connect outbound to the panel; players connect to Minecraft ports on nodes.
           </p>
@@ -68,10 +68,10 @@ export default function SecurityPage() {
                   ['3000', 'Next.js HMR', 'Development only'],
                   ['25565+', 'Minecraft servers', 'Public player traffic as needed'],
                 ].map(([port, service, exposure]) => (
-                  <tr key={port} className="border-b border-slate-700/50">
-                    <td className="py-2 px-4 font-mono text-amber-400">{port}</td>
-                    <td className="py-2 px-4 text-slate-400">{service}</td>
-                    <td className="py-2 px-4 text-slate-400">{exposure}</td>
+                  <tr key={port} className="border-b border-border/60">
+                    <td className="py-2 px-4 font-mono text-amber-600 dark:text-amber-400">{port}</td>
+                    <td className="py-2 px-4 text-muted-foreground">{service}</td>
+                    <td className="py-2 px-4 text-muted-foreground">{exposure}</td>
                   </tr>
                 ))}
               </tbody>
@@ -80,15 +80,15 @@ export default function SecurityPage() {
         </CardContent>
       </Card>
 
-      <Card className="bg-slate-800/60 border-slate-600">
+      <Card className="bg-muted/60 border-border">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-amber-400">
-            <Key className="h-5 w-5 text-amber-400" />
+          <CardTitle className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+            <Key className="h-5 w-5 text-amber-600 dark:text-amber-400" />
             Recovery key
           </CardTitle>
-          <CardDescription className="text-slate-400">Shown once on first admin login</CardDescription>
+          <CardDescription className="text-muted-foreground">Shown once on first admin login</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3 text-slate-400">
+        <CardContent className="space-y-3 text-muted-foreground">
           <p>
             The recovery key is generated on the first admin login and displayed once. Store it somewhere
             separate from your database and server file backups.
@@ -100,25 +100,25 @@ export default function SecurityPage() {
         </CardContent>
       </Card>
 
-      <Alert className="bg-slate-800/60 border-slate-600">
-        <AlertCircle className="h-4 w-4 text-red-400" />
-        <AlertTitle className="text-red-400">Migration limitation</AlertTitle>
-        <AlertDescription className="text-slate-400">
+      <Alert className="bg-muted/60 border-border">
+        <AlertCircle className="h-4 w-4 text-destructive" />
+        <AlertTitle className="text-destructive">Migration limitation</AlertTitle>
+        <AlertDescription className="text-muted-foreground">
           Aelion does not currently ship an unlock or migrate-with-recovery API. If a hardware identity change
-          causes <code className="bg-slate-900 px-1 rounded">requiresMigration: true</code> while loading the master
+          causes <code className="bg-muted text-foreground px-1 rounded">requiresMigration: true</code> while loading the master
           secret, backend startup fails until the deployment issue is resolved.
         </AlertDescription>
       </Alert>
 
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-white">
-            <Server className="h-5 w-5 text-slate-400" />
+          <CardTitle className="flex items-center gap-2 text-foreground">
+            <Server className="h-5 w-5 text-muted-foreground" />
             Node security
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <ul className="space-y-3 text-slate-400">
+          <ul className="space-y-3 text-muted-foreground">
             {[
               'Generate node registration tokens from the panel and treat them as short-lived secrets.',
               'Keep daemon hosts patched and restrict filesystem access to server data.',
@@ -126,7 +126,7 @@ export default function SecurityPage() {
               'Use Snapshots for server file recovery and PostgreSQL tools for database recovery.',
             ].map((item) => (
               <li key={item} className="flex items-start gap-2">
-                <CheckCircle2 className="h-4 w-4 text-emerald-400 mt-0.5" />
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mt-0.5" />
                 <span>{item}</span>
               </li>
             ))}
@@ -134,16 +134,16 @@ export default function SecurityPage() {
         </CardContent>
       </Card>
 
-      <Card className="bg-slate-800/60 border-slate-600">
+      <Card className="bg-muted/60 border-border">
         <CardHeader>
-          <CardTitle className="text-white">Production checklist</CardTitle>
+          <CardTitle className="text-foreground">Production checklist</CardTitle>
         </CardHeader>
         <CardContent>
-          <ul className="space-y-2 text-sm text-slate-400">
+          <ul className="space-y-2 text-sm text-muted-foreground">
             <li>- HTTPS enabled with valid certificates.</li>
             <li>- PostgreSQL backups tested with restore commands.</li>
             <li>- Recovery key stored securely after first admin login.</li>
-            <li>- Rate limiting enabled by production mode or <code className="bg-slate-900 px-1 rounded">RATE_LIMIT_ENABLED</code>.</li>
+            <li>- Rate limiting enabled by production mode or <code className="bg-muted text-foreground px-1 rounded">RATE_LIMIT_ENABLED</code>.</li>
             <li>- Database, environment variables, and daemon data protected from untrusted users.</li>
           </ul>
         </CardContent>

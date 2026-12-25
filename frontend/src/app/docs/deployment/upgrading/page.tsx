@@ -25,30 +25,30 @@ export default function UpgradingPage() {
     <div className="space-y-8">
       <div>
         <div className="flex items-center gap-3 mb-2">
-          <ArrowUpCircle className="h-8 w-8 text-slate-400" />
-          <h1 className="text-3xl font-bold text-white">Upgrading Aelion Cloud</h1>
+          <ArrowUpCircle className="h-8 w-8 text-muted-foreground" />
+          <h1 className="text-3xl font-bold text-foreground">Upgrading Aelion Cloud</h1>
         </div>
-        <p className="text-slate-400">
+        <p className="text-muted-foreground">
           Verified upgrade procedures for bare-metal binaries, the official installer script, and Docker Compose stacks
         </p>
       </div>
 
       {/* Pre-upgrade PostgreSQL Backup */}
-      <Card className="bg-slate-800/60 border-slate-600">
+      <Card className="bg-muted/60 border-border">
         <CardHeader>
           <div className="flex items-center gap-2">
-            <Database className="h-5 w-5 text-amber-400" />
-            <CardTitle className="text-amber-400">1. Back Up PostgreSQL Before Upgrading</CardTitle>
+            <Database className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+            <CardTitle className="text-amber-600 dark:text-amber-400">1. Back Up PostgreSQL Before Upgrading</CardTitle>
           </div>
           <CardDescription>
             Always take a database snapshot before upgrading aelion-panel
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-sm text-slate-300">
-            <code className="bg-slate-800 px-1 rounded">aelion-panel</code> applies Goose SQL and River queue migrations automatically at startup.
+          <p className="text-sm text-foreground/90">
+            <code className="bg-muted text-foreground px-1 rounded">aelion-panel</code> applies Goose SQL and River queue migrations automatically at startup.
             Binary rollbacks restore the previous executable, but schema migrations are forward-only — keep a fresh{' '}
-            <code className="bg-slate-800 px-1 rounded">pg_dump</code> archive so you can downgrade cleanly if needed.
+            <code className="bg-muted text-foreground px-1 rounded">pg_dump</code> archive so you can downgrade cleanly if needed.
           </p>
           <DocsCode
             lang="bash"
@@ -71,11 +71,11 @@ docker compose -f docker/docker-compose.prod.yml exec -T postgres \
       </Card>
 
       {/* Release Channels & Cryptographic Verification */}
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
           <div className="flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-emerald-400" />
-            <CardTitle className="text-white">2. Release Channels &amp; Signature Verification</CardTitle>
+            <ShieldCheck className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+            <CardTitle className="text-foreground">2. Release Channels &amp; Signature Verification</CardTitle>
           </div>
           <CardDescription>How Aelion Cloud verifies release integrity</CardDescription>
         </CardHeader>
@@ -83,56 +83,56 @@ docker compose -f docker/docker-compose.prod.yml exec -T postgres \
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-700">
-                  <th className="text-left py-2 px-3 text-slate-400">Channel</th>
-                  <th className="text-left py-2 px-3 text-slate-400">Tag Pattern</th>
-                  <th className="text-left py-2 px-3 text-slate-400">Docker Tag</th>
-                  <th className="text-left py-2 px-3 text-slate-400">Recommended For</th>
+                <tr className="border-b border-border">
+                  <th className="text-left py-2 px-3 text-muted-foreground">Channel</th>
+                  <th className="text-left py-2 px-3 text-muted-foreground">Tag Pattern</th>
+                  <th className="text-left py-2 px-3 text-muted-foreground">Docker Tag</th>
+                  <th className="text-left py-2 px-3 text-muted-foreground">Recommended For</th>
                 </tr>
               </thead>
               <tbody>
-                <tr className="border-b border-slate-700/50">
-                  <td className="py-2 px-3 font-mono text-white">stable</td>
-                  <td className="py-2 px-3 font-mono text-slate-300">vX.Y.Z</td>
-                  <td className="py-2 px-3 font-mono text-slate-300">latest / X.Y.Z</td>
-                  <td className="py-2 px-3 text-slate-400">Production hosts</td>
+                <tr className="border-b border-border/60">
+                  <td className="py-2 px-3 font-mono text-foreground">stable</td>
+                  <td className="py-2 px-3 font-mono text-foreground/90">vX.Y.Z</td>
+                  <td className="py-2 px-3 font-mono text-foreground/90">latest / X.Y.Z</td>
+                  <td className="py-2 px-3 text-muted-foreground">Production hosts</td>
                 </tr>
-                <tr className="border-b border-slate-700/50">
-                  <td className="py-2 px-3 font-mono text-white">rc</td>
-                  <td className="py-2 px-3 font-mono text-slate-300">vX.Y.Z-rc.N</td>
-                  <td className="py-2 px-3 font-mono text-slate-300">rc</td>
-                  <td className="py-2 px-3 text-slate-400">Staging / pre-release testing</td>
+                <tr className="border-b border-border/60">
+                  <td className="py-2 px-3 font-mono text-foreground">rc</td>
+                  <td className="py-2 px-3 font-mono text-foreground/90">vX.Y.Z-rc.N</td>
+                  <td className="py-2 px-3 font-mono text-foreground/90">rc</td>
+                  <td className="py-2 px-3 text-muted-foreground">Staging / pre-release testing</td>
                 </tr>
                 <tr>
-                  <td className="py-2 px-3 font-mono text-white">nightly</td>
-                  <td className="py-2 px-3 font-mono text-slate-300">vX.Y.Z-nightly.N</td>
-                  <td className="py-2 px-3 font-mono text-slate-300">nightly</td>
-                  <td className="py-2 px-3 text-slate-400">Development / early adopters</td>
+                  <td className="py-2 px-3 font-mono text-foreground">nightly</td>
+                  <td className="py-2 px-3 font-mono text-foreground/90">vX.Y.Z-nightly.N</td>
+                  <td className="py-2 px-3 font-mono text-foreground/90">nightly</td>
+                  <td className="py-2 px-3 text-muted-foreground">Development / early adopters</td>
                 </tr>
               </tbody>
             </table>
           </div>
 
-          <ul className="space-y-2 text-sm text-slate-400">
+          <ul className="space-y-2 text-sm text-muted-foreground">
             <li className="flex items-start gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-400 mt-0.5 shrink-0" />
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
               <span>
-                Every release ships <code className="bg-slate-800 px-1 rounded">SHA256SUMS</code>, an Ed25519 signature{' '}
-                <code className="bg-slate-800 px-1 rounded">SHA256SUMS.sig</code>, and GitHub SLSA build provenance attestations.
+                Every release ships <code className="bg-muted text-foreground px-1 rounded">SHA256SUMS</code>, an Ed25519 signature{' '}
+                <code className="bg-muted text-foreground px-1 rounded">SHA256SUMS.sig</code>, and GitHub SLSA build provenance attestations.
               </span>
             </li>
             <li className="flex items-start gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-400 mt-0.5 shrink-0" />
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
               <span>
                 The built-in upgrader fails closed on missing or invalid Ed25519 signatures unless{' '}
-                <code className="bg-slate-800 px-1 rounded">--allow-unsigned</code> is explicitly passed, and always enforces SHA256 checksums.
+                <code className="bg-muted text-foreground px-1 rounded">--allow-unsigned</code> is explicitly passed, and always enforces SHA256 checksums.
               </span>
             </li>
             <li className="flex items-start gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-400 mt-0.5 shrink-0" />
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
               <span>
-                Administrators with <code className="bg-slate-800 px-1 rounded">settings.read</code> can query{' '}
-                <code className="bg-slate-800 px-1 rounded">GET /api/system/update-status</code> for a read-only, 1-hour cached update check (never auto-mutates).
+                Administrators with <code className="bg-muted text-foreground px-1 rounded">settings.read</code> can query{' '}
+                <code className="bg-muted text-foreground px-1 rounded">GET /api/system/update-status</code> for a read-only, 1-hour cached update check (never auto-mutates).
               </span>
             </li>
           </ul>
@@ -140,11 +140,11 @@ docker compose -f docker/docker-compose.prod.yml exec -T postgres \
       </Card>
 
       {/* Bare-Metal Built-in Self-Upgrade */}
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
           <div className="flex items-center gap-2">
-            <Terminal className="h-5 w-5 text-slate-400" />
-            <CardTitle className="text-white">3. Bare-Metal Upgrade (Built-in CLI)</CardTitle>
+            <Terminal className="h-5 w-5 text-muted-foreground" />
+            <CardTitle className="text-foreground">3. Bare-Metal Upgrade (Built-in CLI)</CardTitle>
           </div>
           <CardDescription>
             Atomic binary replacement with SELinux restorecon and automatic health-check rollback
@@ -153,8 +153,8 @@ docker compose -f docker/docker-compose.prod.yml exec -T postgres \
         <CardContent className="space-y-6">
           <div className="space-y-3">
             <div className="flex items-center gap-2">
-              <Badge className="bg-slate-700/50 text-emerald-400 border-slate-600">Panel</Badge>
-              <h4 className="font-semibold text-white">Upgrading aelion-panel</h4>
+              <Badge className="bg-muted text-emerald-600 dark:text-emerald-400 border-border">Panel</Badge>
+              <h4 className="font-semibold text-foreground">Upgrading aelion-panel</h4>
             </div>
             <DocsCode
               lang="bash"
@@ -174,14 +174,14 @@ sudo /opt/aelion/bin/aelion-panel upgrade --version v0.8.0 --health-url http://1
 
           <div className="space-y-3">
             <div className="flex items-center gap-2">
-              <Badge className="bg-slate-700/50 text-sky-400 border-slate-600">Daemon</Badge>
-              <h4 className="font-semibold text-white">Upgrading aelion-daemon &amp; daemonctl</h4>
+              <Badge className="bg-muted text-sky-600 dark:text-sky-400 border-border">Daemon</Badge>
+              <h4 className="font-semibold text-foreground">Upgrading aelion-daemon &amp; daemonctl</h4>
             </div>
-            <p className="text-sm text-slate-400">
-              <code className="bg-slate-800 px-1 rounded">daemonctl upgrade</code> replaces both{' '}
-              <code className="bg-slate-800 px-1 rounded">aelion-daemon</code> and{' '}
-              <code className="bg-slate-800 px-1 rounded">daemonctl</code> atomically from the signed{' '}
-              <code className="bg-slate-800 px-1 rounded">aelion-daemon</code> release archive and rolls both back if health verification fails.
+            <p className="text-sm text-muted-foreground">
+              <code className="bg-muted text-foreground px-1 rounded">daemonctl upgrade</code> replaces both{' '}
+              <code className="bg-muted text-foreground px-1 rounded">aelion-daemon</code> and{' '}
+              <code className="bg-muted text-foreground px-1 rounded">daemonctl</code> atomically from the signed{' '}
+              <code className="bg-muted text-foreground px-1 rounded">aelion-daemon</code> release archive and rolls both back if health verification fails.
             </p>
             <DocsCode
               lang="bash"
@@ -199,9 +199,9 @@ sudo /opt/aelion/bin/daemonctl upgrade --channel rc --no-restart`}
       </Card>
 
       {/* Official install.sh Script */}
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="text-white">4. Official Installer &amp; Upgrader Script (install.sh)</CardTitle>
+          <CardTitle className="text-foreground">4. Official Installer &amp; Upgrader Script (install.sh)</CardTitle>
           <CardDescription>
             Automated installation and upgrades on Linux hosts (including Rocky Linux / RHEL with SELinux)
           </CardDescription>
@@ -222,10 +222,10 @@ sudo ./install.sh --component daemon --channel stable --upgrade --pubkey "<RELEA
 # Upgrade both components on an all-in-one host to a pinned tag
 sudo ./install.sh --component all --version v0.8.0 --upgrade --pubkey "<RELEASE_PUBLIC_KEY_BASE64>"`}
           />
-          <div className="p-3 rounded-lg bg-slate-900/50 border border-slate-700 text-sm text-slate-400">
-            <strong className="text-white">SELinux hosts (Rocky Linux / RHEL / Fedora):</strong>{' '}
-            Both the Go upgrader and <code className="bg-slate-800 px-1 rounded">install.sh</code> run{' '}
-            <code className="bg-slate-800 px-1 rounded">restorecon -F</code> after replacing binaries.
+          <div className="p-3 rounded-lg bg-muted/50 border border-border text-sm text-muted-foreground">
+            <strong className="text-foreground">SELinux hosts (Rocky Linux / RHEL / Fedora):</strong>{' '}
+            Both the Go upgrader and <code className="bg-muted text-foreground px-1 rounded">install.sh</code> run{' '}
+            <code className="bg-muted text-foreground px-1 rounded">restorecon -F</code> after replacing binaries.
             On first-time setup, register the persistent file context once:
             <div className="mt-2">
               <DocsCode
@@ -239,21 +239,21 @@ sudo restorecon -Rv /opt/aelion/bin`}
       </Card>
 
       {/* Docker Upgrade & Cosign / Attestation Verification */}
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
           <div className="flex items-center gap-2">
-            <Container className="h-5 w-5 text-slate-400" />
-            <CardTitle className="text-white">5. Docker Compose Upgrade &amp; Provenance Verification</CardTitle>
+            <Container className="h-5 w-5 text-muted-foreground" />
+            <CardTitle className="text-foreground">5. Docker Compose Upgrade &amp; Provenance Verification</CardTitle>
           </div>
           <CardDescription>
             Verify published GHCR image provenance with Sigstore / Cosign or GitHub CLI before pulling
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-muted-foreground">
             Official images published to{' '}
-            <code className="bg-slate-800 px-1 rounded">ghcr.io/aelion-solutions/aelion-cloud/panel</code> and{' '}
-            <code className="bg-slate-800 px-1 rounded">ghcr.io/aelion-solutions/aelion-cloud/daemon</code> include
+            <code className="bg-muted text-foreground px-1 rounded">ghcr.io/aelion-solutions/aelion-cloud/panel</code> and{' '}
+            <code className="bg-muted text-foreground px-1 rounded">ghcr.io/aelion-solutions/aelion-cloud/daemon</code> include
             SLSA provenance and SBOM attestations.
           </p>
           <DocsCode
@@ -283,23 +283,23 @@ docker compose -f docker/docker-compose.prod.yml ps`}
       </Card>
 
       {/* Manual Rollback */}
-      <Card className="bg-slate-800/60 border-slate-600">
+      <Card className="bg-muted/60 border-border">
         <CardHeader>
           <div className="flex items-center gap-2">
-            <RotateCcw className="h-5 w-5 text-slate-300" />
-            <CardTitle className="text-white">6. Manual Rollback</CardTitle>
+            <RotateCcw className="h-5 w-5 text-foreground/90" />
+            <CardTitle className="text-foreground">6. Manual Rollback</CardTitle>
           </div>
           <CardDescription>
             Restore the preserved .bak binary and PostgreSQL dump if you ever need to downgrade manually
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex items-start gap-2 p-3 rounded-lg bg-slate-900/60 border border-slate-700 text-sm text-slate-400">
-            <AlertTriangle className="h-4 w-4 text-amber-400 mt-0.5 shrink-0" />
+          <div className="flex items-start gap-2 p-3 rounded-lg bg-muted/60 border border-border text-sm text-muted-foreground">
+            <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
             <span>
               If an upgrade fails its 15-second post-restart health check, both{' '}
-              <code className="bg-slate-800 px-1 rounded">aelion-panel upgrade</code> and{' '}
-              <code className="bg-slate-800 px-1 rounded">daemonctl upgrade</code> roll back automatically.
+              <code className="bg-muted text-foreground px-1 rounded">aelion-panel upgrade</code> and{' '}
+              <code className="bg-muted text-foreground px-1 rounded">daemonctl upgrade</code> roll back automatically.
               Use the commands below only for manual downgrades after a successful start.
             </span>
           </div>
@@ -320,13 +320,13 @@ curl -fsS http://127.0.0.1/api/health`}
       </Card>
 
       {/* Navigation Footer */}
-      <Card className="bg-slate-800/60 border-slate-600">
+      <Card className="bg-muted/60 border-border">
         <CardContent className="pt-6">
           <div className="flex items-center justify-between">
-            <Link href="/docs/deployment" className="flex items-center gap-1 text-slate-400 hover:text-slate-200 text-sm">
+            <Link href="/docs/deployment" className="flex items-center gap-1 text-muted-foreground hover:text-foreground text-sm">
               <ArrowLeft className="h-4 w-4" /> Deployment overview
             </Link>
-            <Link href="/docs/deployment/docker" className="text-slate-400 hover:text-slate-200 text-sm">
+            <Link href="/docs/deployment/docker" className="text-muted-foreground hover:text-foreground text-sm">
               Docker deployment guide
             </Link>
           </div>

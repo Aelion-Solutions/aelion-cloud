@@ -46,19 +46,19 @@ export default function RequirementsPage() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-3xl font-bold text-white mb-2">System Requirements</h1>
-        <p className="text-slate-400">
+        <h1 className="text-3xl font-bold text-foreground mb-2">System Requirements</h1>
+        <p className="text-muted-foreground">
           Platforms, software, and sizing for the alpha panel, backend, and daemon.
         </p>
       </div>
 
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
           <div className="flex items-center gap-3">
-            <Monitor className="h-6 w-6 text-slate-400" />
+            <Monitor className="h-6 w-6 text-muted-foreground" />
             <div>
-              <CardTitle className="text-white">Supported platforms</CardTitle>
-              <CardDescription className="text-slate-400">
+              <CardTitle className="text-foreground">Supported platforms</CardTitle>
+              <CardDescription className="text-muted-foreground">
                 What we target today. Alpha - Linux is the production path.
               </CardDescription>
             </div>
@@ -68,29 +68,29 @@ export default function RequirementsPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-700">
-                  <th className="text-left py-2 px-3 text-slate-400">Component</th>
-                  <th className="text-left py-2 px-3 text-slate-400">Linux</th>
-                  <th className="text-left py-2 px-3 text-slate-400">Windows</th>
-                  <th className="text-left py-2 px-3 text-slate-400">Needs</th>
+                <tr className="border-b border-border">
+                  <th className="text-left py-2 px-3 text-muted-foreground">Component</th>
+                  <th className="text-left py-2 px-3 text-muted-foreground">Linux</th>
+                  <th className="text-left py-2 px-3 text-muted-foreground">Windows</th>
+                  <th className="text-left py-2 px-3 text-muted-foreground">Needs</th>
                 </tr>
               </thead>
               <tbody>
                 {platformMatrix.map((row) => (
-                  <tr key={row.component} className="border-b border-slate-700/50 align-top">
-                    <td className="py-3 px-3 text-white font-medium">{row.component}</td>
-                    <td className="py-3 px-3 text-slate-400">{row.linux}</td>
-                    <td className="py-3 px-3 text-slate-400">{row.windows}</td>
-                    <td className="py-3 px-3 text-slate-500">{row.notes}</td>
+                  <tr key={row.component} className="border-b border-border/60 align-top">
+                    <td className="py-3 px-3 text-foreground font-medium">{row.component}</td>
+                    <td className="py-3 px-3 text-muted-foreground">{row.linux}</td>
+                    <td className="py-3 px-3 text-muted-foreground">{row.windows}</td>
+                    <td className="py-3 px-3 text-muted-foreground">{row.notes}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <Alert className="bg-slate-800/60 border-slate-600">
-            <AlertCircle className="h-4 w-4 text-amber-400" />
-            <AlertTitle className="text-amber-400">Production guidance</AlertTitle>
-            <AlertDescription className="text-slate-400">
+          <Alert className="bg-muted/60 border-border">
+            <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            <AlertTitle className="text-amber-600 dark:text-amber-400">Production guidance</AlertTitle>
+            <AlertDescription className="text-muted-foreground">
               Linux systemd is the production path for the panel and AEmon. Windows services are supported.
               macOS is not a supported host OS. Game-server capacity is dominated by Minecraft (Java) memory
               and CPU on each node, not by the Go daemon itself.
@@ -99,30 +99,30 @@ export default function RequirementsPage() {
         </CardContent>
       </Card>
 
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
           <div className="flex items-center gap-3">
-            <Server className="h-6 w-6 text-slate-400" />
+            <Server className="h-6 w-6 text-muted-foreground" />
             <div>
-              <CardTitle className="text-white">Panel host sizing</CardTitle>
-              <CardDescription className="text-slate-400">Frontend, backend, and database access</CardDescription>
+              <CardTitle className="text-foreground">Panel host sizing</CardTitle>
+              <CardDescription className="text-muted-foreground">Frontend, backend, and database access</CardDescription>
             </div>
           </div>
         </CardHeader>
         <CardContent>
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="p-4 rounded-lg bg-slate-900/50 border border-slate-700/50">
-              <Badge className="mb-3 bg-slate-700/50 text-amber-400 border-slate-600">Minimum</Badge>
-              <ul className="space-y-2 text-sm text-slate-400">
+            <div className="p-4 rounded-lg bg-muted/50 border border-border/60">
+              <Badge className="mb-3 bg-muted text-amber-600 dark:text-amber-400 border-border">Minimum</Badge>
+              <ul className="space-y-2 text-sm text-muted-foreground">
                 <li className="flex items-center gap-2"><Cpu className="h-4 w-4" /> 1 CPU core</li>
                 <li className="flex items-center gap-2"><HardDrive className="h-4 w-4" /> 512MB RAM for light development</li>
                 <li className="flex items-center gap-2"><Database className="h-4 w-4" /> PostgreSQL 14+</li>
                 <li className="flex items-center gap-2"><Wifi className="h-4 w-4" /> Stable network path to nodes</li>
               </ul>
             </div>
-            <div className="p-4 rounded-lg bg-slate-900/50 border border-slate-600">
-              <Badge className="mb-3 bg-slate-700/50 text-emerald-400 border-slate-600">Recommended</Badge>
-              <ul className="space-y-2 text-sm text-slate-400">
+            <div className="p-4 rounded-lg bg-muted/50 border border-border">
+              <Badge className="mb-3 bg-muted text-emerald-600 dark:text-emerald-400 border-border">Recommended</Badge>
+              <ul className="space-y-2 text-sm text-muted-foreground">
                 <li className="flex items-center gap-2"><Cpu className="h-4 w-4" /> 2+ CPU cores</li>
                 <li className="flex items-center gap-2"><HardDrive className="h-4 w-4" /> 1GB+ RAM</li>
                 <li className="flex items-center gap-2"><Database className="h-4 w-4" /> Managed or backed-up PostgreSQL</li>
@@ -133,10 +133,10 @@ export default function RequirementsPage() {
         </CardContent>
       </Card>
 
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="text-white">Software requirements</CardTitle>
-          <CardDescription className="text-slate-400">Required and optional services</CardDescription>
+          <CardTitle className="text-foreground">Software requirements</CardTitle>
+          <CardDescription className="text-muted-foreground">Required and optional services</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="grid gap-4 md:grid-cols-2">
@@ -150,43 +150,43 @@ export default function RequirementsPage() {
               { title: 'MinIO / S3', value: 'Optional for offsite snapshot testing or storage work', required: false },
               { title: 'Docker', value: 'Optional for local dependencies and container deployment', required: false },
             ].map((item) => (
-              <div key={item.title} className="p-4 rounded-lg bg-slate-900/50 border border-slate-700/50">
+              <div key={item.title} className="p-4 rounded-lg bg-muted/50 border border-border/60">
                 <div className="flex items-center gap-2 mb-2">
-                  <CheckCircle2 className={item.required ? 'h-4 w-4 text-emerald-400' : 'h-4 w-4 text-slate-500'} />
-                  <span className="font-medium text-white">{item.title}</span>
+                  <CheckCircle2 className={item.required ? 'h-4 w-4 text-emerald-600 dark:text-emerald-400' : 'h-4 w-4 text-muted-foreground'} />
+                  <span className="font-medium text-foreground">{item.title}</span>
                   <Badge variant="outline" className="text-xs">{item.required ? 'Required' : 'Optional'}</Badge>
                 </div>
-                <p className="text-sm text-slate-400">{item.value}</p>
+                <p className="text-sm text-muted-foreground">{item.value}</p>
               </div>
             ))}
           </div>
         </CardContent>
       </Card>
 
-      <Alert className="bg-slate-800/60 border-slate-600">
-        <AlertCircle className="h-4 w-4 text-slate-300" />
-        <AlertTitle className="text-slate-400">Redis required</AlertTitle>
-        <AlertDescription className="text-slate-400">
+      <Alert className="bg-muted/60 border-border">
+        <AlertCircle className="h-4 w-4 text-foreground/90" />
+        <AlertTitle className="text-muted-foreground">Redis required</AlertTitle>
+        <AlertDescription className="text-muted-foreground">
           Redis is required for the Go backend (rate limiting, 2FA pending tokens, and related session state).
-          Set <code className="bg-slate-900 px-1 rounded">REDIS_URL</code> in the root{' '}
-          <code className="bg-slate-900 px-1 rounded">.env</code>. RabbitMQ is no longer used - background jobs
+          Set <code className="bg-muted text-foreground px-1 rounded">REDIS_URL</code> in the root{' '}
+          <code className="bg-muted text-foreground px-1 rounded">.env</code>. RabbitMQ is no longer used - background jobs
           run on River inside Postgres.
         </AlertDescription>
       </Alert>
 
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="text-white">Default ports</CardTitle>
-          <CardDescription className="text-slate-400">Configure these for your deployment</CardDescription>
+          <CardTitle className="text-foreground">Default ports</CardTitle>
+          <CardDescription className="text-muted-foreground">Configure these for your deployment</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-700">
-                  <th className="text-left py-2 px-4 text-slate-400">Port</th>
-                  <th className="text-left py-2 px-4 text-slate-400">Service</th>
-                  <th className="text-left py-2 px-4 text-slate-400">Use</th>
+                <tr className="border-b border-border">
+                  <th className="text-left py-2 px-4 text-muted-foreground">Port</th>
+                  <th className="text-left py-2 px-4 text-muted-foreground">Service</th>
+                  <th className="text-left py-2 px-4 text-muted-foreground">Use</th>
                 </tr>
               </thead>
               <tbody>
@@ -196,10 +196,10 @@ export default function RequirementsPage() {
                   ['3000', 'Next.js HMR', 'yarn dev:ui only'],
                   ['25565+', 'Minecraft servers', 'Player traffic on daemon nodes'],
                 ].map(([port, service, use]) => (
-                  <tr key={port} className="border-b border-slate-700/50">
-                    <td className="py-2 px-4 text-white font-mono">{port}</td>
-                    <td className="py-2 px-4 text-slate-400">{service}</td>
-                    <td className="py-2 px-4 text-slate-400">{use}</td>
+                  <tr key={port} className="border-b border-border/60">
+                    <td className="py-2 px-4 text-foreground font-mono">{port}</td>
+                    <td className="py-2 px-4 text-muted-foreground">{service}</td>
+                    <td className="py-2 px-4 text-muted-foreground">{use}</td>
                   </tr>
                 ))}
               </tbody>

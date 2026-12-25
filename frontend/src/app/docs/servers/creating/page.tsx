@@ -13,18 +13,18 @@ export default function CreatingServersPage() {
     <div className="space-y-8">
       <div>
         <div className="flex items-center gap-3 mb-2">
-          <Plus className="h-8 w-8 text-slate-400" />
-          <h1 className="text-3xl font-bold text-white">Creating Servers</h1>
+          <Plus className="h-8 w-8 text-muted-foreground" />
+          <h1 className="text-3xl font-bold text-foreground">Creating Servers</h1>
         </div>
-        <p className="text-slate-400">
+        <p className="text-muted-foreground">
           Create Minecraft server instances on registered daemon nodes.
         </p>
       </div>
 
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="text-white">Create form fields</CardTitle>
-          <CardDescription className="text-slate-400">Current fields used by the shipped create flow</CardDescription>
+          <CardTitle className="text-foreground">Create form fields</CardTitle>
+          <CardDescription className="text-muted-foreground">Current fields used by the shipped create flow</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="grid gap-4 md:grid-cols-2">
@@ -37,12 +37,12 @@ export default function CreatingServersPage() {
               { icon: Network, title: 'Port', desc: 'Auto-assigned or manually selected primary Minecraft port.' },
               { icon: Package, title: 'Template', desc: 'Optional file bundle copied once at create time. The server is not linked afterward.' },
             ].map((item) => (
-              <div key={item.title} className="p-4 rounded-lg bg-slate-900/50 border border-slate-700">
+              <div key={item.title} className="p-4 rounded-lg bg-muted/50 border border-border">
                 <div className="flex items-center gap-2 mb-2">
-                  <item.icon className="h-4 w-4 text-slate-400" />
-                  <span className="font-medium text-white">{item.title}</span>
+                  <item.icon className="h-4 w-4 text-muted-foreground" />
+                  <span className="font-medium text-foreground">{item.title}</span>
                 </div>
-                <p className="text-sm text-slate-400">{item.desc}</p>
+                <p className="text-sm text-muted-foreground">{item.desc}</p>
               </div>
             ))}
           </div>
@@ -50,20 +50,20 @@ export default function CreatingServersPage() {
       </Card>
 
       <div className="space-y-4">
-        <h2 className="text-xl font-semibold text-white">Creation flow</h2>
+        <h2 className="text-xl font-semibold text-foreground">Creation flow</h2>
         {[
           ['1', 'Open Servers', 'Go to Servers and choose Create Server.'],
           ['2', 'Choose placement', 'Select the node and optional template.'],
           ['3', 'Configure Minecraft', 'Choose software, memory, max players, port behavior, and related server settings.'],
           ['4', 'Create', 'Submit the form. Provisioning runs through backend jobs and daemon actions.'],
         ].map(([step, title, desc]) => (
-          <Card key={step} className="border-slate-700 bg-slate-800/50">
+          <Card key={step} className="border-border bg-card">
             <CardContent className="p-4">
               <div className="flex items-start gap-3">
-                <Badge className="h-8 w-8 flex items-center justify-center rounded-full bg-slate-700 text-slate-200 shrink-0">{step}</Badge>
+                <Badge className="h-8 w-8 flex items-center justify-center rounded-full bg-muted text-foreground shrink-0">{step}</Badge>
                 <div>
-                  <h3 className="font-medium text-white">{title}</h3>
-                  <p className="text-sm text-slate-400">{desc}</p>
+                  <h3 className="font-medium text-foreground">{title}</h3>
+                  <p className="text-sm text-muted-foreground">{desc}</p>
                 </div>
               </div>
             </CardContent>
@@ -71,19 +71,19 @@ export default function CreatingServersPage() {
         ))}
       </div>
 
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="text-white">Templates</CardTitle>
-          <CardDescription className="text-slate-400">Reusable Minecraft server files</CardDescription>
+          <CardTitle className="text-foreground">Templates</CardTitle>
+          <CardDescription className="text-muted-foreground">Reusable Minecraft server files</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3 text-slate-400">
+        <CardContent className="space-y-3 text-muted-foreground">
           <p>
             Templates can include server configs, plugin folders, custom JARs, and an entry point JAR.
             When a template entry point is configured, provisioning starts that JAR instead of downloading default software.
             For standalone servers the copy happens once at create time; later template edits do not update that server.
           </p>
-          <div className="flex items-start gap-2 p-3 rounded-lg bg-slate-800/60 border border-slate-600">
-            <Info className="h-4 w-4 text-slate-300 mt-0.5" />
+          <div className="flex items-start gap-2 p-3 rounded-lg bg-muted/60 border border-border">
+            <Info className="h-4 w-4 text-foreground/90 mt-0.5" />
             <p className="text-sm">
               Template files are copied to the daemon node as part of provisioning and job progress is shown in the Jobs drawer.
             </p>
@@ -91,12 +91,12 @@ export default function CreatingServersPage() {
         </CardContent>
       </Card>
 
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="text-white">Game server groups</CardTitle>
-          <CardDescription className="text-slate-400">Auto-scaled ephemeral capacity</CardDescription>
+          <CardTitle className="text-foreground">Game server groups</CardTitle>
+          <CardDescription className="text-muted-foreground">Auto-scaled ephemeral capacity</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3 text-slate-400">
+        <CardContent className="space-y-3 text-muted-foreground">
           <p>
             Game Server Groups create ephemeral group-managed servers from a template for elastic capacity.
             Standalone servers are created separately and are not assigned into groups from the create form.
@@ -106,10 +106,10 @@ export default function CreatingServersPage() {
         </CardContent>
       </Card>
 
-      <Card className="bg-slate-800/60 border-slate-600">
+      <Card className="bg-muted/60 border-border">
         <CardContent className="pt-6">
-          <div className="flex items-start gap-2 text-sm text-slate-400">
-            <CheckCircle2 className="h-4 w-4 text-emerald-400 mt-0.5" />
+          <div className="flex items-start gap-2 text-sm text-muted-foreground">
+            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mt-0.5" />
             <span>
               There is no CPU percentage field in the current create docs. Size CPU at the node/host level and use memory,
               player count, ports, software, node, and template settings in the create flow.

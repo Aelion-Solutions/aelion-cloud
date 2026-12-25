@@ -102,7 +102,7 @@ export default function SetupPage() {
           <li>A secure location to store your admin password</li>
           <li>
             If the wizard says the panel is not ready, see{' '}
-            <Link href="/docs/setup/backend-connection" className="text-slate-200 underline-offset-2 hover:underline">
+            <Link href="/docs/setup/backend-connection" className="text-foreground underline-offset-2 hover:underline">
               Panel not ready
             </Link>
           </li>
@@ -113,23 +113,23 @@ export default function SetupPage() {
         <h2 id="after-setup-heading" className="docs-section__title">
           After setup
         </h2>
-        <p className="text-slate-400 mb-4">
+        <p className="text-muted-foreground mb-4">
           The wizard only configures the panel. To run Minecraft you still need a node and a server:
         </p>
-        <ol className="list-decimal list-inside space-y-2 text-slate-300">
+        <ol className="list-decimal list-inside space-y-2 text-foreground/90">
           <li>
-            <Link href="/docs/nodes/setup" className="text-slate-200 underline-offset-2 hover:underline">
+            <Link href="/docs/nodes/setup" className="text-foreground underline-offset-2 hover:underline">
               Add a node and register the daemon
             </Link>
           </li>
           <li>
-            <Link href="/docs/servers/creating" className="text-slate-200 underline-offset-2 hover:underline">
+            <Link href="/docs/servers/creating" className="text-foreground underline-offset-2 hover:underline">
               Create your first server
             </Link>
           </li>
           <li>
             Open the game port on the node (
-            <Link href="/docs/networking" className="text-slate-200 underline-offset-2 hover:underline">
+            <Link href="/docs/networking" className="text-foreground underline-offset-2 hover:underline">
               networking
             </Link>
             )

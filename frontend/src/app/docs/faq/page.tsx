@@ -41,7 +41,7 @@ const faqSections: FAQSection[] = [
           <>
             Linux systemd is the production path for the panel and AEmon. Windows services are supported. macOS
             is not a supported host OS. For the full platform matrix and sizing, see{' '}
-            <Link href="/docs/requirements" className="text-slate-400 hover:text-slate-200 underline">
+            <Link href="/docs/requirements" className="text-muted-foreground hover:text-foreground underline">
               System Requirements
             </Link>
             .
@@ -155,7 +155,7 @@ const faqSections: FAQSection[] = [
         answer: (
           <>
             Follow{' '}
-            <Link href="/docs/deployment" className="text-slate-400 hover:text-slate-200 underline">
+            <Link href="/docs/deployment" className="text-muted-foreground hover:text-foreground underline">
               Deployment
             </Link>
             : PostgreSQL, env files, HTTPS reverse proxy, and keep the daemon running on each node.
@@ -167,10 +167,10 @@ const faqSections: FAQSection[] = [
         answer: (
           <>
             Yes - see{' '}
-            <Link href="/docs/deployment/docker" className="text-slate-400 hover:text-slate-200 underline">
+            <Link href="/docs/deployment/docker" className="text-muted-foreground hover:text-foreground underline">
               Docker deployment
             </Link>{' '}
-            and <code className="bg-slate-800 px-1 rounded text-xs">docker/README.md</code> in the repo. That is
+            and <code className="bg-muted px-1 rounded text-xs">docker/README.md</code> in the repo. That is
             container packaging, not a hypervisor plugin.
           </>
         ),
@@ -179,9 +179,9 @@ const faqSections: FAQSection[] = [
         question: 'How do I back up my data?',
         answer: (
           <>
-            Database with <code className="bg-slate-800 px-1 rounded text-xs">pg_dump</code>, panel metadata via the
+            Database with <code className="bg-muted px-1 rounded text-xs">pg_dump</code>, panel metadata via the
             backup API, and Minecraft files via server Snapshots. Details are on{' '}
-            <Link href="/docs/backups" className="text-slate-400 hover:text-slate-200 underline">
+            <Link href="/docs/backups" className="text-muted-foreground hover:text-foreground underline">
               Snapshots &amp; Recovery
             </Link>
             .
@@ -197,28 +197,28 @@ export default function FAQPage() {
     <div className="space-y-8">
       <div>
         <div className="flex items-center gap-3 mb-2">
-          <HelpCircle className="h-8 w-8 text-slate-400" />
-          <h1 className="text-3xl font-bold text-white">FAQ</h1>
+          <HelpCircle className="h-8 w-8 text-muted-foreground" />
+          <h1 className="text-3xl font-bold text-foreground">FAQ</h1>
         </div>
-        <p className="text-slate-400">Short answers. Deep detail lives on the linked docs pages.</p>
+        <p className="text-muted-foreground">Short answers. Deep detail lives on the linked docs pages.</p>
       </div>
 
       {faqSections.map((section) => (
-        <Card key={section.title} className="border-slate-700 bg-slate-800/50">
+        <Card key={section.title} className="border-border bg-card">
           <CardHeader>
             <div className="flex items-center gap-2">
-              <section.icon className="h-5 w-5 text-slate-400" />
-              <CardTitle className="text-white">{section.title}</CardTitle>
+              <section.icon className="h-5 w-5 text-muted-foreground" />
+              <CardTitle className="text-foreground">{section.title}</CardTitle>
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
             {section.items.map((item) => (
-              <div key={item.question} className="p-4 rounded-lg bg-slate-900/50 border border-slate-700/50">
+              <div key={item.question} className="p-4 rounded-lg bg-muted/50 border border-border/60">
                 <div className="flex items-start gap-2">
-                  <ChevronDown className="h-5 w-5 text-slate-400 mt-0.5 shrink-0" />
+                  <ChevronDown className="h-5 w-5 text-muted-foreground mt-0.5 shrink-0" />
                   <div>
-                    <h4 className="font-medium text-white mb-2">{item.question}</h4>
-                    <div className="text-sm text-slate-400">{item.answer}</div>
+                    <h4 className="font-medium text-foreground mb-2">{item.question}</h4>
+                    <div className="text-sm text-muted-foreground">{item.answer}</div>
                   </div>
                 </div>
               </div>
@@ -227,20 +227,20 @@ export default function FAQPage() {
         </Card>
       ))}
 
-      <Card className="bg-slate-800/60 border-slate-600">
+      <Card className="bg-muted/60 border-border">
         <CardHeader>
-          <CardTitle className="text-slate-400">Still have questions?</CardTitle>
-          <CardDescription className="text-slate-400">
+          <CardTitle className="text-muted-foreground">Still have questions?</CardTitle>
+          <CardDescription className="text-muted-foreground">
             Start with{' '}
-            <Link href="/docs/requirements" className="text-slate-400 hover:text-slate-200 underline">
+            <Link href="/docs/requirements" className="text-muted-foreground hover:text-foreground underline">
               Requirements
             </Link>
             ,{' '}
-            <Link href="/docs/quick-start" className="text-slate-400 hover:text-slate-200 underline">
+            <Link href="/docs/quick-start" className="text-muted-foreground hover:text-foreground underline">
               Quick Start
             </Link>
             , or{' '}
-            <Link href="/docs/deployment" className="text-slate-400 hover:text-slate-200 underline">
+            <Link href="/docs/deployment" className="text-muted-foreground hover:text-foreground underline">
               Deployment
             </Link>
             .
