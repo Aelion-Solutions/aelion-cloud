@@ -16,12 +16,15 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
 ExecStart={{.Path}}{{range .Arguments}} {{.}}{{end}}
 WorkingDirectory={{.WorkingDirectory}}
-Restart=on-failure
-RestartSec=5
+WatchdogSec=30s
+TimeoutStartSec=60s
 TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5s
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=true

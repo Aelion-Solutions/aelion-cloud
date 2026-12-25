@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -26,6 +27,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/snapshot"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/startup"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/version"
+	"github.com/Aelion-Solutions/aelion-cloud/pkg/updater/sdnotify"
 )
 
 const (
@@ -211,6 +213,13 @@ func StartDaemonContext(parent context.Context) error {
 		}
 	}()
 
+	// Notify systemd readiness as soon as local initialization and admin server
+	// are up, BEFORE attempting panel RPC connection so a temporarily down panel
+	// never blocks `systemctl start aelion-daemon`.
+	notifyDaemonSystemd(sdnotify.StateReady + "\nSTATUS=Daemon active")
+	stopWatchdog := startDaemonWatchdog(ctx, server.Default, adminSrv)
+	defer stopWatchdog()
+
 	connector := &rpcConnector{
 		ctx:            ctx,
 		daemon:         d,
@@ -223,7 +232,51 @@ func StartDaemonContext(parent context.Context) error {
 	connector.connect()
 
 	<-ctx.Done()
+	stopWatchdog()
+	notifyDaemonSystemd(sdnotify.StateStopping + "\nSTATUS=Stopping servers")
 	return d.gracefulShutdown(creds)
+}
+
+type daemonLivenessChecker interface {
+	CheckLiveness(context.Context) error
+}
+
+func notifyDaemonSystemd(state string) {
+	if _, err := sdnotify.Notify(state); err != nil {
+		log.Warn("systemd sd_notify failed", "error", err)
+	}
+}
+
+// daemonWatchdogProbe verifies internal daemon liveness (server manager locks
+// and local admin server). It is intentionally NOT gated on panel RPC
+// reachability so a panel outage or restart never kills running game servers.
+func daemonWatchdogProbe(srvMgr, adminSrv daemonLivenessChecker) func(context.Context) error {
+	return func(probeCtx context.Context) error {
+		if srvMgr == nil {
+			return errors.New("daemon watchdog: server manager is nil")
+		}
+		if err := srvMgr.CheckLiveness(probeCtx); err != nil {
+			return fmt.Errorf("daemon watchdog: server manager: %w", err)
+		}
+		if adminSrv == nil {
+			return errors.New("daemon watchdog: admin server is nil")
+		}
+		if err := adminSrv.CheckLiveness(probeCtx); err != nil {
+			return fmt.Errorf("daemon watchdog: admin server: %w", err)
+		}
+		return nil
+	}
+}
+
+func startDaemonWatchdog(ctx context.Context, srvMgr, adminSrv daemonLivenessChecker) func() {
+	interval, enabled := sdnotify.WatchdogInterval()
+	if !enabled {
+		return func() {}
+	}
+	log.Info("systemd watchdog enabled", "interval", interval)
+	return sdnotify.StartWatchdog(ctx, interval, daemonWatchdogProbe(srvMgr, adminSrv), func(err error) {
+		log.Warn("systemd watchdog probe failed; skipping keepalive", "error", err)
+	})
 }
 
 type rpcConnector struct {

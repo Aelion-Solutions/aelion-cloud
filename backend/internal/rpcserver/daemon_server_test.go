@@ -325,3 +325,53 @@ func TestServerStartAndShutdownCleartextAndTLS(t *testing.T) {
 		}
 	})
 }
+
+func TestServerListenServeAndIsClosed(t *testing.T) {
+	applog.InitTest()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("alive"))
+	})
+
+	t.Run("Listen then Serve tracks IsClosed lifecycle", func(t *testing.T) {
+		srv := New("127.0.0.1:0", handler, nil)
+		if srv.IsClosed() {
+			t.Fatal("new server should not be closed")
+		}
+		ln, err := srv.Listen()
+		if err != nil {
+			t.Fatalf("Listen: %v", err)
+		}
+		if srv.IsClosed() {
+			_ = ln.Close()
+			t.Fatal("listening server should not be closed")
+		}
+		done := make(chan error, 1)
+		go func() { done <- srv.Serve(ln) }()
+
+		waitForTCPReady(t, ln.Addr().String(), 2*time.Second)
+		if srv.IsClosed() {
+			_ = srv.Close()
+			t.Fatal("serving server should not be closed")
+		}
+
+		if err := srv.Shutdown(2 * time.Second); err != nil {
+			t.Fatalf("Shutdown: %v", err)
+		}
+		if !srv.IsClosed() {
+			t.Fatal("expected IsClosed() == true after Shutdown")
+		}
+		if err := <-done; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			t.Fatalf("Serve returned unexpected error: %v", err)
+		}
+	})
+
+	t.Run("Serve nil listener marks server closed and returns error", func(t *testing.T) {
+		srv := New("127.0.0.1:0", handler, nil)
+		if err := srv.Serve(nil); err == nil {
+			t.Fatal("expected error from Serve(nil)")
+		}
+		if !srv.IsClosed() {
+			t.Fatal("expected IsClosed() == true after Serve(nil)")
+		}
+	})
+}

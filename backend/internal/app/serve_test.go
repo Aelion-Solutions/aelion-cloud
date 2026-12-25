@@ -9,12 +9,14 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -293,4 +295,161 @@ func TestGracefulDrainForceClosesStubbornServerOnTimeout(t *testing.T) {
 	close(release)
 	<-reqDone
 	<-srvDone
+}
+
+type stubDBPinger struct {
+	err   error
+	calls atomic.Int32
+}
+
+func (p *stubDBPinger) Ping(ctx context.Context) error {
+	p.calls.Add(1)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return p.err
+}
+
+type stubServerLiveness struct {
+	closed atomic.Bool
+}
+
+func (s *stubServerLiveness) IsClosed() bool {
+	return s.closed.Load()
+}
+
+func TestPanelWatchdogProbe(t *testing.T) {
+	t.Parallel()
+
+	t.Run("healthy listener and DB passes", func(t *testing.T) {
+		t.Parallel()
+		pinger := &stubDBPinger{}
+		srv := &stubServerLiveness{}
+		probe := panelWatchdogProbe(pinger, []serverLiveness{srv})
+		if err := probe(context.Background()); err != nil {
+			t.Fatalf("expected healthy probe, got %v", err)
+		}
+		if pinger.calls.Load() != 1 {
+			t.Fatalf("pinger calls = %d, want 1", pinger.calls.Load())
+		}
+	})
+
+	t.Run("no listeners fails", func(t *testing.T) {
+		t.Parallel()
+		probe := panelWatchdogProbe(&stubDBPinger{}, nil)
+		if err := probe(context.Background()); err == nil || !strings.Contains(err.Error(), "no listeners") {
+			t.Fatalf("expected no-listeners error, got %v", err)
+		}
+	})
+
+	t.Run("closed or nil listener fails without pinging DB", func(t *testing.T) {
+		t.Parallel()
+		pinger := &stubDBPinger{}
+		closedSrv := &stubServerLiveness{}
+		closedSrv.closed.Store(true)
+		if err := panelWatchdogProbe(pinger, []serverLiveness{closedSrv})(context.Background()); err == nil || !strings.Contains(err.Error(), "listener closed") {
+			t.Fatalf("expected closed listener error, got %v", err)
+		}
+		if err := panelWatchdogProbe(pinger, []serverLiveness{nil})(context.Background()); err == nil {
+			t.Fatal("expected error for nil listener")
+		}
+		if pinger.calls.Load() != 0 {
+			t.Fatalf("expected 0 DB pings when listener closed, got %d", pinger.calls.Load())
+		}
+	})
+
+	t.Run("nil DB pinger fails", func(t *testing.T) {
+		t.Parallel()
+		probe := panelWatchdogProbe(nil, []serverLiveness{&stubServerLiveness{}})
+		if err := probe(context.Background()); err == nil || !strings.Contains(err.Error(), "database pool is nil") {
+			t.Fatalf("expected nil pool error, got %v", err)
+		}
+	})
+
+	t.Run("failing DB ping propagates error", func(t *testing.T) {
+		t.Parallel()
+		dbErr := errors.New("connection refused")
+		probe := panelWatchdogProbe(&stubDBPinger{err: dbErr}, []serverLiveness{&stubServerLiveness{}})
+		err := probe(context.Background())
+		if !errors.Is(err, dbErr) {
+			t.Fatalf("expected wrapped dbErr, got %v", err)
+		}
+	})
+}
+
+type countingWarnHandler struct {
+	warns atomic.Int32
+}
+
+func (h *countingWarnHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *countingWarnHandler) Handle(_ context.Context, r slog.Record) error {
+	if r.Level >= slog.LevelWarn {
+		h.warns.Add(1)
+	}
+	return nil
+}
+func (h *countingWarnHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *countingWarnHandler) WithGroup(string) slog.Handler      { return h }
+
+func TestStartPanelWatchdogAndNotifySystemd(t *testing.T) {
+	handler := &countingWarnHandler{}
+	logger := slog.New(handler)
+
+	// Disabled when WATCHDOG_USEC is unset.
+	t.Setenv("WATCHDOG_USEC", "")
+	t.Setenv("WATCHDOG_PID", "")
+	t.Setenv("NOTIFY_SOCKET", "")
+	stop := startPanelWatchdog(context.Background(), logger, nil, nil)
+	stop()
+
+	// Enabled with short interval starts, runs probe (warns on nil DB pool), and stops cleanly.
+	t.Setenv("WATCHDOG_USEC", "200000")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srv := rpcserver.New("127.0.0.1:0", http.NewServeMux(), nil)
+	stopEnabled := startPanelWatchdog(ctx, logger, nil, []*rpcserver.Server{srv})
+	deadline := time.Now().Add(2 * time.Second)
+	for handler.warns.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	stopEnabled()
+	if handler.warns.Load() == 0 {
+		t.Fatal("expected enabled panel watchdog to log probe warning on nil DB pool")
+	}
+
+	// notifySystemd handles unset socket and invalid socket cleanly without panic.
+	notifySystemd(logger, "READY=1")
+	t.Setenv("NOTIFY_SOCKET", "invalid-relative-socket")
+	notifySystemd(logger, "STOPPING=1")
+	notifySystemd(nil, "STOPPING=1")
+}
+
+func TestListenAllClosesEarlierListenersOnFailure(t *testing.T) {
+	applog.InitTest()
+	okSrv := rpcserver.New("127.0.0.1:0", http.NewServeMux(), nil)
+	badSrv := rpcserver.New("127.0.0.1:0", http.NewServeMux(), &config.TLS{
+		CertPath: filepath.Join(t.TempDir(), "missing.crt"),
+		KeyPath:  filepath.Join(t.TempDir(), "missing.key"),
+	})
+
+	listeners, err := listenAll([]*rpcserver.Server{okSrv, badSrv})
+	if err == nil {
+		for _, ln := range listeners {
+			_ = ln.Close()
+		}
+		t.Fatal("expected listenAll to fail when second server has missing TLS cert")
+	}
+	if listeners != nil {
+		t.Fatalf("expected nil listeners on error, got %d", len(listeners))
+	}
+
+	// Single valid server succeeds and returns open listener.
+	goodListeners, err := listenAll([]*rpcserver.Server{okSrv})
+	if err != nil {
+		t.Fatalf("listenAll valid server: %v", err)
+	}
+	if len(goodListeners) != 1 {
+		t.Fatalf("got %d listeners, want 1", len(goodListeners))
+	}
+	_ = goodListeners[0].Close()
 }

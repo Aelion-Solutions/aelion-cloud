@@ -6,10 +6,12 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/net/http2"
@@ -32,6 +34,7 @@ type Server struct {
 	http    *http.Server
 	tls     *config.TLS
 	initErr error
+	closed  atomic.Bool
 }
 
 func newHTTP2Server() *http2.Server {
@@ -97,17 +100,32 @@ func loadClientCAPool(caPath string) (*x509.CertPool, error) {
 	return pool, nil
 }
 
-// Start begins listening; blocks until shutdown or listen failure.
-func (s *Server) Start() error {
+// Listen validates server initialization and binds the TCP listener without
+// entering the accept loop yet so callers know the socket is ready before
+// emitting readiness notifications.
+func (s *Server) Listen() (net.Listener, error) {
 	if s.initErr != nil {
-		return s.initErr
+		return nil, s.initErr
+	}
+	if s.tls != nil {
+		if _, err := tls.LoadX509KeyPair(s.tls.CertPath, s.tls.KeyPath); err != nil {
+			return nil, err
+		}
 	}
 	lc := net.ListenConfig{KeepAlive: tcpKeepAlive}
-	ln, err := lc.Listen(context.Background(), "tcp", s.http.Addr)
-	if err != nil {
-		return err
+	return lc.Listen(context.Background(), "tcp", s.http.Addr)
+}
+
+// Serve accepts connections on an already-bound listener until shutdown.
+func (s *Server) Serve(ln net.Listener) error {
+	if ln == nil {
+		s.closed.Store(true)
+		return errors.New("rpcserver: nil listener")
 	}
-	defer func() { _ = ln.Close() }()
+	defer func() {
+		s.closed.Store(true)
+		_ = ln.Close()
+	}()
 
 	logger := applog.With("http")
 	if s.tls != nil {
@@ -118,8 +136,23 @@ func (s *Server) Start() error {
 	return s.http.Serve(ln)
 }
 
+// Start begins listening; blocks until shutdown or listen failure.
+func (s *Server) Start() error {
+	ln, err := s.Listen()
+	if err != nil {
+		return err
+	}
+	return s.Serve(ln)
+}
+
+// IsClosed reports whether the server has been shut down, closed, or exited.
+func (s *Server) IsClosed() bool {
+	return s.closed.Load()
+}
+
 // Shutdown gracefully stops the listener.
 func (s *Server) Shutdown(timeout time.Duration) error {
+	s.closed.Store(true)
 	ctx, cancel := timeoutContext(timeout)
 	defer cancel()
 	return s.http.Shutdown(ctx)
@@ -127,5 +160,6 @@ func (s *Server) Shutdown(timeout time.Duration) error {
 
 // Close immediately closes all active listeners and connections.
 func (s *Server) Close() error {
+	s.closed.Store(true)
 	return s.http.Close()
 }
