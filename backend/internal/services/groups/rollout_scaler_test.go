@@ -279,10 +279,11 @@ func TestTemplateRolloutLifecycleAndSyncResolution(t *testing.T) {
 	if req, err := svc.resolveRequiredNodeIDsForGroup(ctx, "g1", "tpl-2"); err != nil || len(req) == 0 {
 		t.Fatalf("connected fallback: %v err=%v", req, err)
 	}
-	stub.serverIDs = []string{"s1"}
+	stub.scalerSrvs = []db.ListGroupServersForScalerRow{{ID: "s1", NodeID: "n1"}}
 	if req, err := svc.resolveRequiredNodeIDsForGroup(ctx, "g1", "tpl-2"); err != nil || len(req) != 1 || req[0] != "n1" {
 		t.Fatalf("servers in group: %v err=%v", req, err)
 	}
+	stub.scalerSrvs = nil
 
 	// Sync already in progress -> SYNC_IN_PROGRESS
 	stub.syncRows = []db.ListTemplateNodeSyncRowsRow{{NodeID: "n1", Status: db.TemplateSyncStateSYNCING}}
@@ -320,11 +321,14 @@ func TestTemplateRolloutLifecycleAndSyncResolution(t *testing.T) {
 		t.Fatalf("StartGradualRollout synced: %+v err=%+v", gradRes, svcErr)
 	}
 
-	// Reset deploy -> StartFullRollout hits JOB_CREATE_FAILED when jobs == nil (and records rollout in DB)
+	// Reset deploy -> StartFullRollout hits JOB_CREATE_FAILED when jobs == nil without locking group in rollout
 	g.TemplateDeploy = []byte(`{"templateId":"tpl-1","revision":1}`)
 	stub.groups["g1"] = g
 	if _, err := svc.StartFullRollout(ctx, "g1", "u-admin"); err == nil || err.Code != "JOB_CREATE_FAILED" {
 		t.Fatalf("StartFullRollout nil jobs: %+v", err)
+	}
+	if d := ParseTemplateDeploy(stub.groups["g1"].TemplateDeploy); d.Rollout != nil {
+		t.Fatalf("expected rollout NOT locked on JOB_CREATE_FAILED, got %+v", d.Rollout)
 	}
 
 	// ExecuteFullRollout (minInstances=0 -> warning + PAUSED)

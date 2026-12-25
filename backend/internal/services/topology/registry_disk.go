@@ -23,7 +23,7 @@ func (s *Service) readProxyConfigFile(ctx context.Context, nodeID, serverID, pat
 	result := s.nodes.RequestNodeControl(ctx, nodeID, controls.ReadFile(&types.ReadFileRequest{
 		ServerId: serverID,
 		Path:     path,
-	}), 0, false)
+	}), proxySyncControlTimeout, false)
 	if result == nil {
 		return "", fmt.Errorf("proxy node unavailable")
 	}
@@ -50,7 +50,7 @@ func (s *Service) writeProxyConfigFile(ctx context.Context, nodeID, serverID, pa
 		Path:     path,
 		Content:  content,
 		Encoding: &encoding,
-	}), 0, false)
+	}), proxySyncControlTimeout, false)
 	if result == nil {
 		return fmt.Errorf("proxy node unavailable")
 	}

@@ -3,6 +3,7 @@ package groups
 
 import (
 	"log/slog"
+	"sync"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
@@ -15,6 +16,11 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/topology"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
+
+type groupScalingLock struct {
+	mu   sync.Mutex
+	refs int
+}
 
 // Service ports backend/services/groups/*.
 type Service struct {
@@ -30,6 +36,9 @@ type Service struct {
 	jobs      *jobs.Dispatcher
 	scaler    *AutoScaler
 	log       *slog.Logger
+
+	scalingMu    sync.Mutex
+	scalingLocks map[string]*groupScalingLock
 }
 
 // NewService constructs the groups service.
@@ -49,18 +58,48 @@ func NewService(
 		publisher = events.NopPublisher{}
 	}
 	return &Service{
-		q:         q,
-		nodes:     nodeManager,
-		servers:   serversSvc,
-		access:    access,
-		settings:  settingsSvc,
-		templates: templatesSvc,
-		topology:  topologySvc,
-		aero:      aeroSvc,
-		publisher: publisher,
-		jobs:      jobDispatcher,
-		log:       applog.With("groups"),
+		q:            q,
+		nodes:        nodeManager,
+		servers:      serversSvc,
+		access:       access,
+		settings:     settingsSvc,
+		templates:    templatesSvc,
+		topology:     topologySvc,
+		aero:         aeroSvc,
+		publisher:    publisher,
+		jobs:         jobDispatcher,
+		log:          applog.With("groups"),
+		scalingLocks: make(map[string]*groupScalingLock),
 	}
+}
+
+// withGroupScalingLock serializes read-modify-write updates to a group's
+// scaling JSONB document so scaler events and operator mutations cannot
+// overwrite each other. Callers must not perform publish/reload calls inside fn.
+func (s *Service) withGroupScalingLock(groupID string, fn func()) {
+	s.scalingMu.Lock()
+	if s.scalingLocks == nil {
+		s.scalingLocks = make(map[string]*groupScalingLock)
+	}
+	entry := s.scalingLocks[groupID]
+	if entry == nil {
+		entry = &groupScalingLock{}
+		s.scalingLocks[groupID] = entry
+	}
+	entry.refs++
+	s.scalingMu.Unlock()
+
+	entry.mu.Lock()
+	defer func() {
+		entry.mu.Unlock()
+		s.scalingMu.Lock()
+		entry.refs--
+		if entry.refs == 0 && s.scalingLocks[groupID] == entry {
+			delete(s.scalingLocks, groupID)
+		}
+		s.scalingMu.Unlock()
+	}()
+	fn()
 }
 
 // SetJobs wires the River dispatcher after construction (avoids duplicate Service instances).
