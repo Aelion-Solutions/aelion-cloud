@@ -225,9 +225,24 @@ func writeZipFileBounded(f *zip.File, cleanRel string, st *zipExtractState) erro
 	if remainingTemplate < perFileCap {
 		perFileCap = remainingTemplate
 	}
+	ratioLimited := false
+	if st.zipSize > 0 {
+		maxRatioBytes := int64(MaxTemplateSize)
+		if st.zipSize < int64(MaxTemplateSize)/maxZipCompressionRatio {
+			maxRatioBytes = st.zipSize * maxZipCompressionRatio
+		}
+		remainingRatio := maxRatioBytes - st.writtenTotal
+		if remainingRatio < perFileCap {
+			perFileCap = remainingRatio
+			ratioLimited = true
+		}
+	}
 	if perFileCap < 0 {
 		_ = out.Close()
 		_ = st.destRoot.Remove(cleanRel)
+		if ratioLimited {
+			return &ZipSecurityError{Code: "ZIP_BOMB_DETECTED", Message: "ZIP compression ratio is suspiciously high"}
+		}
 		return &ZipSecurityError{Code: "SIZE_LIMIT", Message: "ZIP contents exceed the maximum allowed size"}
 	}
 
@@ -240,6 +255,10 @@ func writeZipFileBounded(f *zip.File, cleanRel string, st *zipExtractState) erro
 	if closeErr != nil {
 		_ = st.destRoot.Remove(cleanRel)
 		return closeErr
+	}
+	if ratioLimited && written > perFileCap {
+		_ = st.destRoot.Remove(cleanRel)
+		return &ZipSecurityError{Code: "ZIP_BOMB_DETECTED", Message: "ZIP compression ratio is suspiciously high"}
 	}
 	if written > int64(MaxFileSize) {
 		_ = st.destRoot.Remove(cleanRel)
