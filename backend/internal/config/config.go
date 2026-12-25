@@ -10,6 +10,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -169,11 +170,11 @@ func Load() (*Config, error) {
 			UIDir:          envStr("UI_DIR", ""),
 		},
 		Database: Database{
-			URL:     envStr("DATABASE_URL", "postgresql://aelion:aelion_dev@localhost:5432/aelion_dev"),
+			URL:     envStr("DATABASE_URL", defaultDatabaseURL(env)),
 			Logging: envBool("DATABASE_LOGGING", false),
 		},
 		Redis: Redis{
-			URL: envStr("REDIS_URL", "redis://:aelion_redis_dev@localhost:6380"),
+			URL: envStr("REDIS_URL", defaultRedisURL(env)),
 		},
 		JWT: JWT{
 			Secret:           envStr("JWT_SECRET", ""),
@@ -485,6 +486,37 @@ func corsOrigins(env Environment) []string {
 		return nil
 	}
 	return []string{"http://localhost:3000"}
+}
+
+const (
+	localComposeDBUser  = "aelion"
+	localComposeDBName  = "aelion_dev"
+	localComposeDBHost  = "localhost:5432"
+	localComposeRedis   = "aelion_redis_dev"
+	localComposeRedisAt = "localhost:6380"
+)
+
+func defaultDatabaseURL(env Environment) string {
+	if env == EnvProduction {
+		return ""
+	}
+	return (&url.URL{
+		Scheme: "postgresql",
+		User:   url.UserPassword(localComposeDBUser, localComposeDBName),
+		Host:   localComposeDBHost,
+		Path:   "/" + localComposeDBName,
+	}).String()
+}
+
+func defaultRedisURL(env Environment) string {
+	if env == EnvProduction {
+		return ""
+	}
+	return (&url.URL{
+		Scheme: "redis",
+		User:   url.UserPassword("", localComposeRedis),
+		Host:   localComposeRedisAt,
+	}).String()
 }
 
 func envCSV(key string) []string {
