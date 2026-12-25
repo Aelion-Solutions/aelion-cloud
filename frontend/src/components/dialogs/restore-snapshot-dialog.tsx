@@ -98,11 +98,12 @@ export function RestoreSnapshotDialog({
     onError: (error: unknown) => {
       const message = getApiErrorMessage(error, 'Failed to restore snapshot')
       setRestoreError(message)
+      setStage('complete')
       toast.error(`Failed to restore snapshot: ${message}`)
     },
   })
 
-  const handleRestore = async () => {
+  const handleRestore = () => {
     setRestoreProgress({
       stopped: false,
       snapshot: false,
@@ -113,7 +114,7 @@ export function RestoreSnapshotDialog({
     setRestoreError(null)
     setVerificationResult(null)
     setStage('restoring')
-    await restoreMutation.mutateAsync()
+    restoreMutation.mutate()
   }
 
   const handleClose = () => {
