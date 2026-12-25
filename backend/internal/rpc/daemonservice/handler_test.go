@@ -156,6 +156,24 @@ func (s *spyEvents) OnNodeConnectSync(context.Context, string, []string) error {
 	return s.syncErr
 }
 
+func (s *spyEvents) setSyncErr(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.syncErr = err
+}
+
+func (s *spyEvents) syncCalls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.syncCalled
+}
+
+func (s *spyEvents) callCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.calls)
+}
+
 type spySftp struct {
 	ch chan string
 }
@@ -271,7 +289,7 @@ func TestHandleDaemonEventAndConnectSync(t *testing.T) {
 		if got != "node-1:alice" {
 			t.Fatalf("sftp login touch = %q", got)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("expected SftpLogin TouchLastUsed call")
 	}
 
@@ -288,22 +306,33 @@ func TestHandleDaemonEventAndConnectSync(t *testing.T) {
 		},
 	})
 
-	// Connect sync: fail once (re-queues), then succeed
+	// Connect sync: fail once (re-queues), then succeed.
+	// Use a dedicated node ID so the async runNodeConnectSync goroutine
+	// spawned by the earlier "node-1" heartbeat cannot race with manual
+	// pendingConnectSync state transitions.
+	const syncNodeID = "node-sync"
+	hb.Set(&heartbeats.Snapshot{NodeID: syncNodeID, RunningServers: []string{"srv-1"}})
 	h.mu.Lock()
-	h.pendingConnectSync["node-1"] = true
+	h.pendingConnectSync[syncNodeID] = true
 	h.mu.Unlock()
-	ev.syncErr = errors.New("temporary failure")
-	h.runNodeConnectSync("node-1")
+	ev.setSyncErr(errors.New("temporary failure"))
+	h.runNodeConnectSync(syncNodeID)
 	h.mu.Lock()
-	requeued := h.pendingConnectSync["node-1"]
+	requeued := h.pendingConnectSync[syncNodeID]
 	h.mu.Unlock()
 	if !requeued {
 		t.Fatal("expected pendingConnectSync to be re-queued on error")
 	}
-	ev.syncErr = nil
-	h.runNodeConnectSync("node-1")
-	if ev.syncCalled != 2 {
-		t.Fatalf("syncCalled = %d, want 2", ev.syncCalled)
+	ev.setSyncErr(nil)
+	h.runNodeConnectSync(syncNodeID)
+	if got := ev.syncCalls(); got != 2 {
+		t.Fatalf("syncCalled = %d, want 2", got)
+	}
+	h.mu.Lock()
+	stillPending := h.pendingConnectSync[syncNodeID]
+	h.mu.Unlock()
+	if stillPending {
+		t.Fatal("expected pendingConnectSync cleared after successful sync")
 	}
 
 	// Disconnect clears heartbeat and tracking

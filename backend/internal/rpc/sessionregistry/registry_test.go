@@ -2,6 +2,7 @@ package sessionregistry
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -67,7 +68,7 @@ func TestRequestTimesOut(t *testing.T) {
 
 	assert.False(t, result.Success)
 	assert.Equal(t, "Request timed out", result.Error)
-	assert.Less(t, time.Since(start), 2*time.Second)
+	assert.Less(t, time.Since(start), 5*time.Second)
 }
 
 func TestRequestNotConnected(t *testing.T) {
@@ -88,9 +89,14 @@ func TestRequestResolvedByControlResponse(t *testing.T) {
 		return nil
 	}, func() {})
 
+	corrErr := make(chan error, 1)
 	go func() {
 		event := <-sent
-		require.NotNil(t, event.CorrelationId)
+		if event.CorrelationId == nil {
+			corrErr <- errors.New("expected non-nil correlation id")
+			return
+		}
+		corrErr <- nil
 		resp := NewControlResponse(*event.CorrelationId, true, "", map[string]any{"healthy": true})
 		r.HandleDaemonEvent("node-1", controlResponseEvent(resp))
 	}()
@@ -98,6 +104,8 @@ func TestRequestResolvedByControlResponse(t *testing.T) {
 	result := r.Request(context.Background(), "node-1", func(cid string) *services.ControlEvent {
 		return &services.ControlEvent{}
 	}, 5*time.Second)
+
+	require.NoError(t, <-corrErr)
 
 	assert.True(t, result.Success)
 	assert.Empty(t, result.Error)

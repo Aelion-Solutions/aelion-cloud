@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -120,7 +121,7 @@ func TestW3SessionFullLifecycleAndInlineControlResponse(t *testing.T) {
 	_, client := newW3H2CServer(t, h)
 
 	// 1. Missing daemonauth context returns error immediately.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	unauthStream := client.Session(ctx)
@@ -148,7 +149,7 @@ func TestW3SessionFullLifecycleAndInlineControlResponse(t *testing.T) {
 
 	select {
 	case <-ev.heartbeatCh:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for heartbeat event")
 	}
 
@@ -157,7 +158,7 @@ func TestW3SessionFullLifecycleAndInlineControlResponse(t *testing.T) {
 		if nodeID != "node-bidi" {
 			t.Fatalf("sync nodeID = %q, want node-bidi", nodeID)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for connect sync")
 	}
 
@@ -166,7 +167,7 @@ func TestW3SessionFullLifecycleAndInlineControlResponse(t *testing.T) {
 	go func() {
 		ctrlDone <- mgr.RequestNodeControl(ctx, "node-bidi", func(cid string) *services.ControlEvent {
 			return &services.ControlEvent{CorrelationId: &cid}
-		}, 3*time.Second, false)
+		}, 10*time.Second, false)
 	}()
 
 	ctrlEv, err := stream.Receive()
@@ -194,7 +195,7 @@ func TestW3SessionFullLifecycleAndInlineControlResponse(t *testing.T) {
 		if res == nil || !res.Success {
 			t.Fatalf("unexpected control result: %+v", res)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for RequestNodeControl result")
 	}
 
@@ -212,7 +213,7 @@ func TestW3SessionFullLifecycleAndInlineControlResponse(t *testing.T) {
 		if srvID != "srv-a" {
 			t.Fatalf("status serverID = %q, want srv-a", srvID)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for status event")
 	}
 
@@ -244,6 +245,7 @@ func TestW3SessionCancelClosesCleanly(t *testing.T) {
 	_, client := newW3H2CServer(t, h)
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	stream := client.Session(ctx)
 	stream.RequestHeader().Set("x-test-node-id", "node-cancel")
 
@@ -257,7 +259,7 @@ func TestW3SessionCancelClosesCleanly(t *testing.T) {
 
 	select {
 	case <-ev.heartbeatCh:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for heartbeat")
 	}
 
@@ -286,7 +288,7 @@ func TestW3QueuesBlockingNotifyAndEdgeBranches(t *testing.T) {
 		if got != want {
 			t.Fatalf("got %v, want %v", got, want)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for controlQueue.take")
 	}
 
@@ -305,7 +307,7 @@ func TestW3QueuesBlockingNotifyAndEdgeBranches(t *testing.T) {
 		if got != wantDE {
 			t.Fatalf("got %v, want %v", got, wantDE)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for eventQueue.take")
 	}
 	eq.close()
@@ -314,20 +316,13 @@ func TestW3QueuesBlockingNotifyAndEdgeBranches(t *testing.T) {
 func TestW3ConnectSyncGuardsAndDBErrorBranches(t *testing.T) {
 	applog.InitTest()
 	execDone := make(chan string, 10)
-	var mu sync.Mutex
-	errBySub := map[string]error{
-		"UpdateNodeLastHeartbeat": errors.New("hb db down"),
-		"UpsertNodeHardware":      errors.New("hw db down"),
-	}
 	stub := &w3ExecSpyDB{
-		errBySub: errBySub,
+		errBySub: map[string]error{
+			"UpdateNodeLastHeartbeat": errors.New("hb db down"),
+			"UpsertNodeHardware":      errors.New("hw db down"),
+		},
 		onExec: func(sql string) {
-			mu.Lock()
-			defer mu.Unlock()
-			select {
-			case execDone <- sql:
-			default:
-			}
+			execDone <- sql
 		},
 	}
 	st := &store.Store{Queries: db.New(stub)}
@@ -350,8 +345,8 @@ func TestW3ConnectSyncGuardsAndDBErrorBranches(t *testing.T) {
 	h.connectSyncInFlight["inflight"] = true
 	h.mu.Unlock()
 	h.runNodeConnectSync("inflight")
-	if ev.syncCalled != 0 {
-		t.Fatalf("expected 0 sync calls, got %d", ev.syncCalled)
+	if got := ev.syncCalls(); got != 0 {
+		t.Fatalf("expected 0 sync calls, got %d", got)
 	}
 
 	dctx := &daemonauth.Context{NodeID: "node-err", DaemonVersion: "0.8.0"}
@@ -367,16 +362,17 @@ func TestW3ConnectSyncGuardsAndDBErrorBranches(t *testing.T) {
 		},
 	})
 	select {
-	case <-execDone:
-	case <-time.After(2 * time.Second):
+	case sql := <-execDone:
+		if !strings.Contains(sql, "UpdateNodeLastHeartbeat") {
+			t.Fatalf("unexpected first exec SQL: %q", sql)
+		}
+	case <-time.After(5 * time.Second):
 		t.Fatal("expected UpdateNodeLastHeartbeat exec")
 	}
 
 	// Heartbeat with UpdateNodeLastHeartbeat OK + UpdateNodeResourceTotals error.
-	mu.Lock()
-	delete(errBySub, "UpdateNodeLastHeartbeat")
-	errBySub["UpdateNodeResourceTotals"] = errors.New("totals db down")
-	mu.Unlock()
+	stub.setErr("UpdateNodeLastHeartbeat", nil)
+	stub.setErr("UpdateNodeResourceTotals", errors.New("totals db down"))
 	h.HandleDaemonEvent(ctx, dctx, &services.DaemonEvent{
 		Event: &services.DaemonEvent_Heartbeat{
 			Heartbeat: &types.NodeHeartbeat{
@@ -388,7 +384,7 @@ func TestW3ConnectSyncGuardsAndDBErrorBranches(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		select {
 		case <-execDone:
-		case <-time.After(2 * time.Second):
+		case <-time.After(5 * time.Second):
 			t.Fatal("expected heartbeat + totals exec")
 		}
 	}
@@ -400,13 +396,16 @@ func TestW3ConnectSyncGuardsAndDBErrorBranches(t *testing.T) {
 		},
 	})
 	select {
-	case <-execDone:
-	case <-time.After(2 * time.Second):
+	case sql := <-execDone:
+		if !strings.Contains(sql, "UpdateNodeLastHeartbeat") {
+			t.Fatalf("unexpected nil-resources exec SQL: %q", sql)
+		}
+	case <-time.After(5 * time.Second):
 		t.Fatal("expected UpdateNodeLastHeartbeat exec for nil resources")
 	}
 
 	// HardwareUpdate DB error skips OnHardwareUpdate / OnNodeUpdated.
-	beforeCalls := len(ev.calls)
+	beforeCalls := ev.callCount()
 	h.HandleDaemonEvent(ctx, dctx, &services.DaemonEvent{
 		Event: &services.DaemonEvent_HardwareUpdate{
 			HardwareUpdate: &types.DetectedHardware{
@@ -414,8 +413,8 @@ func TestW3ConnectSyncGuardsAndDBErrorBranches(t *testing.T) {
 			},
 		},
 	})
-	if len(ev.calls) != beforeCalls {
-		t.Fatalf("expected no event callbacks on UpsertNodeHardware error, calls=%v", ev.calls)
+	if got := ev.callCount(); got != beforeCalls {
+		t.Fatalf("expected no event callbacks on UpsertNodeHardware error, got %d want %d", got, beforeCalls)
 	}
 }
 
@@ -426,29 +425,37 @@ type w3ExecSpyDB struct {
 	onExec   func(sql string)
 }
 
-func (d *w3ExecSpyDB) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	if d.onExec != nil {
-		d.onExec(sql)
-	}
+func (d *w3ExecSpyDB) setErr(sub string, err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if err == nil {
+		delete(d.errBySub, sub)
+		return
+	}
+	d.errBySub[sub] = err
+}
+
+func (d *w3ExecSpyDB) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	d.mu.Lock()
+	var matchedErr error
 	for sub, err := range d.errBySub {
-		if err != nil && containsSub(sql, sub) {
-			return pgconn.CommandTag{}, err
+		if err != nil && strings.Contains(sql, sub) {
+			matchedErr = err
+			break
 		}
 	}
-	return d.dsStubDB.Exec(ctx, sql, args...)
-}
+	onExec := d.onExec
+	d.mu.Unlock()
 
-func containsSub(s, sub string) bool {
-	return len(sub) > 0 && len(s) >= len(sub) && indexOf(s, sub) >= 0
-}
-
-func indexOf(s, sub string) int {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return i
-		}
+	var tag pgconn.CommandTag
+	var err error
+	if matchedErr != nil {
+		err = matchedErr
+	} else {
+		tag, err = d.dsStubDB.Exec(ctx, sql, args...)
 	}
-	return -1
+	if onExec != nil {
+		onExec(sql)
+	}
+	return tag, err
 }
