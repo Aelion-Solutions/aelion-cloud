@@ -1,9 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { formatMemory } from '@aelion/shared'
 import type { NodeApiResponse } from '@/types/api-responses'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { usePanelSubscription } from '@/lib/rpc'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -17,7 +20,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { toast } from 'sonner'
-import { ArrowRight, ArrowLeft, ShieldCheck, AlertTriangle, Terminal, Check } from 'lucide-react'
+import { ArrowRight, ArrowLeft, ShieldCheck, AlertTriangle, Terminal, Check, CheckCircle2 } from 'lucide-react'
 import { RegistrationTokenPicker } from '@/components/registration-token-picker'
 
 interface CreateNodeDialogProps {
@@ -29,17 +32,53 @@ type Step = 'details' | 'register'
 
 type CreatedNode = Pick<NodeApiResponse, 'id' | 'name' | 'hostname'>
 
+export interface DetectedHardware {
+  cores?: number
+  memoryMb?: number
+}
+
 function safeParseInt(raw: string, fallback: number): number {
   const parsed = Number.parseInt(raw, 10)
   return Number.isNaN(parsed) ? fallback : parsed
 }
 
+export function readHardwareSummary(
+  source: {
+    hardware?: { cpu?: { cores?: number }; memory?: { total?: number } } | null
+    resources?: { cpu?: number; memory?: number } | null
+  } | null | undefined,
+): DetectedHardware | null {
+  if (!source) return null
+  const coresRaw = source.hardware?.cpu?.cores ?? source.resources?.cpu
+  const memoryRaw = source.hardware?.memory?.total ?? source.resources?.memory
+  const cores = typeof coresRaw === 'number' && coresRaw > 0 ? coresRaw : undefined
+  const memoryMb = typeof memoryRaw === 'number' && memoryRaw > 0 ? memoryRaw : undefined
+  if (cores === undefined && memoryMb === undefined) return null
+  return { cores, memoryMb }
+}
+
+export function formatDetectedHardware(hw: DetectedHardware | null): string | null {
+  if (!hw) return null
+  const parts: string[] = []
+  if (hw.cores !== undefined) {
+    parts.push(`${hw.cores} CPU core${hw.cores === 1 ? '' : 's'}`)
+  }
+  if (hw.memoryMb !== undefined) {
+    parts.push(`${formatMemory(hw.memoryMb)} RAM`)
+  }
+  return parts.length > 0 ? parts.join(' · ') : null
+}
+
 export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) {
+  const router = useRouter()
   const queryClient = useQueryClient()
   const [step, setStep] = useState<Step>('details')
   const [createdNode, setCreatedNode] = useState<CreatedNode | null>(null)
   const [registrationToken, setRegistrationToken] = useState<string | null>(null)
   const [tokenExpiry, setTokenExpiry] = useState<string | null>(null)
+  const [liveRegistered, setLiveRegistered] = useState(false)
+  const [liveConnected, setLiveConnected] = useState(false)
+  const [detectedHardware, setDetectedHardware] = useState<DetectedHardware | null>(null)
   
   const [formData, setFormData] = useState({
     name: '',
@@ -125,6 +164,78 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
     },
   })
 
+  const syncHardwareFromCache = useCallback(
+    (nodeId: string) => {
+      const detail = queryClient.getQueryData<NodeApiResponse>(['node', nodeId])
+      const list = queryClient.getQueryData<NodeApiResponse[]>(['nodes'])
+      const match = detail ?? list?.find((entry) => entry.id === nodeId)
+      const hw = readHardwareSummary(match)
+      if (hw) {
+        setDetectedHardware((prev) => ({
+          cores: hw.cores ?? prev?.cores,
+          memoryMb: hw.memoryMb ?? prev?.memoryMb,
+        }))
+      }
+    },
+    [queryClient],
+  )
+
+  const nodeId = createdNode?.id ?? ''
+
+  usePanelSubscription(
+    { nodeIds: nodeId ? [nodeId] : [], enabled: Boolean(open && step === 'register' && nodeId) },
+    {
+      onNodeRegistered: (data) => {
+        if (data.nodeId !== nodeId) return
+        setLiveRegistered(true)
+        void queryClient.invalidateQueries({ queryKey: ['nodes'] })
+        void queryClient.invalidateQueries({ queryKey: ['node', nodeId] })
+      },
+      onNodeConnected: (connectedNodeId) => {
+        if (connectedNodeId !== nodeId) return
+        setLiveRegistered(true)
+        setLiveConnected(true)
+        syncHardwareFromCache(nodeId)
+        void queryClient.invalidateQueries({ queryKey: ['nodes'] })
+        void queryClient.invalidateQueries({ queryKey: ['node', nodeId] })
+      },
+      onNodeDisconnected: (disconnectedNodeId) => {
+        if (disconnectedNodeId !== nodeId) return
+        setLiveConnected(false)
+      },
+      onNodeHardware: () => {
+        if (!nodeId) return
+        syncHardwareFromCache(nodeId)
+        void queryClient.invalidateQueries({ queryKey: ['nodes'] })
+        void queryClient.invalidateQueries({ queryKey: ['node', nodeId] })
+      },
+      onNodeUpdated: (protoNode) => {
+        if (protoNode.id !== nodeId) return
+        if (protoNode.isRegistered) setLiveRegistered(true)
+        if (protoNode.isConnected) setLiveConnected(true)
+        const hw = readHardwareSummary(protoNode)
+        if (hw) {
+          setDetectedHardware((prev) => ({
+            cores: hw.cores ?? prev?.cores,
+            memoryMb: hw.memoryMb ?? prev?.memoryMb,
+          }))
+        }
+      },
+      onNodeHeartbeat: (heartbeat) => {
+        if (heartbeat.nodeId !== nodeId) return
+        setLiveRegistered(true)
+        setLiveConnected(true)
+        const hw = readHardwareSummary(heartbeat)
+        if (hw) {
+          setDetectedHardware((prev) => ({
+            cores: hw.cores ?? prev?.cores,
+            memoryMb: hw.memoryMb ?? prev?.memoryMb,
+          }))
+        }
+      },
+    },
+  )
+
   const resetForm = () => {
     setFormData({
       name: '',
@@ -137,12 +248,24 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
     setCreatedNode(null)
     setRegistrationToken(null)
     setTokenExpiry(null)
+    setLiveRegistered(false)
+    setLiveConnected(false)
+    setDetectedHardware(null)
   }
 
   const handleClose = () => {
     onOpenChange(false)
     setTimeout(resetForm, 200)
   }
+
+  const handleGoToNode = () => {
+    if (!createdNode) return
+    const targetId = createdNode.id
+    handleClose()
+    router.push(`/nodes/${targetId}`)
+  }
+
+  const hardwareSummaryText = formatDetectedHardware(detectedHardware)
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -305,6 +428,49 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
             </div>
 
             <div className="min-w-0 space-y-3">
+              {/* Live Onboarding Status Card */}
+              <div
+                data-testid="node-onboarding-status"
+                className={
+                  liveConnected
+                    ? 'flex items-center justify-between gap-3 rounded-lg border border-success/40 bg-success/10 p-3'
+                    : 'flex items-center justify-between gap-3 rounded-lg border bg-muted/40 p-3'
+                }
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {liveConnected ? (
+                    <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      className="h-2.5 w-2.5 shrink-0 rounded-full bg-primary animate-pulse"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium">
+                      {liveConnected
+                        ? 'Registered & Connected!'
+                        : liveRegistered
+                          ? 'Registered — waiting for daemon connection...'
+                          : 'Waiting for daemon connection...'}
+                    </p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {liveConnected
+                        ? hardwareSummaryText
+                          ? `Detected: ${hardwareSummaryText}`
+                          : 'Daemon is online and ready to host servers.'
+                        : 'Status updates automatically as soon as the daemon connects.'}
+                    </p>
+                  </div>
+                </div>
+                {liveConnected && createdNode && (
+                  <Button type="button" size="sm" onClick={handleGoToNode} className="shrink-0">
+                    Go to Node
+                    <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
+                  </Button>
+                )}
+              </div>
+
               {registrationToken ? (
                 <>
                   <Alert>

@@ -26,6 +26,7 @@ import { useJob } from '@/hooks/use-job'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { toast } from 'sonner'
 import { BackendOfflineNotice } from './backend-offline-notice'
+import { CustomSourcesSection } from './custom-sources-section'
 import { cn } from '@/lib/utils'
 
 interface PluginsTabProps {
@@ -607,6 +608,8 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
           )}
         </PanelBody>
       </PanelShell>
+
+      <CustomSourcesSection enabled={enabled} />
 
       <PanelShell>
         <PanelToolbar>

@@ -30,6 +30,50 @@
     line-height: var(--leading-snug);
   }
 
+  &__search {
+    padding: var(--space-2) var(--space-2) 0;
+  }
+
+  &__search-btn {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: var(--chrome-nav-item-height);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: color-mix(in oklab, var(--muted) 40%, transparent);
+    color: var(--muted-foreground);
+    font-size: var(--text-sm);
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+
+    &:hover {
+      background: var(--accent);
+      color: var(--foreground);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--ring);
+      outline-offset: 2px;
+    }
+  }
+
+  &__kbd {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.1rem 0.375rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--background);
+    font-family: inherit;
+    font-size: var(--text-2xs);
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--muted-foreground);
+  }
+
   &__nav {
     flex: 1;
     overflow-y: auto;
@@ -103,7 +147,8 @@
         display: flex;
       }
 
-      .ae-chrome-sidebar__nav-item {
+      .ae-chrome-sidebar__nav-item,
+      .ae-chrome-sidebar__search-btn {
         justify-content: center;
         padding-inline: 0;
       }

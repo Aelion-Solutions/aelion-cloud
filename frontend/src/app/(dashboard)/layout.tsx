@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { useAuthStore } from '@/stores/auth'
 import { useAuthReady } from '@/components/providers'
 import { LayoutSidebar } from '@/components/layout/layout-sidebar'
+import { CommandPalette } from '@/components/layout/command-palette'
 import { useDocumentTitle, getPageTitle } from '@/hooks/use-document-title'
 import { useMounted } from '@/hooks'
 import { DashboardShellSkeleton } from '@/components/layout/dashboard-shell-skeleton'
@@ -90,7 +91,10 @@ export default function DashboardLayout({
 
   return (
     <>
-      <LayoutSidebar>{children}</LayoutSidebar>
+      <LayoutSidebar>
+        <Suspense fallback={null}>{children}</Suspense>
+      </LayoutSidebar>
+      <CommandPalette />
       <GlobalJobsDrawer />
     </>
   )
