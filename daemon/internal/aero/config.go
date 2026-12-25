@@ -13,7 +13,9 @@ import (
 	"strings"
 
 	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 )
 
 const (
@@ -30,7 +32,7 @@ type Control struct {
 	Token   string `json:"token"`
 }
 
-// Config is the Aero plugin identity written to aero.ae (+ root sidecar).
+// Config is the Aero plugin identity written to aero.ae (+ daemon-private sidecar).
 type Config struct {
 	PanelURL         string  `json:"panelUrl"`
 	ServerID         string  `json:"serverId"`
@@ -72,6 +74,59 @@ func IdentityRelativePath(software cloudv2.ServerSoftware) string {
 // ConfigRelativePath is kept for callers; it now points at identity (aero.ae).
 func ConfigRelativePath(software cloudv2.ServerSoftware) string {
 	return IdentityRelativePath(software)
+}
+
+// SidecarPath returns the daemon-private sidecar path for serverPath.
+// Sidecar metadata (including control port and tokens) is stored outside the
+// user-accessible server directory so File Manager / SFTP users cannot read or
+// tamper with daemon control targets.
+func SidecarPath(serverPath string) string {
+	cleanServer := filepath.Clean(serverPath)
+	if abs, err := filepath.Abs(cleanServer); err == nil {
+		cleanServer = abs
+	}
+
+	stateDir := sidecarStateDir(cleanServer)
+	sum := sha256.Sum256([]byte(filepath.ToSlash(cleanServer)))
+	prefix := sanitizeKeyComponent(filepath.Base(cleanServer))
+	filename := fmt.Sprintf("%s-%s.ae", prefix, hex.EncodeToString(sum[:8]))
+	return filepath.Join(stateDir, filename)
+}
+
+func sidecarStateDir(cleanServer string) string {
+	if envData := strings.TrimSpace(os.Getenv("AELION_DATA_DIR")); envData != "" {
+		return filepath.Join(envData, "daemon", "state", "aero")
+	}
+	if !paths.LaunchedFromGoTool() {
+		return filepath.Join(paths.DataDir(), "state", "aero")
+	}
+	if serversRoot := strings.TrimSpace(config.C.Paths.Servers); serversRoot != "" {
+		absRoot := filepath.Clean(serversRoot)
+		if abs, err := filepath.Abs(absRoot); err == nil {
+			absRoot = abs
+		}
+		if rel, err := filepath.Rel(absRoot, cleanServer); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			return filepath.Join(filepath.Dir(absRoot), ".daemon-state", "aero")
+		}
+	}
+	return filepath.Join(filepath.Dir(cleanServer), ".aelion-daemon-state", "aero")
+}
+
+func sanitizeKeyComponent(raw string) string {
+	var b strings.Builder
+	for _, r := range raw {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	out := b.String()
+	if out == "" {
+		return "server"
+	}
+	if len(out) > 48 {
+		out = out[:48]
+	}
+	return out
 }
 
 // HashConfig returns sha256 hex of the canonical plugin identity JSON
@@ -182,7 +237,9 @@ func writePrivateIfChanged(path string, data []byte) error {
 	return fsperm.WriteFilePrivate(path, data)
 }
 
-// WriteConfig writes plugin aero.ae and the daemon root sidecar under serverPath.
+// WriteConfig writes plugin aero.ae (for the Paper/Velocity Aero plugin) and
+// the daemon-private sidecar outside serverPath. Any legacy .aelion-aero.ae
+// file inside serverPath is removed so user File Manager / SFTP never exposes it.
 // Operator config.yml is never written. Both identity files use owner-only permissions.
 func WriteConfig(serverPath string, software cloudv2.ServerSoftware, cfg Config) error {
 	desired, err := RenderIdentityJSON(cfg)
@@ -201,10 +258,23 @@ func WriteConfig(serverPath string, software cloudv2.ServerSoftware, cfg Config)
 	if err := writePrivateIfChanged(identityPath, desired); err != nil {
 		return err
 	}
-	return writePrivateIfChanged(filepath.Join(serverPath, SidecarName), desired)
+
+	legacySidecar := filepath.Join(serverPath, SidecarName)
+	if st, statErr := os.Lstat(legacySidecar); statErr == nil {
+		if st.IsDir() {
+			return fmt.Errorf("legacy aero sidecar path %s is a directory", legacySidecar)
+		}
+		_ = os.Remove(legacySidecar)
+	}
+
+	sidecarPath := SidecarPath(serverPath)
+	if err := fsperm.MkdirPrivate(filepath.Dir(sidecarPath)); err != nil {
+		return err
+	}
+	return writePrivateIfChanged(sidecarPath, desired)
 }
 
-// EnsureConfig compares local aero.ae + sidecar to the desired cfg.
+// EnsureConfig compares local aero.ae + daemon-private sidecar to the desired cfg.
 // When expectedHash is non-empty it must match HashConfig(cfg).
 // Returns written=true when files were created or updated.
 // Never touches operator config.yml.
@@ -226,8 +296,12 @@ func EnsureConfig(serverPath string, software cloudv2.ServerSoftware, cfg Config
 	}
 
 	identityPath := filepath.Join(serverPath, IdentityRelativePath(software))
-	sidecarPath := filepath.Join(serverPath, SidecarName)
-	if fileEquals(identityPath, desired) && fileEquals(sidecarPath, desired) {
+	sidecarPath := SidecarPath(serverPath)
+	legacySidecar := filepath.Join(serverPath, SidecarName)
+	_, legacyErr := os.Lstat(legacySidecar)
+	legacyPresent := legacyErr == nil
+
+	if !legacyPresent && fileEquals(identityPath, desired) && fileEquals(sidecarPath, desired) {
 		return false, nil
 	}
 
@@ -237,9 +311,10 @@ func EnsureConfig(serverPath string, software cloudv2.ServerSoftware, cfg Config
 	return true, nil
 }
 
-// ReadSidecar loads .aelion-aero.ae from the server directory.
+// ReadSidecar loads the daemon-private Aero sidecar for serverPath.
+// It never reads user-writable files inside serverPath.
 func ReadSidecar(serverPath string) (Config, error) {
-	data, err := os.ReadFile(filepath.Join(serverPath, SidecarName))
+	data, err := os.ReadFile(SidecarPath(serverPath))
 	if err != nil {
 		return Config{}, err
 	}

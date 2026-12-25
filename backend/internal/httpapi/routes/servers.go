@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	nodessvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
@@ -247,6 +248,27 @@ func (d *Deps) RegisterServers(r chi.Router) {
 					"Group-managed servers are created by the scaler only")
 				return
 			}
+			if body.JavaPath != nil && strings.TrimSpace(*body.JavaPath) != "" {
+				jp := strings.TrimSpace(*body.JavaPath)
+				p := principal(r)
+				isAdmin := p != nil && (auth.HasAllPermissions([]string{"*"}, p.Permissions) || (p.Method != auth.MethodAPIKey && p.Role == "admin"))
+				if !strings.EqualFold(jp, "java") && !strings.EqualFold(jp, "java.exe") && !isAdmin {
+					respond.Forbidden(w, "Only administrators can specify a custom Java path")
+					return
+				}
+				if err := serverssvc.ValidateJavaPath(jp, ""); err != nil {
+					respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+					return
+				}
+			}
+			if err := serverssvc.ValidateJvmArgs(body.JvmArgs); err != nil {
+				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+				return
+			}
+			if err := serverssvc.ValidateProcessEnvironment(body.Environment); err != nil {
+				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+				return
+			}
 
 			created, svcErr := svc.Create(r.Context(), serverssvc.CreateInput{
 				Name:            name,
@@ -374,6 +396,18 @@ func (d *Deps) RegisterServers(r chi.Router) {
 			if _, has := raw["groupId"]; has {
 				respond.Error(w, http.StatusBadRequest, "GROUP_ASSIGN_REMOVED",
 					"Standalone servers cannot be assigned to groups; use tags for organization")
+				return
+			}
+			if _, has := raw["javaPath"]; has {
+				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "javaPath cannot be modified on update")
+				return
+			}
+			if err := serverssvc.ValidateJvmArgs(body.JvmArgs); err != nil {
+				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+				return
+			}
+			if err := serverssvc.ValidateProcessEnvironment(body.Environment); err != nil {
+				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 				return
 			}
 

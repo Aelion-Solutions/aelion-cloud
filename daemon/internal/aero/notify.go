@@ -242,6 +242,9 @@ func doControlRequest(cfg Config, method, path string, body []byte, readBody boo
 
 	client := &http.Client{
 		Timeout: notifyTimeout,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _network, _addr string) (net.Conn, error) {
 				return (&net.Dialer{}).DialContext(ctx, "tcp", dialAddr)
@@ -256,7 +259,8 @@ func doControlRequest(cfg Config, method, path string, body []byte, readBody boo
 
 	var raw []byte
 	if readBody {
-		raw, err = io.ReadAll(resp.Body)
+		const maxControlRespBytes = 4 * 1024 * 1024
+		raw, err = io.ReadAll(io.LimitReader(resp.Body, maxControlRespBytes))
 		if err != nil {
 			return nil, err
 		}

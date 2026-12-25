@@ -4,6 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
@@ -76,4 +79,69 @@ func TestStaleLockRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = h.Release() }()
+}
+
+func TestAcquireRecoversFromOSPIDReuseWithoutLock(t *testing.T) {
+	dir := t.TempDir()
+	// Write a stale PID file containing OUR OWN currently alive PID, simulating
+	// OS PID reuse after host reboot when no OS lock is held.
+	reused := `{"pid":` + strconv.Itoa(os.Getpid()) + `,"createdAt":"2020-01-01T00:00:00Z","command":"unrelated-service"}`
+	if err := fsperm.WriteFile(filepath.Join(dir, "daemon.pid"), []byte(reused)); err != nil {
+		t.Fatal(err)
+	}
+	h, err := lock.Acquire(dir)
+	if err != nil {
+		t.Fatalf("Acquire wedged on OS PID reuse without active lock: %v", err)
+	}
+	defer func() { _ = h.Release() }()
+}
+
+func TestAcquireDoesNotRecurseInfinitelyWhenLockPathBlocked(t *testing.T) {
+	dir := t.TempDir()
+	// Place a non-empty directory at daemon.pid so OpenFile fails cleanly without recursion.
+	blockingDir := filepath.Join(dir, "daemon.pid")
+	if err := os.MkdirAll(filepath.Join(blockingDir, "nested"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lock.Acquire(dir); err == nil {
+		t.Fatal("expected error when daemon.pid is a directory")
+	}
+}
+
+func TestAcquireConcurrentContentionExactlyOneWins(t *testing.T) {
+	dir := t.TempDir()
+	const workers = 16
+	var wg sync.WaitGroup
+	var wins atomic.Int32
+	var winner *lock.Handle
+	var mu sync.Mutex
+
+	start := make(chan struct{})
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			h, err := lock.Acquire(dir)
+			if err == nil {
+				wins.Add(1)
+				mu.Lock()
+				winner = h
+				mu.Unlock()
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	if winner != nil {
+		defer func() { _ = winner.Release() }()
+	}
+	if got := wins.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 lock winner among %d contenders, got %d", workers, got)
+	}
+	info, err := lock.ReadPIDFile(dir)
+	if err != nil || info.PID != os.Getpid() {
+		t.Fatalf("winner PID file corrupted or deleted: info=%+v err=%v", info, err)
+	}
 }

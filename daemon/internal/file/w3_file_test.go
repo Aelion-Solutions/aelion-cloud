@@ -357,10 +357,14 @@ func TestW3ZipCompressAndExtractErrorBranches(t *testing.T) {
 	if pathWithin(absBase, "rel/path") {
 		t.Fatal("expected pathWithin false for abs vs relative")
 	}
-	// 2. validatePath when basePath does not exist yet (realBase fallback) and NUL target error.
+	// 2. validatePath when basePath does not exist yet allows contained paths (so ReadFile
+	// returns os.ErrNotExist during pre-provision probes) while still blocking traversal & NUL.
 	missingBase := filepath.Join(t.TempDir(), "not-created-yet")
-	if _, err := validatePath(missingBase, filepath.Join(missingBase, "child.txt")); err == nil {
-		t.Fatal("expected missing base ancestor outside sandbox error")
+	if _, err := validatePath(missingBase, filepath.Join(missingBase, "child.txt")); err != nil {
+		t.Fatalf("expected contained path under missing base to validate cleanly, got: %v", err)
+	}
+	if _, err := validatePath(missingBase, filepath.Join(missingBase, "..", "escape.txt")); err == nil {
+		t.Fatal("expected traversal outside missing base to fail")
 	}
 	if _, err := validatePath(srvRoot, filepath.Join(srvRoot, "bad\x00name")); err == nil {
 		t.Fatal("expected validatePath error on NUL byte path")

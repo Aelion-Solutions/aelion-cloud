@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"io"
 	"os"
 	"os/exec"
@@ -16,15 +15,41 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/aero"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/profile"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/servermetadata"
 )
+
+const (
+	// maxConsoleLineBytes caps emitted console lines while readOutput always
+	// drains the full line to '\n' / EOF so oversized lines never deadlock a JVM.
+	maxConsoleLineBytes = 16 * 1024
+
+	// staleStartTimeTolerance accounts for OS tick quantization / RFC3339 rounding.
+	staleStartTimeTolerance = 10 * time.Second
+)
+
+// Test-only switches (always false in non-test production binaries because
+// testing.Testing() is false outside `go test`). Security tests toggle these
+// false to exercise strict production behavior directly.
+var (
+	allowTempJavaInTests       = true
+	allowTestHelperKillInTests = true
+)
+
+type processIdentity struct {
+	ExePath         string
+	ExeName         string
+	StartTimeUnixNS int64
+}
 
 type Info struct {
 	ID             string
@@ -78,11 +103,13 @@ type startupConfig struct {
 }
 
 type runtimeRecord struct {
-	ServerID     string `json:"serverId"`
-	PID          int    `json:"pid"`
-	StartedAt    string `json:"startedAt"`
-	RestartCount int    `json:"restartCount"`
-	ServerInfo   Info   `json:"serverInfo"`
+	ServerID       string `json:"serverId"`
+	PID            int    `json:"pid"`
+	StartedAt      string `json:"startedAt"`
+	ProcessStartNS int64  `json:"processStartNs,omitempty"`
+	ExecutablePath string `json:"executablePath,omitempty"`
+	RestartCount   int    `json:"restartCount"`
+	ServerInfo     Info   `json:"serverInfo"`
 }
 
 type runningServer struct {
@@ -95,6 +122,7 @@ type runningServer struct {
 	players      *PlayerCount
 	stdin        io.WriteCloser
 	stopping     bool
+	ioWG         *sync.WaitGroup
 }
 
 // Manager handles Minecraft server process lifecycle with callback-based events.
@@ -159,26 +187,204 @@ func (m *Manager) emitStats(st Stats) {
 	}
 }
 
+var (
+	unsafeJavaPathRE = regexp.MustCompile(`[;|&$` + "`" + `<>(){}*?!~'"\\\n\r\x00-\x1f\x7f]`)
+	windowsAbsPathRE = regexp.MustCompile(`^[A-Za-z]:/`)
+	javaVersionBinRE = regexp.MustCompile(`^java([0-9]+|-[0-9]+)?(\.exe)?$`)
+)
+
+func isJavaExecutableName(name string) bool {
+	base := strings.ToLower(strings.TrimSpace(filepath.Base(name)))
+	return base == "java" || base == "java.exe" || base == "javaw.exe" || javaVersionBinRE.MatchString(base)
+}
+
 func isValidJavaPath(javaPath string) bool {
 	if javaPath == "" || len(javaPath) > 512 {
 		return false
 	}
-	unsafe := regexp.MustCompile(`[;|&$` + "`" + `\\\n\r\x00-\x1f]`)
-	if unsafe.MatchString(javaPath) {
+	if unsafeJavaPathRE.MatchString(javaPath) {
 		return false
 	}
 	if strings.Contains(javaPath, "..") {
 		return false
 	}
-	base := strings.ToLower(filepath.Base(javaPath))
-	if base != "java" && base != "java.exe" {
+	lower := strings.ToLower(javaPath)
+	if lower == "java" || lower == "java.exe" {
+		return true
+	}
+	if !strings.HasPrefix(javaPath, "/") && !windowsAbsPathRE.MatchString(javaPath) {
 		return false
 	}
-	return true
+	base := strings.ToLower(filepath.Base(javaPath))
+	return base == "java" || base == "java.exe"
+}
+
+// trustedJavaPrefixes are standard OS-managed JVM installation directories.
+var trustedJavaPrefixes = []string{
+	"/usr/bin/",
+	"/usr/local/bin/",
+	"/usr/lib/jvm/",
+	"/usr/lib64/jvm/",
+	"/etc/alternatives/",
+	"/opt/java/",
+	"/opt/jdk",
+	"/opt/jvm/",
+	"/opt/temurin",
+	"/opt/corretto",
+	"/opt/zulu",
+	"/opt/graalvm",
+	"/opt/homebrew/",
+	"/snap/",
+	"/nix/store/",
+	"/library/java/",
+	"/system/library/frameworks/javavm.framework/",
+	"c:/program files/java/",
+	"c:/program files/eclipse adoptium/",
+	"c:/program files/adoptopenjdk/",
+	"c:/program files/microsoft/",
+	"c:/program files/zulu/",
+	"c:/program files/amazon corretto/",
+	"c:/program files/bellsoft/",
+	"c:/program files/semeru/",
+	"c:/program files/sapmachine/",
+	"c:/program files/graalvm/",
+	"c:/program files/openjdk/",
+	"c:/program files (x86)/java/",
+}
+
+func isAllowedJavaLocation(javaPath string) bool {
+	lower := strings.ToLower(strings.TrimSpace(javaPath))
+	if lower == "java" || lower == "java.exe" {
+		return true
+	}
+	if def := strings.TrimSpace(config.C.Java.DefaultPath); def != "" && strings.EqualFold(filepath.ToSlash(def), filepath.ToSlash(javaPath)) {
+		return true
+	}
+	if allowEnv := strings.TrimSpace(os.Getenv("AELION_ALLOWED_JAVA_PATHS")); allowEnv != "" {
+		for _, entry := range strings.Split(allowEnv, ",") {
+			p := strings.ToLower(strings.TrimSpace(filepath.ToSlash(entry)))
+			if p == "" {
+				continue
+			}
+			if lower == p || (strings.HasSuffix(p, "/") && strings.HasPrefix(lower, p)) {
+				return true
+			}
+		}
+	}
+	norm := strings.ToLower(filepath.ToSlash(javaPath))
+	if norm == "/opt/java" {
+		return true
+	}
+	for _, prefix := range trustedJavaPrefixes {
+		if strings.HasPrefix(norm, prefix) {
+			return true
+		}
+	}
+	if testing.Testing() && allowTempJavaInTests {
+		tmpAbs, err1 := filepath.Abs(os.TempDir())
+		javaAbs, err2 := filepath.Abs(filepath.FromSlash(javaPath))
+		if err1 == nil && err2 == nil && javaPathUnderManagedRoot(javaAbs, tmpAbs) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateJavaBinary(javaPath string) error {
+	if !isValidJavaPath(javaPath) {
+		return errors.New("unsafe java path rejected")
+	}
+	if !isAllowedJavaLocation(javaPath) {
+		return errors.New("java path outside allowed locations rejected")
+	}
+
+	managedRoots := []string{
+		config.C.Paths.Servers,
+		config.C.Paths.Templates,
+		config.C.Paths.Backups,
+		config.C.Paths.Cache,
+		config.C.Paths.Logs,
+	}
+	for _, root := range managedRoots {
+		if javaPathUnderManagedRoot(javaPath, root) {
+			return errors.New("java path under managed data directory rejected")
+		}
+	}
+
+	lower := strings.ToLower(javaPath)
+	resolved := javaPath
+	if lower == "java" || lower == "java.exe" {
+		lookedUp, err := exec.LookPath(javaPath)
+		if err != nil {
+			// Let exec.Command report the exact lookup failure if PATH lacks java,
+			// unless a resolved binary exists and fails policy.
+			return nil
+		}
+		resolved = lookedUp
+	}
+
+	realTarget, err := filepath.EvalSymlinks(filepath.FromSlash(resolved))
+	if err == nil {
+		for _, root := range managedRoots {
+			if javaPathUnderManagedRoot(realTarget, root) {
+				return errors.New("java path resolves under managed data directory")
+			}
+		}
+		if st, statErr := os.Stat(realTarget); statErr == nil && st.IsDir() {
+			return errors.New("java path is a directory")
+		}
+		if !isJavaExecutableName(realTarget) {
+			return errors.New("java symlink target is not a java executable")
+		}
+	}
+	return nil
+}
+
+// allowedBaseEnvKeys restricts daemon host environment variables inherited by
+// spawned Minecraft JVMs so daemon tokens, credentials, and secrets never leak.
+var allowedBaseEnvKeys = map[string]struct{}{
+	"PATH":   {},
+	"HOME":   {},
+	"LANG":   {},
+	"LC_ALL": {},
+	"TZ":     {},
+	"TMPDIR": {},
+	"TERM":   {},
+}
+
+var allowedWindowsBaseEnvKeys = map[string]struct{}{
+	"SYSTEMROOT": {},
+	"WINDIR":     {},
+	"COMSPEC":    {},
+	"TEMP":       {},
+	"TMP":        {},
+}
+
+// filterBaseEnvironment strips the daemon process environment down to the
+// minimal allow-list required by Java processes (never leaking daemon secrets).
+func filterBaseEnvironment(environ []string) []string {
+	out := make([]string, 0, len(allowedBaseEnvKeys)+len(allowedWindowsBaseEnvKeys))
+	for _, entry := range environ {
+		k, _, ok := strings.Cut(entry, "=")
+		if !ok || k == "" {
+			continue
+		}
+		upper := strings.ToUpper(k)
+		if _, allowed := allowedBaseEnvKeys[upper]; allowed {
+			out = append(out, entry)
+			continue
+		}
+		if runtime.GOOS == "windows" {
+			if _, allowed := allowedWindowsBaseEnvKeys[upper]; allowed {
+				out = append(out, entry)
+			}
+		}
+	}
+	return out
 }
 
 // blockedProcessEnvKeys are variables that must not be injectable by panel
-// server config (loader / JVM option injection → host RCE).
+// server config (loader / JVM option / shell injection → host RCE).
 var blockedProcessEnvKeys = map[string]struct{}{
 	"LD_PRELOAD":                {},
 	"LD_LIBRARY_PATH":           {},
@@ -189,12 +395,33 @@ var blockedProcessEnvKeys = map[string]struct{}{
 	"DYLD_FORCE_FLAT_NAMESPACE": {},
 	"PATH":                      {},
 	"PATHEXT":                   {},
+	"COMSPEC":                   {},
+	"SYSTEMROOT":                {},
+	"WINDIR":                    {},
+	"SHELL":                     {},
+	"BASH_ENV":                  {},
+	"ENV":                       {},
+	"GCONV_PATH":                {},
+	"IFS":                       {},
+	"CDPATH":                    {},
+	"PROMPT_COMMAND":            {},
+	"ZDOTDIR":                   {},
+	"PYTHONPATH":                {},
+	"PERL5OPT":                  {},
+	"RUBYOPT":                   {},
+	"NODE_OPTIONS":              {},
 	"JAVA_TOOL_OPTIONS":         {},
 	"_JAVA_OPTIONS":             {},
 	"JDK_JAVA_OPTIONS":          {},
+	"IBM_JAVA_OPTIONS":          {},
+	"OPENJ9_JAVA_OPTIONS":       {},
 	"JAVA_OPTS":                 {},
 	"CLASSPATH":                 {},
 	"JAVA_HOME":                 {},
+	"HOME":                      {},
+	"TMPDIR":                    {},
+	"TEMP":                      {},
+	"TMP":                       {},
 	"AELION_SERVER_ID":          {},
 	"AELION_SERVER_NAME":        {},
 }
@@ -205,11 +432,19 @@ func sanitizeProcessEnvironment(env map[string]string) map[string]string {
 	}
 	out := make(map[string]string, len(env))
 	for k, v := range env {
+		if k == "" || strings.ContainsAny(k, "=\x00\r\n") || strings.ContainsRune(v, '\x00') {
+			continue
+		}
 		upper := strings.ToUpper(k)
 		if _, blocked := blockedProcessEnvKeys[upper]; blocked {
 			continue
 		}
-		if strings.HasPrefix(upper, "LD_") || strings.HasPrefix(upper, "DYLD_") {
+		if strings.HasPrefix(upper, "LD_") ||
+			strings.HasPrefix(upper, "DYLD_") ||
+			strings.HasPrefix(upper, "AELION_") ||
+			strings.HasPrefix(upper, "_JAVA_") ||
+			strings.HasPrefix(upper, "JAVA_TOOL_") ||
+			strings.HasPrefix(upper, "JDK_JAVA_") {
 			continue
 		}
 		out[k] = v
@@ -217,17 +452,17 @@ func sanitizeProcessEnvironment(env map[string]string) map[string]string {
 	return out
 }
 
-// buildProcessEnvironment constructs the child process env from the daemon base
-// env, sanitized server env overrides, and authoritative daemon identity vars.
+// buildProcessEnvironment constructs the child process env from the filtered
+// daemon base env, sanitized server env overrides, and authoritative daemon identity vars.
 func buildProcessEnvironment(base []string, userEnv map[string]string, info Info) []string {
 	env := make([]string, 0, len(base)+len(userEnv)+2)
 	for _, entry := range base {
 		k, _, ok := strings.Cut(entry, "=")
-		if !ok {
+		if !ok || k == "" {
 			continue
 		}
 		upper := strings.ToUpper(k)
-		if upper == "AELION_SERVER_ID" || upper == "AELION_SERVER_NAME" {
+		if upper == "AELION_SERVER_ID" || upper == "AELION_SERVER_NAME" || strings.HasPrefix(upper, "AELION_") {
 			continue
 		}
 		env = append(env, entry)
@@ -256,10 +491,21 @@ func javaPathUnderManagedRoot(javaPath, root string) bool {
 	if err != nil {
 		return false
 	}
+	if realRoot, err := filepath.EvalSymlinks(absRoot); err == nil {
+		absRoot = realRoot
+	}
+	if realJava, err := filepath.EvalSymlinks(absJava); err == nil {
+		absJava = realJava
+	}
 	sep := string(filepath.Separator)
 	prefix := absRoot
 	if !strings.HasSuffix(prefix, sep) {
 		prefix += sep
+	}
+	if runtime.GOOS == "windows" {
+		absJava = strings.ToLower(absJava)
+		absRoot = strings.ToLower(absRoot)
+		prefix = strings.ToLower(prefix)
 	}
 	return absJava == absRoot || strings.HasPrefix(absJava, prefix)
 }
@@ -268,7 +514,40 @@ func (m *Manager) startupConfigPath(serverID string) string {
 	return filepath.Join(config.C.Paths.Servers, serverID, ".aelion-start.ae")
 }
 
+func (m *Manager) runtimeDir() string {
+	if envData := strings.TrimSpace(os.Getenv("AELION_DATA_DIR")); envData != "" {
+		return filepath.Join(envData, "daemon", "runtime")
+	}
+	if !paths.LaunchedFromGoTool() {
+		return filepath.Join(paths.DataDir(), "runtime")
+	}
+	if serversRoot := strings.TrimSpace(config.C.Paths.Servers); serversRoot != "" {
+		return filepath.Join(filepath.Dir(filepath.Clean(serversRoot)), ".daemon-runtime")
+	}
+	return filepath.Join(os.TempDir(), ".aelion-daemon-runtime")
+}
+
+func sanitizeRuntimeServerID(serverID string) string {
+	var b strings.Builder
+	for _, r := range serverID {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
+			b.WriteRune(r)
+		}
+	}
+	s := strings.Trim(b.String(), ".")
+	if s == "" || s == "." || s == ".." {
+		return "unknown"
+	}
+	return s
+}
+
 func (m *Manager) runtimeRecordPath(serverID string) string {
+	dir := m.runtimeDir()
+	_ = fsperm.MkdirPrivate(dir)
+	return filepath.Join(dir, sanitizeRuntimeServerID(serverID)+".ae")
+}
+
+func (m *Manager) legacyRuntimeRecordPath(serverID string) string {
 	return filepath.Join(config.C.Paths.Servers, serverID, ".aelion-runtime.ae")
 }
 
@@ -311,15 +590,68 @@ func (m *Manager) writeRuntimeRecord(s *runningServer) error {
 		return nil
 	}
 	rec := runtimeRecord{
-		ServerID: s.info.ID, PID: s.pid, StartedAt: s.startedAt.UTC().Format(time.RFC3339),
-		RestartCount: s.restartCount, ServerInfo: s.info,
+		ServerID:     s.info.ID,
+		PID:          s.pid,
+		StartedAt:    s.startedAt.UTC().Format(time.RFC3339),
+		RestartCount: s.restartCount,
+		ServerInfo:   s.info,
 	}
-	data, _ := json.MarshalIndent(rec, "", "  ")
-	return fsperm.WriteFile(m.runtimeRecordPath(s.info.ID), data)
+	if ident, ok := inspectProcess(s.pid); ok {
+		rec.ProcessStartNS = ident.StartTimeUnixNS
+		rec.ExecutablePath = ident.ExePath
+	}
+	data, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return err
+	}
+	_ = os.Remove(m.legacyRuntimeRecordPath(s.info.ID))
+	return fsperm.WriteFilePrivate(m.runtimeRecordPath(s.info.ID), data)
 }
 
 func (m *Manager) removeRuntimeRecord(serverID string) {
 	_ = os.Remove(m.runtimeRecordPath(serverID))
+	_ = os.Remove(m.legacyRuntimeRecordPath(serverID))
+}
+
+func verifyStaleProcessIdentity(rec runtimeRecord) bool {
+	actual, ok := inspectProcess(rec.PID)
+	if !ok {
+		return false
+	}
+
+	exeOK := isJavaExecutableName(actual.ExeName)
+	if !exeOK && testing.Testing() && allowTestHelperKillInTests && rec.ExecutablePath == "" {
+		// Existing unit tests spawn the Go test binary (os.Args[0]) as a helper subprocess.
+		if selfExe, err := os.Executable(); err == nil && strings.EqualFold(filepath.Clean(actual.ExePath), filepath.Clean(selfExe)) {
+			exeOK = true
+		}
+	}
+	if !exeOK {
+		return false
+	}
+	if rec.ExecutablePath != "" && !strings.EqualFold(filepath.Base(actual.ExePath), filepath.Base(rec.ExecutablePath)) {
+		return false
+	}
+
+	if rec.ProcessStartNS > 0 {
+		diff := actual.StartTimeUnixNS - rec.ProcessStartNS
+		if diff < 0 {
+			diff = -diff
+		}
+		return time.Duration(diff) <= staleStartTimeTolerance
+	}
+	if rec.StartedAt != "" {
+		recorded, err := time.Parse(time.RFC3339, rec.StartedAt)
+		if err != nil {
+			return false
+		}
+		diff := time.Unix(0, actual.StartTimeUnixNS).Sub(recorded)
+		if diff < 0 {
+			diff = -diff
+		}
+		return diff <= staleStartTimeTolerance
+	}
+	return false
 }
 
 func waitProcessExit(pid int, timeout time.Duration) {
@@ -335,41 +667,71 @@ func waitProcessExit(pid int, timeout time.Duration) {
 	}
 }
 
-// KillStaleRuntimeServers force-kills JVMs left behind by a previous daemon
-// process (recorded in .aelion-runtime.ae) and removes the records. Orphans
-// have no stdin, so a Minecraft `stop` is impossible - soft OS signals also
-// fail for headless Java on Windows. Does not adopt those PIDs.
+// KillStaleRuntimeServers force-kills verified leftover Java processes recorded
+// in the daemon-private runtime directory by a previous daemon process, cleans
+// up any legacy user-directory .aelion-runtime.ae files without trusting their
+// PIDs, and removes all processed runtime records. Does not adopt PIDs.
 func (m *Manager) KillStaleRuntimeServers() (int, error) {
 	serverRoot := config.C.Paths.Servers
 	entries, err := os.ReadDir(serverRoot)
 	if err != nil {
 		return 0, err
 	}
-	killed := 0
+	// Clean up any legacy .aelion-runtime.ae files inside user-writable server
+	// directories without ever trusting or signaling PIDs stored there.
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		serverID := entry.Name()
-		data, err := os.ReadFile(m.runtimeRecordPath(serverID))
-		if err != nil {
+		legacyPath := m.legacyRuntimeRecordPath(entry.Name())
+		if st, statErr := os.Lstat(legacyPath); statErr == nil && !st.IsDir() {
+			_ = os.Remove(legacyPath)
+		}
+	}
+
+	rtDir := m.runtimeDir()
+	rtEntries, err := os.ReadDir(rtDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+
+	killed := 0
+	for _, entry := range rtEntries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".ae") {
+			continue
+		}
+		recPath := filepath.Join(rtDir, entry.Name())
+		data, readErr := os.ReadFile(recPath)
+		if readErr != nil {
 			continue
 		}
 		var rec runtimeRecord
-		if err := json.Unmarshal(data, &rec); err != nil || rec.PID == 0 {
-			m.removeRuntimeRecord(serverID)
+		if err := json.Unmarshal(data, &rec); err != nil || rec.PID <= 0 {
+			_ = os.Remove(recPath)
 			continue
 		}
+		serverID := rec.ServerID
+		if serverID == "" {
+			serverID = strings.TrimSuffix(entry.Name(), ".ae")
+		}
 		if processAlive(rec.PID) {
-			log.Warn("killing stale runtime process from previous daemon", "serverId", serverID, "pid", rec.PID)
-			_ = terminateProcess(rec.PID)
-			waitProcessExit(rec.PID, 15*time.Second)
-			killed++
+			if verifyStaleProcessIdentity(rec) {
+				log.Warn("killing stale runtime process from previous daemon", "serverId", serverID, "pid", rec.PID)
+				_ = terminateProcess(rec.PID)
+				waitProcessExit(rec.PID, 15*time.Second)
+				killed++
+			} else {
+				log.Warn("skipping stale runtime PID kill: process identity mismatch (possible PID reuse)", "serverId", serverID, "pid", rec.PID)
+			}
 		}
 		m.mu.Lock()
 		delete(m.servers, serverID)
 		m.mu.Unlock()
-		m.removeRuntimeRecord(serverID)
+		_ = os.Remove(recPath)
+		_ = os.Remove(m.legacyRuntimeRecordPath(serverID))
 	}
 	return killed, nil
 }
@@ -397,14 +759,11 @@ func (m *Manager) StartServer(info Info) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if !isValidJavaPath(info.JavaPath) {
-		return false, errors.New("unsafe java path rejected")
+	if err := validateJavaBinary(info.JavaPath); err != nil {
+		return false, err
 	}
-	if javaPathUnderManagedRoot(info.JavaPath, config.C.Paths.Servers) ||
-		javaPathUnderManagedRoot(info.JavaPath, config.C.Paths.Templates) ||
-		javaPathUnderManagedRoot(info.JavaPath, config.C.Paths.Backups) ||
-		javaPathUnderManagedRoot(info.JavaPath, config.C.Paths.Cache) {
-		return false, errors.New("java path under managed data directory rejected")
+	if err := profile.ValidateJvmArgs(info.JvmArgs); err != nil {
+		return false, fmt.Errorf("unsafe jvm argument rejected: %w", err)
 	}
 
 	meta := servermetadata.Load(info.ID, info.Port)
@@ -425,19 +784,30 @@ func (m *Manager) StartServer(info Info) (bool, error) {
 	log.Info("starting server", "name", info.Name, "id", info.ID, "software", info.Software.String())
 	cmd := exec.Command(info.JavaPath, args...)
 	cmd.Dir = serverPath
-	cmd.Env = buildProcessEnvironment(os.Environ(), info.Environment, info)
+	cmd.Env = buildProcessEnvironment(filterBaseEnvironment(os.Environ()), info.Environment, info)
 	configureHiddenCommand(cmd)
-	stdout, _ := cmd.StdoutPipe()
-	stderr, _ := cmd.StderrPipe()
-	stdin, _ := cmd.StdinPipe()
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return false, fmt.Errorf("create stdout pipe: %w", err)
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return false, fmt.Errorf("create stderr pipe: %w", err)
+	}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return false, fmt.Errorf("create stdin pipe: %w", err)
+	}
 	if err := cmd.Start(); err != nil {
 		return false, err
 	}
 
+	var ioWG sync.WaitGroup
 	rs := &runningServer{
 		info: info, cmd: cmd, pid: cmd.Process.Pid, stdin: stdin,
 		status:    cloudv2.ServerStatus_SERVER_STATUS_STARTING,
 		startedAt: time.Now(),
+		ioWG:      &ioWG,
 	}
 	m.mu.Lock()
 	m.servers[info.ID] = rs
@@ -445,20 +815,45 @@ func (m *Manager) StartServer(info Info) (bool, error) {
 	_ = m.writeRuntimeRecord(rs)
 	m.emitStatus(StatusEvent{ServerID: info.ID, Status: cloudv2.ServerStatus_SERVER_STATUS_STARTING})
 
-	go m.readOutput(info.ID, stdout, cloudv2.ConsoleLineType_CONSOLE_LINE_STDOUT, rs)
-	go m.readOutput(info.ID, stderr, cloudv2.ConsoleLineType_CONSOLE_LINE_STDERR, rs)
+	ioWG.Add(2)
+	go func() {
+		defer ioWG.Done()
+		m.readOutput(info.ID, stdout, cloudv2.ConsoleLineType_CONSOLE_LINE_STDOUT, rs)
+	}()
+	go func() {
+		defer ioWG.Done()
+		m.readOutput(info.ID, stderr, cloudv2.ConsoleLineType_CONSOLE_LINE_STDERR, rs)
+	}()
 	go m.waitProcess(info, rs)
 	return true, nil
 }
 
-// UNTESTED: requires live process stdout/stderr pipe; extract ProcessRunner interface to enable mocking.
+// readOutput drains r continuously until EOF using bufio.Reader so single lines
+// exceeding bufio.Scanner's 64 KiB token limit never abort reading and deadlock
+// the child JVM. Oversized lines are cleanly truncated for log emission.
 func (m *Manager) readOutput(serverID string, r io.Reader, lineType cloudv2.ConsoleLineType, rs *runningServer) {
+	if r == nil {
+		return
+	}
 	prof := profile.ForSoftware(rs.info.Software)
-	scanner := bufio.NewScanner(r)
-	for scanner.Scan() {
-		content := strings.TrimSpace(scanner.Text())
+	br := bufio.NewReaderSize(r, 8*1024)
+	var lineBuf []byte
+	truncated := false
+
+	flushLine := func() {
+		if len(lineBuf) == 0 && !truncated {
+			return
+		}
+		raw := string(lineBuf)
+		if truncated {
+			raw += " ... [truncated]"
+		}
+		lineBuf = lineBuf[:0]
+		truncated = false
+
+		content := strings.TrimSpace(raw)
 		if content == "" {
-			continue
+			return
 		}
 		m.emitConsole(ConsoleMessage{
 			ServerID: serverID, Timestamp: time.Now(), Type: lineType, Content: content,
@@ -487,10 +882,36 @@ func (m *Manager) readOutput(serverID string, r io.Reader, lineType cloudv2.Cons
 			}
 		}
 	}
+
+	for {
+		chunk, isPrefix, err := br.ReadLine()
+		if len(chunk) > 0 && !truncated {
+			remaining := maxConsoleLineBytes - len(lineBuf)
+			if len(chunk) <= remaining {
+				lineBuf = append(lineBuf, chunk...)
+			} else {
+				if remaining > 0 {
+					lineBuf = append(lineBuf, chunk[:remaining]...)
+				}
+				truncated = true
+			}
+		}
+		if !isPrefix {
+			flushLine()
+		}
+		if err != nil {
+			flushLine()
+			return
+		}
+	}
 }
 
-// UNTESTED: requires live JVM process lifecycle; extract ProcessRunner interface to enable mocking.
 func (m *Manager) waitProcess(info Info, rs *runningServer) {
+	// Honor os/exec.Cmd.StdoutPipe contract: drain stdout/stderr readers to EOF
+	// before calling cmd.Wait() so pipes are never closed prematurely.
+	if rs.ioWG != nil {
+		rs.ioWG.Wait()
+	}
 	err := rs.cmd.Wait()
 	exitCode := 0
 	if rs.cmd.ProcessState != nil {
@@ -542,7 +963,6 @@ func (m *Manager) waitProcess(info Info, rs *runningServer) {
 	m.emitStatus(StatusEvent{ServerID: info.ID, Status: status, ExitCode: &code})
 }
 
-// UNTESTED: requires live running process; covered by integration tests only.
 func (m *Manager) StopServer(serverID string, graceful bool) (bool, error) {
 	m.mu.Lock()
 	s, ok := m.servers[serverID]
@@ -583,14 +1003,11 @@ func (m *Manager) StopServer(serverID string, graceful bool) (bool, error) {
 			time.Sleep(250 * time.Millisecond)
 		}
 	}
-	// Only force-kill if the process is still alive after the graceful wait.
-	// Previously we always taskkill /F, and a flaky processAlive=false skipped the wait.
 	if processAlive(pid) {
 		log.Warn("graceful stop timed out; force-killing", "serverId", serverID, "pid", pid)
 		_ = terminateProcess(pid)
 		waitProcessExit(pid, 10*time.Second)
 	} else {
-		// Let waitProcess finish Cmd.Wait(); don't call Wait a second time.
 		waitProcessExit(pid, 10*time.Second)
 	}
 
@@ -625,7 +1042,6 @@ func tryAeroPluginShutdown(serverID string) {
 	time.Sleep(2 * time.Second)
 }
 
-// UNTESTED: requires signaling a real PID; covered by integration tests only.
 func (m *Manager) stopPID(serverID string, pid int, graceful bool) (bool, error) {
 	if pid == 0 || !processAlive(pid) {
 		m.mu.Lock()
@@ -659,7 +1075,6 @@ func (m *Manager) stopPID(serverID string, pid int, graceful bool) (bool, error)
 	return true, nil
 }
 
-// UNTESTED: requires live running process; covered by integration tests only.
 func (m *Manager) RestartServer(serverID string) (bool, error) {
 	m.mu.RLock()
 	s, ok := m.servers[serverID]

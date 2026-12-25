@@ -18,6 +18,8 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
 )
 
+var errSymlinkNotAllowed = errors.New("symlinks are not allowed in server snapshots")
+
 type Info struct {
 	ID         string    `json:"id"`
 	ServerID   string    `json:"serverId"`
@@ -30,7 +32,7 @@ type Info struct {
 
 type Options struct {
 	Compress      *bool
-	IncludeWorlds bool
+	IncludeWorlds *bool
 	IncludeLogs   bool
 	IncludeCache  bool
 }
@@ -150,7 +152,14 @@ func (m *Manager) CreateSnapshot(serverID, serverName string, opts *Options) (*I
 		size, err = m.createCompressedArchive(serverPath, snapshotPath, opts)
 	} else {
 		snapshotPath = filepath.Join(snapshotDir, snapshotID)
-		size, err = m.copyDirectory(serverPath, snapshotPath, opts)
+		tmpDir := snapshotPath + ".tmp"
+		size, err = m.copyDirectory(serverPath, tmpDir, opts)
+		if err != nil {
+			_ = os.RemoveAll(tmpDir)
+		} else if renameErr := os.Rename(tmpDir, snapshotPath); renameErr != nil {
+			_ = os.RemoveAll(tmpDir)
+			err = renameErr
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -168,31 +177,68 @@ func (m *Manager) CreateSnapshot(serverID, serverName string, opts *Options) (*I
 	return info, nil
 }
 
+// createCompressedArchive streams sourcePath directly into a temporary .tar.gz
+// archive via os.OpenRoot (rejecting symlinks and skipping ignored files), and
+// atomically renames it to archivePath only after all writers close cleanly.
+// Any partial archive is removed on error so corrupt snapshots are never listed.
 func (m *Manager) createCompressedArchive(sourcePath, archivePath string, opts *Options) (int64, error) {
-	tmpDir := archivePath + ".tmpdir"
-	if _, err := m.copyDirectory(sourcePath, tmpDir, opts); err != nil {
-		return 0, err
+	if st, err := os.Stat(archivePath); err == nil && st.IsDir() {
+		return 0, fmt.Errorf("archive path is a directory: %s", archivePath)
 	}
-	defer func() { _ = os.RemoveAll(tmpDir) }()
-
-	f, err := fsperm.CreateFile(archivePath)
+	srcLstat, err := os.Lstat(sourcePath)
 	if err != nil {
 		return 0, err
 	}
-	defer func() { _ = f.Close() }()
+	if srcLstat.Mode()&os.ModeSymlink != 0 {
+		return 0, errSymlinkNotAllowed
+	}
+
+	srcRoot, err := os.OpenRoot(sourcePath)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = srcRoot.Close() }()
+
+	tmpArchive := archivePath + ".tmp"
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpArchive)
+		}
+	}()
+
+	f, err := fsperm.CreateFile(tmpArchive)
+	if err != nil {
+		return 0, err
+	}
 	gw := gzip.NewWriter(f)
 	tw := tar.NewWriter(gw)
-	if err := addToTar(tw, tmpDir, ""); err != nil {
+
+	ignore := ignorePatterns(opts)
+	excludeWorlds := shouldExcludeWorlds(opts)
+	if err := addFilteredToTar(tw, srcRoot, sourcePath, "", ignore, excludeWorlds); err != nil {
 		_ = tw.Close()
 		_ = gw.Close()
+		_ = f.Close()
 		return 0, err
 	}
 	if err := tw.Close(); err != nil {
+		_ = gw.Close()
+		_ = f.Close()
 		return 0, err
 	}
 	if err := gw.Close(); err != nil {
+		_ = f.Close()
 		return 0, err
 	}
+	if err := f.Close(); err != nil {
+		return 0, err
+	}
+	if err := os.Rename(tmpArchive, archivePath); err != nil {
+		return 0, err
+	}
+	cleanupTmp = false
+
 	st, err := os.Stat(archivePath)
 	if err != nil {
 		return 0, err
@@ -200,42 +246,111 @@ func (m *Manager) createCompressedArchive(sourcePath, archivePath string, opts *
 	return st.Size(), nil
 }
 
-func addToTar(tw *tar.Writer, root, base string) error {
-	return filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+func isWorldDir(absDir string) bool {
+	if st, err := os.Lstat(filepath.Join(absDir, "level.dat")); err == nil && !st.IsDir() && st.Mode()&os.ModeSymlink == 0 {
+		return true
+	}
+	return false
+}
+
+func addFilteredToTar(tw *tar.Writer, srcRoot *os.Root, absRoot, relDir string, ignore []string, excludeWorlds bool) error {
+	curAbs := absRoot
+	if relDir != "" {
+		curAbs = filepath.Join(absRoot, filepath.FromSlash(relDir))
+	}
+	entries, err := os.ReadDir(curAbs)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Type()&os.ModeSymlink != 0 {
+			return errSymlinkNotAllowed
+		}
+		relPath := entry.Name()
+		if relDir != "" {
+			relPath = relDir + "/" + entry.Name()
+		}
+		if shouldIgnore(relPath, ignore) {
+			continue
+		}
+		childOSRel := filepath.FromSlash(relPath)
+		st, err := srcRoot.Lstat(childOSRel)
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(root, path)
+		if st.Mode()&os.ModeSymlink != 0 {
+			return errSymlinkNotAllowed
+		}
+		if st.IsDir() {
+			if excludeWorlds && relDir == "" && isWorldDir(filepath.Join(absRoot, childOSRel)) {
+				continue
+			}
+			hdr, err := tar.FileInfoHeader(st, "")
+			if err != nil {
+				return err
+			}
+			hdr.Name = relPath
+			if err := tw.WriteHeader(hdr); err != nil {
+				return err
+			}
+			if err := addFilteredToTar(tw, srcRoot, absRoot, relPath, ignore, excludeWorlds); err != nil {
+				return err
+			}
+			continue
+		}
+		hdr, err := tar.FileInfoHeader(st, "")
 		if err != nil {
 			return err
 		}
-		if rel == "." {
-			return nil
-		}
-		rel = filepath.ToSlash(rel)
-		hdr, err := tar.FileInfoHeader(info, "")
-		if err != nil {
-			return err
-		}
-		hdr.Name = rel
+		hdr.Name = relPath
 		if err := tw.WriteHeader(hdr); err != nil {
 			return err
 		}
-		if info.IsDir() {
-			return nil
-		}
-		f, err := os.Open(path)
+		f, err := srcRoot.Open(childOSRel)
 		if err != nil {
 			return err
 		}
-		defer func() { _ = f.Close() }()
-		_, err = io.Copy(tw, f)
+		_, copyErr := io.Copy(tw, f)
+		_ = f.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+	}
+	return nil
+}
+
+func addToTar(tw *tar.Writer, root, _ string) error {
+	lstat, err := os.Lstat(root)
+	if err != nil {
 		return err
-	})
+	}
+	if lstat.Mode()&os.ModeSymlink != 0 {
+		return errSymlinkNotAllowed
+	}
+	srcRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = srcRoot.Close() }()
+	return addFilteredToTar(tw, srcRoot, root, "", nil, false)
 }
 
 func (m *Manager) copyDirectory(sourcePath, destPath string, opts *Options) (int64, error) {
+	lstat, err := os.Lstat(sourcePath)
+	if err != nil {
+		return 0, err
+	}
+	if lstat.Mode()&os.ModeSymlink != 0 {
+		return 0, errSymlinkNotAllowed
+	}
+	srcRoot, err := os.OpenRoot(sourcePath)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = srcRoot.Close() }()
+
 	ignore := ignorePatterns(opts)
+	excludeWorlds := shouldExcludeWorlds(opts)
 	var total int64
 	if err := fsperm.MkdirAll(destPath); err != nil {
 		return 0, err
@@ -247,27 +362,39 @@ func (m *Manager) copyDirectory(sourcePath, destPath string, opts *Options) (int
 			return err
 		}
 		for _, entry := range entries {
+			if entry.Type()&os.ModeSymlink != 0 {
+				return errSymlinkNotAllowed
+			}
 			srcPath := filepath.Join(src, entry.Name())
-			destPath := filepath.Join(dest, entry.Name())
+			dstPath := filepath.Join(dest, entry.Name())
 			relPath := filepath.ToSlash(filepath.Join(rel, entry.Name()))
 			if shouldIgnore(relPath, ignore) {
 				continue
 			}
-			if entry.IsDir() {
-				if err := fsperm.MkdirAll(destPath); err != nil {
+			osRel := filepath.FromSlash(relPath)
+			st, err := srcRoot.Lstat(osRel)
+			if err != nil {
+				return err
+			}
+			if st.Mode()&os.ModeSymlink != 0 {
+				return errSymlinkNotAllowed
+			}
+			if st.IsDir() {
+				if excludeWorlds && rel == "" && isWorldDir(srcPath) {
+					continue
+				}
+				if err := fsperm.MkdirAll(dstPath); err != nil {
 					return err
 				}
-				if err := walk(srcPath, destPath, relPath); err != nil {
+				if err := walk(srcPath, dstPath, relPath); err != nil {
 					return err
 				}
 			} else {
-				if err := copyFile(srcPath, destPath); err != nil {
+				written, err := copyFileFromRoot(srcRoot, osRel, dstPath)
+				if err != nil {
 					return err
 				}
-				st, _ := os.Stat(srcPath)
-				if st != nil {
-					total += st.Size()
-				}
+				total += written
 			}
 		}
 		return nil
@@ -275,19 +402,70 @@ func (m *Manager) copyDirectory(sourcePath, destPath string, opts *Options) (int
 	return total, walk(sourcePath, destPath, "")
 }
 
+func copyFileFromRoot(srcRoot *os.Root, rel, dst string) (int64, error) {
+	st, err := srcRoot.Lstat(rel)
+	if err != nil {
+		return 0, err
+	}
+	if st.Mode()&os.ModeSymlink != 0 {
+		return 0, errSymlinkNotAllowed
+	}
+	in, err := srcRoot.Open(rel)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = in.Close() }()
+	if err := fsperm.MkdirAll(filepath.Dir(dst)); err != nil {
+		return 0, err
+	}
+	out, err := fsperm.CreateFile(dst)
+	if err != nil {
+		return 0, err
+	}
+	n, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return 0, copyErr
+	}
+	if closeErr != nil {
+		return 0, closeErr
+	}
+	return n, nil
+}
+
 func copyFile(src, dst string) error {
-	return fsperm.CopyFile(src, dst)
+	linfo, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	if linfo.Mode()&os.ModeSymlink != 0 {
+		return errSymlinkNotAllowed
+	}
+	srcRoot, err := os.OpenRoot(filepath.Dir(src))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = srcRoot.Close() }()
+	_, err = copyFileFromRoot(srcRoot, filepath.Base(src), dst)
+	return err
+}
+
+func shouldExcludeWorlds(opts *Options) bool {
+	return opts != nil && opts.IncludeWorlds != nil && !*opts.IncludeWorlds
 }
 
 func ignorePatterns(opts *Options) []string {
 	var patterns []string
+	if shouldExcludeWorlds(opts) {
+		patterns = append(patterns, "world/", "world_nether/", "world_the_end/")
+	}
 	if opts == nil || !opts.IncludeLogs {
 		patterns = append(patterns, "logs/", "*.log")
 	}
 	if opts == nil || !opts.IncludeCache {
 		patterns = append(patterns, "cache/", ".cache/", "tmp/", "temp/")
 	}
-	patterns = append(patterns, "server.pid", "*.lock", ".tmp", "session.lock")
+	patterns = append(patterns, "server.pid", ".aelion-runtime.ae", "*.lock", ".tmp", "session.lock")
 	return patterns
 }
 
@@ -312,6 +490,32 @@ func shouldIgnore(relPath string, patterns []string) bool {
 	return false
 }
 
+func isValidSnapshotID(snapshotID string) bool {
+	if snapshotID == "" || snapshotID == "." || snapshotID == ".." {
+		return false
+	}
+	if strings.ContainsAny(snapshotID, `/\`) || strings.ContainsRune(snapshotID, '\x00') || strings.Contains(snapshotID, "..") {
+		return false
+	}
+	return true
+}
+
+func findExactSnapshotEntry(files []os.DirEntry, snapshotID string) (os.DirEntry, bool) {
+	if !isValidSnapshotID(snapshotID) {
+		return nil, false
+	}
+	tarName := snapshotID + ".tar.gz"
+	for _, f := range files {
+		if f.Name() == snapshotID || f.Name() == tarName {
+			return f, true
+		}
+	}
+	return nil, false
+}
+
+// RestoreSnapshot extracts the snapshot into a sibling staging directory first,
+// verifies full extraction succeeds, and only then swaps the live server
+// directory (with rollback if the swap fails).
 func (m *Manager) RestoreSnapshot(serverID, snapshotID string) error {
 	snapshotDir := filepath.Join(config.C.Paths.Backups, serverID)
 	serverPath := filepath.Join(config.C.Paths.Servers, serverID)
@@ -319,41 +523,76 @@ func (m *Manager) RestoreSnapshot(serverID, snapshotID string) error {
 	if err != nil {
 		return err
 	}
-	var snapshotFile string
-	for _, f := range files {
-		if strings.HasPrefix(f.Name(), snapshotID) {
-			snapshotFile = f.Name()
-			break
-		}
-	}
-	if snapshotFile == "" {
+	entry, found := findExactSnapshotEntry(files, snapshotID)
+	if !found {
 		return fmt.Errorf("snapshot not found: %s", snapshotID)
 	}
+	snapshotFile := entry.Name()
 	snapshotPath := filepath.Join(snapshotDir, snapshotFile)
 	isCompressed := strings.HasSuffix(snapshotFile, ".tar.gz")
 	log.Info("restoring snapshot", "serverId", serverID, "snapshotId", snapshotID)
 	if m.onRestoreStarted != nil {
 		m.onRestoreStarted(serverID, snapshotID)
 	}
-	_ = os.RemoveAll(serverPath)
-	if err := fsperm.MkdirAll(serverPath); err != nil {
+
+	fail := func(err error) error {
 		if m.onRestoreFailed != nil {
 			m.onRestoreFailed(serverID, snapshotID, err)
 		}
 		return err
 	}
+
+	serversRoot := filepath.Dir(serverPath)
+	if err := fsperm.MkdirAll(serversRoot); err != nil {
+		return fail(err)
+	}
+	stageDir, err := os.MkdirTemp(serversRoot, ".restore-stage-*")
+	if err != nil {
+		return fail(err)
+	}
+	cleanupStage := true
+	defer func() {
+		if cleanupStage {
+			_ = os.RemoveAll(stageDir)
+		}
+	}()
+	fsperm.ChmodDir(stageDir)
+
 	var restoreErr error
 	if isCompressed {
-		restoreErr = extractTarGz(snapshotPath, serverPath)
+		restoreErr = extractTarGz(snapshotPath, stageDir)
 	} else {
-		_, restoreErr = m.copyDirectory(snapshotPath, serverPath, &Options{IncludeLogs: true, IncludeCache: true})
+		_, restoreErr = m.copyDirectory(snapshotPath, stageDir, &Options{
+			IncludeWorlds: boolPtr(true),
+			IncludeLogs:   true,
+			IncludeCache:  true,
+		})
 	}
 	if restoreErr != nil {
-		if m.onRestoreFailed != nil {
-			m.onRestoreFailed(serverID, snapshotID, restoreErr)
-		}
-		return restoreErr
+		return fail(restoreErr)
 	}
+
+	// Atomically swap staged restore into place; roll back on swap error.
+	if _, statErr := os.Lstat(serverPath); statErr == nil {
+		backupPath := filepath.Join(serversRoot, fmt.Sprintf(".restore-prev-%s-%d", serverID, time.Now().UnixNano()))
+		if err := os.Rename(serverPath, backupPath); err != nil {
+			return fail(err)
+		}
+		if err := os.Rename(stageDir, serverPath); err != nil {
+			_ = os.Rename(backupPath, serverPath)
+			return fail(err)
+		}
+		cleanupStage = false
+		_ = os.RemoveAll(backupPath)
+	} else if os.IsNotExist(statErr) {
+		if err := os.Rename(stageDir, serverPath); err != nil {
+			return fail(err)
+		}
+		cleanupStage = false
+	} else {
+		return fail(statErr)
+	}
+
 	if m.onRestoreDone != nil {
 		m.onRestoreDone(serverID, snapshotID)
 	}
@@ -381,19 +620,22 @@ func (m *Manager) ListSnapshots(serverID string) ([]Info, error) {
 	}
 	var out []Info
 	for _, entry := range entries {
-		if entry.IsDir() && !strings.HasSuffix(entry.Name(), ".tar.gz") {
+		name := entry.Name()
+		if strings.HasSuffix(name, ".tmp") || strings.HasSuffix(name, ".tmpdir") {
+			continue
+		}
+		if entry.IsDir() && !strings.HasSuffix(name, ".tar.gz") {
 			info, err := entry.Info()
 			if err != nil {
 				continue
 			}
 			out = append(out, Info{
-				ID: entry.Name(), ServerID: serverID, Timestamp: info.ModTime(),
-				Size: info.Size(), Compressed: false, Path: filepath.Join(snapshotDir, entry.Name()),
+				ID: name, ServerID: serverID, Timestamp: info.ModTime(),
+				Size: info.Size(), Compressed: false, Path: filepath.Join(snapshotDir, name),
 			})
 			continue
 		}
 		if entry.Type().IsRegular() {
-			name := entry.Name()
 			isCompressed := strings.HasSuffix(name, ".tar.gz")
 			id := name
 			if isCompressed {
@@ -423,25 +665,24 @@ func (m *Manager) DeleteSnapshot(serverID, snapshotID string) error {
 	if err != nil {
 		return err
 	}
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), snapshotID) {
-			path := filepath.Join(snapshotDir, entry.Name())
-			if entry.IsDir() {
-				err = os.RemoveAll(path)
-			} else {
-				err = os.Remove(path)
-			}
-			if err != nil {
-				return err
-			}
-			log.Info("deleted snapshot", "snapshotId", snapshotID, "serverId", serverID)
-			if m.onDeleted != nil {
-				m.onDeleted(serverID, snapshotID)
-			}
-			return nil
-		}
+	entry, found := findExactSnapshotEntry(entries, snapshotID)
+	if !found {
+		return fmt.Errorf("snapshot not found: %s", snapshotID)
 	}
-	return fmt.Errorf("snapshot not found: %s", snapshotID)
+	path := filepath.Join(snapshotDir, entry.Name())
+	if entry.IsDir() {
+		err = os.RemoveAll(path)
+	} else {
+		err = os.Remove(path)
+	}
+	if err != nil {
+		return err
+	}
+	log.Info("deleted snapshot", "snapshotId", snapshotID, "serverId", serverID)
+	if m.onDeleted != nil {
+		m.onDeleted(serverID, snapshotID)
+	}
+	return nil
 }
 
 func (m *Manager) GetSnapshotStats(serverID string) (count int, totalSize int64, err error) {
