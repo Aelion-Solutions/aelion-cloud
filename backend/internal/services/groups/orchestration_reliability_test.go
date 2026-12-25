@@ -383,6 +383,21 @@ func TestStuckTransitionalMembersRecoveredByGuard(t *testing.T) {
 	if members[1].Status != db.ServerStatusSTARTING {
 		t.Fatalf("live-running server should NOT be marked ERROR, got %s", members[1].Status)
 	}
+
+	// Pass 4: live-stopped STOPPING server recovers to STOPPED, and stuck RESTARTING recovers to ERROR.
+	extra := []db.ListGroupServersForScalerRow{
+		{ID: "s-stop-dead", NodeID: "n1", Status: db.ServerStatusSTOPPING, CurrentPlayers: 0, ManagementType: db.ServerManagementTypeGROUP},
+		{ID: "s-restart", NodeID: "n1", Status: db.ServerStatusRESTARTING, ManagementType: db.ServerManagementTypeGROUP},
+		{ID: "s-run-ok", NodeID: "n1", Status: db.ServerStatusRUNNING, ManagementType: db.ServerManagementTypeGROUP},
+	}
+	scaler.recoverStuckTransitionalMembers(context.Background(), "g1", extra, rt, now)
+	scaler.recoverStuckTransitionalMembers(context.Background(), "g1", extra, rt, now.Add(6*time.Minute))
+	if extra[0].Status != db.ServerStatusSTOPPED {
+		t.Fatalf("expected live-stopped STOPPING server recovered to STOPPED, got %s", extra[0].Status)
+	}
+	if extra[1].Status != db.ServerStatusERROR {
+		t.Fatalf("expected stuck RESTARTING server recovered to ERROR, got %s", extra[1].Status)
+	}
 }
 
 func TestNodeLifecycleSkipsConnectedNodeAndChecksTimerIdentity(t *testing.T) {

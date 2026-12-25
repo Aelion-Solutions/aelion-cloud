@@ -289,7 +289,34 @@ func TestAllocateExtraPortRaceSafetyAndConflictRetry(t *testing.T) {
 		t.Fatalf("expected 1 GetNodeResourcesByNodeID query, got %d", stubSingle.getNodeResCalled)
 	}
 
-	// 5. Cancelled context returns error cleanly.
+	// 5. Non-unique DB error fails immediately without retrying; repeated 23505 exhausts attempts cleanly.
+	dbFailAttempts := 0
+	stubDBErr := &portStubDB{
+		res:     &db.NodeResource{NodeID: "n-err", PortRangeStart: 25910, PortRangeEnd: 25920, ReservedPorts: []byte("[]")},
+		servers: map[string]db.Server{"srv-1": {ID: "srv-1", NodeID: "n-err"}},
+		createErrFn: func(int32, string) error {
+			dbFailAttempts++
+			return errors.New("connection lost")
+		},
+	}
+	if _, err := AllocateExtraPort(ctx, db.New(stubDBErr), "srv-1", nil); err == nil || dbFailAttempts != 1 {
+		t.Fatalf("expected immediate failure on non-unique DB error (attempts=%d), got %+v", dbFailAttempts, err)
+	}
+
+	exhaustAttempts := 0
+	stubExhaust := &portStubDB{
+		res:     &db.NodeResource{NodeID: "n-exh", PortRangeStart: 25930, PortRangeEnd: 25960, ReservedPorts: []byte("[]")},
+		servers: map[string]db.Server{"srv-1": {ID: "srv-1", NodeID: "n-exh"}},
+		createErrFn: func(int32, string) error {
+			exhaustAttempts++
+			return &pgconn.PgError{Code: pgUniqueViolationCode, ConstraintName: "server_port_allocations_node_id_port_key"}
+		},
+	}
+	if _, err := AllocateExtraPort(ctx, db.New(stubExhaust), "srv-1", nil); err == nil || exhaustAttempts != maxPortAllocAttempts {
+		t.Fatalf("expected %d attempts on repeated port conflict, got %d err=%+v", maxPortAllocAttempts, exhaustAttempts, err)
+	}
+
+	// 6. Cancelled context returns error cleanly.
 	cCtx, cancel := context.WithCancel(ctx)
 	cancel()
 	if _, err := AllocateExtraPort(cCtx, q, "srv-1", nil); err == nil || err.Code != "PORT_ALLOC_ERROR" {

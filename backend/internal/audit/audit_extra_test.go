@@ -258,7 +258,26 @@ func TestAuditLoggerBoundedWorkersBackpressureAndDrain(t *testing.T) {
 		t.Fatalf("expected 1 in-flight + 2 queued = 3 writes (3 dropped), got %d", got)
 	}
 
-	// 3. Nil logger Close is safe no-op.
+	// 3. Close returns context error when workers do not drain before deadline.
+	gate2 := make(chan struct{})
+	entered2 := make(chan struct{}, 1)
+	slowCloseDB := &gatedAuditDB{gate: gate2, entered: entered2}
+	timeoutLogger := newWithLimits(db.New(slowCloseDB), 4, 1)
+	timeoutLogger.Log(Entry{Action: "SLOW", Resource: "server"})
+	<-entered2
+	shortCtx, shortCancel := context.WithTimeout(context.Background(), 15*time.Millisecond)
+	defer shortCancel()
+	if err := timeoutLogger.Close(shortCtx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected DeadlineExceeded on Close timeout, got %v", err)
+	}
+	close(gate2)
+
+	// 4. Nil store / nil logger Close are safe no-ops.
+	nilStoreLogger := New(nil)
+	nilStoreLogger.Log(Entry{Action: "NOOP", Resource: "system"})
+	if err := nilStoreLogger.Close(context.Background()); err != nil {
+		t.Fatalf("nil-store Close error: %v", err)
+	}
 	var nilLogger *Logger
 	if err := nilLogger.Close(context.Background()); err != nil {
 		t.Fatalf("nil Close error: %v", err)

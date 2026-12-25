@@ -86,11 +86,18 @@ func (s *BackupScheduler) tick(ctx context.Context) {
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	for _, row := range due {
+		if ctx.Err() != nil {
+			break
+		}
 		select {
 		case <-ctx.Done():
 			wg.Wait()
 			return
 		case sem <- struct{}{}:
+		}
+		if ctx.Err() != nil {
+			<-sem
+			break
 		}
 		wg.Add(1)
 		go func(r db.ListServersWithSnapshotScheduleEnabledRow) {

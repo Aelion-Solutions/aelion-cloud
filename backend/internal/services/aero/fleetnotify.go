@@ -134,11 +134,18 @@ func (s *Service) pushFleetNotifyAsync(ctx context.Context, event servers.FleetN
 		if !serverguards.IsProxySoftware(mappers.ServerSoftwareFromDb(string(proxy.Software))) {
 			continue
 		}
+		if ctx.Err() != nil {
+			break
+		}
 		select {
 		case <-ctx.Done():
 			wg.Wait()
 			return
 		case proxySem <- struct{}{}:
+		}
+		if ctx.Err() != nil {
+			<-proxySem
+			break
 		}
 		wg.Add(1)
 		go func(proxy db.ListRunningProxiesByOwnerRow) {
