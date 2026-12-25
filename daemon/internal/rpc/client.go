@@ -7,7 +7,9 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -161,8 +163,9 @@ func NewDaemonClient(nodeID, privateKey, backendURL string) cloudv2connect.Daemo
 type eventQueue struct {
 	ch           chan *services.DaemonEvent
 	done         chan struct{}
+	closeOnce    sync.Once
 	name         string
-	droppedTotal uint64
+	droppedTotal atomic.Uint64
 }
 
 func newEventQueue(name string, capacity int) *eventQueue {
@@ -172,25 +175,34 @@ func newEventQueue(name string, capacity int) *eventQueue {
 	return &eventQueue{ch: make(chan *services.DaemonEvent, capacity), done: make(chan struct{}), name: name}
 }
 
+func (q *eventQueue) isClosed() bool {
+	select {
+	case <-q.done:
+		return true
+	default:
+		return false
+	}
+}
+
 // pushDroppable drops the oldest event when full (telemetry only).
-func (q *eventQueue) pushDroppable(ev *services.DaemonEvent) {
+// Returns true if enqueued, false if the queue is closed.
+func (q *eventQueue) pushDroppable(ev *services.DaemonEvent) bool {
 	for {
+		if q.isClosed() {
+			return false
+		}
 		select {
 		case q.ch <- ev:
-			return
-		case <-q.done:
-			return
+			return true
 		default:
 			select {
 			case dropped := <-q.ch:
-				q.droppedTotal++
+				total := q.droppedTotal.Add(1)
 				log.Warn("event queue full, dropping event",
 					"kind", q.name,
-					"droppedTotal", q.droppedTotal,
+					"droppedTotal", total,
 					"droppedEvent", eventKind(dropped),
 				)
-			case <-q.done:
-				return
 			default:
 			}
 		}
@@ -199,15 +211,23 @@ func (q *eventQueue) pushDroppable(ev *services.DaemonEvent) {
 
 // pushBlocking never drops (control plane). Blocks until the drain loop frees
 // space or the queue is shut down, so a dead send loop cannot stall handlers.
-func (q *eventQueue) pushBlocking(ev *services.DaemonEvent) {
+// Returns true if enqueued, false if the queue is closed.
+func (q *eventQueue) pushBlocking(ev *services.DaemonEvent) bool {
+	if q.isClosed() {
+		return false
+	}
 	select {
 	case q.ch <- ev:
+		return true
 	case <-q.done:
+		return false
 	}
 }
 
 func (q *eventQueue) close() {
-	close(q.done)
+	q.closeOnce.Do(func() {
+		close(q.done)
+	})
 }
 
 func (q *eventQueue) buffered() int {
@@ -269,7 +289,9 @@ func eventKind(ev *services.DaemonEvent) string {
 func (m *egressMux) push(ev *services.DaemonEvent) {
 	if isControlPlaneEvent(ev) {
 		m.controlOutstanding.Add(1)
-		m.control.pushBlocking(ev)
+		if !m.control.pushBlocking(ev) {
+			m.controlOutstanding.Add(-1)
+		}
 		return
 	}
 	m.telemetry.pushDroppable(ev)
@@ -288,42 +310,52 @@ func (m *egressMux) close() {
 	m.telemetry.close()
 }
 
+func recvOrCanceled(ev *services.DaemonEvent, ok bool) (*services.DaemonEvent, error) {
+	if !ok {
+		return nil, context.Canceled
+	}
+	return ev, nil
+}
+
 func (m *egressMux) next(ctx context.Context) (*services.DaemonEvent, error) {
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case ev, ok := <-m.control.ch:
-			if !ok {
-				return nil, context.Canceled
-			}
-			return ev, nil
-		default:
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case ev, ok := <-m.control.ch:
-				if !ok {
-					return nil, context.Canceled
-				}
-				return ev, nil
-			case ev, ok := <-m.telemetry.ch:
-				if !ok {
-					return nil, context.Canceled
-				}
-				return ev, nil
-			}
-		}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if m.control.isClosed() || m.telemetry.isClosed() {
+		return nil, context.Canceled
+	}
+	select {
+	case ev, ok := <-m.control.ch:
+		return recvOrCanceled(ev, ok)
+	default:
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-m.control.done:
+		return nil, context.Canceled
+	case <-m.telemetry.done:
+		return nil, context.Canceled
+	case ev, ok := <-m.control.ch:
+		return recvOrCanceled(ev, ok)
+	case ev, ok := <-m.telemetry.ch:
+		return recvOrCanceled(ev, ok)
 	}
 }
 
+var sendEOFGrace = 2 * time.Second
+
 type daemonSession struct {
-	mu        sync.Mutex
-	connected bool
-	aborted   bool
-	cancel    context.CancelFunc
-	queue     *egressMux
-	unbind    func()
+	mu                 sync.Mutex
+	connected          bool
+	aborted            bool
+	disconnectNotified bool
+	cancel             context.CancelFunc
+	queue              *egressMux
+	unbind             func()
+	teardownOnce       sync.Once
+	recvDone           chan struct{}
+	sendDone           chan struct{}
 }
 
 func (s *daemonSession) IsConnected() bool {
@@ -332,22 +364,57 @@ func (s *daemonSession) IsConnected() bool {
 	return s.connected && !s.aborted
 }
 
-func (s *daemonSession) Disconnect() error {
+func (s *daemonSession) isAborted() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.aborted
+}
+
+func (s *daemonSession) markAborted() {
 	s.mu.Lock()
 	s.aborted = true
 	s.connected = false
-	cancel := s.cancel
-	unbind := s.unbind
 	s.mu.Unlock()
-	if cancel != nil {
-		cancel()
+}
+
+func (s *daemonSession) teardown() {
+	s.teardownOnce.Do(func() {
+		s.mu.Lock()
+		cancel := s.cancel
+		unbind := s.unbind
+		s.cancel = nil
+		s.unbind = nil
+		s.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		if s.queue != nil {
+			s.queue.close()
+		}
+		if unbind != nil {
+			unbind()
+		}
+	})
+}
+
+func (s *daemonSession) handleTransportError(err error, opts StartSessionOptions) {
+	s.mu.Lock()
+	alreadyHandled := s.aborted || s.disconnectNotified
+	s.connected = false
+	if !alreadyHandled {
+		s.disconnectNotified = true
 	}
-	if unbind != nil {
-		unbind()
+	s.mu.Unlock()
+
+	s.teardown()
+	if !alreadyHandled {
+		handleDisconnect(err, opts)
 	}
-	if s.queue != nil {
-		s.queue.close()
-	}
+}
+
+func (s *daemonSession) Disconnect() error {
+	s.markAborted()
+	s.teardown()
 	return nil
 }
 
@@ -364,7 +431,111 @@ func (s *daemonSession) FlushControl(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-s.queue.control.done:
+			return context.Canceled
 		case <-ticker.C:
+		}
+	}
+}
+
+func isMarshalSendError(err error) bool {
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "invalid utf-8") || strings.Contains(msg, "marshal message")
+}
+
+func (s *daemonSession) waitReceiveExit(grace time.Duration) bool {
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	select {
+	case <-s.recvDone:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+func (s *daemonSession) runReceiveLoop(
+	ctx context.Context,
+	stream *connect.BidiStreamForClient[services.DaemonEvent, services.ControlEvent],
+	nodeID, privateKey, backendURL string,
+	controlSem chan struct{},
+	opts StartSessionOptions,
+) {
+	defer close(s.recvDone)
+	for {
+		ev, err := stream.Receive()
+		if err != nil {
+			s.handleTransportError(err, opts)
+			return
+		}
+		dispatchCtx := &DispatchContext{
+			NodeID: nodeID, PrivateKey: privateKey, BackendURL: backendURL,
+			Push: s.queue.push,
+			OnAuthRevoked: func(reason string) {
+				s.markAborted()
+				if opts.OnAuthError != nil {
+					opts.OnAuthError(reason)
+				}
+			},
+		}
+		select {
+		case controlSem <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+		go func(e *services.ControlEvent) {
+			defer func() { <-controlSem }()
+			if err := HandleControlEvent(ctx, e, dispatchCtx); err != nil {
+				log.Error("control event handler failed", "error", err)
+			}
+		}(ev)
+	}
+}
+
+type sessionSender interface {
+	Send(*services.DaemonEvent) error
+	CloseRequest() error
+}
+
+func (s *daemonSession) runSendLoop(
+	ctx context.Context,
+	stream sessionSender,
+	opts StartSessionOptions,
+) {
+	defer close(s.sendDone)
+	for {
+		ev, err := s.queue.next(ctx)
+		if err != nil {
+			_ = stream.CloseRequest()
+			return
+		}
+		control := isControlPlaneEvent(ev)
+		if err := stream.Send(ev); err != nil {
+			if control {
+				s.queue.noteControlSent()
+			}
+			// Marshal failures (e.g. invalid UTF-8 in a console line) must not
+			// tear down the whole RPC session - skip the bad event and continue.
+			if isMarshalSendError(err) {
+				log.Error("skipping unmarshallable daemon event", "error", err)
+				continue
+			}
+			_ = stream.CloseRequest()
+			if s.isAborted() || ctx.Err() != nil {
+				return
+			}
+			log.Error("failed to send daemon event", "error", err)
+			// Connect-RPC Send returns io.EOF when the server closes the stream;
+			// the typed connect.Error arrives via stream.Receive(). Give the
+			// receive loop a brief window to report the exact error before tearing down.
+			if errors.Is(err, io.EOF) && s.waitReceiveExit(sendEOFGrace) {
+				return
+			}
+			s.handleTransportError(err, opts)
+			return
+		}
+		if control {
+			s.queue.noteControlSent()
 		}
 	}
 }
@@ -385,76 +556,18 @@ func StartSession(nodeID, privateKey, backendURL string, opts StartSessionOption
 	const maxConcurrentControlHandlers = 16
 	controlSem := make(chan struct{}, maxConcurrentControlHandlers)
 
-	sess := &daemonSession{cancel: cancel, queue: queue, connected: true}
+	sess := &daemonSession{
+		cancel:    cancel,
+		queue:     queue,
+		connected: true,
+		recvDone:  make(chan struct{}),
+		sendDone:  make(chan struct{}),
+	}
 	sess.unbind = bindServiceEvents(nodeID, queue.push)
 
 	stream := client.Session(ctx)
-	unbindRecv := make(chan struct{})
-
-	go func() {
-		defer close(unbindRecv)
-		for {
-			ev, err := stream.Receive()
-			if err != nil {
-				if !sess.aborted {
-					sess.mu.Lock()
-					sess.connected = false
-					sess.mu.Unlock()
-					handleDisconnect(err, opts)
-				}
-				return
-			}
-			dispatchCtx := &DispatchContext{
-				NodeID: nodeID, PrivateKey: privateKey, BackendURL: backendURL,
-				Push: queue.push,
-				OnAuthRevoked: func(reason string) {
-					sess.aborted = true
-					if opts.OnAuthError != nil {
-						opts.OnAuthError(reason)
-					}
-				},
-			}
-			controlSem <- struct{}{}
-			go func(e *services.ControlEvent) {
-				defer func() { <-controlSem }()
-				if err := HandleControlEvent(ctx, e, dispatchCtx); err != nil {
-					log.Error("control event handler failed", "error", err)
-				}
-			}(ev)
-		}
-	}()
-
-	go func() {
-		for {
-			ev, err := queue.next(ctx)
-			if err != nil {
-				_ = stream.CloseRequest()
-				return
-			}
-			control := isControlPlaneEvent(ev)
-			if err := stream.Send(ev); err != nil {
-				if control {
-					queue.noteControlSent()
-				}
-				// Marshal failures (e.g. invalid UTF-8 in a console line) must not
-				// tear down the whole RPC session - skip the bad event and continue.
-				msg := strings.ToLower(err.Error())
-				if strings.Contains(msg, "invalid utf-8") || strings.Contains(msg, "marshal message") {
-					log.Error("skipping unmarshallable daemon event", "error", err)
-					continue
-				}
-				log.Error("failed to send daemon event", "error", err)
-				// Tear down the session so blocked control handlers and background
-				// loops observe the disconnect instead of waiting forever.
-				_ = sess.Disconnect()
-				_ = stream.CloseRequest()
-				return
-			}
-			if control {
-				queue.noteControlSent()
-			}
-		}
-	}()
+	go sess.runReceiveLoop(ctx, stream, nodeID, privateKey, backendURL, controlSem, opts)
+	go sess.runSendLoop(ctx, stream, opts)
 
 	sftpsvc.Default.SetLoginReporter(func(username string) {
 		queue.push(&services.DaemonEvent{

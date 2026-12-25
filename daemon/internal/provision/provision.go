@@ -61,6 +61,7 @@ type TemplateApplyProgress struct {
 
 type Manager struct {
 	mu         sync.Mutex
+	cbMu       sync.RWMutex
 	inProgress map[string]struct{}
 	onProgress func(SetupProgress)
 }
@@ -68,12 +69,17 @@ type Manager struct {
 var Default = &Manager{inProgress: make(map[string]struct{})}
 
 func (m *Manager) SetProgressHandler(h func(SetupProgress)) {
+	m.cbMu.Lock()
 	m.onProgress = h
+	m.cbMu.Unlock()
 }
 
 func (m *Manager) emitProgress(p SetupProgress) {
-	if m.onProgress != nil {
-		m.onProgress(p)
+	m.cbMu.RLock()
+	fn := m.onProgress
+	m.cbMu.RUnlock()
+	if fn != nil {
+		fn(p)
 	}
 	log.Debug("server setup progress", "serverId", p.ServerID, "stage", p.Stage, "progress", p.Progress)
 }

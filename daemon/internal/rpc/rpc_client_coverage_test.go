@@ -258,8 +258,8 @@ func TestEventQueueEgressMuxAndEventKind(t *testing.T) {
 	q := newEventQueue("test", 0)
 	q.pushDroppable(&services.DaemonEvent{Event: &services.DaemonEvent_Heartbeat{Heartbeat: &cloudv2.NodeHeartbeat{}}})
 	q.pushDroppable(&services.DaemonEvent{Event: &services.DaemonEvent_Heartbeat{Heartbeat: &cloudv2.NodeHeartbeat{}}})
-	if q.buffered() != 1 || q.droppedTotal == 0 {
-		t.Fatalf("buffered=%d dropped=%d", q.buffered(), q.droppedTotal)
+	if q.buffered() != 1 || q.droppedTotal.Load() == 0 {
+		t.Fatalf("buffered=%d dropped=%d", q.buffered(), q.droppedTotal.Load())
 	}
 	q.close()
 	// Push after close returns without blocking.
