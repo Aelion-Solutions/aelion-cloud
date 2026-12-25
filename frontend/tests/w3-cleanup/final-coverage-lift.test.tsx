@@ -100,9 +100,11 @@ describe('Final tail coverage lift (dialogs, plugins, groups, account, roles)', 
     fireEvent.keyDown(document.activeElement || document.body, { key: 'Escape' })
 
     const badge = screen.getByText('Node-Alpha').closest('[data-slot="badge"]')
+    expect(badge).not.toBeNull()
     const xIcon = badge?.querySelector('svg')
     if (xIcon) {
       fireEvent.click(xIcon)
+      expect(screen.queryByText('Node-Alpha')).not.toBeInTheDocument()
     }
 
     // Click memory & player preset buttons and update JVM args
@@ -113,6 +115,7 @@ describe('Final tail coverage lift (dialogs, plugins, groups, account, roles)', 
 
     const jvmInput = screen.getByLabelText(/Default JVM Arguments/i)
     fireEvent.change(jvmInput, { target: { value: '-XX:+UseG1GC' } })
+    expect(jvmInput).toHaveValue('-XX:+UseG1GC')
   })
 
   it('exercises EditGroupDialog presets, switches, and cancel', async () => {
