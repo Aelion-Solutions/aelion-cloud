@@ -8,12 +8,12 @@
     "generate": "node generate-all.mjs"
   },
   "dependencies": {
-    "@typespec/compiler": "^1.6.0",
-    "@typespec/http": "^1.6.0",
-    "@typespec/json-schema": "^1.6.0",
-    "@typespec/openapi": "^1.6.0",
-    "@typespec/openapi3": "^1.6.0",
-    "@typespec/protobuf": "^0.84.0",
+    "@typespec/compiler": "^1.19.0",
+    "@typespec/http": "^1.19.0",
+    "@typespec/json-schema": "^1.19.0",
+    "@typespec/openapi": "^1.19.0",
+    "@typespec/openapi3": "^1.19.0",
+    "@typespec/protobuf": "^0.89.0",
     "js-yaml": "^5.2.3"
   }
 }
