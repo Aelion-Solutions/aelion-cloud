@@ -216,4 +216,11 @@ func TestLocalDevDefaultsMatchCompose(t *testing.T) {
 	if len(cfg.Server.TrustedProxies) != 2 || cfg.Server.TrustedProxies[0] != "127.0.0.1" || cfg.Server.TrustedProxies[1] != "10.0.0.0/8" {
 		t.Fatalf("unexpected TrustedProxies: %v", cfg.Server.TrustedProxies)
 	}
+
+	if got := defaultDatabaseURL(EnvProduction); got != "" {
+		t.Fatalf("expected empty production Database.URL default, got %q", got)
+	}
+	if got := defaultRedisURL(EnvProduction); got != "" {
+		t.Fatalf("expected empty production Redis.URL default, got %q", got)
+	}
 }
