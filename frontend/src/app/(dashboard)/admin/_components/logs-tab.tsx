@@ -1,9 +1,9 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { format, subDays, endOfDay } from 'date-fns'
 import { api } from '@/lib/api'
-import { useLogsSubscription } from '@/lib/rpc'
+import { useLogsSubscription, type StreamConnectionStatus } from '@/lib/rpc'
 import { toast } from 'sonner'
 import { PanelShell, PanelToolbar, PanelBody, MetricStrip } from '@/components/shell'
 import { Button } from '@/components/ui/button'
@@ -114,6 +114,8 @@ interface AuditStats {
 
 interface LogsTabProps {
   enabled: boolean
+  canReadSystem?: boolean
+  canReadAudit?: boolean
 }
 
 const levelConfig: Record<string, { icon: React.ComponentType<{ className?: string }>; color: string; label: string }> = {
@@ -167,8 +169,18 @@ const auditResourceOptions = [
   'jobs',
 ] as const
 
-export function LogsTab({ enabled }: LogsTabProps) {
-  const [activeTab, setActiveTab] = useState<'system' | 'audit'>('system')
+export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) {
+  const allowSystem = enabled && (canReadSystem ?? true)
+  const allowAudit = enabled && (canReadAudit ?? true)
+  const [activeTab, setActiveTab] = useState<'system' | 'audit'>(() =>
+    allowSystem ? 'system' : 'audit',
+  )
+  let effectiveTab: 'system' | 'audit' = activeTab
+  if (activeTab === 'system' && !allowSystem) {
+    effectiveTab = 'audit'
+  } else if (activeTab === 'audit' && !allowAudit) {
+    effectiveTab = 'system'
+  }
   
   // System logs state
   const [systemLogs, setSystemLogs] = useState<SystemLog[]>([])
@@ -198,6 +210,8 @@ export function LogsTab({ enabled }: LogsTabProps) {
   const [isStreaming, setIsStreaming] = useState(true)
   const [isPaused, setIsPaused] = useState(false)
   const [streamConnected, setStreamConnected] = useState(false)
+  const [streamReconnecting, setStreamReconnecting] = useState(false)
+  const disconnectNotifiedRef = useRef(false)
   const [selectedLog, setSelectedLog] = useState<SystemLog | AuditLog | null>(null)
   const [cleanupConfirmOpen, setCleanupConfirmOpen] = useState(false)
   
@@ -221,7 +235,7 @@ export function LogsTab({ enabled }: LogsTabProps) {
   }, [searchQuery, levelFilter, sourceFilter, dateRange])
 
   const fetchSystemLogs = useCallback(async (offset = 0) => {
-    if (!enabled) return
+    if (!allowSystem) return
     setSystemLoading(true)
     try {
       const params = new URLSearchParams()
@@ -242,10 +256,10 @@ export function LogsTab({ enabled }: LogsTabProps) {
     } finally {
       setSystemLoading(false)
     }
-  }, [enabled, searchQuery, levelFilter, sourceFilter, dateRange])
+  }, [allowSystem, searchQuery, levelFilter, sourceFilter, dateRange])
 
   const fetchAuditLogs = useCallback(async (offset = 0) => {
-    if (!enabled) return
+    if (!allowAudit) return
     setAuditLoading(true)
     try {
       const params = new URLSearchParams()
@@ -267,44 +281,66 @@ export function LogsTab({ enabled }: LogsTabProps) {
     } finally {
       setAuditLoading(false)
     }
-  }, [enabled, searchQuery, actionFilter, resourceFilter, resourceIdFilter, dateRange])
+  }, [allowAudit, searchQuery, actionFilter, resourceFilter, resourceIdFilter, dateRange])
 
   const fetchStats = useCallback(async () => {
-    if (!enabled) return
+    if (!allowSystem && !allowAudit) return
     try {
-      const [systemRes, auditRes] = await Promise.all([
-        api.get('/api/logs/system/stats'),
-        api.get('/api/logs/audit/stats'),
-      ])
-      setSystemStats(systemRes.data.data)
-      setAuditStats(auditRes.data.data)
+      const tasks: Promise<void>[] = []
+      if (allowSystem) {
+        tasks.push(
+          api.get('/api/logs/system/stats').then((res) => {
+            setSystemStats(res.data.data)
+          }),
+        )
+      }
+      if (allowAudit) {
+        tasks.push(
+          api.get('/api/logs/audit/stats').then((res) => {
+            setAuditStats(res.data.data)
+          }),
+        )
+      }
+      await Promise.all(tasks)
     } catch (error) {
       console.error('Failed to fetch stats:', error)
     }
-  }, [enabled])
+  }, [allowSystem, allowAudit])
 
   // Initial fetch
   useEffect(() => {
-    if (enabled) {
+    if (allowSystem || allowAudit) {
       void fetchStats()
     }
-  }, [enabled, fetchStats])
+  }, [allowSystem, allowAudit, fetchStats])
 
   useEffect(() => {
     if (!enabled) return
-    if (activeTab === 'system') {
+    if (effectiveTab === 'system' && allowSystem) {
       void fetchSystemLogs(0)
-    } else {
+    } else if (effectiveTab === 'audit' && allowAudit) {
       void fetchAuditLogs(0)
     }
-  }, [enabled, activeTab, fetchSystemLogs, fetchAuditLogs])
+  }, [enabled, effectiveTab, allowSystem, allowAudit, fetchSystemLogs, fetchAuditLogs])
 
-  useLogsSubscription(
+  const logStream = useLogsSubscription(
     {
-      onConnect: () => setStreamConnected(true),
+      onConnect: () => {
+        setStreamConnected(true)
+        setStreamReconnecting(false)
+        disconnectNotifiedRef.current = false
+      },
+      onStatusChange: (nextStatus: StreamConnectionStatus) => {
+        setStreamConnected(nextStatus === 'connected')
+        setStreamReconnecting(nextStatus === 'reconnecting')
+      },
       onError: () => {
         setStreamConnected(false)
-        toast.error('Log stream disconnected. Click refresh or toggle Stream to retry.')
+        setStreamReconnecting(true)
+        if (!disconnectNotifiedRef.current) {
+          disconnectNotifiedRef.current = true
+          toast.error('Log stream disconnected. Reconnecting automatically...')
+        }
       },
       onLog: (log) => {
         if (isPaused) return
@@ -329,19 +365,19 @@ export function LogsTab({ enabled }: LogsTabProps) {
         }
       },
     },
-    isStreaming && enabled && activeTab === 'system',
+    isStreaming && allowSystem && effectiveTab === 'system',
   )
 
   const handleExport = async () => {
     try {
       const params = new URLSearchParams()
-      params.set('type', activeTab)
+      params.set('type', effectiveTab)
       if (dateRange.from) params.set('startDate', dateRange.from.toISOString())
       if (dateRange.to) params.set('endDate', endOfDay(dateRange.to).toISOString())
       if (searchQuery) params.set('search', searchQuery)
 
       let exportPath = '/api/logs/export'
-      if (activeTab === 'audit') {
+      if (effectiveTab === 'audit') {
         exportPath = '/api/logs/audit/export'
         params.set('format', 'json')
         if (actionFilter !== '__all__') params.set('action', actionFilter)
@@ -358,7 +394,7 @@ export function LogsTab({ enabled }: LogsTabProps) {
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `logs-${activeTab}-${format(new Date(), 'yyyy-MM-dd-HHmmss')}.json`
+      a.download = `logs-${effectiveTab}-${format(new Date(), 'yyyy-MM-dd-HHmmss')}.json`
       a.click()
       URL.revokeObjectURL(url)
       toast.success('Logs exported successfully')
@@ -374,11 +410,11 @@ export function LogsTab({ enabled }: LogsTabProps) {
 
   const executeCleanup = async () => {
     try {
-      const res = await api.delete(`/api/logs/cleanup?type=${activeTab}`)
+      const res = await api.delete(`/api/logs/cleanup?type=${effectiveTab}`)
       const { deletedAudit, deletedSystem } = res.data.data
-      toast.success(`Cleaned up ${activeTab === 'system' ? deletedSystem : deletedAudit} logs`)
+      toast.success(`Cleaned up ${effectiveTab === 'system' ? deletedSystem : deletedAudit} logs`)
       setCleanupConfirmOpen(false)
-      if (activeTab === 'system') {
+      if (effectiveTab === 'system') {
         void fetchSystemLogs(0)
       } else {
         void fetchAuditLogs(0)
@@ -390,19 +426,35 @@ export function LogsTab({ enabled }: LogsTabProps) {
   }
 
   // Pagination
-  const currentTotal = activeTab === 'system' ? systemTotal : auditTotal
-  const currentOffset = activeTab === 'system' ? systemOffset : auditOffset
+  const currentTotal = effectiveTab === 'system' ? systemTotal : auditTotal
+  const currentOffset = effectiveTab === 'system' ? systemOffset : auditOffset
   const totalPages = Math.ceil(currentTotal / limit)
   const currentPage = Math.floor(currentOffset / limit) + 1
 
   const handlePageChange = (page: number) => {
     const offset = (page - 1) * limit
-    if (activeTab === 'system') {
+    if (effectiveTab === 'system') {
       void fetchSystemLogs(offset)
     } else {
       void fetchAuditLogs(offset)
     }
   }
+
+  let streamStatusLabel = 'Stream'
+  if (isStreaming) {
+    if (isPaused) {
+      streamStatusLabel = 'Paused'
+    } else if (streamConnected) {
+      streamStatusLabel = 'Live'
+    } else if (streamReconnecting || logStream?.status === 'reconnecting') {
+      streamStatusLabel = 'Reconnecting…'
+    } else {
+      streamStatusLabel = 'Connecting…'
+    }
+  }
+
+  const showManualReconnect =
+    isStreaming && !isPaused && !streamConnected && (streamReconnecting || logStream?.status === 'reconnecting')
 
   return (
     <div className="space-y-3">
@@ -417,16 +469,20 @@ export function LogsTab({ enabled }: LogsTabProps) {
         ]}
       />
 
-      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'system' | 'audit')}>
+      <Tabs value={effectiveTab} onValueChange={(v) => setActiveTab(v as 'system' | 'audit')}>
         <TabsList>
-          <TabsTrigger value="system" className="gap-2">
-            <Terminal className="h-4 w-4" />
-            System Logs
-          </TabsTrigger>
-          <TabsTrigger value="audit" className="gap-2">
-            <Activity className="h-4 w-4" />
-            Audit Trail
-          </TabsTrigger>
+          {allowSystem && (
+            <TabsTrigger value="system" className="gap-2">
+              <Terminal className="h-4 w-4" />
+              System Logs
+            </TabsTrigger>
+          )}
+          {allowAudit && (
+            <TabsTrigger value="audit" className="gap-2">
+              <Activity className="h-4 w-4" />
+              Audit Trail
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="system" className="mt-3">
@@ -522,14 +578,35 @@ export function LogsTab({ enabled }: LogsTabProps) {
                   size="sm"
                   className="h-7 text-xs"
                   onClick={() => {
-                    setIsStreaming(!isStreaming)
-                    if (!isStreaming) setIsPaused(false)
+                    const next = !isStreaming
+                    setIsStreaming(next)
+                    if (next) {
+                      setIsPaused(false)
+                      disconnectNotifiedRef.current = false
+                    } else {
+                      setStreamConnected(false)
+                      setStreamReconnecting(false)
+                    }
                   }}
                   title={isStreaming ? 'Disable real-time updates' : 'Enable real-time updates'}
                 >
                   <Radio className={cn('h-3.5 w-3.5 mr-1.5', isStreaming && !isPaused && streamConnected && 'animate-pulse text-destructive')} />
-                  {isStreaming ? (isPaused ? 'Paused' : streamConnected ? 'Live' : 'Connecting…') : 'Stream'}
+                  {streamStatusLabel}
                 </Button>
+                {showManualReconnect && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={() => {
+                      disconnectNotifiedRef.current = false
+                      logStream?.reconnect()
+                    }}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+                    Reconnect
+                  </Button>
+                )}
                 <Button variant="outline" size="sm" className="h-7 text-xs" onClick={handleExport}>
                   <Download className="h-3.5 w-3.5 mr-1.5" />
                   Export

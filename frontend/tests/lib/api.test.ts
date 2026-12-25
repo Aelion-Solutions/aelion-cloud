@@ -130,6 +130,55 @@ describe('lib/api', () => {
           ),
         )
       }
+      if (cfg.url === '/api/limited-header') {
+        const res = makeAxiosResponse(
+          { success: false, error: { code: 'RATE_LIMIT', message: 'slow' } },
+          cfg,
+          429,
+        )
+        res.headers = { 'retry-after': '12' }
+        throw new AxiosError('Too Many Requests', 'ERR_BAD_REQUEST', cfg, undefined, res)
+      }
+      if (cfg.url === '/api/limited-http-date') {
+        const res = makeAxiosResponse(
+          { success: false, error: { code: 'RATE_LIMIT', message: 'slow' } },
+          cfg,
+          429,
+        )
+        res.headers = { 'Retry-After': new Date(Date.now() + 25_000).toUTCString() }
+        throw new AxiosError('Too Many Requests', 'ERR_BAD_REQUEST', cfg, undefined, res)
+      }
+      if (cfg.url === '/api/limited-top-level') {
+        throw new AxiosError(
+          'Too Many Requests',
+          'ERR_BAD_REQUEST',
+          cfg,
+          undefined,
+          makeAxiosResponse(
+            { success: false, error: { code: 'RATE_LIMIT', message: 'slow', retryAfter: 9 } as unknown as { code: string; message: string } },
+            cfg,
+            429,
+          ),
+        )
+      }
+      if (cfg.url === '/api/limited-axios-headers') {
+        const res = makeAxiosResponse(
+          { success: false, error: { code: 'RATE_LIMIT', message: 'slow' } },
+          cfg,
+          429,
+        )
+        res.headers = new AxiosHeaders({ 'Retry-After': '18' })
+        throw new AxiosError('Too Many Requests', 'ERR_BAD_REQUEST', cfg, undefined, res)
+      }
+      if (cfg.url === '/api/limited-invalid-header') {
+        const res = makeAxiosResponse(
+          { success: false, error: { code: 'RATE_LIMIT', message: 'slow' } },
+          cfg,
+          429,
+        )
+        res.headers = { 'retry-after': 'not-a-number' }
+        throw new AxiosError('Too Many Requests', 'ERR_BAD_REQUEST', cfg, undefined, res)
+      }
       if (cfg.url === '/api/limited-default') {
         throw new AxiosError(
           'Too Many Requests',
@@ -158,6 +207,21 @@ describe('lib/api', () => {
     expect(trackWarning).toHaveBeenCalledWith(
       expect.objectContaining({ statusCode: 429, endpoint: '/api/limited' }),
     )
+
+    await expect(api.get('/api/limited-header')).rejects.toMatchObject({ isHandled: true })
+    expect(toastMocks.error).toHaveBeenCalledWith('Rate limited. Please wait 12 seconds.')
+
+    await expect(api.get('/api/limited-http-date')).rejects.toMatchObject({ isHandled: true })
+    expect(toastMocks.error).toHaveBeenCalledWith(expect.stringMatching(/^Rate limited\. Please wait (2[0-6]) seconds\.$/))
+
+    await expect(api.get('/api/limited-top-level')).rejects.toMatchObject({ isHandled: true })
+    expect(toastMocks.error).toHaveBeenCalledWith('Rate limited. Please wait 9 seconds.')
+
+    await expect(api.get('/api/limited-axios-headers')).rejects.toMatchObject({ isHandled: true })
+    expect(toastMocks.error).toHaveBeenCalledWith('Rate limited. Please wait 18 seconds.')
+
+    await expect(api.get('/api/limited-invalid-header')).rejects.toMatchObject({ isHandled: true })
+    expect(toastMocks.error).toHaveBeenCalledWith('Rate limited. Please wait 60 seconds.')
 
     await expect(api.get('/api/limited-default')).rejects.toMatchObject({ isHandled: true })
     expect(toastMocks.error).toHaveBeenCalledWith('Rate limited. Please wait 60 seconds.')
@@ -257,7 +321,9 @@ describe('lib/api', () => {
   it('extracts friendly API error messages across Axios and non-Axios errors', () => {
     const baseCfg = { headers: new AxiosHeaders() } as InternalAxiosRequestConfig
     const timeoutErr = new AxiosError('timeout', 'ECONNABORTED', baseCfg)
-    expect(getApiErrorMessage(timeoutErr, 'fallback')).toContain('Request timed out')
+    const timeoutMsg = getApiErrorMessage(timeoutErr, 'fallback')
+    expect(timeoutMsg).toContain('Request timed out')
+    expect(timeoutMsg).not.toContain('Import ZIP')
 
     const networkErr = new AxiosError('Network Error', 'ERR_NETWORK', baseCfg)
     expect(getApiErrorMessage(networkErr, 'fallback')).toContain('Could not reach the server')

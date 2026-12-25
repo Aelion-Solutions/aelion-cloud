@@ -193,7 +193,7 @@ describe('Admin LogsTab', () => {
       logStreamMocks.callbacks?.onError?.()
     })
     expect(toastMocks.error).toHaveBeenCalledWith(
-      'Log stream disconnected. Click refresh or toggle Stream to retry.',
+      'Log stream disconnected. Reconnecting automatically...',
     )
 
     // Open system log details dialog

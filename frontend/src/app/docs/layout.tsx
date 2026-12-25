@@ -2,11 +2,9 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/stores/auth'
-import { useConnectionStore } from '@/stores/connection'
-import { api } from '@/lib/api'
 import { CREDITS_INFO } from '@/lib/constants'
 import { CopyrightFooter } from '@/components/copyright-footer'
 import { 
@@ -32,7 +30,6 @@ import {
   Network
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { AppLoader } from '@/components/app-loader'
 
 interface NavItem {
   title: string
@@ -252,104 +249,66 @@ function DocsSidebar({ pathname, isAuthenticated, onLinkClick }: DocsSidebarProp
 
 export default function DocsLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const router = useRouter()
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [isLoading, setIsLoading] = useState(true)
-  const [accessAllowed, setAccessAllowed] = useState(false)
-  
+
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
-  const isHydrated = useAuthStore((state) => state.isHydrated)
-  const connectionStatus = useConnectionStore((state) => state.status)
-  
-  const isOffline = connectionStatus !== 'connected' && connectionStatus !== 'connecting'
 
-  // Check access permissions
   useEffect(() => {
-    const checkAccess = async () => {
-      // Wait for hydration
-      if (!isHydrated) return
-      
-      // If offline, allow access (docs should be available when backend is down)
-      if (isOffline) {
-        setAccessAllowed(true)
-        setIsLoading(false)
-        return
+    if (!sidebarOpen) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSidebarOpen(false)
       }
-      
-      // Check if setup is required
-      try {
-        const response = await api.get('/api/setup/status')
-        if (response.data.data?.setupRequired) {
-          setAccessAllowed(true)
-          setIsLoading(false)
-          return
-        }
-      } catch {
-        // If setup endpoint fails, assume setup mode
-        setAccessAllowed(true)
-        setIsLoading(false)
-        return
-      }
-      
-      // Not in setup mode - check if user is authenticated
-      if (isAuthenticated) {
-        setAccessAllowed(true)
-        setIsLoading(false)
-        return
-      }
-      
-      // Not authenticated and not in setup mode - redirect to login
-      router.push('/login?redirect=' + encodeURIComponent(pathname || '/docs') + '&reason=unauthorized')
     }
-
-    void checkAccess()
-  }, [isHydrated, isOffline, isAuthenticated, pathname, router])
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [sidebarOpen])
 
   // Callback for sidebar link clicks
   const handleSidebarLinkClick = useCallback(() => {
     setSidebarOpen(false)
   }, [])
 
-  // Show loading state
-  if (isLoading || !isHydrated) {
-    return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
-          <AppLoader size="lg" />
-          <p className="text-sm text-slate-400">Loading documentation...</p>
-        </div>
-      </div>
-    )
-  }
-
-  // Not allowed - will redirect
-  if (!accessAllowed) {
-    return null
-  }
-
   return (
     <div className="docs-shell">
-      <div className="docs-mobile-toggle">
+      <header className="docs-mobile-bar">
         <Button
           variant="outline"
           size="icon"
-          onClick={() => setSidebarOpen(!sidebarOpen)}
-          className="border-slate-700 bg-slate-900"
-          aria-label={sidebarOpen ? 'Close documentation menu' : 'Open documentation menu'}
+          onClick={() => setSidebarOpen((open) => !open)}
+          className="h-9 w-9 border-slate-700 bg-slate-900 text-slate-100"
+          aria-label="Toggle documentation menu"
+          aria-expanded={sidebarOpen}
+          aria-controls="docs-sidebar-drawer"
         >
           {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </Button>
-      </div>
+        <Link href="/docs" className="docs-sidebar-brand">
+          <BookOpen aria-hidden />
+          <span className="truncate">Documentation</span>
+        </Link>
+        <Link
+          href={isAuthenticated ? '/dashboard' : '/login'}
+          className="docs-sidebar-action ml-auto"
+        >
+          <ChevronLeft className="h-3 w-3" aria-hidden />
+          {isAuthenticated ? 'Dashboard' : 'Login'}
+        </Link>
+      </header>
 
       {sidebarOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+        <button
+          type="button"
+          aria-label="Close documentation menu"
+          className="fixed inset-0 z-40 bg-black/50 lg:hidden border-0 p-0 cursor-default"
           onClick={() => setSidebarOpen(false)}
-          aria-hidden
         />
       )}
 
       <aside
+        id="docs-sidebar-drawer"
         className={cn(
           'docs-sidebar',
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',

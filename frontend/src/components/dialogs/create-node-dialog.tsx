@@ -29,6 +29,11 @@ type Step = 'details' | 'register'
 
 type CreatedNode = Pick<NodeApiResponse, 'id' | 'name' | 'hostname'>
 
+function safeParseInt(raw: string, fallback: number): number {
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isNaN(parsed) ? fallback : parsed
+}
+
 export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) {
   const queryClient = useQueryClient()
   const [step, setStep] = useState<Step>('details')
@@ -72,6 +77,37 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
     },
   })
 
+  const updateCreatedMutation = useMutation({
+    mutationFn: async ({ nodeId, data }: { nodeId: string; data: typeof formData }) => {
+      const payload = {
+        name: data.name,
+        hostname: data.hostname,
+        location: data.location || undefined,
+        resources: {
+          memory: data.memory,
+          disk: data.disk,
+        },
+        tags: [],
+        reservedPorts: [],
+      }
+      const response = await api.put(`/api/nodes/${nodeId}`, payload)
+      return response.data
+    },
+    onSuccess: (_response, variables) => {
+      toast.success('Node details updated')
+      void queryClient.invalidateQueries({ queryKey: ['nodes'] })
+      setCreatedNode((prev) =>
+        prev
+          ? { ...prev, name: variables.data.name, hostname: variables.data.hostname }
+          : prev,
+      )
+      setStep('register')
+    },
+    onError: (error: unknown) => {
+      toast.error(getApiErrorMessage(error, 'Failed to update node'))
+    },
+  })
+
   const generateToken = useMutation({
     mutationFn: async (nodeId: string) => {
       const response = await api.post(`/api/nodes/${nodeId}/registration-token`)
@@ -110,7 +146,22 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    if (createMutation.isPending || updateCreatedMutation.isPending || generateToken.isPending) {
+      return
+    }
+    if (createdNode) {
+      updateCreatedMutation.mutate({ nodeId: createdNode.id, data: formData })
+      return
+    }
     createMutation.mutate(formData)
+  }
+
+  const isSubmitting =
+    createMutation.isPending || updateCreatedMutation.isPending || generateToken.isPending
+
+  let submitLabel = createdNode ? 'Save & Continue' : 'Create & Continue'
+  if (isSubmitting) {
+    submitLabel = createdNode ? 'Saving...' : 'Creating...'
   }
 
   return (
@@ -192,7 +243,9 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
                       type="number"
                       min={512}
                       value={formData.memory}
-                      onChange={(e) => setFormData({ ...formData, memory: Number.parseInt(e.target.value) })}
+                      onChange={(e) =>
+                        setFormData({ ...formData, memory: safeParseInt(e.target.value, 512) })
+                      }
                     />
                   </div>
 
@@ -203,7 +256,9 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
                       type="number"
                       min={1024}
                       value={formData.disk}
-                      onChange={(e) => setFormData({ ...formData, disk: Number.parseInt(e.target.value) })}
+                      onChange={(e) =>
+                        setFormData({ ...formData, disk: safeParseInt(e.target.value, 1024) })
+                      }
                     />
                   </div>
                 </div>
@@ -214,8 +269,8 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
               <Button type="button" variant="outline" onClick={handleClose}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={createMutation.isPending || generateToken.isPending}>
-                {createMutation.isPending || generateToken.isPending ? 'Creating...' : 'Create & Continue'}
+              <Button type="submit" disabled={isSubmitting}>
+                {submitLabel}
                 <ArrowRight className="h-4 w-4 ml-2" />
               </Button>
             </DialogFooter>

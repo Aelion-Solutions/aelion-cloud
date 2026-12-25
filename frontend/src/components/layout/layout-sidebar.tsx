@@ -32,7 +32,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { Badge } from '@/components/ui/badge'
@@ -71,6 +71,19 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
   const recents = canReadServers && user?.id ? recentsByUser[user.id] ?? [] : []
   const recentsVisible = !compact
   const recentIds = recents.map((server) => server.id)
+
+  useEffect(() => {
+    if (!isMobileMenuOpen) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsMobileMenuOpen(false)
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isMobileMenuOpen])
 
   const handleLogout = async () => {
     await logout()
@@ -139,17 +152,38 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
   return (
     <TooltipProvider>
     <div className="min-h-screen bg-background">
-      <div className="lg:hidden fixed top-4 left-4 z-50">
+      <header className="ae-chrome-mobile-bar lg:hidden sticky top-0 z-30 flex h-12 items-center gap-3 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80">
         <Button
           variant="outline"
           size="icon"
-          onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+          className="h-8 w-8 shrink-0"
+          aria-label="Toggle navigation menu"
+          aria-expanded={isMobileMenuOpen}
+          aria-controls="ae-chrome-sidebar"
+          onClick={() => setIsMobileMenuOpen((open) => !open)}
         >
           {isMobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </Button>
-      </div>
+        <div className="flex items-center gap-2 min-w-0">
+          {logoUrl ? (
+            <>
+              <Image
+                src={logoUrl}
+                alt={siteName || 'Logo'}
+                width={24}
+                height={24}
+                className="h-6 w-6 rounded-md object-contain shrink-0"
+              />
+              <span className="text-sm font-semibold truncate">{siteName || PRODUCT_NAME_SHORT}</span>
+            </>
+          ) : (
+            <AelionLogo size="sm" showSlogan={false} />
+          )}
+        </div>
+      </header>
 
       <aside
+        id="ae-chrome-sidebar"
         className={cn(
           'ae-chrome-sidebar fixed inset-y-0 left-0 z-40 bg-card border-r transform lg:translate-x-0',
           compact && 'ae-chrome-sidebar--compact',
@@ -240,7 +274,11 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
-                        <Link href="/docs">
+                        <Link
+                          href="/docs"
+                          aria-label="Documentation"
+                          onClick={(e) => handleNavClick(e, '/docs')}
+                        >
                           <BookOpen className="h-4 w-4" />
                         </Link>
                       </Button>
@@ -252,7 +290,11 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
-                          <Link href="/admin">
+                          <Link
+                            href="/admin"
+                            aria-label="Administration"
+                            onClick={(e) => handleNavClick(e, '/admin')}
+                          >
                             <Wrench className="h-4 w-4" />
                           </Link>
                         </Button>
@@ -286,14 +328,14 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
                 <DropdownMenuLabel>My Account</DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
-                  <Link href="/account">
+                  <Link href="/account" onClick={(e) => handleNavClick(e, '/account')}>
                     <User className="mr-2 h-4 w-4" />
                     Account Settings
                   </Link>
                 </DropdownMenuItem>
                 {showAdminAccess && (
                   <DropdownMenuItem asChild>
-                    <Link href="/admin">
+                    <Link href="/admin" onClick={(e) => handleNavClick(e, '/admin')}>
                       <Settings className="mr-2 h-4 w-4" />
                       System Configuration
                     </Link>

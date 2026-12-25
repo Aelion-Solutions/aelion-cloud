@@ -373,11 +373,10 @@ export default function AccountSettingsPage() {
             setPasswordData={setPasswordData}
             passwordLoading={passwordLoading}
             onPasswordChange={handlePasswordChange}
-            show2FASetup={show2FASetup}
             setShow2FASetup={setShow2FASetup}
             on2FASetupComplete={() => {
               if (user) {
-                setUser({ ...user, twoFactorEnabled: !user.twoFactorEnabled })
+                setUser({ ...user, twoFactorEnabled: false })
               }
             }}
           />
@@ -410,12 +409,14 @@ export default function AccountSettingsPage() {
         </TabsContent>
       </Tabs>
       
-      {/* Two-Factor Authentication Setup Dialog */}
+      {/* Two-Factor Authentication Setup Dialog (single mount) */}
       <TwoFactorSetupDialog
         open={show2FASetup}
         onOpenChange={setShow2FASetup}
         onSuccess={() => {
-          // User state is updated inside the dialog
+          if (user && !user.twoFactorEnabled) {
+            setUser({ ...user, twoFactorEnabled: true })
+          }
           setShow2FASetup(false)
         }}
       />

@@ -94,7 +94,7 @@ describe('MultiConsoleContent', () => {
     })
   })
 
-  it('focuses a single server pane while keeping fan-out labeling', async () => {
+  it('focuses a single server pane and defaults command target to that server only', async () => {
     navigationMocks.searchParams = new URLSearchParams('ids=srv-1,srv-3')
     renderWithProviders(<MultiConsoleContent />)
 
@@ -102,6 +102,7 @@ describe('MultiConsoleContent', () => {
     fireEvent.click(screen.getByRole('button', { name: /Skyblock/i }))
 
     expect(await screen.findByText(/Focused: Skyblock/)).toBeInTheDocument()
-    expect(screen.getByText(/including while a server is focused/)).toBeInTheDocument()
+    expect(screen.getByText(/Commands send only to Skyblock/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Broadcast all \(2\)/i })).toBeInTheDocument()
   })
 })

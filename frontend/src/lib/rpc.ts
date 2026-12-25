@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ConnectError, createClient, type Interceptor } from '@connectrpc/connect'
 import { createConnectTransport } from '@connectrpc/connect-web'
 import { create } from '@bufbuild/protobuf'
@@ -466,87 +466,165 @@ export function usePanelSubscription(
   ])
 }
 
+export type StreamConnectionStatus = 'connected' | 'reconnecting' | 'disconnected'
+
+export interface StreamControl {
+  status: StreamConnectionStatus
+  reconnect: () => void
+}
+
+async function runReconnectingStream(params: {
+  signal: AbortSignal
+  consume: (markHealthy: () => void) => Promise<void>
+  onStatusChange: (status: StreamConnectionStatus) => void
+  onError: (error: unknown) => void
+  debugLabel: string
+}): Promise<void> {
+  const { signal, consume, onStatusChange, onError, debugLabel } = params
+  let backoffMs = 500
+  while (!signal.aborted) {
+    try {
+      await consume(() => {
+        backoffMs = 500
+      })
+      if (signal.aborted) break
+      // Stream ended cleanly (proxy idle timeout / panel restart) - reconnect.
+      onStatusChange('reconnecting')
+    } catch (error) {
+      if (signal.aborted) break
+      onStatusChange('reconnecting')
+      onError(error)
+      if (config.dev.debug) {
+        console.error(debugLabel, error)
+      }
+    }
+
+    try {
+      await delay(backoffMs, signal)
+    } catch {
+      break
+    }
+    backoffMs = Math.min(backoffMs * 2, 10_000)
+  }
+}
+
 export interface ConsoleStreamCallbacks {
+  onConnect?: () => void
   onOutput?: (message: ConsoleMessage) => void
   onHistory?: (messages: ConsoleMessage[]) => void
   onError?: (error: unknown) => void
+  onStatusChange?: (status: StreamConnectionStatus) => void
 }
 
 export function useConsoleStream(
   serverId: string,
   callbacks: ConsoleStreamCallbacks,
   enabled = true,
-): void {
+): StreamControl {
   const callbacksRef = useRef(callbacks)
   useEffect(() => {
     callbacksRef.current = callbacks
   })
 
-  useEffect(() => {
-    if (!enabled || !serverId) return
+  const accessToken = useAuthStore((state) => state.accessToken)
+  const isActive = Boolean(enabled && serverId && accessToken)
+  const [status, setStatus] = useState<StreamConnectionStatus>('disconnected')
+  const statusRef = useRef<StreamConnectionStatus>('disconnected')
+  const [reconnectNonce, setReconnectNonce] = useState(0)
 
-    const token = useAuthStore.getState().accessToken
-    if (!token) return
+  const updateStatus = useCallback((next: StreamConnectionStatus) => {
+    statusRef.current = next
+    setStatus(next)
+    callbacksRef.current.onStatusChange?.(next)
+  }, [])
+
+  const reconnect = useCallback(() => {
+    setReconnectNonce((n) => n + 1)
+  }, [])
+
+  useEffect(() => {
+    if (!isActive) return
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && statusRef.current !== 'connected') {
+        reconnect()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [isActive, reconnect])
+
+  useEffect(() => {
+    if (!isActive) return
 
     const abortController = new AbortController()
     trackAbort(abortController)
 
-    const run = async () => {
-      try {
-        const stream = panelClient.openConsole(
-          create(ConsoleOpenRequestSchema, { serverId }),
-          { signal: abortController.signal },
-        )
+    const consume = async (markHealthy: () => void) => {
+      const stream = panelClient.openConsole(
+        create(ConsoleOpenRequestSchema, { serverId }),
+        { signal: abortController.signal },
+      )
 
-        for await (const event of stream) {
-          if (abortController.signal.aborted) break
+      updateStatus('connected')
+      callbacksRef.current.onConnect?.()
 
-          const consoleEvent = (event as ConsoleEvent).event
-          switch (consoleEvent.case) {
-            case 'line':
-              callbacksRef.current.onOutput?.(consoleLineToMessage(consoleEvent.value))
-              break
-            case 'history':
-              callbacksRef.current.onHistory?.(
-                consoleEvent.value.lines.map(consoleLineToMessage),
-              )
-              break
-            case 'error':
-              callbacksRef.current.onError?.(consoleEvent.value)
-              break
-            default:
-              break
-          }
-        }
-      } catch (error) {
-        if (!abortController.signal.aborted) {
-          callbacksRef.current.onError?.(error)
-          if (config.dev.debug) {
-            console.error('Console stream error:', error)
-          }
+      for await (const event of stream) {
+        if (abortController.signal.aborted) break
+        markHealthy()
+
+        const consoleEvent = (event as ConsoleEvent).event
+        switch (consoleEvent.case) {
+          case 'line':
+            callbacksRef.current.onOutput?.(consoleLineToMessage(consoleEvent.value))
+            break
+          case 'history':
+            callbacksRef.current.onHistory?.(
+              consoleEvent.value.lines.map(consoleLineToMessage),
+            )
+            break
+          case 'error':
+            callbacksRef.current.onError?.(consoleEvent.value)
+            break
+          default:
+            break
         }
       }
     }
 
-    void run()
+    void runReconnectingStream({
+      signal: abortController.signal,
+      consume,
+      onStatusChange: updateStatus,
+      onError: (error) => callbacksRef.current.onError?.(error),
+      debugLabel: 'Console stream error:',
+    })
 
     return () => {
       abortController.abort()
       untrackAbort(abortController)
     }
-  }, [serverId, enabled])
+  }, [serverId, isActive, accessToken, reconnectNonce, updateStatus])
+
+  return {
+    status: isActive ? status : 'disconnected',
+    reconnect,
+  }
 }
 
 export interface LogsSubscriptionCallbacks {
   onLog?: (log: ReturnType<typeof logEntryToSystemLog>) => void
   onError?: (error: unknown) => void
   onConnect?: () => void
+  onStatusChange?: (status: StreamConnectionStatus) => void
 }
 
 export function useLogsSubscription(
   callbacks: LogsSubscriptionCallbacks | ((log: ReturnType<typeof logEntryToSystemLog>) => void),
   enabled = true,
-): void {
+): StreamControl {
   const callbacksRef = useRef<LogsSubscriptionCallbacks>(
     typeof callbacks === 'function' ? { onLog: callbacks } : callbacks,
   )
@@ -555,43 +633,75 @@ export function useLogsSubscription(
   })
 
   const accessToken = useAuthStore((state) => state.accessToken)
+  const isActive = Boolean(enabled && accessToken)
+  const [status, setStatus] = useState<StreamConnectionStatus>('disconnected')
+  const statusRef = useRef<StreamConnectionStatus>('disconnected')
+  const [reconnectNonce, setReconnectNonce] = useState(0)
+
+  const updateStatus = useCallback((next: StreamConnectionStatus) => {
+    statusRef.current = next
+    setStatus(next)
+    callbacksRef.current.onStatusChange?.(next)
+  }, [])
+
+  const reconnect = useCallback(() => {
+    setReconnectNonce((n) => n + 1)
+  }, [])
 
   useEffect(() => {
-    if (!enabled || !accessToken) return
+    if (!isActive) return
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && statusRef.current !== 'connected') {
+        reconnect()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [isActive, reconnect])
+
+  useEffect(() => {
+    if (!isActive) return
 
     const abortController = new AbortController()
     trackAbort(abortController)
 
-    const run = async () => {
-      try {
-        const stream = panelClient.subscribeLogs(
-          create(SubscribeLogsRequestSchema, {}),
-          { signal: abortController.signal },
-        )
+    const consume = async (markHealthy: () => void) => {
+      const stream = panelClient.subscribeLogs(
+        create(SubscribeLogsRequestSchema, {}),
+        { signal: abortController.signal },
+      )
 
-        callbacksRef.current.onConnect?.()
+      updateStatus('connected')
+      callbacksRef.current.onConnect?.()
 
-        for await (const entry of stream) {
-          if (abortController.signal.aborted) break
-          callbacksRef.current.onLog?.(logEntryToSystemLog(entry as LogEntry))
-        }
-      } catch (error) {
-        if (!abortController.signal.aborted) {
-          callbacksRef.current.onError?.(error)
-          if (config.dev.debug) {
-            console.error('Logs subscription error:', error)
-          }
-        }
+      for await (const entry of stream) {
+        if (abortController.signal.aborted) break
+        markHealthy()
+        callbacksRef.current.onLog?.(logEntryToSystemLog(entry as LogEntry))
       }
     }
 
-    void run()
+    void runReconnectingStream({
+      signal: abortController.signal,
+      consume,
+      onStatusChange: updateStatus,
+      onError: (error) => callbacksRef.current.onError?.(error),
+      debugLabel: 'Logs subscription error:',
+    })
 
     return () => {
       abortController.abort()
       untrackAbort(abortController)
     }
-  }, [enabled, accessToken])
+  }, [isActive, accessToken, reconnectNonce, updateStatus])
+
+  return {
+    status: isActive ? status : 'disconnected',
+    reconnect,
+  }
 }
 
 export async function sendConsoleCommand(serverId: string, command: string): Promise<void> {

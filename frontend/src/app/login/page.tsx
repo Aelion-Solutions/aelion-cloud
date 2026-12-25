@@ -9,6 +9,7 @@ import { useBrandingStore } from '@/stores/branding'
 import { useConnectionStore } from '@/stores/connection'
 import { useRuntimeSettingsStore } from '@/stores/runtime-settings'
 import { clearCsrfTokenCache } from '@/lib/csrf'
+import { sanitizeRedirectPath } from '@/lib/safe-redirect'
 import { PRODUCT_NAME_SHORT } from '@aelion/shared'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -38,6 +39,7 @@ function LoginContent() {
   const [isLoading, setIsLoading] = useState(false)
   const [isCheckingSetup, setIsCheckingSetup] = useState(true)
   const [showPassword, setShowPassword] = useState(false)
+  const [showForgotHelp, setShowForgotHelp] = useState(false)
   const [rememberMe, setRememberMe] = useState(false)
   const [formData, setFormData] = useState({
     username: '',
@@ -55,7 +57,8 @@ function LoginContent() {
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null)
   const [pendingRedirect, setPendingRedirect] = useState<string | null>(null)
   
-  const redirectTo = searchParams?.get('redirect') || '/dashboard'
+  const rawRedirect = searchParams?.get('redirect') ?? searchParams?.get('returnUrl')
+  const redirectTo = sanitizeRedirectPath(rawRedirect, '/dashboard')
   const redirectReason = searchParams?.get('reason') || null
 
   // Check if setup is required
@@ -94,7 +97,7 @@ function LoginContent() {
   // Redirect if already logged in (but not if showing recovery key dialog)
   useEffect(() => {
     if (isHydrated && isReady && isAuthenticated && !showRecoveryKeyDialog) {
-      router.push(redirectTo)
+      router.replace(redirectTo)
     }
   }, [isAuthenticated, isHydrated, isReady, router, redirectTo, showRecoveryKeyDialog])
 
@@ -344,14 +347,24 @@ function LoginContent() {
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <Label htmlFor="password">Password</Label>
-                <Link 
-                  href="/forgot-password" 
+                <button
+                  type="button"
+                  onClick={() => setShowForgotHelp((prev) => !prev)}
+                  aria-expanded={showForgotHelp}
                   className="text-xs text-primary hover:text-primary/80 transition-colors"
-                  tabIndex={-1}
                 >
                   Forgot password?
-                </Link>
+                </button>
               </div>
+              {showForgotHelp && (
+                <div
+                  role="status"
+                  className="rounded-md border border-border/70 bg-muted/50 px-3 py-2 text-xs text-muted-foreground"
+                >
+                  Password resets are handled by your panel administrator. Contact an administrator
+                  to reset your password.
+                </div>
+              )}
               <div className="relative">
                 <Input
                   id="password"
@@ -366,6 +379,7 @@ function LoginContent() {
                 />
                 <button
                   type="button"
+                  aria-label={showPassword ? 'Hide secret' : 'Reveal secret'}
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                   tabIndex={-1}

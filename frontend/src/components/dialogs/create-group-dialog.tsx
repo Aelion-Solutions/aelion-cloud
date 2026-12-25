@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
   ApiResponse,
@@ -48,6 +49,11 @@ const PLAYER_DISTRIBUTION_OPTIONS = [
   { value: 'round_robin', label: 'Round robin' },
   { value: 'lowest_ping', label: 'Lowest ping (falls back to balance)' },
 ] as const
+
+function safeParseInt(raw: string, fallback: number): number {
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isNaN(parsed) ? fallback : parsed
+}
 
 interface CreateGroupDialogProps {
   open: boolean
@@ -111,13 +117,19 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
     proxyRole: DEFAULT_GROUP_PROXY_ROLE,
   })
 
-  const { data: templates } = useQuery<ServerTemplate[]>({
+  const { data: templates, isLoading: templatesLoading } = useQuery<ServerTemplate[]>({
     queryKey: ['templates'],
     queryFn: async () => {
       const response = await api.get<ApiResponse<ServerTemplate[]>>('/api/templates')
       return response.data.data || []
     },
   })
+
+  const hasNoTemplates = !templatesLoading && (templates?.length ?? 0) === 0
+  const minExceedsMax = formData.scalingEnabled && formData.minInstances > formData.maxInstances
+  const thresholdsInvalid =
+    formData.scalingEnabled && formData.scaleDownThreshold >= formData.scaleUpThreshold
+  const hasValidationErrors = minExceedsMax || thresholdsInvalid
 
   const createMutation = useMutation({
     mutationFn: async (data: typeof formData) => {
@@ -208,6 +220,9 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    if (hasValidationErrors || !formData.templateId) {
+      return
+    }
     createMutation.mutate(formData)
   }
 
@@ -252,7 +267,7 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                   value={formData.type}
                   onValueChange={(value) => setFormData({ ...formData, type: value })}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="type">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -270,9 +285,10 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                 <Select
                   value={formData.templateId}
                   onValueChange={(value) => setFormData({ ...formData, templateId: value })}
+                  disabled={hasNoTemplates}
                 >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select a template" />
+                  <SelectTrigger id="template">
+                    <SelectValue placeholder={hasNoTemplates ? 'No templates available' : 'Select a template'} />
                   </SelectTrigger>
                   <SelectContent>
                     {templates?.map((template) => (
@@ -282,9 +298,23 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">
-                  Template inherited by all servers in this group
-                </p>
+                {hasNoTemplates ? (
+                  <p className="text-xs text-warning">
+                    No templates found.{' '}
+                    <Link
+                      href="/templates"
+                      onClick={() => onOpenChange(false)}
+                      className="font-medium text-primary underline underline-offset-2"
+                    >
+                      Create a template first
+                    </Link>
+                    .
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Template inherited by all servers in this group
+                  </p>
+                )}
               </div>
             </div>
 
@@ -359,7 +389,7 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                   value={formData.playerDistribution}
                   onValueChange={(value) => setFormData({ ...formData, playerDistribution: value })}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="playerDistribution">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -400,7 +430,12 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                         type="number"
                         min={0}
                         value={formData.minInstances}
-                        onChange={(e) => setFormData({ ...formData, minInstances: Number.parseInt(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            minInstances: safeParseInt(e.target.value, 0),
+                          })
+                        }
                       />
                       <p className="text-xs text-muted-foreground">Never scale below this</p>
                     </div>
@@ -411,11 +446,21 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                         type="number"
                         min={1}
                         value={formData.maxInstances}
-                        onChange={(e) => setFormData({ ...formData, maxInstances: Number.parseInt(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            maxInstances: safeParseInt(e.target.value, 1),
+                          })
+                        }
                       />
                       <p className="text-xs text-muted-foreground">Never scale above this</p>
                     </div>
                   </div>
+                  {minExceedsMax && (
+                    <p role="alert" className="text-xs text-destructive">
+                      Min instances cannot exceed max instances.
+                    </p>
+                  )}
 
                   <div className="grid gap-2">
                     <Label htmlFor="minNonEmpty">Min Servers With Players</Label>
@@ -424,7 +469,12 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                       type="number"
                       min={0}
                       value={formData.minNonEmpty}
-                      onChange={(e) => setFormData({ ...formData, minNonEmpty: Number.parseInt(e.target.value) || 0 })}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          minNonEmpty: safeParseInt(e.target.value, 0),
+                        })
+                      }
                     />
                     <p className="text-xs text-muted-foreground">Keep at least this many servers with active players</p>
                   </div>
@@ -438,7 +488,12 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                         min={1}
                         max={100}
                         value={formData.scaleUpThreshold}
-                        onChange={(e) => setFormData({ ...formData, scaleUpThreshold: Number.parseInt(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            scaleUpThreshold: safeParseInt(e.target.value, 1),
+                          })
+                        }
                       />
                       <p className="text-xs text-muted-foreground">Add servers above this %</p>
                     </div>
@@ -450,11 +505,21 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                         min={0}
                         max={99}
                         value={formData.scaleDownThreshold}
-                        onChange={(e) => setFormData({ ...formData, scaleDownThreshold: Number.parseInt(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            scaleDownThreshold: safeParseInt(e.target.value, 0),
+                          })
+                        }
                       />
                       <p className="text-xs text-muted-foreground">Remove servers below this %</p>
                     </div>
                   </div>
+                  {thresholdsInvalid && (
+                    <p role="alert" className="text-xs text-destructive">
+                      Scale down threshold must be lower than scale up threshold.
+                    </p>
+                  )}
 
                   <div className="grid grid-cols-2 gap-4">
                     <div className="grid gap-2">
@@ -464,7 +529,12 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                         type="number"
                         min={30}
                         value={formData.evaluationPeriod}
-                        onChange={(e) => setFormData({ ...formData, evaluationPeriod: Number.parseInt(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            evaluationPeriod: safeParseInt(e.target.value, 30),
+                          })
+                        }
                       />
                       <p className="text-xs text-muted-foreground">Time before scaling decision</p>
                     </div>
@@ -475,7 +545,12 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                         type="number"
                         min={30}
                         value={formData.cooldownPeriod}
-                        onChange={(e) => setFormData({ ...formData, cooldownPeriod: Number.parseInt(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            cooldownPeriod: safeParseInt(e.target.value, 30),
+                          })
+                        }
                       />
                       <p className="text-xs text-muted-foreground">Wait between scale actions</p>
                     </div>
@@ -489,7 +564,12 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                         type="number"
                         min={1}
                         value={formData.scaleUpIncrement}
-                        onChange={(e) => setFormData({ ...formData, scaleUpIncrement: Number.parseInt(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            scaleUpIncrement: safeParseInt(e.target.value, 1),
+                          })
+                        }
                       />
                       <p className="text-xs text-muted-foreground">Servers to add at once</p>
                     </div>
@@ -500,7 +580,12 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                         type="number"
                         min={1}
                         value={formData.scaleDownIncrement}
-                        onChange={(e) => setFormData({ ...formData, scaleDownIncrement: Number.parseInt(e.target.value) })}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            scaleDownIncrement: safeParseInt(e.target.value, 1),
+                          })
+                        }
                       />
                       <p className="text-xs text-muted-foreground">Servers to remove at once</p>
                     </div>
@@ -514,7 +599,10 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={createMutation.isPending || !formData.templateId}>
+            <Button
+              type="submit"
+              disabled={createMutation.isPending || !formData.templateId || hasValidationErrors}
+            >
               {createMutation.isPending ? 'Creating...' : 'Create Group'}
             </Button>
           </DialogFooter>

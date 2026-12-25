@@ -1,7 +1,8 @@
 'use client'
 
 import { Component, ReactNode } from 'react'
-import { RefreshCw, MonitorX, Wifi } from 'lucide-react'
+import Link from 'next/link'
+import { RefreshCw, MonitorX, Wifi, Home } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 interface Props {
@@ -105,6 +106,15 @@ export class UIErrorBoundary extends Component<Props, State> {
     window.location.reload()
   }
 
+  handleReset = () => {
+    this.setState({
+      hasError: false,
+      error: null,
+      isRetrying: false,
+      retryCount: 0,
+    })
+  }
+
   render() {
     if (this.state.hasError) {
       const isServerError = this.state.error && isUIServerError(this.state.error)
@@ -126,14 +136,14 @@ export class UIErrorBoundary extends Component<Props, State> {
               </h1>
               <p className="text-muted-foreground">
                 {isServerError 
-                  ? "We're having trouble loading the interface. The UI server may be restarting or temporarily unavailable."
+                  ? "We're having trouble loading the interface. The Aelion Panel service may be restarting or temporarily unavailable."
                   : "An unexpected error occurred. This might be a temporary issue."}
               </p>
             </div>
             
             {this.state.retryCount > 0 && this.state.retryCount < 2 && (
               <p className="text-sm text-warning">
-                Still having trouble connecting. The server may be down for maintenance.
+                Still having trouble connecting. The panel may be restarting or under maintenance.
               </p>
             )}
             
@@ -141,17 +151,17 @@ export class UIErrorBoundary extends Component<Props, State> {
               <div className="p-4 rounded-lg bg-muted text-left space-y-2">
                 <p className="text-sm font-medium">Troubleshooting tips:</p>
                 <ul className="text-sm text-muted-foreground list-disc list-inside space-y-1">
-                  <li>Check if the Next.js dev server is running</li>
-                  <li>Verify your network connection</li>
-                  <li>Clear your browser cache</li>
-                  <li>Check the console for more details</li>
+                  <li>Verify that the Aelion Panel service is running and reachable</li>
+                  <li>Check your network connection and reverse proxy settings</li>
+                  <li>Clear your browser cache and reload the page</li>
+                  <li>Check panel service logs or browser console for details</li>
                 </ul>
               </div>
             )}
             
             <div className="flex flex-col gap-3">
               <Button 
-                onClick={this.handleRetry} 
+                onClick={() => void this.handleRetry()} 
                 disabled={this.state.isRetrying}
                 className="w-full"
               >
@@ -166,6 +176,17 @@ export class UIErrorBoundary extends Component<Props, State> {
               >
                 <Wifi className="h-4 w-4 mr-2" />
                 Hard Refresh
+              </Button>
+
+              <Button
+                variant="ghost"
+                asChild
+                className="w-full"
+              >
+                <Link href="/dashboard" onClick={this.handleReset}>
+                  <Home className="h-4 w-4 mr-2" />
+                  Go to Dashboard
+                </Link>
               </Button>
             </div>
             
