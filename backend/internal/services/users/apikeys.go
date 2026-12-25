@@ -3,6 +3,8 @@ package users
 import (
 	"context"
 	"errors"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -12,6 +14,31 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
+
+var apiKeyPermPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
+
+// ValidateAPIKeyPermissions enforces explicit, non-empty dotted permissions
+// (or explicit '*' wildcard, which routes still gate via checkGrantable).
+// Empty arrays and legacy non-dotted strings (e.g. "read", "write") are rejected.
+func ValidateAPIKeyPermissions(permissions []string) ([]string, *common.ServiceError) {
+	if len(permissions) == 0 {
+		return nil, common.Err("At least one explicit permission is required for an API key", "VALIDATION_ERROR")
+	}
+	out := make([]string, 0, len(permissions))
+	seen := make(map[string]struct{}, len(permissions))
+	for _, raw := range permissions {
+		perm := strings.TrimSpace(raw)
+		if perm == "" || (perm != "*" && !apiKeyPermPattern.MatchString(perm)) {
+			return nil, common.Err("Invalid API key permission: "+raw, "VALIDATION_ERROR")
+		}
+		if _, dup := seen[perm]; dup {
+			continue
+		}
+		seen[perm] = struct{}{}
+		out = append(out, perm)
+	}
+	return out, nil
+}
 
 // APIKeyData mirrors the TS ApiKeyData REST shape.
 type APIKeyData struct {
@@ -49,8 +76,9 @@ func (s *Service) APIKeys(ctx context.Context, userID string) ([]APIKeyData, *co
 
 // CreateAPIKey ports createApiKey; the raw key is only returned once.
 func (s *Service) CreateAPIKey(ctx context.Context, userID, name string, permissions []string, expiresAt *time.Time) (*APIKeyData, *common.ServiceError) {
-	if permissions == nil {
-		permissions = []string{"read", "write"}
+	validated, svcErr := ValidateAPIKeyPermissions(permissions)
+	if svcErr != nil {
+		return nil, svcErr
 	}
 	rawKey, prefix := auth.GenerateAPIKey()
 
@@ -59,7 +87,7 @@ func (s *Service) CreateAPIKey(ctx context.Context, userID, name string, permiss
 		Name:        name,
 		KeyPrefix:   prefix,
 		KeyHash:     auth.HashAPIKey(rawKey),
-		Permissions: common.StringsToJSON(permissions),
+		Permissions: common.StringsToJSON(validated),
 		UserID:      userID,
 		ExpiresAt:   expiresAt,
 	})

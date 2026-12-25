@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/roles"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
@@ -115,13 +116,25 @@ func TestUsersRoutes(t *testing.T) {
 		env.db.onExec("UpdateUserEmail", 1, nil)
 		assert.Equal(t, http.StatusOK, doReq(r, http.MethodPut, "/api/users/me", adminTok, map[string]any{"email": "new@example.com"}).Code)
 
-		// Password change.
+		// Password change immediately revokes pre-change JWTs (P0-10); re-sign with bumped AuthVersion.
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPut, "/api/users/me/password", adminTok, map[string]any{"currentPassword": "x", "newPassword": "short"}).Code)
-		env.db.onRow("GetUserByID", db.User{ID: "admin-1", PasswordHash: pwHash}, nil)
+		env.db.onRow("GetUserByID", db.User{ID: "admin-1", PasswordHash: pwHash, IsActive: true}, nil)
 		assert.Equal(t, http.StatusUnauthorized, doReq(r, http.MethodPut, "/api/users/me/password", adminTok, map[string]any{"currentPassword": "wrong", "newPassword": "NewPassword123!"}).Code)
 		assert.Equal(t, http.StatusOK, doReq(r, http.MethodPut, "/api/users/me/password", adminTok, map[string]any{"currentPassword": "OldPassword123!", "newPassword": "NewPassword123!"}).Code)
+		assert.Equal(t, http.StatusUnauthorized, doReq(r, http.MethodGet, "/api/users/me/sessions", adminTok, nil).Code)
 
-		// Sessions list, revoke one (404 & 200), revoke all.
+		refreshAdminTok := func() string {
+			ver := auth.UserAuthVersion(t.Context(), env.rdb, "admin-1")
+			tok, err := auth.SignAccessToken(testJWTSecret, auth.Claims{
+				UserID: "admin-1", Username: "admin-1", Role: "admin", RoleID: "r-admin",
+				Permissions: []string{"*"}, AuthVersion: ver,
+			}, time.Hour)
+			require.NoError(t, err)
+			return tok
+		}
+		adminTok = refreshAdminTok()
+
+		// Sessions list, revoke one (404 & 200), revoke all (revokes existing JWTs -> refresh).
 		env.db.onRows("ListUserSessions", []db.RefreshToken{{ID: "s1", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}}, nil)
 		assert.Equal(t, http.StatusOK, doReq(r, http.MethodGet, "/api/users/me/sessions", adminTok, nil).Code)
 		env.db.onExec("RevokeSessionByIDAndUser", 0, nil)
@@ -129,6 +142,8 @@ func TestUsersRoutes(t *testing.T) {
 		env.db.onExec("RevokeSessionByIDAndUser", 1, nil)
 		assert.Equal(t, http.StatusOK, doReq(r, http.MethodDelete, "/api/users/me/sessions/s1", adminTok, nil).Code)
 		assert.Equal(t, http.StatusOK, doReq(r, http.MethodDelete, "/api/users/me/sessions", adminTok, nil).Code)
+		assert.Equal(t, http.StatusUnauthorized, doReq(r, http.MethodGet, "/api/users/me/sessions", adminTok, nil).Code)
+		adminTok = refreshAdminTok()
 
 		// Avatar upload validation (non-multipart, missing file, invalid bytes) + delete.
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/users/me/avatar", adminTok, "not-multipart").Code)
@@ -191,9 +206,9 @@ func TestUsersRoutes(t *testing.T) {
 		assert.Equal(t, http.StatusOK, doReq(r, http.MethodGet, "/api/users/api-keys", adminTok, nil).Code)
 
 		env.db.onRow("GetUserByID", nil, pgx.ErrNoRows)
-		assert.Equal(t, http.StatusNotFound, doReq(r, http.MethodPost, "/api/users/api-keys", adminTok, map[string]any{"name": "k", "userId": "missing"}).Code)
+		assert.Equal(t, http.StatusNotFound, doReq(r, http.MethodPost, "/api/users/api-keys", adminTok, map[string]any{"name": "k", "userId": "missing", "permissions": []string{"servers.read"}}).Code)
 		env.db.onRow("GetUserByID", db.User{ID: "admin-1", Username: "admin", Email: "admin@example.com"}, nil)
-		assert.Equal(t, http.StatusCreated, doReq(r, http.MethodPost, "/api/users/api-keys", adminTok, map[string]any{"name": "AdminKey", "expiresAt": "2028-01-01T00:00:00Z"}).Code)
+		assert.Equal(t, http.StatusCreated, doReq(r, http.MethodPost, "/api/users/api-keys", adminTok, map[string]any{"name": "AdminKey", "permissions": []string{"*"}, "expiresAt": "2028-01-01T00:00:00Z"}).Code)
 
 		env.db.onRow("GetAPIKeyByID", nil, pgx.ErrNoRows)
 		assert.Equal(t, http.StatusNotFound, doReq(r, http.MethodDelete, "/api/users/api-keys/missing", adminTok, nil).Code)
@@ -368,6 +383,13 @@ func TestRolesRoutes(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPut, "/api/roles/r-custom/users", adminTok, map[string]any{}).Code)
 		assert.Equal(t, http.StatusNotFound, doReq(r, http.MethodPut, "/api/roles/missing/users", adminTok, map[string]any{"userIds": []string{"u1"}}).Code)
 		assert.Equal(t, http.StatusForbidden, doReq(r, http.MethodPut, "/api/roles/r-admin/users", devTok, map[string]any{"userIds": []string{"u1"}}).Code)
+		customRoleID := "r-custom"
+		env.db.onRowFn("GetUserByID", func(args ...any) (any, error) {
+			if len(args) > 0 && (args[0] == "u1" || args[0] == "u2") {
+				return db.User{ID: args[0].(string), Username: args[0].(string), RoleID: &customRoleID, IsActive: true}, nil
+			}
+			return nil, pgx.ErrNoRows
+		})
 		env.db.onExec("AssignUsersToRole", 2, nil)
 		assert.Equal(t, http.StatusOK, doReq(r, http.MethodPut, "/api/roles/r-custom/users", devTok, map[string]any{"userIds": []string{"u1", "u2"}}).Code)
 

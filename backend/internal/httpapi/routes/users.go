@@ -17,6 +17,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/roles"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/users"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
 type createUserBody struct {
@@ -33,25 +34,34 @@ type createUserBody struct {
 // RegisterUsers mounts /api/users (ports routes/users.ts).
 func (d *Deps) RegisterUsers(r chi.Router) {
 	log := applog.With("api")
+	d.Auth.AttachRedis(d.Redis)
 
 	r.Route("/users", func(r chi.Router) {
 		r.Use(d.Auth.Authenticate)
 
 		// GET /api/users/me
 		r.Get("/me", func(w http.ResponseWriter, r *http.Request) {
-			user, svcErr := d.Users.CurrentUser(r.Context(), principal(r).UserID)
+			p := principal(r)
+			user, svcErr := d.Users.CurrentUser(r.Context(), p.UserID)
 			if svcErr != nil {
 				handleServiceErr(w, svcErr)
 				return
+			}
+			if p.Method == auth.MethodAPIKey {
+				perms := p.Permissions
+				if perms == nil {
+					perms = []string{}
+				}
+				user.Permissions = perms
 			}
 			respond.Success(w, user)
 		})
 
 		// POST /api/users/me/avatar
-		r.Post("/me/avatar", d.handleAvatarUpload(log))
+		r.With(d.Auth.RequireInteractiveSession).Post("/me/avatar", d.handleAvatarUpload(log))
 
 		// DELETE /api/users/me/avatar
-		r.Delete("/me/avatar", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.Auth.RequireInteractiveSession).Delete("/me/avatar", func(w http.ResponseWriter, r *http.Request) {
 			user, svcErr := d.Users.DeleteAvatar(r.Context(), principal(r).UserID)
 			if svcErr != nil {
 				handleServiceErr(w, svcErr)
@@ -61,7 +71,7 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 		})
 
 		// PUT /api/users/me
-		r.Put("/me", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.Auth.RequireInteractiveSession).Put("/me", func(w http.ResponseWriter, r *http.Request) {
 			var body struct {
 				Email string `json:"email"`
 			}
@@ -85,7 +95,7 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 		})
 
 		// PUT /api/users/me/password
-		r.Put("/me/password", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.Auth.RequireInteractiveSession).Put("/me/password", func(w http.ResponseWriter, r *http.Request) {
 			var body struct {
 				CurrentPassword string `json:"currentPassword"`
 				NewPassword     string `json:"newPassword"`
@@ -107,7 +117,7 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 		})
 
 		// GET /api/users/me/sessions
-		r.Get("/me/sessions", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.Auth.RequireInteractiveSession).Get("/me/sessions", func(w http.ResponseWriter, r *http.Request) {
 			sessions, svcErr := d.Users.Sessions(r.Context(), principal(r).UserID)
 			if svcErr != nil {
 				respond.Error(w, http.StatusInternalServerError, svcErr.Code, svcErr.Message)
@@ -117,7 +127,7 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 		})
 
 		// DELETE /api/users/me/sessions/:id
-		r.Delete("/me/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.Auth.RequireInteractiveSession).Delete("/me/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
 			id := chi.URLParam(r, "id")
 			p := principal(r)
 			if svcErr := d.Users.RevokeSession(r.Context(), id, p.UserID); svcErr != nil {
@@ -133,7 +143,7 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 		})
 
 		// DELETE /api/users/me/sessions
-		r.Delete("/me/sessions", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.Auth.RequireInteractiveSession).Delete("/me/sessions", func(w http.ResponseWriter, r *http.Request) {
 			p := principal(r)
 			if svcErr := d.Users.RevokeAllSessions(r.Context(), p.UserID); svcErr != nil {
 				respond.Error(w, http.StatusInternalServerError, svcErr.Code, svcErr.Message)
@@ -220,7 +230,7 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 			respond.Success(w, map[string]any{"keyName": keyName})
 		})
 
-		r.Get("/me/sftp", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.Auth.RequireInteractiveSession).Get("/me/sftp", func(w http.ResponseWriter, r *http.Request) {
 			if d.SFTP == nil {
 				respond.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "SFTP service unavailable")
 				return
@@ -234,7 +244,7 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 			respond.Success(w, info)
 		})
 
-		r.Post("/me/sftp", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.Auth.RequireInteractiveSession).Post("/me/sftp", func(w http.ResponseWriter, r *http.Request) {
 			if d.SFTP == nil {
 				respond.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "SFTP service unavailable")
 				return
@@ -249,7 +259,7 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 			respond.Success(w, result)
 		})
 
-		r.Post("/me/sftp/rotate", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.Auth.RequireInteractiveSession).Post("/me/sftp/rotate", func(w http.ResponseWriter, r *http.Request) {
 			if d.SFTP == nil {
 				respond.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "SFTP service unavailable")
 				return
@@ -264,7 +274,7 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 			respond.Success(w, result)
 		})
 
-		r.Delete("/me/sftp", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.Auth.RequireInteractiveSession).Delete("/me/sftp", func(w http.ResponseWriter, r *http.Request) {
 			if d.SFTP == nil {
 				respond.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "SFTP service unavailable")
 				return
@@ -323,6 +333,9 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 			if ownerID == "" {
 				ownerID = p.UserID
 			}
+			if ownerID != p.UserID && !d.checkOutranksUser(w, r, ownerID) {
+				return
+			}
 			owner, err := d.q().GetUserByID(r.Context(), ownerID)
 			if err != nil {
 				if errors.Is(err, pgx.ErrNoRows) {
@@ -371,11 +384,14 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 				respond.Error(w, http.StatusInternalServerError, "DELETE_ERROR", "Failed to delete API key")
 				return
 			}
+			p := principal(r)
+			if key.UserID != p.UserID && !d.checkOutranksUser(w, r, key.UserID) {
+				return
+			}
 			if _, err := d.q().DeleteAPIKey(r.Context(), key.ID); err != nil {
 				respond.Error(w, http.StatusInternalServerError, "DELETE_ERROR", "Failed to delete API key")
 				return
 			}
-			p := principal(r)
 			d.Audit.FromRequest(r, p.UserID, p.Username, "delete", "api_keys", key.ID, map[string]any{
 				"keyName":    key.Name,
 				"keyOwnerId": key.UserID,
@@ -450,6 +466,9 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 			if !d.checkCanModifyUser(w, r, id, input) {
 				return
 			}
+			if !d.checkUserUpdatePreservesAdmin(w, r, id, input) {
+				return
+			}
 
 			user, svcErr := d.Users.Update(r.Context(), id, input)
 			if svcErr != nil {
@@ -465,6 +484,9 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 		r.With(d.Auth.Authorize("users.delete")).Delete("/{id}", func(w http.ResponseWriter, r *http.Request) {
 			id := chi.URLParam(r, "id")
 			if !d.checkOutranksUser(w, r, id) {
+				return
+			}
+			if !d.checkUserDeletePreservesAdmin(w, r, id) {
 				return
 			}
 			p := principal(r)
@@ -497,9 +519,12 @@ func (d *Deps) decodeAPIKeyBody(w http.ResponseWriter, r *http.Request) (*apiKey
 		validationFailed(w)
 		return nil, false
 	}
-	if body.Permissions == nil {
-		body.Permissions = []string{}
+	validatedPerms, svcErr := users.ValidateAPIKeyPermissions(body.Permissions)
+	if svcErr != nil {
+		respond.Error(w, http.StatusBadRequest, "INVALID_PERMISSIONS", svcErr.Message)
+		return nil, false
 	}
+	body.Permissions = validatedPerms
 	if body.ExpiresAt != nil && *body.ExpiresAt != "" {
 		t, err := time.Parse(time.RFC3339Nano, *body.ExpiresAt)
 		if err != nil {
@@ -676,6 +701,128 @@ func (d *Deps) checkCanModifyUser(w http.ResponseWriter, r *http.Request, target
 	return d.checkAssignableUserRole(w, r, input)
 }
 
+func isAdminRole(role *roles.Role) bool {
+	if role == nil {
+		return false
+	}
+	if role.Slug == "admin" {
+		return true
+	}
+	for _, perm := range role.Permissions {
+		if perm == "*" {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Deps) isUserCurrentlyActiveAdmin(ctx context.Context, userID string) (bool, error) {
+	target, err := d.q().GetUserByID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	if !target.IsActive || target.RoleID == nil {
+		return false, nil
+	}
+	role, err := d.Roles.ByID(ctx, *target.RoleID)
+	if err != nil {
+		return false, err
+	}
+	return isAdminRole(role), nil
+}
+
+func (d *Deps) isActiveAdminRow(ctx context.Context, u db.ListUsersWithRoleRow) bool {
+	if !u.IsActive {
+		return false
+	}
+	if u.RoleSlug != nil && *u.RoleSlug == "admin" {
+		return true
+	}
+	if u.RoleID == nil {
+		return false
+	}
+	role, err := d.Roles.ByID(ctx, *u.RoleID)
+	return err == nil && isAdminRole(role)
+}
+
+func (d *Deps) checkNotRemovingLastActiveAdmin(w http.ResponseWriter, r *http.Request, affectedUserIDs []string) bool {
+	if len(affectedUserIDs) == 0 {
+		return true
+	}
+	affected := make(map[string]struct{}, len(affectedUserIDs))
+	for _, uid := range affectedUserIDs {
+		affected[uid] = struct{}{}
+	}
+	rows, err := d.q().ListUsersWithRole(r.Context())
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "AUTH_ERROR", "Authorization failed")
+		return false
+	}
+	var totalActiveAdmins, affectedActiveAdmins int
+	for _, u := range rows {
+		if !d.isActiveAdminRow(r.Context(), u) {
+			continue
+		}
+		totalActiveAdmins++
+		if _, hit := affected[u.ID]; hit {
+			affectedActiveAdmins++
+		}
+	}
+	if affectedActiveAdmins > 0 && totalActiveAdmins-affectedActiveAdmins <= 0 {
+		respond.Error(w, http.StatusForbidden, "LAST_ADMIN_PROTECTED", "Cannot demote, disable, or remove the last active administrator")
+		return false
+	}
+	return true
+}
+
+func (d *Deps) checkUserUpdatePreservesAdmin(w http.ResponseWriter, r *http.Request, targetUserID string, input users.UpdateInput) bool {
+	disabling := input.IsActive != nil && !*input.IsActive
+	changingRole := input.RoleID != "" || input.Role != ""
+	if !disabling && !changingRole {
+		return true
+	}
+	isActiveAdmin, err := d.isUserCurrentlyActiveAdmin(r.Context(), targetUserID)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "UPDATE_ERROR", "Failed to update user")
+		return false
+	}
+	if !isActiveAdmin {
+		return true
+	}
+	if disabling {
+		return d.checkNotRemovingLastActiveAdmin(w, r, []string{targetUserID})
+	}
+	var targetRole *roles.Role
+	if input.RoleID != "" {
+		targetRole, err = d.Roles.ByID(r.Context(), input.RoleID)
+	} else {
+		targetRole, err = d.Roles.BySlug(r.Context(), input.Role)
+	}
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "UPDATE_ERROR", "Failed to update user")
+		return false
+	}
+	if isAdminRole(targetRole) {
+		return true
+	}
+	return d.checkNotRemovingLastActiveAdmin(w, r, []string{targetUserID})
+}
+
+func (d *Deps) checkUserDeletePreservesAdmin(w http.ResponseWriter, r *http.Request, targetUserID string) bool {
+	isActiveAdmin, err := d.isUserCurrentlyActiveAdmin(r.Context(), targetUserID)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "DELETE_ERROR", "Failed to delete user")
+		return false
+	}
+	if !isActiveAdmin {
+		return true
+	}
+	return d.checkNotRemovingLastActiveAdmin(w, r, []string{targetUserID})
+}
+
 // parseUpdateUserBody converts the raw JSON map (needed for `'field' in body`
 // semantics) into an UpdateInput, applying the express-validator rules.
 func parseUpdateUserBody(w http.ResponseWriter, raw map[string]any) (users.UpdateInput, bool) {
@@ -783,10 +930,16 @@ func (d *Deps) handleAvatarUpload(log interface {
 	Error(msg string, args ...any)
 }) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, users.AvatarMaxBytes+64*1024)
 		if err := r.ParseMultipartForm(users.AvatarMaxBytes); err != nil {
 			respond.Error(w, http.StatusBadRequest, "FILE_TOO_LARGE", "Image must be smaller than 2MB")
 			return
 		}
+		defer func() {
+			if r.MultipartForm != nil {
+				_ = r.MultipartForm.RemoveAll()
+			}
+		}()
 		file, header, err := r.FormFile("avatar")
 		if err != nil {
 			respond.Error(w, http.StatusBadRequest, "NO_FILE", "No image file provided")

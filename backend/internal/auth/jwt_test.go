@@ -1,14 +1,20 @@
 package auth
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
 func TestMain(m *testing.M) {
@@ -72,4 +78,116 @@ func TestParseLifetime(t *testing.T) {
 	assert.Equal(t, time.Hour, ParseLifetime("", time.Hour))
 	assert.Equal(t, time.Hour, ParseLifetime("bogus", time.Hour))
 	assert.Equal(t, time.Hour, ParseLifetime("xd", time.Hour))
+}
+
+func TestJWTRejectsEmptyUserIDAndNodeRegistrationType(t *testing.T) {
+	secret := "test-jwt-secret-minimum-length-32-chars"
+
+	// Node registration token signed with the same secret must never pass VerifyAccessToken.
+	nodeTok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"type":     "node_registration",
+		"nodeId":   "node-1",
+		"nodeName": "eu-1",
+		"exp":      time.Now().Add(time.Hour).Unix(),
+	})
+	signedNodeTok, err := nodeTok.SignedString([]byte(secret))
+	require.NoError(t, err)
+	_, err = VerifyAccessToken(secret, signedNodeTok)
+	assert.Error(t, err)
+
+	// Token with userId but non-access type must also be rejected.
+	wrongTypeTok := jwt.NewWithClaims(jwt.SigningMethodHS256, Claims{
+		UserID: "u1",
+		Type:   "node_registration",
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+		},
+	})
+	signedWrongType, err := wrongTypeTok.SignedString([]byte(secret))
+	require.NoError(t, err)
+	_, err = VerifyAccessToken(secret, signedWrongType)
+	assert.Error(t, err)
+
+	// Whitespace-only userId rejected.
+	blankUserTok, err := SignAccessToken(secret, Claims{UserID: "   "}, time.Minute)
+	require.NoError(t, err)
+	_, err = VerifyAccessToken(secret, blankUserTok)
+	assert.Error(t, err)
+}
+
+func TestRevocationAndValidateJWTStatus(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("redis backed revocation and fresh token acceptance", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+		t.Cleanup(func() { _ = rdb.Close() })
+
+		assert.Equal(t, int64(0), UserAuthVersion(ctx, rdb, ""))
+		assert.Equal(t, int64(0), RevokeUserAuth(ctx, rdb, ""))
+		assert.Equal(t, int64(0), UserAuthVersion(ctx, rdb, "u-rev-1"))
+
+		oldClaims := &Claims{UserID: "u-rev-1", AuthVersion: 0}
+		require.NoError(t, ValidateJWTStatus(ctx, oldClaims, nil, rdb, false))
+
+		ver := RevokeUserAuth(ctx, rdb, "u-rev-1")
+		assert.Equal(t, int64(1), ver)
+		assert.Equal(t, int64(1), UserAuthVersion(ctx, rdb, "u-rev-1"))
+
+		assert.ErrorIs(t, ValidateJWTStatus(ctx, oldClaims, nil, rdb, false), ErrTokenRevoked)
+		assert.ErrorIs(t, ValidateJWTStatus(ctx, nil, nil, rdb, false), ErrTokenRevoked)
+
+		freshClaims := &Claims{UserID: "u-rev-1", AuthVersion: ver}
+		require.NoError(t, ValidateJWTStatus(ctx, freshClaims, nil, rdb, false))
+
+		// Redis failure falls back cleanly to in-memory map.
+		mr.Close()
+		t.Cleanup(func() { ResetUserAuthVersionForTest("u-rev-fallback") })
+		memVer := RevokeUserAuth(ctx, rdb, "u-rev-fallback")
+		assert.Equal(t, int64(1), memVer)
+		assert.Equal(t, int64(1), UserAuthVersion(ctx, rdb, "u-rev-fallback"))
+	})
+
+	t.Run("in-memory fallback without redis", func(t *testing.T) {
+		uid := "u-mem-only-test"
+		t.Cleanup(func() { ResetUserAuthVersionForTest(uid) })
+		assert.Equal(t, int64(0), UserAuthVersion(ctx, nil, uid))
+		v1 := RevokeUserAuth(ctx, nil, uid)
+		assert.Equal(t, int64(1), v1)
+		assert.ErrorIs(t, ValidateJWTStatus(ctx, &Claims{UserID: uid, AuthVersion: 0}, nil, nil, false), ErrTokenRevoked)
+		require.NoError(t, ValidateJWTStatus(ctx, &Claims{UserID: uid, AuthVersion: 1}, nil, nil, false))
+		ResetUserAuthVersionForTest("")
+		assert.Equal(t, int64(0), UserAuthVersion(ctx, nil, uid))
+	})
+
+	t.Run("DB active status check and process backend registration", func(t *testing.T) {
+		inactive := false
+		active := true
+		claims := &Claims{UserID: "u-db-1"}
+
+		qInactive := db.New(&authStubDB{activeStatus: &inactive})
+		assert.ErrorIs(t, ValidateJWTStatus(ctx, claims, qInactive, nil, false), ErrUserInactive)
+
+		qActive := db.New(&authStubDB{activeStatus: &active})
+		require.NoError(t, ValidateJWTStatus(ctx, claims, qActive, nil, true))
+
+		qMissing := db.New(&authStubDB{activeErr: pgx.ErrNoRows})
+		require.NoError(t, ValidateJWTStatus(ctx, claims, qMissing, nil, false))
+		assert.ErrorIs(t, ValidateJWTStatus(ctx, claims, qMissing, nil, true), ErrUserInactive)
+
+		dbErr := errors.New("db offline")
+		qErr := db.New(&authStubDB{activeErr: dbErr})
+		assert.ErrorIs(t, ValidateJWTStatus(ctx, claims, qErr, nil, true), dbErr)
+
+		// Process backend registration helper round-trip (restored in cleanup).
+		t.Cleanup(func() {
+			RegisterProcessQueries(nil)
+			RegisterProcessRedis(nil)
+		})
+		RegisterProcessQueries(qActive)
+		gotQ, gotRDB, gotStrict := ProcessAuthBackend()
+		assert.Equal(t, qActive, gotQ)
+		assert.Nil(t, gotRDB)
+		assert.True(t, gotStrict)
+	})
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,15 +16,89 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
 const (
 	// pending2FAKeyPrefix stores pending 2FA login tokens in Redis with TTL
 	// (debt fix: the TS backend kept these in an in-process Map).
-	pending2FAKeyPrefix = "2fa:pending:"
-	pending2FATTL       = 5 * time.Minute
+	pending2FAKeyPrefix    = "2fa:pending:"
+	pending2FATTL          = 5 * time.Minute
+	loginFailuresKeyPrefix = "auth:login_failures:"
+	loginLockoutKeyPrefix  = "auth:login_lockout:"
 )
+
+var (
+	dummyHashMu     sync.Mutex
+	dummyHashByCost = map[int][]byte{}
+)
+
+func dummyBcryptHash(cost int) []byte {
+	if cost < bcrypt.MinCost || cost > bcrypt.MaxCost {
+		cost = bcrypt.DefaultCost
+	}
+	dummyHashMu.Lock()
+	defer dummyHashMu.Unlock()
+	if h, ok := dummyHashByCost[cost]; ok {
+		return h
+	}
+	h, err := bcrypt.GenerateFromPassword([]byte("aelion-dummy-timing-check"), cost)
+	if err != nil {
+		return nil
+	}
+	dummyHashByCost[cost] = h
+	return h
+}
+
+func (s *Service) loginLockoutParams(ctx context.Context) (int, time.Duration) {
+	maxAttempts := settings.DefaultSecurity.MaxLoginAttempts
+	lockoutMinutes := settings.DefaultSecurity.LockoutDuration
+	if s.settings != nil {
+		maxAttempts = s.settings.GetNumber(ctx, "security.maxLoginAttempts", maxAttempts)
+		lockoutMinutes = s.settings.GetNumber(ctx, "security.lockoutDuration", lockoutMinutes)
+	}
+	if maxAttempts < 1 {
+		maxAttempts = settings.DefaultSecurity.MaxLoginAttempts
+	}
+	if lockoutMinutes < 1 {
+		lockoutMinutes = settings.DefaultSecurity.LockoutDuration
+	}
+	return maxAttempts, time.Duration(lockoutMinutes) * time.Minute
+}
+
+func (s *Service) isLoginLocked(ctx context.Context, loginKey string) bool {
+	if s.rdb == nil || loginKey == "" {
+		return false
+	}
+	exists, err := s.rdb.Exists(ctx, loginLockoutKeyPrefix+loginKey).Result()
+	return err == nil && exists > 0
+}
+
+func (s *Service) recordFailedLogin(ctx context.Context, loginKey string) {
+	if s.rdb == nil || loginKey == "" {
+		return
+	}
+	maxAttempts, lockoutTTL := s.loginLockoutParams(ctx)
+	failKey := loginFailuresKeyPrefix + loginKey
+	count, err := s.rdb.Incr(ctx, failKey).Result()
+	if err != nil {
+		return
+	}
+	if count == 1 {
+		_ = s.rdb.Expire(ctx, failKey, lockoutTTL).Err()
+	}
+	if int(count) >= maxAttempts {
+		_ = s.rdb.Set(ctx, loginLockoutKeyPrefix+loginKey, "1", lockoutTTL).Err()
+	}
+}
+
+func (s *Service) clearFailedLogins(ctx context.Context, loginKey string) {
+	if s.rdb == nil || loginKey == "" {
+		return
+	}
+	_ = s.rdb.Del(ctx, loginFailuresKeyPrefix+loginKey, loginLockoutKeyPrefix+loginKey).Err()
+}
 
 // LoginUser is the user payload inside LoginSuccess (optional fields are
 // omitted like the TS `?? undefined` mapping).
@@ -142,11 +217,25 @@ func (s *Service) resolveRolePayload(ctx context.Context, roleID *string) (*role
 	return out, nil
 }
 
+func (s *Service) runDummyPasswordCheck(password string) {
+	if dummy := dummyBcryptHash(s.cfg.Security.BcryptRounds); len(dummy) > 0 {
+		_ = bcrypt.CompareHashAndPassword(dummy, []byte(password))
+	}
+}
+
 // Login ports login(): password check, 2FA challenge, session creation.
 func (s *Service) Login(ctx context.Context, username, password, userAgent, ipAddress string, rememberMe bool) (*LoginResult, *common.ServiceError) {
+	loginKey := strings.ToLower(strings.TrimSpace(username))
+	if s.isLoginLocked(ctx, loginKey) {
+		s.log.Warn("Login blocked: Account temporarily locked", "ip", ipAddress)
+		return nil, common.Err("Too many failed login attempts. Please try again later.", "ACCOUNT_LOCKED")
+	}
+
 	user, err := s.q.GetUserWithRoleByLogin(ctx, username)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
+			s.runDummyPasswordCheck(password)
+			s.recordFailedLogin(ctx, loginKey)
 			s.log.Warn("Login failed: User not found", "username", username, "ip", ipAddress)
 			return nil, common.Err("Invalid credentials", "INVALID_CREDENTIALS")
 		}
@@ -155,14 +244,17 @@ func (s *Service) Login(ctx context.Context, username, password, userAgent, ipAd
 	}
 
 	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
+		s.recordFailedLogin(ctx, loginKey)
 		s.log.Warn("Login failed: Invalid password", "username", user.Username, "ip", ipAddress)
 		return nil, common.Err("Invalid credentials", "INVALID_CREDENTIALS")
 	}
 
 	if !user.IsActive {
 		s.log.Warn("Login failed: Account disabled", "username", user.Username, "ip", ipAddress)
-		return nil, common.Err("Account is disabled", "ACCOUNT_DISABLED")
+		return nil, common.Err(errMsgAccountDisabled, errCodeAccountDisabled)
 	}
+
+	s.clearFailedLogins(ctx, loginKey)
 
 	if user.TwoFactorEnabled || s.is2FAEnforced(ctx) {
 		token, err := s.Generate2FAToken(ctx, user.ID)
@@ -264,6 +356,10 @@ func (s *Service) Verify2FA(ctx context.Context, token, code, userAgent, ipAddre
 			return nil, common.Err("2FA verification failed", "2FA_ERROR")
 		}
 		return nil, common.Err("2FA not configured", "2FA_NOT_CONFIGURED")
+	}
+	if !user.IsActive {
+		s.InvalidateUserAuth(ctx, user.ID)
+		return nil, common.Err(errMsgAccountDisabled, errCodeAccountDisabled)
 	}
 
 	secret, err := s.cipher.Decrypt(*user.TwoFactorSecret)

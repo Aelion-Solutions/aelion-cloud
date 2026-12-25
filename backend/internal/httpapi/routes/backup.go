@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -17,12 +18,13 @@ func (d *Deps) RegisterBackup(r chi.Router) {
 		return
 	}
 	log := applog.With("api")
+	d.Auth.AttachRedis(d.Redis)
 	svc := d.Backup
 
 	r.Route("/backup", func(r chi.Router) {
 		r.Use(d.Auth.Authenticate)
 
-		r.With(d.Auth.Authorize("settings.update")).Get("/full", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.Auth.Authorize("*")).Get("/full", func(w http.ResponseWriter, r *http.Request) {
 			p := principal(r)
 			data, err := svc.ExportFull(r.Context(), p.Username, p.UserID)
 			if err != nil {
@@ -38,7 +40,7 @@ func (d *Deps) RegisterBackup(r chi.Router) {
 			respond.Success(w, data)
 		})
 
-		r.With(d.Auth.Authorize("settings.update")).Post("/restore", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.Auth.Authorize("*")).Post("/restore", func(w http.ResponseWriter, r *http.Request) {
 			var body struct {
 				Backup  map[string]any         `json:"backup"`
 				Options backups.RestoreOptions `json:"options"`
@@ -53,6 +55,10 @@ func (d *Deps) RegisterBackup(r chi.Router) {
 			p := principal(r)
 			results, err := svc.Restore(r.Context(), body.Backup, body.Options, p.UserID)
 			if err != nil {
+				if errors.Is(err, backups.ErrInvalidBackup) {
+					respond.BadRequest(w, err.Error(), "INVALID_BACKUP")
+					return
+				}
 				log.Error("Backup restore failed", "error", err)
 				respond.Error(w, http.StatusInternalServerError, "RESTORE_ERROR", "Failed to restore backup")
 				return

@@ -64,11 +64,24 @@ func (q *Queries) GetServerAccessContext(ctx context.Context, arg GetServerAcces
 	return i, err
 }
 
+const getUserAuthStatus = `-- name: GetUserAuthStatus :one
+SELECT is_active
+FROM users
+WHERE id = $1
+`
+
+func (q *Queries) GetUserAuthStatus(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRow(ctx, getUserAuthStatus, id)
+	var is_active bool
+	err := row.Scan(&is_active)
+	return is_active, err
+}
+
 const getUserRoleAndPermissions = `-- name: GetUserRoleAndPermissions :one
 SELECT r.slug AS role_slug, u.permissions
 FROM users u
 LEFT JOIN roles r ON r.id = u.role_id
-WHERE u.id = $1
+WHERE u.id = $1 AND u.is_active = true
 `
 
 type GetUserRoleAndPermissionsRow struct {

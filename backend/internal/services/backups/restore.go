@@ -3,13 +3,140 @@ package backups
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
+
+// ErrInvalidBackup indicates a backup payload failed structural or security validation.
+var ErrInvalidBackup = errors.New("invalid backup data")
+
+var (
+	backupRoleSlugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,99}$`)
+	backupRolePermRE = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`)
+)
+
+var reservedBackupRoleSlugs = map[string]struct{}{
+	"admin":     {},
+	"developer": {},
+	"operator":  {},
+	"viewer":    {},
+}
+
+func parseRestoreRoleHierarchy(raw any) (int32, error) {
+	if raw == nil {
+		return 50, nil
+	}
+	h, ok := raw.(float64)
+	if !ok || math.Trunc(h) != h || h < 1 || h > 999 {
+		return 0, fmt.Errorf("%w: role hierarchy must be an integer between 1 and 999", ErrInvalidBackup)
+	}
+	return int32(h), nil
+}
+
+func decodeRawRolePermissions(raw any) ([]string, error) {
+	switch p := raw.(type) {
+	case string:
+		var list []string
+		if err := json.Unmarshal([]byte(p), &list); err != nil {
+			return nil, fmt.Errorf("%w: role permissions must be a JSON string array", ErrInvalidBackup)
+		}
+		return list, nil
+	case []string:
+		return p, nil
+	case []any:
+		list := make([]string, 0, len(p))
+		for _, item := range p {
+			s, ok := item.(string)
+			if !ok {
+				return nil, fmt.Errorf("%w: role permissions must contain only strings", ErrInvalidBackup)
+			}
+			list = append(list, s)
+		}
+		return list, nil
+	default:
+		return nil, fmt.Errorf("%w: role permissions must be an array", ErrInvalidBackup)
+	}
+}
+
+func parseRestoreRolePermissions(raw any) ([]byte, error) {
+	list, err := decodeRawRolePermissions(raw)
+	if err != nil {
+		return nil, err
+	}
+	cleaned := make([]string, 0, len(list))
+	seen := make(map[string]struct{}, len(list))
+	for _, entry := range list {
+		perm := strings.TrimSpace(entry)
+		if perm == "*" {
+			return nil, fmt.Errorf("%w: restored custom role cannot grant wildcard '*' permission", ErrInvalidBackup)
+		}
+		if !backupRolePermRE.MatchString(perm) {
+			return nil, fmt.Errorf("%w: invalid role permission %q", ErrInvalidBackup, entry)
+		}
+		if _, dup := seen[perm]; dup {
+			continue
+		}
+		seen[perm] = struct{}{}
+		cleaned = append(cleaned, perm)
+	}
+	encoded, err := json.Marshal(cleaned)
+	if err != nil {
+		return nil, err
+	}
+	return encoded, nil
+}
+
+func validateRestoreRole(m map[string]any) (db.UpsertRoleFromBackupParams, error) {
+	id, _ := m["id"].(string)
+	id = strings.TrimSpace(id)
+	if id == "" || len(id) > 128 {
+		return db.UpsertRoleFromBackupParams{}, fmt.Errorf("%w: role id is required", ErrInvalidBackup)
+	}
+	name, _ := m["name"].(string)
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 100 {
+		return db.UpsertRoleFromBackupParams{}, fmt.Errorf("%w: role name must be 1-100 characters", ErrInvalidBackup)
+	}
+	slug, _ := m["slug"].(string)
+	slug = strings.ToLower(strings.TrimSpace(slug))
+	if !backupRoleSlugRE.MatchString(slug) {
+		return db.UpsertRoleFromBackupParams{}, fmt.Errorf("%w: invalid role slug %q", ErrInvalidBackup, slug)
+	}
+	if _, reserved := reservedBackupRoleSlugs[slug]; reserved {
+		return db.UpsertRoleFromBackupParams{}, fmt.Errorf("%w: reserved system role slug %q cannot be restored", ErrInvalidBackup, slug)
+	}
+	hierarchy, err := parseRestoreRoleHierarchy(m["hierarchy"])
+	if err != nil {
+		return db.UpsertRoleFromBackupParams{}, err
+	}
+	perms, err := parseRestoreRolePermissions(m["permissions"])
+	if err != nil {
+		return db.UpsertRoleFromBackupParams{}, err
+	}
+	color, _ := m["color"].(string)
+	color = strings.TrimSpace(color)
+	if color == "" {
+		color = "#6b7280"
+	}
+	isDefault, _ := m["isDefault"].(bool)
+	return db.UpsertRoleFromBackupParams{
+		ID:          id,
+		Name:        name,
+		Slug:        slug,
+		Description: strPtrField(m, "description"),
+		Color:       color,
+		Permissions: perms,
+		Hierarchy:   hierarchy,
+		IsDefault:   isDefault,
+	}, nil
+}
 
 func restoreRoles(ctx context.Context, q *db.Queries, rows []any) (int, error) {
 	count := 0
@@ -21,30 +148,11 @@ func restoreRoles(ctx context.Context, q *db.Queries, rows []any) (int, error) {
 		if isSystem, _ := m["isSystem"].(bool); isSystem {
 			continue
 		}
-		perms := "{}"
-		switch p := m["permissions"].(type) {
-		case string:
-			perms = p
-		default:
-			if b, err := json.Marshal(p); err == nil {
-				perms = string(b)
-			}
+		params, err := validateRestoreRole(m)
+		if err != nil {
+			return count, err
 		}
-		hierarchy := int32(50)
-		if h, ok := m["hierarchy"].(float64); ok {
-			hierarchy = int32(h)
-		}
-		isDefault, _ := m["isDefault"].(bool)
-		if err := q.UpsertRoleFromBackup(ctx, db.UpsertRoleFromBackupParams{
-			ID:          strField(m, "id"),
-			Name:        strField(m, "name"),
-			Slug:        strField(m, "slug"),
-			Description: strPtrField(m, "description"),
-			Color:       strField(m, "color"),
-			Permissions: []byte(perms),
-			Hierarchy:   hierarchy,
-			IsDefault:   isDefault,
-		}); err != nil {
+		if err := q.UpsertRoleFromBackup(ctx, params); err != nil {
 			return count, err
 		}
 		count++

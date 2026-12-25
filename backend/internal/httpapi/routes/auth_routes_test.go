@@ -329,6 +329,17 @@ func TestTwoFactorRoutes(t *testing.T) {
 		require.NoError(t, err)
 		env.db.onExec("DisableTwoFactor", 1, nil)
 		assert.Equal(t, http.StatusOK, doReq(r, http.MethodPost, "/api/2fa/disable", tok, map[string]any{"password": "SecretPass123!", "code": validCode}).Code)
+
+		// Disabling 2FA must immediately revoke existing JWTs (P0-10).
+		assert.Equal(t, http.StatusUnauthorized, doReq(r, http.MethodGet, "/api/2fa/status", tok, nil).Code)
+
+		// Mint a fresh token at the bumped auth version for subsequent subtests.
+		ver := auth.UserAuthVersion(t.Context(), env.rdb, "admin-1")
+		tok, err = auth.SignAccessToken(testJWTSecret, auth.Claims{
+			UserID: "admin-1", Username: "admin-1", Role: "admin", RoleID: "r-admin",
+			Permissions: []string{"*"}, AuthVersion: ver,
+		}, time.Hour)
+		require.NoError(t, err)
 	})
 
 	t.Run("POST /api/2fa/regenerate-backup", func(t *testing.T) {
