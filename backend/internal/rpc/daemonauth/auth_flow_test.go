@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -299,6 +301,43 @@ func TestAuthenticateFlows(t *testing.T) {
 		_, f := a.Authenticate(context.Background(), makeHeaders())
 		if f == nil || f.Code != FailChallengeReused {
 			t.Fatalf("expected fail-closed replay error on redis outage, got %+v", f)
+		}
+	})
+
+	t.Run("concurrent replay is atomically rejected via SetNX", func(t *testing.T) {
+		stub := &authStubDB{
+			node:     &db.Node{ID: "node-1", Name: "eu-west-1"},
+			security: &db.NodeSecurity{NodeID: "node-1", IsRegistered: true, PublicKey: &pubPEM},
+		}
+		a, _, _ := newTestAuthEnv(t, stub)
+		a.now = func() time.Time { return fixedNow }
+
+		const workers = 16
+		start := make(chan struct{})
+		var succeeded atomic.Int32
+		var reused atomic.Int32
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for i := 0; i < workers; i++ {
+			go func() {
+				defer wg.Done()
+				<-start
+				dctx, f := a.Authenticate(context.Background(), makeHeaders())
+				if f == nil && dctx != nil {
+					succeeded.Add(1)
+				} else if f != nil && f.Code == FailChallengeReused {
+					reused.Add(1)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+
+		if got := succeeded.Load(); got != 1 {
+			t.Fatalf("concurrent replay succeeded = %d, want exactly 1", got)
+		}
+		if got := reused.Load(); got != workers-1 {
+			t.Fatalf("concurrent replay reused = %d, want %d", got, workers-1)
 		}
 	})
 }

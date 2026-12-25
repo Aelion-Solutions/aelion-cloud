@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"context"
+	"testing"
+	"time"
+)
 
 func TestParseRegisterFlags(t *testing.T) {
 	t.Setenv("AELION_TOKEN", "")
@@ -53,5 +57,50 @@ func TestParseRegisterFlagsRejectsFlagAsValue(t *testing.T) {
 	}
 	if panelURL != "" {
 		t.Fatalf("panelURL = %q, want empty", panelURL)
+	}
+}
+
+func TestDaemonProgram_EarlyStopDoesNotHang(t *testing.T) {
+	origStart := daemonServiceStartFn
+	t.Cleanup(func() { daemonServiceStartFn = origStart })
+
+	// Simulate StartDaemonContext still in early startup (before setProcessCancel
+	// would have run in the old code) waiting on its parent context.
+	started := make(chan struct{})
+	daemonServiceStartFn = func(ctx context.Context) error {
+		close(started)
+		<-ctx.Done()
+		return nil
+	}
+
+	// Stop before Start is safe and returns immediately.
+	var empty daemonProgram
+	if err := empty.Stop(nil); err != nil {
+		t.Fatalf("empty Stop returned error: %v", err)
+	}
+
+	var prog daemonProgram
+	if err := prog.Start(nil); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	stopDone := make(chan error, 1)
+	go func() {
+		stopDone <- prog.Stop(nil)
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("daemon start stub was not invoked")
+	}
+
+	select {
+	case err := <-stopDone:
+		if err != nil {
+			t.Fatalf("Stop returned error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("early Stop() hung instead of canceling startup context immediately")
 	}
 }

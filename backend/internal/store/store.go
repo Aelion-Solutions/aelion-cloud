@@ -6,6 +6,10 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"os"
+	"runtime"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,6 +18,67 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
+
+const (
+	defaultMinPoolConns       int32 = 4
+	defaultMinMaxPoolConns          = 32
+	maxPoolConnsLimit               = 1024
+	defaultConnectRetryBudget       = 15 * time.Second
+	connectRetryInitialDelay        = 250 * time.Millisecond
+	connectRetryMaxDelay            = 2 * time.Second
+	pingAttemptTimeout              = 5 * time.Second
+)
+
+func resolveMaxPoolConns() int32 {
+	fallback := min(max(defaultMinMaxPoolConns, runtime.NumCPU()*4), maxPoolConnsLimit)
+	if raw := strings.TrimSpace(os.Getenv("DB_MAX_CONNS")); raw != "" {
+		if n, err := strconv.ParseInt(raw, 10, 32); err == nil && n > 0 && n <= maxPoolConnsLimit {
+			return int32(n)
+		}
+	}
+	return int32(fallback)
+}
+
+func resolveConnectRetryBudget(connTimeout time.Duration) time.Duration {
+	budget := defaultConnectRetryBudget
+	if raw := strings.TrimSpace(os.Getenv("DB_CONNECT_RETRY_TIMEOUT")); raw != "" {
+		if d, err := time.ParseDuration(raw); err == nil && d > 0 {
+			budget = d
+		} else if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
+			budget = time.Duration(secs) * time.Second
+		}
+	}
+	if connTimeout > 0 && connTimeout <= 2*time.Second && connTimeout*2 < budget {
+		budget = connTimeout * 2
+	}
+	return budget
+}
+
+func applyPoolDefaults(cfg *pgxpool.Config, databaseURL string) {
+	cfg.MaxConnLifetime = time.Hour
+	cfg.MaxConnIdleTime = 5 * time.Minute
+	if !strings.Contains(databaseURL, "pool_max_conns") {
+		cfg.MaxConns = resolveMaxPoolConns()
+	}
+	if !strings.Contains(databaseURL, "pool_min_conns") {
+		minConns := defaultMinPoolConns
+		if cfg.MaxConns > 0 && minConns > cfg.MaxConns {
+			minConns = cfg.MaxConns
+		}
+		cfg.MinConns = minConns
+	}
+}
+
+func waitRetryDelay(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
 
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
@@ -24,26 +89,42 @@ type Store struct {
 	Queries *db.Queries
 }
 
-// Connect opens the pool and pings the database.
+// Connect opens the pool and pings the database with bounded startup retry.
 func Connect(ctx context.Context, databaseURL string) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)
 	}
-	cfg.MaxConnLifetime = time.Hour
-	cfg.MaxConnIdleTime = 5 * time.Minute
+	applyPoolDefaults(cfg, databaseURL)
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open pool: %w", err)
 	}
-	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if err := pool.Ping(pingCtx); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("ping database: %w", err)
+
+	budget := resolveConnectRetryBudget(cfg.ConnConfig.ConnectTimeout)
+	retryCtx, retryCancel := context.WithTimeout(ctx, budget)
+	defer retryCancel()
+
+	delay := connectRetryInitialDelay
+	var lastErr error
+	for {
+		attemptCtx, attemptCancel := context.WithTimeout(retryCtx, pingAttemptTimeout)
+		lastErr = pool.Ping(attemptCtx)
+		attemptCancel()
+		if lastErr == nil {
+			return &Store{Pool: pool, Queries: db.New(pool)}, nil
+		}
+		if retryCtx.Err() != nil {
+			break
+		}
+		if !waitRetryDelay(retryCtx, delay) {
+			break
+		}
+		delay = min(delay*2, connectRetryMaxDelay)
 	}
-	return &Store{Pool: pool, Queries: db.New(pool)}, nil
+	pool.Close()
+	return nil, fmt.Errorf("ping database: %w", lastErr)
 }
 
 // Migrate applies pending goose migrations (replaces `prisma migrate deploy`).

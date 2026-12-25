@@ -128,3 +128,34 @@ func TestPublisherEvents(t *testing.T) {
 		t.Fatalf("first event mismatch: %+v", gotPanel[0])
 	}
 }
+
+type deadlineCheckDB struct {
+	stubPubDB
+	sawDeadlines []bool
+}
+
+func (d *deadlineCheckDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	_, hasDeadline := ctx.Deadline()
+	d.sawDeadlines = append(d.sawDeadlines, hasDeadline)
+	return d.stubPubDB.QueryRow(ctx, sql, args...)
+}
+
+func TestPublisherQueriesUseBoundedTimeoutContext(t *testing.T) {
+	applog.InitTest()
+	bus := NewBus()
+	cdb := &deadlineCheckDB{stubPubDB: stubPubDB{rowErr: pgx.ErrNoRows}}
+	pub := NewPublisher(bus, db.New(cdb))
+
+	pub.PublishServerCreated("srv-1")
+	pub.PublishServerUpdated("srv-1")
+	pub.PublishNodeUpdated("node-1")
+
+	if len(cdb.sawDeadlines) < 3 {
+		t.Fatalf("expected at least 3 query calls, got %d", len(cdb.sawDeadlines))
+	}
+	for i, ok := range cdb.sawDeadlines {
+		if !ok {
+			t.Fatalf("query #%d used unbounded context without deadline", i)
+		}
+	}
+}

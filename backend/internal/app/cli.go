@@ -36,13 +36,15 @@ func (p *panelProgram) Stop(_ service.Service) error {
 	if p.done == nil {
 		return nil
 	}
+	timer := time.NewTimer(25 * time.Second)
+	defer timer.Stop()
 	select {
 	case err := <-p.done:
 		if err != nil && !errorsIsCanceled(err) {
 			return err
 		}
 		return nil
-	case <-time.After(20 * time.Second):
+	case <-timer.C:
 		return nil
 	}
 }

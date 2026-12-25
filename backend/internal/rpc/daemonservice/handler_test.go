@@ -2,6 +2,12 @@ package daemonservice
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"strings"
 	"sync"
@@ -408,5 +414,218 @@ func TestRotateDaemonKeys(t *testing.T) {
 	stub.execErrBySub = map[string]error{"RotateNodeSecurityKeys": errors.New("write failed")}
 	if _, err := h.RotateDaemonKeys(authedCtx, connect.NewRequest(&services.RotateDaemonKeysRequest{NewPublicKey: validPub})); connect.CodeOf(err) != connect.CodeInternal {
 		t.Fatalf("db err code = %v, want Internal", connect.CodeOf(err))
+	}
+
+	// Weak / malformed keys must be rejected with InvalidArgument (P1-17).
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate ecdsa: %v", err)
+	}
+	ecDER, err := x509.MarshalPKIXPublicKey(&ecKey.PublicKey)
+	if err != nil {
+		t.Fatalf("marshal ecdsa: %v", err)
+	}
+	ecPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: ecDER}))
+
+	shortRSA, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatalf("generate 1024 rsa: %v", err)
+	}
+	shortDER, err := x509.MarshalPKIXPublicKey(&shortRSA.PublicKey)
+	if err != nil {
+		t.Fatalf("marshal 1024 rsa: %v", err)
+	}
+	shortPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: shortDER}))
+
+	for _, badKey := range []string{
+		"-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----",
+		ecPEM,
+		shortPEM,
+	} {
+		if _, err := h.RotateDaemonKeys(authedCtx, connect.NewRequest(&services.RotateDaemonKeysRequest{NewPublicKey: badKey})); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Fatalf("expected InvalidArgument for bad key, got %v", connect.CodeOf(err))
+		}
+	}
+}
+
+func TestOnNodeDisconnect_StaleGenerationPreservesReconnectedState(t *testing.T) {
+	applog.InitTest()
+	stub := &dsStubDB{}
+	st := &store.Store{Queries: db.New(stub)}
+	reg := sessionregistry.New()
+	hb := heartbeats.NewCache()
+	ev := &spyEvents{}
+	mgr := nodes.NewManager(reg, st.Queries, ev, 0)
+	h := New(reg, mgr, hb, ev, st, secrets.NewManager(), settings.NewService(st, nil))
+
+	gen1 := reg.Register("node-1", func(*services.ControlEvent) error { return nil }, func() {})
+	mgr.RegisterNode("node-1")
+
+	// Session gen 2 reconnects before gen 1 disconnects.
+	gen2 := reg.Register("node-1", func(*services.ControlEvent) error { return nil }, func() {})
+	mgr.RegisterNode("node-1")
+	hb.Set(&heartbeats.Snapshot{NodeID: "node-1", RunningServers: []string{"srv-live"}})
+	h.mu.Lock()
+	h.pendingConnectSync["node-1"] = true
+	h.mu.Unlock()
+
+	// Stale gen 1 disconnect must NOT wipe gen 2 heartbeat or pendingConnectSync.
+	h.onNodeDisconnect("node-1", gen1)
+	if snap := hb.Get("node-1"); snap == nil || len(snap.RunningServers) != 1 {
+		t.Fatalf("stale disconnect wiped reconnected heartbeat: %+v", snap)
+	}
+	h.mu.Lock()
+	stillPending := h.pendingConnectSync["node-1"]
+	h.mu.Unlock()
+	if !stillPending {
+		t.Fatal("stale disconnect cleared pendingConnectSync for active gen 2")
+	}
+	if mgr.GetConnection("node-1") == nil {
+		t.Fatal("stale disconnect removed active node manager connection")
+	}
+
+	// Matching gen 2 disconnect clears everything cleanly.
+	h.onNodeDisconnect("node-1", gen2)
+	if hb.Get("node-1") != nil {
+		t.Fatal("expected heartbeat deleted on active gen disconnect")
+	}
+	h.mu.Lock()
+	pendingAfter := h.pendingConnectSync["node-1"]
+	h.mu.Unlock()
+	if pendingAfter {
+		t.Fatal("expected pendingConnectSync cleared on active gen disconnect")
+	}
+	if mgr.GetConnection("node-1") != nil {
+		t.Fatal("expected manager connection cleared on active gen disconnect")
+	}
+}
+
+func TestSession_ForceOfflineAndRevokeUnblockHalfOpenStream(t *testing.T) {
+	applog.InitTest()
+
+	t.Run("ForceOffline unblocks half-open stream and runs disconnect", func(t *testing.T) {
+		stub := &dsStubDB{}
+		st := &store.Store{Queries: db.New(stub)}
+		reg := sessionregistry.New()
+		hb := heartbeats.NewCache()
+		ev := &w3SpyEvents{heartbeatCh: make(chan struct{}, 2)}
+		mgr := nodes.NewManager(reg, st.Queries, ev, 0)
+		h := New(reg, mgr, hb, ev, st, secrets.NewManager(), settings.NewService(st, nil))
+
+		_, client := newW3H2CServer(t, h)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		stream := client.Session(ctx)
+		stream.RequestHeader().Set("x-test-node-id", "node-force")
+		if err := stream.Send(&services.DaemonEvent{
+			Event: &services.DaemonEvent_Heartbeat{
+				Heartbeat: &types.NodeHeartbeat{NodeId: "node-force"},
+			},
+		}); err != nil {
+			t.Fatalf("send heartbeat: %v", err)
+		}
+		select {
+		case <-ev.heartbeatCh:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for heartbeat")
+		}
+
+		// Client deliberately does NOT call CloseRequest() (simulating half-open TCP).
+		mgr.ForceOffline("node-force", "missed heartbeats")
+
+		// Client Receive must observe stream close promptly, and node state must be offline.
+		recvErrCh := make(chan error, 1)
+		go func() {
+			_, err := stream.Receive()
+			recvErrCh <- err
+		}()
+		select {
+		case err := <-recvErrCh:
+			if err == nil {
+				t.Fatal("expected stream close error after ForceOffline")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("ForceOffline deadlocked half-open stream")
+		}
+		if mgr.IsNodeConnected("node-force") || hb.Get("node-force") != nil {
+			t.Fatal("expected node offline and heartbeat cleared after ForceOffline")
+		}
+	})
+
+	t.Run("RevokeConnection delivers AuthRevoked and closes stream", func(t *testing.T) {
+		stub := &dsStubDB{}
+		st := &store.Store{Queries: db.New(stub)}
+		reg := sessionregistry.New()
+		hb := heartbeats.NewCache()
+		ev := &w3SpyEvents{heartbeatCh: make(chan struct{}, 2)}
+		mgr := nodes.NewManager(reg, st.Queries, ev, 0)
+		h := New(reg, mgr, hb, ev, st, secrets.NewManager(), settings.NewService(st, nil))
+
+		_, client := newW3H2CServer(t, h)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		stream := client.Session(ctx)
+		stream.RequestHeader().Set("x-test-node-id", "node-revoke")
+		if err := stream.Send(&services.DaemonEvent{
+			Event: &services.DaemonEvent_Heartbeat{
+				Heartbeat: &types.NodeHeartbeat{NodeId: "node-revoke"},
+			},
+		}); err != nil {
+			t.Fatalf("send heartbeat: %v", err)
+		}
+		select {
+		case <-ev.heartbeatCh:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for heartbeat")
+		}
+
+		mgr.RevokeConnection("node-revoke", "key compromised")
+
+		ctrlEv, err := stream.Receive()
+		if err != nil {
+			t.Fatalf("expected AuthRevoked before close, got err: %v", err)
+		}
+		if ctrlEv.GetAuthRevoked() == nil || ctrlEv.GetAuthRevoked().GetReason() != "key compromised" {
+			t.Fatalf("unexpected control event: %+v", ctrlEv)
+		}
+		// Next receive observes server stream end without client calling CloseRequest().
+		if _, err := stream.Receive(); err == nil {
+			t.Fatal("expected stream closed after AuthRevoked")
+		}
+		if mgr.IsNodeConnected("node-revoke") || hb.Get("node-revoke") != nil {
+			t.Fatal("expected revoked node unregistered")
+		}
+	})
+}
+
+func TestQueuesReleaseBackingArrayWhenDrained(t *testing.T) {
+	cq := newControlQueue()
+	for i := 0; i < 64; i++ {
+		if err := cq.push(&services.ControlEvent{}); err != nil {
+			t.Fatalf("push %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 64; i++ {
+		if _, ok := cq.take(context.Background()); !ok {
+			t.Fatalf("take %d failed", i)
+		}
+	}
+	if cq.items != nil {
+		t.Fatalf("expected controlQueue backing array released when empty, cap=%d", cap(cq.items))
+	}
+
+	eq := newEventQueue()
+	for i := 0; i < 64; i++ {
+		eq.push(&services.DaemonEvent{})
+	}
+	for i := 0; i < 64; i++ {
+		if _, ok := eq.take(); !ok {
+			t.Fatalf("eventQueue take %d failed", i)
+		}
+	}
+	if eq.items != nil {
+		t.Fatalf("expected eventQueue backing array released when empty, cap=%d", cap(eq.items))
 	}
 }

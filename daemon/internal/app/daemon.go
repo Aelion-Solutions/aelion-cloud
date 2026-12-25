@@ -2,8 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
-	"math"
 	"os"
 	"os/signal"
 	"sync"
@@ -28,7 +28,19 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/version"
 )
 
-const shutdownTimeout = 90 * time.Second
+const (
+	shutdownTimeout      = 90 * time.Second
+	reconnectBaseDelay   = 1 * time.Second
+	reconnectJitterRatio = 0.2
+)
+
+// reconnectMaxDelay caps jittered exponential reconnect backoff.
+// reconnectStableWindow is how long a session must stay connected without
+// receiving a control frame before reconnect backoff resets to attempt 0.
+var (
+	reconnectMaxDelay     = 60 * time.Second
+	reconnectStableWindow = 10 * time.Second
+)
 
 var (
 	processCancelMu sync.Mutex
@@ -57,14 +69,33 @@ type Daemon struct {
 	lockHandle      *lock.Handle
 	sessionMu       sync.Mutex
 	rpcSession      rpc.Session
+	sessionGen      uint64
 	adminServer     *admin.Server
 	servicesStarted bool
 	reconnectMu     sync.Mutex
 	reconnectTimer  *time.Timer
+	stableTimer     *time.Timer
 }
 
 // StartDaemon runs the daemon service in foreground mode.
 func StartDaemon() error {
+	return StartDaemonContext(context.Background())
+}
+
+// StartDaemonContext runs the daemon service until parent is canceled or shutdown is requested.
+func StartDaemonContext(parent context.Context) error {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	setProcessCancel(cancel)
+	defer setProcessCancel(nil)
+
+	if ctx.Err() != nil {
+		return nil
+	}
+
 	dataDir := paths.DataDir()
 	d := &Daemon{dataDir: dataDir}
 
@@ -126,6 +157,12 @@ func StartDaemon() error {
 
 	if err := sftp.Default.Start(); err != nil {
 		log.Error("SFTP listener failed to start", "error", err)
+	} else {
+		defer sftp.Default.Stop()
+	}
+
+	if ctx.Err() != nil {
+		return nil
 	}
 
 	// Kill leftover JVMs from a previous daemon process. Do not adopt them -
@@ -152,11 +189,11 @@ func StartDaemon() error {
 
 	// Wire the shutdown callback before starting the listener so a POST /shutdown
 	// that races the daemon's startup cannot be accepted without triggering cancel.
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	setProcessCancel(cancel)
-	defer setProcessCancel(nil)
 	adminSrv.SetOnShutdown(cancel)
+
+	if ctx.Err() != nil {
+		return nil
+	}
 
 	if err := adminSrv.Start(); err != nil {
 		return fmt.Errorf("admin server start: %w", err)
@@ -165,108 +202,217 @@ func StartDaemon() error {
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
 	go func() {
-		<-sigCh
-		cancel()
+		select {
+		case <-sigCh:
+			cancel()
+		case <-ctx.Done():
+		}
 	}()
 
-	reconnectAttempts := 0
-	maxReconnect := 10
-	baseDelay := 3 * time.Second
-	isFirstConnect := true
-
-	var connect func()
-	connect = func() {
-		if ctx.Err() != nil {
-			return
-		}
-		d.sessionMu.Lock()
-		prevSession := d.rpcSession
-		d.rpcSession = nil
-		d.sessionMu.Unlock()
-		if prevSession != nil {
-			_ = prevSession.Disconnect()
-		}
-		rpcURL := rpc.RPCBaseURL(creds.BackendURL)
-		d.adminServer.Update(func(st *admin.RuntimeStatus) {
-			st.RpcStatus = admin.RpcStatusConnecting
-			st.PanelURL = creds.BackendURL
-			st.RpcURL = rpcURL
-			st.LastError = ""
-		})
-
-		session, err := rpc.StartSession(creds.NodeID, creds.PrivateKey, creds.BackendURL, rpc.StartSessionOptions{
-			OnConnected: func() {
-				connectedAt := time.Now().UTC().Format(time.RFC3339)
-				d.adminServer.Update(func(st *admin.RuntimeStatus) {
-					st.RpcStatus = admin.RpcStatusConnected
-					st.PanelURL = creds.BackendURL
-					st.RpcURL = rpcURL
-					st.ConnectedAt = connectedAt
-					st.LastError = ""
-				})
-				d.sessionMu.Lock()
-				first := isFirstConnect
-				startServices := first && !d.servicesStarted
-				if first {
-					isFirstConnect = false
-					d.servicesStarted = true
-				}
-				reconnectAttempts = 0
-				d.sessionMu.Unlock()
-				if first {
-					log.Info("connected to backend via RPC", "rpcUrl", rpcURL)
-					startup.DisplayStartupComplete()
-					if startServices {
-						healing.Default.Start(30 * time.Second)
-						monitor.Default.Start(5 * time.Second)
-						statsMs := config.C.Servers.StatsIntervalMs
-						if statsMs < 1000 {
-							statsMs = 1000
-						}
-						server.Default.StartStatsCollection(time.Duration(statsMs) * time.Millisecond)
-					}
-				} else {
-					log.Info("reconnected to backend via RPC", "rpcUrl", rpcURL)
-				}
-			},
-			OnDisconnected: func(reason string) {
-				log.Warn("disconnected from backend RPC", "reason", reason)
-				d.adminServer.Update(func(st *admin.RuntimeStatus) {
-					st.RpcStatus = admin.RpcStatusDisconnected
-					st.LastDisconnectAt = time.Now().UTC().Format(time.RFC3339)
-					st.LastError = reason
-				})
-				if reason == "locked" {
-					d.scheduleAfter(ctx, 60*time.Second, connect)
-					return
-				}
-				scheduleReconnect(ctx, d, d.adminServer, &reconnectAttempts, maxReconnect, baseDelay, reason, connect)
-			},
-			OnAuthError: func(message string) {
-				log.Error("authentication failed", "error", message)
-				d.adminServer.Update(func(st *admin.RuntimeStatus) {
-					st.RpcStatus = admin.RpcStatusAuthFailed
-					st.LastDisconnectAt = time.Now().UTC().Format(time.RFC3339)
-					st.LastError = message
-				})
-			},
-		})
-		if err != nil {
-			log.Error("connection error", "error", err)
-			scheduleReconnect(ctx, d, d.adminServer, &reconnectAttempts, maxReconnect, baseDelay, err.Error(), connect)
-			return
-		}
-		d.sessionMu.Lock()
-		d.rpcSession = session
-		d.sessionMu.Unlock()
+	connector := &rpcConnector{
+		ctx:            ctx,
+		daemon:         d,
+		creds:          creds,
+		baseDelay:      reconnectBaseDelay,
+		isFirstConnect: true,
 	}
 
 	fmt.Println("Connecting to backend...")
-	connect()
+	connector.connect()
 
 	<-ctx.Done()
 	return d.gracefulShutdown(creds)
+}
+
+type rpcConnector struct {
+	ctx               context.Context
+	daemon            *Daemon
+	creds             *auth.Credentials
+	baseDelay         time.Duration
+	reconnectAttempts int
+	isFirstConnect    bool
+}
+
+func (c *rpcConnector) startBackgroundServices() {
+	healing.Default.Start(30 * time.Second)
+	monitor.Default.Start(5 * time.Second)
+	statsMs := config.C.Servers.StatsIntervalMs
+	if statsMs < 1000 {
+		statsMs = 1000
+	}
+	server.Default.StartStatsCollection(time.Duration(statsMs) * time.Millisecond)
+}
+
+func (c *rpcConnector) resetAttemptsIfCurrent(gen uint64) {
+	c.daemon.sessionMu.Lock()
+	if c.daemon.sessionGen == gen && c.ctx.Err() == nil {
+		c.reconnectAttempts = 0
+	}
+	c.daemon.sessionMu.Unlock()
+}
+
+func (c *rpcConnector) isStale(gen uint64) bool {
+	c.daemon.sessionMu.Lock()
+	stale := c.daemon.sessionGen != gen
+	c.daemon.sessionMu.Unlock()
+	return stale
+}
+
+func (c *rpcConnector) onConnected(gen uint64, rpcURL string) {
+	c.daemon.sessionMu.Lock()
+	if c.daemon.sessionGen != gen {
+		c.daemon.sessionMu.Unlock()
+		return
+	}
+	first := c.isFirstConnect
+	startServices := first && !c.daemon.servicesStarted
+	if first {
+		c.isFirstConnect = false
+		c.daemon.servicesStarted = true
+	}
+	c.daemon.sessionMu.Unlock()
+
+	connectedAt := time.Now().UTC().Format(time.RFC3339)
+	c.daemon.adminServer.Update(func(st *admin.RuntimeStatus) {
+		st.RpcStatus = admin.RpcStatusConnected
+		st.PanelURL = c.creds.BackendURL
+		st.RpcURL = rpcURL
+		st.ConnectedAt = connectedAt
+		st.LastError = ""
+	})
+	// Defer resetting reconnectAttempts until the stream stays live for
+	// reconnectStableWindow or receives a valid frame (OnHealthy).
+	c.daemon.scheduleStableReset(c.ctx, reconnectStableWindow, func() {
+		c.resetAttemptsIfCurrent(gen)
+	})
+	if !first {
+		log.Info("reconnected to backend via RPC", "rpcUrl", rpcURL)
+		return
+	}
+	log.Info("connected to backend via RPC", "rpcUrl", rpcURL)
+	startup.DisplayStartupComplete()
+	if startServices {
+		c.startBackgroundServices()
+	}
+}
+
+func (c *rpcConnector) onDisconnected(gen uint64, reason string) {
+	if c.isStale(gen) {
+		return
+	}
+	c.daemon.stopStableTimer()
+	log.Warn("disconnected from backend RPC", "reason", reason)
+	c.daemon.adminServer.Update(func(st *admin.RuntimeStatus) {
+		st.RpcStatus = admin.RpcStatusDisconnected
+		st.LastDisconnectAt = time.Now().UTC().Format(time.RFC3339)
+		st.LastError = reason
+	})
+	if reason == "locked" {
+		c.daemon.scheduleAfter(c.ctx, 60*time.Second, c.connect)
+		return
+	}
+	scheduleReconnect(c.ctx, c.daemon, c.daemon.adminServer, &c.reconnectAttempts, 0, c.baseDelay, reason, c.connect)
+}
+
+func (c *rpcConnector) onAuthError(gen uint64, message string) {
+	if c.isStale(gen) {
+		return
+	}
+	c.daemon.stopStableTimer()
+	log.Error("authentication failed", "error", message)
+	c.daemon.adminServer.Update(func(st *admin.RuntimeStatus) {
+		st.RpcStatus = admin.RpcStatusAuthFailed
+		st.LastDisconnectAt = time.Now().UTC().Format(time.RFC3339)
+		st.LastError = message
+	})
+}
+
+func (c *rpcConnector) connect() {
+	if c.ctx.Err() != nil {
+		return
+	}
+	c.daemon.stopStableTimer()
+	c.daemon.sessionMu.Lock()
+	c.daemon.sessionGen++
+	gen := c.daemon.sessionGen
+	prevSession := c.daemon.rpcSession
+	c.daemon.rpcSession = nil
+	c.daemon.sessionMu.Unlock()
+	if prevSession != nil {
+		_ = prevSession.Disconnect()
+	}
+	rpcURL := rpc.RPCBaseURL(c.creds.BackendURL)
+	c.daemon.adminServer.Update(func(st *admin.RuntimeStatus) {
+		st.RpcStatus = admin.RpcStatusConnecting
+		st.PanelURL = c.creds.BackendURL
+		st.RpcURL = rpcURL
+		st.LastError = ""
+	})
+
+	session, err := rpc.StartSession(c.creds.NodeID, c.creds.PrivateKey, c.creds.BackendURL, rpc.StartSessionOptions{
+		OnConnected: func() { c.onConnected(gen, rpcURL) },
+		OnHealthy: func() {
+			c.daemon.stopStableTimer()
+			c.resetAttemptsIfCurrent(gen)
+		},
+		OnDisconnected: func(reason string) { c.onDisconnected(gen, reason) },
+		OnAuthError:    func(message string) { c.onAuthError(gen, message) },
+	})
+	if err != nil {
+		c.daemon.stopStableTimer()
+		log.Error("connection error", "error", err)
+		scheduleReconnect(c.ctx, c.daemon, c.daemon.adminServer, &c.reconnectAttempts, 0, c.baseDelay, err.Error(), c.connect)
+		return
+	}
+	c.daemon.sessionMu.Lock()
+	if c.daemon.sessionGen != gen || c.ctx.Err() != nil {
+		c.daemon.sessionMu.Unlock()
+		_ = session.Disconnect()
+		return
+	}
+	c.daemon.rpcSession = session
+	c.daemon.sessionMu.Unlock()
+}
+
+func randomJitterUnit() float64 {
+	var b [1]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return 0.5
+	}
+	return float64(b[0]) / 256.0
+}
+
+func clampJitterUnit(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v >= 1 {
+		return 0.999999
+	}
+	return v
+}
+
+func computeReconnectDelay(baseDelay, maxDelay time.Duration, attempt int, jitterUnit float64) time.Duration {
+	if baseDelay <= 0 {
+		baseDelay = reconnectBaseDelay
+	}
+	if maxDelay <= 0 {
+		maxDelay = reconnectMaxDelay
+	}
+	delay := baseDelay
+	for i := 1; i < attempt && delay < maxDelay; i++ {
+		if delay > maxDelay/2 {
+			delay = maxDelay
+			break
+		}
+		delay *= 2
+	}
+	delay = min(delay, maxDelay)
+	factor := (1 - reconnectJitterRatio) + (2 * reconnectJitterRatio * clampJitterUnit(jitterUnit))
+	jittered := min(time.Duration(float64(delay)*factor), maxDelay)
+	return max(jittered, time.Millisecond)
 }
 
 func scheduleReconnect(ctx context.Context, d *Daemon, adminSrv *admin.Server, attempts *int, max int, baseDelay time.Duration, reason string, connect func()) {
@@ -274,7 +420,7 @@ func scheduleReconnect(ctx context.Context, d *Daemon, adminSrv *admin.Server, a
 		return
 	}
 	d.sessionMu.Lock()
-	if *attempts >= max {
+	if max > 0 && *attempts >= max {
 		d.sessionMu.Unlock()
 		log.Error("max reconnection attempts reached", "max", max)
 		adminSrv.SetRpcStatus(admin.RpcStatusDisconnected)
@@ -287,9 +433,35 @@ func scheduleReconnect(ctx context.Context, d *Daemon, adminSrv *admin.Server, a
 		st.RpcStatus = admin.RpcStatusReconnecting
 		st.LastError = reason
 	})
-	delay := time.Duration(math.Min(float64(baseDelay)*math.Pow(1.5, float64(attempt-1)), float64(30*time.Second)))
+	delay := computeReconnectDelay(baseDelay, reconnectMaxDelay, attempt, randomJitterUnit())
 	log.Info("scheduling reconnect", "delay", delay, "attempt", attempt, "reason", reason)
 	d.scheduleAfter(ctx, delay, connect)
+}
+
+func (d *Daemon) scheduleStableReset(ctx context.Context, delay time.Duration, fn func()) {
+	if ctx.Err() != nil || delay <= 0 {
+		return
+	}
+	d.reconnectMu.Lock()
+	defer d.reconnectMu.Unlock()
+	if d.stableTimer != nil {
+		d.stableTimer.Stop()
+	}
+	d.stableTimer = time.AfterFunc(delay, func() {
+		if ctx.Err() != nil {
+			return
+		}
+		fn()
+	})
+}
+
+func (d *Daemon) stopStableTimer() {
+	d.reconnectMu.Lock()
+	defer d.reconnectMu.Unlock()
+	if d.stableTimer != nil {
+		d.stableTimer.Stop()
+		d.stableTimer = nil
+	}
 }
 
 // scheduleAfter runs fn after delay unless ctx is cancelled or stopReconnectTimer is called.
@@ -323,6 +495,7 @@ func (d *Daemon) stopReconnectTimer() {
 func (d *Daemon) gracefulShutdown(creds *auth.Credentials) error {
 	log.Info("shutting down daemon")
 	d.stopReconnectTimer()
+	d.stopStableTimer()
 	healing.Default.Stop()
 	snapshot.Default.StopAll()
 	monitor.Default.Stop()

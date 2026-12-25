@@ -59,6 +59,7 @@ type Result struct {
 type Manager struct {
 	mu          sync.Mutex
 	connections map[string]*Connection
+	loopWG      sync.WaitGroup
 
 	registry sessionregistry.Registry
 	q        *db.Queries
@@ -95,7 +96,9 @@ func (m *Manager) SetEvents(ev events.Events) {
 
 // StartHeartbeatLoop runs checkHeartbeats every HeartbeatInterval until ctx ends.
 func (m *Manager) StartHeartbeatLoop(ctx context.Context) {
+	m.loopWG.Add(1)
 	go func() {
+		defer m.loopWG.Done()
 		ticker := time.NewTicker(HeartbeatInterval)
 		defer ticker.Stop()
 		for {
@@ -107,6 +110,21 @@ func (m *Manager) StartHeartbeatLoop(ctx context.Context) {
 			}
 		}
 	}()
+}
+
+// Wait blocks until all background loops owned by Manager exit or ctx expires.
+func (m *Manager) Wait(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		m.loopWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // RegisterNode ports registerNode (preserves connectedAt/heartbeatCount on re-arm).
@@ -171,15 +189,15 @@ func (m *Manager) ForceOffline(nodeID, reason string) {
 }
 
 // UnregisterNode ports unregisterNodeAsync. A generation mismatch (stale
-// disconnect racing a newer reconnect) is a no-op.
-func (m *Manager) UnregisterNode(nodeID string, generation *uint64) {
+// disconnect racing a newer reconnect) is a no-op and returns false.
+func (m *Manager) UnregisterNode(nodeID string, generation *uint64) bool {
 	removedSession := m.registry.Unregister(nodeID, generation)
 
 	if generation != nil && !removedSession {
 		if currentGen, ok := m.registry.Generation(nodeID); ok && currentGen != *generation {
 			m.log.Debug(fmt.Sprintf("Skipping stale disconnect cleanup for %s (newer session active)", nodeID),
 				"source", "node", "nodeId", nodeID, "generation", *generation, "currentGeneration", currentGen)
-			return
+			return false
 		}
 	}
 
@@ -187,16 +205,19 @@ func (m *Manager) UnregisterNode(nodeID string, generation *uint64) {
 	_, tracked := m.connections[nodeID]
 	if !tracked && !removedSession {
 		m.mu.Unlock()
-		return
+		return false
 	}
 	delete(m.connections, nodeID)
 	m.mu.Unlock()
 
 	m.log.Info(fmt.Sprintf("Node %s disconnected", nodeID), "source", "node", "nodeId", nodeID)
 	m.events.OnNodeDisconnected(nodeID)
+	return true
 }
 
 // UpdateHeartbeat ports updateHeartbeat.
+// Database persistence of last_heartbeat is handled once by daemonservice.persistHeartbeatAsync
+// to avoid duplicate concurrent writes on every heartbeat.
 func (m *Manager) UpdateHeartbeat(nodeID string, data *heartbeats.Snapshot) {
 	m.EnsureConnectionTracking(nodeID)
 	m.mu.Lock()
@@ -210,15 +231,6 @@ func (m *Manager) UpdateHeartbeat(nodeID string, data *heartbeats.Snapshot) {
 	conn.MissedHeartbeats = 0
 	conn.LastHeartbeatData = data
 	m.mu.Unlock()
-
-	ts := data.Timestamp
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := m.q.UpdateNodeLastHeartbeat(ctx, db.UpdateNodeLastHeartbeatParams{ID: nodeID, LastHeartbeat: &ts}); err != nil {
-			m.log.Error("Failed to update node heartbeat", "nodeId", nodeID, "error", err)
-		}
-	}()
 }
 
 // UpdateHardwareSnapshot ports updateHardwareSnapshot.

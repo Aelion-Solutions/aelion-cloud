@@ -255,7 +255,7 @@ func TestW3StartDaemon_AuthErrorAndSFTPFailureLog(t *testing.T) {
 	w3SetupAppEnv(t, ts.URL)
 
 	// Occupy a TCP port and point SFTP at it so sftp.Default.Start logs an error cleanly.
-	busyLn, err := net.Listen("tcp", ":0")
+	busyLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}

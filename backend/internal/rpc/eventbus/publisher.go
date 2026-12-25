@@ -137,8 +137,12 @@ func (p *Publisher) PublishGroupUpdated(group any) {
 
 var _ events.GroupPublisher = (*Publisher)(nil)
 
+const publishQueryTimeout = 5 * time.Second
+
 func (p *Publisher) publishServerSnapshot(serverID string, build func(*types.Server) *services.PanelEvent) {
-	row, err := p.q.GetServerByID(context.Background(), serverID)
+	ctx, cancel := context.WithTimeout(context.Background(), publishQueryTimeout)
+	defer cancel()
+	row, err := p.q.GetServerByID(ctx, serverID)
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			p.log.Error("Failed to load server for panel publish", "serverId", serverID, "error", err)
@@ -176,7 +180,9 @@ func (p *Publisher) PublishNodeRegistered(nodeID, hostname string) {
 
 // PublishNodeUpdated ports publishNodeUpdatedById.
 func (p *Publisher) PublishNodeUpdated(nodeID string) {
-	bundle, err := nodes.LoadBundle(context.Background(), p.q, nodeID)
+	ctx, cancel := context.WithTimeout(context.Background(), publishQueryTimeout)
+	defer cancel()
+	bundle, err := nodes.LoadBundle(ctx, p.q, nodeID)
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			p.log.Error("Failed to load node for panel publish", "nodeId", nodeID, "error", err)

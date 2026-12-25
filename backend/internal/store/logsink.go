@@ -67,6 +67,17 @@ func (l *LogSink) Write(rec applog.Record) {
 	}
 }
 
+func (l *LogSink) drainRemaining(batch []applog.Record) []applog.Record {
+	for {
+		select {
+		case rec := <-l.ch:
+			batch = append(batch, rec)
+		default:
+			return batch
+		}
+	}
+}
+
 func (l *LogSink) run(ctx context.Context) {
 	defer close(l.done)
 	ticker := time.NewTicker(2 * time.Second)
@@ -84,6 +95,7 @@ func (l *LogSink) run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			batch = l.drainRemaining(batch)
 			flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			for _, rec := range batch {
 				l.insert(flushCtx, rec)

@@ -70,6 +70,11 @@ func sendControlResponse(push func(*services.DaemonEvent), correlationID string,
 var (
 	activeTelemetryMu sync.Mutex
 	activeTelemetry   *telemetryBuffer
+	activeBindID      uint64
+	hasBaseHandlers   bool
+	baseConsoleFn     func(server.ConsoleMessage)
+	baseStatusFn      func(server.StatusEvent)
+	baseStatsFn       func(server.Stats)
 )
 
 func clearServerTelemetry(serverID string) {
@@ -87,8 +92,9 @@ func bindServiceEvents(nodeID string, push func(*services.DaemonEvent)) func() {
 
 	tb := newTelemetryBuffer(push)
 	activeTelemetryMu.Lock()
+	activeBindID++
+	bindID := activeBindID
 	activeTelemetry = tb
-	activeTelemetryMu.Unlock()
 
 	prevConsole, prevStatus, prevStats := sm.SetEventHandlers(
 		tb.onConsole,
@@ -112,6 +118,10 @@ func bindServiceEvents(nodeID string, push func(*services.DaemonEvent)) func() {
 		},
 		tb.onStats,
 	)
+	if !hasBaseHandlers {
+		baseConsoleFn, baseStatusFn, baseStatsFn = prevConsole, prevStatus, prevStats
+		hasBaseHandlers = true
+	}
 
 	provision.Default.SetProgressHandler(func(p provision.SetupProgress) {
 		push(&services.DaemonEvent{
@@ -133,15 +143,25 @@ func bindServiceEvents(nodeID string, push func(*services.DaemonEvent)) func() {
 			},
 		})
 	})
+	activeTelemetryMu.Unlock()
 
+	var unbindOnce sync.Once
 	return func() {
-		tb.stop()
-		activeTelemetryMu.Lock()
-		if activeTelemetry == tb {
-			activeTelemetry = nil
-		}
-		activeTelemetryMu.Unlock()
-		sm.SetEventHandlers(prevConsole, prevStatus, prevStats)
+		unbindOnce.Do(func() {
+			tb.stop()
+			activeTelemetryMu.Lock()
+			if activeTelemetry == tb {
+				activeTelemetry = nil
+			}
+			if activeBindID == bindID {
+				sm.SetEventHandlers(baseConsoleFn, baseStatusFn, baseStatsFn)
+				baseConsoleFn, baseStatusFn, baseStatsFn = nil, nil, nil
+				hasBaseHandlers = false
+				provision.Default.SetProgressHandler(nil)
+				template.Default.SetProgressHandler(nil)
+			}
+			activeTelemetryMu.Unlock()
+		})
 	}
 }
 

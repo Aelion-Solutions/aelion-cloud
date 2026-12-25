@@ -2,9 +2,15 @@ package app
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"connectrpc.com/connect"
+	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/admin"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
 )
 
 func TestScheduleAfterRespectsContextCancel(t *testing.T) {
@@ -52,5 +58,175 @@ func TestScheduleAfterReplacesPendingTimer(t *testing.T) {
 	}
 	if atomic.LoadInt32(&second) != 1 {
 		t.Fatal("latest reconnect timer did not fire")
+	}
+}
+
+func TestComputeReconnectDelay_ExponentialCappedWithJitter(t *testing.T) {
+	// Attempt 1 with midpoint jitter (0.5) => exact 1s base delay.
+	if got := computeReconnectDelay(1*time.Second, 60*time.Second, 1, 0.5); got != 1*time.Second {
+		t.Fatalf("attempt 1 midpoint = %v, want 1s", got)
+	}
+	// Jitter bounds at attempt 1: [0.8s, 1.2s].
+	low := computeReconnectDelay(1*time.Second, 60*time.Second, 1, 0.0)
+	high := computeReconnectDelay(1*time.Second, 60*time.Second, 1, 0.999999)
+	if low != 800*time.Millisecond {
+		t.Fatalf("attempt 1 low jitter = %v, want 800ms", low)
+	}
+	if high < 1199*time.Millisecond || high > 1200*time.Millisecond {
+		t.Fatalf("attempt 1 high jitter = %v, want ~1.2s", high)
+	}
+
+	// Attempt 4 => 8s base delay at midpoint.
+	if got := computeReconnectDelay(1*time.Second, 60*time.Second, 4, 0.5); got != 8*time.Second {
+		t.Fatalf("attempt 4 midpoint = %v, want 8s", got)
+	}
+
+	// Very large attempt (infinite retries) never overflows and never exceeds maxDelay.
+	for _, attempt := range []int{10, 50, 1000} {
+		got := computeReconnectDelay(1*time.Second, 60*time.Second, attempt, 1.0)
+		if got > 60*time.Second || got < 48*time.Second {
+			t.Fatalf("attempt %d delay = %v, want within [48s, 60s]", attempt, got)
+		}
+	}
+
+	// Non-positive defaults & out-of-range jitter inputs clamp cleanly.
+	clamped := computeReconnectDelay(0, 0, 0, -5.0)
+	if clamped != 800*time.Millisecond {
+		t.Fatalf("clamped delay = %v, want 800ms", clamped)
+	}
+	if tiny := computeReconnectDelay(100*time.Nanosecond, time.Second, 1, 0.0); tiny != time.Millisecond {
+		t.Fatalf("minimum floor = %v, want 1ms", tiny)
+	}
+}
+
+func TestScheduleReconnect_InfiniteWhenMaxZero(t *testing.T) {
+	log.InitTest()
+	origMax := reconnectMaxDelay
+	reconnectMaxDelay = 20 * time.Millisecond
+	t.Cleanup(func() { reconnectMaxDelay = origMax })
+
+	d := &Daemon{}
+	defer d.stopReconnectTimer()
+	adm := newTestAdminServer(t)
+
+	attempts := 50
+	fired := make(chan struct{}, 1)
+	scheduleReconnect(context.Background(), d, adm, &attempts, 0, 5*time.Millisecond, "panel down", func() {
+		select {
+		case fired <- struct{}{}:
+		default:
+		}
+	})
+	if attempts != 51 {
+		t.Fatalf("attempts = %d, want 51 (max=0 must never strand)", attempts)
+	}
+	select {
+	case <-fired:
+	case <-time.After(2 * time.Second):
+		t.Fatal("infinite reconnect callback did not fire at attempt 51")
+	}
+}
+
+func TestScheduleStableResetAndStop(t *testing.T) {
+	d := &Daemon{}
+	var called atomic.Int32
+
+	// Cancelled context does not schedule.
+	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	d.scheduleStableReset(cancelledCtx, 5*time.Millisecond, func() { called.Add(1) })
+	d.stopStableTimer()
+
+	// Stop prevents firing.
+	d.scheduleStableReset(context.Background(), 40*time.Millisecond, func() { called.Add(1) })
+	d.stopStableTimer()
+	time.Sleep(60 * time.Millisecond)
+	if called.Load() != 0 {
+		t.Fatalf("expected stopped stable timer not to fire, got %d", called.Load())
+	}
+
+	// Active timer fires once.
+	done := make(chan struct{}, 1)
+	d.scheduleStableReset(context.Background(), 10*time.Millisecond, func() {
+		called.Add(1)
+		select {
+		case done <- struct{}{}:
+		default:
+		}
+	})
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected stable reset timer to fire")
+	}
+	if called.Load() != 1 {
+		t.Fatalf("called = %d, want 1", called.Load())
+	}
+}
+
+func TestStartDaemonContext_PreCanceledExitsImmediately(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := StartDaemonContext(ctx); err != nil {
+		t.Fatalf("StartDaemonContext(canceled) = %v, want nil", err)
+	}
+}
+
+func TestStartDaemon_DeferredBackoffResetAndRecovery(t *testing.T) {
+	origStable := reconnectStableWindow
+	reconnectStableWindow = 5 * time.Second
+	t.Cleanup(func() { reconnectStableWindow = origStable })
+
+	var attempts atomic.Int32
+	healthyConnected := make(chan struct{}, 1)
+	svc := &w3MockDaemonRPC{
+		sessionFn: func(ctx context.Context, stream *connect.BidiStream[services.DaemonEvent, services.ControlEvent]) error {
+			n := attempts.Add(1)
+			// Fail first attempt immediately without sending any valid frames.
+			if n == 1 {
+				return connect.NewError(connect.CodeUnavailable, errors.New("panel booting"))
+			}
+			// Second attempt sends a valid Ping frame (triggering OnHealthy) and stays up until shutdown.
+			pingCID := "w2-healthy-ping"
+			_ = stream.Send(&services.ControlEvent{
+				CorrelationId: &pingCID,
+				Event:         &services.ControlEvent_Ping{Ping: &services.Ping{}},
+			})
+			select {
+			case healthyConnected <- struct{}{}:
+			default:
+			}
+			<-ctx.Done()
+			return nil
+		},
+	}
+	ts := w3StartMockRPCServer(t, svc)
+	w3SetupAppEnv(t, ts.URL)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- StartDaemonContext(ctx)
+	}()
+
+	select {
+	case <-healthyConnected:
+	case <-time.After(15 * time.Second):
+		cancel()
+		t.Fatal("timed out waiting for healthy reconnect after immediate failure")
+	}
+
+	w3WaitAdminStatus(t, 5*time.Second, func(st *admin.RuntimeStatus) bool {
+		return st.RpcStatus == admin.RpcStatusConnected
+	})
+
+	cancel()
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("StartDaemonContext returned error: %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("StartDaemonContext did not exit after cancel")
 	}
 }

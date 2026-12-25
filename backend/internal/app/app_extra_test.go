@@ -278,19 +278,19 @@ func TestCLIHelpersPanelProgramAndHelpSubcommands(t *testing.T) {
 func TestHTTPSRedirectAndAvatarStatic(t *testing.T) {
 	t.Parallel()
 
-	// httpsRedirect on 443 omits port; custom port preserves it.
+	// httpsRedirect on 443 omits port; custom port preserves it, and ignores untrusted Host headers.
 	rec443 := httptest.NewRecorder()
-	req443 := httptest.NewRequest(http.MethodGet, "http://panel.example.com:8080/servers?page=2", nil)
-	req443.Host = "panel.example.com:8080"
-	httpsRedirect(443).ServeHTTP(rec443, req443)
+	req443 := httptest.NewRequest(http.MethodGet, "http://evil.example.com:8080/servers?page=2", nil)
+	req443.Host = "evil.example.com:8080"
+	httpsRedirect(443, "panel.example.com").ServeHTTP(rec443, req443)
 	if rec443.Code != http.StatusMovedPermanently || rec443.Header().Get("Location") != "https://panel.example.com/servers?page=2" {
 		t.Fatalf("redirect 443 = (%d, %q)", rec443.Code, rec443.Header().Get("Location"))
 	}
 
 	rec8443 := httptest.NewRecorder()
-	req8443 := httptest.NewRequest(http.MethodGet, "http://panel.example.com/api/health", nil)
-	req8443.Host = "panel.example.com"
-	httpsRedirect(8443).ServeHTTP(rec8443, req8443)
+	req8443 := httptest.NewRequest(http.MethodGet, "http://evil.example.com/api/health", nil)
+	req8443.Host = "evil.example.com"
+	httpsRedirect(8443, "panel.example.com").ServeHTTP(rec8443, req8443)
 	if rec8443.Code != http.StatusMovedPermanently || rec8443.Header().Get("Location") != "https://panel.example.com:8443/api/health" {
 		t.Fatalf("redirect 8443 = (%d, %q)", rec8443.Code, rec8443.Header().Get("Location"))
 	}

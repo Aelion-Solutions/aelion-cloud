@@ -147,3 +147,113 @@ func TestCloseSessionInvokesClose(t *testing.T) {
 	assert.True(t, r.IsConnected("node-1"))
 	assert.False(t, r.CloseSession("ghost"))
 }
+
+func TestRegisterSupersedesOldSessionAndRejectsPendingRequests(t *testing.T) {
+	r := New()
+
+	gen1Closed := make(chan struct{}, 1)
+	gen1Sent := make(chan struct{}, 1)
+	r.Register("node-1", func(*services.ControlEvent) error {
+		gen1Sent <- struct{}{}
+		return nil
+	}, func() {
+		select {
+		case gen1Closed <- struct{}{}:
+		default:
+		}
+	})
+
+	pendingDone := make(chan Result, 1)
+	go func() {
+		pendingDone <- r.Request(context.Background(), "node-1", func(string) *services.ControlEvent {
+			return &services.ControlEvent{}
+		}, 10*time.Second)
+	}()
+
+	<-gen1Sent
+
+	// Reconnected gen 2 replaces gen 1: gen 1 must be closed and its pending request rejected.
+	gen2Sent := make(chan *services.ControlEvent, 1)
+	r.Register("node-1", func(ev *services.ControlEvent) error {
+		gen2Sent <- ev
+		return nil
+	}, func() {})
+
+	select {
+	case <-gen1Closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("superseded gen 1 Close() was not invoked")
+	}
+
+	select {
+	case res := <-pendingDone:
+		assert.False(t, res.Success)
+		assert.Equal(t, "Node disconnected", res.Error)
+	case <-time.After(2 * time.Second):
+		t.Fatal("pending request from superseded gen 1 was not rejected")
+	}
+
+	// Gen 2 handles new correlated requests normally.
+	go func() {
+		ev := <-gen2Sent
+		resp := NewControlResponse(ev.GetCorrelationId(), true, "", map[string]any{"ok": true})
+		r.HandleDaemonEvent("node-1", controlResponseEvent(resp))
+	}()
+	res2 := r.Request(context.Background(), "node-1", func(string) *services.ControlEvent {
+		return &services.ControlEvent{}
+	}, 2*time.Second)
+	assert.True(t, res2.Success)
+}
+
+func TestRegistryEdgeCasesAndErrorPaths(t *testing.T) {
+	r := New()
+
+	// Generation and Unregister on missing node.
+	_, ok := r.Generation("missing")
+	assert.False(t, ok)
+	assert.False(t, r.Unregister("missing", nil))
+
+	// Non-control-response event is ignored cleanly.
+	r.HandleDaemonEvent("node-1", &services.DaemonEvent{})
+
+	// SendControl error cleans up pending and returns error message.
+	r.Register("node-err", func(*services.ControlEvent) error {
+		return errors.New("broken pipe")
+	}, func() {})
+	gen, ok := r.Generation("node-err")
+	assert.True(t, ok)
+	assert.Greater(t, gen, uint64(0))
+
+	resErr := r.Request(context.Background(), "node-err", func(string) *services.ControlEvent {
+		return &services.ControlEvent{}
+	}, 0) // timeout <= 0 uses default 30s
+	assert.False(t, resErr.Success)
+	assert.Equal(t, "broken pipe", resErr.Error)
+
+	// Request canceled via caller context returns timeout error.
+	r.Register("node-cancel", noopSender, func() {})
+	cctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	resCancel := r.Request(cctx, "node-cancel", func(string) *services.ControlEvent {
+		return &services.ControlEvent{}
+	}, 5*time.Second)
+	assert.False(t, resCancel.Success)
+	assert.Equal(t, "Request timed out", resCancel.Error)
+
+	// ControlResponse with explicit error field propagates error text.
+	sent := make(chan *services.ControlEvent, 1)
+	r.Register("node-resp-err", func(ev *services.ControlEvent) error {
+		sent <- ev
+		return nil
+	}, func() {})
+	go func() {
+		ev := <-sent
+		resp := NewControlResponse(ev.GetCorrelationId(), false, "daemon rejected", nil)
+		r.HandleDaemonEvent("node-resp-err", controlResponseEvent(resp))
+	}()
+	resFail := r.Request(context.Background(), "node-resp-err", func(string) *services.ControlEvent {
+		return &services.ControlEvent{}
+	}, 2*time.Second)
+	assert.False(t, resFail.Success)
+	assert.Equal(t, "daemon rejected", resFail.Error)
+}

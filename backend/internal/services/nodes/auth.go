@@ -2,11 +2,13 @@ package nodes
 
 import (
 	"context"
+	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -31,6 +33,11 @@ func hashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func registrationSigningKey(secret string) []byte {
+	sum := sha256.Sum256([]byte("aelion:node-registration:v1:" + secret))
+	return sum[:]
+}
+
 func (s *Service) signRegistrationToken(nodeID, nodeName string, lifetime time.Duration) (string, error) {
 	now := time.Now()
 	claims := registrationClaims{
@@ -43,7 +50,7 @@ func (s *Service) signRegistrationToken(nodeID, nodeName string, lifetime time.D
 		},
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString([]byte(s.cfg.JWT.Secret))
+	return token.SignedString(registrationSigningKey(s.cfg.JWT.Secret))
 }
 
 func (s *Service) verifyRegistrationToken(token string) (*registrationClaims, error) {
@@ -52,7 +59,7 @@ func (s *Service) verifyRegistrationToken(token string) (*registrationClaims, er
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method %v", t.Header["alg"])
 		}
-		return []byte(s.cfg.JWT.Secret), nil
+		return registrationSigningKey(s.cfg.JWT.Secret), nil
 	})
 	if err != nil {
 		return nil, err
@@ -60,10 +67,21 @@ func (s *Service) verifyRegistrationToken(token string) (*registrationClaims, er
 	return claims, nil
 }
 
-// validatePublicKey ports nodes/validators.ts validatePublicKey.
+const errCodeInvalidKey = "INVALID_KEY"
+
+// validatePublicKey parses the PEM-encoded PKIX RSA public key and enforces >=2048 bits.
 func validatePublicKey(publicKey string) *common.ServiceError {
-	if !strings.Contains(publicKey, "-----BEGIN PUBLIC KEY-----") {
-		return common.Err("Invalid public key format (expected PEM)", "INVALID_KEY")
+	block, _ := pem.Decode([]byte(publicKey))
+	if block == nil || block.Type != "PUBLIC KEY" {
+		return common.Err("Invalid public key format (expected PEM)", errCodeInvalidKey)
+	}
+	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return common.Err("Invalid public key format (expected PEM)", errCodeInvalidKey)
+	}
+	rsaKey, ok := parsed.(*rsa.PublicKey)
+	if !ok || rsaKey.N.BitLen() < 2048 {
+		return common.Err("Invalid public key (expected RSA >= 2048 bits)", errCodeInvalidKey)
 	}
 	return nil
 }

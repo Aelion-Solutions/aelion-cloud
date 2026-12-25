@@ -3,6 +3,8 @@ package nodes
 import (
 	"context"
 	"errors"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -107,14 +109,69 @@ func TestUnregisterNodeGenerationSafety(t *testing.T) {
 	registry.Register("node-1", func(*services.ControlEvent) error { return nil }, func() {})
 
 	// ...so the stale generation's cleanup must not drop tracking.
-	m.UnregisterNode("node-1", &gen1)
+	assert.False(t, m.UnregisterNode("node-1", &gen1))
 	assert.NotNil(t, m.GetConnection("node-1"))
 	assert.True(t, m.IsNodeConnected("node-1"))
 
 	// Unconditional unregister removes everything.
-	m.UnregisterNode("node-1", nil)
+	assert.True(t, m.UnregisterNode("node-1", nil))
 	assert.Nil(t, m.GetConnection("node-1"))
 	assert.False(t, m.IsNodeConnected("node-1"))
+
+	// Second unregister on already-removed node returns false.
+	assert.False(t, m.UnregisterNode("node-1", nil))
+}
+
+type countingExecDB struct {
+	fakeDB
+	hbExecs atomic.Int32
+}
+
+func (d *countingExecDB) Exec(_ context.Context, sql string, _ ...interface{}) (pgconn.CommandTag, error) {
+	if strings.Contains(sql, "UpdateNodeLastHeartbeat") {
+		d.hbExecs.Add(1)
+	}
+	return pgconn.CommandTag{}, nil
+}
+
+func TestUpdateHeartbeatDoesNotDuplicateDBWrite(t *testing.T) {
+	cdb := &countingExecDB{}
+	reg := sessionregistry.New()
+	m := NewManager(reg, db.New(cdb), nil, 0)
+
+	reg.Register("node-hb", func(*services.ControlEvent) error { return nil }, func() {})
+	m.RegisterNode("node-hb")
+
+	// Wait briefly for RegisterNode's single connect-time heartbeat write.
+	deadline := time.Now().Add(2 * time.Second)
+	for cdb.hbExecs.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	assert.Equal(t, int32(1), cdb.hbExecs.Load())
+
+	// Subsequent UpdateHeartbeat calls must update in-memory state without duplicating DB writes.
+	for i := 0; i < 5; i++ {
+		m.UpdateHeartbeat("node-hb", snapshot("node-hb", "srv-1"))
+	}
+	time.Sleep(30 * time.Millisecond)
+	assert.Equal(t, int32(1), cdb.hbExecs.Load())
+}
+
+func TestManagerWaitHeartbeatLoop(t *testing.T) {
+	m, _ := newTestManager()
+	ctx, cancel := context.WithCancel(context.Background())
+	m.StartHeartbeatLoop(ctx)
+
+	// Wait expires while loop is still running.
+	shortCtx, shortCancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer shortCancel()
+	assert.ErrorIs(t, m.Wait(shortCtx), context.DeadlineExceeded)
+
+	// Canceling loop context allows Wait to return nil cleanly.
+	cancel()
+	waitCtx, waitCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer waitCancel()
+	assert.NoError(t, m.Wait(waitCtx))
 }
 
 func TestHeartbeatServerListMutation(t *testing.T) {
