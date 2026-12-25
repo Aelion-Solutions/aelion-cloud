@@ -12,16 +12,19 @@ import (
 
 const daemonSystemd = `[Unit]
 Description={{.Description}}
-After=network-online.target
+After=network-online.target aelion-panel.service
 Wants=network-online.target
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
 ExecStart={{.Path}}{{range .Arguments}} {{.}}{{end}}
 WorkingDirectory={{.WorkingDirectory}}
-Restart=on-failure
-RestartSec=5
+WatchdogSec=30s
+TimeoutStartSec=60s
 TimeoutStopSec=90
+Restart=on-failure
+RestartSec=5s
 Environment=AELION_SYSTEM=1
 EnvironmentFile=-/etc/aelion/daemon.env
 LimitNOFILE=1048576

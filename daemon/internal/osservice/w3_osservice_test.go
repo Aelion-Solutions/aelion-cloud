@@ -1,9 +1,11 @@
 package osservice
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"testing"
+	"text/template"
 
 	"github.com/kardianos/service"
 )
@@ -127,4 +129,47 @@ func TestW3InstallUninstallAndRun(t *testing.T) {
 			t.Fatal("expected Run error propagation")
 		}
 	})
+}
+
+func TestDaemonSystemdTemplateWatchdogAndSoftOrdering(t *testing.T) {
+	tmpl, err := template.New("daemon").Parse(daemonSystemd)
+	if err != nil {
+		t.Fatalf("parse daemonSystemd template: %v", err)
+	}
+	var rendered bytes.Buffer
+	err = tmpl.Execute(&rendered, map[string]any{
+		"Description":      "Aelion Cloud node agent",
+		"Path":             "/opt/aelion/bin/aelion-daemon",
+		"Arguments":        []string{"service"},
+		"WorkingDirectory": "/var/lib/aelion/daemon",
+	})
+	if err != nil {
+		t.Fatalf("render daemonSystemd template: %v", err)
+	}
+	unit := rendered.String()
+	for _, want := range []string{
+		"After=network-online.target aelion-panel.service",
+		"Type=notify",
+		"NotifyAccess=main",
+		"WatchdogSec=30s",
+		"TimeoutStartSec=60s",
+		"Restart=on-failure",
+		"RestartSec=5s",
+		"ExecStart=/opt/aelion/bin/aelion-daemon service",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("daemonSystemd missing %q:\n%s", want, unit)
+		}
+	}
+	for _, forbidden := range []string{
+		"Type=simple",
+		"Requires=aelion-panel",
+		"Wants=aelion-panel",
+		"BindsTo=aelion-panel",
+		"PartOf=aelion-panel",
+	} {
+		if strings.Contains(unit, forbidden) {
+			t.Errorf("daemonSystemd must not contain %q:\n%s", forbidden, unit)
+		}
+	}
 }

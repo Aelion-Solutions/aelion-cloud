@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -229,4 +230,86 @@ func TestStartDaemon_DeferredBackoffResetAndRecovery(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("StartDaemonContext did not exit after cancel")
 	}
+}
+
+type stubDaemonLiveness struct {
+	err   error
+	calls atomic.Int32
+}
+
+func (s *stubDaemonLiveness) CheckLiveness(ctx context.Context) error {
+	s.calls.Add(1)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.err
+}
+
+func TestDaemonWatchdogProbe(t *testing.T) {
+	t.Run("healthy manager and admin passes", func(t *testing.T) {
+		mgr := &stubDaemonLiveness{}
+		adm := &stubDaemonLiveness{}
+		probe := daemonWatchdogProbe(mgr, adm)
+		if err := probe(context.Background()); err != nil {
+			t.Fatalf("expected healthy probe, got %v", err)
+		}
+		if mgr.calls.Load() != 1 || adm.calls.Load() != 1 {
+			t.Fatalf("calls = (mgr=%d, adm=%d), want (1, 1)", mgr.calls.Load(), adm.calls.Load())
+		}
+	})
+
+	t.Run("nil or failing server manager fails", func(t *testing.T) {
+		adm := &stubDaemonLiveness{}
+		if err := daemonWatchdogProbe(nil, adm)(context.Background()); err == nil || !strings.Contains(err.Error(), "server manager is nil") {
+			t.Fatalf("expected nil manager error, got %v", err)
+		}
+		mgrErr := errors.New("state lock deadlocked")
+		err := daemonWatchdogProbe(&stubDaemonLiveness{err: mgrErr}, adm)(context.Background())
+		if !errors.Is(err, mgrErr) {
+			t.Fatalf("expected wrapped mgrErr, got %v", err)
+		}
+		if adm.calls.Load() != 0 {
+			t.Fatalf("expected admin probe skipped after manager failure, got %d", adm.calls.Load())
+		}
+	})
+
+	t.Run("nil or failing admin server fails", func(t *testing.T) {
+		mgr := &stubDaemonLiveness{}
+		if err := daemonWatchdogProbe(mgr, nil)(context.Background()); err == nil || !strings.Contains(err.Error(), "admin server is nil") {
+			t.Fatalf("expected nil admin error, got %v", err)
+		}
+		admErr := errors.New("admin server is not listening")
+		err := daemonWatchdogProbe(mgr, &stubDaemonLiveness{err: admErr})(context.Background())
+		if !errors.Is(err, admErr) {
+			t.Fatalf("expected wrapped admErr, got %v", err)
+		}
+	})
+}
+
+func TestStartDaemonWatchdogAndNotify(t *testing.T) {
+	log.InitTest()
+	t.Setenv("WATCHDOG_USEC", "")
+	t.Setenv("WATCHDOG_PID", "")
+	t.Setenv("NOTIFY_SOCKET", "")
+
+	stop := startDaemonWatchdog(context.Background(), &stubDaemonLiveness{}, &stubDaemonLiveness{})
+	stop()
+
+	t.Setenv("WATCHDOG_USEC", "200000")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mgr := &stubDaemonLiveness{err: errors.New("simulated probe warn")}
+	stopEnabled := startDaemonWatchdog(ctx, mgr, &stubDaemonLiveness{})
+	deadline := time.Now().Add(2 * time.Second)
+	for mgr.calls.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	stopEnabled()
+	if mgr.calls.Load() == 0 {
+		t.Fatal("expected enabled daemon watchdog to run probe")
+	}
+
+	notifyDaemonSystemd("READY=1")
+	t.Setenv("NOTIFY_SOCKET", "invalid-relative-socket")
+	notifyDaemonSystemd("STOPPING=1")
 }

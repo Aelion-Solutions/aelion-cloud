@@ -26,6 +26,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/profile"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/servermetadata"
+	"github.com/Aelion-Solutions/aelion-cloud/pkg/updater/sdnotify"
 )
 
 const (
@@ -158,6 +159,22 @@ func (m *Manager) SetEventHandlers(
 // BeginShutdown suppresses ERROR status from late queued starts during ephemeral wipe.
 func (m *Manager) BeginShutdown() {
 	m.shuttingDown.Store(true)
+}
+
+// CheckLiveness verifies that the server manager's internal state and callback
+// locks can be acquired before ctx expires, catching deadlocks without leaking
+// goroutines.
+func (m *Manager) CheckLiveness(ctx context.Context) error {
+	if m == nil {
+		return errors.New("server manager is nil")
+	}
+	if err := sdnotify.CheckRWMutex(ctx, &m.mu); err != nil {
+		return fmt.Errorf("server manager state lock: %w", err)
+	}
+	if err := sdnotify.CheckRWMutex(ctx, &m.cbMu); err != nil {
+		return fmt.Errorf("server manager callback lock: %w", err)
+	}
+	return nil
 }
 
 func (m *Manager) emitConsole(msg ConsoleMessage) {

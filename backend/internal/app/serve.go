@@ -31,6 +31,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpcserver"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/ui"
+	"github.com/Aelion-Solutions/aelion-cloud/pkg/updater/sdnotify"
 )
 
 const (
@@ -146,14 +147,24 @@ func Run(parent context.Context) error {
 		srv.SetBaseContext(func(net.Listener) context.Context { return streamCtx })
 	}
 
+	listeners, err := listenAll(servers)
+	if err != nil {
+		gracefulDrain(logger, cancelRun, cancelStreams, nil, mods, shutdownHTTPTimeout, shutdownJobsTimeout, shutdownLoopsTimeout)
+		return fmt.Errorf("panel server: %w", err)
+	}
+
 	errCh := make(chan error, len(servers))
-	for _, srv := range servers {
-		go func(s *rpcserver.Server) {
-			if err := s.Start(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	for i, srv := range servers {
+		go func(s *rpcserver.Server, ln net.Listener) {
+			if err := s.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- err
 			}
-		}(srv)
+		}(srv, listeners[i])
 	}
+
+	notifySystemd(logger, sdnotify.StateReady+"\nSTATUS=Serving Aelion Panel")
+	stopWatchdog := startPanelWatchdog(ctx, logger, st, servers)
+	defer stopWatchdog()
 
 	var runErr error
 	select {
@@ -164,9 +175,83 @@ func Run(parent context.Context) error {
 		runErr = fmt.Errorf("panel server: %w", err)
 	}
 
+	stopWatchdog()
+	notifySystemd(logger, sdnotify.StateStopping+"\nSTATUS=Draining connections")
 	gracefulDrain(logger, cancelRun, cancelStreams, servers, mods, shutdownHTTPTimeout, shutdownJobsTimeout, shutdownLoopsTimeout)
 	logger.Info("shutdown complete")
 	return runErr
+}
+
+type dbPinger interface {
+	Ping(context.Context) error
+}
+
+type serverLiveness interface {
+	IsClosed() bool
+}
+
+func listenAll(servers []*rpcserver.Server) ([]net.Listener, error) {
+	listeners := make([]net.Listener, 0, len(servers))
+	for _, srv := range servers {
+		ln, err := srv.Listen()
+		if err != nil {
+			for _, opened := range listeners {
+				_ = opened.Close()
+			}
+			return nil, err
+		}
+		listeners = append(listeners, ln)
+	}
+	return listeners, nil
+}
+
+func notifySystemd(logger *slog.Logger, state string) {
+	if _, err := sdnotify.Notify(state); err != nil && logger != nil {
+		logger.Warn("systemd sd_notify failed", "error", err)
+	}
+}
+
+func panelWatchdogProbe(pinger dbPinger, servers []serverLiveness) func(context.Context) error {
+	return func(probeCtx context.Context) error {
+		if len(servers) == 0 {
+			return errors.New("panel watchdog: no listeners configured")
+		}
+		for _, srv := range servers {
+			if srv == nil || srv.IsClosed() {
+				return errors.New("panel watchdog: HTTP/RPC listener closed")
+			}
+		}
+		if pinger == nil {
+			return errors.New("panel watchdog: database pool is nil")
+		}
+		if err := pinger.Ping(probeCtx); err != nil {
+			return fmt.Errorf("panel watchdog: database ping failed: %w", err)
+		}
+		return nil
+	}
+}
+
+func startPanelWatchdog(ctx context.Context, logger *slog.Logger, st *store.Store, servers []*rpcserver.Server) func() {
+	interval, enabled := sdnotify.WatchdogInterval()
+	if !enabled {
+		return func() {}
+	}
+	var pinger dbPinger
+	if st != nil && st.Pool != nil {
+		pinger = st.Pool
+	}
+	liveness := make([]serverLiveness, len(servers))
+	for i, srv := range servers {
+		liveness[i] = srv
+	}
+	if logger != nil {
+		logger.Info("systemd watchdog enabled", "interval", interval)
+	}
+	return sdnotify.StartWatchdog(ctx, interval, panelWatchdogProbe(pinger, liveness), func(err error) {
+		if logger != nil {
+			logger.Warn("systemd watchdog probe failed; skipping keepalive", "error", err)
+		}
+	})
 }
 
 func gracefulDrain(

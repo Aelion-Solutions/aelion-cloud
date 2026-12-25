@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"mime"
 	"net"
@@ -14,11 +15,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/version"
+	"github.com/Aelion-Solutions/aelion-cloud/pkg/updater/sdnotify"
 )
 
 const adminTokenHeader = "X-Aelion-Admin-Token"
@@ -36,6 +39,7 @@ type Server struct {
 	onShutdown      func()
 	shutdown        bool
 	callbackInvoked bool
+	serving         atomic.Bool
 }
 
 // NewServer creates an admin server; call Start to listen.
@@ -111,9 +115,11 @@ func (s *Server) Start() error {
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
+	s.serving.Store(true)
 	s.mu.Unlock()
 
 	go func() {
+		defer s.serving.Store(false)
 		_ = s.http.Serve(ln)
 	}()
 	return nil
@@ -122,6 +128,7 @@ func (s *Server) Start() error {
 // Stop shuts down the admin server and removes the unix socket and token file if present.
 func (s *Server) Stop() {
 	s.mu.Lock()
+	s.serving.Store(false)
 	httpSrv := s.http
 	ln := s.listener
 	tokPath := s.tokenPath
@@ -194,6 +201,23 @@ func (s *Server) Update(fn func(*RuntimeStatus)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	fn(&s.status)
+}
+
+// CheckLiveness verifies that the local admin server is actively serving and
+// its internal mutex is responsive within ctx. It intentionally does not
+// require an active panel RPC connection so panel outages never trigger daemon
+// watchdog restarts.
+func (s *Server) CheckLiveness(ctx context.Context) error {
+	if s == nil {
+		return errors.New("admin server is nil")
+	}
+	if err := sdnotify.CheckRWMutex(ctx, &s.mu); err != nil {
+		return fmt.Errorf("admin server lock: %w", err)
+	}
+	if !s.serving.Load() {
+		return errors.New("admin server is not listening")
+	}
+	return nil
 }
 
 func (s *Server) snapshot() RuntimeStatus {
