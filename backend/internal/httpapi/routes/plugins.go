@@ -128,9 +128,84 @@ func (d *Deps) RegisterPlugins(r chi.Router) {
 			respond.Success(w, data)
 		})
 
-		// Generic operator-configured custom/private GitHub Release plugin sources (tokens redacted).
+		// Operator-configured custom plugin sources (GitHub / Forgejo / Maven; secrets redacted).
 		r.With(d.Auth.Authorize("settings.read")).Get("/custom", func(w http.ResponseWriter, r *http.Request) {
 			respond.Success(w, map[string]any{"sources": svc.ListCustomSourceViews(r.Context())})
+		})
+
+		r.With(d.Auth.Authorize("settings.update")).Post("/custom", func(w http.ResponseWriter, r *http.Request) {
+			var body plugins.CustomSource
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			actorID := ""
+			if p := principal(r); p != nil {
+				actorID = p.UserID
+			}
+			view, svcErr := svc.CreateCustomSource(r.Context(), body, actorID)
+			if svcErr != nil {
+				handleServiceErr(w, svcErr)
+				return
+			}
+			if p := principal(r); p != nil {
+				d.Audit.FromRequest(r, p.UserID, p.Username, "plugins.custom_create", "settings", view.ID, map[string]any{
+					"sourceId": view.ID, "provider": view.Provider,
+				})
+			}
+			respond.Created(w, map[string]any{"source": view})
+		})
+
+		r.With(d.Auth.Authorize("settings.update")).Put("/custom/{sourceId}", func(w http.ResponseWriter, r *http.Request) {
+			sourceID := chi.URLParam(r, "sourceId")
+			var body struct {
+				plugins.CustomSource
+				ClearToken    bool `json:"clearToken"`
+				ClearUsername bool `json:"clearUsername"`
+			}
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			actorID := ""
+			if p := principal(r); p != nil {
+				actorID = p.UserID
+			}
+			view, svcErr := svc.UpdateCustomSource(r.Context(), sourceID, body.CustomSource, body.ClearToken, body.ClearUsername, actorID)
+			if svcErr != nil {
+				if svcErr.Code == "PLUGIN_UNKNOWN" {
+					respond.Error(w, http.StatusNotFound, svcErr.Code, svcErr.Message)
+					return
+				}
+				handleServiceErr(w, svcErr)
+				return
+			}
+			if p := principal(r); p != nil {
+				d.Audit.FromRequest(r, p.UserID, p.Username, "plugins.custom_update", "settings", view.ID, map[string]any{
+					"sourceId": view.ID, "provider": view.Provider,
+				})
+			}
+			respond.Success(w, map[string]any{"source": view})
+		})
+
+		r.With(d.Auth.Authorize("settings.update")).Delete("/custom/{sourceId}", func(w http.ResponseWriter, r *http.Request) {
+			sourceID := chi.URLParam(r, "sourceId")
+			actorID := ""
+			if p := principal(r); p != nil {
+				actorID = p.UserID
+			}
+			if svcErr := svc.DeleteCustomSource(r.Context(), sourceID, actorID); svcErr != nil {
+				if svcErr.Code == "PLUGIN_UNKNOWN" {
+					respond.Error(w, http.StatusNotFound, svcErr.Code, svcErr.Message)
+					return
+				}
+				handleServiceErr(w, svcErr)
+				return
+			}
+			if p := principal(r); p != nil {
+				d.Audit.FromRequest(r, p.UserID, p.Username, "plugins.custom_delete", "settings", sourceID, map[string]any{
+					"sourceId": sourceID,
+				})
+			}
+			respond.OK(w, "Custom plugin source deleted")
 		})
 
 		r.With(d.Auth.Authorize("settings.update")).Post("/custom/{sourceId}/prefetch", func(w http.ResponseWriter, r *http.Request) {

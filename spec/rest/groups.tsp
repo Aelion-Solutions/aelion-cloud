@@ -11,7 +11,7 @@ interface GroupRoutes {
   @get
   @useAuth(BearerAuth)
   @summary("List server groups")
-  listGroups(): ApiSuccess<RestGroup[]> | ApiError;
+  listGroups(@query limit?: int32, @query offset?: int32): ApiSuccess<RestGroup[]> | ApiError;
 
   @get
   @route("/{id}")

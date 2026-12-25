@@ -21,7 +21,7 @@ interface NodeRoutes {
   @get
   @useAuth(BearerAuth)
   @summary("List nodes")
-  listNodes(): ApiSuccess<RestNode[]> | ApiError;
+  listNodes(@query limit?: int32, @query offset?: int32): ApiSuccess<RestNode[]> | ApiError;
 
   @get
   @route("/connections/status")

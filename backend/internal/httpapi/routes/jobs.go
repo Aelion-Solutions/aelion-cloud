@@ -51,10 +51,15 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 
 		r.With(d.Auth.Authorize("jobs.read")).Get("/", func(w http.ResponseWriter, r *http.Request) {
 			q := r.URL.Query()
+			limit, offset, ok := parseBoundedPagination(q, 50)
+			if !ok {
+				respondInvalidPagination(w)
+				return
+			}
 			filter := jobs.JobFilter{
 				Type: queryMulti(q, "type"), Status: queryMulti(q, "status"),
 				ResourceType: q.Get("resourceType"), ResourceID: q.Get("resourceId"),
-				Limit: queryInt(q, "limit", 50), Offset: queryInt(q, "offset", 0),
+				Limit: limit, Offset: offset,
 			}
 			p := principal(r)
 			if canReadAllJobs(p) {
@@ -68,7 +73,22 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 				fetchError(w, "jobs")
 				return
 			}
-			respond.Success(w, rows)
+			total, countErr := disp.Count(r.Context(), filter)
+			if countErr != nil {
+				if errors.Is(countErr, pgx.ErrNoRows) {
+					total = offset + len(rows)
+				} else {
+					log.Error("Count jobs error", "error", countErr)
+					fetchError(w, "jobs")
+					return
+				}
+			}
+			respond.SuccessPaginated(w, rows, respond.PaginationMeta{
+				Total:   total,
+				Limit:   limit,
+				Offset:  offset,
+				HasMore: offset+len(rows) < total,
+			})
 		})
 
 		r.With(d.Auth.Authorize("jobs.read")).Get("/stats", func(w http.ResponseWriter, r *http.Request) {

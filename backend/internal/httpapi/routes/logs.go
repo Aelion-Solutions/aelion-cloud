@@ -28,10 +28,15 @@ func (d *Deps) RegisterLogs(r chi.Router) {
 
 		r.With(d.Auth.Authorize("logs.audit")).Get("/audit", func(w http.ResponseWriter, r *http.Request) {
 			q := r.URL.Query()
+			limit, offset, ok := parseBoundedPagination(q, 50)
+			if !ok {
+				respondInvalidPagination(w)
+				return
+			}
 			result, err := svc.GetAuditLogs(r.Context(), logs.AuditFilters{
 				UserID: q.Get("userId"), Resource: q.Get("resource"), ResourceID: q.Get("resourceId"),
 				Search: q.Get("search"), StartDate: q.Get("startDate"), EndDate: q.Get("endDate"),
-				Actions: queryMulti(q, "action"), Limit: queryInt(q, "limit", 50), Offset: queryInt(q, "offset", 0),
+				Actions: queryMulti(q, "action"), Limit: limit, Offset: offset,
 				SortOrder: q.Get("sortOrder"),
 			})
 			if err != nil {
@@ -39,7 +44,12 @@ func (d *Deps) RegisterLogs(r chi.Router) {
 				fetchError(w, "audit logs")
 				return
 			}
-			respond.Success(w, result)
+			respond.SuccessPaginated(w, result, respond.PaginationMeta{
+				Total:   result.Total,
+				Limit:   result.Limit,
+				Offset:  result.Offset,
+				HasMore: result.HasMore,
+			})
 		})
 
 		r.With(d.Auth.Authorize("logs.audit")).Get("/audit/stats", func(w http.ResponseWriter, r *http.Request) {
@@ -53,18 +63,28 @@ func (d *Deps) RegisterLogs(r chi.Router) {
 
 		r.With(d.Auth.Authorize("logs.read")).Get("/system", func(w http.ResponseWriter, r *http.Request) {
 			q := r.URL.Query()
+			limit, offset, ok := parseBoundedPagination(q, 50)
+			if !ok {
+				respondInvalidPagination(w)
+				return
+			}
 			result, err := svc.GetSystemLogs(r.Context(), logs.SystemFilters{
 				Sources: queryMulti(q, "source"), Levels: queryMulti(q, "level"),
 				NodeID: q.Get("nodeId"), ServerID: q.Get("serverId"), Search: q.Get("search"),
 				StartDate: q.Get("startDate"), EndDate: q.Get("endDate"),
-				Limit: queryInt(q, "limit", 50), Offset: queryInt(q, "offset", 0), SortOrder: q.Get("sortOrder"),
+				Limit: limit, Offset: offset, SortOrder: q.Get("sortOrder"),
 			})
 			if err != nil {
 				log.Error("Get system logs error", "error", err)
 				fetchError(w, "system logs")
 				return
 			}
-			respond.Success(w, result)
+			respond.SuccessPaginated(w, result, respond.PaginationMeta{
+				Total:   result.Total,
+				Limit:   result.Limit,
+				Offset:  result.Offset,
+				HasMore: result.HasMore,
+			})
 		})
 
 		r.With(d.Auth.Authorize("logs.read")).Get("/system/stats", func(w http.ResponseWriter, r *http.Request) {

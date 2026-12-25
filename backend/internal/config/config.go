@@ -43,6 +43,7 @@ type Config struct {
 	Security  Security
 	Email     Email
 	Plugins   Plugins
+	MCP       MCP
 	URLs      URLs
 }
 
@@ -140,7 +141,13 @@ type Email struct {
 }
 
 type Plugins struct {
-	AeroGithubToken string
+	AeroGithubToken       string
+	AllowPrivateEndpoints bool
+}
+
+type MCP struct {
+	Enabled        bool
+	AllowMutations bool
 }
 
 // URLs holds public-facing URL hints used for Aero config injection.
@@ -233,7 +240,12 @@ func Load() (*Config, error) {
 			SMTPFrom:   envStr("SMTP_FROM", "noreply@example.com"),
 		},
 		Plugins: Plugins{
-			AeroGithubToken: envStr("AERO_GITHUB_TOKEN", ""),
+			AeroGithubToken:       envStr("AERO_GITHUB_TOKEN", ""),
+			AllowPrivateEndpoints: envBool("PLUGINS_ALLOW_PRIVATE_ENDPOINTS", false),
+		},
+		MCP: MCP{
+			Enabled:        envBool("MCP_ENABLED", false),
+			AllowMutations: envBool("MCP_ALLOW_MUTATIONS", false),
 		},
 		URLs: URLs{
 			PublicBackendURL: publicURL,

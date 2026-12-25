@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -11,24 +12,44 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 )
 
-var (
-	customIDRE   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
-	githubRepoRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	allowedEnvRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]*(?:_TOKEN|_PAT)$`)
+const (
+	ProviderGitHub  = "github"
+	ProviderForgejo = "forgejo"
+	ProviderMaven   = "maven"
 )
 
-// CustomSource describes an operator-configured public or private GitHub Release plugin source
-// (stored in system setting "plugins.customSources"). Zero private plugin names are hardcoded in
-// Aelion Cloud; operators supply their own repo, asset prefixes, and optional PAT / tokenEnv.
+var (
+	customIDRE        = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	githubRepoRE      = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	allowedEnvRE      = regexp.MustCompile(`^[A-Z][A-Z0-9_]*(?:_TOKEN|_PAT)$`)
+	allowedUserEnvRE  = regexp.MustCompile(`^[A-Z][A-Z0-9_]*(?:_USER|_USERNAME)$`)
+	mavenGroupIDRE    = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+	mavenArtifactIDRE = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+	mavenClassifierRE = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+)
+
+// CustomSource describes an operator-configured public or private plugin source
+// (stored in system setting "plugins.customSources"). Supported providers:
+// "github" (default when omitted), "forgejo" (Forgejo / Gitea), and "maven"
+// (Maven / Reposilite). Zero private plugin names are hardcoded in Aelion Cloud.
 type CustomSource struct {
 	ID            string            `json:"id"`
 	DisplayName   string            `json:"displayName"`
-	GithubRepo    string            `json:"githubRepo"`
+	Provider      string            `json:"provider,omitempty"`
+	GithubRepo    string            `json:"githubRepo,omitempty"`
+	BaseURL       string            `json:"baseUrl,omitempty"`
+	Repo          string            `json:"repo,omitempty"`
+	MavenRepoURL  string            `json:"mavenRepoUrl,omitempty"`
+	GroupID       string            `json:"groupId,omitempty"`
+	Artifacts     map[string]string `json:"artifacts,omitempty"`
+	Classifier    string            `json:"classifier,omitempty"`
 	PinnedVersion string            `json:"pinnedVersion,omitempty"`
 	TokenEnv      string            `json:"tokenEnv,omitempty"`
 	Token         string            `json:"token,omitempty"`
+	UsernameEnv   string            `json:"usernameEnv,omitempty"`
+	Username      string            `json:"username,omitempty"`
 	Softwares     []string          `json:"softwares"`
-	AssetPrefixes map[string]string `json:"assetPrefixes"`
+	AssetPrefixes map[string]string `json:"assetPrefixes,omitempty"`
 	CleanupPrefix map[string]string `json:"cleanupPrefix,omitempty"`
 	Enabled       bool              `json:"enabled"`
 	AutoInstall   bool              `json:"autoInstall,omitempty"`
@@ -36,20 +57,141 @@ type CustomSource struct {
 
 // CustomSourceView is the API-safe representation of a CustomSource with secrets redacted.
 type CustomSourceView struct {
-	ID              string            `json:"id"`
-	DisplayName     string            `json:"displayName"`
-	GithubRepo      string            `json:"githubRepo"`
-	PinnedVersion   string            `json:"pinnedVersion,omitempty"`
-	TokenEnv        string            `json:"tokenEnv,omitempty"`
-	TokenConfigured bool              `json:"tokenConfigured"`
-	Softwares       []string          `json:"softwares"`
-	AssetPrefixes   map[string]string `json:"assetPrefixes"`
-	CleanupPrefix   map[string]string `json:"cleanupPrefix,omitempty"`
-	Enabled         bool              `json:"enabled"`
-	AutoInstall     bool              `json:"autoInstall"`
+	ID                 string            `json:"id"`
+	DisplayName        string            `json:"displayName"`
+	Provider           string            `json:"provider"`
+	GithubRepo         string            `json:"githubRepo,omitempty"`
+	BaseURL            string            `json:"baseUrl,omitempty"`
+	Repo               string            `json:"repo,omitempty"`
+	MavenRepoURL       string            `json:"mavenRepoUrl,omitempty"`
+	GroupID            string            `json:"groupId,omitempty"`
+	Artifacts          map[string]string `json:"artifacts,omitempty"`
+	Classifier         string            `json:"classifier,omitempty"`
+	PinnedVersion      string            `json:"pinnedVersion,omitempty"`
+	TokenEnv           string            `json:"tokenEnv,omitempty"`
+	TokenConfigured    bool              `json:"tokenConfigured"`
+	UsernameEnv        string            `json:"usernameEnv,omitempty"`
+	UsernameConfigured bool              `json:"usernameConfigured"`
+	Softwares          []string          `json:"softwares"`
+	AssetPrefixes      map[string]string `json:"assetPrefixes,omitempty"`
+	CleanupPrefix      map[string]string `json:"cleanupPrefix,omitempty"`
+	Enabled            bool              `json:"enabled"`
+	AutoInstall        bool              `json:"autoInstall"`
 }
 
-// ValidateCustomSource enforces safe IDs, GitHub owner/repo syntax, and restricted token env names.
+func normalizeProvider(raw string) string {
+	p := strings.ToLower(strings.TrimSpace(raw))
+	if p == "" {
+		return ProviderGitHub
+	}
+	return p
+}
+
+func normalizeRepoSlug(raw string) string {
+	repo := strings.TrimSpace(raw)
+	repo = strings.TrimPrefix(repo, "/")
+	repo = strings.TrimSuffix(strings.TrimSuffix(repo, "/"), ".git")
+	return repo
+}
+
+// NormalizeCustomSource trims whitespace and applies defaults (provider -> "github").
+func NormalizeCustomSource(src CustomSource) CustomSource {
+	src.ID = strings.TrimSpace(src.ID)
+	src.DisplayName = strings.TrimSpace(src.DisplayName)
+	if src.DisplayName == "" {
+		src.DisplayName = src.ID
+	}
+	src.Provider = normalizeProvider(src.Provider)
+	src.PinnedVersion = strings.TrimPrefix(strings.TrimSpace(src.PinnedVersion), "v")
+	src.TokenEnv = strings.TrimSpace(src.TokenEnv)
+	src.Token = strings.TrimSpace(src.Token)
+	src.UsernameEnv = strings.TrimSpace(src.UsernameEnv)
+	src.Username = strings.TrimSpace(src.Username)
+	src.BaseURL = strings.TrimRight(strings.TrimSpace(src.BaseURL), "/")
+	src.MavenRepoURL = strings.TrimRight(strings.TrimSpace(src.MavenRepoURL), "/")
+	src.GroupID = strings.TrimSpace(src.GroupID)
+	src.Classifier = strings.TrimSpace(src.Classifier)
+
+	switch src.Provider {
+	case ProviderGitHub:
+		if strings.TrimSpace(src.GithubRepo) != "" {
+			src.GithubRepo = normalizeGithubRepo(src.GithubRepo)
+		} else if strings.TrimSpace(src.Repo) != "" {
+			src.GithubRepo = normalizeGithubRepo(src.Repo)
+		}
+	case ProviderForgejo:
+		if strings.TrimSpace(src.Repo) != "" {
+			src.Repo = normalizeRepoSlug(src.Repo)
+		} else if strings.TrimSpace(src.GithubRepo) != "" {
+			src.Repo = normalizeRepoSlug(src.GithubRepo)
+		}
+	}
+	return src
+}
+
+func validateHTTPSBaseURL(raw, fieldName string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return fmt.Errorf("%s is required", fieldName)
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return fmt.Errorf("invalid %s: %w", fieldName, err)
+	}
+	if !strings.EqualFold(u.Scheme, "https") {
+		return fmt.Errorf("%s must use https scheme", fieldName)
+	}
+	if u.Hostname() == "" {
+		return fmt.Errorf("%s missing host", fieldName)
+	}
+	if u.User != nil {
+		return fmt.Errorf("%s must not contain embedded credentials", fieldName)
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("%s must not contain query or fragment", fieldName)
+	}
+	return nil
+}
+
+func validateAssetPrefixes(id string, prefixes map[string]string) error {
+	if len(prefixes) == 0 {
+		return fmt.Errorf("custom plugin %q requires at least one assetPrefixes entry", id)
+	}
+	for sw, prefix := range prefixes {
+		if strings.TrimSpace(sw) == "" || strings.TrimSpace(prefix) == "" {
+			return fmt.Errorf("custom plugin %q has blank software or asset prefix", id)
+		}
+	}
+	return nil
+}
+
+func validateMavenConfig(src CustomSource) error {
+	if err := validateHTTPSBaseURL(src.MavenRepoURL, "mavenRepoUrl"); err != nil {
+		return err
+	}
+	gid := strings.TrimSpace(src.GroupID)
+	if !mavenGroupIDRE.MatchString(gid) || strings.Contains(gid, "..") || strings.HasPrefix(gid, ".") || strings.HasSuffix(gid, ".") {
+		return fmt.Errorf("invalid groupId %q", src.GroupID)
+	}
+	if len(src.Artifacts) == 0 {
+		return fmt.Errorf("custom plugin %q requires at least one artifacts entry", src.ID)
+	}
+	for sw, artifactID := range src.Artifacts {
+		aid := strings.TrimSpace(artifactID)
+		if strings.TrimSpace(sw) == "" || !mavenArtifactIDRE.MatchString(aid) || strings.Contains(aid, "..") {
+			return fmt.Errorf("custom plugin %q has invalid artifact mapping %q -> %q", src.ID, sw, artifactID)
+		}
+	}
+	if cls := strings.TrimSpace(src.Classifier); cls != "" {
+		if !mavenClassifierRE.MatchString(cls) || strings.Contains(cls, "..") {
+			return fmt.Errorf("invalid classifier %q", src.Classifier)
+		}
+	}
+	return nil
+}
+
+// ValidateCustomSource enforces safe IDs, provider-specific coordinates, HTTPS-only URLs,
+// and restricted credential env var names.
 func ValidateCustomSource(src CustomSource) error {
 	id := strings.TrimSpace(src.ID)
 	if !customIDRE.MatchString(id) {
@@ -57,10 +199,6 @@ func ValidateCustomSource(src CustomSource) error {
 	}
 	if GetPackage(id) != nil {
 		return fmt.Errorf("custom plugin id %q conflicts with built-in package", id)
-	}
-	repo := normalizeGithubRepo(src.GithubRepo)
-	if !githubRepoRE.MatchString(repo) || strings.Contains(repo, "..") {
-		return fmt.Errorf("invalid githubRepo %q (expected owner/repo)", src.GithubRepo)
 	}
 	if pin := strings.TrimPrefix(strings.TrimSpace(src.PinnedVersion), "v"); pin != "" {
 		if err := validateVersionSegment(pin); err != nil {
@@ -70,18 +208,44 @@ func ValidateCustomSource(src CustomSource) error {
 	if envName := strings.TrimSpace(src.TokenEnv); envName != "" && !allowedEnvRE.MatchString(envName) {
 		return fmt.Errorf("tokenEnv %q must match *_TOKEN or *_PAT", envName)
 	}
-	if len(src.AssetPrefixes) == 0 {
-		return fmt.Errorf("custom plugin %q requires at least one assetPrefixes entry", id)
+	if envName := strings.TrimSpace(src.UsernameEnv); envName != "" && !allowedUserEnvRE.MatchString(envName) {
+		return fmt.Errorf("usernameEnv %q must match *_USER or *_USERNAME", envName)
 	}
-	for sw, prefix := range src.AssetPrefixes {
-		if strings.TrimSpace(sw) == "" || strings.TrimSpace(prefix) == "" {
-			return fmt.Errorf("custom plugin %q has blank software or asset prefix", id)
+
+	provider := normalizeProvider(src.Provider)
+	switch provider {
+	case ProviderGitHub:
+		repo := normalizeGithubRepo(src.GithubRepo)
+		if repo == "" && strings.TrimSpace(src.Repo) != "" {
+			repo = normalizeGithubRepo(src.Repo)
 		}
+		if !githubRepoRE.MatchString(repo) || strings.Contains(repo, "..") {
+			return fmt.Errorf("invalid githubRepo %q (expected owner/repo)", src.GithubRepo)
+		}
+		return validateAssetPrefixes(id, src.AssetPrefixes)
+
+	case ProviderForgejo:
+		if err := validateHTTPSBaseURL(src.BaseURL, "baseUrl"); err != nil {
+			return err
+		}
+		repo := normalizeRepoSlug(src.Repo)
+		if repo == "" {
+			repo = normalizeRepoSlug(src.GithubRepo)
+		}
+		if !githubRepoRE.MatchString(repo) || strings.Contains(repo, "..") {
+			return fmt.Errorf("invalid repo %q (expected owner/repo)", repo)
+		}
+		return validateAssetPrefixes(id, src.AssetPrefixes)
+
+	case ProviderMaven:
+		return validateMavenConfig(src)
+
+	default:
+		return fmt.Errorf("unsupported custom plugin provider %q (expected github, forgejo, or maven)", src.Provider)
 	}
-	return nil
 }
 
-// ResolveCustomToken resolves the GitHub bearer token for a custom source without exposing arbitrary env vars.
+// ResolveCustomToken resolves the token for a custom source without exposing arbitrary env vars.
 func ResolveCustomToken(src CustomSource, globalFallback string, getenv func(string) string) string {
 	if envName := strings.TrimSpace(src.TokenEnv); envName != "" && allowedEnvRE.MatchString(envName) && getenv != nil {
 		if val := strings.TrimSpace(getenv(envName)); val != "" {
@@ -92,6 +256,17 @@ func ResolveCustomToken(src CustomSource, globalFallback string, getenv func(str
 		return val
 	}
 	return strings.TrimSpace(globalFallback)
+}
+
+// ResolveCustomUsername resolves the Basic Auth username for a Maven custom source
+// without exposing arbitrary env vars.
+func ResolveCustomUsername(src CustomSource, getenv func(string) string) string {
+	if envName := strings.TrimSpace(src.UsernameEnv); envName != "" && allowedUserEnvRE.MatchString(envName) && getenv != nil {
+		if val := strings.TrimSpace(getenv(envName)); val != "" {
+			return val
+		}
+	}
+	return strings.TrimSpace(src.Username)
 }
 
 // ParseCustomSources decodes the JSON setting value for "plugins.customSources".
@@ -109,12 +284,7 @@ func ParseCustomSources(raw any) []CustomSource {
 	}
 	out := make([]CustomSource, 0, len(parsed))
 	for _, s := range parsed {
-		s.ID = strings.TrimSpace(s.ID)
-		s.GithubRepo = normalizeGithubRepo(s.GithubRepo)
-		s.PinnedVersion = strings.TrimPrefix(strings.TrimSpace(s.PinnedVersion), "v")
-		if s.DisplayName == "" {
-			s.DisplayName = s.ID
-		}
+		s = NormalizeCustomSource(s)
 		if ValidateCustomSource(s) == nil {
 			out = append(out, s)
 		}
@@ -122,19 +292,31 @@ func ParseCustomSources(raw any) []CustomSource {
 	return out
 }
 
+func (s *Service) customSoftwareAllowed(src CustomSource, upper string) bool {
+	if len(src.Softwares) == 0 {
+		return true
+	}
+	for _, sw := range src.Softwares {
+		if strings.EqualFold(strings.TrimSpace(sw), upper) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) customCleanupPrefix(src CustomSource, upper, fallback string) string {
+	for sw, cp := range src.CleanupPrefix {
+		if strings.EqualFold(strings.TrimSpace(sw), upper) && strings.TrimSpace(cp) != "" {
+			return strings.TrimSpace(cp)
+		}
+	}
+	return fallback
+}
+
 func (s *Service) customAssetPrefix(src CustomSource, software string) (string, string) {
 	upper := strings.ToUpper(strings.TrimSpace(software))
-	if len(src.Softwares) > 0 {
-		matched := false
-		for _, sw := range src.Softwares {
-			if strings.EqualFold(strings.TrimSpace(sw), upper) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			return "", ""
-		}
+	if !s.customSoftwareAllowed(src, upper) {
+		return "", ""
 	}
 	var prefix string
 	for sw, p := range src.AssetPrefixes {
@@ -146,14 +328,25 @@ func (s *Service) customAssetPrefix(src CustomSource, software string) (string, 
 	if prefix == "" {
 		return "", ""
 	}
-	cleanup := prefix
-	for sw, cp := range src.CleanupPrefix {
-		if strings.EqualFold(strings.TrimSpace(sw), upper) && strings.TrimSpace(cp) != "" {
-			cleanup = strings.TrimSpace(cp)
+	return prefix, s.customCleanupPrefix(src, upper, prefix)
+}
+
+func (s *Service) customMavenArtifact(src CustomSource, software string) (string, string) {
+	upper := strings.ToUpper(strings.TrimSpace(software))
+	if !s.customSoftwareAllowed(src, upper) {
+		return "", ""
+	}
+	var artifactID string
+	for sw, aid := range src.Artifacts {
+		if strings.EqualFold(strings.TrimSpace(sw), upper) {
+			artifactID = strings.TrimSpace(aid)
 			break
 		}
 	}
-	return prefix, cleanup
+	if artifactID == "" {
+		return "", ""
+	}
+	return artifactID, s.customCleanupPrefix(src, upper, artifactID+"-")
 }
 
 // ListCustomSources returns validated operator-configured custom plugin sources.
@@ -161,19 +354,43 @@ func (s *Service) ListCustomSources(ctx context.Context) []CustomSource {
 	return ParseCustomSources(s.settings.Get(ctx, "plugins.customSources"))
 }
 
+func (s *Service) customSourceToView(src CustomSource) CustomSourceView {
+	globalFallback := ""
+	if normalizeProvider(src.Provider) == ProviderGitHub {
+		globalFallback = s.token
+	}
+	tok := ResolveCustomToken(src, globalFallback, os.Getenv)
+	user := ResolveCustomUsername(src, os.Getenv)
+	return CustomSourceView{
+		ID:                 src.ID,
+		DisplayName:        src.DisplayName,
+		Provider:           normalizeProvider(src.Provider),
+		GithubRepo:         src.GithubRepo,
+		BaseURL:            src.BaseURL,
+		Repo:               src.Repo,
+		MavenRepoURL:       src.MavenRepoURL,
+		GroupID:            src.GroupID,
+		Artifacts:          src.Artifacts,
+		Classifier:         src.Classifier,
+		PinnedVersion:      src.PinnedVersion,
+		TokenEnv:           src.TokenEnv,
+		TokenConfigured:    tok != "",
+		UsernameEnv:        src.UsernameEnv,
+		UsernameConfigured: user != "",
+		Softwares:          src.Softwares,
+		AssetPrefixes:      src.AssetPrefixes,
+		CleanupPrefix:      src.CleanupPrefix,
+		Enabled:            src.Enabled,
+		AutoInstall:        src.AutoInstall,
+	}
+}
+
 // ListCustomSourceViews returns secret-redacted views for API responses.
 func (s *Service) ListCustomSourceViews(ctx context.Context) []CustomSourceView {
 	sources := s.ListCustomSources(ctx)
 	out := make([]CustomSourceView, 0, len(sources))
 	for _, src := range sources {
-		tok := ResolveCustomToken(src, s.token, os.Getenv)
-		out = append(out, CustomSourceView{
-			ID: src.ID, DisplayName: src.DisplayName, GithubRepo: src.GithubRepo,
-			PinnedVersion: src.PinnedVersion, TokenEnv: src.TokenEnv,
-			TokenConfigured: tok != "", Softwares: src.Softwares,
-			AssetPrefixes: src.AssetPrefixes, CleanupPrefix: src.CleanupPrefix,
-			Enabled: src.Enabled, AutoInstall: src.AutoInstall,
-		})
+		out = append(out, s.customSourceToView(src))
 	}
 	return out
 }
@@ -190,25 +407,109 @@ func (s *Service) GetCustomSource(ctx context.Context, id string) *CustomSource 
 	return nil
 }
 
-// ResolveCustomArtifact downloads/caches the matching JAR from a custom (public or private) GitHub Release.
+// CreateCustomSource validates and appends a new custom plugin source.
+func (s *Service) CreateCustomSource(ctx context.Context, input CustomSource, actorID string) (CustomSourceView, *common.ServiceError) {
+	src := NormalizeCustomSource(input)
+	if err := ValidateCustomSource(src); err != nil {
+		return CustomSourceView{}, common.Err(err.Error(), "VALIDATION_ERROR")
+	}
+	existing := s.ListCustomSources(ctx)
+	for _, cur := range existing {
+		if cur.ID == src.ID {
+			return CustomSourceView{}, common.Err("Custom plugin source ID already exists", "CONFLICT")
+		}
+	}
+	updated := append(existing, src)
+	if err := s.settings.Set(ctx, "plugins.customSources", updated, actorID); err != nil {
+		return CustomSourceView{}, common.Err("Failed to save custom plugin source", "UPDATE_ERROR")
+	}
+	return s.customSourceToView(src), nil
+}
+
+// UpdateCustomSource updates an existing custom plugin source while preserving
+// stored inline token/username secrets when omitted (unless clear* is true).
+func (s *Service) UpdateCustomSource(ctx context.Context, id string, input CustomSource, clearToken, clearUsername bool, actorID string) (CustomSourceView, *common.ServiceError) {
+	needle := strings.TrimSpace(id)
+	existing := s.ListCustomSources(ctx)
+	idx := -1
+	for i, cur := range existing {
+		if cur.ID == needle {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return CustomSourceView{}, common.Err("Unknown custom plugin source", "PLUGIN_UNKNOWN")
+	}
+	prev := existing[idx]
+	input.ID = needle
+	src := NormalizeCustomSource(input)
+	if src.Token == "" && !clearToken {
+		src.Token = prev.Token
+	}
+	if src.Username == "" && !clearUsername {
+		src.Username = prev.Username
+	}
+	if err := ValidateCustomSource(src); err != nil {
+		return CustomSourceView{}, common.Err(err.Error(), "VALIDATION_ERROR")
+	}
+	existing[idx] = src
+	if err := s.settings.Set(ctx, "plugins.customSources", existing, actorID); err != nil {
+		return CustomSourceView{}, common.Err("Failed to update custom plugin source", "UPDATE_ERROR")
+	}
+	return s.customSourceToView(src), nil
+}
+
+// DeleteCustomSource removes a custom plugin source by ID.
+func (s *Service) DeleteCustomSource(ctx context.Context, id, actorID string) *common.ServiceError {
+	needle := strings.TrimSpace(id)
+	existing := s.ListCustomSources(ctx)
+	filtered := make([]CustomSource, 0, len(existing))
+	found := false
+	for _, cur := range existing {
+		if cur.ID == needle {
+			found = true
+			continue
+		}
+		filtered = append(filtered, cur)
+	}
+	if !found {
+		return common.Err("Unknown custom plugin source", "PLUGIN_UNKNOWN")
+	}
+	if err := s.settings.Set(ctx, "plugins.customSources", filtered, actorID); err != nil {
+		return common.Err("Failed to delete custom plugin source", "UPDATE_ERROR")
+	}
+	return nil
+}
+
+// ResolveCustomArtifact downloads/caches the matching JAR from a configured custom
+// provider ("github", "forgejo", or "maven").
 func (s *Service) ResolveCustomArtifact(ctx context.Context, src CustomSource, software string) (*CachedArtifact, string, *common.ServiceError) {
 	if !src.Enabled {
 		return nil, "", nil
 	}
-	prefix, cleanupPrefix := s.customAssetPrefix(src, software)
-	if prefix == "" {
-		return nil, "", nil
+	src = NormalizeCustomSource(src)
+	switch src.Provider {
+	case ProviderForgejo:
+		return s.resolveForgejoArtifact(ctx, src, software)
+	case ProviderMaven:
+		return s.resolveMavenArtifact(ctx, src, software)
+	default:
+		prefix, cleanupPrefix := s.customAssetPrefix(src, software)
+		if prefix == "" {
+			return nil, "", nil
+		}
+		token := ResolveCustomToken(src, s.token, os.Getenv)
+		release, svcErr := s.fetchReleaseWithToken(ctx, src.GithubRepo, src.PinnedVersion, token)
+		if svcErr != nil {
+			return nil, "", svcErr
+		}
+		artifact, svcErr := s.ensureCachedArtifactWithToken(ctx, PackageID("custom-"+src.ID), release, ArtifactKind(strings.ToLower(software)), prefix, token)
+		if svcErr != nil {
+			return nil, "", svcErr
+		}
+		return artifact, cleanupPrefix, nil
 	}
-	token := ResolveCustomToken(src, s.token, os.Getenv)
-	release, svcErr := s.fetchReleaseWithToken(ctx, src.GithubRepo, src.PinnedVersion, token)
-	if svcErr != nil {
-		return nil, "", svcErr
-	}
-	artifact, svcErr := s.ensureCachedArtifactWithToken(ctx, PackageID("custom-"+src.ID), release, ArtifactKind(strings.ToLower(software)), prefix, token)
-	if svcErr != nil {
-		return nil, "", svcErr
-	}
-	return artifact, cleanupPrefix, nil
 }
 
 // PrefetchCustomSource caches all configured software artifacts for a custom plugin source.
@@ -220,8 +521,18 @@ func (s *Service) PrefetchCustomSource(ctx context.Context, sourceID string) ([]
 	if !src.Enabled {
 		return nil, common.Err("Custom plugin source is disabled", "PLUGIN_DISABLED")
 	}
-	results := make([]PrefetchResultRow, 0, len(src.AssetPrefixes))
-	for sw := range src.AssetPrefixes {
+	softwares := make([]string, 0)
+	if normalizeProvider(src.Provider) == ProviderMaven {
+		for sw := range src.Artifacts {
+			softwares = append(softwares, sw)
+		}
+	} else {
+		for sw := range src.AssetPrefixes {
+			softwares = append(softwares, sw)
+		}
+	}
+	results := make([]PrefetchResultRow, 0, len(softwares))
+	for _, sw := range softwares {
 		artifact, _, svcErr := s.ResolveCustomArtifact(ctx, *src, sw)
 		row := PrefetchResultRow{Software: strings.ToUpper(sw), Success: svcErr == nil}
 		if svcErr != nil {

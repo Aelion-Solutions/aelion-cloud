@@ -183,12 +183,18 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 
 		// GET /api/nodes
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("nodes.read")).Get("/", func(w http.ResponseWriter, r *http.Request) {
+			pq, ok := parseOptionalPagination(r.URL.Query())
+			if !ok {
+				respondInvalidPagination(w)
+				return
+			}
 			data, svcErr := svc.FindAll(r.Context())
 			if svcErr != nil {
 				handleNodeServiceErr(w, svcErr)
 				return
 			}
-			respond.Success(w, data)
+			page, meta := paginateSlice(data, pq)
+			respond.SuccessPaginated(w, page, meta)
 		})
 
 		// GET /api/nodes/connections/status

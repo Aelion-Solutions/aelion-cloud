@@ -11,7 +11,7 @@ interface ServerRoutes {
   @get
   @useAuth(BearerAuth)
   @summary("List servers (filtered by ACL)")
-  listServers(): ApiSuccess<RestServer[]> | ApiError;
+  listServers(@query limit?: int32, @query offset?: int32): ApiSuccess<RestServer[]> | ApiError;
 
   @get
   @route("/defaults")

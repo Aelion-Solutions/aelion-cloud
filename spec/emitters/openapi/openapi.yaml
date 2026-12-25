@@ -58,7 +58,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Two-Factor Auth
@@ -102,7 +104,9 @@ paths:
                           - backupCodes
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Two-Factor Auth
@@ -133,7 +137,9 @@ paths:
                         $ref: '#/components/schemas/TwoFactorSetupData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Two-Factor Auth
@@ -164,7 +170,9 @@ paths:
                         $ref: '#/components/schemas/TwoFactorStatusData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Two-Factor Auth
@@ -195,7 +203,9 @@ paths:
                         $ref: '#/components/schemas/LoginSuccessData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Two-Factor Auth
@@ -230,7 +240,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Two-Factor Auth
@@ -268,7 +280,9 @@ paths:
                       $ref: '#/components/schemas/RestGroup'
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Aero
     post:
@@ -294,7 +308,9 @@ paths:
                     $ref: '#/components/schemas/RestGroup'
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Aero
       requestBody:
@@ -327,7 +343,9 @@ paths:
                     $ref: '#/components/schemas/HealthStatusData'
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Aero
   /api/aero/v1/self/status:
@@ -354,7 +372,9 @@ paths:
                     $ref: '#/components/schemas/EmptyData'
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Aero
       requestBody:
@@ -389,7 +409,9 @@ paths:
                       $ref: '#/components/schemas/RestServer'
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Aero
     post:
@@ -415,7 +437,9 @@ paths:
                     $ref: '#/components/schemas/RestServer'
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Aero
       requestBody:
@@ -453,7 +477,9 @@ paths:
                     $ref: '#/components/schemas/RestServer'
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Aero
   /api/auth/cli/login:
@@ -481,7 +507,9 @@ paths:
                         $ref: '#/components/schemas/LoginSuccessData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Auth
@@ -515,7 +543,9 @@ paths:
                     $ref: '#/components/schemas/CsrfTokenData'
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Auth
   /api/auth/login:
@@ -545,7 +575,9 @@ paths:
                           - $ref: '#/components/schemas/TwoFactorChallenge'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Auth
@@ -580,7 +612,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Auth
@@ -611,7 +645,9 @@ paths:
                         $ref: '#/components/schemas/RestUser'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Auth
@@ -642,7 +678,9 @@ paths:
                         $ref: '#/components/schemas/RefreshTokenData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Auth
@@ -687,7 +725,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Backup
@@ -725,7 +765,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Backup
@@ -761,7 +803,9 @@ paths:
                     $ref: '#/components/schemas/EmptyData'
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Client Health
       requestBody:
@@ -803,7 +847,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Client Health
@@ -833,7 +879,9 @@ paths:
                     $ref: '#/components/schemas/EmptyData'
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Client Health
       requestBody:
@@ -868,7 +916,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Client Health
@@ -920,7 +970,21 @@ paths:
     get:
       operationId: GroupRoutes_listGroups
       summary: List server groups
-      parameters: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+          explode: false
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -943,7 +1007,9 @@ paths:
                           $ref: '#/components/schemas/RestGroup'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Groups
@@ -973,7 +1039,9 @@ paths:
                         $ref: '#/components/schemas/RestGroup'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Groups
@@ -1015,7 +1083,9 @@ paths:
                         $ref: '#/components/schemas/RestGroup'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Groups
@@ -1050,7 +1120,9 @@ paths:
                         $ref: '#/components/schemas/RestGroup'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Groups
@@ -1091,7 +1163,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Groups
@@ -1128,7 +1202,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Groups
@@ -1164,7 +1240,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Groups
@@ -1203,7 +1281,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Groups
@@ -1245,7 +1325,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Groups
@@ -1291,7 +1373,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Groups
@@ -1328,7 +1412,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Groups
@@ -1366,7 +1452,9 @@ paths:
                           $ref: '#/components/schemas/RestTag'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Groups
@@ -1403,7 +1491,9 @@ paths:
                           $ref: '#/components/schemas/RestTag'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Groups
@@ -1446,7 +1536,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Groups
@@ -1482,7 +1574,9 @@ paths:
                     $ref: '#/components/schemas/HealthStatusData'
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Health
   /api/health/cache:
@@ -1511,7 +1605,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Health
@@ -1542,7 +1638,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Health
@@ -1574,7 +1672,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Health
@@ -1604,7 +1704,9 @@ paths:
                     $ref: '#/components/schemas/LivenessData'
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Health
   /api/health/nodes:
@@ -1635,7 +1737,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Health
@@ -1666,7 +1770,9 @@ paths:
                     additionalProperties: {}
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Health
   /api/health/system:
@@ -1695,7 +1801,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Health
@@ -1754,7 +1862,9 @@ paths:
                           $ref: '#/components/schemas/RestJob'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Jobs
@@ -1789,7 +1899,9 @@ paths:
                         $ref: '#/components/schemas/RestJob'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Jobs
@@ -1834,7 +1946,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Jobs
@@ -1866,7 +1980,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Jobs
@@ -1904,7 +2020,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Jobs
@@ -1940,7 +2058,9 @@ paths:
                         $ref: '#/components/schemas/RestJob'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Jobs
@@ -1975,7 +2095,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Jobs
@@ -2035,7 +2157,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Logs
@@ -2066,7 +2190,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Logs
@@ -2104,7 +2230,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Logs
@@ -2179,7 +2307,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Logs
@@ -2210,7 +2340,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Logs
@@ -2247,7 +2379,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Logs
@@ -2285,7 +2419,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Logs
@@ -2295,7 +2431,21 @@ paths:
     get:
       operationId: NodeRoutes_listNodes
       summary: List nodes
-      parameters: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+          explode: false
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -2318,7 +2468,9 @@ paths:
                           $ref: '#/components/schemas/RestNode'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2348,7 +2500,9 @@ paths:
                         $ref: '#/components/schemas/RestNode'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2386,7 +2540,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2417,7 +2573,9 @@ paths:
                     additionalProperties: {}
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Nodes
   /api/nodes/register:
@@ -2445,7 +2603,9 @@ paths:
                         $ref: '#/components/schemas/NodeRegisterData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2485,7 +2645,9 @@ paths:
                         $ref: '#/components/schemas/RestNode'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2520,7 +2682,9 @@ paths:
                         $ref: '#/components/schemas/RestNode'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2561,7 +2725,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2598,7 +2764,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2634,7 +2802,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2676,7 +2846,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2712,7 +2884,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2748,7 +2922,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2787,7 +2963,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2824,7 +3002,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2867,7 +3047,9 @@ paths:
                         $ref: '#/components/schemas/RegistrationTokenData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2903,7 +3085,9 @@ paths:
                         $ref: '#/components/schemas/RemoteConfigData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2938,7 +3122,9 @@ paths:
                         $ref: '#/components/schemas/RemoteConfigData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -2980,7 +3166,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -3016,7 +3204,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -3053,7 +3243,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Nodes
@@ -3087,7 +3279,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Plugins
@@ -3129,7 +3323,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Plugins
@@ -3170,7 +3366,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Plugins
@@ -3206,7 +3404,9 @@ paths:
                         $ref: '#/components/schemas/RestJob'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Plugins
@@ -3216,6 +3416,263 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/PluginPrefetchRequest'
+      security:
+        - BearerAuth: []
+  /api/plugins/custom:
+    get:
+      operationId: PluginRoutes_listCustomPlugins
+      summary: List custom plugin sources (secrets redacted)
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    required:
+                      - success
+                      - data
+                    properties:
+                      success:
+                        type: boolean
+                        enum:
+                          - true
+                      data:
+                        type: object
+                        properties:
+                          sources:
+                            type: array
+                            items:
+                              type: object
+                              additionalProperties: {}
+                        required:
+                          - sources
+                      message:
+                        type: string
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
+                  - $ref: '#/components/schemas/ApiError'
+      tags:
+        - Plugins
+      security:
+        - BearerAuth: []
+    post:
+      operationId: PluginRoutes_createCustomPlugin
+      summary: Create custom plugin source
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    required:
+                      - success
+                      - data
+                    properties:
+                      success:
+                        type: boolean
+                        enum:
+                          - true
+                      data:
+                        type: object
+                        properties:
+                          source:
+                            type: object
+                            additionalProperties: {}
+                        required:
+                          - source
+                      message:
+                        type: string
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
+                  - $ref: '#/components/schemas/ApiError'
+      tags:
+        - Plugins
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+        - BearerAuth: []
+  /api/plugins/custom/{sourceId}:
+    put:
+      operationId: PluginRoutes_updateCustomPlugin
+      summary: Update custom plugin source
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    required:
+                      - success
+                      - data
+                    properties:
+                      success:
+                        type: boolean
+                        enum:
+                          - true
+                      data:
+                        type: object
+                        properties:
+                          source:
+                            type: object
+                            additionalProperties: {}
+                        required:
+                          - source
+                      message:
+                        type: string
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
+                  - $ref: '#/components/schemas/ApiError'
+      tags:
+        - Plugins
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+      security:
+        - BearerAuth: []
+    delete:
+      operationId: PluginRoutes_deleteCustomPlugin
+      summary: Delete custom plugin source
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    required:
+                      - success
+                      - data
+                    properties:
+                      success:
+                        type: boolean
+                        enum:
+                          - true
+                      data:
+                        $ref: '#/components/schemas/EmptyData'
+                      message:
+                        type: string
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
+                  - $ref: '#/components/schemas/ApiError'
+      tags:
+        - Plugins
+      security:
+        - BearerAuth: []
+  /api/plugins/custom/{sourceId}/install/{serverId}:
+    post:
+      operationId: PluginRoutes_installCustomPlugin
+      summary: Install custom plugin JAR onto a server
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: serverId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    required:
+                      - success
+                      - data
+                    properties:
+                      success:
+                        type: boolean
+                        enum:
+                          - true
+                      data:
+                        type: object
+                        additionalProperties: {}
+                      message:
+                        type: string
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
+                  - $ref: '#/components/schemas/ApiError'
+      tags:
+        - Plugins
+      security:
+        - BearerAuth: []
+  /api/plugins/custom/{sourceId}/prefetch:
+    post:
+      operationId: PluginRoutes_prefetchCustomPlugin
+      summary: Prefetch custom plugin source
+      parameters:
+        - name: sourceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    required:
+                      - success
+                      - data
+                    properties:
+                      success:
+                        type: boolean
+                        enum:
+                          - true
+                      data:
+                        type: object
+                        additionalProperties: {}
+                      message:
+                        type: string
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
+                  - $ref: '#/components/schemas/ApiError'
+      tags:
+        - Plugins
       security:
         - BearerAuth: []
   /api/roles:
@@ -3245,7 +3702,9 @@ paths:
                           $ref: '#/components/schemas/RestRole'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Roles
@@ -3275,7 +3734,9 @@ paths:
                         $ref: '#/components/schemas/RestRole'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Roles
@@ -3315,7 +3776,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Roles
@@ -3347,7 +3810,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Roles
@@ -3383,7 +3848,9 @@ paths:
                         $ref: '#/components/schemas/RestRole'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Roles
@@ -3419,7 +3886,9 @@ paths:
                         $ref: '#/components/schemas/RestRole'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Roles
@@ -3460,7 +3929,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Roles
@@ -3498,7 +3969,9 @@ paths:
                           $ref: '#/components/schemas/RestUser'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Roles
@@ -3533,7 +4006,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Roles
@@ -3574,7 +4049,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Roles
@@ -3590,7 +4067,21 @@ paths:
     get:
       operationId: ServerRoutes_listServers
       summary: List servers (filtered by ACL)
-      parameters: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+          explode: false
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -3613,7 +4104,9 @@ paths:
                           $ref: '#/components/schemas/RestServer'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -3643,7 +4136,9 @@ paths:
                         $ref: '#/components/schemas/RestServer'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -3681,7 +4176,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -3713,7 +4210,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -3747,7 +4246,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -3779,7 +4280,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -3821,7 +4324,9 @@ paths:
                         $ref: '#/components/schemas/RestServer'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -3856,7 +4361,9 @@ paths:
                         $ref: '#/components/schemas/RestServer'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -3903,7 +4410,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -3942,7 +4451,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -3978,7 +4489,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4020,7 +4533,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4063,7 +4578,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4102,7 +4619,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4138,7 +4657,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4181,7 +4702,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4217,7 +4740,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4260,7 +4785,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4301,7 +4828,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4343,7 +4872,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4385,7 +4916,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4427,7 +4960,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4472,7 +5007,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4513,7 +5050,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4549,7 +5088,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4596,7 +5137,9 @@ paths:
                           - content
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4637,7 +5180,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4679,7 +5224,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4721,7 +5268,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4816,7 +5365,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4852,7 +5403,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4900,7 +5453,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4939,7 +5494,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -4981,7 +5538,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5027,7 +5586,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5066,7 +5627,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5102,7 +5665,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5149,7 +5714,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5188,7 +5755,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5224,7 +5793,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5272,7 +5843,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5318,7 +5891,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5357,7 +5932,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5393,7 +5970,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5435,7 +6014,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5471,7 +6052,9 @@ paths:
                         $ref: '#/components/schemas/SftpConnectionInfo'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5513,7 +6096,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5555,7 +6140,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5593,7 +6180,9 @@ paths:
                           $ref: '#/components/schemas/RestTag'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5630,7 +6219,9 @@ paths:
                           $ref: '#/components/schemas/RestTag'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
@@ -5670,7 +6261,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Settings
@@ -5709,7 +6302,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Settings
@@ -5747,7 +6342,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Settings
@@ -5785,7 +6382,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Settings
@@ -5819,7 +6418,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Settings
@@ -5850,7 +6451,9 @@ paths:
                     additionalProperties: {}
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Settings
   /api/settings/roles:
@@ -5879,7 +6482,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Settings
@@ -5910,7 +6515,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Settings
@@ -5947,7 +6554,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Settings
@@ -5990,7 +6599,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Settings
@@ -6027,7 +6638,9 @@ paths:
                         $ref: '#/components/schemas/LoginSuccessData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Setup
@@ -6066,7 +6679,9 @@ paths:
                       - password
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Setup
   /api/setup/public-settings:
@@ -6094,7 +6709,9 @@ paths:
                     additionalProperties: {}
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Setup
   /api/setup/status:
@@ -6121,7 +6738,9 @@ paths:
                     $ref: '#/components/schemas/SetupStatusData'
                   message:
                     type: string
-                description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+                description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
       tags:
         - Setup
   /api/setup/verify-token:
@@ -6154,7 +6773,9 @@ paths:
                         $ref: '#/components/schemas/SetupVerifyTokenData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Setup
@@ -6190,7 +6811,9 @@ paths:
                           type: string
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Software Versions
@@ -6223,7 +6846,9 @@ paths:
                           $ref: '#/components/schemas/RestTag'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Tags
@@ -6253,7 +6878,9 @@ paths:
                         $ref: '#/components/schemas/RestTag'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Tags
@@ -6295,7 +6922,9 @@ paths:
                         $ref: '#/components/schemas/RestTag'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Tags
@@ -6330,7 +6959,9 @@ paths:
                         $ref: '#/components/schemas/RestTag'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Tags
@@ -6371,7 +7002,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Tags
@@ -6381,7 +7014,21 @@ paths:
     get:
       operationId: TemplateRoutes_listTemplates
       summary: List templates
-      parameters: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+          explode: false
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -6404,7 +7051,9 @@ paths:
                           $ref: '#/components/schemas/RestTemplate'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -6434,7 +7083,9 @@ paths:
                         $ref: '#/components/schemas/RestTemplate'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -6476,7 +7127,9 @@ paths:
                         $ref: '#/components/schemas/RestTemplate'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -6511,7 +7164,9 @@ paths:
                         $ref: '#/components/schemas/RestTemplate'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -6552,7 +7207,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -6588,7 +7245,9 @@ paths:
                         $ref: '#/components/schemas/RestTemplate'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -6631,7 +7290,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -6669,7 +7330,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -6705,7 +7368,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -6774,7 +7439,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -6810,7 +7477,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -6852,7 +7521,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -6923,7 +7594,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -6969,7 +7642,9 @@ paths:
                           - content
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -7009,7 +7684,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -7052,7 +7729,9 @@ paths:
                         additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -7088,7 +7767,9 @@ paths:
                         $ref: '#/components/schemas/RestJob'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -7127,7 +7808,9 @@ paths:
                           additionalProperties: {}
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
@@ -7137,7 +7820,21 @@ paths:
     get:
       operationId: UserRoutes_listUsers
       summary: List all users
-      parameters: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+          explode: false
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+          explode: false
       responses:
         '200':
           description: The request has succeeded.
@@ -7160,7 +7857,9 @@ paths:
                           $ref: '#/components/schemas/RestUser'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7190,7 +7889,9 @@ paths:
                         $ref: '#/components/schemas/RestUser'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7229,7 +7930,9 @@ paths:
                           $ref: '#/components/schemas/RestApiKey'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7259,7 +7962,9 @@ paths:
                         $ref: '#/components/schemas/CreateApiKeyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7301,7 +8006,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7332,7 +8039,9 @@ paths:
                         $ref: '#/components/schemas/RestUser'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7362,7 +8071,9 @@ paths:
                         $ref: '#/components/schemas/RestUser'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7401,7 +8112,9 @@ paths:
                           type: string
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7434,7 +8147,9 @@ paths:
                           $ref: '#/components/schemas/RestApiKey'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7464,7 +8179,9 @@ paths:
                         $ref: '#/components/schemas/CreateApiKeyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7506,7 +8223,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7542,7 +8261,9 @@ paths:
                           - avatarUrl
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7572,7 +8293,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7603,7 +8326,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7642,7 +8367,9 @@ paths:
                           $ref: '#/components/schemas/RestSession'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7672,7 +8399,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7708,7 +8437,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7739,7 +8470,9 @@ paths:
                         $ref: '#/components/schemas/SftpAccountInfo'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7769,7 +8502,9 @@ paths:
                         $ref: '#/components/schemas/SftpAccountCredentialResult'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7799,7 +8534,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7830,7 +8567,9 @@ paths:
                         $ref: '#/components/schemas/SftpAccountCredentialResult'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7866,7 +8605,9 @@ paths:
                         $ref: '#/components/schemas/RestUser'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7901,7 +8642,9 @@ paths:
                         $ref: '#/components/schemas/RestUser'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -7942,7 +8685,9 @@ paths:
                         $ref: '#/components/schemas/EmptyData'
                       message:
                         type: string
-                    description: 'Standard success envelope: `{ "success": true, "data": T }`.'
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Users
@@ -8455,6 +9200,26 @@ components:
           type: string
         hostname:
           type: string
+    PaginationMeta:
+      type: object
+      required:
+        - total
+        - limit
+        - offset
+        - hasMore
+      properties:
+        total:
+          type: integer
+          format: int32
+        limit:
+          type: integer
+          format: int32
+        offset:
+          type: integer
+          format: int32
+        hasMore:
+          type: boolean
+      description: Sibling pagination metadata emitted on list endpoints.
     PluginPrefetchRequest:
       type: object
       properties:

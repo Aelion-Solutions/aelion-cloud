@@ -55,12 +55,18 @@ func (d *Deps) RegisterTemplates(r chi.Router) {
 
 	r.Route("/templates", func(r chi.Router) {
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.read")).Get("/", func(w http.ResponseWriter, r *http.Request) {
+			pq, ok := parseOptionalPagination(r.URL.Query())
+			if !ok {
+				respondInvalidPagination(w)
+				return
+			}
 			data, err := svc.FindAll(r.Context())
 			if err != nil {
 				handleTemplateServiceErr(w, err)
 				return
 			}
-			respond.Success(w, data)
+			page, meta := paginateSlice(data, pq)
+			respond.SuccessPaginated(w, page, meta)
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.read")).Get("/{id}", func(w http.ResponseWriter, r *http.Request) {
