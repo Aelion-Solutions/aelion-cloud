@@ -105,4 +105,22 @@ func TestW2TemplateAtomicSwapPreservesExistingOnFailure(t *testing.T) {
 	if _, err := os.Stat(syncingDir); err != nil {
 		t.Fatalf("ListCached must not delete in-flight syncing dir: %v", err)
 	}
+
+	// Manifest-only SyncTemplate (no files) on an existing template directory updates
+	// .manifest.ae atomically without wiping pre-existing files.
+	if res := mgr.SyncTemplate(CachedTemplateManifest{
+		TemplateID:    "tpl-atomic",
+		TemplateName:  "AtomicUpdated",
+		Version:       "1.0.1",
+		Checksum:      "chk-v1-meta",
+		EntryPointJar: "server.jar",
+	}, nil); !res.Success {
+		t.Fatalf("manifest-only SyncTemplate failed: %s", res.Error)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "tpl-atomic", "server.jar")); err != nil || string(got) != "v1-stable-jar" {
+		t.Fatalf("manifest-only SyncTemplate wiped existing file: err=%v got=%q", err, string(got))
+	}
+	if m, err := mgr.GetManifest("tpl-atomic"); err != nil || m.EntryPointJar != "server.jar" || m.Checksum != "chk-v1-meta" {
+		t.Fatalf("manifest-only SyncTemplate manifest mismatch: m=%+v err=%v", m, err)
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	pkgupdater "github.com/Aelion-Solutions/aelion-cloud/pkg/updater"
@@ -41,13 +42,14 @@ type cachedEntry struct {
 // StatusChecker checks GitHub Releases with an in-memory TTL cache and graceful
 // offline degradation. It is strictly read-only and never mutates the host.
 type StatusChecker struct {
-	currentVersion string
-	defaultChannel Channel
-	repo           string
-	apiBaseURL     string
-	cacheTTL       time.Duration
-	httpClient     *http.Client
-	now            func() time.Time
+	currentVersion    string
+	defaultChannel    Channel
+	repo              string
+	apiBaseURL        string
+	cacheTTL          time.Duration
+	httpClient        *http.Client
+	now               func() time.Time
+	allowTestLoopback bool
 
 	mu    sync.Mutex
 	cache map[Channel]cachedEntry
@@ -72,14 +74,15 @@ func NewStatusChecker(cfg StatusCheckerConfig) *StatusChecker {
 		nowFn = time.Now
 	}
 	return &StatusChecker{
-		currentVersion: strings.TrimSpace(cfg.CurrentVersion),
-		defaultChannel: ch,
-		repo:           pkgupdater.FirstNonEmpty(cfg.Repo, pkgupdater.DefaultRepo),
-		apiBaseURL:     pkgupdater.FirstNonEmpty(cfg.APIBaseURL, pkgupdater.DefaultAPIBaseURL),
-		cacheTTL:       ttl,
-		httpClient:     client,
-		now:            nowFn,
-		cache:          make(map[Channel]cachedEntry),
+		currentVersion:    strings.TrimSpace(cfg.CurrentVersion),
+		defaultChannel:    ch,
+		repo:              pkgupdater.FirstNonEmpty(cfg.Repo, pkgupdater.DefaultRepo),
+		apiBaseURL:        pkgupdater.FirstNonEmpty(cfg.APIBaseURL, pkgupdater.DefaultAPIBaseURL),
+		cacheTTL:          ttl,
+		httpClient:        client,
+		now:               nowFn,
+		allowTestLoopback: testing.Testing() && strings.TrimSpace(cfg.APIBaseURL) != "",
+		cache:             make(map[Channel]cachedEntry),
 	}
 }
 
@@ -105,7 +108,12 @@ func (c *StatusChecker) Check(ctx context.Context, channel Channel) UpdateStatus
 	}
 	c.mu.Unlock()
 
-	releases, err := pkgupdater.FetchReleases(ctx, c.httpClient, c.apiBaseURL, c.repo)
+	releases, err := pkgupdater.FetchReleasesWithOptions(ctx, pkgupdater.Options{
+		HTTPClient:            c.httpClient,
+		APIBaseURL:            c.apiBaseURL,
+		Repo:                  c.repo,
+		AllowInsecureLoopback: c.allowTestLoopback,
+	})
 	if err != nil {
 		return c.degradedStatus(channel, now, hasCached, entry.status)
 	}

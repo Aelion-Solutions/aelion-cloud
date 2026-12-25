@@ -772,6 +772,11 @@ func FetchReleases(ctx context.Context, client *http.Client, apiBaseURL, repo st
 	return fetchReleasesWithUA(ctx, client, apiBaseURL, repo, DefaultUserAgent, false)
 }
 
+// FetchReleasesWithOptions lists releases using Options (including test-only loopback opt-in).
+func FetchReleasesWithOptions(ctx context.Context, opts Options) ([]Release, error) {
+	return fetchReleasesWithUA(ctx, opts.HTTPClient, opts.APIBaseURL, opts.Repo, opts.UserAgent, opts.AllowInsecureLoopback)
+}
+
 func fetchReleasesWithUA(ctx context.Context, client *http.Client, apiBaseURL, repo, ua string, allowLoopbackOpt bool) ([]Release, error) {
 	allowLoopback := loopbackHTTPAllowed(allowLoopbackOpt)
 	httpClient := wrapSecureHTTPClient(client, 30*time.Second, allowLoopback)

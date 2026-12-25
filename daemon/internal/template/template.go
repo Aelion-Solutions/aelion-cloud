@@ -111,6 +111,18 @@ func (m *Manager) SyncTemplate(manifest CachedTemplateManifest, fileData map[str
 	return m.withSyncLock(manifest, func(templateID, templatePath string) SyncResult {
 		m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "manifest", Progress: 0, Message: "Starting template sync..."})
 
+		// Manifest-only sync (no file entries) on an already-existing template
+		// directory updates .manifest.ae atomically in-place without wiping files.
+		if len(manifest.Files) == 0 {
+			if st, err := os.Stat(templatePath); err == nil && st.IsDir() {
+				lk := m.templateLock(templateID)
+				lk.Lock()
+				res := m.saveManifestAtomic(templateID, templatePath, manifest, 0)
+				lk.Unlock()
+				return res
+			}
+		}
+
 		stageDir, err := createStagingDir(templateID)
 		if err != nil {
 			return m.fail(templateID, err)
@@ -166,6 +178,41 @@ func (m *Manager) SyncTemplate(manifest CachedTemplateManifest, fileData map[str
 		}
 		return res
 	})
+}
+
+func (m *Manager) saveManifestAtomic(templateID, templatePath string, manifest CachedTemplateManifest, totalFiles int) SyncResult {
+	m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "verifying", Progress: 90, Message: "Saving manifest..."})
+	raw, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return m.fail(templateID, err)
+	}
+	tmp, err := os.CreateTemp(templatePath, ".manifest-*.tmp")
+	if err != nil {
+		return m.fail(templateID, err)
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(raw); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return m.fail(templateID, err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return m.fail(templateID, err)
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return m.fail(templateID, err)
+	}
+	fsperm.ChmodFile(tmpPath)
+	if err := os.Rename(tmpPath, filepath.Join(templatePath, ".manifest.ae")); err != nil {
+		_ = os.Remove(tmpPath)
+		return m.fail(templateID, err)
+	}
+	m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "complete", Progress: 100, Message: fmt.Sprintf("Template synced successfully: %s", manifest.TemplateName)})
+	log.Info("template synced", "name", manifest.TemplateName, "id", templateID, "files", totalFiles)
+	return SyncResult{Success: true}
 }
 
 func (m *Manager) SyncTemplateFromArchive(manifest CachedTemplateManifest, reader io.Reader) SyncResult {
