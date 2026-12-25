@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useQueryClient } from '@tanstack/react-query'
 import { useParams, useRouter } from 'next/navigation'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useSessionTab } from '@/hooks/use-session-tab'
 import { useConsoleCommandHistory } from '@/hooks/use-console-command-history'
 import type { ApiResponse, Server } from '@aelion/shared'
@@ -19,9 +19,14 @@ import {
 } from '@aelion/shared'
 import { ConnectError } from '@connectrpc/connect'
 import { api, getApiErrorMessage } from '@/lib/api'
-import { cn } from '@/lib/utils'
 import { getIdempotencyKey } from '@/lib/idempotency'
-import { useConsoleStream, usePanelSubscription, sendConsoleCommand, type ConsoleMessage, type ServerStatsPoint } from '@/lib/rpc'
+import {
+  useConsoleStream,
+  usePanelSubscription,
+  sendConsoleCommand,
+  type ConsoleMessage,
+  type ServerStatsPoint,
+} from '@/lib/rpc'
 import { normalizeServerFromApi, getServerDisplayStatus, getServerDisplayStatusRaw, patchServerDesiredStatus, type NormalizedServer } from '@/lib/server-normalize'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -53,13 +58,14 @@ import {
   preferNewerLiveStats,
   withBootDurationFromStatus,
 } from './_lib/live-stats-seed'
-import { 
+import {
   Play, Square, RotateCcw, Terminal, Settings2, FileCode, SlidersHorizontal,
   Layers, Lock, Archive, Gauge, ActivitySquare, Shield,
-  MoreHorizontal, Pencil, Skull, ChevronRight, Network, Trash2,
+  MoreHorizontal, Pencil, Skull, ChevronRight, Network, Trash2, AlertTriangle, RefreshCw,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import Link from 'next/link'
+import ServerDetailLoading from './loading'
 import { SnapshotsTab } from './_components/snapshots-tab'
 import { MetricsTab } from './_components/metrics-tab'
 import { ActivityTab } from './_components/activity-tab'
@@ -102,6 +108,80 @@ function serverStatusBadgeVariant(
 ): 'default' | 'secondary' | 'destructive' | 'outline' {
   if (statusRaw === 'provisioning') return 'outline'
   return statusBadgeVariants[status] || 'secondary'
+}
+
+function renderLifecycleControls(params: {
+  isGroupManaged: boolean
+  displayStatus: ServerStatus
+  displayRaw?: string
+  pendingAction: string | null
+  onAction: (action: string) => void
+}) {
+  const { isGroupManaged, displayStatus, displayRaw, pendingAction, onAction } = params
+  const busy = pendingAction !== null
+
+  if (isGroupManaged) {
+    if (displayStatus === ServerStatus.RUNNING) {
+      return (
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => onAction('restart')}>
+          <RotateCcw className="h-4 w-4 mr-1.5" />
+          {pendingAction === 'restart' ? 'Restarting…' : 'Restart'}
+        </Button>
+      )
+    }
+    if (displayStatus === ServerStatus.CRASHED || displayStatus === ServerStatus.ERROR) {
+      return (
+        <Button size="sm" disabled={busy} onClick={() => onAction('start')}>
+          <Play className="h-4 w-4 mr-1.5" />
+          {pendingAction === 'start' ? 'Starting…' : 'Start'}
+        </Button>
+      )
+    }
+    return (
+      <Button disabled variant="secondary" size="sm">
+        <Lock className="h-4 w-4 mr-1.5" />
+        Managed
+      </Button>
+    )
+  }
+
+  if (
+    displayStatus === ServerStatus.STOPPED
+    || displayStatus === ServerStatus.CRASHED
+    || displayStatus === ServerStatus.ERROR
+  ) {
+    return (
+      <Button size="sm" disabled={busy} onClick={() => onAction('start')}>
+        <Play className="h-4 w-4 mr-1.5" />
+        {pendingAction === 'start' ? 'Starting…' : 'Start'}
+      </Button>
+    )
+  }
+
+  if (displayStatus === ServerStatus.RUNNING) {
+    return (
+      <>
+        <Button variant="secondary" size="sm" disabled={busy} onClick={() => onAction('stop')}>
+          <Square className="h-4 w-4 mr-1.5" />
+          {pendingAction === 'stop' ? 'Stopping…' : 'Stop'}
+        </Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => onAction('restart')}>
+          <RotateCcw className="h-4 w-4 mr-1.5" />
+          {pendingAction === 'restart' ? 'Restarting…' : 'Restart'}
+        </Button>
+      </>
+    )
+  }
+
+  if (displayStatus === ServerStatus.STOPPING) {
+    return null
+  }
+
+  return (
+    <Button disabled size="sm">
+      {formatServerStatusLabel(displayRaw ?? displayStatus)}…
+    </Button>
+  )
 }
 
 interface ServerDetailResponse extends Omit<Server, 'createdAt' | 'updatedAt' | 'startedAt' | 'stoppedAt' | 'jvmArgs' | 'currentPlayers'> {
@@ -160,6 +240,9 @@ export default function ServerDetailPage() {
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [killConfirmOpen, setKillConfirmOpen] = useState(false)
+  const [pendingAction, setPendingAction] = useState<string | null>(null)
+  const [consoleError, setConsoleError] = useState<string | null>(null)
+  const consoleErrorNotifiedRef = useRef(false)
 
   const { data: server, isLoading, error, refetch, isError } = useQuery({
     queryKey: ['server', serverId],
@@ -210,12 +293,29 @@ export default function ServerDetailPage() {
     setLiveStats((prev) => preferNewerLiveStats(prev, point))
   }, [server?.liveStats, serverId])
 
-  useConsoleStream(serverId, {
+  const consoleStream = useConsoleStream(serverId, {
+    onConnect: () => {
+      setConsoleError(null)
+      consoleErrorNotifiedRef.current = false
+    },
     onOutput: (message) => {
+      setConsoleError(null)
       setConsoleMessages((prev) => [...prev.slice(-500), message])
     },
     onHistory: (messages) => {
+      setConsoleError(null)
       setConsoleMessages(messages)
+    },
+    onError: (streamErr) => {
+      const detail =
+        streamErr instanceof Error && streamErr.message
+          ? streamErr.message
+          : 'Console stream disconnected. Reconnecting…'
+      setConsoleError(detail)
+      if (!consoleErrorNotifiedRef.current) {
+        consoleErrorNotifiedRef.current = true
+        toast.error('Console stream disconnected. Reconnecting automatically…')
+      }
     },
   })
 
@@ -276,6 +376,8 @@ export default function ServerDetailPage() {
   }, [server])
 
   const handleAction = async (action: string) => {
+    if (pendingAction !== null) return
+    setPendingAction(action)
     try {
       const idempotencyKey = getIdempotencyKey(`servers:action:${serverId}:${action}`)
       await api.post(`/api/servers/${serverId}/${action}`, undefined, {
@@ -287,6 +389,8 @@ export default function ServerDetailPage() {
       void refetch()
     } catch (error: unknown) {
       toast.error(`Failed to ${action} server: ${getApiErrorMessage(error, `Failed to ${action} server`)}`)
+    } finally {
+      setPendingAction(null)
     }
   }
 
@@ -346,11 +450,7 @@ export default function ServerDetailPage() {
   }
 
   if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    )
+    return <ServerDetailLoading />
   }
 
   if (isError && isForbiddenError(error)) {
@@ -363,10 +463,36 @@ export default function ServerDetailPage() {
     )
   }
 
+  if (isError && !isNotFoundError(error)) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-4 h-64 text-center px-4">
+        <AlertTriangle className="h-8 w-8 text-destructive" />
+        <div className="space-y-1">
+          <p className="text-base font-medium">Failed to load server</p>
+          <p className="text-sm text-muted-foreground">
+            {getApiErrorMessage(error, 'Unable to load server details. Please try again.')}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => void refetch()}>
+            <RefreshCw className="h-4 w-4 mr-1.5" />
+            Retry
+          </Button>
+          <Button variant="ghost" size="sm" asChild>
+            <Link href="/servers">Back to Servers</Link>
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
   if (!server) {
     return (
-      <div className="flex items-center justify-center h-64">
+      <div className="flex flex-col items-center justify-center gap-3 h-64 text-center">
         <p className="text-muted-foreground">Server not found</p>
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/servers">Back to Servers</Link>
+        </Button>
       </div>
     )
   }
@@ -470,53 +596,21 @@ export default function ServerDetailPage() {
 
           <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
             <RefreshButton iconOnly onRefresh={() => refetch()} />
-            {isGroupManaged ? (
-              displayStatus === ServerStatus.RUNNING ? (
-                <Button variant="outline" size="sm" onClick={() => handleAction('restart')}>
-                  <RotateCcw className="h-4 w-4 mr-1.5" />
-                  Restart
-                </Button>
-              ) : displayStatus === ServerStatus.CRASHED || displayStatus === ServerStatus.ERROR ? (
-                <Button size="sm" onClick={() => handleAction('start')}>
-                  <Play className="h-4 w-4 mr-1.5" />
-                  Start
-                </Button>
-              ) : (
-                <Button disabled variant="secondary" size="sm">
-                  <Lock className="h-4 w-4 mr-1.5" />
-                  Managed
-                </Button>
-              )
-            ) : (
-              <>
-                {displayStatus === ServerStatus.STOPPED
-                  || displayStatus === ServerStatus.CRASHED
-                  || displayStatus === ServerStatus.ERROR ? (
-                  <Button size="sm" onClick={() => handleAction('start')}>
-                    <Play className="h-4 w-4 mr-1.5" />
-                    Start
-                  </Button>
-                ) : displayStatus === ServerStatus.RUNNING ? (
-                  <>
-                    <Button variant="secondary" size="sm" onClick={() => handleAction('stop')}>
-                      <Square className="h-4 w-4 mr-1.5" />
-                      Stop
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => handleAction('restart')}>
-                      <RotateCcw className="h-4 w-4 mr-1.5" />
-                      Restart
-                    </Button>
-                  </>
-                ) : displayStatus === ServerStatus.STOPPING ? null : (
-                  <Button disabled size="sm">
-                    {formatServerStatusLabel(displayRaw ?? displayStatus)}…
-                  </Button>
-                )}
-              </>
-            )}
+            {renderLifecycleControls({
+              isGroupManaged,
+              displayStatus,
+              displayRaw,
+              pendingAction,
+              onAction: (action) => void handleAction(action),
+            })}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon" className="h-8 w-8">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="h-8 w-8"
+                  aria-label="More server actions"
+                >
                   <MoreHorizontal className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -558,7 +652,7 @@ export default function ServerDetailPage() {
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-3">
-        <TabsList className="h-10">
+        <TabsList className="h-10 max-w-full overflow-x-auto">
           <TabsTrigger value="console" className="px-3">
             <Terminal className="h-4 w-4 mr-1.5" />
             Console
@@ -611,6 +705,16 @@ export default function ServerDetailPage() {
             onSubmit={handleSendCommand}
             onClear={handleClearConsole}
             autoScroll={{ enabled: autoScroll, onChange: setAutoScroll }}
+            streamStatus={consoleStream?.status}
+            streamError={consoleError}
+            onReconnect={
+              consoleStream
+                ? () => {
+                    consoleErrorNotifiedRef.current = false
+                    consoleStream.reconnect()
+                  }
+                : undefined
+            }
           />
         </TabsContent>
 

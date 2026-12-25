@@ -122,8 +122,16 @@
   }
 }
 
+.ae-chrome-mobile-bar {
+  min-height: var(--chrome-header-height);
+}
+
 .ae-chrome-main {
-  min-height: 100vh;
+  min-height: calc(100vh - var(--chrome-header-height));
+
+  @media (min-width: 1024px) {
+    min-height: 100vh;
+  }
 
   &__content {
     padding: var(--chrome-content-gutter-y) var(--chrome-content-gutter-x);

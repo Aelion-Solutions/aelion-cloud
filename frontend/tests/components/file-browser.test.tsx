@@ -107,6 +107,8 @@ describe('FileBrowser', () => {
 
     const deleteBtn = screen.getByRole('button', { name: /Delete \(1\)/i })
     fireEvent.click(deleteBtn)
+    expect(await screen.findByText('Delete 1 item?')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Delete 1 item/i }))
     await waitFor(() => {
       expect(adapter.delete).toHaveBeenCalledWith('server.properties')
     })

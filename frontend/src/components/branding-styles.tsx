@@ -9,6 +9,7 @@ import {
   DEFAULT_COLORS,
   isDefaultColor 
 } from '@/lib/color-utils'
+import { sanitizeCustomCss } from '@/lib/sanitize-css'
 
 /**
  * Apply a color to CSS variables with automatic foreground calculation
@@ -108,17 +109,18 @@ export function BrandingStyles() {
       }
     }
     
-    // Apply custom CSS
+    // Apply sanitized custom CSS
     const styleId = 'aelion-custom-css'
     let styleElement = document.getElementById(styleId) as HTMLStyleElement | null
+    const sanitizedCss = customCss ? sanitizeCustomCss(customCss) : ''
     
-    if (customCss) {
+    if (sanitizedCss) {
       if (!styleElement) {
         styleElement = document.createElement('style')
         styleElement.id = styleId
         document.head.appendChild(styleElement)
       }
-      styleElement.textContent = customCss
+      styleElement.textContent = sanitizedCss
     } else if (styleElement) {
       styleElement.remove()
     }

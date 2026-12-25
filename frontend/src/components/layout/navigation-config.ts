@@ -62,7 +62,8 @@ export function hasPermission(
 // List of admin-level permissions (for showing admin settings UI - wrench icon)
 const ADMIN_SETTINGS_PERMISSIONS = [
   'settings.read', 'settings.update',
-  'logs.read', 'logs.audit', 
+  'logs.read', 'logs.audit',
+  'jobs.read', 'nodes.update',
   'api_keys.manage_all',
   'users.roles', // Role management is in admin settings
 ]

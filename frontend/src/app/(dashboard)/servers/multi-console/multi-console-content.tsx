@@ -68,6 +68,30 @@ const SERVER_PREFIX_COLORS = [
 
 type StreamState = 'connecting' | 'live' | 'error' | 'missing'
 
+function notifyMultiConsoleOutcome(
+  isFocusedSingleTarget: boolean,
+  targets: Array<{ name: string }>,
+  failedCount: number,
+): void {
+  if (failedCount === 0) {
+    if (isFocusedSingleTarget && targets[0]) {
+      toast.success(`Sent to ${targets[0].name}`)
+      return
+    }
+    toast.success(`Sent to ${targets.length} server${targets.length === 1 ? '' : 's'}`)
+    return
+  }
+  if (failedCount === targets.length) {
+    toast.error(
+      isFocusedSingleTarget
+        ? 'Command failed on focused server'
+        : 'Command failed on all selected servers',
+    )
+    return
+  }
+  toast.message(`Sent to ${targets.length - failedCount} · failed ${failedCount}`)
+}
+
 export function MultiConsoleContent() {
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -89,6 +113,7 @@ export function MultiConsoleContent() {
   const [command, setCommand] = useState('')
   const [autoScroll, setAutoScroll] = useState(true)
   const [focusedServerId, setFocusedServerId] = useState<string | null>(null)
+  const [broadcastWhileFocused, setBroadcastWhileFocused] = useState(false)
   const [sending, setSending] = useState(false)
   const [streamStates, setStreamStates] = useState<Record<string, StreamState>>({})
   const seqRef = useRef(0)
@@ -161,6 +186,21 @@ export function MultiConsoleContent() {
     [selectedServers],
   )
 
+  const focusedServer = useMemo(
+    () => (focusedServerId ? selectedServers.find((s) => s.id === focusedServerId) ?? null : null),
+    [focusedServerId, selectedServers],
+  )
+
+  const isFocusedSingleTarget = Boolean(focusedServerId && !broadcastWhileFocused)
+
+  const commandTargets = useMemo(() => {
+    if (isFocusedSingleTarget) {
+      if (!focusedServer || !canBulkConsole(focusedServer)) return []
+      return [focusedServer]
+    }
+    return runningTargets
+  }, [isFocusedSingleTarget, focusedServer, runningTargets])
+
   useEffect(() => {
     if (truncated > 0 && !truncatedToastShown.current) {
       truncatedToastShown.current = true
@@ -174,6 +214,7 @@ export function MultiConsoleContent() {
     setMessages([])
     seqRef.current = 0
     setFocusedServerId(null)
+    setBroadcastWhileFocused(false)
   }, [requestedIdsKey])
 
   useEffect(() => {
@@ -202,6 +243,7 @@ export function MultiConsoleContent() {
     const missing = new Set(missingIdsKey ? missingIdsKey.split(',') : [])
     if (!ids.includes(focusedServerId) || missing.has(focusedServerId)) {
       setFocusedServerId(null)
+      setBroadcastWhileFocused(false)
     }
   }, [focusedServerId, requestedIdsKey, missingIdsKey])
 
@@ -260,8 +302,12 @@ export function MultiConsoleContent() {
     event.preventDefault()
     const commandText = command.trim()
     if (!commandText || sending) return
-    if (runningTargets.length === 0) {
-      toast.error('No selected servers are running')
+    if (commandTargets.length === 0) {
+      toast.error(
+        isFocusedSingleTarget
+          ? 'Focused server is not running'
+          : 'No selected servers are running',
+      )
       return
     }
 
@@ -270,21 +316,13 @@ export function MultiConsoleContent() {
     setCommand('')
     try {
       const results = await Promise.allSettled(
-        runningTargets.map(async (server) => {
+        commandTargets.map(async (server) => {
           await sendConsoleCommand(server.id, commandText)
           return server.name
         }),
       )
       const failed = results.filter((result) => result.status === 'rejected')
-      if (failed.length === 0) {
-        toast.success(`Sent to ${runningTargets.length} server${runningTargets.length === 1 ? '' : 's'}`)
-      } else if (failed.length === runningTargets.length) {
-        toast.error('Command failed on all selected servers')
-      } else {
-        toast.message(
-          `Sent to ${runningTargets.length - failed.length} · failed ${failed.length}`,
-        )
-      }
+      notifyMultiConsoleOutcome(isFocusedSingleTarget, commandTargets, failed.length)
     } finally {
       setSending(false)
     }
@@ -346,6 +384,21 @@ export function MultiConsoleContent() {
     )
   }
 
+  const focusedServerName = focusedServerId
+    ? serverNameById.get(focusedServerId) || focusedServerId
+    : ''
+
+  let commandPlaceholder = 'No running servers selected'
+  if (commandTargets.length > 0) {
+    if (isFocusedSingleTarget) {
+      commandPlaceholder = `Enter command… (send to ${focusedServerName} only)`
+    } else {
+      commandPlaceholder = `Enter command… (broadcast to ${commandTargets.length} server${commandTargets.length === 1 ? '' : 's'})`
+    }
+  } else if (isFocusedSingleTarget) {
+    commandPlaceholder = `${focusedServerName} is not running`
+  }
+
   return (
     <div className="space-y-4 page-enter">
       {selectedServers.map((server) => (
@@ -377,7 +430,10 @@ export function MultiConsoleContent() {
           size="sm"
           variant={focusedServerId === null ? 'secondary' : 'outline'}
           className="h-7"
-          onClick={() => setFocusedServerId(null)}
+          onClick={() => {
+            setFocusedServerId(null)
+            setBroadcastWhileFocused(false)
+          }}
         >
           Merged
         </Button>
@@ -393,7 +449,10 @@ export function MultiConsoleContent() {
               variant={focusedServerId === id ? 'secondary' : 'outline'}
               className="h-7 gap-1.5"
               disabled={missing}
-              onClick={() => setFocusedServerId(id)}
+              onClick={() => {
+                setFocusedServerId(id)
+                setBroadcastWhileFocused(false)
+              }}
               title={missing ? 'Server no longer available' : name}
             >
               <span className={cn('font-medium', colorByServerId.get(id))}>{name}</span>
@@ -489,19 +548,41 @@ export function MultiConsoleContent() {
           )}
         </ScrollArea>
 
+        {focusedServerId !== null && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-3 py-1.5 text-xs">
+            <span className="text-muted-foreground">Command target:</span>
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                size="sm"
+                variant={broadcastWhileFocused ? 'outline' : 'secondary'}
+                className="h-6 px-2 text-xs"
+                onClick={() => setBroadcastWhileFocused(false)}
+              >
+                Focused ({focusedServerName})
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={broadcastWhileFocused ? 'destructive' : 'outline'}
+                className="h-6 px-2 text-xs"
+                onClick={() => setBroadcastWhileFocused(true)}
+              >
+                Broadcast all ({runningTargets.length})
+              </Button>
+            </div>
+          </div>
+        )}
+
         <form onSubmit={(event) => void handleSubmit(event)} className="flex items-center gap-2 px-3 py-2">
           <Input
-            placeholder={
-              runningTargets.length > 0
-                ? `Enter command… (send to ${runningTargets.length} server${runningTargets.length === 1 ? '' : 's'})`
-                : 'No running servers selected'
-            }
+            placeholder={commandPlaceholder}
             value={command}
             onChange={(event) => setCommand(event.target.value)}
             onKeyDown={(event) => {
               commandHistory.handleKeyDown(event, command, setCommand)
             }}
-            disabled={runningTargets.length === 0 || sending}
+            disabled={commandTargets.length === 0 || sending}
             className="h-8 font-mono text-sm"
             autoComplete="off"
             aria-label="Console command"
@@ -510,16 +591,17 @@ export function MultiConsoleContent() {
             type="submit"
             size="sm"
             className="h-8 w-8 px-0"
-            disabled={runningTargets.length === 0 || sending || !command.trim()}
+            disabled={commandTargets.length === 0 || sending || !command.trim()}
             aria-label="Send command"
           >
             <Send className="h-4 w-4" />
           </Button>
         </form>
         <p className="px-3 pb-2 text-xs text-muted-foreground">
-          Commands fan out to all running servers in this selection
-          {focusedServerId ? ' (including while a server is focused)' : ''}.
-          Clear only resets this local view.
+          {isFocusedSingleTarget
+            ? `Commands send only to ${focusedServerName}. Switch to Broadcast all to send to every running server.`
+            : `Broadcast mode: commands fan out to all ${runningTargets.length} running server${runningTargets.length === 1 ? '' : 's'} in this selection.`}
+          {' '}Clear only resets this local view.
         </p>
       </PanelShell>
     </div>

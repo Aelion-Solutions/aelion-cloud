@@ -211,9 +211,11 @@ describe('NodeAuthDialog', () => {
     expect(screen.getByText('Node Locked')).toBeInTheDocument()
     expect(screen.getByText('Key Rotation Recommended')).toBeInTheDocument()
 
-    // Refresh & Revoke Registration
+    // Refresh & Revoke Registration (gated behind confirmation dialog)
     fireEvent.click(screen.getByRole('button', { name: /Refresh/i }))
     fireEvent.click(screen.getByRole('button', { name: /Revoke Registration/i }))
+    expect(await screen.findByText('Revoke node registration?')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Revoke/i }))
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith('/api/nodes/node-1/revoke')
     })
@@ -222,6 +224,7 @@ describe('NodeAuthDialog', () => {
     // Revoke error branch
     apiMocks.post.mockRejectedValueOnce(new Error('revoke failed'))
     fireEvent.click(screen.getByRole('button', { name: /Revoke Registration/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /Confirm Revoke/i }))
     await waitFor(() => {
       expect(toastMocks.error).toHaveBeenCalledWith('Failed to revoke registration')
     })

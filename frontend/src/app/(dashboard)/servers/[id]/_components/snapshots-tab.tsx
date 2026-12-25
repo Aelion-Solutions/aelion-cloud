@@ -49,13 +49,14 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Archive,
-  Download,
+  RotateCcw,
   Trash2,
   Plus,
   Clock,
   Upload,
   AlertCircle,
   CheckCircle,
+  RefreshCw,
   Settings as SettingsIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -151,7 +152,13 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
     secretAccessKey: '',
   })
 
-  const { data: snapshots, isLoading: snapshotsLoading } = useQuery<SnapshotApiItem[]>({
+  const {
+    data: snapshots,
+    isLoading: snapshotsLoading,
+    isError: snapshotsError,
+    error: snapshotsErrorObj,
+    refetch: refetchSnapshots,
+  } = useQuery<SnapshotApiItem[]>({
     queryKey: ['server-backups', serverId],
     queryFn: async () => {
       const response = await snapshotApi.getSnapshots(serverId)
@@ -245,7 +252,10 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
   }
 
   const formatDate = (date: string | Date | undefined) => {
-    return new Date(date ?? '').toLocaleString()
+    if (!date) return 'Unknown'
+    const parsed = new Date(date)
+    if (Number.isNaN(parsed.getTime())) return 'Unknown'
+    return parsed.toLocaleString()
   }
 
   const getOffsiteStatusBadge = (status?: string) => {
@@ -274,6 +284,120 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
       default:
         return <Badge variant="secondary">Not configured</Badge>
     }
+  }
+
+  const renderSnapshotsList = () => {
+    if (snapshotsLoading) {
+      return <p className="py-8 text-center text-sm text-muted-foreground">Loading snapshots…</p>
+    }
+    if (snapshotsError) {
+      return (
+        <div className="py-8 text-center space-y-3">
+          <p className="text-sm text-destructive">
+            {getApiErrorMessage(snapshotsErrorObj, 'Failed to load snapshots')}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => void refetchSnapshots()}>
+            <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+            Retry
+          </Button>
+        </div>
+      )
+    }
+    if (!snapshots || snapshots.length === 0) {
+      return (
+        <TabEmpty
+          icon={Archive}
+          title="No snapshots yet"
+          description="Create your first snapshot or enable scheduled snapshots to get started."
+          action={
+            <Button size="sm" onClick={() => setCreateDialogOpen(true)}>
+              <Plus className="h-3.5 w-3.5 mr-1.5" />
+              Create Snapshot
+            </Button>
+          }
+        />
+      )
+    }
+    return (
+      <div className="ae-panel overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Created</TableHead>
+              <TableHead>Size</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Offsite</TableHead>
+              <TableHead>Inclusions</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {snapshots.map((snapshot) => (
+              <TableRow key={snapshot.id}>
+                <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
+                  {formatDate(snapshot.timestamp ?? snapshot.createdAt ?? '')}
+                </TableCell>
+                <TableCell className="text-sm tabular-nums">
+                  {formatBytes(getSnapshotSizeBytes(snapshot))}
+                </TableCell>
+                <TableCell>
+                  <Badge variant={getSnapshotStatusVariant(snapshot.status)}>
+                    {snapshot.status ?? 'unknown'}
+                  </Badge>
+                </TableCell>
+                <TableCell>{getOffsiteStatusBadge(snapshot.offsiteStatus)}</TableCell>
+                <TableCell className="text-sm">
+                  <div className="flex gap-1">
+                    {snapshot.includeWorlds && (
+                      <Badge variant="outline" className="text-xs">
+                        Worlds
+                      </Badge>
+                    )}
+                    {snapshot.includeLogs && (
+                      <Badge variant="outline" className="text-xs">
+                        Logs
+                      </Badge>
+                    )}
+                    {snapshot.includeCache && (
+                      <Badge variant="outline" className="text-xs">
+                        Cache
+                      </Badge>
+                    )}
+                  </div>
+                </TableCell>
+                <TableCell className="text-right">
+                  <div className="flex justify-end gap-1">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 w-7 px-0"
+                      aria-label="Restore snapshot"
+                      title="Restore snapshot"
+                      onClick={() => {
+                        setSelectedSnapshotId(snapshot.id)
+                        setRestoreDialogOpen(true)
+                      }}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 w-7 px-0"
+                      aria-label="Delete snapshot"
+                      title="Delete snapshot"
+                      onClick={() => setDeleteConfirmId(snapshot.id)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    )
   }
 
   return (
@@ -336,90 +460,7 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
               </div>
             </div>
 
-            {snapshotsLoading ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">Loading snapshots…</p>
-            ) : snapshots && snapshots.length > 0 ? (
-              <div className="ae-panel overflow-hidden">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Created</TableHead>
-                      <TableHead>Size</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Offsite</TableHead>
-                      <TableHead>Inclusions</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {snapshots.map((snapshot) => (
-                      <TableRow key={snapshot.id}>
-                        <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
-                          {formatDate(snapshot.timestamp ?? snapshot.createdAt ?? '')}
-                        </TableCell>
-                        <TableCell className="text-sm tabular-nums">
-                          {formatBytes(getSnapshotSizeBytes(snapshot))}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={getSnapshotStatusVariant(snapshot.status)}>
-                            {snapshot.status ?? 'unknown'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{getOffsiteStatusBadge(snapshot.offsiteStatus)}</TableCell>
-                        <TableCell className="text-sm">
-                          <div className="flex gap-1">
-                            {snapshot.includeWorlds && (
-                              <Badge variant="outline" className="text-xs">
-                                Worlds
-                              </Badge>
-                            )}
-                            {snapshot.includeLogs && (
-                              <Badge variant="outline" className="text-xs">
-                                Logs
-                              </Badge>
-                            )}
-                            {snapshot.includeCache && (
-                              <Badge variant="outline" className="text-xs">
-                                Cache
-                              </Badge>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex justify-end gap-1">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-7 w-7 px-0"
-                              onClick={() => {
-                                setSelectedSnapshotId(snapshot.id)
-                                setRestoreDialogOpen(true)
-                              }}
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 w-7 px-0"
-                              onClick={() => setDeleteConfirmId(snapshot.id)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            ) : (
-              <TabEmpty
-                icon={Archive}
-                title="No snapshots yet"
-                description="Create your first snapshot or enable scheduled snapshots to get started."
-              />
-            )}
+            {renderSnapshotsList()}
           </TabBody>
         </TabsContent>
 

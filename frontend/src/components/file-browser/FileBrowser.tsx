@@ -50,6 +50,23 @@ import {
 } from './types'
 import { buildFileTree, countChildren, findNodeByPath, formatBytes } from './utils'
 
+function notifyBulkDeleteOutcome(
+  deleted: string[],
+  failed: Array<{ path: string; message: string }>,
+): void {
+  if (failed.length === 0) {
+    toast.success(`Deleted ${deleted.length} item${deleted.length === 1 ? '' : 's'}`)
+    return
+  }
+  if (deleted.length === 0) {
+    toast.error(failed[0]?.message || 'Failed to delete selected items')
+    return
+  }
+  toast.error(
+    `Deleted ${deleted.length} item${deleted.length === 1 ? '' : 's'}, failed to delete ${failed.length} (${failed[0]?.path})`,
+  )
+}
+
 export interface FileBrowserProps {
   adapter: FileBrowserAdapter
   queryKey: unknown[]
@@ -94,6 +111,9 @@ export function FileBrowser({
   const [draggedPath, setDraggedPath] = useState<string | null>(null)
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const [isSingleDeleting, setIsSingleDeleting] = useState(false)
+  const [bulkDeleteTargets, setBulkDeleteTargets] = useState<string[] | null>(null)
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false)
   const [showZipConfirm, setShowZipConfirm] = useState<File | null>(null)
   const [zipClearExisting, setZipClearExisting] = useState(false)
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set())
@@ -102,7 +122,7 @@ export function FileBrowser({
   const [copyPrompt, setCopyPrompt] = useState<{ path: string; name: string } | null>(null)
   const dragCounterRef = useRef(0)
 
-  const { data, isLoading, refetch } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey,
     queryFn: () => adapter.list(),
     staleTime: 0,
@@ -207,9 +227,160 @@ export function FileBrowser({
     [adapter, runMutate],
   )
 
+  const handleConfirmSingleDelete = useCallback(async () => {
+    if (!deleteTarget || isSingleDeleting) return
+    setIsSingleDeleting(true)
+    try {
+      const ok = await runMutate(() => adapter.delete(deleteTarget), 'Deleted', 'Delete failed')
+      if (ok && selectedPath === deleteTarget) {
+        setSelectedPath(null)
+      }
+      setDeleteTarget(null)
+    } finally {
+      setIsSingleDeleting(false)
+    }
+  }, [adapter, deleteTarget, isSingleDeleting, runMutate, selectedPath])
+
+  const handleConfirmBulkDelete = useCallback(async () => {
+    if (!bulkDeleteTargets || bulkDeleteTargets.length === 0 || isBulkDeleting) return
+    setIsBulkDeleting(true)
+    const deleted: string[] = []
+    const failed: Array<{ path: string; message: string }> = []
+    try {
+      for (const path of bulkDeleteTargets) {
+        try {
+          await adapter.delete(path)
+          deleted.push(path)
+        } catch (err) {
+          failed.push({ path, message: getFileBrowserErrorMessage(err, `Failed to delete ${path}`) })
+        }
+      }
+
+      if (deleted.length > 0) {
+        const deletedSet = new Set(deleted)
+        setSelectedPaths((prev) => {
+          const next = new Set(prev)
+          for (const p of deletedSet) next.delete(p)
+          return next
+        })
+        if (selectedPath && deletedSet.has(selectedPath)) {
+          setSelectedPath(null)
+        }
+        invalidate()
+      }
+
+      notifyBulkDeleteOutcome(deleted, failed)
+    } finally {
+      setIsBulkDeleting(false)
+      setBulkDeleteTargets(null)
+    }
+  }, [adapter, bulkDeleteTargets, invalidate, isBulkDeleting, selectedPath])
+
   const selectedNode = selectedPath ? findNodeByPath(fileTree, selectedPath) : null
   const selectedFile = selectedPath ? files.find((f) => f.path === selectedPath) : null
   const selectedDirInfo = selectedNode?.isDirectory ? countChildren(selectedNode) : null
+
+  const renderTreeContent = () => {
+    if (isLoading) {
+      return <div className="p-8 text-center text-muted-foreground">Loading…</div>
+    }
+    if (isError) {
+      return (
+        <div className="p-8 text-center space-y-3">
+          <p className="text-sm text-destructive">
+            {getFileBrowserErrorMessage(error, 'Failed to load files')}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => void refetch()}>
+            Retry
+          </Button>
+        </div>
+      )
+    }
+    if (fileTree.length === 0) {
+      return <div className="p-8 text-center text-muted-foreground">No files yet</div>
+    }
+    return fileTree.map((node) => (
+      <FileTreeItem
+        key={node.path}
+        node={node}
+        selectedPath={selectedPath}
+        expandedPaths={expandedPaths}
+        entryPointJar={entryPointJar}
+        directories={directories}
+        draggedPath={draggedPath}
+        dropTargetPath={dropTargetPath}
+        isMultiSelectMode={isMultiSelectMode}
+        selectedPaths={selectedPaths}
+        features={features}
+        onSelect={setSelectedPath}
+        onToggleExpand={(path) => {
+          setExpandedPaths((prev) => {
+            const next = new Set(prev)
+            if (next.has(path)) next.delete(path)
+            else next.add(path)
+            return next
+          })
+        }}
+        onDelete={setDeleteTarget}
+        onDownload={(path) => void adapter.download(path).catch(() => toast.error('Download failed'))}
+        onDownloadZip={(path) => void adapter.downloadZip([path]).catch(() => toast.error('ZIP download failed'))}
+        onEdit={onEditFile}
+        onSetEntryPoint={onSetEntryPoint}
+        onMove={features.canMutate ? handleMove : undefined}
+        onCopy={
+          features.copy && features.canMutate
+            ? (path) => {
+                const name = path.includes('/') ? path.slice(path.lastIndexOf('/') + 1) : path
+                setCopyPrompt({ path, name: `${name}.copy` })
+              }
+            : undefined
+        }
+        onRename={
+          features.rename && features.canMutate
+            ? (path, name) => setRenamePrompt({ path, name })
+            : undefined
+        }
+        onNewFile={
+          features.canMutate
+            ? (dir) => {
+                setSelectedPath(dir)
+                onCreateFile?.(dir)
+              }
+            : undefined
+        }
+        onNewFolder={
+          features.canMutate
+            ? (dir) => {
+                setNewFolderParent(dir)
+                setShowNewFolderInput(true)
+              }
+            : undefined
+        }
+        onUploadHere={
+          features.upload && features.canMutate
+            ? (dir) => {
+                uploadTargetRef.current = dir
+                fileInputRef.current?.click()
+              }
+            : undefined
+        }
+        onDragStart={setDraggedPath}
+        onDragEnd={() => {
+          setDraggedPath(null)
+          setDropTargetPath(null)
+        }}
+        onDropTarget={setDropTargetPath}
+        onToggleMultiSelect={(path) => {
+          setSelectedPaths((prev) => {
+            const next = new Set(prev)
+            if (next.has(path)) next.delete(path)
+            else next.add(path)
+            return next
+          })
+        }}
+      />
+    ))
+  }
 
   return (
     <div className={cn('flex flex-col gap-3 min-h-0 flex-1', className)}>
@@ -229,7 +400,13 @@ export function FileBrowser({
         )}
         <div className="ml-auto flex items-center gap-2">
           {headerExtra}
-          <Button variant="ghost" size="sm" onClick={() => void refetch()} disabled={isLoading}>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Refresh files"
+            onClick={() => void refetch()}
+            disabled={isLoading}
+          >
             <RefreshCw className={cn('h-4 w-4', isLoading && 'animate-spin')} />
           </Button>
         </div>
@@ -321,13 +498,20 @@ export function FileBrowser({
                   }
                 }}
               />
-              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => void handleCreateFolder()}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                aria-label="Confirm new folder"
+                onClick={() => void handleCreateFolder()}
+              >
                 <Check className="h-4 w-4" />
               </Button>
               <Button
                 variant="ghost"
                 size="icon"
                 className="h-8 w-8"
+                aria-label="Cancel new folder"
                 onClick={() => {
                   setShowNewFolderInput(false)
                   setNewFolderName('')
@@ -394,16 +578,8 @@ export function FileBrowser({
               <Button
                 variant="destructive"
                 size="sm"
-                onClick={() => {
-                  void (async () => {
-                    for (const p of selectedPaths) {
-                      await adapter.delete(p)
-                    }
-                    toast.success('Deleted')
-                    setSelectedPaths(new Set())
-                    invalidate()
-                  })()
-                }}
+                disabled={isBulkDeleting}
+                onClick={() => setBulkDeleteTargets([...selectedPaths])}
               >
                 <Trash2 className="h-4 w-4 mr-2" />
                 Delete ({selectedPaths.size})
@@ -464,93 +640,7 @@ export function FileBrowser({
         }}
       >
         <ScrollArea className="h-[360px] p-2">
-          {isLoading ? (
-            <div className="p-8 text-center text-muted-foreground">Loading…</div>
-          ) : fileTree.length === 0 ? (
-            <div className="p-8 text-center text-muted-foreground">No files yet</div>
-          ) : (
-            fileTree.map((node) => (
-              <FileTreeItem
-                key={node.path}
-                node={node}
-                selectedPath={selectedPath}
-                expandedPaths={expandedPaths}
-                entryPointJar={entryPointJar}
-                directories={directories}
-                draggedPath={draggedPath}
-                dropTargetPath={dropTargetPath}
-                isMultiSelectMode={isMultiSelectMode}
-                selectedPaths={selectedPaths}
-                features={features}
-                onSelect={setSelectedPath}
-                onToggleExpand={(path) => {
-                  setExpandedPaths((prev) => {
-                    const next = new Set(prev)
-                    if (next.has(path)) next.delete(path)
-                    else next.add(path)
-                    return next
-                  })
-                }}
-                onDelete={setDeleteTarget}
-                onDownload={(path) => void adapter.download(path).catch(() => toast.error('Download failed'))}
-                onDownloadZip={(path) => void adapter.downloadZip([path]).catch(() => toast.error('ZIP download failed'))}
-                onEdit={onEditFile}
-                onSetEntryPoint={onSetEntryPoint}
-                onMove={features.canMutate ? handleMove : undefined}
-                onCopy={
-                  features.copy && features.canMutate
-                    ? (path) => {
-                        const name = path.includes('/') ? path.slice(path.lastIndexOf('/') + 1) : path
-                        setCopyPrompt({ path, name: `${name}.copy` })
-                      }
-                    : undefined
-                }
-                onRename={
-                  features.rename && features.canMutate
-                    ? (path, name) => setRenamePrompt({ path, name })
-                    : undefined
-                }
-                onNewFile={
-                  features.canMutate
-                    ? (dir) => {
-                        setSelectedPath(dir)
-                        onCreateFile?.(dir)
-                      }
-                    : undefined
-                }
-                onNewFolder={
-                  features.canMutate
-                    ? (dir) => {
-                        setNewFolderParent(dir)
-                        setShowNewFolderInput(true)
-                      }
-                    : undefined
-                }
-                onUploadHere={
-                  features.upload && features.canMutate
-                    ? (dir) => {
-                        uploadTargetRef.current = dir
-                        fileInputRef.current?.click()
-                      }
-                    : undefined
-                }
-                onDragStart={setDraggedPath}
-                onDragEnd={() => {
-                  setDraggedPath(null)
-                  setDropTargetPath(null)
-                }}
-                onDropTarget={setDropTargetPath}
-                onToggleMultiSelect={(path) => {
-                  setSelectedPaths((prev) => {
-                    const next = new Set(prev)
-                    if (next.has(path)) next.delete(path)
-                    else next.add(path)
-                    return next
-                  })
-                }}
-              />
-            ))
-          )}
+          {renderTreeContent()}
         </ScrollArea>
       </div>
 
@@ -568,26 +658,78 @@ export function FileBrowser({
         </div>
       )}
 
-      <AlertDialog open={!!deleteTarget} onOpenChange={(o) => !o && setDeleteTarget(null)}>
+      <AlertDialog
+        open={!!deleteTarget}
+        onOpenChange={(o) => {
+          if (!o && !isSingleDeleting) setDeleteTarget(null)
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete?</AlertDialogTitle>
             <AlertDialogDescription>
-              Permanently delete <code>{deleteTarget}</code>?
+              Permanently delete <code>{deleteTarget}</code>? This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={isSingleDeleting}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => {
-                if (!deleteTarget) return
-                void runMutate(() => adapter.delete(deleteTarget), 'Deleted', 'Delete failed').then(() => {
-                  if (selectedPath === deleteTarget) setSelectedPath(null)
-                  setDeleteTarget(null)
-                })
+              disabled={isSingleDeleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={(e) => {
+                e.preventDefault()
+                void handleConfirmSingleDelete()
               }}
             >
-              Delete
+              {isSingleDeleting ? 'Deleting…' : 'Delete'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={bulkDeleteTargets !== null}
+        onOpenChange={(o) => {
+          if (!o && !isBulkDeleting) setBulkDeleteTargets(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete {bulkDeleteTargets?.length ?? 0} item{bulkDeleteTargets?.length === 1 ? '' : 's'}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Permanently delete {bulkDeleteTargets?.length ?? 0} selected item
+              {bulkDeleteTargets?.length === 1 ? '' : 's'}? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {bulkDeleteTargets && bulkDeleteTargets.length > 0 && (
+            <ul className="max-h-36 overflow-y-auto rounded-md border bg-muted/40 px-3 py-2 text-xs font-mono space-y-1">
+              {bulkDeleteTargets.slice(0, 5).map((path) => (
+                <li key={path} className="truncate">
+                  {path}
+                </li>
+              ))}
+              {bulkDeleteTargets.length > 5 && (
+                <li className="text-muted-foreground font-sans">
+                  and {bulkDeleteTargets.length - 5} more…
+                </li>
+              )}
+            </ul>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isBulkDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isBulkDeleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={(e) => {
+                e.preventDefault()
+                void handleConfirmBulkDelete()
+              }}
+            >
+              {isBulkDeleting
+                ? 'Deleting…'
+                : `Delete ${bulkDeleteTargets?.length ?? 0} item${bulkDeleteTargets?.length === 1 ? '' : 's'}`}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

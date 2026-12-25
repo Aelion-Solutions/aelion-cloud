@@ -161,10 +161,10 @@ describe('ServerDetailPage, layout, loading, ConsoleTab, AdvancedTab, ConfigTab'
   })
 
   it('renders loading spinner, 403 forbidden state, 404 not found cleanup, and provisioning redirect', async () => {
-    // 1. Loading spinner while promise pending
+    // 1. Loading skeleton while promise pending
     apiMocks.get.mockReturnValueOnce(new Promise(() => {}))
     const { container, unmount } = renderWithProviders(<ServerDetailPage />)
-    expect(container.querySelector('.animate-spin')).toBeInTheDocument()
+    expect(container.querySelectorAll('.animate-pulse').length).toBeGreaterThan(5)
     unmount()
 
     // 2. 403 Forbidden state

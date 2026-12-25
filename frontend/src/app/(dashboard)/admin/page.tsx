@@ -51,23 +51,31 @@ import {
 } from './_components'
 
 // Tab permission requirements
-type TabPermission = 'settings.read' | 'settings.update' | 'logs.read' | 'logs.audit' | 'jobs.read' | 'nodes.update' | 'api_keys.manage_all'
+type TabPermission =
+  | 'settings.read'
+  | 'settings.update'
+  | 'logs.read'
+  | 'logs.audit'
+  | 'jobs.read'
+  | 'nodes.update'
+  | 'api_keys.manage_all'
+  | 'users.roles'
 
-// Navigation items definition with permission requirements
+// Navigation items definition with permission requirements (OR-evaluated per tab)
 const navItems = [
-  { id: 'overview', label: 'Overview', icon: Activity, permission: 'settings.read' as TabPermission },
-  { id: 'branding', label: 'Branding', icon: Palette, permission: 'settings.read' as TabPermission },
-  { id: 'mail', label: 'Mail', icon: Mail, permission: 'settings.update' as TabPermission },
-  { id: 'security', label: 'Security', icon: Shield, permission: 'settings.update' as TabPermission },
-  { id: 'roles', label: 'Roles', icon: Users, permission: 'settings.update' as TabPermission },
-  { id: 'servers', label: 'Servers', icon: Server, permission: 'settings.update' as TabPermission },
-  { id: 'plugins', label: 'Plugins', icon: Puzzle, permission: 'settings.update' as TabPermission },
-  { id: 'nodes', label: 'Nodes', icon: Network, permission: 'nodes.update' as TabPermission },
-  { id: 'api-keys', label: 'API Keys', icon: Key, permission: 'api_keys.manage_all' as TabPermission },
-  { id: 'jobs', label: 'Jobs', icon: Boxes, permission: 'jobs.read' as TabPermission },
-  { id: 'logs', label: 'Logs', icon: ScrollText, permission: 'logs.read' as TabPermission },
-  { id: 'health', label: 'Health', icon: HeartPulse, permission: 'logs.read' as TabPermission },
-  { id: 'backup', label: 'Backup', icon: FileJson, permission: 'settings.update' as TabPermission },
+  { id: 'overview', label: 'Overview', icon: Activity, permissions: ['settings.read'] as readonly TabPermission[] },
+  { id: 'branding', label: 'Branding', icon: Palette, permissions: ['settings.read'] as readonly TabPermission[] },
+  { id: 'mail', label: 'Mail', icon: Mail, permissions: ['settings.update'] as readonly TabPermission[] },
+  { id: 'security', label: 'Security', icon: Shield, permissions: ['settings.update'] as readonly TabPermission[] },
+  { id: 'roles', label: 'Roles', icon: Users, permissions: ['users.roles', 'settings.update'] as readonly TabPermission[] },
+  { id: 'servers', label: 'Servers', icon: Server, permissions: ['settings.update'] as readonly TabPermission[] },
+  { id: 'plugins', label: 'Plugins', icon: Puzzle, permissions: ['settings.update'] as readonly TabPermission[] },
+  { id: 'nodes', label: 'Nodes', icon: Network, permissions: ['nodes.update'] as readonly TabPermission[] },
+  { id: 'api-keys', label: 'API Keys', icon: Key, permissions: ['api_keys.manage_all'] as readonly TabPermission[] },
+  { id: 'jobs', label: 'Jobs', icon: Boxes, permissions: ['jobs.read'] as readonly TabPermission[] },
+  { id: 'logs', label: 'Logs', icon: ScrollText, permissions: ['logs.read', 'logs.audit'] as readonly TabPermission[] },
+  { id: 'health', label: 'Health', icon: HeartPulse, permissions: ['logs.read'] as readonly TabPermission[] },
+  { id: 'backup', label: 'Backup', icon: FileJson, permissions: ['settings.update'] as readonly TabPermission[] },
 ] as const
 
 type TabId = typeof navItems[number]['id']
@@ -79,26 +87,42 @@ export default function SystemConfigurationPage() {
   const { checkPermission } = usePermission()
   const canReadSettings = checkPermission('settings.read')
   const canUpdateSettings = checkPermission('settings.update')
+  const canManageRoles = checkPermission('users.roles')
   const canReadLogs = checkPermission('logs.read')
   const canViewAudit = checkPermission('logs.audit')
   const canReadJobs = checkPermission('jobs.read')
   const canUpdateNodes = checkPermission('nodes.update')
   const canManageAllApiKeys = checkPermission('api_keys.manage_all')
 
-  const hasAnyAdminAccess = canReadSettings || canUpdateSettings || canReadLogs || canViewAudit || canReadJobs || canUpdateNodes || canManageAllApiKeys
+  const hasAnyAdminAccess =
+    canReadSettings
+    || canUpdateSettings
+    || canManageRoles
+    || canReadLogs
+    || canViewAudit
+    || canReadJobs
+    || canUpdateNodes
+    || canManageAllApiKeys
 
-  const visibleNavItems = navItems.filter(item => checkPermission(item.permission))
+  const canAccessNavItem = (item: typeof navItems[number]) =>
+    item.permissions.some((permission) => checkPermission(permission))
+
+  const visibleNavItems = navItems.filter(canAccessNavItem)
 
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     if (typeof window !== 'undefined') {
       const stored = sessionStorage.getItem('settings-tab')
       const storedItem = navItems.find(item => item.id === stored)
-      if (storedItem && checkPermission(storedItem.permission)) {
+      if (storedItem && canAccessNavItem(storedItem)) {
         return stored as TabId
       }
     }
     return visibleNavItems[0]?.id || 'overview'
   })
+
+  const effectiveActiveTab = visibleNavItems.some((item) => item.id === activeTab)
+    ? activeTab
+    : (visibleNavItems[0]?.id ?? 'overview')
 
   const [branding, setBranding] = useState<BrandingSettings>(DEFAULT_BRANDING)
   const [mail, setMail] = useState<MailSettings>(DEFAULT_MAIL)
@@ -143,7 +167,7 @@ export default function SystemConfigurationPage() {
   }
 
   const renderTabContent = () => {
-    switch (activeTab) {
+    switch (effectiveActiveTab) {
       case 'overview':
         return <OverviewTab enabled={canReadSettings || canReadLogs} />
       case 'branding':
@@ -153,7 +177,7 @@ export default function SystemConfigurationPage() {
       case 'security':
         return <SecurityTab enabled={canUpdateSettings} />
       case 'roles':
-        return <RolesTab enabled={canUpdateSettings} />
+        return <RolesTab enabled={canManageRoles || canUpdateSettings} />
       case 'servers':
         return <ServerDefaultsTab enabled={canUpdateSettings} />
       case 'plugins':
@@ -165,7 +189,13 @@ export default function SystemConfigurationPage() {
       case 'jobs':
         return <JobsTab enabled={canReadJobs} />
       case 'logs':
-        return <LogsTab enabled={canReadLogs} />
+        return (
+          <LogsTab
+            enabled={canReadLogs || canViewAudit}
+            canReadSystem={canReadLogs}
+            canReadAudit={canViewAudit}
+          />
+        )
       case 'health':
         return <HealthTab enabled={canReadLogs} />
       case 'backup':
@@ -197,7 +227,7 @@ export default function SystemConfigurationPage() {
               <nav className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
                 {visibleNavItems.map((item) => {
                   const Icon = item.icon
-                  const isActive = activeTab === item.id
+                  const isActive = effectiveActiveTab === item.id
 
                   return (
                     <Button

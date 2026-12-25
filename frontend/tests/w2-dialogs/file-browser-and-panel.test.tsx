@@ -350,10 +350,11 @@ describe('ServerFilesPanel', () => {
       expect(toastMocks.success).toHaveBeenCalledWith('File saved')
     })
 
-    // Base64 encoded file opens read-only without Save button
+    // Base64 encoded binary file renders binary notice card with Download button and no Save button
     fireEvent.doubleClick(screen.getByText('icon.txt'))
-    const roTextarea = await screen.findByDisplayValue('YWJj')
-    expect(roTextarea).toHaveAttribute('readonly')
+    expect(await screen.findByText(/Binary file cannot be edited as text/i)).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('YWJj')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Download file/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Save$/i })).not.toBeInTheDocument()
     const closeBtns = screen.getAllByRole('button', { name: /^Close$/i })
     fireEvent.click(closeBtns[0]!)

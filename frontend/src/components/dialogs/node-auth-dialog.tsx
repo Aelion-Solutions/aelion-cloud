@@ -7,6 +7,16 @@ import { api, getApiErrorMessage } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -66,6 +76,7 @@ interface RegistrationToken {
 export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps) {
   const queryClient = useQueryClient()
   const [generatedToken, setGeneratedToken] = useState<RegistrationToken | null>(null)
+  const [revokeConfirmOpen, setRevokeConfirmOpen] = useState(false)
 
   const { data: authStatus, isLoading: statusLoading, refetch: refetchStatus } = useQuery({
     queryKey: ['node-auth-status', node.id],
@@ -99,10 +110,12 @@ export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps
     onSuccess: () => {
       toast.success('Node registration revoked')
       setGeneratedToken(null)
+      setRevokeConfirmOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['nodes'] })
       void refetchStatus()
     },
     onError: (error: unknown) => {
+      setRevokeConfirmOpen(false)
       toast.error(getApiErrorMessage(error, 'Failed to revoke registration'))
     },
   })
@@ -247,7 +260,7 @@ export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => refetchStatus()}
+                      onClick={() => void refetchStatus()}
                     >
                       <RefreshCw className="h-4 w-4 mr-2" />
                       Refresh
@@ -255,7 +268,7 @@ export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps
                     <Button
                       variant="destructive"
                       size="sm"
-                      onClick={() => revokeMutation.mutate()}
+                      onClick={() => setRevokeConfirmOpen(true)}
                       disabled={revokeMutation.isPending}
                     >
                       <RotateCcw className="h-4 w-4 mr-2" />
@@ -364,6 +377,37 @@ export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps
           </Button>
         </DialogFooter>
       </DialogContent>
+
+      <AlertDialog
+        open={revokeConfirmOpen}
+        onOpenChange={(next) => {
+          if (!revokeMutation.isPending) setRevokeConfirmOpen(next)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Revoke node registration?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Revoking registration for <span className="font-medium text-foreground">{node.name}</span> will
+              disconnect the daemon and invalidate its current credentials. You will need to generate
+              a new registration token to reconnect this node.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={revokeMutation.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={revokeMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={(e) => {
+                e.preventDefault()
+                revokeMutation.mutate()
+              }}
+            >
+              {revokeMutation.isPending ? 'Revoking…' : 'Confirm Revoke'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   )
 }

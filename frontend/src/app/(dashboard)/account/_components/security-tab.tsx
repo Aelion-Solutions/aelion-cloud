@@ -18,7 +18,6 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Shield, Eye, EyeOff, Trash2, Monitor, Smartphone, Tablet, Globe, Clock, LogOut, ShieldCheck, ShieldOff } from 'lucide-react'
 import { AppLoader } from '@/components/app-loader'
-import { TwoFactorSetupDialog } from '@/components/two-factor-setup-dialog'
 
 interface User {
   id: string
@@ -50,7 +49,6 @@ export interface SecurityTabProps {
   setPasswordData: (data: { currentPassword: string; newPassword: string; confirmPassword: string }) => void
   passwordLoading: boolean
   onPasswordChange: () => Promise<void>
-  show2FASetup: boolean
   setShow2FASetup: (show: boolean) => void
   on2FASetupComplete: () => void
 }
@@ -67,7 +65,6 @@ export function SecurityTab({
   setPasswordData,
   passwordLoading,
   onPasswordChange,
-  show2FASetup,
   setShow2FASetup,
   on2FASetupComplete,
 }: SecurityTabProps) {
@@ -130,12 +127,6 @@ export function SecurityTab({
 
   return (
     <>
-      <TwoFactorSetupDialog 
-        open={show2FASetup} 
-        onOpenChange={setShow2FASetup}
-        onSuccess={on2FASetupComplete}
-      />
-      
       {/* Two-Factor Authentication */}
       <PanelShell>
         <PanelToolbar>
@@ -275,6 +266,7 @@ export function SecurityTab({
                 type="button"
                 variant="ghost"
                 size="icon"
+                aria-label={showPasswords.current ? 'Hide secret' : 'Reveal secret'}
                 className="absolute right-0 top-0 h-full"
                 onClick={() => setShowPasswords({ ...showPasswords, current: !showPasswords.current })}
               >
@@ -297,6 +289,7 @@ export function SecurityTab({
                 type="button"
                 variant="ghost"
                 size="icon"
+                aria-label={showPasswords.new ? 'Hide secret' : 'Reveal secret'}
                 className="absolute right-0 top-0 h-full"
                 onClick={() => setShowPasswords({ ...showPasswords, new: !showPasswords.new })}
               >
@@ -319,6 +312,7 @@ export function SecurityTab({
                 type="button"
                 variant="ghost"
                 size="icon"
+                aria-label={showPasswords.confirm ? 'Hide secret' : 'Reveal secret'}
                 className="absolute right-0 top-0 h-full"
                 onClick={() => setShowPasswords({ ...showPasswords, confirm: !showPasswords.confirm })}
               >

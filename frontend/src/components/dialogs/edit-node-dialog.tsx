@@ -31,6 +31,11 @@ interface EditNodeFormData {
   disk: number
 }
 
+function safeParseInt(raw: string, fallback: number): number {
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isNaN(parsed) ? fallback : parsed
+}
+
 function getInitialNodeFormData(node: EditNodeDialogProps['node']): EditNodeFormData {
   return {
     name: node?.name || '',
@@ -155,7 +160,9 @@ function EditNodeDialogContent({ node, onOpenChange }: Pick<EditNodeDialogProps,
                     type="number"
                     min={512}
                     value={formData.memory}
-                    onChange={(e) => setFormData({ ...formData, memory: Number.parseInt(e.target.value) })}
+                    onChange={(e) =>
+                      setFormData({ ...formData, memory: safeParseInt(e.target.value, 512) })
+                    }
                   />
                 </div>
 
@@ -166,7 +173,9 @@ function EditNodeDialogContent({ node, onOpenChange }: Pick<EditNodeDialogProps,
                     type="number"
                     min={1024}
                     value={formData.disk}
-                    onChange={(e) => setFormData({ ...formData, disk: Number.parseInt(e.target.value) })}
+                    onChange={(e) =>
+                      setFormData({ ...formData, disk: safeParseInt(e.target.value, 1024) })
+                    }
                   />
                 </div>
               </div>

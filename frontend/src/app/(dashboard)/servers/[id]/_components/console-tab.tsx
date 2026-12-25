@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, type FormEvent, type KeyboardEvent } from 'react'
 import { ServerStatus } from '@aelion/shared'
-import type { ConsoleMessage } from '@/lib/rpc'
+import type { ConsoleMessage, StreamConnectionStatus } from '@/lib/rpc'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Eraser, Pin, PinOff, Send } from 'lucide-react'
+import { AlertTriangle, Eraser, Pin, PinOff, RefreshCw, Send } from 'lucide-react'
 import { TabBody, TabShell, TabToolbar } from './tab-shell'
 
 interface AutoScrollState {
@@ -23,6 +24,22 @@ interface ConsoleTabProps {
   onSubmit: (e: FormEvent) => void
   onClear: () => void
   autoScroll: AutoScrollState
+  streamStatus?: StreamConnectionStatus
+  streamError?: string | null
+  onReconnect?: () => void
+}
+
+function getStreamStatusBadge(status: StreamConnectionStatus): {
+  label: string
+  variant: 'default' | 'secondary' | 'outline' | 'destructive'
+} {
+  if (status === 'connected') {
+    return { label: 'Live', variant: 'outline' }
+  }
+  if (status === 'reconnecting') {
+    return { label: 'Reconnecting…', variant: 'secondary' }
+  }
+  return { label: 'Disconnected', variant: 'destructive' }
 }
 
 export function ConsoleTab({
@@ -34,6 +51,9 @@ export function ConsoleTab({
   onSubmit,
   onClear,
   autoScroll,
+  streamStatus,
+  streamError,
+  onReconnect,
 }: ConsoleTabProps) {
   const consoleAreaRef = useRef<HTMLDivElement>(null)
   const canCommand = serverStatus === ServerStatus.RUNNING
@@ -52,11 +72,33 @@ export function ConsoleTab({
     ? 'Console is empty. New output will appear here.'
     : 'No console output yet. Start the server to see logs.'
 
+  const statusBadge = streamStatus ? getStreamStatusBadge(streamStatus) : null
+  const showReconnect = Boolean(onReconnect && streamStatus && streamStatus !== 'connected')
+
   return (
     <TabShell>
       <TabToolbar>
-        <p className="text-sm font-medium">Console</p>
+        <div className="flex items-center gap-2">
+          <p className="text-sm font-medium">Console</p>
+          {statusBadge && (
+            <Badge variant={statusBadge.variant} className="text-[11px] font-normal">
+              {statusBadge.label}
+            </Badge>
+          )}
+        </div>
         <div className="flex items-center gap-1.5">
+          {showReconnect && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7"
+              onClick={onReconnect}
+            >
+              <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+              Reconnect
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -91,6 +133,29 @@ export function ConsoleTab({
       </TabToolbar>
 
       <TabBody className="space-y-0 p-0">
+        {streamError && streamStatus !== 'connected' && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-2 border-b border-warning/30 bg-warning/10 px-3 py-1.5 text-xs text-warning"
+          >
+            <span className="flex items-center gap-1.5 min-w-0 truncate">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{streamError}</span>
+            </span>
+            {onReconnect && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 px-2 text-xs shrink-0"
+                onClick={onReconnect}
+              >
+                Reconnect
+              </Button>
+            )}
+          </div>
+        )}
+
         <ScrollArea
           ref={consoleAreaRef}
           className="h-[min(28rem,55vh)] w-full border-b border-border/60 bg-black px-3 py-2 font-mono text-sm"
@@ -134,7 +199,13 @@ export function ConsoleTab({
             autoComplete="off"
             aria-label="Console command"
           />
-          <Button type="submit" size="sm" className="h-8 w-8 px-0" disabled={!canCommand}>
+          <Button
+            type="submit"
+            size="sm"
+            className="h-8 w-8 px-0"
+            disabled={!canCommand}
+            aria-label="Send command"
+          >
             <Send className="h-4 w-4" />
           </Button>
         </form>

@@ -534,15 +534,21 @@
   color: rgb(203 213 225);
 }
 
-.docs-mobile-toggle {
-  position: fixed;
-  top: var(--docs-stack-gap);
-  left: var(--docs-stack-gap);
-  z-index: 50;
+.docs-mobile-bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: var(--docs-compact-gap);
+  min-height: 3.5rem;
+  padding: var(--docs-inline-gap) var(--docs-gutter-x);
+  border-block-end: 1px solid var(--docs-border);
+  background: var(--docs-bg);
 }
 
 @media (min-width: 1024px) {
-  .docs-mobile-toggle {
+  .docs-mobile-bar {
     display: none;
   }
 }

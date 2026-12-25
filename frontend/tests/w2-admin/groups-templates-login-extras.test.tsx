@@ -670,7 +670,7 @@ describe('LoginPage extra branches', () => {
     navigationMocks.searchParams = new URLSearchParams('redirect=/servers/srv-99')
     renderWithProviders(<LoginPage />)
     await waitFor(() => {
-      expect(navigationMocks.push).toHaveBeenCalledWith('/servers/srv-99')
+      expect(navigationMocks.replace).toHaveBeenCalledWith('/servers/srv-99')
     })
   })
 })

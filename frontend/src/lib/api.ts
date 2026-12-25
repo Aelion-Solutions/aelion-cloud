@@ -27,15 +27,63 @@ type ApiRequestError = AxiosError<ApiResponse<unknown>> & {
   isHandled?: boolean
 }
 
-function getRetryAfterSeconds(error: ApiRequestError): number {
-  const details = error.response?.data?.error?.details
+function parsePositiveSeconds(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return Math.ceil(value)
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (!trimmed) return null
+    const asNumber = Number(trimmed)
+    if (Number.isFinite(asNumber) && asNumber > 0) {
+      return Math.ceil(asNumber)
+    }
+    const asDateMs = Date.parse(trimmed)
+    if (!Number.isNaN(asDateMs)) {
+      const diffSec = Math.ceil((asDateMs - Date.now()) / 1000)
+      if (diffSec > 0) return diffSec
+    }
+  }
+  return null
+}
 
-  if (!details || typeof details !== 'object' || !('retryAfter' in details)) {
-    return 60
+function readRetryAfterHeader(headers: unknown): unknown {
+  if (!headers || typeof headers !== 'object') return undefined
+  if ('get' in headers && typeof (headers as { get?: unknown }).get === 'function') {
+    return (headers as { get: (name: string) => unknown }).get('retry-after')
+  }
+  for (const [key, value] of Object.entries(headers as Record<string, unknown>)) {
+    if (key.toLowerCase() === 'retry-after') {
+      return value
+    }
+  }
+  return undefined
+}
+
+export function getRetryAfterSeconds(error: ApiRequestError): number {
+  const fromHeader = parsePositiveSeconds(readRetryAfterHeader(error.response?.headers))
+  if (fromHeader !== null) {
+    return fromHeader
   }
 
-  const retryAfter = details.retryAfter
-  return typeof retryAfter === 'number' ? retryAfter : 60
+  const errorPayload = error.response?.data?.error as
+    | { retryAfter?: unknown; details?: unknown }
+    | undefined
+
+  const fromTopLevel = parsePositiveSeconds(errorPayload?.retryAfter)
+  if (fromTopLevel !== null) {
+    return fromTopLevel
+  }
+
+  const details = errorPayload?.details
+  if (details && typeof details === 'object' && 'retryAfter' in details) {
+    const fromDetails = parsePositiveSeconds((details as { retryAfter?: unknown }).retryAfter)
+    if (fromDetails !== null) {
+      return fromDetails
+    }
+  }
+
+  return 60
 }
 
 // Track if we're currently refreshing to prevent multiple refresh attempts
@@ -228,7 +276,7 @@ export function getApiErrorMessage(error: unknown, fallback: string): string {
   if (axios.isAxiosError<ApiResponse<unknown>>(error)) {
     if (!error.response) {
       if (error.code === 'ECONNABORTED') {
-        return 'Request timed out. Large uploads may take longer - try Import ZIP or upload in smaller batches.'
+        return 'Request timed out. The server took too long to respond - please try again.'
       }
       return 'Could not reach the server. Check your connection and try again.'
     }

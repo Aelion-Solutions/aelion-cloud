@@ -12,6 +12,9 @@ const FILE_BROWSER_ERROR_MESSAGES: Record<string, string> = {
 /** Prefer known file-browser API error codes; otherwise fall back to the shared helper. */
 export function getFileBrowserErrorMessage(error: unknown, fallback: string): string {
   if (axios.isAxiosError<ApiResponse<unknown>>(error)) {
+    if (!error.response && error.code === 'ECONNABORTED') {
+      return 'Request timed out. Large uploads may take longer - try Import ZIP or upload in smaller batches.'
+    }
     const code = error.response?.data?.error?.code
     if (code && FILE_BROWSER_ERROR_MESSAGES[code]) {
       return FILE_BROWSER_ERROR_MESSAGES[code]
