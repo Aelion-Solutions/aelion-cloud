@@ -69,7 +69,7 @@ describe('NodeResourcesDialog', () => {
 
     await waitFor(() => {
       expect(apiMocks.put).toHaveBeenCalledWith(
-        '/nodes/node-1',
+        '/api/nodes/node-1',
         expect.objectContaining({
           reservedRam: 2048,
           allowMemoryOverallocation: true,

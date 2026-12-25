@@ -6,7 +6,7 @@ import {
 } from '@aelion/shared'
 import type { NodeApiResponse } from '@/types/api-responses'
 import type { AttentionItem } from '@/components/shell'
-import { getNodeHostMemory, getNodeMemoryWarningThreshold } from '@/lib/node-capacity'
+import { getNodeHostDisk, getNodeHostMemory, getNodeMemoryWarningThreshold, type HostResourceUsage } from '@/lib/node-capacity'
 import { getServerDisplayStatus, getServerDisplayStatusRaw, type NormalizedServer } from '@/lib/server-normalize'
 import type { Server as CloudServer } from '@aelion/shared'
 import { getServerSoftwareLabel } from '@/lib/runtime-options'
@@ -154,14 +154,17 @@ export function openAdminTab(tab: string) {
   }
 }
 
-export function computeHostMemory(nodes: NodeApiResponse[] | undefined): HostMemorySummary | null {
+function aggregateHostResource(
+  nodes: NodeApiResponse[] | undefined,
+  getter: (node: NodeApiResponse) => HostResourceUsage | null,
+): HostMemorySummary | null {
   if (!nodes?.length) return null
   let total = 0
   let used = 0
   let withTotal = 0
   let withUsage = 0
   for (const node of nodes) {
-    const host = getNodeHostMemory(node)
+    const host = getter(node)
     if (!host) continue
     total += host.total
     withTotal += 1
@@ -177,6 +180,14 @@ export function computeHostMemory(nodes: NodeApiResponse[] | undefined): HostMem
     available: withUsage > 0 ? Math.max(0, total - used) : null,
     usedPercent: withUsage > 0 ? (used / total) * 100 : null,
   }
+}
+
+export function computeHostMemory(nodes: NodeApiResponse[] | undefined): HostMemorySummary | null {
+  return aggregateHostResource(nodes, getNodeHostMemory)
+}
+
+export function computeHostDisk(nodes: NodeApiResponse[] | undefined): HostMemorySummary | null {
+  return aggregateHostResource(nodes, getNodeHostDisk)
 }
 
 function pushMemoryAttentionItems(

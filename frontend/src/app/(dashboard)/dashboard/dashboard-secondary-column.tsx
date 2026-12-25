@@ -58,6 +58,7 @@ interface DashboardSecondaryColumnProps {
     memoryWarningAt: number
     memoryCriticalAt: number
     hostMemory: ReturnType<typeof import('./dashboard-helpers').computeHostMemory>
+    hostDisk?: ReturnType<typeof import('./dashboard-helpers').computeHostDisk>
     totalDisk: number
     allocatedDisk: number
     diskPercent: number
@@ -76,6 +77,31 @@ interface DashboardSecondaryColumnProps {
   stateBreakdown: Array<{ label: string; count: number }>
   softwareBreakdown: Array<[string, number]>
   serversPerNode: Array<{ id: string; name: string; count: number }>
+}
+
+function renderHostDiskUsage(
+  hostDisk: ReturnType<typeof import('./dashboard-helpers').computeHostDisk> | undefined,
+) {
+  if (!hostDisk) return null
+  if (hostDisk.usedPercent != null && hostDisk.used != null) {
+    return (
+      <ResourceBar
+        label="Host disk"
+        percent={hostDisk.usedPercent}
+        caption={`${hostDisk.used.toLocaleString()} / ${hostDisk.total.toLocaleString()} MB used`}
+        icon={HardDrive}
+      />
+    )
+  }
+  return (
+    <div className="flex items-center gap-2 text-sm">
+      <HardDrive className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+      <span className="font-medium">Host disk</span>
+      <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+        {hostDisk.total.toLocaleString()} MB · usage pending
+      </span>
+    </div>
+  )
 }
 
 export function DashboardSecondaryColumn({
@@ -161,6 +187,7 @@ export function DashboardSecondaryColumn({
                 icon={HardDrive}
               />
             ) : null}
+            {renderHostDiskUsage(metrics.hostDisk)}
             <ResourceBar
               label="Nodes online"
               percent={metrics.nodeOnlinePercent}

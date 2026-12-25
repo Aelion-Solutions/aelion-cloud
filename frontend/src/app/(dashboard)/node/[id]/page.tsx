@@ -1,17 +1,20 @@
 'use client'
 
 import { useEffect } from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, usePathname, useRouter } from 'next/navigation'
+import { resolveDynamicRouteParam } from '@/lib/route-param'
 
 export default function LegacyNodeDetailRedirect() {
   const params = useParams<{ id: string }>()
+  const pathname = usePathname()
   const router = useRouter()
+  const id = resolveDynamicRouteParam(params.id, pathname, 'node')
 
   useEffect(() => {
-    if (params.id) {
-      router.replace(`/nodes/${params.id}`)
+    if (id) {
+      router.replace(`/nodes/${encodeURIComponent(id)}`)
     }
-  }, [params.id, router])
+  }, [id, router])
 
   return null
 }
