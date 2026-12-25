@@ -81,13 +81,10 @@ func TestDaemonSession_HeartbeatAndDisconnect(t *testing.T) {
 		return h.Modules.NodeManager.GetConnection(nodeID) != nil
 	})
 
-	node, err := q.GetNodeByID(ctx, nodeID)
-	if err != nil {
-		t.Fatalf("get node: %v", err)
-	}
-	if node.LastHeartbeat == nil {
-		t.Fatalf("expected heartbeat timestamp in database")
-	}
+	testutil.WaitFor(t, 5*time.Second, func() bool {
+		node, err := q.GetNodeByID(ctx, nodeID)
+		return err == nil && node.LastHeartbeat != nil
+	})
 
 	cancel()
 	_ = stream.CloseRequest()

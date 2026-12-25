@@ -245,6 +245,9 @@ func (s *Service) OpenConsole(ctx context.Context, req *connect.Request[types.Co
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err)
 	}
+	ch, unsubscribe := s.bus.SubscribeConsole(serverID)
+	defer unsubscribe()
+
 	lines := make([]*types.ConsoleLine, 0, len(latest.Messages))
 	for _, m := range latest.Messages {
 		lines = append(lines, toConsoleLine(m))
@@ -252,9 +255,6 @@ func (s *Service) OpenConsole(ctx context.Context, req *connect.Request[types.Co
 	if err := stream.Send(&types.ConsoleEvent{Event: &types.ConsoleEvent_History{History: &types.ConsoleHistory{Lines: lines}}}); err != nil {
 		return nil
 	}
-
-	ch, unsubscribe := s.bus.SubscribeConsole(serverID)
-	defer unsubscribe()
 
 	for {
 		select {

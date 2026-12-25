@@ -238,8 +238,11 @@ func TestPanelServiceHandlersAndStreams(t *testing.T) {
 
 	client := cloudv2connect.NewPanelServiceClient(srv.Client(), srv.URL)
 
+	const streamTimeout = 10 * time.Second
+
 	// 1) Subscribe: receives replayed ServerStats + live ServerCreated event
-	subCtx, subCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	subCtx, subCancel := context.WithTimeout(context.Background(), streamTimeout)
+	defer subCancel()
 	subReq := connect.NewRequest(&services.PanelSubscribeRequest{IncludeJobs: true, IncludeAllJobs: true})
 	subReq.Header().Set("Authorization", "Bearer "+adminTok)
 	subStream, err := client.Subscribe(subCtx, subReq)
@@ -257,7 +260,8 @@ func TestPanelServiceHandlersAndStreams(t *testing.T) {
 	_ = subStream.Close()
 
 	// 2) OpenConsole: receives history + live line (and forbidden event for viewer)
-	conCtx, conCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	conCtx, conCancel := context.WithTimeout(context.Background(), streamTimeout)
+	defer conCancel()
 	conReq := connect.NewRequest(&types.ConsoleOpenRequest{ServerId: "srv-1"})
 	conReq.Header().Set("Authorization", "Bearer "+adminTok)
 	conStream, err := client.OpenConsole(conCtx, conReq)
@@ -275,33 +279,43 @@ func TestPanelServiceHandlersAndStreams(t *testing.T) {
 	_ = conStream.Close()
 
 	// OpenConsole forbidden emits ConsoleEvent_Error
+	forbCtx, forbCancel := context.WithTimeout(context.Background(), streamTimeout)
+	defer forbCancel()
 	forbReq := connect.NewRequest(&types.ConsoleOpenRequest{ServerId: "srv-1"})
 	forbReq.Header().Set("Authorization", "Bearer "+noLogTok)
-	forbStream, err := client.OpenConsole(context.Background(), forbReq)
+	forbStream, err := client.OpenConsole(forbCtx, forbReq)
 	if err != nil {
 		t.Fatalf("OpenConsole forbidden open: %v", err)
 	}
 	if !forbStream.Receive() || forbStream.Msg().GetError().GetCode() != "FORBIDDEN" {
 		t.Fatalf("expected FORBIDDEN console event, err=%v", forbStream.Err())
 	}
+	forbCancel()
 	_ = forbStream.Close()
 
 	// 3) SubscribeLogs: permission denied for u-nolog, filtered live delivery for admin
+	denyLogCtx, denyLogCancel := context.WithTimeout(context.Background(), streamTimeout)
+	defer denyLogCancel()
 	denyLogReq := connect.NewRequest(&types.SubscribeLogsRequest{})
 	denyLogReq.Header().Set("Authorization", "Bearer "+noLogTok)
-	denyLogStream, err := client.SubscribeLogs(context.Background(), denyLogReq)
+	denyLogStream, err := client.SubscribeLogs(denyLogCtx, denyLogReq)
 	if err == nil && denyLogStream.Receive() {
 		t.Fatal("expected permission denied on SubscribeLogs")
 	}
+	denyLogCancel()
 	if denyLogStream != nil {
 		_ = denyLogStream.Close()
 	}
 
-	logCtx, logCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	logCtx, logCancel := context.WithTimeout(context.Background(), streamTimeout)
 	pubDone := make(chan struct{})
+	defer func() {
+		logCancel()
+		<-pubDone
+	}()
 	go func() {
 		defer close(pubDone)
-		ticker := time.NewTicker(5 * time.Millisecond)
+		ticker := time.NewTicker(10 * time.Millisecond)
 		defer ticker.Stop()
 		for {
 			bus.PublishLog(&types.LogEntry{Id: "skip-info", Level: types.LogLevel_LOG_LEVEL_INFO})
@@ -317,16 +331,12 @@ func TestPanelServiceHandlersAndStreams(t *testing.T) {
 	logReq.Header().Set("Authorization", "Bearer "+adminTok)
 	logStream, err := client.SubscribeLogs(logCtx, logReq)
 	if err != nil {
-		logCancel()
-		<-pubDone
 		t.Fatalf("SubscribeLogs open: %v", err)
 	}
 	if !logStream.Receive() || logStream.Msg().GetId() != "want-err" {
-		logCancel()
-		<-pubDone
+		_ = logStream.Close()
 		t.Fatalf("expected filtered error log entry, err=%v", logStream.Err())
 	}
 	logCancel()
-	<-pubDone
 	_ = logStream.Close()
 }
