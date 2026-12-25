@@ -38,6 +38,9 @@ import {
   Archive,
   CheckSquare,
   CloudUpload,
+  ChevronRight,
+  Search,
+  Home,
 } from 'lucide-react'
 import { collectFilesFromDataTransfer, collectFilesFromFileList } from '@/lib/collect-dropped-files'
 import {
@@ -45,10 +48,17 @@ import {
   joinPath,
   parentDir,
   renamePath,
+  resolveUploadTargetPath,
   type FileBrowserAdapter,
   type FileBrowserFeatures,
 } from './types'
-import { buildFileTree, countChildren, findNodeByPath, formatBytes } from './utils'
+import {
+  buildFileTree,
+  countChildren,
+  filterFileTree,
+  findNodeByPath,
+  formatBytes,
+} from './utils'
 
 function notifyBulkDeleteOutcome(
   deleted: string[],
@@ -65,6 +75,18 @@ function notifyBulkDeleteOutcome(
   toast.error(
     `Deleted ${deleted.length} item${deleted.length === 1 ? '' : 's'}, failed to delete ${failed.length} (${failed[0]?.path})`,
   )
+}
+
+function buildAncestors(path: string): string[] {
+  if (!path) return []
+  const parts = path.split('/').filter(Boolean)
+  const ancestors: string[] = []
+  let current = ''
+  for (const part of parts) {
+    current = current ? `${current}/${part}` : part
+    ancestors.push(current)
+  }
+  return ancestors
 }
 
 export interface FileBrowserProps {
@@ -102,6 +124,8 @@ export function FileBrowser({
   const uploadTargetRef = useRef<string | null>(null)
 
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
+  const [focusedDir, setFocusedDir] = useState<string>('')
+  const [searchQuery, setSearchQuery] = useState<string>('')
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set())
   const [isDragging, setIsDragging] = useState(false)
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
@@ -129,12 +153,76 @@ export function FileBrowser({
     refetchOnMount: 'always',
   })
 
-  const files = data?.files ?? []
+  const files = useMemo(() => data?.files ?? [], [data?.files])
   const fileTree = useMemo(() => buildFileTree(files), [files])
   const directories = useMemo(
     () => files.filter((f) => f.isDirectory).map((f) => f.path).sort((a, b) => a.localeCompare(b)),
     [files],
   )
+
+  const scopedDirNode = useMemo(() => {
+    if (!focusedDir) return null
+    const found = findNodeByPath(fileTree, focusedDir)
+    return found?.isDirectory ? found : null
+  }, [fileTree, focusedDir])
+
+  const activeFocusedDir = scopedDirNode ? scopedDirNode.path : ''
+
+  const scopedTree = useMemo(
+    () => (scopedDirNode ? (scopedDirNode.children ?? []) : fileTree),
+    [scopedDirNode, fileTree],
+  )
+
+  const { nodes: visibleTree, expandedPaths: searchExpandedPaths } = useMemo(
+    () => filterFileTree(scopedTree, searchQuery),
+    [scopedTree, searchQuery],
+  )
+
+  const effectiveExpandedPaths = useMemo(() => {
+    if (searchExpandedPaths.size === 0) return expandedPaths
+    const merged = new Set(expandedPaths)
+    for (const p of searchExpandedPaths) merged.add(p)
+    return merged
+  }, [expandedPaths, searchExpandedPaths])
+
+  const breadcrumbDirPath = useMemo(() => {
+    if (selectedPath) {
+      const node = findNodeByPath(fileTree, selectedPath)
+      if (node?.isDirectory) return node.path
+      const parent = parentDir(selectedPath)
+      if (parent) return parent
+    }
+    return activeFocusedDir
+  }, [selectedPath, fileTree, activeFocusedDir])
+
+  const breadcrumbSegments = useMemo(() => {
+    if (!breadcrumbDirPath) return []
+    const parts = breadcrumbDirPath.split('/').filter(Boolean)
+    const segments: Array<{ label: string; path: string }> = []
+    let current = ''
+    for (const part of parts) {
+      current = current ? `${current}/${part}` : part
+      segments.push({ label: part, path: current })
+    }
+    return segments
+  }, [breadcrumbDirPath])
+
+  const handleJumpToRoot = useCallback(() => {
+    setFocusedDir('')
+    setSelectedPath(null)
+  }, [])
+
+  const handleJumpToDir = useCallback((dirPath: string) => {
+    setFocusedDir(dirPath)
+    setSelectedPath(dirPath)
+    setExpandedPaths((prev) => {
+      const next = new Set(prev)
+      for (const ancestor of buildAncestors(dirPath)) {
+        next.add(ancestor)
+      }
+      return next
+    })
+  }, [])
 
   const invalidate = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey })
@@ -142,14 +230,14 @@ export function FileBrowser({
   }, [queryClient, queryKey, onChanged])
 
   const runMutate = useCallback(
-    async (fn: () => Promise<unknown>, success: string, error: string) => {
+    async (fn: () => Promise<unknown>, success: string, errMsg: string) => {
       try {
         await fn()
         toast.success(success)
         invalidate()
         return true
       } catch (err) {
-        toast.error(getFileBrowserErrorMessage(err, error))
+        toast.error(getFileBrowserErrorMessage(err, errMsg))
         return false
       }
     },
@@ -159,7 +247,7 @@ export function FileBrowser({
   const uploadMutation = useMutation({
     mutationFn: async (fileList: FileList | File[]) => {
       const entries = collectFilesFromFileList(fileList)
-      const selected = uploadTargetRef.current ?? selectedPath
+      const selected = uploadTargetRef.current ?? selectedPath ?? (activeFocusedDir || null)
       uploadTargetRef.current = null
       return adapter.upload(entries, {
         selectedPath: selected,
@@ -180,11 +268,12 @@ export function FileBrowser({
 
   const extractZipMutation = useMutation({
     mutationFn: async ({ file, clearExisting }: { file: File; clearExisting: boolean }) => {
+      const activeSelection = selectedPath ?? (activeFocusedDir || null)
       const target =
-        selectedPath && files.find((f) => f.path === selectedPath)?.isDirectory
-          ? selectedPath
-          : selectedPath
-            ? parentDir(selectedPath)
+        activeSelection && files.find((f) => f.path === activeSelection)?.isDirectory
+          ? activeSelection
+          : activeSelection
+            ? parentDir(activeSelection)
             : ''
       await adapter.extractZip(file, target, { clearExisting })
     },
@@ -198,7 +287,7 @@ export function FileBrowser({
   const handleCreateFolder = useCallback(async () => {
     if (!newFolderName.trim()) return
     let folderPath = newFolderName.trim()
-    const parent = newFolderParent ?? selectedPath
+    const parent = newFolderParent ?? selectedPath ?? (activeFocusedDir || null)
     if (parent) {
       const selected = files.find((f) => f.path === parent)
       if (selected?.isDirectory) {
@@ -216,7 +305,7 @@ export function FileBrowser({
       setNewFolderParent(null)
       setExpandedPaths((prev) => new Set(prev).add(parentDir(folderPath) || folderPath))
     }
-  }, [adapter, files, newFolderName, newFolderParent, selectedPath, runMutate])
+  }, [adapter, files, newFolderName, newFolderParent, selectedPath, activeFocusedDir, runMutate])
 
   const handleMove = useCallback(
     async (sourcePath: string, targetDir: string) => {
@@ -235,11 +324,14 @@ export function FileBrowser({
       if (ok && selectedPath === deleteTarget) {
         setSelectedPath(null)
       }
+      if (ok && focusedDir === deleteTarget) {
+        setFocusedDir('')
+      }
       setDeleteTarget(null)
     } finally {
       setIsSingleDeleting(false)
     }
-  }, [adapter, deleteTarget, isSingleDeleting, runMutate, selectedPath])
+  }, [adapter, deleteTarget, focusedDir, isSingleDeleting, runMutate, selectedPath])
 
   const handleConfirmBulkDelete = useCallback(async () => {
     if (!bulkDeleteTargets || bulkDeleteTargets.length === 0 || isBulkDeleting) return
@@ -279,6 +371,10 @@ export function FileBrowser({
   const selectedNode = selectedPath ? findNodeByPath(fileTree, selectedPath) : null
   const selectedFile = selectedPath ? files.find((f) => f.path === selectedPath) : null
   const selectedDirInfo = selectedNode?.isDirectory ? countChildren(selectedNode) : null
+  const dropUploadTarget = resolveUploadTargetPath(
+    selectedPath ?? (activeFocusedDir || null),
+    files,
+  )
 
   const renderTreeContent = () => {
     if (isLoading) {
@@ -290,21 +386,50 @@ export function FileBrowser({
           <p className="text-sm text-destructive">
             {getFileBrowserErrorMessage(error, 'Failed to load files')}
           </p>
-          <Button variant="outline" size="sm" onClick={() => void refetch()}>
+          <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
             Retry
           </Button>
         </div>
       )
     }
-    if (fileTree.length === 0) {
+    if (files.length === 0) {
       return <div className="p-8 text-center text-muted-foreground">No files yet</div>
     }
-    return fileTree.map((node) => (
+    if (searchQuery.trim().length > 0 && visibleTree.length === 0) {
+      return (
+        <div className="p-8 text-center space-y-2">
+          <p className="text-sm text-muted-foreground">
+            No files match &ldquo;{searchQuery.trim()}&rdquo;
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setSearchQuery('')}
+          >
+            Clear filter
+          </Button>
+        </div>
+      )
+    }
+    if (visibleTree.length === 0) {
+      return (
+        <div className="p-8 text-center space-y-2">
+          <p className="text-sm text-muted-foreground">This folder is empty</p>
+          {activeFocusedDir && (
+            <Button type="button" variant="outline" size="sm" onClick={handleJumpToRoot}>
+              Back to Root
+            </Button>
+          )}
+        </div>
+      )
+    }
+    return visibleTree.map((node) => (
       <FileTreeItem
         key={node.path}
         node={node}
         selectedPath={selectedPath}
-        expandedPaths={expandedPaths}
+        expandedPaths={effectiveExpandedPaths}
         entryPointJar={entryPointJar}
         directories={directories}
         draggedPath={draggedPath}
@@ -401,6 +526,7 @@ export function FileBrowser({
         <div className="ml-auto flex items-center gap-2">
           {headerExtra}
           <Button
+            type="button"
             variant="ghost"
             size="sm"
             aria-label="Refresh files"
@@ -417,6 +543,7 @@ export function FileBrowser({
           {features.upload && (
             <>
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => fileInputRef.current?.click()}
@@ -436,6 +563,7 @@ export function FileBrowser({
                 }}
               />
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => folderInputRef.current?.click()}
@@ -460,6 +588,7 @@ export function FileBrowser({
           {features.extractZip && (
             <>
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => zipInputRef.current?.click()}
@@ -499,6 +628,7 @@ export function FileBrowser({
                 }}
               />
               <Button
+                type="button"
                 variant="ghost"
                 size="icon"
                 className="h-8 w-8"
@@ -508,6 +638,7 @@ export function FileBrowser({
                 <Check className="h-4 w-4" />
               </Button>
               <Button
+                type="button"
                 variant="ghost"
                 size="icon"
                 className="h-8 w-8"
@@ -523,6 +654,7 @@ export function FileBrowser({
             </div>
           ) : (
             <Button
+              type="button"
               variant="outline"
               size="sm"
               onClick={() => {
@@ -535,14 +667,16 @@ export function FileBrowser({
             </Button>
           )}
           <Button
+            type="button"
             variant="outline"
             size="sm"
             onClick={() => {
+              const activeSelection = selectedPath ?? (activeFocusedDir || null)
               const dir =
-                selectedPath && files.find((f) => f.path === selectedPath)?.isDirectory
-                  ? selectedPath
-                  : selectedPath
-                    ? parentDir(selectedPath)
+                activeSelection && files.find((f) => f.path === activeSelection)?.isDirectory
+                  ? activeSelection
+                  : activeSelection
+                    ? parentDir(activeSelection)
                     : ''
               onCreateFile?.(dir)
             }}
@@ -552,6 +686,7 @@ export function FileBrowser({
           </Button>
           {features.multiSelect && (
             <Button
+              type="button"
               variant={isMultiSelectMode ? 'secondary' : 'outline'}
               size="sm"
               onClick={() => {
@@ -567,6 +702,7 @@ export function FileBrowser({
             <>
               {features.downloadZip && (
                 <Button
+                  type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => void adapter.downloadZip([...selectedPaths]).catch(() => toast.error('Download failed'))}
@@ -576,6 +712,7 @@ export function FileBrowser({
                 </Button>
               )}
               <Button
+                type="button"
                 variant="destructive"
                 size="sm"
                 disabled={isBulkDeleting}
@@ -589,6 +726,66 @@ export function FileBrowser({
         </div>
       )}
 
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/20 px-2.5 py-1.5">
+        <nav
+          aria-label="File path"
+          className="flex items-center gap-1 text-xs text-muted-foreground overflow-x-auto min-w-0"
+        >
+          <button
+            type="button"
+            onClick={handleJumpToRoot}
+            className={cn(
+              'inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-accent hover:text-foreground shrink-0',
+              breadcrumbSegments.length === 0 && !activeFocusedDir && 'font-medium text-foreground',
+            )}
+          >
+            <Home className="h-3.5 w-3.5" />
+            <span>Root</span>
+          </button>
+          {breadcrumbSegments.map((segment, index) => {
+            const isLast = index === breadcrumbSegments.length - 1
+            return (
+              <span key={segment.path} className="inline-flex items-center gap-1 shrink-0">
+                <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/70" />
+                <button
+                  type="button"
+                  onClick={() => handleJumpToDir(segment.path)}
+                  className={cn(
+                    'rounded px-1.5 py-0.5 transition-colors hover:bg-accent hover:text-foreground',
+                    isLast && 'font-medium text-foreground',
+                  )}
+                >
+                  {segment.label}
+                </button>
+              </span>
+            )
+          })}
+        </nav>
+
+        <div className="relative w-full sm:w-56 shrink-0">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+          <Input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Filter files…"
+            aria-label="Filter files"
+            className="h-7 pl-8 pr-7 text-xs"
+          />
+          {searchQuery && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Clear file filter"
+              className="absolute right-0.5 top-1/2 -translate-y-1/2 h-6 w-6"
+              onClick={() => setSearchQuery('')}
+            >
+              <X className="h-3 w-3" />
+            </Button>
+          )}
+        </div>
+      </div>
+
       {uploadProgress !== null && (
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -600,17 +797,20 @@ export function FileBrowser({
       )}
 
       <div
+        data-testid="file-browser-dropzone"
         className={cn(
-          'flex-1 min-h-[320px] border rounded-lg relative',
-          isDragging && features.canMutate && 'ring-2 ring-primary',
+          'flex-1 min-h-[360px] flex flex-col border rounded-lg relative overflow-hidden',
+          isDragging && features.canMutate && features.upload && 'ring-2 ring-primary',
         )}
         onDragEnter={(e) => {
           if (!features.canMutate || !features.upload) return
+          if (e.dataTransfer?.types?.includes('application/x-file-browser')) return
           e.preventDefault()
           dragCounterRef.current++
           setIsDragging(true)
         }}
-        onDragLeave={() => {
+        onDragLeave={(e) => {
+          if (e.dataTransfer?.types?.includes('application/x-file-browser')) return
           dragCounterRef.current = Math.max(0, dragCounterRef.current - 1)
           if (dragCounterRef.current === 0) setIsDragging(false)
         }}
@@ -625,7 +825,7 @@ export function FileBrowser({
           if (entries.length) {
             try {
               await adapter.upload(entries, {
-                selectedPath,
+                selectedPath: selectedPath ?? (activeFocusedDir || null),
                 existingFiles: files,
                 onProgress: ({ percent }) => setUploadProgress(percent),
               })
@@ -639,7 +839,19 @@ export function FileBrowser({
           }
         }}
       >
-        <ScrollArea className="h-[360px] p-2">
+        {isDragging && features.canMutate && features.upload && (
+          <div
+            data-testid="file-browser-drop-overlay"
+            className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary bg-background/85 backdrop-blur-[1px]"
+          >
+            <CloudUpload className="h-8 w-8 text-primary" />
+            <p className="text-sm font-medium">Drop files or folders to upload</p>
+            <p className="text-xs text-muted-foreground">
+              Uploading to {dropUploadTarget ? `/${dropUploadTarget}` : 'Root'}
+            </p>
+          </div>
+        )}
+        <ScrollArea className="flex-1 min-h-[360px] max-h-[65vh] p-2">
           {renderTreeContent()}
         </ScrollArea>
       </div>

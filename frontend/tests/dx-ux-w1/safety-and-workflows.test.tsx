@@ -47,6 +47,41 @@ vi.mock('@/lib/api', async () => {
   }
 })
 
+vi.mock('@/components/code-editor', async () => {
+  const React = await import('react')
+  const MockCodeEditor = React.forwardRef(function MockCodeEditor(
+    props: {
+      value: string
+      onChange?: (val: string) => void
+      readOnly?: boolean
+      onSave?: () => void
+    },
+    ref: React.ForwardedRef<{ insertAtCursor: (text: string) => void }>,
+  ) {
+    React.useImperativeHandle(ref, () => ({
+      insertAtCursor: (text: string) => props.onChange?.(`${props.value}${text}`),
+    }))
+    return (
+      <textarea
+        data-testid="mock-code-editor"
+        value={props.value}
+        readOnly={props.readOnly}
+        onKeyDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+            e.preventDefault()
+            props.onSave?.()
+          }
+        }}
+        onChange={(e) => props.onChange?.(e.target.value)}
+      />
+    )
+  })
+  return {
+    CodeEditor: MockCodeEditor,
+    getLanguageFromFilename: (name: string) => (name.endsWith('.properties') ? 'properties' : 'yaml'),
+  }
+})
+
 vi.mock('@/lib/rpc', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/rpc')>()
   return {
@@ -427,17 +462,17 @@ describe('MultiConsole focused target, ServerFilesPanel unsaved/binary, and Snap
     renderWithProviders(<ServerFilesPanel serverId="srv-1" canMutate isGroupManaged={false} />)
     expect(await screen.findByText('server.properties')).toBeInTheDocument()
 
-    // Edit text file -> dirty -> Close prompts discard confirmation
+    // Edit text file in unified Monaco FileEditorDialog -> dirty -> Cancel prompts discard confirmation
     fireEvent.doubleClick(screen.getByText('server.properties'))
     const textarea = await screen.findByDisplayValue('motd=Old')
     fireEvent.change(textarea, { target: { value: 'motd=Edited' } })
     expect(screen.getByText('Unsaved')).toBeInTheDocument()
 
-    fireEvent.click(screen.getAllByRole('button', { name: /^Close$/i })[0]!)
-    expect(await screen.findByText('Discard unsaved changes?')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^Cancel$/i }))
+    expect(await screen.findByText('Discard changes?')).toBeInTheDocument()
 
     // Keep editing retains content, and Ctrl+S saves cleanly
-    fireEvent.click(screen.getByRole('button', { name: /Keep editing/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Keep Editing/i }))
     const keptTextarea = screen.getByDisplayValue('motd=Edited')
     apiMocks.put.mockResolvedValueOnce({ data: { success: true } })
     fireEvent.keyDown(keptTextarea, { key: 's', ctrlKey: true })
@@ -445,11 +480,12 @@ describe('MultiConsole focused target, ServerFilesPanel unsaved/binary, and Snap
       expect(toastMocks.success).toHaveBeenCalledWith('File saved')
     })
 
-    // Reopen, edit again, and Discard closes editor
+    // Close clean dialog, reopen, edit again, and Discard closes editor
+    fireEvent.click(screen.getByRole('button', { name: /^Close$/i }))
     fireEvent.doubleClick(screen.getByText('server.properties'))
     fireEvent.change(await screen.findByDisplayValue('motd=Old'), { target: { value: 'motd=Discard' } })
-    fireEvent.click(screen.getAllByRole('button', { name: /^Close$/i })[0]!)
-    fireEvent.click(await screen.findByRole('button', { name: /Discard changes/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^Cancel$/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Discard$/i }))
     expect(screen.queryByDisplayValue('motd=Discard')).not.toBeInTheDocument()
 
     // Binary file renders notice card with Download button instead of raw base64 text

@@ -134,3 +134,35 @@ export function countChildren(node: FileTreeNode): { files: number; folders: num
   walk(node)
   return { files, folders }
 }
+
+export function filterFileTree(
+  nodes: FileTreeNode[],
+  rawQuery: string,
+): { nodes: FileTreeNode[]; expandedPaths: Set<string> } {
+  const query = rawQuery.trim().toLowerCase()
+  const expandedPaths = new Set<string>()
+  if (!query) return { nodes, expandedPaths }
+
+  const filterNodes = (items: FileTreeNode[]): FileTreeNode[] => {
+    const matched: FileTreeNode[] = []
+    for (const node of items) {
+      const selfMatches =
+        node.name.toLowerCase().includes(query) || node.path.toLowerCase().includes(query)
+
+      if (node.isDirectory && node.children) {
+        const filteredChildren = filterNodes(node.children)
+        if (filteredChildren.length > 0) {
+          expandedPaths.add(node.path)
+          matched.push({ ...node, children: filteredChildren })
+        } else if (selfMatches) {
+          matched.push(node)
+        }
+      } else if (selfMatches) {
+        matched.push(node)
+      }
+    }
+    return matched
+  }
+
+  return { nodes: filterNodes(nodes), expandedPaths }
+}

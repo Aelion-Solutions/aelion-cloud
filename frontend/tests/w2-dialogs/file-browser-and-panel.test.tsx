@@ -9,6 +9,35 @@ import { renderWithProviders } from '../utils/render'
 import { getTestMocks } from '../vitest.mocks'
 import { installRadixDomMocks, makeFileAdapter } from './helpers'
 
+vi.mock('@/components/code-editor', async () => {
+  const React = await import('react')
+  const MockCodeEditor = React.forwardRef(function MockCodeEditor(
+    props: {
+      value: string
+      onChange?: (val: string) => void
+      readOnly?: boolean
+      onSave?: () => void
+    },
+    ref: React.ForwardedRef<{ insertAtCursor: (text: string) => void }>,
+  ) {
+    React.useImperativeHandle(ref, () => ({
+      insertAtCursor: (text: string) => props.onChange?.(`${props.value}${text}`),
+    }))
+    return (
+      <textarea
+        data-testid="mock-code-editor"
+        value={props.value}
+        readOnly={props.readOnly}
+        onChange={(e) => props.onChange?.(e.target.value)}
+      />
+    )
+  })
+  return {
+    CodeEditor: MockCodeEditor,
+    getLanguageFromFilename: (name: string) => (name.endsWith('.properties') ? 'properties' : 'yaml'),
+  }
+})
+
 describe('FileBrowser interactions, context menus, and drag-and-drop', () => {
   const { toastMocks } = getTestMocks()
 
@@ -182,7 +211,7 @@ describe('FileBrowser interactions, context menus, and drag-and-drop', () => {
     expect(toastMocks.success).toHaveBeenCalledWith('Moved')
 
     // External drag-and-drop file upload onto browser container
-    const dropZone = container.querySelector('.min-h-\\[320px\\]')!
+    const dropZone = screen.getByTestId('file-browser-dropzone')
     const droppedFile = new File(['abc'], 'drop.txt', { type: 'text/plain' })
     const externalDT = {
       types: ['Files'],
@@ -328,7 +357,7 @@ describe('ServerFilesPanel', () => {
       expect(toastMocks.success).toHaveBeenCalledWith('File created')
     })
 
-    // Double click editable file -> edit content -> save failure then save success
+    // Double click editable file -> edit content in Monaco FileEditorDialog -> save failure then save success
     fireEvent.doubleClick(screen.getByText('server.properties'))
     const textarea = (await screen.findByDisplayValue('motd=Hello')) as HTMLTextAreaElement
     fireEvent.change(textarea, { target: { value: 'motd=Updated' } })
@@ -336,7 +365,9 @@ describe('ServerFilesPanel', () => {
     apiMocks.put.mockRejectedValueOnce(new Error('save failed'))
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }))
     await waitFor(() => {
-      expect(toastMocks.error).toHaveBeenCalledWith('Failed to save file')
+      expect(toastMocks.error).toHaveBeenCalledWith('Save failed', {
+        description: 'Failed to save file',
+      })
     })
 
     apiMocks.put.mockResolvedValueOnce({ data: { success: true } })
@@ -349,6 +380,8 @@ describe('ServerFilesPanel', () => {
       })
       expect(toastMocks.success).toHaveBeenCalledWith('File saved')
     })
+
+    fireEvent.click(screen.getByRole('button', { name: /^Close$/i }))
 
     // Base64 encoded binary file renders binary notice card with Download button and no Save button
     fireEvent.doubleClick(screen.getByText('icon.txt'))
@@ -363,7 +396,9 @@ describe('ServerFilesPanel', () => {
     apiMocks.get.mockRejectedValueOnce(new Error('read err'))
     fireEvent.doubleClick(screen.getByText('server.properties'))
     await waitFor(() => {
-      expect(toastMocks.error).toHaveBeenCalledWith('Failed to open file')
+      expect(toastMocks.error).toHaveBeenCalledWith('Failed to load file', {
+        description: 'Failed to load file',
+      })
     })
   })
 
