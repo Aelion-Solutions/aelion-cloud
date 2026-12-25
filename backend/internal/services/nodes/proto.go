@@ -2,11 +2,23 @@ package nodes
 
 import (
 	"encoding/json"
+	"math"
 
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+func clampInt64ToInt32(v int64) int32 {
+	if v <= 0 {
+		return 0
+	}
+	if v > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int32(v)
+}
 
 func liveStatusProto(status *db.PersistedNodeStatus, isConnected bool) types.NodeLiveStatus {
 	if status != nil {
@@ -63,11 +75,50 @@ func ToProto(bundle *Bundle, isConnected bool, connection *Connection) *types.No
 		out.Tags = tags
 	}
 	if bundle.Resources != nil {
+		res := bundle.Resources
 		out.Resources = &types.NodeResources{
-			Cpu:    bundle.Resources.TotalCpuCores,
-			Memory: int32(bundle.Resources.TotalMemoryMb),
-			Disk:   int32(bundle.Resources.TotalDiskMb),
+			Cpu:    res.TotalCpuCores,
+			Memory: int32(res.TotalMemoryMb),
+			Disk:   clampInt64ToInt32(res.TotalDiskMb),
 		}
+		out.AllocatedResources = &types.NodeResources{
+			Cpu:    math.Max(0, res.AllocatedCpuCores),
+			Memory: clampInt64ToInt32(int64(res.AllocatedMemoryMb)),
+			Disk:   clampInt64ToInt32(res.AllocatedDiskMb),
+		}
+		if res.MaxAllocatableMemoryMb != nil {
+			v := *res.MaxAllocatableMemoryMb
+			out.MaxAllocatableRam = &v
+		}
+		if res.MaxAllocatableDiskMb != nil {
+			v := clampInt64ToInt32(*res.MaxAllocatableDiskMb)
+			out.MaxAllocatableDisk = &v
+		}
+		if res.MaxAllocatableCpuCores != nil {
+			v := *res.MaxAllocatableCpuCores
+			out.MaxAllocatableCores = &v
+		}
+		out.ReservedRam = 1024
+		if res.ReservedMemoryMb != 0 {
+			out.ReservedRam = res.ReservedMemoryMb
+		}
+		out.ReservedDisk = 10240
+		if res.ReservedDiskMb != 0 {
+			out.ReservedDisk = clampInt64ToInt32(res.ReservedDiskMb)
+		}
+		out.ReservedCores = 1.0
+		if res.ReservedCpuCores != 0 {
+			out.ReservedCores = res.ReservedCpuCores
+		}
+		out.PortRangeStart = 25565
+		if res.PortRangeStart != 0 {
+			out.PortRangeStart = res.PortRangeStart
+		}
+		out.PortRangeEnd = 25665
+		if res.PortRangeEnd != 0 {
+			out.PortRangeEnd = res.PortRangeEnd
+		}
+		out.ReservedPorts = common.Int32sFromJSON(res.ReservedPorts)
 	}
 	connected := isConnected
 	out.IsConnected = &connected

@@ -224,4 +224,27 @@ describe('DashboardPage & DashboardContent', () => {
     expect(screen.getByText('Failed to load capacity data')).toBeInTheDocument()
     expect(screen.getByText('Failed to load jobs')).toBeInTheDocument()
   })
+
+  it('computes dashboard Disk allocated against maxAllocatableDisk', async () => {
+    const nodes = [
+      makeDetailedNode({
+        id: 'node-1',
+        name: 'EU-01',
+        resources: { cpu: 16, memory: 32768, disk: 200_000 },
+        maxAllocatableDisk: 160_000,
+        allocatedResources: { cpu: 8, memory: 12288, disk: 80_000 },
+      }),
+    ]
+    apiMocks.get.mockImplementation(async (url: string) => {
+      if (url === '/api/nodes') return { data: { data: nodes } }
+      return { data: { data: [] } }
+    })
+
+    renderWithProviders(<DashboardPage />, { queryClient: createFastQueryClient() })
+
+    expect(await screen.findByText('Disk allocated')).toBeInTheDocument()
+    expect(
+      screen.getByText(`${(80_000).toLocaleString()} / ${(160_000).toLocaleString()} MB allocatable`),
+    ).toBeInTheDocument()
+  })
 })

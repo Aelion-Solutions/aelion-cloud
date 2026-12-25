@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { QueryClient } from '@tanstack/react-query'
 import {
+  buildHeartbeatAllocatedResourcesPatch,
   patchDashboardNodeLiveFields,
   removeGroupFromList,
   removeServerFromList,
@@ -290,5 +291,52 @@ describe('dashboard-panel-cache', () => {
     expect(patched?.allocatedResources.memory).toBe(3072)
     expect(patched?.resources.memoryWarningThreshold).toBe(85)
     expect(client.getDetail()?.hardware?.memory?.available).toBe(16000)
+  })
+
+  it('builds safe heartbeat allocatedResources patches without zeroing cached cpu/disk', () => {
+    expect(buildHeartbeatAllocatedResourcesPatch(undefined, 0)).toBeUndefined()
+    expect(buildHeartbeatAllocatedResourcesPatch({ cpu: 0, memory: 12288, disk: 0 }, 2)).toEqual({
+      memory: 12288,
+    })
+    expect(buildHeartbeatAllocatedResourcesPatch({ cpu: 0, memory: 0, disk: 0 }, 1)).toEqual({
+      memory: 0,
+    })
+    expect(buildHeartbeatAllocatedResourcesPatch({ cpu: 22, memory: 12288, disk: 112640 }, 2)).toEqual({
+      cpu: 22,
+      memory: 12288,
+      disk: 112640,
+    })
+    expect(buildHeartbeatAllocatedResourcesPatch({ cpu: 0, memory: 0, disk: 0 }, 0)).toEqual({
+      cpu: 0,
+      memory: 0,
+      disk: 0,
+    })
+
+    const node: NodeCardApiData = {
+      id: 'n1',
+      name: 'Node',
+      hostname: 'host',
+      status: null,
+      liveStatus: 'online',
+      resources: { cpu: 16, memory: 32768, disk: 204800 },
+      allocatedResources: { cpu: 22, memory: 12288, disk: 112640 },
+      tags: [],
+      reservedPorts: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      isConnected: true,
+    }
+    const client = createMemoryQueryClient([node])
+    patchDashboardNodeLiveFields(client, 'n1', {
+      allocatedResources: buildHeartbeatAllocatedResourcesPatch(
+        { cpu: 0, memory: 14336, disk: 0 },
+        3,
+      ),
+    })
+    expect(client.getNodes()[0]?.allocatedResources).toEqual({
+      cpu: 22,
+      memory: 14336,
+      disk: 112640,
+    })
   })
 })

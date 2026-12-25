@@ -244,8 +244,14 @@ export function upsertNodeInList(
   if (index === -1) {
     return [...current, node];
   }
+  const existing = current[index];
   const next = [...current];
-  next[index] = { ...next[index], ...node };
+  next[index] = {
+    ...existing,
+    ...node,
+    resources: { ...existing.resources, ...node.resources },
+    allocatedResources: { ...existing.allocatedResources, ...node.allocatedResources },
+  };
   return next;
 }
 
@@ -266,14 +272,47 @@ export function patchDashboardServerStatus<T extends ServerLike>(
   });
 }
 
+export type NodeLiveFieldsPatch = Omit<
+  Partial<NodeCardApiData>,
+  'resources' | 'allocatedResources'
+> & {
+  resources?: Partial<NodeCardApiData['resources']>
+  allocatedResources?: Partial<NodeCardApiData['allocatedResources']>
+}
+
+/**
+ * Builds a safe partial allocatedResources patch from a live heartbeat.
+ * Prevents raw daemon heartbeats (which report cpu=0, disk=0 while memory>0)
+ * from zeroing out panel-booked CPU and disk allocations.
+ */
+export function buildHeartbeatAllocatedResourcesPatch(
+  allocated: { cpu: number; memory: number; disk: number } | undefined,
+  runningServerCount = 0,
+): Partial<NodeCardApiData['allocatedResources']> | undefined {
+  if (!allocated) return undefined
+  const hasActiveLoad = allocated.memory > 0 || runningServerCount > 0
+  if (!hasActiveLoad) {
+    return {
+      cpu: allocated.cpu,
+      memory: allocated.memory,
+      disk: allocated.disk,
+    }
+  }
+  return {
+    memory: allocated.memory,
+    ...(allocated.cpu > 0 ? { cpu: allocated.cpu } : {}),
+    ...(allocated.disk > 0 ? { disk: allocated.disk } : {}),
+  }
+}
+
 export function patchDashboardNodeLiveFields(
   queryClient: QueryClient,
   nodeId: string,
-  patch: Partial<NodeCardApiData>,
+  patch: NodeLiveFieldsPatch,
 ): void {
   const cleanPatch = Object.fromEntries(
     Object.entries(patch).filter(([, value]) => value !== undefined),
-  ) as Partial<NodeCardApiData>
+  ) as NodeLiveFieldsPatch
 
   if (Object.keys(cleanPatch).length === 0) return
 

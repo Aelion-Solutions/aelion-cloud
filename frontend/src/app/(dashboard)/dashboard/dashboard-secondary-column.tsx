@@ -183,7 +183,7 @@ export function DashboardSecondaryColumn({
               <ResourceBar
                 label="Disk allocated"
                 percent={metrics.diskPercent}
-                caption={`${metrics.allocatedDisk.toLocaleString()} / ${metrics.totalDisk.toLocaleString()} MB`}
+                caption={`${metrics.allocatedDisk.toLocaleString()} / ${metrics.totalDisk.toLocaleString()} MB allocatable`}
                 icon={HardDrive}
               />
             ) : null}
