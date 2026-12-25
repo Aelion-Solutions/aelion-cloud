@@ -187,10 +187,11 @@ func (m *Middleware) RequireInteractiveSession(next http.Handler) http.Handler {
 					UserAgent: r.UserAgent(),
 				})
 			}
+			safePath := strings.ReplaceAll(strings.ReplaceAll(r.URL.Path, "\r", ""), "\n", "")
 			m.log.Warn("Interactive session required; API key rejected",
 				"userId", principal.UserID,
 				"username", principal.Username,
-				"path", r.URL.Path,
+				"path", safePath,
 				"method", r.Method,
 				"requestId", middleware.GetReqID(r.Context()),
 			)

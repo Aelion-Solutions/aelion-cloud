@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -392,7 +393,8 @@ func (s *Service) InvalidateUserAuth(ctx context.Context, userID string) {
 		return
 	}
 	if err := s.q.RevokeAllUserTokens(ctx, userID); err != nil {
-		s.log.Error("Failed to revoke user refresh tokens", "userId", userID, "error", err)
+		safeUserID := strings.ReplaceAll(strings.ReplaceAll(userID, "\r", ""), "\n", "")
+		s.log.Error("Failed to revoke user refresh tokens", "userId", safeUserID, "error", err)
 	}
 	auth.RevokeUserAuth(ctx, s.rdb, userID)
 }
