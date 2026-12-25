@@ -47,9 +47,18 @@ const validateUsername = (username: string): string | undefined => {
   return undefined
 }
 
+const isValidEmail = (email: string): boolean => {
+  if (/\s/.test(email)) return false
+  const atIndex = email.indexOf('@')
+  if (atIndex <= 0 || atIndex !== email.lastIndexOf('@')) return false
+  const domain = email.slice(atIndex + 1)
+  const dotIndex = domain.indexOf('.')
+  return dotIndex > 0 && domain.lastIndexOf('.') < domain.length - 1
+}
+
 const validateEmail = (email: string): string | undefined => {
   if (!email) return 'Email is required'
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'Invalid email address'
+  if (!isValidEmail(email)) return 'Invalid email address'
   return undefined
 }
 
@@ -153,7 +162,7 @@ export function CreateUserDialog({ open, onOpenChange }: CreateUserDialogProps) 
     },
     onSuccess: () => {
       toast.success('User created successfully')
-      queryClient.invalidateQueries({ queryKey: ['users'] })
+      void queryClient.invalidateQueries({ queryKey: ['users'] })
       onOpenChange(false)
       resetForm()
     },

@@ -79,7 +79,7 @@ function EditNodeDialogContent({ node, onOpenChange }: Pick<EditNodeDialogProps,
     },
     onSuccess: () => {
       toast.success('Node updated successfully')
-      queryClient.invalidateQueries({ queryKey: ['nodes'] })
+      void queryClient.invalidateQueries({ queryKey: ['nodes'] })
       onOpenChange(false)
     },
     onError: (error: unknown) => {
@@ -155,7 +155,7 @@ function EditNodeDialogContent({ node, onOpenChange }: Pick<EditNodeDialogProps,
                     type="number"
                     min={512}
                     value={formData.memory}
-                    onChange={(e) => setFormData({ ...formData, memory: parseInt(e.target.value) })}
+                    onChange={(e) => setFormData({ ...formData, memory: Number.parseInt(e.target.value) })}
                   />
                 </div>
 
@@ -166,7 +166,7 @@ function EditNodeDialogContent({ node, onOpenChange }: Pick<EditNodeDialogProps,
                     type="number"
                     min={1024}
                     value={formData.disk}
-                    onChange={(e) => setFormData({ ...formData, disk: parseInt(e.target.value) })}
+                    onChange={(e) => setFormData({ ...formData, disk: Number.parseInt(e.target.value) })}
                   />
                 </div>
               </div>

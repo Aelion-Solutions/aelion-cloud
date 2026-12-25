@@ -148,7 +148,7 @@ export function RolesTab({ enabled }: RolesTabProps) {
       return response.data
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['roles'] })
+      void queryClient.invalidateQueries({ queryKey: ['roles'] })
       toast.success('Role permissions updated')
       setHasChanges(false)
     },
@@ -163,7 +163,7 @@ export function RolesTab({ enabled }: RolesTabProps) {
       return response.data
     },
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['roles'] })
+      void queryClient.invalidateQueries({ queryKey: ['roles'] })
       toast.success('Role created successfully')
       setDialogOpen(false)
       setSelectedRole(data.data)
@@ -180,7 +180,7 @@ export function RolesTab({ enabled }: RolesTabProps) {
       return response.data
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['roles'] })
+      void queryClient.invalidateQueries({ queryKey: ['roles'] })
       toast.success('Role deleted successfully')
       setDeleteDialogOpen(false)
       setRoleToDelete(null)
@@ -219,9 +219,9 @@ export function RolesTab({ enabled }: RolesTabProps) {
       return response.data
     },
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['roles'] })
-      queryClient.invalidateQueries({ queryKey: ['role-users'] })
-      queryClient.invalidateQueries({ queryKey: ['users'] })
+      void queryClient.invalidateQueries({ queryKey: ['roles'] })
+      void queryClient.invalidateQueries({ queryKey: ['role-users'] })
+      void queryClient.invalidateQueries({ queryKey: ['users'] })
       toast.success(data.message || 'Users assigned successfully')
       setAssignUsersDialogOpen(false)
       setRoleForAssignment(null)
@@ -319,7 +319,7 @@ export function RolesTab({ enabled }: RolesTabProps) {
         color: formData.color,
         hierarchy: formData.hierarchy,
       }).then(() => {
-        queryClient.invalidateQueries({ queryKey: ['roles'] })
+        void queryClient.invalidateQueries({ queryKey: ['roles'] })
         toast.success('Role updated successfully')
         setDialogOpen(false)
       }).catch((error) => {
@@ -420,6 +420,8 @@ export function RolesTab({ enabled }: RolesTabProps) {
             {roles?.map((role) => (
               <div
                 key={role.id}
+                role="button"
+                tabIndex={0}
                 className={cn(
                   'flex items-center justify-between py-2 px-2 rounded-lg border cursor-pointer transition-colors',
                   selectedRole?.id === role.id
@@ -427,6 +429,12 @@ export function RolesTab({ enabled }: RolesTabProps) {
                     : 'border-transparent hover:bg-muted/50'
                 )}
                 onClick={() => handleSelectRole(role)}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault()
+                    handleSelectRole(role)
+                  }
+                }}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
@@ -681,7 +689,7 @@ export function RolesTab({ enabled }: RolesTabProps) {
                 min={1}
                 max={999}
                 value={formData.hierarchy}
-                onChange={(e) => setFormData({ ...formData, hierarchy: parseInt(e.target.value) })}
+                onChange={(e) => setFormData({ ...formData, hierarchy: Number.parseInt(e.target.value) })}
                 className="w-full"
               />
             </div>
@@ -773,10 +781,11 @@ export function RolesTab({ enabled }: RolesTabProps) {
               </div>
             ) : (
               availableUsers.map((user) => (
-                <div
+                <button
+                  type="button"
                   key={user.id}
                   className={cn(
-                    'flex items-center gap-3 p-2 rounded-md cursor-pointer transition-colors',
+                    'flex w-full text-left items-center gap-3 p-2 rounded-md cursor-pointer transition-colors',
                     selectedUserIds.includes(user.id)
                       ? 'bg-primary/10 border border-primary/30'
                       : 'hover:bg-muted/50'
@@ -806,7 +815,7 @@ export function RolesTab({ enabled }: RolesTabProps) {
                       )}
                     </div>
                   </div>
-                </div>
+                </button>
               ))
             )}
           </div>

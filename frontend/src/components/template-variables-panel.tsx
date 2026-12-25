@@ -75,32 +75,37 @@ export function TemplateVariablesPanel({ content, onInsert }: TemplateVariablesP
     return (
       <div
         className={cn(
-          'group flex items-start gap-3 p-2 rounded-lg hover:bg-accent/50 transition-colors cursor-pointer',
+          'group flex items-start gap-3 p-2 rounded-lg hover:bg-accent/50 transition-colors',
           isUsed && 'bg-primary/5'
         )}
-        onClick={() => handleInsert(variable.placeholder)}
       >
-        <div className="mt-0.5">
-          <Icon className="h-4 w-4 text-muted-foreground" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <code className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded">
-              {variable.placeholder}
-            </code>
-            {isUsed && (
-              <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
-                In use
-              </Badge>
-            )}
+        <button
+          type="button"
+          className="flex flex-1 items-start gap-3 min-w-0 text-left cursor-pointer bg-transparent border-0 p-0"
+          onClick={() => handleInsert(variable.placeholder)}
+        >
+          <div className="mt-0.5">
+            <Icon className="h-4 w-4 text-muted-foreground" />
           </div>
-          <p className="text-xs text-muted-foreground mt-1 line-clamp-1">
-            {variable.description}
-          </p>
-          <p className="text-[10px] text-muted-foreground/70 mt-0.5">
-            Example: <span className="font-mono">{variable.example}</span>
-          </p>
-        </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <code className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded">
+                {variable.placeholder}
+              </code>
+              {isUsed && (
+                <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+                  In use
+                </Badge>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground mt-1 line-clamp-1">
+              {variable.description}
+            </p>
+            <p className="text-[10px] text-muted-foreground/70 mt-0.5">
+              Example: <span className="font-mono">{variable.example}</span>
+            </p>
+          </div>
+        </button>
         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
           <Tooltip>
             <TooltipTrigger asChild>
@@ -110,7 +115,7 @@ export function TemplateVariablesPanel({ content, onInsert }: TemplateVariablesP
                 className="h-6 w-6"
                 onClick={(e) => {
                   e.stopPropagation()
-                  handleCopy(variable.placeholder, variable.name)
+                  void handleCopy(variable.placeholder, variable.name)
                 }}
               >
                 {copiedVar === variable.name ? (

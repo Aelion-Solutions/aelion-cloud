@@ -62,7 +62,7 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
     },
     onSuccess: (response) => {
       toast.success('Node created successfully')
-      queryClient.invalidateQueries({ queryKey: ['nodes'] })
+      void queryClient.invalidateQueries({ queryKey: ['nodes'] })
       setCreatedNode(response.data)
       // Auto-generate registration token
       generateToken.mutate(response.data.id)
@@ -192,7 +192,7 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
                       type="number"
                       min={512}
                       value={formData.memory}
-                      onChange={(e) => setFormData({ ...formData, memory: parseInt(e.target.value) })}
+                      onChange={(e) => setFormData({ ...formData, memory: Number.parseInt(e.target.value) })}
                     />
                   </div>
 
@@ -203,7 +203,7 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
                       type="number"
                       min={1024}
                       value={formData.disk}
-                      onChange={(e) => setFormData({ ...formData, disk: parseInt(e.target.value) })}
+                      onChange={(e) => setFormData({ ...formData, disk: Number.parseInt(e.target.value) })}
                     />
                   </div>
                 </div>

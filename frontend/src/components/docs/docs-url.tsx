@@ -16,17 +16,62 @@ type UrlToken =
   | { kind: 'query'; value: string }
   | { kind: 'plain'; value: string }
 
-const URL_RE =
-  /^(https?)(:\/\/)([^/:?#]+)(?::(\d+))?([^?#]*)(\?[^#]*)?(#.*)?$/i
-
 export function tokenizeUrl(raw: string): UrlToken[] {
   const value = raw.trim()
-  const match = URL_RE.exec(value)
-  if (!match) {
+  const lower = value.toLowerCase()
+  let schemeLen = 0
+  if (lower.startsWith('https://')) {
+    schemeLen = 5
+  } else if (lower.startsWith('http://')) {
+    schemeLen = 4
+  } else {
     return [{ kind: 'plain', value }]
   }
 
-  const [, scheme, slashes, host, port, path, query, hash] = match
+  const scheme = value.slice(0, schemeLen)
+  const slashes = '://'
+  let pos = schemeLen + 3
+
+  const hostStart = pos
+  while (pos < value.length && !'/:?#'.includes(value[pos])) {
+    pos++
+  }
+  if (pos === hostStart) {
+    return [{ kind: 'plain', value }]
+  }
+  const host = value.slice(hostStart, pos)
+
+  let port = ''
+  if (pos < value.length && value[pos] === ':') {
+    const portStart = pos + 1
+    let portEnd = portStart
+    while (portEnd < value.length && value[portEnd] >= '0' && value[portEnd] <= '9') {
+      portEnd++
+    }
+    if (portEnd === portStart) {
+      return [{ kind: 'plain', value }]
+    }
+    port = value.slice(portStart, portEnd)
+    pos = portEnd
+  }
+
+  const pathStart = pos
+  while (pos < value.length && value[pos] !== '?' && value[pos] !== '#') {
+    pos++
+  }
+  const path = value.slice(pathStart, pos)
+
+  let query = ''
+  if (pos < value.length && value[pos] === '?') {
+    const queryStart = pos
+    while (pos < value.length && value[pos] !== '#') {
+      pos++
+    }
+    query = value.slice(queryStart, pos)
+  }
+
+  const hash = pos < value.length ? value.slice(pos) : ''
+
   const tokens: UrlToken[] = [
     { kind: 'scheme', value: scheme },
     { kind: 'sep', value: slashes },

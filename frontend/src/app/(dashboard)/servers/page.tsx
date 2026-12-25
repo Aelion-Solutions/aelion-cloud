@@ -281,7 +281,7 @@ export default function ServersPage() {
         },
       })
       toast.success(`Server ${action} initiated`)
-      refetch()
+      void refetch()
     } catch (error: unknown) {
       toast.error(`Failed to ${action} server: ${getApiErrorMessage(error, `Failed to ${action} server`)}`)
     }
@@ -322,7 +322,7 @@ export default function ServersPage() {
       if (level === 'error') toast.error(summary)
       else if (level === 'message') toast.message(summary)
       else toast.success(summary)
-      refetch()
+      void refetch()
     } finally {
       setBulkBusy(false)
     }

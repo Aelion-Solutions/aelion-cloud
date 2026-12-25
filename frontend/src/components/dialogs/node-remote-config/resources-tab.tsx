@@ -124,7 +124,7 @@ export function ResourcesTab({ config, onUpdate }: ResourcesTabProps) {
             max={25}
             placeholder="17"
             value={config.java?.preferredVersion ?? ''}
-            onChange={(e) => onUpdate('java', 'preferredVersion', e.target.value ? parseInt(e.target.value) : undefined)}
+            onChange={(e) => onUpdate('java', 'preferredVersion', e.target.value ? Number.parseInt(e.target.value) : undefined)}
           />
           <p className="text-xs text-muted-foreground">
             Leave empty to use any available version

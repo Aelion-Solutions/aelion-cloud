@@ -80,7 +80,7 @@ export function SecurityTab({ enabled }: SecurityTabProps) {
                 id="sessionTimeout"
                 type="number"
                 value={security.sessionTimeout}
-                onChange={(e) => handleChange('sessionTimeout', parseInt(e.target.value) || 15)}
+                onChange={(e) => handleChange('sessionTimeout', Number.parseInt(e.target.value) || 15)}
                 placeholder="15"
               />
             </div>
@@ -90,7 +90,7 @@ export function SecurityTab({ enabled }: SecurityTabProps) {
                 id="refreshTokenDays"
                 type="number"
                 value={security.refreshTokenDays}
-                onChange={(e) => handleChange('refreshTokenDays', parseInt(e.target.value) || 7)}
+                onChange={(e) => handleChange('refreshTokenDays', Number.parseInt(e.target.value) || 7)}
                 placeholder="7"
               />
             </div>
@@ -103,7 +103,7 @@ export function SecurityTab({ enabled }: SecurityTabProps) {
                 id="maxLoginAttempts"
                 type="number"
                 value={security.maxLoginAttempts}
-                onChange={(e) => handleChange('maxLoginAttempts', parseInt(e.target.value) || 5)}
+                onChange={(e) => handleChange('maxLoginAttempts', Number.parseInt(e.target.value) || 5)}
                 placeholder="5"
               />
             </div>
@@ -113,7 +113,7 @@ export function SecurityTab({ enabled }: SecurityTabProps) {
                 id="lockoutDuration"
                 type="number"
                 value={security.lockoutDuration}
-                onChange={(e) => handleChange('lockoutDuration', parseInt(e.target.value) || 15)}
+                onChange={(e) => handleChange('lockoutDuration', Number.parseInt(e.target.value) || 15)}
                 placeholder="15"
               />
             </div>

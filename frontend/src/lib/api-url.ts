@@ -1,7 +1,15 @@
 import { config } from '@/config'
 
+function trimTrailingSlashes(value: string): string {
+  let end = value.length
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end--
+  }
+  return value.slice(0, end)
+}
+
 function toAbsoluteApiUrl(path: string, baseUrl: string): string {
-  return new URL(path, `${baseUrl.replace(/\/+$/, '')}/`).toString()
+  return new URL(path, `${trimTrailingSlashes(baseUrl)}/`).toString()
 }
 
 export function buildApiUrl(path: `/${string}`): string {

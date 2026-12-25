@@ -23,7 +23,7 @@ export function PerformanceTab({ config, onUpdate }: RemoteConfigTabProps) {
             min={5}
             max={120}
             value={Math.round((config.heartbeat?.interval ?? 30000) / 1000)}
-            onChange={(e) => onUpdate('heartbeat', 'interval', parseInt(e.target.value) * 1000)}
+            onChange={(e) => onUpdate('heartbeat', 'interval', Number.parseInt(e.target.value) * 1000)}
           />
           <p className="text-xs text-muted-foreground">
             How often the daemon reports status
@@ -38,7 +38,7 @@ export function PerformanceTab({ config, onUpdate }: RemoteConfigTabProps) {
             min={30}
             max={300}
             value={Math.round((config.heartbeat?.timeout ?? 90000) / 1000)}
-            onChange={(e) => onUpdate('heartbeat', 'timeout', parseInt(e.target.value) * 1000)}
+            onChange={(e) => onUpdate('heartbeat', 'timeout', Number.parseInt(e.target.value) * 1000)}
           />
           <p className="text-xs text-muted-foreground">
             Node marked offline after this many seconds without heartbeat
@@ -62,7 +62,7 @@ export function PerformanceTab({ config, onUpdate }: RemoteConfigTabProps) {
             min={100}
             max={10000}
             value={config.console?.bufferSize ?? 1000}
-            onChange={(e) => onUpdate('console', 'bufferSize', parseInt(e.target.value))}
+            onChange={(e) => onUpdate('console', 'bufferSize', Number.parseInt(e.target.value))}
           />
           <p className="text-xs text-muted-foreground">
             Number of console lines to keep in memory
@@ -77,7 +77,7 @@ export function PerformanceTab({ config, onUpdate }: RemoteConfigTabProps) {
             min={50}
             max={1000}
             value={config.console?.flushInterval ?? 100}
-            onChange={(e) => onUpdate('console', 'flushInterval', parseInt(e.target.value))}
+            onChange={(e) => onUpdate('console', 'flushInterval', Number.parseInt(e.target.value))}
           />
           <p className="text-xs text-muted-foreground">
             How often to send console output batches

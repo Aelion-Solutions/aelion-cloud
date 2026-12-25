@@ -274,8 +274,8 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
     },
     onSuccess: () => {
       toast.success('Server creation started. Track progress in Jobs.')
-      queryClient.invalidateQueries({ queryKey: ['servers'] })
-      queryClient.invalidateQueries({ queryKey: ['jobs'] })
+      void queryClient.invalidateQueries({ queryKey: ['servers'] })
+      void queryClient.invalidateQueries({ queryKey: ['jobs'] })
     },
     onError: (error: unknown) => {
       const message = (error as { response?: { data?: { error?: { message?: string } } } })
@@ -332,13 +332,13 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
       }
     }
     
-    if (isNaN(formData.memory) || formData.memory < 512) {
+    if (Number.isNaN(formData.memory) || formData.memory < 512) {
       newErrors.memory = 'Memory must be at least 512 MB'
     } else if (formData.memory > resolvedMaxMemory) {
       newErrors.memory = `Memory cannot exceed ${resolvedMaxMemory} MB`
     }
     
-    if (isNaN(formData.maxPlayers) || formData.maxPlayers < 1) {
+    if (Number.isNaN(formData.maxPlayers) || formData.maxPlayers < 1) {
       newErrors.maxPlayers = 'Max players must be at least 1'
     } else if (formData.maxPlayers > 1000) {
       newErrors.maxPlayers = 'Max players cannot exceed 1000'

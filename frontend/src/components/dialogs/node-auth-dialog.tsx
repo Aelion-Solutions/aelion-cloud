@@ -84,7 +84,7 @@ export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps
     onSuccess: (data) => {
       setGeneratedToken(data)
       toast.success('Registration token generated')
-      refetchStatus()
+      void refetchStatus()
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to generate token'))
@@ -99,8 +99,8 @@ export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps
     onSuccess: () => {
       toast.success('Node registration revoked')
       setGeneratedToken(null)
-      queryClient.invalidateQueries({ queryKey: ['nodes'] })
-      refetchStatus()
+      void queryClient.invalidateQueries({ queryKey: ['nodes'] })
+      void refetchStatus()
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to revoke registration'))

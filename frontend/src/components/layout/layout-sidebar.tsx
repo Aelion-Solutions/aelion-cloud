@@ -311,8 +311,10 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
       </aside>
 
       {isMobileMenuOpen && (
-        <div
-          className="fixed inset-0 bg-black/50 z-30 lg:hidden"
+        <button
+          type="button"
+          aria-label="Close navigation menu"
+          className="fixed inset-0 bg-black/50 z-30 lg:hidden border-0 p-0 cursor-default"
           onClick={() => setIsMobileMenuOpen(false)}
         />
       )}

@@ -69,7 +69,7 @@ export class UIErrorBoundary extends Component<Props, State> {
 
   scheduleAutoRetry = () => {
     this.retryTimeoutRef = setTimeout(() => {
-      this.handleRetry()
+      void this.handleRetry()
     }, 3000)
   }
 
@@ -87,22 +87,22 @@ export class UIErrorBoundary extends Component<Props, State> {
         // UI server is back, reload the page to get fresh chunks
         window.location.reload()
       } else {
-        this.setState({ 
-          isRetrying: false, 
-          retryCount: this.state.retryCount + 1 
-        })
+        this.setState((prev) => ({
+          isRetrying: false,
+          retryCount: prev.retryCount + 1,
+        }))
       }
     } catch {
-      this.setState({ 
-        isRetrying: false, 
-        retryCount: this.state.retryCount + 1 
-      })
+      this.setState((prev) => ({
+        isRetrying: false,
+        retryCount: prev.retryCount + 1,
+      }))
     }
   }
 
   handleHardRefresh = () => {
     // Force a hard refresh to clear any cached chunks
-    window.location.href = window.location.href
+    window.location.reload()
   }
 
   render() {

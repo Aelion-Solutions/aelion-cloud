@@ -16,7 +16,7 @@ export function CopyButton({ value, label = 'Copy to clipboard', className }: Co
   const [copied, setCopied] = useState(false)
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(value)
+    void navigator.clipboard.writeText(value)
     toast.success('Copied to clipboard')
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)

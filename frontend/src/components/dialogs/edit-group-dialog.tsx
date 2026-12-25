@@ -232,7 +232,7 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
     },
     onSuccess: () => {
       toast.success('Server group updated successfully')
-      queryClient.invalidateQueries({ queryKey: ['groups'] })
+      void queryClient.invalidateQueries({ queryKey: ['groups'] })
       onOpenChange(false)
     },
     onError: (error: unknown) => {
@@ -454,7 +454,7 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
                         type="number"
                         min={0}
                         value={formData.minInstances}
-                        onChange={(e) => setFormData({ ...formData, minInstances: parseInt(e.target.value) || 0 })}
+                        onChange={(e) => setFormData({ ...formData, minInstances: Number.parseInt(e.target.value) || 0 })}
                       />
                       <p className="text-xs text-muted-foreground">Never scale below this</p>
                     </div>
@@ -465,7 +465,7 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
                         type="number"
                         min={1}
                         value={formData.maxInstances}
-                        onChange={(e) => setFormData({ ...formData, maxInstances: parseInt(e.target.value) || 1 })}
+                        onChange={(e) => setFormData({ ...formData, maxInstances: Number.parseInt(e.target.value) || 1 })}
                       />
                       <p className="text-xs text-muted-foreground">Never scale above this</p>
                     </div>
@@ -478,7 +478,7 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
                       type="number"
                       min={0}
                       value={formData.minNonEmpty}
-                      onChange={(e) => setFormData({ ...formData, minNonEmpty: parseInt(e.target.value) || 0 })}
+                      onChange={(e) => setFormData({ ...formData, minNonEmpty: Number.parseInt(e.target.value) || 0 })}
                     />
                     <p className="text-xs text-muted-foreground">Keep at least this many servers with active players</p>
                   </div>
@@ -492,7 +492,7 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
                         min={1}
                         max={100}
                         value={formData.scaleUpThreshold}
-                        onChange={(e) => setFormData({ ...formData, scaleUpThreshold: parseInt(e.target.value) || 75 })}
+                        onChange={(e) => setFormData({ ...formData, scaleUpThreshold: Number.parseInt(e.target.value) || 75 })}
                       />
                       <p className="text-xs text-muted-foreground">Add servers above this %</p>
                     </div>
@@ -504,7 +504,7 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
                         min={0}
                         max={99}
                         value={formData.scaleDownThreshold}
-                        onChange={(e) => setFormData({ ...formData, scaleDownThreshold: parseInt(e.target.value) || 25 })}
+                        onChange={(e) => setFormData({ ...formData, scaleDownThreshold: Number.parseInt(e.target.value) || 25 })}
                       />
                       <p className="text-xs text-muted-foreground">Remove servers below this %</p>
                     </div>
@@ -518,7 +518,7 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
                         type="number"
                         min={30}
                         value={formData.evaluationPeriod}
-                        onChange={(e) => setFormData({ ...formData, evaluationPeriod: parseInt(e.target.value) || 60 })}
+                        onChange={(e) => setFormData({ ...formData, evaluationPeriod: Number.parseInt(e.target.value) || 60 })}
                       />
                       <p className="text-xs text-muted-foreground">Time before scaling decision</p>
                     </div>
@@ -529,7 +529,7 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
                         type="number"
                         min={30}
                         value={formData.cooldownPeriod}
-                        onChange={(e) => setFormData({ ...formData, cooldownPeriod: parseInt(e.target.value) || 60 })}
+                        onChange={(e) => setFormData({ ...formData, cooldownPeriod: Number.parseInt(e.target.value) || 60 })}
                       />
                       <p className="text-xs text-muted-foreground">Wait between scale actions</p>
                     </div>
@@ -543,7 +543,7 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
                         type="number"
                         min={1}
                         value={formData.scaleUpIncrement}
-                        onChange={(e) => setFormData({ ...formData, scaleUpIncrement: parseInt(e.target.value) || 1 })}
+                        onChange={(e) => setFormData({ ...formData, scaleUpIncrement: Number.parseInt(e.target.value) || 1 })}
                       />
                       <p className="text-xs text-muted-foreground">Servers to add at once</p>
                     </div>
@@ -554,7 +554,7 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
                         type="number"
                         min={1}
                         value={formData.scaleDownIncrement}
-                        onChange={(e) => setFormData({ ...formData, scaleDownIncrement: parseInt(e.target.value) || 1 })}
+                        onChange={(e) => setFormData({ ...formData, scaleDownIncrement: Number.parseInt(e.target.value) || 1 })}
                       />
                       <p className="text-xs text-muted-foreground">Servers to remove at once</p>
                     </div>

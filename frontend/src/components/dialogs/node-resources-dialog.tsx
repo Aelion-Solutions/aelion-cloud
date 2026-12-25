@@ -115,8 +115,8 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
   const portCount = formData.portRangeEnd - formData.portRangeStart + 1
   const reservedPortsArray = formData.reservedPorts
     .split(',')
-    .map(p => parseInt(p.trim()))
-    .filter(p => !isNaN(p))
+    .map(p => Number.parseInt(p.trim()))
+    .filter(p => !Number.isNaN(p))
 
   const updateMutation = useMutation({
     mutationFn: async (data: typeof formData) => {
@@ -139,8 +139,8 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
     },
     onSuccess: () => {
       toast.success('Node resources updated')
-      queryClient.invalidateQueries({ queryKey: ['node', node.id] })
-      queryClient.invalidateQueries({ queryKey: ['nodes'] })
+      void queryClient.invalidateQueries({ queryKey: ['node', node.id] })
+      void queryClient.invalidateQueries({ queryKey: ['nodes'] })
       onOpenChange(false)
     },
     onError: (error: unknown) => {
@@ -318,7 +318,7 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
                       min={256}
                       max={8192}
                       value={formData.reservedRam}
-                      onChange={(e) => setFormData({ ...formData, reservedRam: parseInt(e.target.value) || 1024 })}
+                      onChange={(e) => setFormData({ ...formData, reservedRam: Number.parseInt(e.target.value) || 1024 })}
                     />
                     <p className="text-xs text-muted-foreground">Recommended: 1024 MB (1 GB) minimum for OS</p>
                   </div>
@@ -331,7 +331,7 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
                       min={1024}
                       max={102400}
                       value={formData.reservedDisk}
-                      onChange={(e) => setFormData({ ...formData, reservedDisk: parseInt(e.target.value) || 10240 })}
+                      onChange={(e) => setFormData({ ...formData, reservedDisk: Number.parseInt(e.target.value) || 10240 })}
                     />
                     <p className="text-xs text-muted-foreground">Recommended: 10240 MB (10 GB) minimum for OS and daemon</p>
                   </div>
@@ -345,7 +345,7 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
                       max={4}
                       step={0.5}
                       value={formData.reservedCores}
-                      onChange={(e) => setFormData({ ...formData, reservedCores: parseFloat(e.target.value) || 1 })}
+                      onChange={(e) => setFormData({ ...formData, reservedCores: Number.parseFloat(e.target.value) || 1 })}
                     />
                     <p className="text-xs text-muted-foreground">Recommended: 1 core minimum for OS operations</p>
                   </div>
@@ -372,7 +372,7 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
                         min={1024}
                         max={65535}
                         value={formData.portRangeStart}
-                        onChange={(e) => setFormData({ ...formData, portRangeStart: parseInt(e.target.value) || 25565 })}
+                        onChange={(e) => setFormData({ ...formData, portRangeStart: Number.parseInt(e.target.value) || 25565 })}
                       />
                     </div>
                     <div className="grid gap-2">
@@ -383,7 +383,7 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
                         min={1024}
                         max={65535}
                         value={formData.portRangeEnd}
-                        onChange={(e) => setFormData({ ...formData, portRangeEnd: parseInt(e.target.value) || 25665 })}
+                        onChange={(e) => setFormData({ ...formData, portRangeEnd: Number.parseInt(e.target.value) || 25665 })}
                       />
                     </div>
                   </div>

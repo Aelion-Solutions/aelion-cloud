@@ -61,8 +61,8 @@ export function CapacityDrainDialog({ group, open, onOpenChange }: CapacityDrain
           return current.map((item) => (item.id === updated.id ? { ...item, ...updated } : item))
         })
       }
-      queryClient.invalidateQueries({ queryKey: ['groups'] })
-      queryClient.invalidateQueries({ queryKey: ['servers'] })
+      void queryClient.invalidateQueries({ queryKey: ['groups'] })
+      void queryClient.invalidateQueries({ queryKey: ['servers'] })
       toast.success('Capacity drain started', {
         description: lobby
           ? 'Lobby players will be kicked; empty servers stop and delete.'

@@ -247,7 +247,7 @@ function handleSessionExpired() {
   const store = useAuthStore.getState()
   if (store.isAuthenticated) {
     toast.error('Your session has expired. Please log in again.')
-    store.logout()
+    void store.logout()
     // Force redirect to login with current path
     if (typeof window !== 'undefined') {
       const currentPath = window.location.pathname

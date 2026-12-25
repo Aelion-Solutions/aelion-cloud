@@ -132,7 +132,7 @@ export function ApiKeysManagerTab({ enabled = true }: ApiKeysManagerTabProps) {
       await api.delete(`/api/users/api-keys/${keyId}`);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin', 'api-keys'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'api-keys'] });
       setKeyToDelete(null);
       toast.success('API key deleted successfully');
     },
@@ -151,7 +151,7 @@ export function ApiKeysManagerTab({ enabled = true }: ApiKeysManagerTabProps) {
       return data.data as CreatedAdminApiKey;
     },
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['admin', 'api-keys'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'api-keys'] });
       setNewlyCreatedKey(data);
       setCreateDialogOpen(false);
       setNewKeyName('');

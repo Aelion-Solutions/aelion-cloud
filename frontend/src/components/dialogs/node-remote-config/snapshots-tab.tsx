@@ -29,7 +29,7 @@ export function SnapshotsTab({ config, onUpdate }: RemoteConfigTabProps) {
           min={1}
           max={168}
           value={Math.round((config.backups?.interval ?? 86400000) / 3600000)}
-          onChange={(e) => onUpdate('backups', 'interval', parseInt(e.target.value) * 3600000)}
+          onChange={(e) => onUpdate('backups', 'interval', Number.parseInt(e.target.value) * 3600000)}
           disabled={!config.backups?.autoBackup}
         />
       </div>
@@ -42,7 +42,7 @@ export function SnapshotsTab({ config, onUpdate }: RemoteConfigTabProps) {
           min={1}
           max={50}
           value={config.backups?.maxBackups ?? 5}
-          onChange={(e) => onUpdate('backups', 'maxBackups', parseInt(e.target.value))}
+          onChange={(e) => onUpdate('backups', 'maxBackups', Number.parseInt(e.target.value))}
         />
       </div>
 

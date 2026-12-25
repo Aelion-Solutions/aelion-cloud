@@ -116,7 +116,7 @@ export function validateJson(content: string): ValidationResult {
     let column = 1
     
     if (match) {
-      const pos = parseInt(match[1])
+      const pos = Number.parseInt(match[1])
       const beforeError = content.substring(0, pos)
       line = (beforeError.match(/\n/g) || []).length + 1
       column = pos - beforeError.lastIndexOf('\n')
@@ -336,8 +336,8 @@ export function validateServerProperties(content: string): ValidationResult {
         break
         
       case 'integer':
-        const num = parseInt(value, 10)
-        if (isNaN(num)) {
+        const num = Number.parseInt(value, 10)
+        if (Number.isNaN(num)) {
           errors.push({
             line: lineNum,
             message: `"${key}" must be a number, got "${value}"`,
@@ -405,7 +405,7 @@ export function validateSpigotYml(content: string): ValidationResult {
   if (content.includes('mob-spawn-range:')) {
     const match = content.match(/mob-spawn-range:\s*(\d+)/)
     if (match) {
-      const range = parseInt(match[1])
+      const range = Number.parseInt(match[1])
       if (range > 8) {
         warnings.push({
           message: `mob-spawn-range is ${range} - high values may impact performance`,
@@ -418,7 +418,7 @@ export function validateSpigotYml(content: string): ValidationResult {
   if (content.includes('entity-activation-range:')) {
     // Check if values are very high
     const monstersMatch = content.match(/monsters:\s*(\d+)/)
-    if (monstersMatch && parseInt(monstersMatch[1]) > 32) {
+    if (monstersMatch && Number.parseInt(monstersMatch[1]) > 32) {
       warnings.push({
         message: 'Monster activation range is high - may impact performance',
         suggestion: 'Consider reducing monster activation range'
@@ -455,7 +455,7 @@ export function validateBukkitYml(content: string): ValidationResult {
   // Check spawn limits
   if (content.includes('spawn-limits:')) {
     const monstersMatch = content.match(/monsters:\s*(\d+)/)
-    if (monstersMatch && parseInt(monstersMatch[1]) > 100) {
+    if (monstersMatch && Number.parseInt(monstersMatch[1]) > 100) {
       warnings.push({
         message: 'Monster spawn limit is very high',
         suggestion: 'Consider reducing monster spawn limit for better performance'
@@ -466,7 +466,7 @@ export function validateBukkitYml(content: string): ValidationResult {
   // Check ticks-per settings
   if (content.includes('ticks-per:')) {
     const monsterSpawnsMatch = content.match(/monster-spawns:\s*(\d+)/)
-    if (monsterSpawnsMatch && parseInt(monsterSpawnsMatch[1]) < 2) {
+    if (monsterSpawnsMatch && Number.parseInt(monsterSpawnsMatch[1]) < 2) {
       warnings.push({
         message: 'Monster spawns tick rate is very low - may impact performance',
         suggestion: 'Consider increasing monster-spawns ticks-per value'
@@ -509,7 +509,7 @@ export function validateVelocityToml(content: string): ValidationResult {
       if (value && !value.startsWith('"') && !value.startsWith("'") && 
           !value.startsWith('[') && !value.startsWith('{') &&
           value !== 'true' && value !== 'false' && 
-          isNaN(Number(value))) {
+          Number.isNaN(Number(value))) {
         warnings.push({
           line: lineNum,
           message: `String value should be quoted: ${key}`,

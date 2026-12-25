@@ -56,7 +56,9 @@ describe('normalizeServersFromApi', () => {
     expect(normalizeServersFromApi(null)).toEqual([])
     expect(normalizeServersFromApi(undefined)).toEqual([])
 
-    const [server] = normalizeServersFromApi([{ status: 'stopped' }])
+    const [server] = normalizeServersFromApi<{ status: string | ServerStatus }>([
+      { status: 'stopped' },
+    ])
     expect(server.status).toBe(ServerStatus.STOPPED)
     expect(server.statusRaw).toBe('stopped')
   })

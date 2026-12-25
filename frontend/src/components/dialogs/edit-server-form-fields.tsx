@@ -174,7 +174,7 @@ export function EditServerFormFields({
           min={1024}
           max={65535}
           value={formData.port}
-          onChange={(e) => setFormData({ ...formData, port: parseInt(e.target.value) || 0 })}
+          onChange={(e) => setFormData({ ...formData, port: Number.parseInt(e.target.value) || 0 })}
         />
         <p className="text-xs text-muted-foreground">
           Changing port requires a server restart. JVM args and lifecycle toggles live under the Advanced tab.

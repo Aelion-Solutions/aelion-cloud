@@ -56,8 +56,8 @@ export function NodeMigrationDialog({ node, open, onOpenChange }: NodeMigrationD
     },
     onSuccess: (data) => {
       setMigrationResult(data)
-      queryClient.invalidateQueries({ queryKey: ['nodes'] })
-      queryClient.invalidateQueries({ queryKey: ['node', node.id] })
+      void queryClient.invalidateQueries({ queryKey: ['nodes'] })
+      void queryClient.invalidateQueries({ queryKey: ['node', node.id] })
       toast.success('Migration initiated! Use the new token to register the daemon.')
     },
     onError: (error: unknown) => {

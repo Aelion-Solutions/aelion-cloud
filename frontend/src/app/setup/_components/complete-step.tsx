@@ -43,7 +43,7 @@ export function CompleteStep({ setupComplete, goToLogin }: CompleteStepProps) {
   const [passwordCopied, setPasswordCopied] = useState(false)
 
   const copyPassword = () => {
-    navigator.clipboard.writeText(setupComplete.admin.password)
+    void navigator.clipboard.writeText(setupComplete.admin.password)
     setPasswordCopied(true)
     setTimeout(() => setPasswordCopied(false), 2000)
   }

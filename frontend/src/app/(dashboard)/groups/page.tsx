@@ -162,7 +162,7 @@ export default function GroupsPage() {
       await api.put(`/api/groups/${groupId}`, { status: resume ? 'active' : 'paused' })
     },
     onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['groups'] })
+      void queryClient.invalidateQueries({ queryKey: ['groups'] })
       toast.success(variables.resume ? 'Scaling resumed' : 'Scaling paused')
     },
     onError: (mutationError: unknown) => {
@@ -184,8 +184,8 @@ export default function GroupsPage() {
           return current.map((item) => (item.id === updated.id ? { ...item, ...updated } : item))
         })
       }
-      queryClient.invalidateQueries({ queryKey: ['groups'] })
-      queryClient.invalidateQueries({ queryKey: ['servers'] })
+      void queryClient.invalidateQueries({ queryKey: ['groups'] })
+      void queryClient.invalidateQueries({ queryKey: ['servers'] })
       toast.success('Capacity drain cancelled')
     },
     onError: (mutationError: unknown) => {
@@ -202,8 +202,8 @@ export default function GroupsPage() {
       return response.data.data
     },
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['groups'] })
-      queryClient.invalidateQueries({ queryKey: ['templates'] })
+      void queryClient.invalidateQueries({ queryKey: ['groups'] })
+      void queryClient.invalidateQueries({ queryKey: ['templates'] })
       if (data?.jobId) {
         toast.info('Template sync started', { description: 'This may take a second.' })
       } else {

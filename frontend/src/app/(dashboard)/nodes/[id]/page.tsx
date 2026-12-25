@@ -135,29 +135,29 @@ export default function NodeDetailPage() {
     {
       onNodeStatus: (data) => {
         if (data.nodeId === id) {
-          queryClient.invalidateQueries({ queryKey: ['node', id] })
+          void queryClient.invalidateQueries({ queryKey: ['node', id] })
         }
       },
       onNodeHeartbeat: (heartbeat) => {
         if (heartbeat.nodeId === id) {
-          queryClient.invalidateQueries({ queryKey: ['node', id] })
+          void queryClient.invalidateQueries({ queryKey: ['node', id] })
         }
       },
       onNodeHardware: () => {
-        queryClient.invalidateQueries({ queryKey: ['node', id] })
+        void queryClient.invalidateQueries({ queryKey: ['node', id] })
       },
       onNodeConnected: (nodeId) => {
         if (nodeId === id) {
-          queryClient.invalidateQueries({ queryKey: ['node', id] })
+          void queryClient.invalidateQueries({ queryKey: ['node', id] })
         }
       },
       onNodeDisconnected: (nodeId) => {
         if (nodeId === id) {
-          queryClient.invalidateQueries({ queryKey: ['node', id] })
+          void queryClient.invalidateQueries({ queryKey: ['node', id] })
         }
       },
       onServerStatus: () => {
-        queryClient.invalidateQueries({ queryKey: ['servers', 'node', id] })
+        void queryClient.invalidateQueries({ queryKey: ['servers', 'node', id] })
       },
     },
   )

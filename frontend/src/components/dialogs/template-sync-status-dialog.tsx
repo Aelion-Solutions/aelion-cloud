@@ -66,8 +66,8 @@ export function TemplateSyncStatusDialog({
 
     if (syncJob.status === JobStatus.COMPLETED) {
       toast.success('Template sync completed')
-      queryClient.invalidateQueries({ queryKey: ['templates'] })
-      queryClient.invalidateQueries({ queryKey: ['template-sync-status', templateId] })
+      void queryClient.invalidateQueries({ queryKey: ['templates'] })
+      void queryClient.invalidateQueries({ queryKey: ['template-sync-status', templateId] })
       setActiveSyncJobId(null)
     } else if (syncJob.status === JobStatus.FAILED) {
       toast.error(syncJob.error || 'Template sync failed')
@@ -89,8 +89,8 @@ export function TemplateSyncStatusDialog({
       } else {
         toast.error('Failed to queue template sync')
       }
-      queryClient.invalidateQueries({ queryKey: ['templates'] })
-      queryClient.invalidateQueries({ queryKey: ['template-sync-status', templateId] })
+      void queryClient.invalidateQueries({ queryKey: ['templates'] })
+      void queryClient.invalidateQueries({ queryKey: ['template-sync-status', templateId] })
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to sync template'))

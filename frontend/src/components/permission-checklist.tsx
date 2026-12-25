@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ChevronsDownUp, ChevronsUpDown, Search } from 'lucide-react'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Badge } from '@/components/ui/badge'
@@ -40,28 +40,32 @@ export function PermissionChecklist({
 
   const normalizedSearchQuery = searchQuery.trim().toLowerCase()
   const totalPermissions = categories.reduce((total, category) => total + category.permissions.length, 0)
-  const filteredCategories = categories
-    .map((category) => {
-      if (!normalizedSearchQuery) {
-        return category
-      }
+  const filteredCategories = useMemo(
+    () =>
+      categories
+        .map((category) => {
+          if (!normalizedSearchQuery) {
+            return category
+          }
 
-      const categoryMatches = [category.name, category.description, category.slug]
-        .some((value) => value.toLowerCase().includes(normalizedSearchQuery))
+          const categoryMatches = [category.name, category.description, category.slug]
+            .some((value) => value.toLowerCase().includes(normalizedSearchQuery))
 
-      const permissions = categoryMatches
-        ? category.permissions
-        : category.permissions.filter((permission) =>
-            [permission.key, permission.label, permission.description]
-              .some((value) => value.toLowerCase().includes(normalizedSearchQuery))
-          )
+          const permissions = categoryMatches
+            ? category.permissions
+            : category.permissions.filter((permission) =>
+                [permission.key, permission.label, permission.description]
+                  .some((value) => value.toLowerCase().includes(normalizedSearchQuery))
+              )
 
-      return {
-        ...category,
-        permissions,
-      }
-    })
-    .filter((category) => category.permissions.length > 0)
+          return {
+            ...category,
+            permissions,
+          }
+        })
+        .filter((category) => category.permissions.length > 0),
+    [categories, normalizedSearchQuery],
+  )
 
   const visiblePermissions = filteredCategories.reduce(
     (total, category) => total + category.permissions.length,

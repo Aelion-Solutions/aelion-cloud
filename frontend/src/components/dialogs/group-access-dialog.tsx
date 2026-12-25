@@ -96,7 +96,7 @@ export function GroupAccessDialog({ groupId, groupName, open, onOpenChange }: Gr
     onSuccess: () => {
       toast.success('Member access updated')
       setSelectedUserId('')
-      queryClient.invalidateQueries({ queryKey: ['group-members', groupId] })
+      void queryClient.invalidateQueries({ queryKey: ['group-members', groupId] })
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to add member'))
@@ -109,7 +109,7 @@ export function GroupAccessDialog({ groupId, groupName, open, onOpenChange }: Gr
     },
     onSuccess: () => {
       toast.success('Access level updated')
-      queryClient.invalidateQueries({ queryKey: ['group-members', groupId] })
+      void queryClient.invalidateQueries({ queryKey: ['group-members', groupId] })
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to update access level'))
@@ -123,7 +123,7 @@ export function GroupAccessDialog({ groupId, groupName, open, onOpenChange }: Gr
     onSuccess: () => {
       toast.success('Member removed')
       setRemoveUserId(null)
-      queryClient.invalidateQueries({ queryKey: ['group-members', groupId] })
+      void queryClient.invalidateQueries({ queryKey: ['group-members', groupId] })
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to remove member'))

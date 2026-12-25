@@ -185,7 +185,7 @@ function EditTemplateDialogContent({ template, onOpenChange }: Pick<EditTemplate
     },
     onSuccess: () => {
       toast.success('Template updated successfully')
-      queryClient.invalidateQueries({ queryKey: ['templates'] })
+      void queryClient.invalidateQueries({ queryKey: ['templates'] })
       onOpenChange(false)
     },
     onError: (error: unknown) => {

@@ -302,7 +302,7 @@ export default function DocsLayout({ children }: { children: React.ReactNode }) 
       router.push('/login?redirect=' + encodeURIComponent(pathname || '/docs') + '&reason=unauthorized')
     }
 
-    checkAccess()
+    void checkAccess()
   }, [isHydrated, isOffline, isAuthenticated, pathname, router])
 
   // Callback for sidebar link clicks

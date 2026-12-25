@@ -88,7 +88,7 @@ function LoginContent() {
       }
     }
     
-    checkSetup()
+    void checkSetup()
   }, [router])
 
   // Redirect if already logged in (but not if showing recovery key dialog)
