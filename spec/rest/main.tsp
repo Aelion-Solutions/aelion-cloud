@@ -26,7 +26,7 @@ using TypeSpec.OpenAPI;
 @service(#{
   title: "Aelion Cloud REST API",
 })
-@server("http://localhost:3001", "Local development")
+@server("http://localhost:8080", "Local development")
 @info(#{
   version: "0.8.0-nightly",
   title: "Aelion Cloud REST API",

@@ -94,19 +94,30 @@ aelion-cloud/
 
 ## Quick Start
 
+### Self-Hosters (Docker Compose — 2-Minute Deploy)
+
 ```bash
+cd examples/docker
+cp .env.example .env
+# Edit .env (set strong POSTGRES_PASSWORD, REDIS_PASSWORD, JWT_SECRET, JWT_REFRESH_SECRET)
+docker compose -f docker-compose.full.yml --env-file .env up -d
+```
+
+Prebuilt container images are published to GHCR (`ghcr.io/aelion-solutions/aelion-cloud/panel:latest` and `ghcr.io/aelion-solutions/aelion-cloud/daemon:latest`). See [`examples/docker/README.md`](./examples/docker/README.md) for external DB/Redis and TLS options.
+
+For bare-metal Linux installs (signed Ed25519 binaries + systemd service setup), use [`scripts/install.sh`](./scripts/install.sh).
+
+### Contributors (Local Development)
+
+```bash
+cp .env.example .env
+yarn dev:infra          # starts local Postgres (5432), Redis (6380), and MinIO via docker/docker-compose.local.yml
 corepack enable
 yarn install
-yarn build
+yarn dev:panel          # Go panel (UI + /api + /rpc) on :8080
 ```
 
-If local setup needs Docker services first:
-
-```bash
-cd docker
-docker compose -f docker-compose.local.yml up -d
-cd ..
-```
+Optionally run the Next.js dashboard with HMR (`yarn dev:ui` on `:3000`, proxying `/api` and `/rpc` to `:8080`) and AEmon (`yarn dev:daemon`). Run `yarn build` when you want to compile the full embedded-UI production binaries.
 
 Environment loading is root-first for the main app bundle.
 
@@ -115,11 +126,12 @@ Environment loading is root-first for the main app bundle.
 - Use `daemon/.env` only when a node needs machine-specific overrides
 - Frontend env values that reach the browser must still use the `NEXT_PUBLIC_` prefix
 
-Product listens on **80/443**. Local `yarn dev:panel` is the panel on **:8080**; `yarn dev:ui` is Next HMR on **:3000** (rewrites `/api` and `/rpc` to :8080). Production UI is a static export embedded in `aelion-panel` (`yarn build:panel`), not a Node SSR process.
+Production listens on **80/443**. Local `yarn dev:panel` is the panel on **:8080**; `yarn dev:ui` is Next HMR on **:3000** (rewrites `/api` and `/rpc` to :8080). Production UI is a static export embedded in `aelion-panel` (`yarn build:panel`), not a Node SSR process.
 
 ## Daily Commands
 
 ```bash
+yarn dev:infra      # local Postgres + Redis + MinIO (docker/docker-compose.local.yml)
 yarn dev:panel      # panel (`aelion-panel`) on :8080
 yarn dev:ui         # Next.js HMR on :3000 (optional)
 yarn dev:daemon     # AEmon

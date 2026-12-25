@@ -4,12 +4,18 @@
 package routes
 
 import (
+	"bytes"
+	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +23,7 @@ import (
 
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
+	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	filessvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/files"
@@ -25,9 +32,12 @@ import (
 )
 
 const (
-	serverUploadChunkSize = 512 * 1024
-	serverDownloadChunk   = 1024 * 1024
-	serverMaxUploadBytes  = 512 * 1024 * 1024
+	serverUploadChunkSize      = 512 * 1024
+	serverDownloadChunk        = 1024 * 1024
+	serverMaxUploadBytes       = 512 * 1024 * 1024
+	serverMultipartMemoryLimit = 32 << 20
+	serverMultipartFrameBuffer = 16 << 20
+	serverInlineZipThreshold   = 16 << 20
 )
 
 // rejectUnsafeFilePath ports rejectUnsafePath.
@@ -162,19 +172,16 @@ func (d *Deps) sendUploadChunk(w http.ResponseWriter, r *http.Request, server db
 	return true
 }
 
-func (d *Deps) uploadMultipartFile(w http.ResponseWriter, r *http.Request, server db.Server, fh *multipart.FileHeader, dest string) bool {
-	src, err := fh.Open()
-	if err != nil {
-		respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", "Failed to read upload")
-		return false
-	}
-	defer func() { _ = src.Close() }()
-
+func (d *Deps) uploadReaderChunks(w http.ResponseWriter, r *http.Request, server db.Server, src io.Reader, dest string, maxBytes int64) bool {
 	var offset int64
 	buf := make([]byte, serverUploadChunkSize)
 	for {
 		n, readErr := src.Read(buf)
 		if n > 0 {
+			if maxBytes > 0 && offset+int64(n) > maxBytes {
+				respond.Error(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "Upload exceeds maximum allowed size")
+				return false
+			}
 			b64 := base64.StdEncoding.EncodeToString(buf[:n])
 			if !d.sendUploadChunk(w, r, server, dest, offset, b64, readErr == io.EOF, 2*time.Minute) {
 				return false
@@ -194,6 +201,16 @@ func (d *Deps) uploadMultipartFile(w http.ResponseWriter, r *http.Request, serve
 	}
 }
 
+func (d *Deps) uploadMultipartFile(w http.ResponseWriter, r *http.Request, server db.Server, fh *multipart.FileHeader, dest string) bool {
+	src, err := fh.Open()
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", "Failed to read upload")
+		return false
+	}
+	defer func() { _ = src.Close() }()
+	return d.uploadReaderChunks(w, r, server, src, dest, serverMaxUploadBytes)
+}
+
 func (d *Deps) parseFileUploadForm(w http.ResponseWriter, r *http.Request, errCode string) (db.Server, string, bool) {
 	server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR)
 	if !ok {
@@ -202,7 +219,15 @@ func (d *Deps) parseFileUploadForm(w http.ResponseWriter, r *http.Request, errCo
 	if rejectGroupManagedFiles(w, server) {
 		return db.Server{}, "", false
 	}
-	if err := r.ParseMultipartForm(serverMaxUploadBytes); err != nil {
+	if r.Body != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, serverMaxUploadBytes+serverMultipartFrameBuffer)
+	}
+	if err := r.ParseMultipartForm(serverMultipartMemoryLimit); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			respond.Error(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Upload exceeds maximum allowed size")
+			return db.Server{}, "", false
+		}
 		respond.Error(w, http.StatusBadRequest, errCode, "Failed to parse upload")
 		return db.Server{}, "", false
 	}
@@ -213,7 +238,14 @@ func (d *Deps) parseFileUploadForm(w http.ResponseWriter, r *http.Request, errCo
 	return server, targetPath, true
 }
 
+func cleanupMultipartForm(r *http.Request) {
+	if r.MultipartForm != nil {
+		_ = r.MultipartForm.RemoveAll()
+	}
+}
+
 func (d *Deps) handleServerFileUpload(w http.ResponseWriter, r *http.Request) {
+	defer cleanupMultipartForm(r)
 	server, targetPath, ok := d.parseFileUploadForm(w, r, "UPLOAD_ERROR")
 	if !ok {
 		return
@@ -263,33 +295,66 @@ func (d *Deps) handleServerFileDownload(w http.ResponseWriter, r *http.Request) 
 	if rejectUnsafeFilePath(w, relativePath) {
 		return
 	}
+	log := applog.With("api")
 	var offset int64
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+filepath.Base(relativePath)+`"`)
+	headersSent := false
+	startBinaryResponse := func(totalSize int64) {
+		if headersSent {
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", contentDispositionAttachment(filepath.Base(relativePath)))
+		if totalSize > 0 {
+			w.Header().Set("Content-Length", strconv.FormatInt(totalSize, 10))
+		}
+		w.WriteHeader(http.StatusOK)
+		headersSent = true
+	}
 	for {
 		result := d.Nodes.Manager().RequestNodeControl(r.Context(), server.NodeID,
 			controls.ReadFileChunk(&types.ReadFileChunkRequest{
 				ServerId: server.ID, Path: relativePath, Offset: offset, Length: serverDownloadChunk,
 			}), 2*time.Minute, false)
 		if result == nil {
-			respondFileNodeUnavailable(w)
+			if !headersSent {
+				respondFileNodeUnavailable(w)
+			} else {
+				log.Error("Server file download aborted: node became unavailable mid-stream", "serverId", server.ID, "offset", offset)
+			}
 			return
 		}
 		if !result.Success {
-			respond.Error(w, http.StatusInternalServerError, "FILE_DOWNLOAD_FAILED", firstNonEmpty(result.Error, "Failed to download file"))
+			if !headersSent {
+				respond.Error(w, http.StatusInternalServerError, "FILE_DOWNLOAD_FAILED", firstNonEmpty(result.Error, "Failed to download file"))
+			} else {
+				log.Error("Server file download aborted mid-stream", "serverId", server.ID, "offset", offset, "error", result.Error)
+			}
 			return
 		}
 		var chunk fileChunkPayload
 		if err := json.Unmarshal(result.Data, &chunk); err != nil {
-			respond.Error(w, http.StatusInternalServerError, "FILE_DOWNLOAD_FAILED", "Invalid chunk payload")
+			if !headersSent {
+				respond.Error(w, http.StatusInternalServerError, "FILE_DOWNLOAD_FAILED", "Invalid chunk payload")
+			} else {
+				log.Error("Server file download aborted: invalid chunk payload mid-stream", "serverId", server.ID, "offset", offset, "error", err)
+			}
 			return
 		}
+		var data []byte
 		if chunk.Content != "" {
-			data, err := base64.StdEncoding.DecodeString(chunk.Content)
+			var err error
+			data, err = base64.StdEncoding.DecodeString(chunk.Content)
 			if err != nil {
-				respond.Error(w, http.StatusInternalServerError, "FILE_DOWNLOAD_FAILED", "Invalid chunk encoding")
+				if !headersSent {
+					respond.Error(w, http.StatusInternalServerError, "FILE_DOWNLOAD_FAILED", "Invalid chunk encoding")
+				} else {
+					log.Error("Server file download aborted: invalid chunk encoding mid-stream", "serverId", server.ID, "offset", offset, "error", err)
+				}
 				return
 			}
+		}
+		startBinaryResponse(chunk.TotalSize)
+		if len(data) > 0 {
 			if _, err := w.Write(data); err != nil {
 				return
 			}
@@ -340,11 +405,18 @@ func (d *Deps) handleServerFileDownloadZip(w http.ResponseWriter, r *http.Reques
 	}
 	name := firstNonEmpty(payload.Filename, "files.zip")
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Content-Disposition", contentDispositionAttachment(name))
 	_, _ = w.Write(data)
 }
 
+func randomTempZipName() string {
+	var raw [8]byte
+	_, _ = rand.Read(raw[:])
+	return ".tmp-extract-" + hex.EncodeToString(raw[:]) + ".zip"
+}
+
 func (d *Deps) handleServerFileExtractZip(w http.ResponseWriter, r *http.Request) {
+	defer cleanupMultipartForm(r)
 	server, targetPath, ok := d.parseFileUploadForm(w, r, "EXTRACT_ERROR")
 	if !ok {
 		return
@@ -355,18 +427,43 @@ func (d *Deps) handleServerFileExtractZip(w http.ResponseWriter, r *http.Request
 		return
 	}
 	defer func() { _ = file.Close() }()
-	data, err := io.ReadAll(io.LimitReader(file, serverMaxUploadBytes))
+
+	clearExisting := r.FormValue("clearExisting") == "true"
+
+	// Read up to inline threshold + 1 byte so small ZIPs stay single-RPC while
+	// large archives stream in 512 KiB chunks instead of buffering 512 MiB in RAM.
+	prefix, err := io.ReadAll(io.LimitReader(file, serverInlineZipThreshold+1))
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "EXTRACT_ERROR", "Failed to read ZIP")
 		return
 	}
-	enc := "base64"
-	b64 := base64.StdEncoding.EncodeToString(data)
-	clearExisting := r.FormValue("clearExisting") == "true"
-	result := d.Nodes.Manager().RequestNodeControl(r.Context(), server.NodeID,
-		controls.ExtractZip(&types.ExtractZipRequest{
+
+	var extractReq *types.ExtractZipRequest
+	if len(prefix) <= serverInlineZipThreshold {
+		enc := "base64"
+		b64 := base64.StdEncoding.EncodeToString(prefix)
+		extractReq = &types.ExtractZipRequest{
 			ServerId: server.ID, TargetPath: targetPath, Content: &b64, Encoding: &enc, ClearExisting: &clearExisting,
-		}), 5*time.Minute, false)
+		}
+	} else {
+		tempZipPath := randomTempZipName()
+		combined := io.MultiReader(bytes.NewReader(prefix), file)
+		defer func() {
+			cleanCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			_ = d.Nodes.Manager().RequestNodeControl(cleanCtx, server.NodeID,
+				controls.DeleteFile(&types.DeleteFileRequest{ServerId: server.ID, Path: tempZipPath}), 30*time.Second, false)
+		}()
+		if !d.uploadReaderChunks(w, r, server, combined, tempZipPath, serverMaxUploadBytes) {
+			return
+		}
+		extractReq = &types.ExtractZipRequest{
+			ServerId: server.ID, TargetPath: targetPath, SourcePath: &tempZipPath, ClearExisting: &clearExisting,
+		}
+	}
+
+	result := d.Nodes.Manager().RequestNodeControl(r.Context(), server.NodeID,
+		controls.ExtractZip(extractReq), 5*time.Minute, false)
 	if result == nil {
 		respondFileNodeUnavailable(w)
 		return

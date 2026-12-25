@@ -205,3 +205,99 @@ func TestByCategoryAllAndSetRedactsCustomSources(t *testing.T) {
 		t.Fatalf("expected redacted history, got old=%v new=%q", h.oldValue, h.newValue)
 	}
 }
+
+func TestMailPasswordRedactionAndPreservation(t *testing.T) {
+	applog.InitTest()
+	fake := &stubDB{
+		settings: map[string]db.SystemSetting{
+			"mail.password": {
+				ID:       "m-pass",
+				Key:      "mail.password",
+				Value:    "super-secret-smtp",
+				Type:     "string",
+				Category: "mail",
+			},
+			"mail.host": {
+				ID:       "m-host",
+				Key:      "mail.host",
+				Value:    "smtp.example.com",
+				Type:     "string",
+				Category: "mail",
+			},
+		},
+	}
+	svc := NewService(&store.Store{Queries: db.New(fake)}, nil)
+	ctx := context.Background()
+
+	// Sensitive key detection.
+	for _, key := range []string{"mail.password", "plugins.customSources", "custom.secret", "oauth.apiKey", "s3.secretAccessKey"} {
+		if !IsSensitiveKey(key) {
+			t.Fatalf("expected %q to be sensitive", key)
+		}
+	}
+	if IsSensitiveKey("mail.host") {
+		t.Fatal("mail.host should not be sensitive")
+	}
+
+	// API reads redact mail.password while empty passwords remain empty.
+	byCat, err := svc.ByCategory(ctx, "mail")
+	if err != nil {
+		t.Fatalf("ByCategory mail: %v", err)
+	}
+	if byCat["password"] != RedactedSecretPlaceholder {
+		t.Fatalf("expected redacted mail.password in ByCategory, got %#v", byCat["password"])
+	}
+	all, err := svc.All(ctx)
+	if err != nil {
+		t.Fatalf("All: %v", err)
+	}
+	if all["mail.password"] != RedactedSecretPlaceholder {
+		t.Fatalf("expected redacted mail.password in All, got %#v", all["mail.password"])
+	}
+
+	// Internal rawByCategory retains real secret for outbound SMTP delivery.
+	rawMail, err := svc.rawByCategory(ctx, "mail")
+	if err != nil || rawMail["password"] != "super-secret-smtp" {
+		t.Fatalf("rawByCategory should return real password, got %#v err=%v", rawMail["password"], err)
+	}
+
+	// Submitting back the redacted placeholder preserves existing password without mutating DB or history.
+	if err := svc.Set(ctx, "mail.password", RedactedSecretPlaceholder, "u-1"); err != nil {
+		t.Fatalf("Set placeholder: %v", err)
+	}
+	if fake.settings["mail.password"].Value != "super-secret-smtp" {
+		t.Fatalf("existing mail.password was overwritten: %q", fake.settings["mail.password"].Value)
+	}
+	if len(fake.history) != 0 {
+		t.Fatalf("placeholder round-trip should not record history, got %d", len(fake.history))
+	}
+
+	// Submitting placeholder for a non-existent secret stores empty string instead of "[redacted]".
+	if err := svc.Set(ctx, "custom.secret", RedactedSecretPlaceholder, "u-1"); err != nil {
+		t.Fatalf("Set placeholder on new key: %v", err)
+	}
+	if fake.settings["custom.secret"].Value != "" {
+		t.Fatalf("expected empty value for new placeholder secret, got %q", fake.settings["custom.secret"].Value)
+	}
+
+	// Updating mail.password persists new value and redacts change history.
+	if err := svc.Set(ctx, "mail.password", "rotated-secret", "u-1"); err != nil {
+		t.Fatalf("Set new mail.password: %v", err)
+	}
+	if fake.settings["mail.password"].Value != "rotated-secret" {
+		t.Fatalf("expected updated mail.password, got %q", fake.settings["mail.password"].Value)
+	}
+	last := fake.history[len(fake.history)-1]
+	if last.key != "mail.password" || last.newValue != RedactedSecretPlaceholder || last.oldValue == nil || *last.oldValue != RedactedSecretPlaceholder {
+		t.Fatalf("expected redacted mail.password history, got %+v", last)
+	}
+
+	// Clearing mail.password to empty string works and ByCategory returns empty string.
+	if err := svc.Set(ctx, "mail.password", "", "u-1"); err != nil {
+		t.Fatalf("Set clear mail.password: %v", err)
+	}
+	byCatCleared, err := svc.ByCategory(ctx, "mail")
+	if err != nil || byCatCleared["password"] != "" {
+		t.Fatalf("expected empty password after clear, got %#v err=%v", byCatCleared["password"], err)
+	}
+}

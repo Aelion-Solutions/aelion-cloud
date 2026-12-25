@@ -106,4 +106,33 @@ func TestEmailSettingsAndValidation(t *testing.T) {
 	if !errors.As(err, &emailErr) || emailErr.Code != "EMAIL_SEND_ERROR" {
 		t.Fatalf("expected invalid To EMAIL_SEND_ERROR, got %v", err)
 	}
+
+	// mailSettings must read the real unredacted password, not "[redacted]"
+	resolved := svc.mailSettings(ctx)
+	if resolved.Password != "secret" {
+		t.Fatalf("expected raw mail password 'secret', got %q", resolved.Password)
+	}
+
+	// Cloud metadata SMTP host is blocked by SSRF validation before dial
+	stub.rows[1].Value = "169.254.169.254"
+	_, err = svc.Send(ctx, "user@example.com", "Subj", "Text", "<p>Hi</p>")
+	if !errors.As(err, &emailErr) || emailErr.Code != "EMAIL_SEND_ERROR" || emailErr.Message != "Configured SMTP host is not permitted" {
+		t.Fatalf("expected blocked metadata SMTP host error, got %v", err)
+	}
+
+	// Legacy plaintext history rows for mail.password are redacted on read
+	oldSecret := "legacy-plaintext"
+	histStub := &settingsStubDB{
+		history: []db.ListSettingHistoryWithUserRow{
+			{ID: "h-mail", Key: "mail.password", Category: "mail", OldValue: &oldSecret, NewValue: "new-plaintext"},
+		},
+	}
+	histSvc := NewService(&store.Store{Queries: db.New(histStub)}, cfg)
+	entries, herr := histSvc.History(ctx, "mail.password", "mail", 10)
+	if herr != nil || len(entries) != 1 {
+		t.Fatalf("History: %+v err=%v", entries, herr)
+	}
+	if entries[0].NewValue != RedactedSecretPlaceholder || entries[0].OldValue == nil || *entries[0].OldValue != RedactedSecretPlaceholder {
+		t.Fatalf("expected redacted history read for mail.password, got %+v", entries[0])
+	}
 }

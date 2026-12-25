@@ -91,7 +91,10 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	authMW := auth.NewMiddleware(cfg, st, rolesSvc, auditLog)
 	cookies := auth.Cookies{Env: cfg.Server.Env}
 	csrf := auth.CSRF{Secret: cfg.JWT.Secret, Cookies: cookies}
-	limiter := ratelimit.New(rdb)
+	limiter := ratelimit.NewWithOptions(rdb, ratelimit.Options{
+		TrustProxy:     cfg.Server.TrustProxy,
+		TrustedProxies: cfg.Server.TrustedProxies,
+	})
 
 	dataDir := opts.DataDir
 	installPath := opts.InstallPath
@@ -299,31 +302,35 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	daemonAuthenticator := daemonauth.New(st, rdb, settingsSvc, eventsImpl)
 
 	deps.APIRoutes = append(deps.APIRoutes, func(r chi.Router) {
-		if cfg.RateLimit.Enabled {
-			r.Use(limiter.API())
-		}
-
+		// Health probes and signed daemon template downloads bypass the user API rate limiter.
 		routeDeps.RegisterHealth(r)
-		routeDeps.RegisterSystem(r)
-		routeDeps.RegisterAuth(r)
-		routeDeps.RegisterUsers(r)
-		routeDeps.RegisterTwoFactor(r)
-		routeDeps.RegisterRoles(r)
-		routeDeps.RegisterSettings(r)
-		routeDeps.RegisterSetup(r)
-		routeDeps.RegisterNodes(r)
-		routeDeps.RegisterServers(r)
-		routeDeps.RegisterTemplates(r)
-		routeDeps.RegisterGroups(r)
-		routeDeps.RegisterTags(r)
-		routeDeps.RegisterPlugins(r)
-		routeDeps.RegisterLogs(r)
-		routeDeps.RegisterJobs(r)
-		routeDeps.RegisterBackup(r)
-		routeDeps.RegisterSoftwareVersions(r)
-		routeDeps.RegisterClientHealth(r)
 		routeDeps.RegisterDaemonTemplates(r, daemonAuthenticator)
-		routeDeps.RegisterAeroV1(r)
+
+		r.Group(func(r chi.Router) {
+			if cfg.RateLimit.Enabled {
+				r.Use(limiter.API())
+			}
+
+			routeDeps.RegisterSystem(r)
+			routeDeps.RegisterAuth(r)
+			routeDeps.RegisterUsers(r)
+			routeDeps.RegisterTwoFactor(r)
+			routeDeps.RegisterRoles(r)
+			routeDeps.RegisterSettings(r)
+			routeDeps.RegisterSetup(r)
+			routeDeps.RegisterNodes(r)
+			routeDeps.RegisterServers(r)
+			routeDeps.RegisterTemplates(r)
+			routeDeps.RegisterGroups(r)
+			routeDeps.RegisterTags(r)
+			routeDeps.RegisterPlugins(r)
+			routeDeps.RegisterLogs(r)
+			routeDeps.RegisterJobs(r)
+			routeDeps.RegisterBackup(r)
+			routeDeps.RegisterSoftwareVersions(r)
+			routeDeps.RegisterClientHealth(r)
+			routeDeps.RegisterAeroV1(r)
+		})
 	})
 
 	deps.Mounts["/uploads/avatars"] = avatarStatic(users.AvatarsDir())
@@ -362,6 +369,8 @@ func avatarStatic(dir string) http.Handler {
 			respond.NotFound(w, "Resource")
 			return
 		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 		w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
 		fs.ServeHTTP(w, r)
 	}))

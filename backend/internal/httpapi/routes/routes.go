@@ -5,7 +5,12 @@ package routes
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/redis/go-redis/v9"
@@ -118,15 +123,68 @@ func (d *Deps) maybeInitSecrets(role string) *string {
 
 func (d *Deps) q() *db.Queries { return d.Store.Queries }
 
+func (d *Deps) withAuthRateLimit() func(http.Handler) http.Handler {
+	if d == nil || d.RateLimit == nil {
+		return func(next http.Handler) http.Handler { return next }
+	}
+	return d.RateLimit.Auth()
+}
+
+// contentDispositionAttachment builds an RFC 6266-safe attachment header value.
+func contentDispositionAttachment(filename string) string {
+	name := filepath.Base(strings.ReplaceAll(filename, "\\", "/"))
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r == '"' || r == '\\' || r == ';' {
+			return '_'
+		}
+		return r
+	}, strings.TrimSpace(name))
+	if name == "" || name == "." || name == ".." {
+		name = "download"
+	}
+	formatted := mime.FormatMediaType("attachment", map[string]string{"filename": name})
+	if formatted == "" {
+		return `attachment; filename="download"`
+	}
+	return formatted
+}
+
 // decodeJSON parses a JSON body into dst; returns false after responding
-// with the standard validation envelope on malformed JSON.
+// with an actionable validation or payload-too-large error envelope.
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 	if r.Body == nil {
-		respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid request data")
+		respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Request body is empty")
 		return false
 	}
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(dst); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			respond.Error(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
+			return false
+		}
+		if errors.Is(err, io.EOF) {
+			respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Request body is empty")
+			return false
+		}
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid JSON syntax: unexpected end of input")
+			return false
+		}
+		var syntaxErr *json.SyntaxError
+		if errors.As(err, &syntaxErr) {
+			respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", fmt.Sprintf("Invalid JSON syntax at byte offset %d", syntaxErr.Offset))
+			return false
+		}
+		var typeErr *json.UnmarshalTypeError
+		if errors.As(err, &typeErr) {
+			if typeErr.Field != "" {
+				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", fmt.Sprintf("Invalid value type for field %q", typeErr.Field))
+				return false
+			}
+			respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid JSON value type")
+			return false
+		}
 		respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid request data")
 		return false
 	}
@@ -166,20 +224,22 @@ func handleServiceErr(w http.ResponseWriter, err *common.ServiceError) {
 		respond.NotFound(w, strings.Replace(err.Message, " not found", "", 1))
 	case "CONFLICT":
 		respond.Conflict(w, err.Message)
+	case "SERVER_RUNNING", "GROUP_AUTOSCALE_CONFLICT":
+		respond.Error(w, http.StatusConflict, err.Code, err.Message)
 	case "INVALID_PASSWORD":
 		respond.Error(w, http.StatusUnauthorized, err.Code, err.Message)
 	case "PROTECTED_USER":
 		respond.Forbidden(w, err.Message)
 	case "GROUP_MANAGED_SERVER":
 		respond.Error(w, http.StatusForbidden, err.Code, err.Message)
-	case "FILE_NODE_UNAVAILABLE":
+	case "ACTION_THROTTLED":
+		respond.Error(w, http.StatusTooManyRequests, err.Code, err.Message)
+	case "FILE_NODE_UNAVAILABLE", "NODE_OFFLINE", "NODE_DRAINING":
 		respond.Error(w, http.StatusServiceUnavailable, err.Code, err.Message)
 	case "NO_UPDATES", "INVALID_ROLE", "SELF_DELETE",
 		"VALIDATION_ERROR", "INVALID_ACTION", "INVALID_SOFTWARE", "INVALID_VERSION", "NO_CHANGE",
-		"NO_AVAILABLE_PORTS", "NODE_OFFLINE", "NODE_DRAINING", "SERVER_RUNNING",
-		"FORCE_STOP_FAILED", "FORCE_STOP_TIMEOUT", "RESOURCE_VALIDATION_FAILED",
-		"GROUP_AUTOSCALE_CONFLICT", "GROUP_TEMPLATE_POLICY_VIOLATION",
-		"ACTION_THROTTLED", "OWNER_REQUIRED", "ONLINE_MODE_BLOCKED", "INVALID_FILE",
+		"NO_AVAILABLE_PORTS", "FORCE_STOP_FAILED", "FORCE_STOP_TIMEOUT", "RESOURCE_VALIDATION_FAILED",
+		"GROUP_TEMPLATE_POLICY_VIOLATION", "OWNER_REQUIRED", "ONLINE_MODE_BLOCKED", "INVALID_FILE",
 		"FILE_TOO_LARGE", "NO_FILE":
 		respond.Error(w, http.StatusBadRequest, err.Code, err.Message)
 	default:

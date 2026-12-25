@@ -9,6 +9,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -45,13 +46,14 @@ type Config struct {
 }
 
 type Server struct {
-	Port       int
-	HTTPSPort  int
-	Env        Environment
-	TrustProxy bool
-	TLS        *TLS
-	ServeUI    bool
-	UIDir      string
+	Port           int
+	HTTPSPort      int
+	Env            Environment
+	TrustProxy     bool
+	TrustedProxies []string
+	TLS            *TLS
+	ServeUI        bool
+	UIDir          string
 }
 
 type Database struct {
@@ -157,20 +159,21 @@ func Load() (*Config, error) {
 
 	cfg := &Config{
 		Server: Server{
-			Port:       envInt("PORT", defaultPort(env)),
-			HTTPSPort:  envInt("HTTPS_PORT", defaultHTTPSPort(env)),
-			Env:        env,
-			TrustProxy: envBool("TRUST_PROXY", false),
-			TLS:        panelTLS,
-			ServeUI:    envBool("SERVE_UI", true),
-			UIDir:      envStr("UI_DIR", ""),
+			Port:           envInt("PORT", defaultPort(env)),
+			HTTPSPort:      envInt("HTTPS_PORT", defaultHTTPSPort(env)),
+			Env:            env,
+			TrustProxy:     envBool("TRUST_PROXY", false),
+			TrustedProxies: envCSV("TRUSTED_PROXIES"),
+			TLS:            panelTLS,
+			ServeUI:        envBool("SERVE_UI", true),
+			UIDir:          envStr("UI_DIR", ""),
 		},
 		Database: Database{
-			URL:     envStr("DATABASE_URL", "postgresql://aelion:aelion_dev_password@localhost:5432/aelion_dev"),
+			URL:     envStr("DATABASE_URL", "postgresql://aelion:aelion_dev@localhost:5432/aelion_dev"),
 			Logging: envBool("DATABASE_LOGGING", false),
 		},
 		Redis: Redis{
-			URL: envStr("REDIS_URL", "redis://:aelion_redis_dev@localhost:6379"),
+			URL: envStr("REDIS_URL", "redis://:aelion_redis_dev@localhost:6380"),
 		},
 		JWT: JWT{
 			Secret:           envStr("JWT_SECRET", ""),
@@ -292,6 +295,17 @@ func (c *Config) validate() error {
 			errs = append(errs, "panel cleartext (h2c) in production requires TLS_CERT/TLS_KEY, TRUST_PROXY=true behind a TLS reverse proxy, or DAEMON_RPC_ALLOW_CLEARTEXT=true only on isolated internal networks")
 		}
 	}
+	if c.CORS.Credentials {
+		for _, origin := range c.CORS.Origins {
+			if strings.TrimSpace(origin) == "*" {
+				errs = append(errs, "CORS_ORIGINS cannot contain '*' when CORS_CREDENTIALS=true")
+				break
+			}
+		}
+	}
+	if _, err := ParseTrustedProxies(c.Server.TrustedProxies); err != nil {
+		errs = append(errs, err.Error())
+	}
 	if c.Redis.URL == "" {
 		errs = append(errs, "REDIS_URL is required (Redis is part of the required stack)")
 	}
@@ -303,6 +317,39 @@ func (c *Config) validate() error {
 		return fmt.Errorf("configuration errors:\n  - %s", strings.Join(errs, "\n  - "))
 	}
 	return nil
+}
+
+// ParseTrustedProxies converts IP literals and CIDR strings into net.IPNet masks.
+func ParseTrustedProxies(entries []string) ([]*net.IPNet, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	nets := make([]*net.IPNet, 0, len(entries))
+	for _, raw := range entries {
+		entry := strings.TrimSpace(raw)
+		if entry == "" {
+			continue
+		}
+		if strings.Contains(entry, "/") {
+			_, network, err := net.ParseCIDR(entry)
+			if err != nil {
+				return nil, fmt.Errorf("TRUSTED_PROXIES contains invalid CIDR %q", entry)
+			}
+			nets = append(nets, network)
+			continue
+		}
+		ip := net.ParseIP(entry)
+		if ip == nil {
+			return nil, fmt.Errorf("TRUSTED_PROXIES contains invalid IP %q", entry)
+		}
+		bits := 128
+		if ip4 := ip.To4(); ip4 != nil {
+			ip = ip4
+			bits = 32
+		}
+		nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+	}
+	return nets, nil
 }
 
 // DevSecrets fills ephemeral JWT secrets for non-production runs so a dev
@@ -438,6 +485,24 @@ func corsOrigins(env Environment) []string {
 		return nil
 	}
 	return []string{"http://localhost:3000"}
+}
+
+func envCSV(key string) []string {
+	v := os.Getenv(key)
+	if v == "" {
+		return nil
+	}
+	parts := strings.Split(v, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if s := strings.TrimSpace(p); s != "" {
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func envStr(key, fallback string) string {

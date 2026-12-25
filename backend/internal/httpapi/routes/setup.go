@@ -99,7 +99,7 @@ func (d *Deps) RegisterSetup(r chi.Router) {
 		})
 
 		// GET /api/setup/verify-token
-		r.Get("/verify-token", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.withAuthRateLimit()).Get("/verify-token", func(w http.ResponseWriter, r *http.Request) {
 			setupRequired, err := d.isSetupRequired(r)
 			if err != nil {
 				log.Error("Setup token verify error", "error", err)
@@ -117,7 +117,7 @@ func (d *Deps) RegisterSetup(r chi.Router) {
 		})
 
 		// GET /api/setup/initial-password
-		r.Get("/initial-password", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.withAuthRateLimit()).Get("/initial-password", func(w http.ResponseWriter, r *http.Request) {
 			setupRequired, err := d.isSetupRequired(r)
 			if err != nil {
 				log.Error("Initial password generation error", "error", err)
@@ -189,7 +189,7 @@ func (d *Deps) RegisterSetup(r chi.Router) {
 		})
 
 		// POST /api/setup/complete
-		r.Post("/complete", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.withAuthRateLimit()).Post("/complete", func(w http.ResponseWriter, r *http.Request) {
 			var body struct {
 				AdminUsername            string  `json:"adminUsername"`
 				AdminPassword            string  `json:"adminPassword"`

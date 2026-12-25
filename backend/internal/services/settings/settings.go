@@ -23,9 +23,34 @@ import (
 
 // Product constants mirrored from spec/project.tsp (generated Go/TS outputs).
 const (
-	ProductNameShort = "Aelion Cloud"
-	ProductTagline   = "Cloud Infrastructure Manager"
+	ProductNameShort          = "Aelion Cloud"
+	ProductTagline            = "Cloud Infrastructure Manager"
+	RedactedSecretPlaceholder = "[redacted]"
 )
+
+var sensitiveSettingSuffixes = []string{
+	".password",
+	".secret",
+	".token",
+	".apikey",
+	".privatekey",
+	".secretaccesskey",
+}
+
+// IsSensitiveKey reports whether key stores a secret that must be redacted in
+// API reads, change history, and audit logs.
+func IsSensitiveKey(key string) bool {
+	lower := strings.ToLower(strings.TrimSpace(key))
+	if lower == "plugins.customsources" || lower == "mail.password" {
+		return true
+	}
+	for _, suffix := range sensitiveSettingSuffixes {
+		if strings.HasSuffix(lower, suffix) {
+			return true
+		}
+	}
+	return false
+}
 
 // Defaults mirrored from spec/project.tsp.
 var (
@@ -356,17 +381,37 @@ func (s *Service) GetBool(ctx context.Context, key string, fallback bool) bool {
 	return fallback
 }
 
+func sanitizeLog(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r", ""), "\n", "")
+}
+
 // ByCategory returns parsed settings for a category with the prefix stripped.
 func (s *Service) ByCategory(ctx context.Context, category string) (map[string]any, error) {
 	rows, err := s.q.ListSettingsByCategory(ctx, category)
 	if err != nil {
-		s.log.Error("Failed to get settings for category "+category, "error", err)
+		s.log.Error("Failed to get settings for category", "category", sanitizeLog(category), "error", err)
 		return map[string]any{}, err
 	}
 	out := make(map[string]any, len(rows))
 	for _, row := range rows {
 		shortKey := strings.TrimPrefix(row.Key, category+".")
 		out[shortKey] = redactSettingValue(row.Key, parseValue(row.Value, row.Type))
+	}
+	return out, nil
+}
+
+// rawByCategory returns unredacted parsed settings for internal service callers
+// (such as outbound SMTP delivery) that need secret values.
+func (s *Service) rawByCategory(ctx context.Context, category string) (map[string]any, error) {
+	rows, err := s.q.ListSettingsByCategory(ctx, category)
+	if err != nil {
+		s.log.Error("Failed to get raw settings for category", "category", sanitizeLog(category), "error", err)
+		return map[string]any{}, err
+	}
+	out := make(map[string]any, len(rows))
+	for _, row := range rows {
+		shortKey := strings.TrimPrefix(row.Key, category+".")
+		out[shortKey] = parseValue(row.Value, row.Type)
 	}
 	return out, nil
 }
@@ -385,9 +430,25 @@ func (s *Service) All(ctx context.Context) (map[string]any, error) {
 }
 
 func redactSettingValue(key string, val any) any {
-	if key != "plugins.customSources" {
+	if strings.EqualFold(strings.TrimSpace(key), "plugins.customSources") {
+		return redactCustomSources(val)
+	}
+	if !IsSensitiveKey(key) {
 		return val
 	}
+	if s, ok := val.(string); ok {
+		if s == "" {
+			return ""
+		}
+		return RedactedSecretPlaceholder
+	}
+	if val == nil {
+		return nil
+	}
+	return RedactedSecretPlaceholder
+}
+
+func redactCustomSources(val any) any {
 	items, ok := val.([]any)
 	if !ok {
 		return val
@@ -451,6 +512,15 @@ func (s *Service) Set(ctx context.Context, key string, value any, changedBy stri
 		return err
 	}
 
+	// Preserve existing secret when a client submits back the redacted placeholder
+	// (e.g. editing SMTP host/port without changing mail.password).
+	if IsSensitiveKey(key) && !strings.EqualFold(strings.TrimSpace(key), "plugins.customSources") && stringValue == RedactedSecretPlaceholder {
+		if previous != nil {
+			return nil
+		}
+		stringValue = ""
+	}
+
 	if _, err := s.q.UpsertSetting(ctx, db.UpsertSettingParams{
 		ID:       store.NewID(),
 		Key:      key,
@@ -468,8 +538,8 @@ func (s *Service) Set(ctx context.Context, key string, value any, changedBy stri
 		}
 		historyOld := previous
 		historyNew := stringValue
-		if key == "plugins.customSources" {
-			redacted := "[redacted]"
+		if IsSensitiveKey(key) {
+			redacted := RedactedSecretPlaceholder
 			if previous != nil {
 				historyOld = &redacted
 			}
@@ -486,7 +556,7 @@ func (s *Service) Set(ctx context.Context, key string, value any, changedBy stri
 			return err
 		}
 	}
-	s.log.Debug("Setting updated: " + key)
+	s.log.Debug("Setting updated", "key", sanitizeLog(key))
 	return nil
 }
 
@@ -535,12 +605,23 @@ func (s *Service) History(ctx context.Context, key, category string, limit int32
 	}
 	out := make([]HistoryEntry, 0, len(rows))
 	for _, row := range rows {
+		oldVal := row.OldValue
+		newVal := row.NewValue
+		if IsSensitiveKey(row.Key) {
+			if oldVal != nil && *oldVal != "" {
+				redacted := RedactedSecretPlaceholder
+				oldVal = &redacted
+			}
+			if newVal != "" {
+				newVal = RedactedSecretPlaceholder
+			}
+		}
 		out = append(out, HistoryEntry{
 			ID:                row.ID,
 			Key:               row.Key,
 			Category:          row.Category,
-			OldValue:          row.OldValue,
-			NewValue:          row.NewValue,
+			OldValue:          oldVal,
+			NewValue:          newVal,
 			ChangedBy:         row.ChangedBy,
 			ChangedByUsername: row.ChangedByUsername,
 			CreatedAt:         common.ISO(row.CreatedAt),
