@@ -1,0 +1,258 @@
+package rpcserver
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
+	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+)
+
+func generateTestCertFiles(t *testing.T) (certPath, keyPath string) {
+	t.Helper()
+
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate ecdsa key: %v", err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "localhost"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
+		DNSNames:              []string{"localhost"},
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
+	if err != nil {
+		t.Fatalf("create certificate: %v", err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(priv)
+	if err != nil {
+		t.Fatalf("marshal key: %v", err)
+	}
+
+	dir := t.TempDir()
+	certPath = filepath.Join(dir, "cert.pem")
+	keyPath = filepath.Join(dir, "key.pem")
+	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatalf("write cert: %v", err)
+	}
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
+		t.Fatalf("write key: %v", err)
+	}
+	return certPath, keyPath
+}
+
+func reserveFreeAddr(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen ephemeral port: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	return addr
+}
+
+func waitForTCPReady(t *testing.T, addr string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		conn, err := net.DialTimeout("tcp", addr, 50*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			return
+		}
+	}
+	t.Fatalf("server at %s did not accept TCP within %v", addr, timeout)
+}
+
+func TestTimeoutContext(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := timeoutContext(2 * time.Second)
+	defer cancel()
+	deadline, ok := ctx.Deadline()
+	if !ok || time.Until(deadline) <= 0 {
+		t.Fatalf("expected active deadline, got ok=%v deadline=%v", ok, deadline)
+	}
+}
+
+func TestLoadClientCAPool(t *testing.T) {
+	t.Parallel()
+
+	t.Run("missing file returns error", func(t *testing.T) {
+		t.Parallel()
+		if _, err := loadClientCAPool(filepath.Join(t.TempDir(), "missing.pem")); err == nil {
+			t.Fatal("expected read error for missing file")
+		}
+	})
+
+	t.Run("invalid PEM returns error", func(t *testing.T) {
+		t.Parallel()
+		bad := filepath.Join(t.TempDir(), "bad.pem")
+		if err := os.WriteFile(bad, []byte("not-a-pem"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := loadClientCAPool(bad); err == nil || !strings.Contains(err.Error(), "no valid certificates") {
+			t.Fatalf("expected invalid cert error, got %v", err)
+		}
+	})
+
+	t.Run("valid PEM returns pool", func(t *testing.T) {
+		t.Parallel()
+		certPath, _ := generateTestCertFiles(t)
+		pool, err := loadClientCAPool(certPath)
+		if err != nil || pool == nil {
+			t.Fatalf("loadClientCAPool = (%v, %v)", pool, err)
+		}
+	})
+}
+
+func TestNewServerTLSAndCleartextConfigurations(t *testing.T) {
+	applog.InitTest()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	})
+
+	t.Run("cleartext wraps h2c", func(t *testing.T) {
+		srv := New("127.0.0.1:0", handler, nil)
+		if srv.tls != nil || srv.http.TLSConfig != nil {
+			t.Fatalf("expected cleartext config, got tls=%v tlsConf=%v", srv.tls, srv.http.TLSConfig)
+		}
+		if srv.http.ReadHeaderTimeout != 15*time.Second {
+			t.Fatalf("ReadHeaderTimeout = %v", srv.http.ReadHeaderTimeout)
+		}
+	})
+
+	t.Run("TLS without CA", func(t *testing.T) {
+		certPath, keyPath := generateTestCertFiles(t)
+		srv := New("127.0.0.1:0", handler, &config.TLS{CertPath: certPath, KeyPath: keyPath})
+		if srv.http.TLSConfig == nil || srv.http.TLSConfig.MinVersion != tls.VersionTLS12 {
+			t.Fatalf("unexpected TLSConfig: %+v", srv.http.TLSConfig)
+		}
+		if srv.http.TLSConfig.ClientCAs != nil || srv.http.TLSConfig.ClientAuth != tls.NoClientCert {
+			t.Fatal("expected mTLS disabled without CAPath")
+		}
+	})
+
+	t.Run("TLS with valid CA enables mTLS", func(t *testing.T) {
+		certPath, keyPath := generateTestCertFiles(t)
+		srv := New("127.0.0.1:0", handler, &config.TLS{CertPath: certPath, KeyPath: keyPath, CAPath: certPath})
+		if srv.http.TLSConfig.ClientCAs == nil || srv.http.TLSConfig.ClientAuth != tls.RequireAndVerifyClientCert {
+			t.Fatalf("expected mTLS enabled, got auth=%v", srv.http.TLSConfig.ClientAuth)
+		}
+	})
+
+	t.Run("TLS with bad CA logs error and disables mTLS", func(t *testing.T) {
+		certPath, keyPath := generateTestCertFiles(t)
+		srv := New("127.0.0.1:0", handler, &config.TLS{
+			CertPath: certPath,
+			KeyPath:  keyPath,
+			CAPath:   filepath.Join(t.TempDir(), "nonexistent.pem"),
+		})
+		if srv.http.TLSConfig.ClientCAs != nil || srv.http.TLSConfig.ClientAuth != tls.NoClientCert {
+			t.Fatal("expected mTLS disabled on invalid CA")
+		}
+	})
+}
+
+func TestServerStartAndShutdownCleartextAndTLS(t *testing.T) {
+	applog.InitTest()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("pong"))
+	})
+
+	t.Run("cleartext Start and Shutdown", func(t *testing.T) {
+		addr := reserveFreeAddr(t)
+		srv := New(addr, handler, nil)
+
+		done := make(chan error, 1)
+		go func() { done <- srv.Start() }()
+
+		waitForTCPReady(t, addr, 2*time.Second)
+
+		resp, err := http.Get("http://" + addr)
+		if err != nil {
+			t.Fatalf("HTTP GET failed: %v", err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || string(body) != "pong" {
+			t.Fatalf("response = (%d, %q)", resp.StatusCode, string(body))
+		}
+
+		if err := srv.Shutdown(2 * time.Second); err != nil {
+			t.Fatalf("Shutdown failed: %v", err)
+		}
+		if err := <-done; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			t.Fatalf("Start returned unexpected error: %v", err)
+		}
+	})
+
+	t.Run("TLS Start and Shutdown", func(t *testing.T) {
+		certPath, keyPath := generateTestCertFiles(t)
+		addr := reserveFreeAddr(t)
+		srv := New(addr, handler, &config.TLS{CertPath: certPath, KeyPath: keyPath})
+
+		done := make(chan error, 1)
+		go func() { done <- srv.Start() }()
+
+		waitForTCPReady(t, addr, 2*time.Second)
+
+		pool, err := loadClientCAPool(certPath)
+		if err != nil {
+			t.Fatalf("load CA pool: %v", err)
+		}
+		client := &http.Client{
+			Transport: &http.Transport{
+				TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+			},
+		}
+		resp, err := client.Get("https://" + addr)
+		if err != nil {
+			t.Fatalf("HTTPS GET failed: %v", err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || string(body) != "pong" {
+			t.Fatalf("HTTPS response = (%d, %q)", resp.StatusCode, string(body))
+		}
+
+		if err := srv.Shutdown(2 * time.Second); err != nil {
+			t.Fatalf("TLS Shutdown failed: %v", err)
+		}
+		if err := <-done; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			t.Fatalf("TLS Start returned unexpected error: %v", err)
+		}
+	})
+
+	t.Run("TLS Start fails cleanly on missing cert", func(t *testing.T) {
+		srv := New("127.0.0.1:0", handler, &config.TLS{
+			CertPath: filepath.Join(t.TempDir(), "missing.crt"),
+			KeyPath:  filepath.Join(t.TempDir(), "missing.key"),
+		})
+		if err := srv.Start(); err == nil {
+			t.Fatal("expected error starting TLS server with missing cert")
+		}
+	})
+}
