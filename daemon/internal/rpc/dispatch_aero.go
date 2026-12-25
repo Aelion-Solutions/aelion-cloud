@@ -64,22 +64,43 @@ func handleEnsureAeroConfig(ev *services.ControlEvent_EnsureAeroConfig, respond 
 	})
 }
 
-func handleAeroKickPlayer(ev *services.ControlEvent_AeroKickPlayer, respond respondFn) {
-	req := ev.AeroKickPlayer
-	serverID := strings.TrimSpace(req.GetServerId())
-	playerUUID := strings.TrimSpace(req.GetPlayerUuid())
+func loadAeroSidecar(rawServerID string, respond respondFn) (aero.Config, bool) {
+	serverID := strings.TrimSpace(rawServerID)
 	if serverID == "" {
 		respond(false, "server_id is required", nil)
-		return
-	}
-	if playerUUID == "" {
-		respond(false, "player_uuid is required", nil)
-		return
+		return aero.Config{}, false
 	}
 	serverPath := filepath.Join(config.C.Paths.Servers, serverID)
 	cfg, err := aero.ReadSidecar(serverPath)
 	if err != nil {
 		respond(false, "aero sidecar missing: "+err.Error(), nil)
+		return aero.Config{}, false
+	}
+	return cfg, true
+}
+
+func loadAeroPlayerTarget(rawServerID, rawPlayerUUID string, respond respondFn) (aero.Config, string, bool) {
+	serverID := strings.TrimSpace(rawServerID)
+	playerUUID := strings.TrimSpace(rawPlayerUUID)
+	if serverID == "" {
+		respond(false, "server_id is required", nil)
+		return aero.Config{}, "", false
+	}
+	if playerUUID == "" {
+		respond(false, "player_uuid is required", nil)
+		return aero.Config{}, "", false
+	}
+	cfg, ok := loadAeroSidecar(serverID, respond)
+	if !ok {
+		return aero.Config{}, "", false
+	}
+	return cfg, playerUUID, true
+}
+
+func handleAeroKickPlayer(ev *services.ControlEvent_AeroKickPlayer, respond respondFn) {
+	req := ev.AeroKickPlayer
+	cfg, playerUUID, ok := loadAeroPlayerTarget(req.GetServerId(), req.GetPlayerUuid(), respond)
+	if !ok {
 		return
 	}
 	if err := aero.NotifyKickPlayer(cfg, playerUUID, req.GetMessage()); err != nil {
@@ -91,20 +112,8 @@ func handleAeroKickPlayer(ev *services.ControlEvent_AeroKickPlayer, respond resp
 
 func handleAeroTransferPlayer(ev *services.ControlEvent_AeroTransferPlayer, respond respondFn) {
 	req := ev.AeroTransferPlayer
-	serverID := strings.TrimSpace(req.GetServerId())
-	playerUUID := strings.TrimSpace(req.GetPlayerUuid())
-	if serverID == "" {
-		respond(false, "server_id is required", nil)
-		return
-	}
-	if playerUUID == "" {
-		respond(false, "player_uuid is required", nil)
-		return
-	}
-	serverPath := filepath.Join(config.C.Paths.Servers, serverID)
-	cfg, err := aero.ReadSidecar(serverPath)
-	if err != nil {
-		respond(false, "aero sidecar missing: "+err.Error(), nil)
+	cfg, playerUUID, ok := loadAeroPlayerTarget(req.GetServerId(), req.GetPlayerUuid(), respond)
+	if !ok {
 		return
 	}
 	if err := aero.NotifyTransferPlayer(
@@ -169,15 +178,8 @@ func handleAeroListPlayers(ev *services.ControlEvent_AeroListPlayers, respond re
 
 func handleAeroFleetNotify(ev *services.ControlEvent_AeroFleetNotify, respond respondFn) {
 	req := ev.AeroFleetNotify
-	serverID := strings.TrimSpace(req.GetServerId())
-	if serverID == "" {
-		respond(false, "server_id is required", nil)
-		return
-	}
-	serverPath := filepath.Join(config.C.Paths.Servers, serverID)
-	cfg, err := aero.ReadSidecar(serverPath)
-	if err != nil {
-		respond(false, "aero sidecar missing: "+err.Error(), nil)
+	cfg, ok := loadAeroSidecar(req.GetServerId(), respond)
+	if !ok {
 		return
 	}
 	events := make([]aero.FleetNotifyEvent, 0, len(req.GetEvents()))

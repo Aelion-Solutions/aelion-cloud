@@ -104,6 +104,19 @@ func linuxSystem(component string) dirs {
 	}
 }
 
+func windowsDirs(root, component, envName string) dirs {
+	product := filepath.Join(root, productWindows)
+	base := filepath.Join(product, component)
+	return dirs{
+		Config:   base,
+		EnvFile:  filepath.Join(base, envName),
+		Data:     filepath.Join(base, "data"),
+		Logs:     filepath.Join(base, "logs"),
+		Cache:    filepath.Join(base, "cache"),
+		DataRoot: product,
+	}
+}
+
 func windowsSystem(component string, getenv func(string) string, home string) dirs {
 	pd := strings.TrimSpace(getenv("ProgramData"))
 	if pd == "" {
@@ -117,16 +130,7 @@ func windowsSystem(component string, getenv func(string) string, home string) di
 		}
 		pd = filepath.Join(drive, "ProgramData")
 	}
-	product := filepath.Join(pd, productWindows)
-	base := filepath.Join(product, component)
-	return dirs{
-		Config:   base,
-		EnvFile:  filepath.Join(base, component+".env"),
-		Data:     filepath.Join(base, "data"),
-		Logs:     filepath.Join(base, "logs"),
-		Cache:    filepath.Join(base, "cache"),
-		DataRoot: product,
-	}
+	return windowsDirs(pd, component, component+".env")
 }
 
 // layoutFor is the host layout for a shipped binary. Keep in sync with
@@ -141,16 +145,7 @@ func layoutFor(goos, component string, getenv func(string) string, home string, 
 		if local == "" {
 			local = filepath.Join(home, "AppData", "Local")
 		}
-		product := filepath.Join(local, productWindows)
-		base := filepath.Join(product, component)
-		return dirs{
-			Config:   base,
-			EnvFile:  filepath.Join(base, ".env"),
-			Data:     filepath.Join(base, "data"),
-			Logs:     filepath.Join(base, "logs"),
-			Cache:    filepath.Join(base, "cache"),
-			DataRoot: product,
-		}
+		return windowsDirs(local, component, ".env")
 	default:
 		// Linux is the supported Unix. Unprivileged console runs use XDG;
 		// services and root use FHS (/etc, /var/lib, /var/log). macOS is not supported.

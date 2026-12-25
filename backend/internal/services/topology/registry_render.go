@@ -209,52 +209,43 @@ func isTryRole(role string) bool {
 	}
 }
 
-func velocityServersTable(entries []RegistryEntry) map[string]any {
-	table := make(map[string]any)
-	tryNames := make([]string, 0)
-	for _, e := range entries {
-		name := sanitizeProxyName(e.Name)
-		if name == "" || e.Address == "" {
-			continue
-		}
-		table[name] = e.Address
-		if isTryRole(e.Role) {
-			tryNames = append(tryNames, name)
-		}
-	}
-	if len(tryNames) == 0 && len(entries) > 0 {
-		first := sanitizeProxyName(entries[0].Name)
-		if first != "" {
-			tryNames = []string{first}
-		}
-	}
-	table["try"] = tryNames
-	return table
-}
-
-func bungeeServersTable(entries []RegistryEntry) (map[string]any, []string) {
-	servers := make(map[string]any)
+func collectRegistryBackends(entries []RegistryEntry, onEntry func(name, address string)) []string {
 	priorities := make([]string, 0)
 	for _, e := range entries {
 		name := sanitizeProxyName(e.Name)
 		if name == "" || e.Address == "" {
 			continue
 		}
-		servers[name] = map[string]any{
-			"motd":       "&1" + name,
-			"address":    e.Address,
-			"restricted": false,
-		}
+		onEntry(name, e.Address)
 		if isTryRole(e.Role) {
 			priorities = append(priorities, name)
 		}
 	}
 	if len(priorities) == 0 && len(entries) > 0 {
-		first := sanitizeProxyName(entries[0].Name)
-		if first != "" {
+		if first := sanitizeProxyName(entries[0].Name); first != "" {
 			priorities = []string{first}
 		}
 	}
+	return priorities
+}
+
+func velocityServersTable(entries []RegistryEntry) map[string]any {
+	table := make(map[string]any)
+	table["try"] = collectRegistryBackends(entries, func(name, address string) {
+		table[name] = address
+	})
+	return table
+}
+
+func bungeeServersTable(entries []RegistryEntry) (map[string]any, []string) {
+	servers := make(map[string]any)
+	priorities := collectRegistryBackends(entries, func(name, address string) {
+		servers[name] = map[string]any{
+			"motd":       "&1" + name,
+			"address":    address,
+			"restricted": false,
+		}
+	})
 	return servers, priorities
 }
 

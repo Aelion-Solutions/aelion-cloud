@@ -135,12 +135,169 @@ func floatFromInt64Ptr(p *int64) float64 {
 
 func float64Ptr(v float64) *float64 { return &v }
 
+const unknownLabel = "Unknown"
+
+func firstNonEmptyStr(candidates ...string) string {
+	for _, c := range candidates {
+		if v, ok := nonEmpty(c); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+func mapHardwareCPU(persisted *db.NodeHardware, liveCpu *types.CpuInfo) RestNodeCPU {
+	cpu := RestNodeCPU{Model: unknownLabel, Architecture: "unknown"}
+	if liveCpu != nil {
+		if v := firstNonEmptyStr(liveCpu.GetModel(), strPtrVal(persisted.CpuModel)); v != "" {
+			cpu.Model = v
+		}
+		cpu.Cores = float64(liveCpu.GetCores())
+		cpu.Threads = float64(liveCpu.GetThreads())
+		cpu.Speed = float64(liveCpu.GetSpeed())
+		if v := firstNonEmptyStr(liveCpu.GetArchitecture(), strPtrVal(persisted.Architecture)); v != "" {
+			cpu.Architecture = v
+		}
+		return cpu
+	}
+	if v, ok := nonEmpty(strPtrVal(persisted.CpuModel)); ok {
+		cpu.Model = v
+	}
+	cpu.Cores = floatFromInt32Ptr(persisted.CpuCores)
+	cpu.Threads = floatFromInt32Ptr(persisted.CpuThreads)
+	cpu.Speed = floatFromInt32Ptr(persisted.CpuFrequencyMhz)
+	if v, ok := nonEmpty(strPtrVal(persisted.Architecture)); ok {
+		cpu.Architecture = v
+	}
+	return cpu
+}
+
+func mapHardwareMemory(persisted *db.NodeHardware, liveMemory *types.MemoryInfo) RestNodeMemory {
+	if liveMemory != nil {
+		mem := RestNodeMemory{
+			Total:     float64(liveMemory.GetTotal()),
+			Available: float64(liveMemory.GetAvailable()),
+		}
+		if v, ok := nonEmpty(strPtrVal(liveMemory.Type)); ok {
+			mem.Type = &v
+		}
+		if liveMemory.Speed != nil && *liveMemory.Speed != 0 {
+			s := float64(*liveMemory.Speed)
+			mem.Speed = &s
+		}
+		return mem
+	}
+	total := floatFromInt32Ptr(persisted.TotalMemoryMb)
+	avail := total
+	if persisted.AvailableMemoryMb != nil {
+		avail = float64(*persisted.AvailableMemoryMb)
+	}
+	return RestNodeMemory{Total: total, Available: avail}
+}
+
+func mapHardwareStorage(persisted *db.NodeHardware, liveStorage *types.StorageInfo) RestNodeStorage {
+	if liveStorage != nil {
+		storage := RestNodeStorage{
+			Total:     float64(liveStorage.GetTotal()),
+			Available: float64(liveStorage.GetAvailable()),
+			Path:      liveStorage.GetPath(),
+		}
+		if v := firstNonEmptyStr(strPtrVal(liveStorage.Type), strPtrVal(persisted.DiskType)); v != "" {
+			storage.Type = &v
+		}
+		return storage
+	}
+	total := floatFromInt64Ptr(persisted.TotalDiskMb)
+	avail := total
+	if persisted.AvailableDiskMb != nil {
+		avail = float64(*persisted.AvailableDiskMb)
+	}
+	storage := RestNodeStorage{Total: total, Available: avail}
+	if v, ok := nonEmpty(strPtrVal(persisted.DiskType)); ok {
+		storage.Type = &v
+	}
+	return storage
+}
+
+func mapHardwareSystem(persisted *db.NodeHardware, liveSystem *types.SystemInfo, fallbackHostname string) RestNodeSystem {
+	osLabel := buildOsLabel(strPtrVal(persisted.Platform), strPtrVal(persisted.PlatformVersion), strPtrVal(persisted.Architecture))
+	platformVersion := strPtrVal(persisted.PlatformVersion)
+	persistedHost := strPtrVal(persisted.Hostname)
+
+	system := RestNodeSystem{OS: unknownLabel, Hostname: fallbackHostname}
+	liveOS, liveKernel, liveHost := "", "", ""
+	if liveSystem != nil {
+		liveOS = liveSystem.GetOs()
+		liveKernel = liveSystem.GetKernel()
+		liveHost = liveSystem.GetHostname()
+		system.Uptime = float64(liveSystem.GetUptime())
+	}
+	if v := firstNonEmptyStr(liveOS, osLabel); v != "" {
+		system.OS = v
+	}
+	if v := firstNonEmptyStr(liveKernel, platformVersion); v != "" {
+		system.Kernel = v
+	}
+	if v := firstNonEmptyStr(liveHost, persistedHost); v != "" {
+		system.Hostname = v
+	}
+	return system
+}
+
+func mapHardwareNetwork(liveNetwork *types.NetworkInfo) RestNodeNetwork {
+	interfaces := []RestNodeNetIface{}
+	if liveNetwork == nil {
+		return RestNodeNetwork{Interfaces: interfaces}
+	}
+	for _, iface := range liveNetwork.GetInterfaces() {
+		if iface == nil {
+			continue
+		}
+		entry := RestNodeNetIface{Name: "unknown", IP: "0.0.0.0", IsInternal: iface.GetIsInternal()}
+		if v, ok := nonEmpty(iface.GetName()); ok {
+			entry.Name = v
+		}
+		if v, ok := nonEmpty(iface.GetIp()); ok {
+			entry.IP = v
+		}
+		if v, ok := nonEmpty(strPtrVal(iface.Mac)); ok {
+			entry.MAC = &v
+		}
+		interfaces = append(interfaces, entry)
+	}
+	return RestNodeNetwork{Interfaces: interfaces}
+}
+
+func mapHardwareJava(liveJava []*types.JavaInstallation) []RestNodeJavaInstall {
+	java := []RestNodeJavaInstall{}
+	for _, install := range liveJava {
+		if install == nil {
+			continue
+		}
+		version := install.GetVersion()
+		if version == "" {
+			version = unknownLabel
+		}
+		vendor := install.GetVendor()
+		if vendor == "" {
+			vendor = unknownLabel
+		}
+		path := install.GetPath()
+		if path == "" && version == unknownLabel {
+			continue
+		}
+		java = append(java, RestNodeJavaInstall{
+			Version: version, Vendor: vendor, Path: path, IsDefault: install.GetIsDefault(),
+		})
+	}
+	return java
+}
+
 // mapHardware ports mapHardware (live snapshot values win; persisted fills gaps).
 func mapHardware(hw *db.NodeHardware, live *types.DetectedHardware, fallbackHostname string, fallbackDetectedAt time.Time) *RestNodeHardware {
 	if !hasMeaningfulHardware(hw, live) {
 		return nil
 	}
-
 	persisted := hw
 	if persisted == nil {
 		persisted = &db.NodeHardware{}
@@ -152,7 +309,7 @@ func mapHardware(hw *db.NodeHardware, live *types.DetectedHardware, fallbackHost
 	var liveSystem *types.SystemInfo
 	var liveNetwork *types.NetworkInfo
 	var liveJava []*types.JavaInstallation
-	liveDetectedAt := ""
+	detectedAt := ""
 	if live != nil {
 		liveCpu = live.GetCpu()
 		liveMemory = live.GetMemory()
@@ -160,180 +317,24 @@ func mapHardware(hw *db.NodeHardware, live *types.DetectedHardware, fallbackHost
 		liveSystem = live.GetSystem()
 		liveNetwork = live.GetNetwork()
 		liveJava = live.GetJava()
-		liveDetectedAt = live.GetDetectedAt()
+		detectedAt = live.GetDetectedAt()
 	}
-
-	cpu := RestNodeCPU{Model: "Unknown", Architecture: "unknown"}
-	if liveCpu != nil {
-		if v, ok := nonEmpty(liveCpu.GetModel()); ok {
-			cpu.Model = v
-		} else if v, ok := nonEmpty(strPtrVal(persisted.CpuModel)); ok {
-			cpu.Model = v
-		}
-		cpu.Cores = float64(liveCpu.GetCores())
-		cpu.Threads = float64(liveCpu.GetThreads())
-		cpu.Speed = float64(liveCpu.GetSpeed())
-		if v, ok := nonEmpty(liveCpu.GetArchitecture()); ok {
-			cpu.Architecture = v
-		} else if v, ok := nonEmpty(strPtrVal(persisted.Architecture)); ok {
-			cpu.Architecture = v
-		}
-	} else {
-		if v, ok := nonEmpty(strPtrVal(persisted.CpuModel)); ok {
-			cpu.Model = v
-		}
-		cpu.Cores = floatFromInt32Ptr(persisted.CpuCores)
-		cpu.Threads = floatFromInt32Ptr(persisted.CpuThreads)
-		cpu.Speed = floatFromInt32Ptr(persisted.CpuFrequencyMhz)
-		if v, ok := nonEmpty(strPtrVal(persisted.Architecture)); ok {
-			cpu.Architecture = v
-		}
-	}
-
-	memory := RestNodeMemory{}
-	if liveMemory != nil {
-		memory.Total = float64(liveMemory.GetTotal())
-		memory.Available = float64(liveMemory.GetAvailable())
-		if v, ok := nonEmpty(strPtrVal(liveMemory.Type)); ok {
-			memory.Type = &v
-		}
-		if liveMemory.Speed != nil && *liveMemory.Speed != 0 {
-			s := float64(*liveMemory.Speed)
-			memory.Speed = &s
-		}
-	} else {
-		memory.Total = floatFromInt32Ptr(persisted.TotalMemoryMb)
-		if persisted.AvailableMemoryMb != nil {
-			memory.Available = float64(*persisted.AvailableMemoryMb)
-		} else {
-			memory.Available = memory.Total
-		}
-	}
-
-	storage := RestNodeStorage{}
-	if liveStorage != nil {
-		storage.Total = float64(liveStorage.GetTotal())
-		storage.Available = float64(liveStorage.GetAvailable())
-		storage.Path = liveStorage.GetPath()
-		if v, ok := nonEmpty(strPtrVal(liveStorage.Type)); ok {
-			storage.Type = &v
-		} else if v, ok := nonEmpty(strPtrVal(persisted.DiskType)); ok {
-			storage.Type = &v
-		}
-	} else {
-		storage.Total = floatFromInt64Ptr(persisted.TotalDiskMb)
-		if persisted.AvailableDiskMb != nil {
-			storage.Available = float64(*persisted.AvailableDiskMb)
-		} else {
-			storage.Available = storage.Total
-		}
-		if v, ok := nonEmpty(strPtrVal(persisted.DiskType)); ok {
-			storage.Type = &v
-		}
-	}
-
-	platform := strPtrVal(persisted.Platform)
-	platformVersion := strPtrVal(persisted.PlatformVersion)
-	architecture := strPtrVal(persisted.Architecture)
-
-	system := RestNodeSystem{OS: "Unknown", Hostname: fallbackHostname}
-	if liveSystem != nil {
-		if v, ok := nonEmpty(liveSystem.GetOs()); ok {
-			system.OS = v
-		} else if v, ok := nonEmpty(buildOsLabel(platform, platformVersion, architecture)); ok {
-			system.OS = v
-		}
-		if v, ok := nonEmpty(liveSystem.GetKernel()); ok {
-			system.Kernel = v
-		} else if v, ok := nonEmpty(platformVersion); ok {
-			system.Kernel = v
-		}
-		if v, ok := nonEmpty(liveSystem.GetHostname()); ok {
-			system.Hostname = v
-		} else if v, ok := nonEmpty(strPtrVal(persisted.Hostname)); ok {
-			system.Hostname = v
-		}
-		system.Uptime = float64(liveSystem.GetUptime())
-	} else {
-		if v, ok := nonEmpty(buildOsLabel(platform, platformVersion, architecture)); ok {
-			system.OS = v
-		}
-		if v, ok := nonEmpty(platformVersion); ok {
-			system.Kernel = v
-		}
-		if v, ok := nonEmpty(strPtrVal(persisted.Hostname)); ok {
-			system.Hostname = v
-		}
-	}
-
-	interfaces := []RestNodeNetIface{}
-	if liveNetwork != nil {
-		for _, iface := range liveNetwork.GetInterfaces() {
-			if iface == nil {
-				continue
-			}
-			entry := RestNodeNetIface{Name: "unknown", IP: "0.0.0.0", IsInternal: iface.GetIsInternal()}
-			if v, ok := nonEmpty(iface.GetName()); ok {
-				entry.Name = v
-			}
-			if v, ok := nonEmpty(iface.GetIp()); ok {
-				entry.IP = v
-			}
-			if v, ok := nonEmpty(strPtrVal(iface.Mac)); ok {
-				entry.MAC = &v
-			}
-			interfaces = append(interfaces, entry)
-		}
-	}
-
-	java := []RestNodeJavaInstall{}
-	for _, install := range liveJava {
-		if install == nil {
-			continue
-		}
-		version := install.GetVersion()
-		if version == "" {
-			version = "Unknown"
-		}
-		vendor := install.GetVendor()
-		if vendor == "" {
-			vendor = "Unknown"
-		}
-		path := install.GetPath()
-		if path == "" && version == "Unknown" {
-			continue
-		}
-		java = append(java, RestNodeJavaInstall{
-			Version: version, Vendor: vendor, Path: path, IsDefault: install.GetIsDefault(),
-		})
-	}
-
-	detectedAt := liveDetectedAt
 	if detectedAt == "" {
 		detectedAt = common.ISO(fallbackDetectedAt)
 	}
 
 	return &RestNodeHardware{
-		CPU: cpu, Memory: memory, Storage: storage, System: system,
-		Network: RestNodeNetwork{Interfaces: interfaces},
-		Java:    java, DetectedAt: detectedAt,
+		CPU:        mapHardwareCPU(persisted, liveCpu),
+		Memory:     mapHardwareMemory(persisted, liveMemory),
+		Storage:    mapHardwareStorage(persisted, liveStorage),
+		System:     mapHardwareSystem(persisted, liveSystem, fallbackHostname),
+		Network:    mapHardwareNetwork(liveNetwork),
+		Java:       mapHardwareJava(liveJava),
+		DetectedAt: detectedAt,
 	}
 }
 
-// MapNodeToResponse ports mapNodeToResponse (REST shape, camelCase keys,
-// ISO-8601 timestamps with milliseconds).
-func MapNodeToResponse(bundle *Bundle, isConnected bool, connection *Connection) RestNode {
-	node := bundle.Node
-	res := bundle.Resources
-	sec := bundle.Security
-	cfg := bundle.Config
-
-	var liveHW *types.DetectedHardware
-	if connection != nil {
-		liveHW = connection.LastHardwareSnapshot
-	}
-	mappedHardware := mapHardware(bundle.Hardware, liveHW, node.Hostname, node.UpdatedAt)
-
+func applyNodeResourceFields(out *RestNode, res *db.NodeResource, mappedHardware *RestNodeHardware) {
 	var totalCpu, totalMemory, totalDisk float64
 	if res != nil {
 		totalCpu = res.TotalCpuCores
@@ -352,156 +353,77 @@ func MapNodeToResponse(bundle *Bundle, isConnected bool, connection *Connection)
 		}
 	}
 
-	resources := RestNodeResources{
-		CPU: totalCpu, CPUCores: totalCpu, Memory: totalMemory, Disk: totalDisk,
-	}
-	allocated := RestAllocatedResources{}
-	var maxAllocatableRam, maxAllocatableDisk, maxAllocatableCores any
-	reservedRam := 1024.0
-	reservedDisk := 10240.0
-	reservedCores := 1.0
-	allowCpuOver := true
-	allowMemoryOver := false
-	portRangeStart := 25565.0
-	portRangeEnd := 25665.0
-	reservedPorts := []any{}
-	if res != nil {
-		resources.CPUWarningThreshold = float64Ptr(float64(res.CpuWarningThreshold))
-		resources.MemoryWarningThreshold = float64Ptr(float64(res.MemoryWarningThreshold))
-		resources.DiskWarningThreshold = float64Ptr(float64(res.DiskWarningThreshold))
-		allocated.CPU = math.Max(0, res.AllocatedCpuCores)
-		allocated.Memory = math.Max(0, float64(res.AllocatedMemoryMb))
-		allocated.Disk = math.Max(0, float64(res.AllocatedDiskMb))
-		if res.MaxAllocatableMemoryMb != nil {
-			maxAllocatableRam = *res.MaxAllocatableMemoryMb
-		}
-		if res.MaxAllocatableDiskMb != nil {
-			maxAllocatableDisk = *res.MaxAllocatableDiskMb
-		}
-		if res.MaxAllocatableCpuCores != nil {
-			maxAllocatableCores = *res.MaxAllocatableCpuCores
-		}
-		if res.ReservedMemoryMb != 0 {
-			reservedRam = float64(res.ReservedMemoryMb)
-		}
-		if res.ReservedDiskMb != 0 {
-			reservedDisk = float64(res.ReservedDiskMb)
-		}
-		if res.ReservedCpuCores != 0 {
-			reservedCores = res.ReservedCpuCores
-		}
-		allowCpuOver = res.AllowCpuOverallocation
-		allowMemoryOver = res.AllowMemoryOverallocation
-		if res.PortRangeStart != 0 {
-			portRangeStart = float64(res.PortRangeStart)
-		}
-		if res.PortRangeEnd != 0 {
-			portRangeEnd = float64(res.PortRangeEnd)
-		}
-		reservedPorts = jsonArray(res.ReservedPorts)
+	out.Resources = RestNodeResources{CPU: totalCpu, CPUCores: totalCpu, Memory: totalMemory, Disk: totalDisk}
+	out.ReservedRam = 1024.0
+	out.ReservedDisk = 10240.0
+	out.ReservedCores = 1.0
+	out.AllowCPUOverallocation = true
+	out.AllowMemoryOverallocation = false
+	out.PortRangeStart = 25565.0
+	out.PortRangeEnd = 25665.0
+	out.ReservedPorts = []any{}
+	if res == nil {
+		return
 	}
 
-	now := time.Now()
-	isRegistered := false
-	var lastAuthAt, keyRotationDue any
-	authFailures := int32(0)
-	isLocked := false
-	var keyFingerprint any
+	out.Resources.CPUWarningThreshold = float64Ptr(float64(res.CpuWarningThreshold))
+	out.Resources.MemoryWarningThreshold = float64Ptr(float64(res.MemoryWarningThreshold))
+	out.Resources.DiskWarningThreshold = float64Ptr(float64(res.DiskWarningThreshold))
+	out.AllocatedResources = RestAllocatedResources{
+		CPU:    math.Max(0, res.AllocatedCpuCores),
+		Memory: math.Max(0, float64(res.AllocatedMemoryMb)),
+		Disk:   math.Max(0, float64(res.AllocatedDiskMb)),
+	}
+	if res.MaxAllocatableMemoryMb != nil {
+		out.MaxAllocatableRam = *res.MaxAllocatableMemoryMb
+	}
+	if res.MaxAllocatableDiskMb != nil {
+		out.MaxAllocatableDisk = *res.MaxAllocatableDiskMb
+	}
+	if res.MaxAllocatableCpuCores != nil {
+		out.MaxAllocatableCores = *res.MaxAllocatableCpuCores
+	}
+	if res.ReservedMemoryMb != 0 {
+		out.ReservedRam = float64(res.ReservedMemoryMb)
+	}
+	if res.ReservedDiskMb != 0 {
+		out.ReservedDisk = float64(res.ReservedDiskMb)
+	}
+	if res.ReservedCpuCores != 0 {
+		out.ReservedCores = res.ReservedCpuCores
+	}
+	out.AllowCPUOverallocation = res.AllowCpuOverallocation
+	out.AllowMemoryOverallocation = res.AllowMemoryOverallocation
+	if res.PortRangeStart != 0 {
+		out.PortRangeStart = float64(res.PortRangeStart)
+	}
+	if res.PortRangeEnd != 0 {
+		out.PortRangeEnd = float64(res.PortRangeEnd)
+	}
+	out.ReservedPorts = jsonArray(res.ReservedPorts)
+}
+
+func applyNodeRuntimeAndSecurityFields(out *RestNode, node db.Node, sec *db.NodeSecurity, cfg *db.NodeConfig, isConnected bool, connection *Connection, now time.Time) {
 	if sec != nil {
-		isRegistered = sec.IsRegistered
-		lastAuthAt = isoOrNil(sec.LastAuthAt)
-		authFailures = sec.AuthFailures
-		isLocked = sec.LockedUntil != nil && sec.LockedUntil.After(now)
+		out.IsRegistered = sec.IsRegistered
+		out.LastAuthAt = isoOrNil(sec.LastAuthAt)
+		out.AuthFailures = sec.AuthFailures
+		out.IsLocked = sec.LockedUntil != nil && sec.LockedUntil.After(now)
 		if sec.KeyFingerprint != nil {
-			keyFingerprint = *sec.KeyFingerprint
+			out.KeyFingerprint = *sec.KeyFingerprint
 		}
-		keyRotationDue = isoOrNil(sec.KeyRotationDue)
+		out.KeyRotationDue = isoOrNil(sec.KeyRotationDue)
 	}
 
-	var lastHeartbeat any
-	heartbeatCount := 0
-	missedHeartbeats := 0
-	var sessionConnectedAt any
-	var sessionUptimeSeconds any
 	if connection != nil {
-		lastHeartbeat = common.ISO(connection.LastHeartbeat)
-		heartbeatCount = connection.HeartbeatCount
-		missedHeartbeats = connection.MissedHeartbeats
-		sessionConnectedAt = common.ISO(connection.ConnectedAt)
+		out.LastHeartbeat = common.ISO(connection.LastHeartbeat)
+		out.HeartbeatCount = connection.HeartbeatCount
+		out.MissedHeartbeats = connection.MissedHeartbeats
+		out.SessionConnectedAt = common.ISO(connection.ConnectedAt)
 		if isConnected {
-			sessionUptimeSeconds = int64(math.Max(0, math.Floor(now.Sub(connection.ConnectedAt).Seconds())))
+			out.SessionUptimeSeconds = int64(math.Max(0, math.Floor(now.Sub(connection.ConnectedAt).Seconds())))
 		}
-	} else {
-		lastHeartbeat = isoOrNil(node.LastHeartbeat)
-	}
-
-	remoteConfig := map[string]any{}
-	remoteConfigVersion := int32(0)
-	var remoteConfigPushedAt any
-	if cfg != nil {
-		remoteConfig = jsonObject(cfg.Config)
-		remoteConfigVersion = cfg.ConfigVersion
-		remoteConfigPushedAt = isoOrNil(cfg.PushedAt)
-	}
-
-	out := RestNode{
-		ID: node.ID, Name: node.Name, Hostname: node.Hostname,
-		Status:                    persistedStatusToJSON(node.Status),
-		LiveStatus:                liveStatus(node.Status, isConnected),
-		IsDraining:                node.IsDraining,
-		DrainStartedAt:            nil,
-		DrainReason:               nil,
-		Location:                  nil,
-		Tags:                      jsonArray(node.Tags),
-		LastHeartbeat:             lastHeartbeat,
-		HeartbeatCount:            heartbeatCount,
-		MissedHeartbeats:          missedHeartbeats,
-		CreatedAt:                 common.ISO(node.CreatedAt),
-		UpdatedAt:                 common.ISO(node.UpdatedAt),
-		Resources:                 resources,
-		AllocatedResources:        allocated,
-		MaxAllocatableRam:         maxAllocatableRam,
-		MaxAllocatableDisk:        maxAllocatableDisk,
-		MaxAllocatableCores:       maxAllocatableCores,
-		ReservedRam:               reservedRam,
-		ReservedDisk:              reservedDisk,
-		ReservedCores:             reservedCores,
-		AllowCPUOverallocation:    allowCpuOver,
-		AllowMemoryOverallocation: allowMemoryOver,
-		PortRangeStart:            portRangeStart,
-		PortRangeEnd:              portRangeEnd,
-		ReservedPorts:             reservedPorts,
-		IsRegistered:              isRegistered,
-		LastAuthAt:                lastAuthAt,
-		AuthFailures:              authFailures,
-		IsLocked:                  isLocked,
-		KeyFingerprint:            keyFingerprint,
-		KeyRotationDue:            keyRotationDue,
-		IsConnected:               isConnected,
-		SessionConnectedAt:        sessionConnectedAt,
-		SessionUptimeSeconds:      sessionUptimeSeconds,
-		RemoteConfig:              remoteConfig,
-		RemoteConfigVersion:       remoteConfigVersion,
-		RemoteConfigPushedAt:      remoteConfigPushedAt,
-		Hardware:                  mappedHardware,
-	}
-	if drainAt := isoOrNil(node.DrainStartedAt); drainAt != nil {
-		if s, ok := drainAt.(string); ok {
-			out.DrainStartedAt = &s
-		}
-	}
-	if node.DrainReason != nil {
-		out.DrainReason = node.DrainReason
-	}
-	if node.Location != nil {
-		out.Location = node.Location
-	}
-	if mappedHardware != nil {
-		out.HardwareUpdatedAt = mappedHardware.DetectedAt
-	}
-	if connection != nil && connection.LastHeartbeatData != nil {
-		hb := connection.LastHeartbeatData
-		if hb.SFTPEnabled || hb.SFTPListening || hb.SFTPPort > 0 || hb.SFTPFingerprint != "" {
+		if hb := connection.LastHeartbeatData; hb != nil && (hb.SFTPEnabled || hb.SFTPListening || hb.SFTPPort > 0 || hb.SFTPFingerprint != "") {
 			out.Sftp = &RestNodeSftp{
 				Enabled:     hb.SFTPEnabled,
 				Listening:   hb.SFTPListening,
@@ -509,7 +431,54 @@ func MapNodeToResponse(bundle *Bundle, isConnected bool, connection *Connection)
 				Fingerprint: hb.SFTPFingerprint,
 			}
 		}
+	} else {
+		out.LastHeartbeat = isoOrNil(node.LastHeartbeat)
 	}
+
+	out.RemoteConfig = map[string]any{}
+	if cfg != nil {
+		out.RemoteConfig = jsonObject(cfg.Config)
+		out.RemoteConfigVersion = cfg.ConfigVersion
+		out.RemoteConfigPushedAt = isoOrNil(cfg.PushedAt)
+	}
+}
+
+// MapNodeToResponse ports mapNodeToResponse (REST shape, camelCase keys,
+// ISO-8601 timestamps with milliseconds).
+func MapNodeToResponse(bundle *Bundle, isConnected bool, connection *Connection) RestNode {
+	node := bundle.Node
+	var liveHW *types.DetectedHardware
+	if connection != nil {
+		liveHW = connection.LastHardwareSnapshot
+	}
+	mappedHardware := mapHardware(bundle.Hardware, liveHW, node.Hostname, node.UpdatedAt)
+
+	out := RestNode{
+		ID:          node.ID,
+		Name:        node.Name,
+		Hostname:    node.Hostname,
+		Status:      persistedStatusToJSON(node.Status),
+		LiveStatus:  liveStatus(node.Status, isConnected),
+		IsDraining:  node.IsDraining,
+		DrainReason: node.DrainReason,
+		Location:    node.Location,
+		Tags:        jsonArray(node.Tags),
+		CreatedAt:   common.ISO(node.CreatedAt),
+		UpdatedAt:   common.ISO(node.UpdatedAt),
+		IsConnected: isConnected,
+		Hardware:    mappedHardware,
+	}
+	if drainAt := isoOrNil(node.DrainStartedAt); drainAt != nil {
+		if s, ok := drainAt.(string); ok {
+			out.DrainStartedAt = &s
+		}
+	}
+	if mappedHardware != nil {
+		out.HardwareUpdatedAt = mappedHardware.DetectedAt
+	}
+
+	applyNodeResourceFields(&out, bundle.Resources, mappedHardware)
+	applyNodeRuntimeAndSecurityFields(&out, node, bundle.Security, bundle.Config, isConnected, connection, time.Now())
 	return out
 }
 

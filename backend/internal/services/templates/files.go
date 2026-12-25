@@ -330,12 +330,13 @@ func (s *Service) MoveFile(ctx context.Context, id, sourcePath, targetPath strin
 	filesJSON, _ := json.Marshal(scan.Files)
 	var entry *string
 	if template.EntryPointJar != nil {
-		if *template.EntryPointJar == src {
+		switch {
+		case *template.EntryPointJar == src:
 			entry = &dst
-		} else if strings.HasPrefix(*template.EntryPointJar, src+"/") {
+		case strings.HasPrefix(*template.EntryPointJar, src+"/"):
 			replaced := strings.Replace(*template.EntryPointJar, src, dst, 1)
 			entry = &replaced
-		} else {
+		default:
 			entry = resolveEntryPointJar(template.EntryPointJar, scan.Files)
 		}
 	}
@@ -453,7 +454,14 @@ func (s *Service) GetDownloadPath(_ context.Context, id, filePath string) (strin
 	if !IsPathSafe(id, filePath) {
 		return "", common.Err("Invalid file path", "INVALID_PATH")
 	}
-	full := filepath.Join(StorageDir, id, filepath.FromSlash(filePath))
+	rootAbs, err := filepath.Abs(StorageDir)
+	if err != nil {
+		return "", common.Err("Invalid file path", "INVALID_PATH")
+	}
+	full := filepath.Clean(filepath.Join(rootAbs, filepath.Base(id), filepath.FromSlash(filePath)))
+	if !strings.HasPrefix(full, rootAbs+string(filepath.Separator)) {
+		return "", common.Err("Invalid file path", "INVALID_PATH")
+	}
 	if _, err := os.Stat(full); err != nil {
 		return "", common.Err("File not found", "NOT_FOUND")
 	}

@@ -93,7 +93,7 @@ func assignFolders(servers []namedServer) []JailInfo {
 			folder = base + "-" + shortID(srv.ID)
 		}
 		for used[folder] {
-			folder = folder + "-x"
+			folder += "-x"
 		}
 		used[folder] = true
 		out = append(out, JailInfo{

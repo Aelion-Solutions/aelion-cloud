@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -109,7 +110,9 @@ func (a *AutoScaler) TriggerForGroup(groupID, reason string) {
 		a.mu.Lock()
 		delete(a.pendingTerminalTriggers, groupID)
 		a.mu.Unlock()
-		a.svc.log.Info("Group scaler terminal trigger", "source", "server", "groupId", groupID, "reason", reason)
+		safeGroupID := strings.ReplaceAll(strings.ReplaceAll(groupID, "\r", ""), "\n", "")
+		safeReason := strings.ReplaceAll(strings.ReplaceAll(reason, "\r", ""), "\n", "")
+		a.svc.log.Info("Group scaler terminal trigger", "source", "server", "groupId", safeGroupID, "reason", safeReason)
 		a.evaluateGroupByID(context.Background(), groupID)
 	})
 	a.pendingTerminalTriggers[groupID] = timer
@@ -181,32 +184,164 @@ func (a *AutoScaler) evaluateGroupByID(ctx context.Context, groupID string) {
 	a.evaluateGroup(ctx, db.ListServerGroupsForScalerRow(row))
 }
 
-func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroupsForScalerRow) {
+func (a *AutoScaler) acquireGroupSlot(groupID string) (release func(context.Context), acquired bool) {
 	a.mu.Lock()
-	if _, busy := a.groupsInProgress[group.ID]; busy {
-		a.pendingRetryAfterInProgress[group.ID] = struct{}{}
+	if _, busy := a.groupsInProgress[groupID]; busy {
+		a.pendingRetryAfterInProgress[groupID] = struct{}{}
 		a.mu.Unlock()
-		return
+		return nil, false
 	}
-	a.groupsInProgress[group.ID] = struct{}{}
+	a.groupsInProgress[groupID] = struct{}{}
 	a.mu.Unlock()
 
-	defer func() {
+	return func(ctx context.Context) {
 		a.mu.Lock()
-		delete(a.groupsInProgress, group.ID)
+		delete(a.groupsInProgress, groupID)
 		retry := false
-		if _, ok := a.pendingRetryAfterInProgress[group.ID]; ok {
-			delete(a.pendingRetryAfterInProgress, group.ID)
-			delete(a.lastEvaluatedAt, group.ID)
-			delete(a.lastScaleActionAt, group.ID)
-			delete(a.lastEvacuateAt, group.ID)
+		if _, ok := a.pendingRetryAfterInProgress[groupID]; ok {
+			delete(a.pendingRetryAfterInProgress, groupID)
+			delete(a.lastEvaluatedAt, groupID)
+			delete(a.lastScaleActionAt, groupID)
+			delete(a.lastEvacuateAt, groupID)
 			retry = true
 		}
 		a.mu.Unlock()
 		if retry {
-			a.evaluateGroupByID(ctx, group.ID)
+			a.evaluateGroupByID(ctx, groupID)
 		}
-	}()
+	}, true
+}
+
+func (a *AutoScaler) handleCooldownWindow(ctx context.Context, group db.ListServerGroupsForScalerRow, scaling ScalingConfig, healthyCount, autoscaleCount int, now time.Time) {
+	if scaling.Enabled && scaling.MinInstances > 0 && healthyCount < scaling.MinInstances {
+		a.setGroupCapacityStatus(ctx, group.ID, scaling, healthyCount, autoscaleCount)
+		return
+	}
+	if group.Status == db.GroupStatusERROR {
+		_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: group.ID, Status: db.GroupStatusACTIVE})
+	}
+	a.persistScaleEvent(ctx, group.ID, scaling, GroupScaleEvent{
+		At: now.UTC().Format(time.RFC3339), Action: "cooldown",
+		Message: "Waiting for cooldown",
+	})
+}
+
+func (a *AutoScaler) scaleUpGroup(
+	ctx context.Context, group db.ListServerGroupsForScalerRow, scaling ScalingConfig, nodeSel *nodes.NodeSelectorOptions,
+	autoscale []db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap,
+	healthyCount, desired int, belowMin bool,
+) (created int, recordedSpecificError bool) {
+	a.reclaimEmptyStoppedMembers(ctx, group, scaling, autoscale, runtimeMap, healthyCount, desired)
+	toCreate := desired - healthyCount
+	for i := 0; i < toCreate; i++ {
+		a.mu.Lock()
+		failures := a.consecutiveCreateFailures[group.ID]
+		a.mu.Unlock()
+		if failures >= maxConsecutiveCreateFailures {
+			_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: group.ID, Status: db.GroupStatusPAUSED})
+			break
+		}
+		provision, err := a.svc.ResolveGroupServerProvision(ctx, group.TemplateID, string(group.Type), group.ServerConfig)
+		if err != nil {
+			a.recordCapacityError(ctx, group.ID, scaling, "Failed to resolve provision: "+err.Error(), healthyCount, desired)
+			recordedSpecificError = true
+			break
+		}
+		nodeID, err := a.svc.nodes.SelectNode(ctx, int(provision.Memory), nodeSel, provision.Cores)
+		if err != nil || nodeID == "" {
+			msg := "No eligible node for group member"
+			if err != nil {
+				msg = "Node selection failed: " + err.Error()
+			}
+			if belowMin {
+				a.recordCapacityError(ctx, group.ID, scaling, msg, healthyCount, desired)
+				recordedSpecificError = true
+			}
+			break
+		}
+		name := fmt.Sprintf("%s-%s-%d", group.Name, strconv.FormatInt(time.Now().UnixMilli(), 36), i+1)
+		if _, createErr := a.svc.CreateGroupManagedServer(ctx, group, name, nodeID); createErr != nil {
+			a.recordCreateFailure(ctx, group.ID, scaling, healthyCount, desired, createErr)
+			recordedSpecificError = true
+			break
+		}
+		created++
+		a.mu.Lock()
+		a.consecutiveCreateFailures[group.ID] = 0
+		a.lastScaleActionAt[group.ID] = time.Now()
+		a.mu.Unlock()
+	}
+	if created > 0 {
+		a.persistScaleEvent(ctx, group.ID, scaling, GroupScaleEvent{
+			At: time.Now().UTC().Format(time.RFC3339), Action: "scale_up",
+			Message:          "Created group member(s) to meet desired count",
+			CurrentInstances: &healthyCount, DesiredInstances: &desired,
+		})
+	}
+	return created, recordedSpecificError
+}
+
+func (a *AutoScaler) scaleDownGroup(
+	ctx context.Context, group db.ListServerGroupsForScalerRow, scaling ScalingConfig,
+	autoscale []db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap,
+	healthyCount, desired int,
+) {
+	// Orphan STOPPED members are not in healthyCount; reclaim them without
+	// consuming the stop budget for still-serving members.
+	a.reclaimEmptyStoppedMembers(ctx, group, scaling, autoscale, runtimeMap, healthyCount, desired)
+
+	alreadyStopping := 0
+	for _, srv := range autoscale {
+		if srv.Status == db.ServerStatusSTOPPING {
+			alreadyStopping++
+		}
+	}
+	needToStop := scaleDownNeedToStop(healthyCount, desired, alreadyStopping)
+
+	stopped := 0
+	for _, srv := range autoscale {
+		if stopped >= needToStop {
+			break
+		}
+		if srv.CurrentPlayers > 0 || srv.NodeID == "" || srv.Status == db.ServerStatusSTOPPED || srv.Status == db.ServerStatusSTOPPING {
+			continue
+		}
+		if livestatus.IsServerLiveStopped(srv.ID, srv.NodeID, string(srv.Status), runtimeMap) {
+			continue
+		}
+		_ = a.svc.q.UpdateServerStatusOnly(ctx, db.UpdateServerStatusOnlyParams{ID: srv.ID, Status: db.ServerStatusSTOPPING})
+		result := a.svc.nodes.RequestNodeControl(ctx, srv.NodeID, controls.StopServer(srv.ID), 15*time.Second, true)
+		if result != nil && result.Success {
+			stopped++
+		}
+	}
+	if stopped > 0 {
+		a.mu.Lock()
+		a.lastScaleActionAt[group.ID] = time.Now()
+		a.mu.Unlock()
+		a.persistScaleEvent(ctx, group.ID, scaling, GroupScaleEvent{
+			At: time.Now().UTC().Format(time.RFC3339), Action: "scale_down",
+			Message:          "Stopping empty server(s) to meet desired count",
+			CurrentInstances: &healthyCount, DesiredInstances: &desired,
+		})
+	}
+}
+
+func shouldEvaluateGroup(status db.GroupStatus, scalingEnabled, gradualRollout, capacityDrainActive bool) bool {
+	statusAllows := status == db.GroupStatusACTIVE ||
+		status == db.GroupStatusSCALING ||
+		status == db.GroupStatusERROR ||
+		(gradualRollout && status == db.GroupStatusPAUSED) ||
+		capacityDrainActive
+	return statusAllows && (scalingEnabled || gradualRollout || capacityDrainActive)
+}
+
+func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroupsForScalerRow) {
+	release, acquired := a.acquireGroupSlot(group.ID)
+	if !acquired {
+		return
+	}
+	defer release(ctx)
 
 	scaling := parseScalingJSON(group.Scaling)
 	cleaned, reclaimFailed := a.svc.ReclaimStaleGroupMembers(ctx, group.ID)
@@ -220,20 +355,9 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 		return
 	}
 	gradualRollout := deploy.Rollout != nil && deploy.Rollout.Mode == "gradual"
-	nodeSel := nodeSelectorFromBytes(group.NodeSelector)
-
 	capacityDrain := ParseCapacityDrainFromScaling(&scaling)
 	capacityDrainActive := capacityDrain != nil && group.Status == db.GroupStatusPAUSED
-
-	statusAllows := group.Status == db.GroupStatusACTIVE ||
-		group.Status == db.GroupStatusSCALING ||
-		group.Status == db.GroupStatusERROR ||
-		(gradualRollout && group.Status == db.GroupStatusPAUSED) ||
-		capacityDrainActive
-	if !statusAllows {
-		return
-	}
-	if !scaling.Enabled && !gradualRollout && !capacityDrainActive {
+	if !shouldEvaluateGroup(group.Status, scaling.Enabled, gradualRollout, capacityDrainActive) {
 		return
 	}
 
@@ -282,12 +406,11 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 		a.handleCapacityDrain(ctx, group, *capacityDrain, groupServers, runtimeMap)
 		return
 	}
-
+	nodeSel := nodeSelectorFromBytes(group.NodeSelector)
 	if healCandidate != nil {
 		a.healUnhealthyMember(ctx, group, scaling, nodeSel, *healCandidate, healthyCount, len(autoscale))
 		return
 	}
-
 	if !scaling.Enabled {
 		return
 	}
@@ -296,31 +419,18 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 	lastAction := a.lastScaleActionAt[group.ID]
 	a.mu.Unlock()
 	if !urgent && now.Sub(lastAction) < time.Duration(scaling.CooldownPeriod)*time.Second {
-		belowMinNow := scaling.Enabled && scaling.MinInstances > 0 && healthyCount < scaling.MinInstances
-		if belowMinNow {
-			a.setGroupCapacityStatus(ctx, group.ID, scaling, healthyCount, len(autoscale))
-			return
-		}
-		if group.Status == db.GroupStatusERROR {
-			_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: group.ID, Status: db.GroupStatusACTIVE})
-		}
-		a.persistScaleEvent(ctx, group.ID, scaling, GroupScaleEvent{
-			At: now.UTC().Format(time.RFC3339), Action: "cooldown",
-			Message: "Waiting for cooldown",
-		})
+		a.handleCooldownWindow(ctx, group, scaling, healthyCount, len(autoscale), now)
 		return
 	}
 
 	totalPlayers, totalCapacity, nonEmpty := aggregateStats(healthy)
-	scheduled := (*int)(nil)
+	var scheduled *int
 	if mappers.ScalingMetricFromJSON(scaling.ScalingMetric) == types.ScalingMetric_SCALING_METRIC_TIME_BASED {
 		scheduled = GetScheduledTarget(scaling.Schedule, now.Hour(), now.Minute())
 	}
 	desired := ComputeGroupDesiredCount(scaling, healthyCount, totalPlayers, totalCapacity, nonEmpty, scheduled)
 
 	if desired == healthyCount {
-		// Stopped members are excluded from healthyCount, so scale-down can
-		// look "done" while STOPPED servers still linger in the group.
 		a.reclaimEmptyStoppedMembers(ctx, group, scaling, autoscale, runtimeMap, healthyCount, desired)
 		a.persistScaleEvent(ctx, group.ID, scaling, GroupScaleEvent{
 			At: now.UTC().Format(time.RFC3339), Action: "hold",
@@ -337,101 +447,9 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 	recordedSpecificError := false
 	created := 0
 	if desired > healthyCount {
-		a.reclaimEmptyStoppedMembers(ctx, group, scaling, autoscale, runtimeMap, healthyCount, desired)
-		toCreate := desired - healthyCount
-		for i := 0; i < toCreate; i++ {
-			a.mu.Lock()
-			failures := a.consecutiveCreateFailures[group.ID]
-			a.mu.Unlock()
-			if failures >= maxConsecutiveCreateFailures {
-				_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: group.ID, Status: db.GroupStatusPAUSED})
-				break
-			}
-			provision, err := a.svc.ResolveGroupServerProvision(ctx, group.TemplateID, string(group.Type), group.ServerConfig)
-			if err != nil {
-				a.recordCapacityError(ctx, group.ID, scaling, "Failed to resolve provision: "+err.Error(), healthyCount, desired)
-				recordedSpecificError = true
-				break
-			}
-			nodeID, err := a.svc.nodes.SelectNode(ctx, int(provision.Memory), nodeSel, provision.Cores)
-			if err != nil || nodeID == "" {
-				msg := "No eligible node for group member"
-				if err != nil {
-					msg = "Node selection failed: " + err.Error()
-				}
-				if belowMin {
-					a.recordCapacityError(ctx, group.ID, scaling, msg, healthyCount, desired)
-					recordedSpecificError = true
-				}
-				break
-			}
-			name := fmt.Sprintf("%s-%s-%d", group.Name, strconv.FormatInt(time.Now().UnixMilli(), 36), i+1)
-			if _, createErr := a.svc.CreateGroupManagedServer(ctx, group, name, nodeID); createErr != nil {
-				a.recordCreateFailure(ctx, group.ID, scaling, healthyCount, desired, createErr)
-				recordedSpecificError = true
-				break
-			}
-			created++
-			a.mu.Lock()
-			a.consecutiveCreateFailures[group.ID] = 0
-			a.lastScaleActionAt[group.ID] = time.Now()
-			a.mu.Unlock()
-		}
-		if created > 0 {
-			a.persistScaleEvent(ctx, group.ID, scaling, GroupScaleEvent{
-				At: time.Now().UTC().Format(time.RFC3339), Action: "scale_up",
-				Message:          "Created group member(s) to meet desired count",
-				CurrentInstances: &healthyCount, DesiredInstances: &desired,
-			})
-		}
+		created, recordedSpecificError = a.scaleUpGroup(ctx, group, scaling, nodeSel, autoscale, runtimeMap, healthyCount, desired, belowMin)
 	} else {
-		// Orphan STOPPED members are not in healthyCount; reclaim them without
-		// consuming the stop budget for still-serving members.
-		a.reclaimEmptyStoppedMembers(ctx, group, scaling, autoscale, runtimeMap, healthyCount, desired)
-
-		alreadyStopping := 0
-		for _, srv := range autoscale {
-			if string(srv.Status) == "STOPPING" {
-				alreadyStopping++
-			}
-		}
-		needToStop := scaleDownNeedToStop(healthyCount, desired, alreadyStopping)
-
-		stopped := 0
-		for _, srv := range autoscale {
-			if stopped >= needToStop {
-				break
-			}
-			if srv.CurrentPlayers > 0 {
-				continue
-			}
-			st := string(srv.Status)
-			if st == "STOPPED" || st == "STOPPING" {
-				continue
-			}
-			if livestatus.IsServerLiveStopped(srv.ID, srv.NodeID, st, runtimeMap) {
-				continue
-			}
-			if srv.NodeID == "" {
-				continue
-			}
-			stopping := db.ServerStatusSTOPPING
-			_ = a.svc.q.UpdateServerStatusOnly(ctx, db.UpdateServerStatusOnlyParams{ID: srv.ID, Status: stopping})
-			result := a.svc.nodes.RequestNodeControl(ctx, srv.NodeID, controls.StopServer(srv.ID), 15*time.Second, true)
-			if result != nil && result.Success {
-				stopped++
-			}
-		}
-		if stopped > 0 {
-			a.mu.Lock()
-			a.lastScaleActionAt[group.ID] = time.Now()
-			a.mu.Unlock()
-			a.persistScaleEvent(ctx, group.ID, scaling, GroupScaleEvent{
-				At: time.Now().UTC().Format(time.RFC3339), Action: "scale_down",
-				Message:          "Stopping empty server(s) to meet desired count",
-				CurrentInstances: &healthyCount, DesiredInstances: &desired,
-			})
-		}
+		a.scaleDownGroup(ctx, group, scaling, autoscale, runtimeMap, healthyCount, desired)
 	}
 	if !recordedSpecificError {
 		a.setGroupCapacityStatus(ctx, group.ID, scaling, healthyCount+created, len(autoscale))

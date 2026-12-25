@@ -74,23 +74,65 @@ func (in UpdateInput) FieldNames() []string {
 	return out
 }
 
-// CurrentUser ports getCurrentUser.
-func (s *Service) CurrentUser(ctx context.Context, userID string) (*UserData, *common.ServiceError) {
-	user, err := s.q.GetUserByID(ctx, userID)
+func (s *Service) mapUserWithRole(ctx context.Context, user db.User, logOp, errMsg, errCode string) (*UserData, *common.ServiceError) {
+	role, err := s.roleForUser(ctx, user.RoleID)
+	if err != nil {
+		s.log.Error(logOp, "error", err)
+		return nil, common.Err(errMsg, errCode)
+	}
+	data := mapUser(user, role)
+	return &data, nil
+}
+
+func (s *Service) fetchUserData(ctx context.Context, id, logOp, errMsg string) (*UserData, *common.ServiceError) {
+	user, err := s.q.GetUserByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, common.Err("User not found", "NOT_FOUND")
 		}
-		s.log.Error("getCurrentUser error", "error", err)
-		return nil, common.Err("Failed to fetch user profile", "FETCH_ERROR")
+		s.log.Error(logOp, "error", err)
+		return nil, common.Err(errMsg, "FETCH_ERROR")
 	}
-	role, err := s.roleForUser(ctx, user.RoleID)
-	if err != nil {
-		s.log.Error("getCurrentUser error", "error", err)
-		return nil, common.Err("Failed to fetch user profile", "FETCH_ERROR")
+	return s.mapUserWithRole(ctx, user, logOp, errMsg, "FETCH_ERROR")
+}
+
+func (s *Service) resolveInputRole(ctx context.Context, roleID, roleSlug string, useDefault bool, logOp, errMsg, errCode string) (*roles.Role, *common.ServiceError) {
+	switch {
+	case roleID != "":
+		role, err := s.roles.ByID(ctx, roleID)
+		if err != nil {
+			s.log.Error(logOp, "error", err)
+			return nil, common.Err(errMsg, errCode)
+		}
+		if role == nil {
+			return nil, common.Err("Invalid role ID", "INVALID_ROLE")
+		}
+		return role, nil
+	case roleSlug != "":
+		role, err := s.roles.BySlug(ctx, roleSlug)
+		if err != nil {
+			s.log.Error(logOp, "error", err)
+			return nil, common.Err(errMsg, errCode)
+		}
+		if role == nil {
+			return nil, common.Err("Invalid role", "INVALID_ROLE")
+		}
+		return role, nil
+	case useDefault:
+		role, err := s.roles.Default(ctx)
+		if err != nil {
+			s.log.Error(logOp, "error", err)
+			return nil, common.Err(errMsg, errCode)
+		}
+		return role, nil
+	default:
+		return nil, nil
 	}
-	data := mapUser(user, role)
-	return &data, nil
+}
+
+// CurrentUser ports getCurrentUser.
+func (s *Service) CurrentUser(ctx context.Context, userID string) (*UserData, *common.ServiceError) {
+	return s.fetchUserData(ctx, userID, "getCurrentUser error", "Failed to fetch user profile")
 }
 
 // UpdateCurrentUserEmail ports updateCurrentUserEmail.
@@ -160,21 +202,7 @@ func (s *Service) FindAll(ctx context.Context) ([]UserData, *common.ServiceError
 
 // FindByID ports findById.
 func (s *Service) FindByID(ctx context.Context, id string) (*UserData, *common.ServiceError) {
-	user, err := s.q.GetUserByID(ctx, id)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, common.Err("User not found", "NOT_FOUND")
-		}
-		s.log.Error("findById error", "error", err)
-		return nil, common.Err("Failed to fetch user", "FETCH_ERROR")
-	}
-	role, err := s.roleForUser(ctx, user.RoleID)
-	if err != nil {
-		s.log.Error("findById error", "error", err)
-		return nil, common.Err("Failed to fetch user", "FETCH_ERROR")
-	}
-	data := mapUser(user, role)
-	return &data, nil
+	return s.fetchUserData(ctx, id, "findById error", "Failed to fetch user")
 }
 
 // Create ports create.
@@ -189,42 +217,15 @@ func (s *Service) Create(ctx context.Context, input CreateInput, createdBy strin
 		return nil, common.Err(v.Error, "WEAK_PASSWORD")
 	}
 
+	resolvedRole, svcErr := s.resolveInputRole(ctx, input.RoleID, input.Role, true, "create error", "Failed to create user", "CREATE_ERROR")
+	if svcErr != nil {
+		return nil, svcErr
+	}
 	var resolvedRoleID *string
 	resolvedRoleSlug := "viewer"
-
-	switch {
-	case input.RoleID != "":
-		role, err := s.roles.ByID(ctx, input.RoleID)
-		if err != nil {
-			s.log.Error("create error", "error", err)
-			return nil, common.Err("Failed to create user", "CREATE_ERROR")
-		}
-		if role == nil {
-			return nil, common.Err("Invalid role ID", "INVALID_ROLE")
-		}
-		resolvedRoleID = &role.ID
-		resolvedRoleSlug = role.Slug
-	case input.Role != "":
-		role, err := s.roles.BySlug(ctx, input.Role)
-		if err != nil {
-			s.log.Error("create error", "error", err)
-			return nil, common.Err("Failed to create user", "CREATE_ERROR")
-		}
-		if role == nil {
-			return nil, common.Err("Invalid role", "INVALID_ROLE")
-		}
-		resolvedRoleID = &role.ID
-		resolvedRoleSlug = role.Slug
-	default:
-		role, err := s.roles.Default(ctx)
-		if err != nil {
-			s.log.Error("create error", "error", err)
-			return nil, common.Err("Failed to create user", "CREATE_ERROR")
-		}
-		if role != nil {
-			resolvedRoleID = &role.ID
-			resolvedRoleSlug = role.Slug
-		}
+	if resolvedRole != nil {
+		resolvedRoleID = &resolvedRole.ID
+		resolvedRoleSlug = resolvedRole.Slug
 	}
 
 	s.log.Info("Creating new user", "username", input.Username, "email", input.Email, "role", resolvedRoleSlug, "createdBy", createdBy)
@@ -273,15 +274,51 @@ func (s *Service) Create(ctx context.Context, input CreateInput, createdBy strin
 		return nil, common.Err("Failed to create user", "CREATE_ERROR")
 	}
 
-	role, err := s.roleForUser(ctx, user.RoleID)
-	if err != nil {
-		s.log.Error("create error", "error", err)
-		return nil, common.Err("Failed to create user", "CREATE_ERROR")
+	data, svcErr := s.mapUserWithRole(ctx, user, "create error", "Failed to create user", "CREATE_ERROR")
+	if svcErr != nil {
+		return nil, svcErr
 	}
-
 	s.log.Info("User created successfully", "userId", user.ID, "username", user.Username, "role", resolvedRoleSlug, "createdBy", createdBy)
-	data := mapUser(user, role)
-	return &data, nil
+	return data, nil
+}
+
+func (s *Service) validateUserUpdate(ctx context.Context, id string, existing db.User, input UpdateInput) *common.ServiceError {
+	if input.Username != "" {
+		if v := common.ValidateUsername(input.Username); !v.Valid {
+			return common.Err(v.Error, "INVALID_USERNAME")
+		}
+		if input.Username != existing.Username {
+			conflict, err := s.q.UsernameInUseByOther(ctx, db.UsernameInUseByOtherParams{Username: input.Username, ID: id})
+			if err != nil {
+				s.log.Error("update error", "error", err)
+				return common.Err("Failed to update user", "UPDATE_ERROR")
+			}
+			if conflict {
+				return common.Err("Username already in use", "CONFLICT")
+			}
+		}
+	}
+	if input.Email != "" {
+		if v := common.ValidateEmail(input.Email); !v.Valid {
+			return common.Err(v.Error, "INVALID_EMAIL")
+		}
+		if input.Email != existing.Email {
+			conflict, err := s.q.EmailInUseByOther(ctx, db.EmailInUseByOtherParams{Email: input.Email, ID: id})
+			if err != nil {
+				s.log.Error("update error", "error", err)
+				return common.Err("Failed to update user", "UPDATE_ERROR")
+			}
+			if conflict {
+				return common.Err("Email already in use", "CONFLICT")
+			}
+		}
+	}
+	if input.Password != "" {
+		if v := common.ValidatePassword(input.Password); !v.Valid {
+			return common.Err(v.Error, "WEAK_PASSWORD")
+		}
+	}
+	return nil
 }
 
 // Update ports update.
@@ -295,42 +332,8 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (*Us
 		return nil, common.Err("Failed to update user", "UPDATE_ERROR")
 	}
 
-	if input.Username != "" {
-		if v := common.ValidateUsername(input.Username); !v.Valid {
-			return nil, common.Err(v.Error, "INVALID_USERNAME")
-		}
-		if input.Username != existing.Username {
-			conflict, err := s.q.UsernameInUseByOther(ctx, db.UsernameInUseByOtherParams{Username: input.Username, ID: id})
-			if err != nil {
-				s.log.Error("update error", "error", err)
-				return nil, common.Err("Failed to update user", "UPDATE_ERROR")
-			}
-			if conflict {
-				return nil, common.Err("Username already in use", "CONFLICT")
-			}
-		}
-	}
-
-	if input.Email != "" {
-		if v := common.ValidateEmail(input.Email); !v.Valid {
-			return nil, common.Err(v.Error, "INVALID_EMAIL")
-		}
-		if input.Email != existing.Email {
-			conflict, err := s.q.EmailInUseByOther(ctx, db.EmailInUseByOtherParams{Email: input.Email, ID: id})
-			if err != nil {
-				s.log.Error("update error", "error", err)
-				return nil, common.Err("Failed to update user", "UPDATE_ERROR")
-			}
-			if conflict {
-				return nil, common.Err("Email already in use", "CONFLICT")
-			}
-		}
-	}
-
-	if input.Password != "" {
-		if v := common.ValidatePassword(input.Password); !v.Valid {
-			return nil, common.Err(v.Error, "WEAK_PASSWORD")
-		}
+	if svcErr := s.validateUserUpdate(ctx, id, existing, input); svcErr != nil {
+		return nil, svcErr
 	}
 
 	params := db.UpdateUserParams{ID: id}
@@ -377,26 +380,9 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (*Us
 		hasUpdates = true
 	}
 
-	if input.RoleID != "" {
-		role, err := s.roles.ByID(ctx, input.RoleID)
-		if err != nil {
-			s.log.Error("update error", "error", err)
-			return nil, common.Err("Failed to update user", "UPDATE_ERROR")
-		}
-		if role == nil {
-			return nil, common.Err("Invalid role ID", "INVALID_ROLE")
-		}
-		params.RoleID = &role.ID
-		hasUpdates = true
-	} else if input.Role != "" {
-		role, err := s.roles.BySlug(ctx, input.Role)
-		if err != nil {
-			s.log.Error("update error", "error", err)
-			return nil, common.Err("Failed to update user", "UPDATE_ERROR")
-		}
-		if role == nil {
-			return nil, common.Err("Invalid role", "INVALID_ROLE")
-		}
+	if role, svcErr := s.resolveInputRole(ctx, input.RoleID, input.Role, false, "update error", "Failed to update user", "UPDATE_ERROR"); svcErr != nil {
+		return nil, svcErr
+	} else if role != nil {
 		params.RoleID = &role.ID
 		hasUpdates = true
 	}
@@ -410,14 +396,7 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (*Us
 		s.log.Error("update error", "error", err)
 		return nil, common.Err("Failed to update user", "UPDATE_ERROR")
 	}
-
-	role, err := s.roleForUser(ctx, user.RoleID)
-	if err != nil {
-		s.log.Error("update error", "error", err)
-		return nil, common.Err("Failed to update user", "UPDATE_ERROR")
-	}
-	data := mapUser(user, role)
-	return &data, nil
+	return s.mapUserWithRole(ctx, user, "update error", "Failed to update user", "UPDATE_ERROR")
 }
 
 // Delete ports deleteUser (self-delete + original-admin protection).

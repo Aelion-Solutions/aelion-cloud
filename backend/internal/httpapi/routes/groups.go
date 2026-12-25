@@ -2,6 +2,7 @@
 package routes
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -34,6 +35,65 @@ func handleGroupServiceErr(w http.ResponseWriter, err *common.ServiceError) {
 	}
 }
 
+func requireGroupAccess(w http.ResponseWriter, r *http.Request, access *servers.AccessService, level types.ServerAccessLevel) (groupID, userID string, ok bool) {
+	p := principal(r)
+	id := chi.URLParam(r, "id")
+	allowed, _ := access.CanAccessGroup(r.Context(), p.UserID, id, level)
+	if !allowed {
+		respond.NotFound(w, "Group")
+		return "", "", false
+	}
+	return id, p.UserID, true
+}
+
+func (d *Deps) transferGroupOwnership(ctx context.Context, groupID, currentOwner, newOwner string) error {
+	tx, err := d.Store.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	qtx := d.q().WithTx(tx)
+
+	if err := qtx.SetServerGroupOwner(ctx, db.SetServerGroupOwnerParams{ID: groupID, OwnerID: &newOwner}); err != nil {
+		return err
+	}
+	if currentOwner != "" {
+		if err := qtx.UpsertGroupMember(ctx, db.UpsertGroupMemberParams{
+			ID: store.NewID(), GroupID: groupID, UserID: currentOwner, Level: db.ServerAccessLevelOPERATOR,
+		}); err != nil {
+			return err
+		}
+	}
+	if err := qtx.UpsertGroupMember(ctx, db.UpsertGroupMemberParams{
+		ID: store.NewID(), GroupID: groupID, UserID: newOwner, Level: db.ServerAccessLevelOWNER,
+	}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (d *Deps) upsertGroupMemberLevel(w http.ResponseWriter, r *http.Request, access *servers.AccessService, groupID, userID string, ownerID *string, level types.ServerAccessLevel) bool {
+	var err error
+	if level == types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OWNER {
+		currentOwner := ""
+		if ownerID != nil {
+			currentOwner = *ownerID
+		}
+		if currentOwner != userID {
+			err = d.transferGroupOwnership(r.Context(), groupID, currentOwner, userID)
+		} else {
+			err = access.UpsertGroupMember(r.Context(), groupID, userID, servers.AccessOwner)
+		}
+	} else {
+		err = access.UpsertGroupMember(r.Context(), groupID, userID, level)
+	}
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "UPDATE_ERROR", "Failed to update group member")
+		return false
+	}
+	return true
+}
+
 // RegisterGroups mounts /api/groups.
 func (d *Deps) RegisterGroups(r chi.Router) {
 	svc := d.Groups
@@ -52,8 +112,7 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 
 	r.Route("/groups", func(r chi.Router) {
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.read")).Get("/", func(w http.ResponseWriter, r *http.Request) {
-			p := principal(r)
-			data, err := svc.FindAll(r.Context(), p.UserID)
+			data, err := svc.FindAll(r.Context(), principal(r).UserID)
 			if err != nil {
 				handleGroupServiceErr(w, err)
 				return
@@ -62,8 +121,7 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.read")).Get("/{id}", func(w http.ResponseWriter, r *http.Request) {
-			p := principal(r)
-			data, err := svc.FindByID(r.Context(), chi.URLParam(r, "id"), p.UserID)
+			data, err := svc.FindByID(r.Context(), chi.URLParam(r, "id"), principal(r).UserID)
 			if err != nil {
 				handleGroupServiceErr(w, err)
 				return
@@ -72,7 +130,6 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.create")).Post("/", func(w http.ResponseWriter, r *http.Request) {
-			p := principal(r)
 			var body map[string]any
 			if !decodeJSON(w, r, &body) {
 				return
@@ -82,7 +139,7 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 				validationFailed(w)
 				return
 			}
-			input.CreatorUserID = p.UserID
+			input.CreatorUserID = principal(r).UserID
 			data, err := svc.Create(r.Context(), input)
 			if err != nil {
 				handleGroupServiceErr(w, err)
@@ -93,11 +150,8 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.update")).Put("/{id}", func(w http.ResponseWriter, r *http.Request) {
-			p := principal(r)
-			id := chi.URLParam(r, "id")
-			allowed, _ := access.CanAccessGroup(r.Context(), p.UserID, id, servers.AccessOperator)
-			if !allowed {
-				respond.NotFound(w, "Group")
+			id, _, ok := requireGroupAccess(w, r, access, servers.AccessOperator)
+			if !ok {
 				return
 			}
 			var body map[string]any
@@ -119,11 +173,8 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.read")).Get("/{id}/members", func(w http.ResponseWriter, r *http.Request) {
-			p := principal(r)
-			id := chi.URLParam(r, "id")
-			allowed, _ := access.CanAccessGroup(r.Context(), p.UserID, id, servers.AccessViewer)
-			if !allowed {
-				respond.NotFound(w, "Group")
+			id, _, ok := requireGroupAccess(w, r, access, servers.AccessViewer)
+			if !ok {
 				return
 			}
 			members, err := d.q().ListGroupMembersWithUser(r.Context(), id)
@@ -144,21 +195,17 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.update")).Put("/{id}/members/{userId}", func(w http.ResponseWriter, r *http.Request) {
-			p := principal(r)
-			groupID := chi.URLParam(r, "id")
-			userID := chi.URLParam(r, "userId")
-			allowed, _ := access.CanAccessGroup(r.Context(), p.UserID, groupID, servers.AccessOwner)
-			if !allowed {
-				respond.NotFound(w, "Group")
+			groupID, _, ok := requireGroupAccess(w, r, access, servers.AccessOwner)
+			if !ok {
 				return
 			}
+			userID := chi.URLParam(r, "userId")
 			var body struct {
 				Level string `json:"level"`
 			}
 			if !decodeJSON(w, r, &body) {
 				return
 			}
-			level := servers.ParseAccessLevel(body.Level)
 			row, err := d.q().GetServerGroupByID(r.Context(), groupID)
 			if err != nil {
 				respond.NotFound(w, "Group")
@@ -168,67 +215,19 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 				respond.NotFound(w, "User")
 				return
 			}
-			if level == types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OWNER {
-				currentOwner := ""
-				if row.OwnerID != nil {
-					currentOwner = *row.OwnerID
-				}
-				if currentOwner != userID {
-					tx, err := d.Store.Pool.Begin(r.Context())
-					if err != nil {
-						respond.Error(w, http.StatusInternalServerError, "UPDATE_ERROR", "Failed to update group member")
-						return
-					}
-					defer func() { _ = tx.Rollback(r.Context()) }()
-					qtx := d.q().WithTx(tx)
-
-					if err := qtx.SetServerGroupOwner(r.Context(), db.SetServerGroupOwnerParams{ID: groupID, OwnerID: &userID}); err != nil {
-						respond.Error(w, http.StatusInternalServerError, "UPDATE_ERROR", "Failed to update group member")
-						return
-					}
-					if currentOwner != "" {
-						if err := qtx.UpsertGroupMember(r.Context(), db.UpsertGroupMemberParams{
-							ID: store.NewID(), GroupID: groupID, UserID: currentOwner, Level: db.ServerAccessLevelOPERATOR,
-						}); err != nil {
-							respond.Error(w, http.StatusInternalServerError, "UPDATE_ERROR", "Failed to update group member")
-							return
-						}
-					}
-					if err := qtx.UpsertGroupMember(r.Context(), db.UpsertGroupMemberParams{
-						ID: store.NewID(), GroupID: groupID, UserID: userID, Level: db.ServerAccessLevelOWNER,
-					}); err != nil {
-						respond.Error(w, http.StatusInternalServerError, "UPDATE_ERROR", "Failed to update group member")
-						return
-					}
-					if err := tx.Commit(r.Context()); err != nil {
-						respond.Error(w, http.StatusInternalServerError, "UPDATE_ERROR", "Failed to update group member")
-						return
-					}
-				} else {
-					if err := access.UpsertGroupMember(r.Context(), groupID, userID, servers.AccessOwner); err != nil {
-						respond.Error(w, http.StatusInternalServerError, "UPDATE_ERROR", "Failed to update group member")
-						return
-					}
-				}
-			} else {
-				if err := access.UpsertGroupMember(r.Context(), groupID, userID, level); err != nil {
-					respond.Error(w, http.StatusInternalServerError, "UPDATE_ERROR", "Failed to update group member")
-					return
-				}
+			if !d.upsertGroupMemberLevel(w, r, access, groupID, userID, row.OwnerID, servers.ParseAccessLevel(body.Level)) {
+				return
 			}
 			groupAudit(r, "update_acl", groupID, map[string]any{"memberUserId": userID, "level": body.Level})
 			respond.OK(w, "Group member updated")
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.update")).Delete("/{id}/members/{userId}", func(w http.ResponseWriter, r *http.Request) {
-			p := principal(r)
-			groupID := chi.URLParam(r, "id")
-			userID := chi.URLParam(r, "userId")
-			allowed, _ := access.CanAccessGroup(r.Context(), p.UserID, groupID, servers.AccessOwner)
-			if !allowed {
-				respond.NotFound(w, "Group")
+			groupID, _, ok := requireGroupAccess(w, r, access, servers.AccessOwner)
+			if !ok {
 				return
 			}
+			userID := chi.URLParam(r, "userId")
 			row, err := d.q().GetServerGroupByID(r.Context(), groupID)
 			if err != nil {
 				respond.NotFound(w, "Group")
@@ -251,11 +250,8 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 				respond.Error(w, http.StatusInternalServerError, "TAGS_UNAVAILABLE", "Tags service unavailable")
 				return
 			}
-			p := principal(r)
-			id := chi.URLParam(r, "id")
-			allowed, _ := access.CanAccessGroup(r.Context(), p.UserID, id, servers.AccessViewer)
-			if !allowed {
-				respond.NotFound(w, "Group")
+			id, _, ok := requireGroupAccess(w, r, access, servers.AccessViewer)
+			if !ok {
 				return
 			}
 			rows, svcErr := d.Tags.ListForGroup(r.Context(), id)
@@ -271,11 +267,8 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 				respond.Error(w, http.StatusInternalServerError, "TAGS_UNAVAILABLE", "Tags service unavailable")
 				return
 			}
-			p := principal(r)
-			id := chi.URLParam(r, "id")
-			allowed, _ := access.CanAccessGroup(r.Context(), p.UserID, id, servers.AccessOperator)
-			if !allowed {
-				respond.NotFound(w, "Group")
+			id, _, ok := requireGroupAccess(w, r, access, servers.AccessOperator)
+			if !ok {
 				return
 			}
 			var body struct {
@@ -293,11 +286,8 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.update")).Post("/{id}/release-servers", func(w http.ResponseWriter, r *http.Request) {
-			p := principal(r)
-			id := chi.URLParam(r, "id")
-			allowed, _ := access.CanAccessGroup(r.Context(), p.UserID, id, servers.AccessOperator)
-			if !allowed {
-				respond.NotFound(w, "Group")
+			id, _, ok := requireGroupAccess(w, r, access, servers.AccessOperator)
+			if !ok {
 				return
 			}
 			released, err := svc.ReleaseServers(r.Context(), id)
@@ -310,11 +300,8 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.update")).Post("/{id}/drain-capacity", func(w http.ResponseWriter, r *http.Request) {
-			p := principal(r)
-			id := chi.URLParam(r, "id")
-			allowed, _ := access.CanAccessGroup(r.Context(), p.UserID, id, servers.AccessOperator)
-			if !allowed {
-				respond.NotFound(w, "Group")
+			id, _, ok := requireGroupAccess(w, r, access, servers.AccessOperator)
+			if !ok {
 				return
 			}
 			var body struct {
@@ -331,11 +318,8 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.update")).Post("/{id}/drain-capacity/cancel", func(w http.ResponseWriter, r *http.Request) {
-			p := principal(r)
-			id := chi.URLParam(r, "id")
-			allowed, _ := access.CanAccessGroup(r.Context(), p.UserID, id, servers.AccessOperator)
-			if !allowed {
-				respond.NotFound(w, "Group")
+			id, _, ok := requireGroupAccess(w, r, access, servers.AccessOperator)
+			if !ok {
 				return
 			}
 			data, err := svc.CancelCapacityDrain(r.Context(), id)
@@ -348,11 +332,8 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.update")).Post("/{id}/template-rollout", func(w http.ResponseWriter, r *http.Request) {
-			p := principal(r)
-			id := chi.URLParam(r, "id")
-			allowed, _ := access.CanAccessGroup(r.Context(), p.UserID, id, servers.AccessOperator)
-			if !allowed {
-				respond.NotFound(w, "Group")
+			id, userID, ok := requireGroupAccess(w, r, access, servers.AccessOperator)
+			if !ok {
 				return
 			}
 			var body struct {
@@ -372,7 +353,7 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 				respond.Success(w, result)
 				return
 			}
-			result, err := svc.StartFullRollout(r.Context(), id, p.UserID)
+			result, err := svc.StartFullRollout(r.Context(), id, userID)
 			if err != nil {
 				handleGroupServiceErr(w, err)
 				return
@@ -382,11 +363,8 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.delete")).Delete("/{id}", func(w http.ResponseWriter, r *http.Request) {
-			p := principal(r)
-			id := chi.URLParam(r, "id")
-			allowed, _ := access.CanAccessGroup(r.Context(), p.UserID, id, servers.AccessOwner)
-			if !allowed {
-				respond.NotFound(w, "Group")
+			id, _, ok := requireGroupAccess(w, r, access, servers.AccessOwner)
+			if !ok {
 				return
 			}
 			name, err := svc.DeleteGroup(r.Context(), id)

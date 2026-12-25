@@ -1,7 +1,11 @@
 // Package fsperm defines default POSIX permissions for daemon-created paths.
 package fsperm
 
-import "os"
+import (
+	"io"
+	"os"
+	"path/filepath"
+)
 
 const (
 	// Dir is the default mode for directories (owner+group, no world access).
@@ -83,4 +87,23 @@ func WriteFilePrivate(path string, data []byte) error {
 	}
 	_ = os.Chmod(path, PrivateFile)
 	return nil
+}
+
+// CopyFile copies src to dst, creating parent directories with Dir and dst with File.
+func CopyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	if err := MkdirAll(filepath.Dir(dst)); err != nil {
+		return err
+	}
+	out, err := CreateFile(dst)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = out.Close() }()
+	_, err = io.Copy(out, in)
+	return err
 }

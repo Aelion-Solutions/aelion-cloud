@@ -94,6 +94,32 @@ func (s *Service) signAccessTokenFor(ctx context.Context, user db.User, roleSlug
 	return auth.SignAccessToken(s.cfg.JWT.Secret, claims, s.accessTokenLifetime)
 }
 
+func (s *Service) issueAccessToken(ctx context.Context, user db.User) (string, error) {
+	role, err := s.roleForUser(ctx, user.RoleID)
+	if err != nil {
+		return "", err
+	}
+	roleSlug := ""
+	if role != nil {
+		roleSlug = role.Slug
+	}
+	return s.signAccessTokenFor(ctx, user, roleSlug)
+}
+
+func newRefreshTokenParams(rawToken, userID, familyID string, expiresAt time.Time, ipAddr, userAgent, deviceName *string, now time.Time) db.CreateRefreshTokenParams {
+	return db.CreateRefreshTokenParams{
+		ID:         store.NewID(),
+		Token:      hashRefreshToken(rawToken),
+		UserID:     userID,
+		FamilyID:   familyID,
+		ExpiresAt:  expiresAt,
+		IpAddress:  ipAddr,
+		UserAgent:  userAgent,
+		DeviceName: deviceName,
+		LastUsedAt: now,
+	}
+}
+
 // CreateSession ports createSession: new refresh token family + access token.
 func (s *Service) CreateSession(ctx context.Context, userID, userAgent, ipAddress string, rememberMe bool) (*SessionData, *common.ServiceError) {
 	user, err := s.q.GetUserByID(ctx, userID)
@@ -105,17 +131,7 @@ func (s *Service) CreateSession(ctx context.Context, userID, userAgent, ipAddres
 		return nil, common.Err("Failed to create session", "CREATE_SESSION_ERROR")
 	}
 
-	role, err := s.roleForUser(ctx, user.RoleID)
-	if err != nil {
-		s.log.Error("Create session error", "error", err)
-		return nil, common.Err("Failed to create session", "CREATE_SESSION_ERROR")
-	}
-	roleSlug := ""
-	if role != nil {
-		roleSlug = role.Slug
-	}
-
-	accessToken, err := s.signAccessTokenFor(ctx, user, roleSlug)
+	accessToken, err := s.issueAccessToken(ctx, user)
 	if err != nil {
 		s.log.Error("Create session error", "error", err)
 		return nil, common.Err("Failed to create session", "CREATE_SESSION_ERROR")
@@ -136,17 +152,9 @@ func (s *Service) CreateSession(ctx context.Context, userID, userAgent, ipAddres
 		ipPtr = &ipAddress
 	}
 
-	if _, err := s.q.CreateRefreshToken(ctx, db.CreateRefreshTokenParams{
-		ID:         store.NewID(),
-		Token:      hashRefreshToken(refreshToken),
-		UserID:     user.ID,
-		FamilyID:   familyID,
-		ExpiresAt:  expiry,
-		IpAddress:  ipPtr,
-		UserAgent:  uaPtr,
-		DeviceName: deviceName,
-		LastUsedAt: now,
-	}); err != nil {
+	if _, err := s.q.CreateRefreshToken(ctx, newRefreshTokenParams(
+		refreshToken, user.ID, familyID, expiry, ipPtr, uaPtr, deviceName, now,
+	)); err != nil {
 		s.log.Error("Create session error", "error", err)
 		return nil, common.Err("Failed to create session", "CREATE_SESSION_ERROR")
 	}
@@ -199,16 +207,7 @@ func (s *Service) RefreshAccessToken(ctx context.Context, refreshToken string) (
 		s.log.Error("Refresh token error", "error", err)
 		return nil, common.Err("Failed to refresh token", "REFRESH_TOKEN_ERROR")
 	}
-	role, err := s.roleForUser(ctx, user.RoleID)
-	if err != nil {
-		s.log.Error("Refresh token error", "error", err)
-		return nil, common.Err("Failed to refresh token", "REFRESH_TOKEN_ERROR")
-	}
-	roleSlug := ""
-	if role != nil {
-		roleSlug = role.Slug
-	}
-	accessToken, err := s.signAccessTokenFor(ctx, user, roleSlug)
+	accessToken, err := s.issueAccessToken(ctx, user)
 	if err != nil {
 		s.log.Error("Refresh token error", "error", err)
 		return nil, common.Err("Failed to refresh token", "REFRESH_TOKEN_ERROR")
@@ -254,17 +253,10 @@ func (s *Service) rotateRefreshTokenAtomic(ctx context.Context, tokenRecord db.R
 		return false, tx.Commit(ctx)
 	}
 
-	if _, err := qtx.CreateRefreshToken(ctx, db.CreateRefreshTokenParams{
-		ID:         store.NewID(),
-		Token:      hashRefreshToken(nextRefreshToken),
-		UserID:     tokenRecord.UserID,
-		FamilyID:   tokenRecord.FamilyID,
-		ExpiresAt:  tokenRecord.ExpiresAt,
-		IpAddress:  tokenRecord.IpAddress,
-		UserAgent:  tokenRecord.UserAgent,
-		DeviceName: tokenRecord.DeviceName,
-		LastUsedAt: now,
-	}); err != nil {
+	if _, err := qtx.CreateRefreshToken(ctx, newRefreshTokenParams(
+		nextRefreshToken, tokenRecord.UserID, tokenRecord.FamilyID, tokenRecord.ExpiresAt,
+		tokenRecord.IpAddress, tokenRecord.UserAgent, tokenRecord.DeviceName, now,
+	)); err != nil {
 		return false, err
 	}
 	return true, tx.Commit(ctx)

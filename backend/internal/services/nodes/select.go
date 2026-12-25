@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"math"
 	"sort"
+
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
 // NodeSelectorOptions mirrors groups NodeSelector for node placement.
@@ -20,32 +22,7 @@ type rankedNode struct {
 	bookedCores  float64
 }
 
-// SelectNode ports nodeManager.selectNode. Returns the selected node ID or "".
-func (m *Manager) SelectNode(ctx context.Context, memoryMb int, selector *NodeSelectorOptions, cores float64) (string, error) {
-	connected := m.ConnectedNodeIDs()
-	if len(connected) == 0 {
-		return "", nil
-	}
-	requestedCores := cores
-	if requestedCores < 0 {
-		requestedCores = 0
-	}
-
-	rows, err := m.q.ListNodesWithResourcesByIDs(ctx, connected)
-	if err != nil {
-		return "", err
-	}
-
-	tagByNode := map[string][]string{}
-	if selector != nil && len(selector.Tags) > 0 {
-		for _, id := range connected {
-			node, err := m.q.GetNodeByID(ctx, id)
-			if err == nil {
-				tagByNode[id] = parseNodeTags(node.Tags)
-			}
-		}
-	}
-
+func rankEligibleNodes(rows []db.NodeResource, memoryMb int, requestedCores float64) []rankedNode {
 	var ranked []rankedNode
 	for _, res := range rows {
 		effectiveMaxMemory := res.TotalMemoryMb - res.ReservedMemoryMb
@@ -80,57 +57,90 @@ func (m *Manager) SelectNode(ctx context.Context, memoryMb int, selector *NodeSe
 			bookedCores:  bookedCores,
 		})
 	}
-
 	sort.SliceStable(ranked, func(i, j int) bool {
 		if ranked[i].bookedMemory != ranked[j].bookedMemory {
 			return ranked[i].bookedMemory > ranked[j].bookedMemory
 		}
 		return ranked[i].bookedCores > ranked[j].bookedCores
 	})
+	return ranked
+}
 
-	if selector != nil && len(selector.ExcludeNodes) > 0 {
-		excluded := make(map[string]struct{}, len(selector.ExcludeNodes))
-		for _, id := range selector.ExcludeNodes {
-			excluded[id] = struct{}{}
+func filterExcludedNodes(ranked []rankedNode, excludeIDs []string) []rankedNode {
+	if len(excludeIDs) == 0 {
+		return ranked
+	}
+	excluded := make(map[string]struct{}, len(excludeIDs))
+	for _, id := range excludeIDs {
+		excluded[id] = struct{}{}
+	}
+	filtered := ranked[:0]
+	for _, r := range ranked {
+		if _, ok := excluded[r.nodeID]; !ok {
+			filtered = append(filtered, r)
 		}
-		filtered := ranked[:0]
+	}
+	return filtered
+}
+
+func filterNodesByTags(ranked []rankedNode, requiredTags []string, tagByNode map[string][]string) []rankedNode {
+	if len(requiredTags) == 0 {
+		return ranked
+	}
+	filtered := ranked[:0]
+	for _, r := range ranked {
+		if hasAllTags(tagByNode[r.nodeID], requiredTags) {
+			filtered = append(filtered, r)
+		}
+	}
+	return filtered
+}
+
+func hasAllTags(nodeTags, required []string) bool {
+	for _, tag := range required {
+		if !containsStr(nodeTags, tag) {
+			return false
+		}
+	}
+	return true
+}
+
+func pickPreferredNode(ranked []rankedNode, preferred []string) string {
+	for _, pref := range preferred {
 		for _, r := range ranked {
-			if _, ok := excluded[r.nodeID]; !ok {
-				filtered = append(filtered, r)
+			if r.nodeID == pref {
+				return pref
 			}
 		}
-		ranked = filtered
+	}
+	return ""
+}
+
+// SelectNode ports nodeManager.selectNode. Returns the selected node ID or "".
+func (m *Manager) SelectNode(ctx context.Context, memoryMb int, selector *NodeSelectorOptions, cores float64) (string, error) {
+	connected := m.ConnectedNodeIDs()
+	if len(connected) == 0 {
+		return "", nil
+	}
+	rows, err := m.q.ListNodesWithResourcesByIDs(ctx, connected)
+	if err != nil {
+		return "", err
 	}
 
-	if selector != nil && len(selector.Tags) > 0 {
-		required := make(map[string]struct{}, len(selector.Tags))
-		for _, tag := range selector.Tags {
-			required[tag] = struct{}{}
-		}
-		filtered := ranked[:0]
-		for _, r := range ranked {
-			tags := tagByNode[r.nodeID]
-			ok := true
-			for tag := range required {
-				if !containsStr(tags, tag) {
-					ok = false
-					break
+	ranked := rankEligibleNodes(rows, memoryMb, math.Max(cores, 0))
+	if selector != nil {
+		ranked = filterExcludedNodes(ranked, selector.ExcludeNodes)
+		if len(selector.Tags) > 0 {
+			tagByNode := make(map[string][]string, len(connected))
+			for _, id := range connected {
+				if node, err := m.q.GetNodeByID(ctx, id); err == nil {
+					tagByNode[id] = parseNodeTags(node.Tags)
 				}
 			}
-			if ok {
-				filtered = append(filtered, r)
-			}
+			ranked = filterNodesByTags(ranked, selector.Tags, tagByNode)
 		}
-		ranked = filtered
-	}
-
-	if selector != nil && len(selector.PreferredNodes) > 0 {
-		for _, pref := range selector.PreferredNodes {
-			for _, r := range ranked {
-				if r.nodeID == pref {
-					return pref, nil
-				}
-			}
+		if pref := pickPreferredNode(ranked, selector.PreferredNodes); pref != "" {
+			return pref, nil
 		}
 	}
 

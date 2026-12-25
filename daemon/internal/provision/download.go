@@ -69,46 +69,33 @@ func downloadUserAgent() string {
 }
 
 func (m *Manager) downloadServerJar(req SetupRequest, serverPath string) (string, error) {
-	jarPath := filepath.Join(serverPath, "server.jar")
+	jarPath := filepath.Join(serverPath, defaultServerJar)
+	var err error
 	switch req.Software {
 	case cloudv2.ServerSoftware_SERVER_SOFTWARE_CUSTOM:
 		if req.CustomJarURL == "" {
 			return "", fmt.Errorf("custom jar URL required")
 		}
-		if err := m.downloadWithRetries(req.CustomJarURL, jarPath); err != nil {
-			return "", err
-		}
-		return "server.jar", nil
+		err = m.downloadWithRetries(req.CustomJarURL, jarPath)
 	case cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER:
-		if err := m.downloadFillProject("paper", req.Version, jarPath); err != nil {
-			return "", err
-		}
-		return "server.jar", nil
+		err = m.downloadFillProject("paper", req.Version, jarPath)
 	case cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY:
-		if err := m.downloadFillProject("velocity", req.Version, jarPath); err != nil {
-			return "", err
-		}
-		return "server.jar", nil
+		err = m.downloadFillProject("velocity", req.Version, jarPath)
 	case cloudv2.ServerSoftware_SERVER_SOFTWARE_BUNGEECORD:
-		if err := m.downloadBungeeCord(req.Version, jarPath); err != nil {
-			return "", err
-		}
-		return "server.jar", nil
+		err = m.downloadBungeeCord(req.Version, jarPath)
 	case cloudv2.ServerSoftware_SERVER_SOFTWARE_VANILLA:
-		if err := m.downloadVanilla(req.Version, jarPath); err != nil {
-			return "", err
-		}
-		return "server.jar", nil
+		err = m.downloadVanilla(req.Version, jarPath)
 	case cloudv2.ServerSoftware_SERVER_SOFTWARE_FABRIC:
-		if err := m.downloadFabric(req.Version, jarPath); err != nil {
-			return "", err
-		}
-		return "server.jar", nil
+		err = m.downloadFabric(req.Version, jarPath)
 	case cloudv2.ServerSoftware_SERVER_SOFTWARE_FORGE:
 		return m.downloadForge(req.Version, serverPath)
 	default:
 		return "", fmt.Errorf("unsupported software: %s", req.Software.String())
 	}
+	if err != nil {
+		return "", err
+	}
+	return defaultServerJar, nil
 }
 
 type fillDownload struct {
@@ -361,8 +348,8 @@ func findForgeStartupJar(serverPath, fullVersion string) (string, error) {
 		return anyForge, nil
 	}
 	// Fall back to server.jar if installer wrote one.
-	if _, err := os.Stat(filepath.Join(serverPath, "server.jar")); err == nil {
-		return "server.jar", nil
+	if _, err := os.Stat(filepath.Join(serverPath, defaultServerJar)); err == nil {
+		return defaultServerJar, nil
 	}
 	return "", fmt.Errorf("forge install completed but no startup jar found for %s", fullVersion)
 }
@@ -445,13 +432,13 @@ func downloadFile(rawURL, dest string) error {
 	return err
 }
 
-func fetchJSON(rawURL string, v any) error {
+func fetchDecode(rawURL, accept string, decode func(io.Reader) error) error {
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("User-Agent", downloadUserAgent())
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", accept)
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return err
@@ -460,23 +447,17 @@ func fetchJSON(rawURL string, v any) error {
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("fetch %s failed: %s", rawURL, resp.Status)
 	}
-	return json.NewDecoder(resp.Body).Decode(v)
+	return decode(resp.Body)
+}
+
+func fetchJSON(rawURL string, v any) error {
+	return fetchDecode(rawURL, "application/json", func(r io.Reader) error {
+		return json.NewDecoder(r).Decode(v)
+	})
 }
 
 func fetchXML(rawURL string, v any) error {
-	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", downloadUserAgent())
-	req.Header.Set("Accept", "application/xml, text/xml, */*")
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("fetch %s failed: %s", rawURL, resp.Status)
-	}
-	return xml.NewDecoder(resp.Body).Decode(v)
+	return fetchDecode(rawURL, "application/xml, text/xml, */*", func(r io.Reader) error {
+		return xml.NewDecoder(r).Decode(v)
+	})
 }

@@ -89,116 +89,19 @@ func isLoopbackHost(host string) bool {
 // NotifyBackends PUTs the backend registry to the local Aero control API.
 // Returns nil on HTTP 2xx. Only loopback bind addresses are allowed.
 func NotifyBackends(cfg Config, backends []BackendPayload) error {
-	if !cfg.Control.Enabled || cfg.Control.Token == "" {
-		return fmt.Errorf("aero control disabled or token missing")
-	}
-	port := cfg.Control.Port
-	if port <= 0 {
-		port = 25580
-	}
-	bind := cfg.Control.Bind
-	if bind == "" {
-		bind = "127.0.0.1"
-	}
-	if !isLoopbackHost(bind) {
-		return fmt.Errorf("aero control bind must be loopback, got %q", bind)
-	}
-	if port <= 0 || port > 65535 {
-		return fmt.Errorf("aero control port out of range: %d", port)
-	}
-
 	body, err := json.Marshal(backendsBody{Backends: backends})
 	if err != nil {
 		return err
 	}
-
-	// Constant request URL for static analysis; DialContext targets the validated loopback bind.
-	const controlURL = "http://127.0.0.1/v1/backends"
-	dialAddr := net.JoinHostPort(bind, strconv.Itoa(port))
-	ctx, cancel := context.WithTimeout(context.Background(), notifyTimeout)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, controlURL, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Aero-Control-Token", cfg.Control.Token)
-	req.Host = dialAddr
-
-	client := &http.Client{
-		Timeout: notifyTimeout,
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _network, _addr string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, "tcp", dialAddr)
-			},
-		},
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, resp.Body)
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("aero control returned HTTP %d", resp.StatusCode)
-	}
-	return nil
+	_, err = doControlRequest(cfg, http.MethodPut, "/v1/backends", body, false)
+	return err
 }
 
 // NotifyShutdown POSTs /v1/shutdown to ask Aero to drain players and stop the process.
 // Returns nil on HTTP 2xx. Only loopback bind addresses are allowed. Non-fatal for callers.
 func NotifyShutdown(cfg Config) error {
-	if !cfg.Control.Enabled || cfg.Control.Token == "" {
-		return fmt.Errorf("aero control disabled or token missing")
-	}
-	port := cfg.Control.Port
-	if port <= 0 {
-		port = 25580
-	}
-	bind := cfg.Control.Bind
-	if bind == "" {
-		bind = "127.0.0.1"
-	}
-	if !isLoopbackHost(bind) {
-		return fmt.Errorf("aero control bind must be loopback, got %q", bind)
-	}
-	if port <= 0 || port > 65535 {
-		return fmt.Errorf("aero control port out of range: %d", port)
-	}
-
-	const controlURL = "http://127.0.0.1/v1/shutdown"
-	dialAddr := net.JoinHostPort(bind, strconv.Itoa(port))
-	ctx, cancel := context.WithTimeout(context.Background(), notifyTimeout)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, controlURL, http.NoBody)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("X-Aero-Control-Token", cfg.Control.Token)
-	req.Host = dialAddr
-
-	client := &http.Client{
-		Timeout: notifyTimeout,
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _network, _addr string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, "tcp", dialAddr)
-			},
-		},
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, resp.Body)
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("aero control returned HTTP %d", resp.StatusCode)
-	}
-	return nil
+	_, err := doControlRequest(cfg, http.MethodPost, "/v1/shutdown", nil, false)
+	return err
 }
 
 type kickBody struct {
@@ -312,7 +215,7 @@ func controlDialConfig(cfg Config) (bind string, port int, token string, err err
 	return bind, port, cfg.Control.Token, nil
 }
 
-func getControlJSON(cfg Config, path string) ([]byte, error) {
+func doControlRequest(cfg Config, method, path string, body []byte, readBody bool) ([]byte, error) {
 	bind, port, token, err := controlDialConfig(cfg)
 	if err != nil {
 		return nil, err
@@ -323,9 +226,16 @@ func getControlJSON(cfg Config, path string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), notifyTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, controlURL, http.NoBody)
+	var bodyReader io.Reader = http.NoBody
+	if body != nil {
+		bodyReader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, controlURL, bodyReader)
 	if err != nil {
 		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("X-Aero-Control-Token", token)
 	req.Host = dialAddr
@@ -343,9 +253,15 @@ func getControlJSON(cfg Config, path string) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, readErr := io.ReadAll(resp.Body)
-	if readErr != nil {
-		return nil, readErr
+
+	var raw []byte
+	if readBody {
+		raw, err = io.ReadAll(resp.Body)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		_, _ = io.Copy(io.Discard, resp.Body)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("aero control returned HTTP %d", resp.StatusCode)
@@ -353,42 +269,11 @@ func getControlJSON(cfg Config, path string) ([]byte, error) {
 	return raw, nil
 }
 
+func getControlJSON(cfg Config, path string) ([]byte, error) {
+	return doControlRequest(cfg, http.MethodGet, path, nil, true)
+}
+
 func postControlJSON(cfg Config, path string, body []byte) error {
-	bind, port, token, err := controlDialConfig(cfg)
-	if err != nil {
-		return err
-	}
-
-	controlURL := "http://127.0.0.1" + path
-	dialAddr := net.JoinHostPort(bind, strconv.Itoa(port))
-	ctx, cancel := context.WithTimeout(context.Background(), notifyTimeout)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, controlURL, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Aero-Control-Token", token)
-	req.Host = dialAddr
-
-	client := &http.Client{
-		Timeout: notifyTimeout,
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _network, _addr string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, "tcp", dialAddr)
-			},
-		},
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, resp.Body)
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("aero control returned HTTP %d", resp.StatusCode)
-	}
-	return nil
+	_, err := doControlRequest(cfg, http.MethodPost, path, body, false)
+	return err
 }

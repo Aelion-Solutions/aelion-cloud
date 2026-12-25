@@ -109,13 +109,13 @@ func (s *Service) GetAccount(ctx context.Context, userID string) (*AccountInfo, 
 	return &AccountInfo{Enabled: true, Nodes: nodes}, nil
 }
 
-func (s *Service) Enable(ctx context.Context, userID string) (*CredentialResult, *common.ServiceError) {
+func (s *Service) saveAndSyncCredentials(ctx context.Context, userID, saveErrMsg string) (*CredentialResult, *common.ServiceError) {
 	password := generatePassword()
 	hash := auth.HashAPIKey(password)
 	if _, err := s.q().UpsertSftpCredentials(ctx, db.UpsertSftpCredentialsParams{
 		UserID: userID, PasswordHash: hash,
 	}); err != nil {
-		return nil, common.Err("Failed to save SFTP credentials", "INTERNAL_ERROR")
+		return nil, common.Err(saveErrMsg, "INTERNAL_ERROR")
 	}
 	nodes, svcErr := s.syncUserAccounts(ctx, userID, hash)
 	if svcErr != nil {
@@ -124,24 +124,17 @@ func (s *Service) Enable(ctx context.Context, userID string) (*CredentialResult,
 	return &CredentialResult{Enabled: true, Password: password, Nodes: nodes}, nil
 }
 
+func (s *Service) Enable(ctx context.Context, userID string) (*CredentialResult, *common.ServiceError) {
+	return s.saveAndSyncCredentials(ctx, userID, "Failed to save SFTP credentials")
+}
+
 func (s *Service) Rotate(ctx context.Context, userID string) (*CredentialResult, *common.ServiceError) {
 	if _, err := s.q().GetSftpCredentials(ctx, userID); errors.Is(err, pgx.ErrNoRows) {
 		return nil, common.Err("SFTP is not enabled", "VALIDATION_ERROR")
 	} else if err != nil {
 		return nil, common.Err("Failed to load SFTP account", "INTERNAL_ERROR")
 	}
-	password := generatePassword()
-	hash := auth.HashAPIKey(password)
-	if _, err := s.q().UpsertSftpCredentials(ctx, db.UpsertSftpCredentialsParams{
-		UserID: userID, PasswordHash: hash,
-	}); err != nil {
-		return nil, common.Err("Failed to rotate SFTP password", "INTERNAL_ERROR")
-	}
-	nodes, svcErr := s.syncUserAccounts(ctx, userID, hash)
-	if svcErr != nil {
-		return nil, svcErr
-	}
-	return &CredentialResult{Enabled: true, Password: password, Nodes: nodes}, nil
+	return s.saveAndSyncCredentials(ctx, userID, "Failed to rotate SFTP password")
 }
 
 func (s *Service) Revoke(ctx context.Context, userID string) *common.ServiceError {

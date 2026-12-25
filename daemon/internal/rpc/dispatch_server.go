@@ -77,12 +77,13 @@ func handleKillServer(ev *services.ControlEvent_KillServer, respond respondFn) {
 func handleDeleteServer(ev *services.ControlEvent_DeleteServer, respond respondFn) {
 	serverID := ev.DeleteServer.GetServerId()
 	ok, err := server.Default.DeleteServer(serverID, false)
-	if err != nil {
+	switch {
+	case err != nil:
 		respond(false, err.Error(), nil)
-	} else if !ok {
+	case !ok:
 		clearServerTelemetry(serverID)
 		respond(false, "server not found on daemon", nil)
-	} else {
+	default:
 		clearServerTelemetry(serverID)
 		respond(true, "", nil)
 	}
