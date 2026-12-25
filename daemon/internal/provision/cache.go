@@ -5,19 +5,36 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/template"
 )
 
 const groupImageDir = "grim"
+
+var (
+	cacheLocksMu sync.Mutex
+	cacheLocks   = make(map[string]*sync.RWMutex)
+)
+
+func cacheKeyLock(key string) *sync.RWMutex {
+	cacheLocksMu.Lock()
+	defer cacheLocksMu.Unlock()
+	lk, ok := cacheLocks[key]
+	if !ok {
+		lk = &sync.RWMutex{}
+		cacheLocks[key] = lk
+	}
+	return lk
+}
 
 // perInstanceFiles are overwritten after cache restore and excluded from cache copies.
 var perInstanceFiles = map[string]bool{
@@ -82,7 +99,7 @@ func cachedImageMetaPath(key string) string {
 	return filepath.Join(groupImageCacheDir(), key+".ae")
 }
 
-func hasCachedImage(key string) bool {
+func hasCachedImageUnlocked(key string) bool {
 	info, err := os.Stat(cachedImagePath(key))
 	if err != nil {
 		return false
@@ -90,11 +107,22 @@ func hasCachedImage(key string) bool {
 	if !info.IsDir() {
 		return false
 	}
-	_, err = os.Stat(cachedImageMetaPath(key))
-	return err == nil
+	metaInfo, err := os.Stat(cachedImageMetaPath(key))
+	return err == nil && !metaInfo.IsDir()
+}
+
+func hasCachedImage(key string) bool {
+	lk := cacheKeyLock(key)
+	lk.RLock()
+	defer lk.RUnlock()
+	return hasCachedImageUnlocked(key)
 }
 
 func restoreFromCache(key, destPath string) error {
+	lk := cacheKeyLock(key)
+	lk.RLock()
+	defer lk.RUnlock()
+
 	src := cachedImagePath(key)
 	if err := fsperm.MkdirAll(destPath); err != nil {
 		return err
@@ -107,14 +135,21 @@ func saveToCache(key string, req SetupRequest, srcPath string) error {
 	if err := fsperm.MkdirAll(cacheDir); err != nil {
 		return err
 	}
-	dest := cachedImagePath(key)
-	// Remove stale cache entry if it exists.
-	_ = os.RemoveAll(dest)
-	if err := fsperm.MkdirAll(dest); err != nil {
+
+	// Stage into an isolated sibling directory first so concurrent readers/writers
+	// never observe a partial image or race on os.RemoveAll.
+	stageDir, err := os.MkdirTemp(cacheDir, ".stage-"+key+"-*")
+	if err != nil {
 		return err
 	}
-	if err := copyDirSelective(srcPath, dest); err != nil {
-		_ = os.RemoveAll(dest)
+	defer func() {
+		if stageDir != "" {
+			_ = os.RemoveAll(stageDir)
+		}
+	}()
+	fsperm.ChmodDir(stageDir)
+
+	if err := copyDirSelective(srcPath, stageDir); err != nil {
 		return err
 	}
 
@@ -126,25 +161,112 @@ func saveToCache(key string, req SetupRequest, srcPath string) error {
 		TemplateChecksum: resolveTemplateChecksum(req.TemplateID),
 		CreatedAt:        time.Now().UTC().Format(time.RFC3339),
 	}
-	raw, _ := json.MarshalIndent(meta, "", "  ")
-	if err := fsperm.WriteFile(cachedImageMetaPath(key), raw); err != nil {
-		_ = os.RemoveAll(dest)
+	raw, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
 		return err
 	}
+	stageMetaPath, err := writeTempFileAtomic(cacheDir, ".meta-"+key+"-*", raw)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if stageMetaPath != "" {
+			_ = os.Remove(stageMetaPath)
+		}
+	}()
+
+	lk := cacheKeyLock(key)
+	lk.Lock()
+	defer lk.Unlock()
+
+	dest := cachedImagePath(key)
+	oldDir, err := swapDirectoryAtomic(stageDir, dest, cacheDir, ".old-"+key+"-*")
+	if err != nil {
+		return err
+	}
+	stageDir = ""
+
+	metaDest := cachedImageMetaPath(key)
+	if err := os.Rename(stageMetaPath, metaDest); err != nil {
+		// Roll back directory swap on metadata commit failure.
+		_ = os.RemoveAll(dest)
+		if oldDir != "" {
+			_ = os.Rename(oldDir, dest)
+		}
+		return err
+	}
+	stageMetaPath = ""
+
+	if oldDir != "" {
+		_ = os.RemoveAll(oldDir)
+	}
 	return nil
+}
+
+func writeTempFileAtomic(dir, pattern string, data []byte) (string, error) {
+	tmp, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	fsperm.ChmodFile(tmpPath)
+	return tmpPath, nil
+}
+
+// swapDirectoryAtomic moves an existing dest aside to a unique backup path inside
+// parentDir and renames stageDir into dest. On rename failure it restores the old
+// directory so dest is never lost.
+func swapDirectoryAtomic(stageDir, dest, parentDir, oldPattern string) (string, error) {
+	var oldDir string
+	if _, err := os.Lstat(dest); err == nil {
+		backupDir, err := os.MkdirTemp(parentDir, oldPattern)
+		if err != nil {
+			return "", err
+		}
+		// Remove empty placeholder so os.Rename can occupy the unique path.
+		_ = os.Remove(backupDir)
+		if err := os.Rename(dest, backupDir); err != nil {
+			return "", err
+		}
+		oldDir = backupDir
+	}
+	if err := os.Rename(stageDir, dest); err != nil {
+		if oldDir != "" {
+			_ = os.Rename(oldDir, dest)
+		}
+		return "", err
+	}
+	return oldDir, nil
 }
 
 func shouldSkipWorldDir(name string, isDir bool) bool {
 	return isDir && strings.HasPrefix(name, "world")
 }
 
-// copyDirSelective recursively copies a directory, skipping per-instance metadata files.
+// copyDirSelective recursively copies a directory, skipping per-instance metadata files and symlinks.
 func copyDirSelective(src, dest string) error {
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		return err
 	}
 	for _, entry := range entries {
+		if entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
 		name := entry.Name()
 		if perInstanceFiles[name] || skipFromGroupImage[name] || shouldSkipWorldDir(name, entry.IsDir()) {
 			continue
@@ -184,7 +306,7 @@ func PurgeImageCacheForTemplate(templateID string) {
 		return
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".ae") {
+		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || !strings.HasSuffix(entry.Name(), ".ae") {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
@@ -197,8 +319,11 @@ func PurgeImageCacheForTemplate(templateID string) {
 		}
 		if meta.TemplateID == templateID {
 			key := strings.TrimSuffix(entry.Name(), ".ae")
+			lk := cacheKeyLock(key)
+			lk.Lock()
 			_ = os.RemoveAll(cachedImagePath(key))
 			_ = os.Remove(filepath.Join(dir, entry.Name()))
+			lk.Unlock()
 			log.Info("purged cached group image for updated template", "key", key, "templateId", templateID)
 		}
 	}

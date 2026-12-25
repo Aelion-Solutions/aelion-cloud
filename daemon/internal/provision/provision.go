@@ -195,8 +195,8 @@ func (m *Manager) SetupServer(req SetupRequest) SetupResult {
 
 	if req.TemplateID != "" {
 		m.emitProgress(SetupProgress{ServerID: req.ServerID, Stage: "template", Progress: 50, Message: "Applying template..."})
-		if err := m.ApplyTemplateToServer(req.TemplateID, serverPath, false, false, nil); err != nil {
-			log.Warn("template apply failed during setup", "error", err)
+		if err := m.ApplyTemplateToServer(req.TemplateID, serverPath, false, true, nil); err != nil {
+			return m.fail(req.ServerID, err)
 		}
 	}
 
@@ -440,6 +440,9 @@ func copyDirectory(src, dest string, skipExisting bool, onFile func()) error {
 		return err
 	}
 	for _, entry := range entries {
+		if entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
 		if entry.Name() == templateManifestFile {
 			continue
 		}

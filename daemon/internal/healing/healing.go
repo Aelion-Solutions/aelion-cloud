@@ -1,8 +1,8 @@
 package healing
 
 import (
+	"encoding/json"
 	"fmt"
-	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 )
@@ -31,6 +32,9 @@ const (
 
 	SeverityWarning  IssueSeverity = "warning"
 	SeverityCritical IssueSeverity = "critical"
+
+	legacyRuntimeFileName = ".aelion-runtime.ae"
+	legacyPIDFileName     = "server.pid"
 )
 
 type Issue struct {
@@ -56,6 +60,16 @@ type Action struct {
 	Error     string    `json:"error,omitempty"`
 }
 
+type runtimePIDRecord struct {
+	ServerID string `json:"serverId"`
+	PID      int    `json:"pid"`
+}
+
+type orphanedRuntimeFile struct {
+	serverID string
+	path     string
+}
+
 type Manager struct {
 	mu            sync.Mutex
 	status        Status
@@ -74,12 +88,26 @@ var Default = &Manager{
 }
 
 func (m *Manager) SetDataDir(dataDir string) {
+	m.mu.Lock()
 	m.dataDir = dataDir
+	m.mu.Unlock()
+}
+
+func (m *Manager) getDataDir(fallback func() string) string {
+	m.mu.Lock()
+	d := m.dataDir
+	m.mu.Unlock()
+	if d != "" {
+		return d
+	}
+	return fallback()
 }
 
 func (m *Manager) SetHandlers(onHealth func(Status), onHealing func([]Action)) {
+	m.mu.Lock()
 	m.onHealthCheck = onHealth
 	m.onHealingDone = onHealing
+	m.mu.Unlock()
 }
 
 func (m *Manager) Start(interval time.Duration) {
@@ -179,10 +207,11 @@ func (m *Manager) PerformHealthCheck() (Status, error) {
 		}
 	}
 	healing := m.healing
+	onHealth := m.onHealthCheck
 	m.mu.Unlock()
 
-	if m.onHealthCheck != nil {
-		m.onHealthCheck(status)
+	if onHealth != nil {
+		onHealth(status)
 	}
 	if needsHeal && !healing {
 		m.attemptHealing()
@@ -204,10 +233,7 @@ func (m *Manager) checkMemory() *Issue {
 }
 
 func (m *Manager) checkDisk() *Issue {
-	dataDir := m.dataDir
-	if dataDir == "" {
-		dataDir = paths.DataRootDir()
-	}
+	dataDir := m.getDataDir(paths.DataRootDir)
 	testFile := filepath.Join(dataDir, ".health-check")
 	if err := fsperm.WriteFile(testFile, []byte("ok")); err != nil {
 		if strings.Contains(err.Error(), "no space") {
@@ -221,42 +247,127 @@ func (m *Manager) checkDisk() *Issue {
 
 func (m *Manager) checkStateFiles() []Issue {
 	var issues []Issue
-	dataDir := m.dataDir
-	if dataDir == "" {
-		dataDir = paths.DataDir()
-	}
+	dataDir := m.getDataDir(paths.DataDir)
 	credPath := auth.CredentialsPath(dataDir)
 	if data, err := os.ReadFile(credPath); err == nil {
 		if !strings.Contains(string(data), "nodeId") {
 			issues = append(issues, Issue{Type: IssueState, Severity: SeverityCritical, Message: "credentials file corrupted", AutoFixable: false})
 		}
 	}
+	for _, orphan := range m.findOrphanedRuntimeFiles() {
+		issues = append(issues, Issue{
+			Type:        IssueProcess,
+			Severity:    SeverityWarning,
+			Message:     "orphaned PID file for server " + orphan.serverID,
+			AutoFixable: true,
+		})
+	}
+	return issues
+}
+
+func (m *Manager) runtimeDirs() []string {
+	seen := make(map[string]struct{})
+	var dirs []string
+	add := func(dir string) {
+		if dir == "" {
+			return
+		}
+		clean := filepath.Clean(dir)
+		if _, ok := seen[clean]; ok {
+			return
+		}
+		seen[clean] = struct{}{}
+		dirs = append(dirs, clean)
+	}
+	add(filepath.Join(m.getDataDir(paths.DataDir), "runtime"))
+	if serversRoot := strings.TrimSpace(config.C.Paths.Servers); serversRoot != "" {
+		add(filepath.Join(filepath.Dir(filepath.Clean(serversRoot)), ".daemon-runtime"))
+	}
+	return dirs
+}
+
+func (m *Manager) findOrphanedRuntimeFiles() []orphanedRuntimeFile {
+	var orphans []orphanedRuntimeFile
+
+	// 1. Daemon-private runtime records ({DATA_DIR}/runtime/*.ae).
+	for _, rtDir := range m.runtimeDirs() {
+		entries, err := os.ReadDir(rtDir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".ae") {
+				continue
+			}
+			recPath := filepath.Join(rtDir, entry.Name())
+			serverID := strings.TrimSuffix(entry.Name(), ".ae")
+			if recServerID, alive := inspectJSONRuntimeFile(recPath); !alive {
+				if recServerID != "" {
+					serverID = recServerID
+				}
+				orphans = append(orphans, orphanedRuntimeFile{serverID: serverID, path: recPath})
+			}
+		}
+	}
+
+	// 2. Legacy per-server .aelion-runtime.ae and server.pid files.
 	serversDir := config.C.Paths.Servers
 	entries, err := os.ReadDir(serversDir)
 	if err != nil {
-		return issues
+		return orphans
 	}
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		pidFile := filepath.Join(serversDir, entry.Name(), "server.pid")
-		data, err := os.ReadFile(pidFile)
-		if err != nil {
-			continue
+		srvDir := filepath.Join(serversDir, entry.Name())
+		runtimePath := filepath.Join(srvDir, legacyRuntimeFileName)
+		if st, err := os.Lstat(runtimePath); err == nil && !st.IsDir() {
+			if _, alive := inspectJSONRuntimeFile(runtimePath); !alive {
+				orphans = append(orphans, orphanedRuntimeFile{serverID: entry.Name(), path: runtimePath})
+			}
 		}
-		pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-		if err != nil || !processAlive(pid) {
-			issues = append(issues, Issue{
-				Type: IssueProcess, Severity: SeverityWarning,
-				Message: "orphaned PID file for server " + entry.Name(), AutoFixable: true,
-			})
+		pidPath := filepath.Join(srvDir, legacyPIDFileName)
+		if st, err := os.Lstat(pidPath); err == nil && !st.IsDir() {
+			if !inspectLegacyPIDFile(pidPath) {
+				orphans = append(orphans, orphanedRuntimeFile{serverID: entry.Name(), path: pidPath})
+			}
 		}
 	}
-	return issues
+	return orphans
+}
+
+func inspectJSONRuntimeFile(path string) (serverID string, alive bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", true // unreadable/vanished concurrently; skip
+	}
+	var rec runtimePIDRecord
+	if err := json.Unmarshal(data, &rec); err != nil {
+		return "", false
+	}
+	if rec.PID <= 0 {
+		return rec.ServerID, false
+	}
+	return rec.ServerID, processAlive(rec.PID)
+}
+
+func inspectLegacyPIDFile(path string) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return true // unreadable/vanished concurrently; skip
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || pid <= 0 {
+		return false
+	}
+	return processAlive(pid)
 }
 
 func processAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
 	if runtime.GOOS == "windows" {
 		// On Windows, Signal(0) is unreliable for liveness probes.
 		out, err := exec.Command("tasklist", "/FI", fmt.Sprintf("PID eq %d", pid), "/FO", "CSV", "/NH").Output()
@@ -319,9 +430,10 @@ func (m *Manager) attemptHealing() {
 	m.mu.Lock()
 	m.status.Issues = issues
 	m.healing = false
+	onDone := m.onHealingDone
 	m.mu.Unlock()
-	if m.onHealingDone != nil {
-		m.onHealingDone(recent)
+	if onDone != nil {
+		onDone(recent)
 	}
 }
 
@@ -348,28 +460,11 @@ func (m *Manager) healDisk() bool {
 }
 
 func (m *Manager) healOrphanedProcesses() bool {
-	serversDir := config.C.Paths.Servers
 	cleaned := false
-	entries, err := os.ReadDir(serversDir)
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		pidFile := filepath.Join(serversDir, entry.Name(), "server.pid")
-		data, err := os.ReadFile(pidFile)
-		if err != nil {
-			continue
-		}
-		pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-		if err != nil || processAlive(pid) {
-			continue
-		}
-		if os.Remove(pidFile) == nil {
+	for _, orphan := range m.findOrphanedRuntimeFiles() {
+		if os.Remove(orphan.path) == nil {
 			cleaned = true
-			log.Info("cleaned orphaned PID file", "server", entry.Name())
+			log.Info("cleaned orphaned runtime PID file", "server", orphan.serverID, "path", orphan.path)
 		}
 	}
 	return cleaned

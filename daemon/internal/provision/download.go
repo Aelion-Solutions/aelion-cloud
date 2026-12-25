@@ -1,14 +1,18 @@
 package provision
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +28,7 @@ const (
 	downloadRetries      = 3
 	downloadRetryWait    = 2 * time.Second
 	maxDownloadSize      = 2 * 1024 * 1024 * 1024 // 2 GB
+	maxMetadataBytes     = 16 * 1024 * 1024       // 16 MiB for version JSON/XML metadata
 	maxDownloadRedirects = 10
 
 	defaultFillBase       = "https://fill.papermc.io/v3"
@@ -32,22 +37,28 @@ const (
 	defaultForgeMaven     = "https://maven.minecraftforge.net/net/minecraftforge/forge"
 )
 
+var safeVersionRE = regexp.MustCompile(`^[0-9A-Za-z._+-]{1,128}$`)
+
 // Overridable for tests.
 var (
-	fillAPIBase       = defaultFillBase
-	mojangManifestURL = defaultMojangManifest
-	fabricMetaBase    = defaultFabricMeta
-	forgeMavenBase    = defaultForgeMaven
-	bungeeCIBase      = "https://ci.md-5.net/job/BungeeCord"
-	httpClient        = newDownloadHTTPClient()
-	javaExecutable    = "java"
+	fillAPIBase         = defaultFillBase
+	mojangManifestURL   = defaultMojangManifest
+	fabricMetaBase      = defaultFabricMeta
+	forgeMavenBase      = defaultForgeMaven
+	bungeeCIBase        = "https://ci.md-5.net/job/BungeeCord"
+	httpClient          = newDownloadHTTPClient()
+	javaExecutable      = "java"
+	forgeInstallTimeout = 10 * time.Minute
+	maxDownloadBytes    = int64(maxDownloadSize)
 )
 
-// newDownloadHTTPClient returns an HTTP client that re-validates every redirect
-// hop against the same public-host rules as the initial URL.
+// newDownloadHTTPClient returns an HTTP client that uses DNS-rebinding-safe
+// dialing and re-validates every redirect hop (blocking scheme downgrades and
+// non-public hosts).
 func newDownloadHTTPClient() *http.Client {
 	return &http.Client{
-		Timeout: 120 * time.Second,
+		Timeout:   120 * time.Second,
+		Transport: newSafeDownloadTransport(),
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= maxDownloadRedirects {
 				return fmt.Errorf("too many redirects")
@@ -55,12 +66,24 @@ func newDownloadHTTPClient() *http.Client {
 			if req.URL == nil {
 				return fmt.Errorf("redirect missing URL")
 			}
+			if len(via) > 0 && via[len(via)-1].URL != nil &&
+				via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
+				return fmt.Errorf("redirect blocked: scheme downgrade from https to %s", req.URL.Scheme)
+			}
 			if err := validateDownloadURL(req.URL.String()); err != nil {
 				return fmt.Errorf("redirect blocked: %w", err)
 			}
 			return nil
 		},
 	}
+}
+
+func validateDownloadVersion(raw string) (string, error) {
+	v := strings.TrimSpace(raw)
+	if v == "" || strings.HasPrefix(v, ".") || strings.Contains(v, "..") || !safeVersionRE.MatchString(v) {
+		return "", fmt.Errorf("invalid server version %q", raw)
+	}
+	return v, nil
 }
 
 func downloadUserAgent() string {
@@ -110,7 +133,11 @@ type fillBuild struct {
 }
 
 func (m *Manager) downloadFillProject(project, version, dest string) error {
-	api := fmt.Sprintf("%s/projects/%s/versions/%s/builds", fillAPIBase, project, version)
+	cleanVer, err := validateDownloadVersion(version)
+	if err != nil {
+		return err
+	}
+	api := fmt.Sprintf("%s/projects/%s/versions/%s/builds", fillAPIBase, url.PathEscape(project), url.PathEscape(cleanVer))
 	var builds []fillBuild
 	if err := fetchJSON(api, &builds); err != nil {
 		return err
@@ -140,7 +167,11 @@ func (m *Manager) downloadFillProject(project, version, dest string) error {
 func (m *Manager) downloadBungeeCord(version, dest string) error {
 	dlURL := bungeeCIBase + "/lastSuccessfulBuild/artifact/bootstrap/target/BungeeCord.jar"
 	if version != "" && version != "latest" {
-		dlURL = fmt.Sprintf("%s/%s/artifact/bootstrap/target/BungeeCord.jar", bungeeCIBase, version)
+		cleanVer, err := validateDownloadVersion(version)
+		if err != nil {
+			return err
+		}
+		dlURL = fmt.Sprintf("%s/%s/artifact/bootstrap/target/BungeeCord.jar", bungeeCIBase, url.PathEscape(cleanVer))
 	}
 	return m.downloadWithRetries(dlURL, dest)
 }
@@ -161,13 +192,17 @@ type mojangVersionJSON struct {
 }
 
 func (m *Manager) downloadVanilla(version, dest string) error {
+	cleanVer, err := validateDownloadVersion(version)
+	if err != nil {
+		return err
+	}
 	var manifest mojangManifest
 	if err := fetchJSON(mojangManifestURL, &manifest); err != nil {
 		return err
 	}
 	var versionURL string
 	for _, v := range manifest.Versions {
-		if v.ID == version {
+		if v.ID == cleanVer {
 			versionURL = v.URL
 			break
 		}
@@ -198,12 +233,16 @@ type fabricLoaderEntry struct {
 }
 
 func (m *Manager) downloadFabric(gameVersion, dest string) error {
+	cleanGame, err := validateDownloadVersion(gameVersion)
+	if err != nil {
+		return err
+	}
 	var loaders []fabricLoaderEntry
-	if err := fetchJSON(fmt.Sprintf("%s/versions/loader/%s", fabricMetaBase, gameVersion), &loaders); err != nil {
+	if err := fetchJSON(fmt.Sprintf("%s/versions/loader/%s", fabricMetaBase, url.PathEscape(cleanGame)), &loaders); err != nil {
 		return err
 	}
 	if len(loaders) == 0 {
-		return fmt.Errorf("no fabric loader for game version %s", gameVersion)
+		return fmt.Errorf("no fabric loader for game version %s", cleanGame)
 	}
 	loaderVersion := loaders[0].Loader.Version
 	for _, entry := range loaders {
@@ -211,6 +250,10 @@ func (m *Manager) downloadFabric(gameVersion, dest string) error {
 			loaderVersion = entry.Loader.Version
 			break
 		}
+	}
+	cleanLoader, err := validateDownloadVersion(loaderVersion)
+	if err != nil {
+		return err
 	}
 
 	var installers []fabricVersionEntry
@@ -227,9 +270,13 @@ func (m *Manager) downloadFabric(gameVersion, dest string) error {
 			break
 		}
 	}
+	cleanInstaller, err := validateDownloadVersion(installerVersion)
+	if err != nil {
+		return err
+	}
 
 	dlURL := fmt.Sprintf("%s/versions/loader/%s/%s/%s/server/jar",
-		fabricMetaBase, gameVersion, loaderVersion, installerVersion)
+		fabricMetaBase, url.PathEscape(cleanGame), url.PathEscape(cleanLoader), url.PathEscape(cleanInstaller))
 	return m.downloadWithRetries(dlURL, dest)
 }
 
@@ -247,21 +294,30 @@ func (m *Manager) downloadForge(version, serverPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	installerURL := fmt.Sprintf("%s/%s/forge-%s-installer.jar", forgeMavenBase, fullVersion, fullVersion)
+	cleanFull, err := validateDownloadVersion(fullVersion)
+	if err != nil {
+		return "", err
+	}
+	installerURL := fmt.Sprintf("%s/%s/forge-%s-installer.jar", forgeMavenBase, url.PathEscape(cleanFull), url.PathEscape(cleanFull))
 	installerPath := filepath.Join(serverPath, "forge-installer.jar")
 	if err := m.downloadWithRetries(installerURL, installerPath); err != nil {
 		return "", err
 	}
 	defer func() { _ = os.Remove(installerPath) }()
 
-	cmd := exec.Command(javaExecutable, "-jar", installerPath, "--installServer")
+	ctx, cancel := context.WithTimeout(context.Background(), forgeInstallTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, javaExecutable, "-jar", installerPath, "--installServer")
 	cmd.Dir = serverPath
 	out, err := cmd.CombinedOutput()
 	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", fmt.Errorf("forge installer timed out after %s: %s", forgeInstallTimeout, truncateOutput(string(out), 500))
+		}
 		return "", fmt.Errorf("forge installer failed: %w: %s", err, truncateOutput(string(out), 500))
 	}
 
-	jar, err := findForgeStartupJar(serverPath, fullVersion)
+	jar, err := findForgeStartupJar(serverPath, cleanFull)
 	if err != nil {
 		return "", err
 	}
@@ -273,9 +329,13 @@ func resolveForgeVersion(requested string) (string, error) {
 	if requested == "" || requested == "latest" {
 		return "", fmt.Errorf("forge version required (use mc-forge id, e.g. 1.21.1-52.0.16)")
 	}
+	cleanReq, err := validateDownloadVersion(requested)
+	if err != nil {
+		return "", err
+	}
 	// Already a full forge id.
-	if strings.Count(requested, "-") >= 1 && !isLikelyMinecraftOnly(requested) {
-		return requested, nil
+	if strings.Count(cleanReq, "-") >= 1 && !isLikelyMinecraftOnly(cleanReq) {
+		return cleanReq, nil
 	}
 
 	var meta mavenMetadata
@@ -283,14 +343,16 @@ func resolveForgeVersion(requested string) (string, error) {
 		return "", err
 	}
 	candidates := make([]string, 0)
-	prefix := requested + "-"
+	prefix := cleanReq + "-"
 	for _, v := range meta.Versioning.Versions.Version {
 		if strings.HasPrefix(v, prefix) {
-			candidates = append(candidates, v)
+			if _, vErr := validateDownloadVersion(v); vErr == nil {
+				candidates = append(candidates, v)
+			}
 		}
 	}
 	if len(candidates) == 0 {
-		return "", fmt.Errorf("no forge builds for minecraft %s", requested)
+		return "", fmt.Errorf("no forge builds for minecraft %s", cleanReq)
 	}
 	sort.Slice(candidates, func(i, j int) bool {
 		return compareVersionParts(candidates[i], candidates[j]) > 0
@@ -407,6 +469,9 @@ func downloadFile(rawURL, dest string) error {
 	if err := validateDownloadURL(rawURL); err != nil {
 		return err
 	}
+	if st, statErr := os.Stat(dest); statErr == nil && st.IsDir() {
+		return fmt.Errorf("download destination %s is a directory", dest)
+	}
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		return err
@@ -420,19 +485,51 @@ func downloadFile(rawURL, dest string) error {
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("download failed: %s", resp.Status)
 	}
-	if err := fsperm.MkdirAll(filepath.Dir(dest)); err != nil {
+	destDir := filepath.Dir(dest)
+	if err := fsperm.MkdirAll(destDir); err != nil {
 		return err
 	}
-	f, err := fsperm.CreateFile(dest)
+
+	tmp, err := os.CreateTemp(destDir, ".dl-*.tmp")
 	if err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }()
-	_, err = io.Copy(f, io.LimitReader(resp.Body, maxDownloadSize))
-	return err
+	tmpPath := tmp.Name()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	n, copyErr := io.Copy(tmp, io.LimitReader(resp.Body, maxDownloadBytes+1))
+	if copyErr != nil {
+		_ = tmp.Close()
+		return copyErr
+	}
+	if n > maxDownloadBytes {
+		_ = tmp.Close()
+		return fmt.Errorf("download exceeds maximum allowed size (%d bytes)", maxDownloadBytes)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	fsperm.ChmodFile(tmpPath)
+	if err := os.Rename(tmpPath, dest); err != nil {
+		return err
+	}
+	cleanupTmp = false
+	return nil
 }
 
 func fetchDecode(rawURL, accept string, decode func(io.Reader) error) error {
+	if err := validateDownloadURL(rawURL); err != nil {
+		return err
+	}
 	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 	if err != nil {
 		return err
@@ -447,7 +544,7 @@ func fetchDecode(rawURL, accept string, decode func(io.Reader) error) error {
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("fetch %s failed: %s", rawURL, resp.Status)
 	}
-	return decode(resp.Body)
+	return decode(io.LimitReader(resp.Body, maxMetadataBytes))
 }
 
 func fetchJSON(rawURL string, v any) error {

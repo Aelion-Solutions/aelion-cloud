@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,9 +20,10 @@ import (
 )
 
 const (
-	EnvPrefix    = "AELION_AERO_"
-	SidecarName  = ".aelion-aero.ae"
-	IdentityName = "aero.ae"
+	EnvPrefix          = "AELION_AERO_"
+	SidecarName        = ".aelion-aero.ae"
+	IdentityName       = "aero.ae"
+	maxLegacySidecarSz = 64 * 1024
 )
 
 // Control holds localhost control API settings (Velocity proxies).
@@ -312,10 +314,20 @@ func EnsureConfig(serverPath string, software cloudv2.ServerSoftware, cfg Config
 }
 
 // ReadSidecar loads the daemon-private Aero sidecar for serverPath.
-// It never reads user-writable files inside serverPath.
+// Once present, it never reads user-writable files inside serverPath.
+// For seamless one-time upgrades from pre-isolation servers, if the daemon-private
+// sidecar does not yet exist, it safely migrates a regular non-symlink legacy
+// .aelion-aero.ae only when its content matches a regular non-symlink plugin
+// identity file (plugins/{aelionaero|AelionAero}/aero.ae) and validates cleanly.
 func ReadSidecar(serverPath string) (Config, error) {
-	data, err := os.ReadFile(SidecarPath(serverPath))
+	sidecarPath := SidecarPath(serverPath)
+	data, err := os.ReadFile(sidecarPath)
 	if err != nil {
+		if os.IsNotExist(err) {
+			if migrated, ok := tryMigrateLegacySidecar(serverPath, sidecarPath); ok {
+				return migrated, nil
+			}
+		}
 		return Config{}, err
 	}
 	var cfg Config
@@ -323,6 +335,123 @@ func ReadSidecar(serverPath string) (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+func tryMigrateLegacySidecar(serverPath, sidecarPath string) (Config, bool) {
+	legacyPath := filepath.Join(serverPath, SidecarName)
+	legacyBytes, ok := readRegularNonSymlink(legacyPath, maxLegacySidecarSz)
+	if !ok {
+		return Config{}, false
+	}
+	if !legacyMatchesPluginIdentity(serverPath, legacyBytes) {
+		return Config{}, false
+	}
+	var cfg Config
+	if err := json.Unmarshal(legacyBytes, &cfg); err != nil {
+		return Config{}, false
+	}
+	if !isValidMigratedConfig(cfg) {
+		return Config{}, false
+	}
+	if err := writePrivateAtomic(sidecarPath, legacyBytes); err != nil {
+		return Config{}, false
+	}
+	_ = os.Remove(legacyPath)
+	return cfg, true
+}
+
+func readRegularNonSymlink(path string, maxBytes int64) ([]byte, bool) {
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > maxBytes {
+		return nil, false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || int64(len(data)) > maxBytes {
+		return nil, false
+	}
+	return data, true
+}
+
+func legacyMatchesPluginIdentity(serverPath string, legacyBytes []byte) bool {
+	trimmedLegacy := bytes.TrimSpace(legacyBytes)
+	if len(trimmedLegacy) == 0 {
+		return false
+	}
+	pluginsDir := filepath.Join(serverPath, "plugins")
+	if st, err := os.Lstat(pluginsDir); err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+		return false
+	}
+	for _, folder := range []string{"aelionaero", "AelionAero"} {
+		folderPath := filepath.Join(pluginsDir, folder)
+		if st, err := os.Lstat(folderPath); err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		identPath := filepath.Join(folderPath, IdentityName)
+		identBytes, ok := readRegularNonSymlink(identPath, maxLegacySidecarSz)
+		if !ok {
+			continue
+		}
+		if bytes.Equal(trimmedLegacy, bytes.TrimSpace(identBytes)) {
+			return true
+		}
+	}
+	return false
+}
+
+func isValidMigratedConfig(cfg Config) bool {
+	if strings.TrimSpace(cfg.ServerID) == "" || strings.TrimSpace(cfg.Token) == "" {
+		return false
+	}
+	if cfg.Control.Enabled {
+		if cfg.Control.Port <= 0 || cfg.Control.Port >= 65536 {
+			return false
+		}
+		bind := strings.TrimSpace(cfg.Control.Bind)
+		if bind != "" && !strings.EqualFold(bind, "localhost") {
+			ip := net.ParseIP(bind)
+			if ip == nil || !ip.IsLoopback() {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func writePrivateAtomic(destPath string, data []byte) error {
+	dir := filepath.Dir(destPath)
+	if err := fsperm.MkdirPrivate(dir); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".aero-migrate-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	if err := tmp.Chmod(fsperm.PrivateFile); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, destPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	_ = os.Chmod(destPath, fsperm.PrivateFile)
+	return nil
 }
 
 // SoftwareSupportsAero reports whether we inject Aero identity for this software.

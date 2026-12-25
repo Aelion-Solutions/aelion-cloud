@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,7 +14,9 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/archive"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 )
 
 var errEmptyTemplateID = errors.New("template id is required")
@@ -55,11 +56,34 @@ type Manager struct {
 	mu             sync.Mutex
 	cbMu           sync.RWMutex
 	syncInProgress map[string]struct{}
+	keyLocks       map[string]*sync.RWMutex
 	onProgress     ProgressHandler
 }
 
 var Default = &Manager{
 	syncInProgress: make(map[string]struct{}),
+	keyLocks:       make(map[string]*sync.RWMutex),
+}
+
+func (m *Manager) templateLock(templateID string) *sync.RWMutex {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.keyLocks == nil {
+		m.keyLocks = make(map[string]*sync.RWMutex)
+	}
+	lk, ok := m.keyLocks[templateID]
+	if !ok {
+		lk = &sync.RWMutex{}
+		m.keyLocks[templateID] = lk
+	}
+	return lk
+}
+
+func (m *Manager) isSyncing(templateID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.syncInProgress[templateID]
+	return ok
 }
 
 func (m *Manager) SetProgressHandler(h ProgressHandler) {
@@ -87,16 +111,26 @@ func (m *Manager) SyncTemplate(manifest CachedTemplateManifest, fileData map[str
 	return m.withSyncLock(manifest, func(templateID, templatePath string) SyncResult {
 		m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "manifest", Progress: 0, Message: "Starting template sync..."})
 
-		if err := fsperm.MkdirAll(templatePath); err != nil {
+		stageDir, err := createStagingDir(templateID)
+		if err != nil {
 			return m.fail(templateID, err)
 		}
+		defer func() {
+			if stageDir != "" {
+				_ = os.RemoveAll(stageDir)
+			}
+		}()
 
 		m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "downloading", Progress: 10, Message: "Writing template files..."})
 		filesWritten := 0
 		total := len(manifest.Files)
 		for _, file := range manifest.Files {
+			targetPath, err := paths.JoinUnderPath(stageDir, file.Path)
+			if err != nil {
+				return m.fail(templateID, fmt.Errorf("invalid template file path %q: %w", file.Path, err))
+			}
 			if file.IsDirectory {
-				if err := fsperm.MkdirAll(filepath.Join(templatePath, file.Path)); err != nil {
+				if err := fsperm.MkdirAll(targetPath); err != nil {
 					return m.fail(templateID, err)
 				}
 				continue
@@ -105,14 +139,13 @@ func (m *Manager) SyncTemplate(manifest CachedTemplateManifest, fileData map[str
 			if !ok {
 				return m.fail(templateID, fmt.Errorf("missing file data for: %s", file.Path))
 			}
-			filePath := filepath.Join(templatePath, file.Path)
-			if err := fsperm.MkdirAll(filepath.Dir(filePath)); err != nil {
+			if err := fsperm.MkdirAll(filepath.Dir(targetPath)); err != nil {
 				return m.fail(templateID, err)
 			}
-			if err := fsperm.WriteFile(filePath, data); err != nil {
+			if err := fsperm.WriteFile(targetPath, data); err != nil {
 				return m.fail(templateID, err)
 			}
-			if err := m.verifyChecksum(templateID, filePath, file.Checksum, file.Path); err != nil {
+			if err := m.verifyChecksum(templateID, targetPath, file.Checksum, file.Path); err != nil {
 				return *err
 			}
 			filesWritten++
@@ -126,7 +159,12 @@ func (m *Manager) SyncTemplate(manifest CachedTemplateManifest, fileData map[str
 				FilesDownloaded: filesWritten, TotalFiles: total,
 			})
 		}
-		return m.saveManifest(templateID, templatePath, manifest, total)
+
+		res := m.commitStagedTemplate(templateID, stageDir, templatePath, manifest, total)
+		if res.Success {
+			stageDir = ""
+		}
+		return res
 	})
 }
 
@@ -134,38 +172,116 @@ func (m *Manager) SyncTemplateFromArchive(manifest CachedTemplateManifest, reade
 	return m.withSyncLock(manifest, func(templateID, templatePath string) SyncResult {
 		m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "manifest", Progress: 0, Message: "Starting archive sync..."})
 
-		if err := os.RemoveAll(templatePath); err != nil && !os.IsNotExist(err) {
+		stageDir, err := createStagingDir(templateID)
+		if err != nil {
 			return m.fail(templateID, err)
 		}
-		if err := fsperm.MkdirAll(templatePath); err != nil {
-			return m.fail(templateID, err)
-		}
+		defer func() {
+			if stageDir != "" {
+				_ = os.RemoveAll(stageDir)
+			}
+		}()
 
 		m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "downloading", Progress: 20, Message: "Extracting archive..."})
-		if err := archive.ExtractTarGz(reader, templatePath); err != nil {
+		if err := archive.ExtractTarGz(reader, stageDir); err != nil {
 			return m.fail(templateID, err)
 		}
 
 		m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "verifying", Progress: 80, Message: "Verifying files..."})
 		total := 0
 		for _, file := range manifest.Files {
+			targetPath, err := paths.JoinUnderPath(stageDir, file.Path)
+			if err != nil {
+				return m.fail(templateID, fmt.Errorf("invalid template file path %q: %w", file.Path, err))
+			}
 			if file.IsDirectory {
-				if err := fsperm.MkdirAll(filepath.Join(templatePath, file.Path)); err != nil {
+				if err := fsperm.MkdirAll(targetPath); err != nil {
 					return m.fail(templateID, err)
 				}
 				continue
 			}
 			total++
-			filePath := filepath.Join(templatePath, file.Path)
-			if _, err := os.Stat(filePath); err != nil {
+			if _, err := os.Stat(targetPath); err != nil {
 				return m.fail(templateID, fmt.Errorf("missing file after extract: %s", file.Path))
 			}
-			if err := m.verifyChecksum(templateID, filePath, file.Checksum, file.Path); err != nil {
+			if err := m.verifyChecksum(templateID, targetPath, file.Checksum, file.Path); err != nil {
 				return *err
 			}
 		}
-		return m.saveManifest(templateID, templatePath, manifest, total)
+
+		res := m.commitStagedTemplate(templateID, stageDir, templatePath, manifest, total)
+		if res.Success {
+			stageDir = ""
+		}
+		return res
 	})
+}
+
+func createStagingDir(templateID string) (string, error) {
+	templatesRoot := config.C.Paths.Templates
+	if err := fsperm.MkdirAll(templatesRoot); err != nil {
+		return "", err
+	}
+	stageDir, err := os.MkdirTemp(templatesRoot, ".stage-"+templateID+"-*")
+	if err != nil {
+		return "", err
+	}
+	fsperm.ChmodDir(stageDir)
+	return stageDir, nil
+}
+
+func (m *Manager) commitStagedTemplate(templateID, stageDir, templatePath string, manifest CachedTemplateManifest, totalFiles int) SyncResult {
+	m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "verifying", Progress: 90, Message: "Saving manifest..."})
+	manifestPath := filepath.Join(stageDir, ".manifest.ae")
+	raw, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return m.fail(templateID, err)
+	}
+	if err := fsperm.WriteFile(manifestPath, raw); err != nil {
+		return m.fail(templateID, err)
+	}
+
+	lk := m.templateLock(templateID)
+	lk.Lock()
+	oldDir, swapErr := swapDirAtomic(stageDir, templatePath, config.C.Paths.Templates, ".old-"+templateID+"-*")
+	lk.Unlock()
+	if swapErr != nil {
+		return m.fail(templateID, swapErr)
+	}
+	if oldDir != "" {
+		_ = os.RemoveAll(oldDir)
+	}
+
+	m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "complete", Progress: 100, Message: fmt.Sprintf("Template synced successfully: %s", manifest.TemplateName)})
+	log.Info("template synced", "name", manifest.TemplateName, "id", templateID, "files", totalFiles)
+	return SyncResult{Success: true}
+}
+
+func swapDirAtomic(stageDir, dest, parentDir, oldPattern string) (string, error) {
+	var oldDir string
+	if _, err := os.Lstat(dest); err == nil {
+		backupDir, err := os.MkdirTemp(parentDir, oldPattern)
+		if err != nil {
+			return "", err
+		}
+		_ = os.Remove(backupDir)
+		if err := os.Rename(dest, backupDir); err != nil {
+			return "", err
+		}
+		oldDir = backupDir
+	}
+	if err := os.Rename(stageDir, dest); err != nil {
+		if oldDir != "" {
+			_ = os.Rename(oldDir, dest)
+		}
+		return "", err
+	}
+	return oldDir, nil
+}
+
+func isValidTemplateID(id string) bool {
+	return id != "" && !strings.HasPrefix(id, ".") &&
+		!strings.Contains(id, "..") && !strings.ContainsAny(id, `/\`+"\x00")
 }
 
 func (m *Manager) withSyncLock(manifest CachedTemplateManifest, fn func(templateID, templatePath string) SyncResult) SyncResult {
@@ -173,8 +289,14 @@ func (m *Manager) withSyncLock(manifest CachedTemplateManifest, fn func(template
 	if templateID == "" {
 		return SyncResult{Success: false, Error: errEmptyTemplateID.Error()}
 	}
+	if !isValidTemplateID(templateID) {
+		return SyncResult{Success: false, Error: "invalid template id"}
+	}
 	manifest.TemplateID = templateID
 	m.mu.Lock()
+	if m.syncInProgress == nil {
+		m.syncInProgress = make(map[string]struct{})
+	}
 	if _, ok := m.syncInProgress[templateID]; ok {
 		m.mu.Unlock()
 		return SyncResult{Success: false, Error: "sync already in progress"}
@@ -233,11 +355,17 @@ func (m *Manager) FailSync(templateID, message string) SyncResult {
 }
 
 func (m *Manager) HasTemplate(templateID string) bool {
+	lk := m.templateLock(templateID)
+	lk.RLock()
+	defer lk.RUnlock()
 	_, err := os.Stat(filepath.Join(config.C.Paths.Templates, templateID, ".manifest.ae"))
 	return err == nil
 }
 
 func (m *Manager) GetManifest(templateID string) (*CachedTemplateManifest, error) {
+	lk := m.templateLock(templateID)
+	lk.RLock()
+	defer lk.RUnlock()
 	path := filepath.Join(config.C.Paths.Templates, templateID, ".manifest.ae")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -266,6 +394,9 @@ func (m *Manager) DeleteTemplate(templateID string) SyncResult {
 	if strings.Contains(templateID, "..") || strings.ContainsAny(templateID, `/\`) {
 		return SyncResult{Success: false, Error: "invalid template id"}
 	}
+	lk := m.templateLock(templateID)
+	lk.Lock()
+	defer lk.Unlock()
 	templatePath := filepath.Join(config.C.Paths.Templates, templateID)
 	if err := os.RemoveAll(templatePath); err != nil {
 		log.Error("failed to delete template", "templateId", templateID, "error", err)
@@ -295,7 +426,7 @@ func (m *Manager) ListCached() []CachedEntry {
 	}
 	var out []CachedEntry
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || m.isSyncing(entry.Name()) {
 			continue
 		}
 		manifest, err := m.GetManifest(entry.Name())

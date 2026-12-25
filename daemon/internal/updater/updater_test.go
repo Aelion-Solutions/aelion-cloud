@@ -92,7 +92,12 @@ func newMockDaemonServer(t *testing.T, tag, goos, goarch string, newDaemon, newC
 	mux.HandleFunc("/download/SHA256SUMS", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(sums) })
 	mux.HandleFunc("/download/SHA256SUMS.sig", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(sig) })
 	srv = httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
+	origLoopback := pkgupdater.AllowInsecureLoopbackForTests
+	pkgupdater.AllowInsecureLoopbackForTests = true
+	t.Cleanup(func() {
+		pkgupdater.AllowInsecureLoopbackForTests = origLoopback
+		srv.Close()
+	})
 	return srv, pubB64
 }
 

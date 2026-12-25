@@ -7,6 +7,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 )
 
@@ -17,7 +19,7 @@ func GetStatus(ctx context.Context) (*RuntimeStatus, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	client, baseURL, err := newHTTPClient()
+	client, baseURL, parsed, err := newHTTPClientWithBind()
 	if err != nil {
 		return nil, err
 	}
@@ -25,6 +27,7 @@ func GetStatus(ctx context.Context) (*RuntimeStatus, error) {
 	if err != nil {
 		return nil, err
 	}
+	attachAdminAuth(req, parsed)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -46,7 +49,7 @@ func GetHealth(ctx context.Context) (*HealthResponse, int, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	client, baseURL, err := newHTTPClient()
+	client, baseURL, parsed, err := newHTTPClientWithBind()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -54,6 +57,7 @@ func GetHealth(ctx context.Context) (*HealthResponse, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
+	attachAdminAuth(req, parsed)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, 0, err
@@ -88,7 +92,7 @@ func RequestShutdown(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	client, baseURL, err := newHTTPClient()
+	client, baseURL, parsed, err := newHTTPClientWithBind()
 	if err != nil {
 		return err
 	}
@@ -96,6 +100,8 @@ func RequestShutdown(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	req.Header.Set("Content-Type", "application/json")
+	attachAdminAuth(req, parsed)
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -108,10 +114,30 @@ func RequestShutdown(ctx context.Context) error {
 	return nil
 }
 
+func attachAdminAuth(req *http.Request, bind ParsedBind) {
+	if tok := readAdminToken(bind); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set(adminTokenHeader, tok)
+	}
+}
+
+func readAdminToken(bind ParsedBind) string {
+	data, err := os.ReadFile(tokenPathForBind(bind))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
 func newHTTPClient() (*http.Client, string, error) {
+	client, baseURL, _, err := newHTTPClientWithBind()
+	return client, baseURL, err
+}
+
+func newHTTPClientWithBind() (*http.Client, string, ParsedBind, error) {
 	parsed, err := ParseBind(ResolveBind())
 	if err != nil {
-		return nil, "", err
+		return nil, "", ParsedBind{}, err
 	}
 	timeout := defaultClientTimeout
 	switch parsed.Network {
@@ -122,10 +148,10 @@ func newHTTPClient() (*http.Client, string, error) {
 				return d.DialContext(ctx, "unix", parsed.Address)
 			},
 		}
-		return &http.Client{Timeout: timeout, Transport: transport}, "http://localhost", nil
+		return &http.Client{Timeout: timeout, Transport: transport}, "http://localhost", parsed, nil
 	case "tcp":
-		return &http.Client{Timeout: timeout}, "http://" + parsed.Address, nil
+		return &http.Client{Timeout: timeout}, "http://" + parsed.Address, parsed, nil
 	default:
-		return nil, "", fmt.Errorf("unsupported admin network %q", parsed.Network)
+		return nil, "", ParsedBind{}, fmt.Errorf("unsupported admin network %q", parsed.Network)
 	}
 }

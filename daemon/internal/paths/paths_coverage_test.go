@@ -33,6 +33,9 @@ func TestDirectoryHelpersWithDataDirEnv(t *testing.T) {
 	if got := AdminSocketPath(); got != filepath.Join(root, "daemon", "admin.sock") {
 		t.Fatalf("AdminSocketPath() = %q", got)
 	}
+	if got := AdminTokenPath(); got != filepath.Join(root, "daemon", "admin.token") {
+		t.Fatalf("AdminTokenPath() = %q", got)
+	}
 	if got := ServersDir(); got != filepath.Join(root, "servers") {
 		t.Fatalf("ServersDir() = %q", got)
 	}

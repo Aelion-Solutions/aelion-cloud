@@ -2,16 +2,26 @@ package admin
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"mime"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/version"
 )
+
+const adminTokenHeader = "X-Aelion-Admin-Token"
 
 // Server exposes a localhost-only admin HTTP API for live daemon status.
 type Server struct {
@@ -21,6 +31,8 @@ type Server struct {
 	bind            ParsedBind
 	listener        net.Listener
 	http            *http.Server
+	token           string
+	tokenPath       string
 	onShutdown      func()
 	shutdown        bool
 	callbackInvoked bool
@@ -71,37 +83,86 @@ func (s *Server) Start() error {
 	if s.bind.Network == "unix" {
 		_ = os.Chmod(s.bind.SocketPath, fsperm.Socket)
 	}
+	tok, err := generateAdminToken()
+	if err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("generate admin token: %w", err)
+	}
+	tokPath := tokenPathForBind(s.bind)
+	if err := os.MkdirAll(filepath.Dir(tokPath), fsperm.Dir); err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("create admin token dir: %w", err)
+	}
+	if err := fsperm.WriteFilePrivate(tokPath, []byte(tok+"\n")); err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("write admin token: %w", err)
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", s.handleHealth)
 	mux.HandleFunc("/status", s.handleStatus)
 	mux.HandleFunc("/shutdown", s.handleShutdown)
+
+	s.mu.Lock()
+	s.token = tok
+	s.tokenPath = tokPath
 	s.listener = ln
-	s.http = &http.Server{Handler: mux}
+	s.http = &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	s.mu.Unlock()
+
 	go func() {
 		_ = s.http.Serve(ln)
 	}()
 	return nil
 }
 
-// Stop shuts down the admin server and removes a unix socket file if present.
+// Stop shuts down the admin server and removes the unix socket and token file if present.
 func (s *Server) Stop() {
-	if s.http != nil {
+	s.mu.Lock()
+	httpSrv := s.http
+	ln := s.listener
+	tokPath := s.tokenPath
+	s.listener = nil
+	s.token = ""
+	s.tokenPath = ""
+	s.mu.Unlock()
+
+	if httpSrv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		_ = s.http.Shutdown(ctx)
+		_ = httpSrv.Shutdown(ctx)
 		cancel()
 	}
-	if s.listener != nil {
-		_ = s.listener.Close()
-		s.listener = nil
+	if ln != nil {
+		_ = ln.Close()
 	}
 	if s.bind.SocketPath != "" {
 		_ = os.Remove(s.bind.SocketPath)
+	}
+	if tokPath != "" {
+		_ = os.Remove(tokPath)
 	}
 }
 
 // SocketPath returns the unix socket path when bound via unix, else empty.
 func (s *Server) SocketPath() string {
 	return s.bind.SocketPath
+}
+
+// TokenPath returns the on-disk path of the per-boot admin bearer token.
+func (s *Server) TokenPath() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.tokenPath
+}
+
+// Token returns the current per-boot admin bearer token.
+func (s *Server) Token() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.token
 }
 
 // SetRpcStatus updates the RPC session state.
@@ -164,6 +225,18 @@ func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if hasBrowserCSRFHeaders(r) {
+		http.Error(w, "browser cross-origin requests are forbidden", http.StatusForbidden)
+		return
+	}
+	if !isJSONContentType(r.Header.Get("Content-Type")) {
+		http.Error(w, "content-type must be application/json", http.StatusUnsupportedMediaType)
+		return
+	}
+	if !s.authorizeRequest(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 
 	s.mu.Lock()
 	already := s.shutdown
@@ -188,6 +261,63 @@ func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
 		go cb()
 	}
 	writeJSON(w, http.StatusAccepted, ShutdownResponse{OK: true, Status: "shutdown"})
+}
+
+func (s *Server) authorizeRequest(r *http.Request) bool {
+	s.mu.RLock()
+	expected := s.token
+	s.mu.RUnlock()
+	if expected == "" {
+		return false
+	}
+	provided := extractAdminToken(r)
+	if provided == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
+}
+
+func extractAdminToken(r *http.Request) string {
+	if authz := strings.TrimSpace(r.Header.Get("Authorization")); authz != "" {
+		if len(authz) > len("Bearer ") && strings.EqualFold(authz[:len("Bearer ")], "Bearer ") {
+			return strings.TrimSpace(authz[len("Bearer "):])
+		}
+	}
+	return strings.TrimSpace(r.Header.Get(adminTokenHeader))
+}
+
+func hasBrowserCSRFHeaders(r *http.Request) bool {
+	return strings.TrimSpace(r.Header.Get("Origin")) != "" ||
+		strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")) != ""
+}
+
+func isJSONContentType(raw string) bool {
+	if strings.TrimSpace(raw) == "" {
+		return false
+	}
+	mt, _, err := mime.ParseMediaType(raw)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(mt, "application/json")
+}
+
+func generateAdminToken() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+func tokenPathForBind(bind ParsedBind) string {
+	if bind.Network == "unix" && bind.SocketPath != "" {
+		if filepath.Base(bind.SocketPath) == "admin.sock" {
+			return filepath.Join(filepath.Dir(bind.SocketPath), "admin.token")
+		}
+		return bind.SocketPath + ".token"
+	}
+	return paths.AdminTokenPath()
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

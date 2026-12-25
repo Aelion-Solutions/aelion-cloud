@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -27,6 +28,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 )
 
@@ -37,12 +39,19 @@ import (
 //	-ldflags "-X github.com/Aelion-Solutions/aelion-cloud/pkg/updater.ReleasePublicKeyBase64=<base64>"
 var ReleasePublicKeyBase64 = "nxs46zrzWzGhUhfYgmpK3wUgBXNTp/iYLNUt0JWZmyw="
 
+// AllowInsecureLoopbackForTests permits plain http:// URLs strictly on loopback
+// hosts (127.0.0.1, ::1, localhost) ONLY while running under `go test`
+// (testing.Testing() == true). It has zero effect in production binaries.
+var AllowInsecureLoopbackForTests bool
+
 const (
-	DefaultRepo           = "Aelion-Solutions/aelion-cloud"
-	DefaultAPIBaseURL     = "https://api.github.com"
-	DefaultUserAgent      = "aelion-updater"
-	DefaultHealthTimeout  = 15 * time.Second
-	DefaultHealthInterval = 500 * time.Millisecond
+	DefaultRepo            = "Aelion-Solutions/aelion-cloud"
+	DefaultAPIBaseURL      = "https://api.github.com"
+	DefaultUserAgent       = "aelion-updater"
+	DefaultHealthTimeout   = 15 * time.Second
+	DefaultHealthInterval  = 500 * time.Millisecond
+	rollbackRestartTimeout = 30 * time.Second
+	maxUpdaterRedirects    = 10
 
 	checksumsAssetName    = "SHA256SUMS"
 	checksumsSigAssetName = "SHA256SUMS.sig"
@@ -110,30 +119,33 @@ type BinarySpec struct {
 
 // Options configures a signed release check, dry-run, or atomic upgrade.
 type Options struct {
-	Repo            string
-	APIBaseURL      string
-	UserAgent       string
-	TempDirPrefix   string
-	CurrentVersion  string
-	Channel         Channel
-	Version         string
-	CheckOnly       bool
-	DryRun          bool
-	AllowUnsigned   bool
-	NoRestart       bool
-	HealthURL       string
-	HealthTimeout   time.Duration
-	HealthInterval  time.Duration
-	ServiceName     string
-	PublicKeyBase64 string
-	GOOS            string
-	GOARCH          string
-	ArchiveNameFunc func(tag, goos, goarch string) string
-	WantedBinaries  []string
-	ResolveTargets  func(goos string) ([]BinarySpec, error)
-	HTTPClient      *http.Client
-	Stdout          io.Writer
-	Stderr          io.Writer
+	Repo           string
+	APIBaseURL     string
+	UserAgent      string
+	TempDirPrefix  string
+	CurrentVersion string
+	Channel        Channel
+	Version        string
+	CheckOnly      bool
+	DryRun         bool
+	AllowUnsigned  bool
+	NoRestart      bool
+	// AllowInsecureLoopback permits plain http:// URLs strictly on loopback hosts
+	// (127.0.0.1, ::1, localhost) and ONLY when running under `go test`.
+	AllowInsecureLoopback bool
+	HealthURL             string
+	HealthTimeout         time.Duration
+	HealthInterval        time.Duration
+	ServiceName           string
+	PublicKeyBase64       string
+	GOOS                  string
+	GOARCH                string
+	ArchiveNameFunc       func(tag, goos, goarch string) string
+	WantedBinaries        []string
+	ResolveTargets        func(goos string) ([]BinarySpec, error)
+	HTTPClient            *http.Client
+	Stdout                io.Writer
+	Stderr                io.Writer
 
 	// Optional hooks for testing or host integration.
 	Restorecon     func(path string) error
@@ -153,6 +165,7 @@ type Result struct {
 	VerifiedChecksum  bool
 	Applied           bool
 	RolledBack        bool
+	RestartSkipped    bool
 	BackupPaths       map[string]string
 	DryRun            bool
 }
@@ -756,15 +769,14 @@ func writeLimitedFileInRoot(root *os.Root, relPath string, r io.Reader, perm os.
 
 // FetchReleases lists releases from the GitHub Releases API.
 func FetchReleases(ctx context.Context, client *http.Client, apiBaseURL, repo string) ([]Release, error) {
-	return fetchReleasesWithUA(ctx, client, apiBaseURL, repo, DefaultUserAgent)
+	return fetchReleasesWithUA(ctx, client, apiBaseURL, repo, DefaultUserAgent, false)
 }
 
-func fetchReleasesWithUA(ctx context.Context, client *http.Client, apiBaseURL, repo, ua string) ([]Release, error) {
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
-	}
+func fetchReleasesWithUA(ctx context.Context, client *http.Client, apiBaseURL, repo, ua string, allowLoopbackOpt bool) ([]Release, error) {
+	allowLoopback := loopbackHTTPAllowed(allowLoopbackOpt)
+	httpClient := wrapSecureHTTPClient(client, 30*time.Second, allowLoopback)
 	base := strings.TrimRight(FirstNonEmpty(apiBaseURL, DefaultAPIBaseURL), "/")
-	if err := validateHTTPURL(base); err != nil {
+	if err := validateDownloadURL(base, allowLoopback); err != nil {
 		return nil, err
 	}
 	endpoint := fmt.Sprintf("%s/repos/%s/releases?per_page=30", base, FirstNonEmpty(repo, DefaultRepo))
@@ -772,7 +784,7 @@ func fetchReleasesWithUA(ctx context.Context, client *http.Client, apiBaseURL, r
 	if err != nil {
 		return nil, err
 	}
-	resp, err := client.Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -791,15 +803,14 @@ func fetchReleasesWithUA(ctx context.Context, client *http.Client, apiBaseURL, r
 
 // FetchReleaseByTag fetches a specific release tag from the GitHub Releases API.
 func FetchReleaseByTag(ctx context.Context, client *http.Client, apiBaseURL, repo, tag string) (*Release, error) {
-	return fetchReleaseByTagWithUA(ctx, client, apiBaseURL, repo, tag, DefaultUserAgent)
+	return fetchReleaseByTagWithUA(ctx, client, apiBaseURL, repo, tag, DefaultUserAgent, false)
 }
 
-func fetchReleaseByTagWithUA(ctx context.Context, client *http.Client, apiBaseURL, repo, tag, ua string) (*Release, error) {
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
-	}
+func fetchReleaseByTagWithUA(ctx context.Context, client *http.Client, apiBaseURL, repo, tag, ua string, allowLoopbackOpt bool) (*Release, error) {
+	allowLoopback := loopbackHTTPAllowed(allowLoopbackOpt)
+	httpClient := wrapSecureHTTPClient(client, 30*time.Second, allowLoopback)
 	base := strings.TrimRight(FirstNonEmpty(apiBaseURL, DefaultAPIBaseURL), "/")
-	if err := validateHTTPURL(base); err != nil {
+	if err := validateDownloadURL(base, allowLoopback); err != nil {
 		return nil, err
 	}
 	tag = strings.TrimSpace(tag)
@@ -814,7 +825,7 @@ func fetchReleaseByTagWithUA(ctx context.Context, client *http.Client, apiBaseUR
 
 	var lastErr error
 	for _, candidate := range candidates {
-		rel, err := fetchSingleReleaseTag(ctx, client, base, FirstNonEmpty(repo, DefaultRepo), candidate, ua)
+		rel, err := fetchSingleReleaseTag(ctx, httpClient, base, FirstNonEmpty(repo, DefaultRepo), candidate, ua)
 		if err == nil {
 			return rel, nil
 		}
@@ -858,18 +869,119 @@ func newGitHubRequest(ctx context.Context, endpoint, ua string) (*http.Request, 
 	return req, nil
 }
 
-func validateHTTPURL(raw string) error {
-	u, err := url.Parse(raw)
+func loopbackHTTPAllowed(optFlag bool) bool {
+	return testing.Testing() && (optFlag || AllowInsecureLoopbackForTests)
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.TrimSpace(strings.TrimSuffix(strings.ToLower(host), "."))
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+func isTrustedGitHubHost(host string) bool {
+	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	return h == "github.com" ||
+		h == "api.github.com" ||
+		strings.HasSuffix(h, ".github.com") ||
+		strings.HasSuffix(h, ".githubusercontent.com")
+}
+
+func validateDownloadURL(raw string, allowLoopback bool) error {
+	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
 		return fmt.Errorf("invalid URL %q: %w", raw, err)
 	}
-	if u.Scheme != "https" && u.Scheme != "http" {
-		return fmt.Errorf("unsupported URL scheme %q", u.Scheme)
-	}
-	if u.Host == "" {
+	if u.Host == "" || u.Hostname() == "" {
 		return fmt.Errorf("missing host in URL %q", raw)
 	}
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		if allowLoopback && isLoopbackHost(u.Hostname()) {
+			return nil
+		}
+		return fmt.Errorf("insecure http URL %q is not allowed (https required)", raw)
+	default:
+		return fmt.Errorf("unsupported URL scheme %q", u.Scheme)
+	}
+}
+
+func validateHealthURL(raw string) error {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return fmt.Errorf("invalid health URL %q: %w", raw, err)
+	}
+	if u.Host == "" || u.Hostname() == "" {
+		return fmt.Errorf("missing host in health URL %q", raw)
+	}
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		if isLoopbackHost(u.Hostname()) {
+			return nil
+		}
+		return fmt.Errorf("insecure non-loopback health URL %q is not allowed (https required)", raw)
+	default:
+		return fmt.Errorf("unsupported URL scheme %q", u.Scheme)
+	}
+}
+
+func validateHTTPURL(raw string) error {
+	return validateDownloadURL(raw, loopbackHTTPAllowed(false))
+}
+
+func validateUpdaterRedirect(req *http.Request, via []*http.Request, allowLoopback bool) error {
+	if len(via) >= maxUpdaterRedirects {
+		return fmt.Errorf("too many redirects")
+	}
+	if req.URL == nil {
+		return fmt.Errorf("redirect missing URL")
+	}
+	if err := validateDownloadURL(req.URL.String(), allowLoopback); err != nil {
+		return fmt.Errorf("redirect blocked: %w", err)
+	}
+	if len(via) > 0 && via[len(via)-1].URL != nil {
+		prev := via[len(via)-1].URL
+		if prev.Scheme == "https" && req.URL.Scheme != "https" {
+			return fmt.Errorf("redirect blocked: scheme downgrade from https to %s", req.URL.Scheme)
+		}
+		sameOrigin := strings.EqualFold(prev.Scheme, req.URL.Scheme) && strings.EqualFold(prev.Host, req.URL.Host)
+		trustedGitHub := req.URL.Scheme == "https" && isTrustedGitHubHost(prev.Hostname()) && isTrustedGitHubHost(req.URL.Hostname())
+		if !sameOrigin && !trustedGitHub {
+			return fmt.Errorf("redirect blocked: cross-origin redirect from %s to %s", prev.Host, req.URL.Host)
+		}
+		if !strings.EqualFold(prev.Host, req.URL.Host) {
+			req.Header.Del("Authorization")
+			req.Header.Del("Cookie")
+		}
+	}
 	return nil
+}
+
+func wrapSecureHTTPClient(base *http.Client, defaultTimeout time.Duration, allowLoopback bool) *http.Client {
+	var clone http.Client
+	if base != nil {
+		clone = *base
+	} else {
+		clone = http.Client{Timeout: defaultTimeout}
+	}
+	prevCheck := clone.CheckRedirect
+	clone.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := validateUpdaterRedirect(req, via, allowLoopback); err != nil {
+			return err
+		}
+		if prevCheck != nil {
+			return prevCheck(req, via)
+		}
+		return nil
+	}
+	return &clone
 }
 
 func findAsset(rel *Release, name string) (Asset, bool) {
@@ -882,16 +994,22 @@ func findAsset(rel *Release, name string) (Asset, bool) {
 }
 
 func downloadBytes(ctx context.Context, client *http.Client, rawURL, ua string, maxBytes int64) ([]byte, error) {
-	if err := validateHTTPURL(rawURL); err != nil {
+	return downloadBytesWithPolicy(ctx, client, rawURL, ua, maxBytes, false)
+}
+
+func downloadBytesWithPolicy(ctx context.Context, client *http.Client, rawURL, ua string, maxBytes int64, allowLoopbackOpt bool) ([]byte, error) {
+	allowLoopback := loopbackHTTPAllowed(allowLoopbackOpt)
+	if err := validateDownloadURL(rawURL, allowLoopback); err != nil {
 		return nil, err
 	}
+	httpClient := wrapSecureHTTPClient(client, 2*time.Minute, allowLoopback)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", FirstNonEmpty(ua, DefaultUserAgent))
 
-	resp, err := client.Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -910,16 +1028,22 @@ func downloadBytes(ctx context.Context, client *http.Client, rawURL, ua string, 
 }
 
 func downloadToFile(ctx context.Context, client *http.Client, rawURL, ua, destPath string, maxBytes int64) error {
-	if err := validateHTTPURL(rawURL); err != nil {
+	return downloadToFileWithPolicy(ctx, client, rawURL, ua, destPath, maxBytes, false)
+}
+
+func downloadToFileWithPolicy(ctx context.Context, client *http.Client, rawURL, ua, destPath string, maxBytes int64, allowLoopbackOpt bool) error {
+	allowLoopback := loopbackHTTPAllowed(allowLoopbackOpt)
+	if err := validateDownloadURL(rawURL, allowLoopback); err != nil {
 		return err
 	}
+	httpClient := wrapSecureHTTPClient(client, 2*time.Minute, allowLoopback)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("User-Agent", FirstNonEmpty(ua, DefaultUserAgent))
 
-	resp, err := client.Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -959,9 +1083,8 @@ func applyDefaultOptions(opts *Options) {
 	if opts.Stderr == nil {
 		opts.Stderr = os.Stderr
 	}
-	if opts.HTTPClient == nil {
-		opts.HTTPClient = &http.Client{Timeout: 2 * time.Minute}
-	}
+	allowLoopback := loopbackHTTPAllowed(opts.AllowInsecureLoopback)
+	opts.HTTPClient = wrapSecureHTTPClient(opts.HTTPClient, 2*time.Minute, allowLoopback)
 	opts.Repo = FirstNonEmpty(opts.Repo, DefaultRepo)
 	opts.APIBaseURL = FirstNonEmpty(opts.APIBaseURL, os.Getenv("AELION_UPDATE_API_BASE"), DefaultAPIBaseURL)
 	opts.UserAgent = FirstNonEmpty(opts.UserAgent, DefaultUserAgent)
@@ -980,6 +1103,13 @@ func applyDefaultOptions(opts *Options) {
 	if opts.Restorecon == nil {
 		opts.Restorecon = DefaultRestorecon
 	}
+	// On non-Linux hosts (e.g. Windows), DefaultRestartService is unsupported;
+	// automatically default to NoRestart when no custom RestartService hook was supplied
+	// so upgrades do not swap and immediately roll back.
+	if !opts.NoRestart && opts.RestartService == nil && runtime.GOOS != osLinux {
+		opts.NoRestart = true
+		_, _ = fmt.Fprintf(opts.Stderr, "note: automatic systemd restart is not supported on %s; skipping restart (restart manually to activate)\n", runtime.GOOS)
+	}
 	if opts.RestartService == nil {
 		opts.RestartService = DefaultRestartService
 	}
@@ -990,9 +1120,9 @@ func applyDefaultOptions(opts *Options) {
 
 func resolveRelease(ctx context.Context, opts *Options) (*Release, error) {
 	if strings.TrimSpace(opts.Version) != "" {
-		return fetchReleaseByTagWithUA(ctx, opts.HTTPClient, opts.APIBaseURL, opts.Repo, opts.Version, opts.UserAgent)
+		return fetchReleaseByTagWithUA(ctx, opts.HTTPClient, opts.APIBaseURL, opts.Repo, opts.Version, opts.UserAgent, opts.AllowInsecureLoopback)
 	}
-	releases, err := fetchReleasesWithUA(ctx, opts.HTTPClient, opts.APIBaseURL, opts.Repo, opts.UserAgent)
+	releases, err := fetchReleasesWithUA(ctx, opts.HTTPClient, opts.APIBaseURL, opts.Repo, opts.UserAgent, opts.AllowInsecureLoopback)
 	if err != nil {
 		return nil, err
 	}
@@ -1004,7 +1134,7 @@ func verifyChecksumsAndSignature(ctx context.Context, opts *Options, rel *Releas
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrAssetNotFound, checksumsAssetName)
 	}
-	sumsBytes, err := downloadBytes(ctx, opts.HTTPClient, sumsAsset.BrowserDownloadURL, opts.UserAgent, maxManifestBytes)
+	sumsBytes, err := downloadBytesWithPolicy(ctx, opts.HTTPClient, sumsAsset.BrowserDownloadURL, opts.UserAgent, maxManifestBytes, opts.AllowInsecureLoopback)
 	if err != nil {
 		return nil, fmt.Errorf("download %s: %w", checksumsAssetName, err)
 	}
@@ -1029,7 +1159,7 @@ func verifyReleaseSignature(ctx context.Context, opts *Options, rel *Release, su
 	if !hasSig {
 		return fmt.Errorf("%w (pass --allow-unsigned to bypass signature verification)", ErrMissingSignature)
 	}
-	sigBytes, err := downloadBytes(ctx, opts.HTTPClient, sigAsset.BrowserDownloadURL, opts.UserAgent, maxManifestBytes)
+	sigBytes, err := downloadBytesWithPolicy(ctx, opts.HTTPClient, sigAsset.BrowserDownloadURL, opts.UserAgent, maxManifestBytes, opts.AllowInsecureLoopback)
 	if err != nil {
 		return fmt.Errorf("download %s: %w", checksumsSigAssetName, err)
 	}
@@ -1038,7 +1168,7 @@ func verifyReleaseSignature(ctx context.Context, opts *Options, rel *Release, su
 
 func downloadVerifyAndExtract(ctx context.Context, opts *Options, archiveAsset Asset, expectedHash, workDir string) (map[string]string, error) {
 	archivePath := filepath.Join(workDir, archiveAsset.Name)
-	if err := downloadToFile(ctx, opts.HTTPClient, archiveAsset.BrowserDownloadURL, opts.UserAgent, archivePath, maxArchiveBytes); err != nil {
+	if err := downloadToFileWithPolicy(ctx, opts.HTTPClient, archiveAsset.BrowserDownloadURL, opts.UserAgent, archivePath, maxArchiveBytes, opts.AllowInsecureLoopback); err != nil {
 		return nil, fmt.Errorf("download %s: %w", archiveAsset.Name, err)
 	}
 	if err := VerifyFileSHA256(archivePath, expectedHash); err != nil {
@@ -1060,6 +1190,7 @@ type swappedBinary struct {
 	archiveName string
 	targetPath  string
 	backupPath  string
+	hadExisting bool
 }
 
 func swapAllTargets(targets []BinarySpec, extracted map[string]string, restorecon func(string) error) ([]swappedBinary, error) {
@@ -1079,6 +1210,7 @@ func swapAllTargets(targets []BinarySpec, extracted map[string]string, restoreco
 			archiveName: spec.ArchiveName,
 			targetPath:  spec.TargetPath,
 			backupPath:  backup,
+			hadExisting: backup != "",
 		})
 	}
 	return swapped, nil
@@ -1088,6 +1220,12 @@ func rollbackSwapped(swapped []swappedBinary, restorecon func(string) error) err
 	var errs []error
 	for i := len(swapped) - 1; i >= 0; i-- {
 		s := swapped[i]
+		if !s.hadExisting || s.backupPath == "" {
+			if err := os.Remove(s.targetPath); err != nil && !os.IsNotExist(err) {
+				errs = append(errs, fmt.Errorf("remove newly installed %s: %w", s.targetPath, err))
+			}
+			continue
+		}
 		if err := RollbackBinary(s.targetPath, s.backupPath, restorecon); err != nil {
 			errs = append(errs, err)
 		}
@@ -1100,7 +1238,11 @@ func restartAndCheckHealth(ctx context.Context, opts *Options, swapped []swapped
 		rbErr := rollbackSwapped(swapped, opts.Restorecon)
 		var restartErr error
 		if opts.RestartService != nil {
-			restartErr = opts.RestartService(ctx, opts.ServiceName)
+			// Always use a fresh bounded context for rollback restart so a canceled
+			// or expired parent ctx cannot prevent restoring the previous service.
+			rbCtx, rbCancel := context.WithTimeout(context.Background(), rollbackRestartTimeout)
+			defer rbCancel()
+			restartErr = opts.RestartService(rbCtx, opts.ServiceName)
 		}
 		return errors.Join(rbErr, restartErr)
 	}
@@ -1204,6 +1346,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	res.Applied = true
 
 	if opts.NoRestart {
+		res.RestartSkipped = true
 		return res, nil
 	}
 	if err := restartAndCheckHealth(ctx, &opts, swapped, res); err != nil {
@@ -1224,8 +1367,9 @@ func ResolveCurrentExecutable() (string, error) {
 	return exe, nil
 }
 
-// SwapBinaryAtomic stages newBinaryPath beside targetPath, writes a .bak backup,
-// and atomically replaces targetPath.
+// SwapBinaryAtomic stages newBinaryPath beside targetPath, writes a .bak backup
+// when an existing binary is present, and atomically replaces targetPath.
+// Returns an empty backup path when targetPath did not previously exist.
 func SwapBinaryAtomic(targetPath, newBinaryPath string, restorecon func(string) error) (string, error) {
 	perm, hadExisting := statBinaryPerm(targetPath)
 	stagedPath, err := stageBinaryBeside(targetPath, newBinaryPath, perm)
@@ -1233,7 +1377,10 @@ func SwapBinaryAtomic(targetPath, newBinaryPath string, restorecon func(string) 
 		return "", err
 	}
 
-	backupPath := targetPath + ".bak"
+	backupPath := ""
+	if hadExisting {
+		backupPath = targetPath + ".bak"
+	}
 	if err := commitStagedBinary(targetPath, stagedPath, backupPath, perm, hadExisting); err != nil {
 		_ = os.Remove(stagedPath)
 		return "", err
@@ -1386,7 +1533,13 @@ func PollHealth(
 	timeout, interval time.Duration,
 	check func(context.Context, string) error,
 ) error {
+	if interval <= 0 {
+		interval = DefaultHealthInterval
+	}
 	deadline := time.Now().Add(timeout)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
 	var lastErr error
 	for {
 		checkCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -1402,22 +1555,23 @@ func PollHealth(
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(interval):
+		case <-ticker.C:
 		}
 	}
 }
 
 // DefaultCheckHealthHTTP performs a simple HTTP 200 GET probe against healthURL.
 func DefaultCheckHealthHTTP(client *http.Client) func(context.Context, string) error {
+	healthClient := wrapHealthHTTPClient(client)
 	return func(ctx context.Context, healthURL string) error {
-		if err := validateHTTPURL(healthURL); err != nil {
+		if err := validateHealthURL(healthURL); err != nil {
 			return err
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil)
 		if err != nil {
 			return err
 		}
-		resp, err := client.Do(req)
+		resp, err := healthClient.Do(req)
 		if err != nil {
 			return err
 		}
@@ -1427,6 +1581,37 @@ func DefaultCheckHealthHTTP(client *http.Client) func(context.Context, string) e
 		}
 		return nil
 	}
+}
+
+func wrapHealthHTTPClient(base *http.Client) *http.Client {
+	var clone http.Client
+	if base != nil {
+		clone = *base
+	} else {
+		clone = http.Client{Timeout: 5 * time.Second}
+	}
+	clone.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= maxUpdaterRedirects {
+			return fmt.Errorf("too many redirects")
+		}
+		if req.URL == nil {
+			return fmt.Errorf("redirect missing URL")
+		}
+		if err := validateHealthURL(req.URL.String()); err != nil {
+			return fmt.Errorf("health redirect blocked: %w", err)
+		}
+		if len(via) > 0 && via[len(via)-1].URL != nil {
+			prev := via[len(via)-1].URL
+			if prev.Scheme == "https" && req.URL.Scheme != "https" {
+				return fmt.Errorf("health redirect blocked: scheme downgrade from https to %s", req.URL.Scheme)
+			}
+			if !strings.EqualFold(prev.Host, req.URL.Host) {
+				return fmt.Errorf("health redirect blocked: cross-origin redirect from %s to %s", prev.Host, req.URL.Host)
+			}
+		}
+		return nil
+	}
+	return &clone
 }
 
 // DefaultRestorecon runs restorecon -F on Linux hosts when available.

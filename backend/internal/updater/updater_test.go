@@ -88,7 +88,12 @@ func newMockPanelServer(t *testing.T, tag, goos, goarch string, newBinary []byte
 	mux.HandleFunc("/download/SHA256SUMS", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(sums) })
 	mux.HandleFunc("/download/SHA256SUMS.sig", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(sig) })
 	srv = httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
+	origLoopback := pkgupdater.AllowInsecureLoopbackForTests
+	pkgupdater.AllowInsecureLoopbackForTests = true
+	t.Cleanup(func() {
+		pkgupdater.AllowInsecureLoopbackForTests = origLoopback
+		srv.Close()
+	})
 	return srv, pubB64
 }
 
@@ -174,8 +179,15 @@ func TestPanelWrapperRunAndRollback(t *testing.T) {
 }
 
 func TestPanelCLIAndHealthURLDefaults(t *testing.T) {
+	origEnvFile := defaultPanelEnvFile
+	defaultPanelEnvFile = filepath.Join(t.TempDir(), "missing-panel.env")
+	t.Cleanup(func() { defaultPanelEnvFile = origEnvFile })
+
 	t.Setenv("AELION_HEALTH_URL", "")
 	t.Setenv("PORT", "")
+	t.Setenv("TLS_CERT", "")
+	t.Setenv("HTTPS_CERT", "")
+	t.Setenv("HTTPS_PORT", "")
 	if got := defaultPanelHealthURL(); got != "http://127.0.0.1/api/health" {
 		t.Fatalf("default health URL = %q", got)
 	}
@@ -186,6 +198,35 @@ func TestPanelCLIAndHealthURLDefaults(t *testing.T) {
 	t.Setenv("AELION_HEALTH_URL", "http://127.0.0.1:9000/live")
 	if got := defaultPanelHealthURL(); got != "http://127.0.0.1:9000/live" {
 		t.Fatalf("env health URL = %q", got)
+	}
+
+	// Parse /etc/aelion/panel.env fallback for PORT, HTTPS_PORT/TLS_CERT, and AELION_HEALTH_URL.
+	t.Setenv("AELION_HEALTH_URL", "")
+	t.Setenv("PORT", "")
+	envFile := filepath.Join(t.TempDir(), "panel.env")
+	if err := os.WriteFile(envFile, []byte("# comment\nexport PORT=\"8088\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := defaultPanelHealthURLFrom(envFile); got != "http://127.0.0.1:8088/api/health" {
+		t.Fatalf("panel.env PORT health URL = %q", got)
+	}
+	if err := os.WriteFile(envFile, []byte("TLS_CERT=/etc/aelion/cert.pem\nHTTPS_PORT=8443\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := defaultPanelHealthURLFrom(envFile); got != "https://127.0.0.1:8443/api/health" {
+		t.Fatalf("panel.env TLS health URL = %q", got)
+	}
+	if err := os.WriteFile(envFile, []byte("TLS_CERT=/etc/aelion/cert.pem\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := defaultPanelHealthURLFrom(envFile); got != "https://127.0.0.1/api/health" {
+		t.Fatalf("panel.env TLS default 443 health URL = %q", got)
+	}
+	if err := os.WriteFile(envFile, []byte("AELION_HEALTH_URL='http://127.0.0.1:7777/ready'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := defaultPanelHealthURLFrom(envFile); got != "http://127.0.0.1:7777/ready" {
+		t.Fatalf("panel.env explicit health URL = %q", got)
 	}
 
 	srv, _ := newMockPanelServer(t, "v1.5.0", runtime.GOOS, runtime.GOARCH, []byte("panel"))
@@ -205,6 +246,10 @@ func TestPanelCLIAndHealthURLDefaults(t *testing.T) {
 }
 
 func TestStatusCheckerCachingAndDegradation(t *testing.T) {
+	origLoopback := pkgupdater.AllowInsecureLoopbackForTests
+	pkgupdater.AllowInsecureLoopbackForTests = true
+	t.Cleanup(func() { pkgupdater.AllowInsecureLoopbackForTests = origLoopback })
+
 	var failUpstream atomic.Bool
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

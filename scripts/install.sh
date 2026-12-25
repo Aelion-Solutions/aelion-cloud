@@ -30,19 +30,32 @@ UPGRADE=0
 INSTALL_DIR="/opt/aelion/bin"
 RELEASE_PUBLIC_KEY="${AELION_RELEASE_PUBKEY:-${AELION_RELEASE_PUBLIC_KEY:-nxs46zrzWzGhUhfYgmpK3wUgBXNTp/iYLNUt0JWZmyw=}}"
 ALLOW_UNSIGNED=0
-HEALTH_URL=""
+HEALTH_URL="${AELION_HEALTH_URL:-}"
+HEALTH_RESOLVE=""
+HEALTH_CA_CERT=""
 NO_RESTART=0
 DRY_RUN=0
 HEALTH_TIMEOUT=15
 
 WORK_DIR=""
+STAGED_FILES=()
 
 cleanup() {
+  local f
+  for f in "${STAGED_FILES[@]:-}"; do
+    if [[ -n "${f}" && -e "${f}" ]]; then
+      rm -f "${f}"
+    fi
+  done
   if [[ -n "${WORK_DIR}" && -d "${WORK_DIR}" ]]; then
     rm -rf "${WORK_DIR}"
   fi
 }
-trap cleanup EXIT
+trap cleanup EXIT INT TERM
+
+curl_https() {
+  curl --proto '=https' --tlsv1.2 -fsSL "$@"
+}
 
 log() {
   printf '[aelion-install] %s\n' "$*"
@@ -101,11 +114,16 @@ parse_args() {
         shift
         ;;
       --pubkey)
-        RELEASE_PUBLIC_KEY="${2:-}"
+        [[ $# -ge 2 ]] || die "--pubkey requires a non-empty Ed25519 public key"
+        RELEASE_PUBLIC_KEY="$2"
+        [[ -n "${RELEASE_PUBLIC_KEY//[[:space:]]/}" ]] \
+          || die "--pubkey cannot be empty (pass --allow-unsigned to bypass signature verification)"
         shift 2
         ;;
       --pubkey=*)
         RELEASE_PUBLIC_KEY="${1#*=}"
+        [[ -n "${RELEASE_PUBLIC_KEY//[[:space:]]/}" ]] \
+          || die "--pubkey cannot be empty (pass --allow-unsigned to bypass signature verification)"
         shift
         ;;
       --allow-unsigned)
@@ -174,14 +192,63 @@ detect_platform() {
   esac
 }
 
+read_panel_env_var() {
+  local key="$1"
+  [[ -f /etc/aelion/panel.env ]] || return 0
+  grep -E "^(export[[:space:]]+)?${key}=" /etc/aelion/panel.env 2>/dev/null \
+    | tail -n 1 \
+    | sed -E "s/^(export[[:space:]]+)?${key}=//" \
+    | tr -d "\"'[:space:]" || true
+}
+
 detect_default_health_url() {
   if [[ -n "${HEALTH_URL}" ]]; then
     return
   fi
-  local port=""
-  if [[ -f /etc/aelion/panel.env ]]; then
-    port="$(grep -E '^PORT=' /etc/aelion/panel.env 2>/dev/null | tail -n 1 | cut -d= -f2 | tr -d "\"'[:space:]" || true)"
+
+  local env_health_url
+  env_health_url="$(read_panel_env_var "AELION_HEALTH_URL")"
+  if [[ -n "${env_health_url}" ]]; then
+    HEALTH_URL="${env_health_url}"
+    return
   fi
+
+  local tls_cert https_cert https_port tls_ca public_url host port
+  tls_cert="$(read_panel_env_var "TLS_CERT")"
+  https_cert="$(read_panel_env_var "HTTPS_CERT")"
+  if [[ -n "${tls_cert}" || -n "${https_cert}" ]]; then
+    https_port="$(read_panel_env_var "HTTPS_PORT")"
+    https_port="${https_port:-443}"
+    tls_ca="$(read_panel_env_var "TLS_CA")"
+    if [[ -n "${tls_ca}" && -f "${tls_ca}" ]]; then
+      HEALTH_CA_CERT="${tls_ca}"
+    fi
+    public_url="$(read_panel_env_var "PUBLIC_URL")"
+    if [[ -z "${public_url}" ]]; then
+      public_url="$(read_panel_env_var "BACKEND_URL")"
+    fi
+    host=""
+    if [[ "${public_url}" == https://* ]]; then
+      host="${public_url#https://}"
+      host="${host%%/*}"
+      host="${host%%:*}"
+    fi
+    if [[ -n "${host}" ]]; then
+      HEALTH_RESOLVE="${host}:${https_port}:127.0.0.1"
+      if [[ "${https_port}" != "443" ]]; then
+        HEALTH_URL="https://${host}:${https_port}/api/health"
+      else
+        HEALTH_URL="https://${host}/api/health"
+      fi
+    elif [[ "${https_port}" != "443" ]]; then
+      HEALTH_URL="https://127.0.0.1:${https_port}/api/health"
+    else
+      HEALTH_URL="https://127.0.0.1/api/health"
+    fi
+    return
+  fi
+
+  port="$(read_panel_env_var "PORT")"
   if [[ -n "${port}" && "${port}" != "80" ]]; then
     HEALTH_URL="http://127.0.0.1:${port}/api/health"
   else
@@ -193,11 +260,11 @@ fetch_release_json() {
   local out="$1"
   if [[ -n "${VERSION}" ]]; then
     local tag="${VERSION}"
-    if ! curl -fsSL -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
+    if ! curl_https -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
       "${API_BASE}/repos/${REPO}/releases/tags/${tag}" -o "${out}" 2>/dev/null; then
       if [[ "${tag}" != v* ]]; then
         tag="v${tag}"
-        curl -fsSL -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
+        curl_https -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
           "${API_BASE}/repos/${REPO}/releases/tags/${tag}" -o "${out}" \
           || die "Release tag '${VERSION}' not found in ${REPO}"
       else
@@ -205,7 +272,7 @@ fetch_release_json() {
       fi
     fi
   else
-    curl -fsSL -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
+    curl_https -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
       "${API_BASE}/repos/${REPO}/releases?per_page=30" -o "${out}" \
       || die "Failed to fetch releases from ${API_BASE}/repos/${REPO}/releases"
   fi
@@ -518,9 +585,10 @@ apply_selinux_context() {
 install_binary_atomic() {
   local src="$1"
   local target="$2"
-  local dir mode staged bak
+  local dir base mode staged bak bak_tmp
 
   dir="$(dirname "${target}")"
+  base="$(basename "${target}")"
   mkdir -p "${dir}"
 
   mode="0755"
@@ -528,14 +596,18 @@ install_binary_atomic() {
     mode="$(stat -c '%a' "${target}" 2>/dev/null || echo '0755')"
   fi
 
-  staged="${target}.new.$$"
+  staged="$(mktemp "${dir}/.${base}.new.XXXXXX")"
+  STAGED_FILES+=("${staged}")
   bak="${target}.bak"
 
   cp "${src}" "${staged}"
   chmod "${mode}" "${staged}"
 
   if [[ -f "${target}" ]]; then
-    cp -p "${target}" "${bak}"
+    bak_tmp="$(mktemp "${dir}/.${base}.bak.XXXXXX")"
+    STAGED_FILES+=("${bak_tmp}")
+    cp -p "${target}" "${bak_tmp}"
+    mv -f "${bak_tmp}" "${bak}"
   fi
 
   mv -f "${staged}" "${target}"
@@ -547,8 +619,13 @@ rollback_binary() {
   local target="$1"
   local bak="${target}.bak"
   if [[ -f "${bak}" ]]; then
-    cp -p "${bak}" "${target}.rollback.$$"
-    mv -f "${target}.rollback.$$" "${target}"
+    local dir base rb_tmp
+    dir="$(dirname "${target}")"
+    base="$(basename "${target}")"
+    rb_tmp="$(mktemp "${dir}/.${base}.rollback.XXXXXX")"
+    STAGED_FILES+=("${rb_tmp}")
+    cp -p "${bak}" "${rb_tmp}"
+    mv -f "${rb_tmp}" "${target}"
     apply_selinux_context "${target}"
     log "Rolled back ${target} from ${bak}"
   fi
@@ -562,8 +639,15 @@ systemd_unit_exists() {
 poll_panel_health() {
   local url="$1"
   local deadline=$((SECONDS + HEALTH_TIMEOUT))
+  local curl_args=(-fsS --max-time 3)
+  if [[ -n "${HEALTH_RESOLVE}" ]]; then
+    curl_args+=(--resolve "${HEALTH_RESOLVE}")
+  fi
+  if [[ -n "${HEALTH_CA_CERT}" ]]; then
+    curl_args+=(--cacert "${HEALTH_CA_CERT}")
+  fi
   while (( SECONDS <= deadline )); do
-    if curl -fsS --max-time 3 "${url}" >/dev/null 2>&1; then
+    if curl "${curl_args[@]}" "${url}" >/dev/null 2>&1; then
       return 0
     fi
     sleep 1
@@ -576,7 +660,7 @@ poll_daemon_health() {
   local deadline=$((SECONDS + HEALTH_TIMEOUT))
   while (( SECONDS <= deadline )); do
     if systemctl is-active --quiet aelion-daemon; then
-      if [[ -f /var/lib/aelion/daemon/credentials.json ]] && [[ -x "${ctl_bin}" ]]; then
+      if [[ -f /var/lib/aelion/daemon/daemon-credentials.ae ]] && [[ -x "${ctl_bin}" ]]; then
         if "${ctl_bin}" health >/dev/null 2>&1; then
           return 0
         fi
@@ -601,7 +685,7 @@ install_panel() {
 
   local archive_path="${WORK_DIR}/${archive_name}"
   log "Downloading ${archive_name}..."
-  curl -fsSL -H 'User-Agent: aelion-install-script' "${archive_url}" -o "${archive_path}"
+  curl_https -H 'User-Agent: aelion-install-script' "${archive_url}" -o "${archive_path}"
   verify_sha256 "${sums_file}" "${archive_path}" "${archive_name}"
 
   local extract_dir="${WORK_DIR}/extract-panel"
@@ -652,7 +736,7 @@ install_daemon() {
 
   local archive_path="${WORK_DIR}/${archive_name}"
   log "Downloading ${archive_name}..."
-  curl -fsSL -H 'User-Agent: aelion-install-script' "${archive_url}" -o "${archive_path}"
+  curl_https -H 'User-Agent: aelion-install-script' "${archive_url}" -o "${archive_path}"
   verify_sha256 "${sums_file}" "${archive_path}" "${archive_name}"
 
   local extract_dir="${WORK_DIR}/extract-daemon"
@@ -697,6 +781,30 @@ install_daemon() {
   fi
 }
 
+print_next_steps() {
+  printf '\n'
+  log "Next steps:"
+  if [[ ":${PATH}:" != *":${INSTALL_DIR}:"* ]]; then
+    printf '  • Add binaries to PATH:\n'
+    printf '      export PATH="%s:$PATH"\n' "${INSTALL_DIR}"
+  fi
+  if [[ "${COMPONENT}" == "panel" || "${COMPONENT}" == "all" ]]; then
+    printf '  • Register & configure the panel systemd service:\n'
+    printf '      sudo %s/aelion-panel install\n' "${INSTALL_DIR}"
+    printf '      sudo $EDITOR /etc/aelion/panel.env   # set DATABASE_URL, REDIS_URL, PORT, PUBLIC_URL / TLS\n'
+    printf '      sudo systemctl enable --now aelion-panel\n'
+    printf '  • Retrieve the one-time initial setup token from the panel logs:\n'
+    printf '      sudo journalctl -u aelion-panel -n 50 --no-pager\n'
+  fi
+  if [[ "${COMPONENT}" == "daemon" || "${COMPONENT}" == "all" ]]; then
+    printf '  • Register & start the daemon:\n'
+    printf '      sudo %s/daemonctl register --token <NODE_TOKEN> --panel-url <PANEL_URL>\n' "${INSTALL_DIR}"
+    printf '      sudo %s/aelion-daemon install && sudo systemctl enable --now aelion-daemon\n' "${INSTALL_DIR}"
+    printf '      sudo %s/daemonctl status && sudo %s/daemonctl health\n' "${INSTALL_DIR}" "${INSTALL_DIR}"
+  fi
+  printf '\n'
+}
+
 main() {
   parse_args "$@"
   require_cmd curl
@@ -719,19 +827,19 @@ main() {
   sums_url="$(asset_download_url "${release_json}" "${tag}" "SHA256SUMS")"
   [[ -n "${sums_url}" ]] || die "Release ${tag} is missing SHA256SUMS"
   sums_file="${WORK_DIR}/SHA256SUMS"
-  curl -fsSL -H 'User-Agent: aelion-install-script' "${sums_url}" -o "${sums_file}"
+  curl_https -H 'User-Agent: aelion-install-script' "${sums_url}" -o "${sums_file}"
 
   if [[ "${ALLOW_UNSIGNED}" -eq 1 ]]; then
     warn "Ed25519 signature verification bypassed via --allow-unsigned (SHA256 is still verified)"
-  elif [[ -n "${RELEASE_PUBLIC_KEY}" ]]; then
+  elif [[ -n "${RELEASE_PUBLIC_KEY//[[:space:]]/}" ]]; then
     local sig_url sig_file
     sig_url="$(asset_download_url "${release_json}" "${tag}" "SHA256SUMS.sig")"
     [[ -n "${sig_url}" ]] || die "Release ${tag} is missing SHA256SUMS.sig (pass --allow-unsigned to bypass)"
     sig_file="${WORK_DIR}/SHA256SUMS.sig"
-    curl -fsSL -H 'User-Agent: aelion-install-script' "${sig_url}" -o "${sig_file}"
+    curl_https -H 'User-Agent: aelion-install-script' "${sig_url}" -o "${sig_file}"
     verify_ed25519_signature "${sums_file}" "${sig_file}" "${RELEASE_PUBLIC_KEY}"
   else
-    warn "No Ed25519 public key provided (--pubkey or AELION_RELEASE_PUBLIC_KEY); verifying SHA256SUMS only"
+    die "Ed25519 release public key is empty; refusing unverified download (pass --allow-unsigned to bypass)"
   fi
 
   case "${COMPONENT}" in
@@ -751,6 +859,9 @@ main() {
     log "Dry run complete for ${COMPONENT} (${tag})."
   else
     log "Completed ${COMPONENT} $([[ "${UPGRADE}" -eq 1 ]] && echo 'upgrade' || echo 'installation') (${tag})."
+    if [[ "${UPGRADE}" -eq 0 ]]; then
+      print_next_steps
+    fi
   fi
 }
 

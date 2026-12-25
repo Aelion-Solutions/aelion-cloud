@@ -205,6 +205,11 @@ func AdminSocketPath() string {
 	return filepath.Join(DataDir(), "admin.sock")
 }
 
+// AdminTokenPath is the default path for the daemon per-boot admin bearer token.
+func AdminTokenPath() string {
+	return filepath.Join(DataDir(), "admin.token")
+}
+
 // DefaultAdminBind returns the platform-default admin listen bind.
 func DefaultAdminBind() string {
 	if runtime.GOOS == "windows" {
