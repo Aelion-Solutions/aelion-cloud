@@ -55,6 +55,7 @@ func RequestShutdown() {
 type Daemon struct {
 	dataDir         string
 	lockHandle      *lock.Handle
+	sessionMu       sync.Mutex
 	rpcSession      rpc.Session
 	adminServer     *admin.Server
 	servicesStarted bool
@@ -173,9 +174,12 @@ func StartDaemon() error {
 		if ctx.Err() != nil {
 			return
 		}
-		if d.rpcSession != nil {
-			_ = d.rpcSession.Disconnect()
-			d.rpcSession = nil
+		d.sessionMu.Lock()
+		prevSession := d.rpcSession
+		d.rpcSession = nil
+		d.sessionMu.Unlock()
+		if prevSession != nil {
+			_ = prevSession.Disconnect()
 		}
 		rpcURL := rpc.RPCBaseURL(creds.BackendURL)
 		d.adminServer.Update(func(st *admin.RuntimeStatus) {
@@ -195,10 +199,19 @@ func StartDaemon() error {
 					st.ConnectedAt = connectedAt
 					st.LastError = ""
 				})
-				if isFirstConnect {
+				d.sessionMu.Lock()
+				first := isFirstConnect
+				startServices := first && !d.servicesStarted
+				if first {
+					isFirstConnect = false
+					d.servicesStarted = true
+				}
+				reconnectAttempts = 0
+				d.sessionMu.Unlock()
+				if first {
 					log.Info("connected to backend via RPC", "rpcUrl", rpcURL)
 					startup.DisplayStartupComplete()
-					if !d.servicesStarted {
+					if startServices {
 						healing.Default.Start(30 * time.Second)
 						monitor.Default.Start(5 * time.Second)
 						statsMs := config.C.Servers.StatsIntervalMs
@@ -206,13 +219,10 @@ func StartDaemon() error {
 							statsMs = 1000
 						}
 						server.Default.StartStatsCollection(time.Duration(statsMs) * time.Millisecond)
-						d.servicesStarted = true
 					}
-					isFirstConnect = false
 				} else {
 					log.Info("reconnected to backend via RPC", "rpcUrl", rpcURL)
 				}
-				reconnectAttempts = 0
 			},
 			OnDisconnected: func(reason string) {
 				log.Warn("disconnected from backend RPC", "reason", reason)
@@ -241,7 +251,9 @@ func StartDaemon() error {
 			scheduleReconnect(ctx, d, d.adminServer, &reconnectAttempts, maxReconnect, baseDelay, err.Error(), connect)
 			return
 		}
+		d.sessionMu.Lock()
 		d.rpcSession = session
+		d.sessionMu.Unlock()
 	}
 
 	fmt.Println("Connecting to backend...")
@@ -255,18 +267,22 @@ func scheduleReconnect(ctx context.Context, d *Daemon, adminSrv *admin.Server, a
 	if ctx.Err() != nil {
 		return
 	}
+	d.sessionMu.Lock()
 	if *attempts >= max {
+		d.sessionMu.Unlock()
 		log.Error("max reconnection attempts reached", "max", max)
 		adminSrv.SetRpcStatus(admin.RpcStatusDisconnected)
 		return
 	}
 	*attempts++
+	attempt := *attempts
+	d.sessionMu.Unlock()
 	adminSrv.Update(func(st *admin.RuntimeStatus) {
 		st.RpcStatus = admin.RpcStatusReconnecting
 		st.LastError = reason
 	})
-	delay := time.Duration(math.Min(float64(baseDelay)*math.Pow(1.5, float64(*attempts-1)), float64(30*time.Second)))
-	log.Info("scheduling reconnect", "delay", delay, "attempt", *attempts, "reason", reason)
+	delay := time.Duration(math.Min(float64(baseDelay)*math.Pow(1.5, float64(attempt-1)), float64(30*time.Second)))
+	log.Info("scheduling reconnect", "delay", delay, "attempt", attempt, "reason", reason)
 	d.scheduleAfter(ctx, delay, connect)
 }
 
@@ -323,13 +339,17 @@ func (d *Daemon) gracefulShutdown(creds *auth.Credentials) error {
 	if err := server.Default.RemoveEphemeralServerData(); err != nil {
 		log.Warn("failed to remove ephemeral server data on shutdown", "error", err)
 	}
-	if d.rpcSession != nil {
+	d.sessionMu.Lock()
+	sess := d.rpcSession
+	d.rpcSession = nil
+	d.sessionMu.Unlock()
+	if sess != nil {
 		flushCtx, flushCancel := context.WithTimeout(context.Background(), 2*time.Second)
-		if err := d.rpcSession.FlushControl(flushCtx); err != nil {
+		if err := sess.FlushControl(flushCtx); err != nil {
 			log.Warn("timed out flushing control events before disconnect", "error", err)
 		}
 		flushCancel()
-		_ = d.rpcSession.Disconnect()
+		_ = sess.Disconnect()
 	}
 	if d.lockHandle != nil {
 		_ = d.lockHandle.Release()

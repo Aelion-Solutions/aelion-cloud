@@ -58,7 +58,7 @@ func TestEgressMux_TelemetryDropsWhenFull(t *testing.T) {
 			},
 		})
 	}
-	if m.telemetry.droppedTotal == 0 {
+	if m.telemetry.droppedTotal.Load() == 0 {
 		t.Fatal("expected telemetry drops when queue is full")
 	}
 }

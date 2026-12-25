@@ -781,3 +781,41 @@ func TestRestartServer_NotRunning(t *testing.T) {
 		t.Fatal("expected false")
 	}
 }
+
+func TestSetEventHandlers_ConcurrentWithEmit(t *testing.T) {
+	mgr := &Manager{servers: make(map[string]*runningServer)}
+	var wg sync.WaitGroup
+	wg.Add(4)
+
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 200; i++ {
+			prevC, prevS, prevSt := mgr.SetEventHandlers(
+				func(ConsoleMessage) {},
+				func(StatusEvent) {},
+				func(Stats) {},
+			)
+			mgr.SetEventHandlers(prevC, prevS, prevSt)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 200; i++ {
+			mgr.emitConsole(ConsoleMessage{ServerID: "s1", Content: "line"})
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 200; i++ {
+			mgr.emitStatus(StatusEvent{ServerID: "s1"})
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 200; i++ {
+			mgr.emitStats(Stats{ServerID: "s1"})
+		}
+	}()
+
+	wg.Wait()
+}

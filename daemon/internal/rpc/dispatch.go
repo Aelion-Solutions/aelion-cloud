@@ -84,35 +84,34 @@ func clearServerTelemetry(serverID string) {
 // UNTESTED: mutates global singletons (server.Default, provision.Default, template.Default).
 func bindServiceEvents(nodeID string, push func(*services.DaemonEvent)) func() {
 	sm := server.Default
-	prevConsole := sm.OnConsole
-	prevStatus := sm.OnStatus
-	prevStats := sm.OnStats
 
 	tb := newTelemetryBuffer(push)
 	activeTelemetryMu.Lock()
 	activeTelemetry = tb
 	activeTelemetryMu.Unlock()
 
-	sm.OnConsole = tb.onConsole
-	sm.OnStats = tb.onStats
-	sm.OnStatus = func(ev server.StatusEvent) {
-		e := &cloudv2.ServerStatusEvent{ServerId: ev.ServerID, Status: ev.Status}
-		if ev.Reason != "" {
-			reason := strutil.ToValidUTF8(ev.Reason)
-			e.Reason = &reason
-		}
-		if ev.ExitCode != nil {
-			e.ExitCode = ev.ExitCode
-		}
-		if ev.Signal != "" {
-			sig := strutil.ToValidUTF8(ev.Signal)
-			e.Signal = &sig
-		}
-		if ev.BootDurationMs != nil {
-			e.BootDurationMs = ev.BootDurationMs
-		}
-		push(&services.DaemonEvent{Event: &services.DaemonEvent_ServerStatusChanged{ServerStatusChanged: e}})
-	}
+	prevConsole, prevStatus, prevStats := sm.SetEventHandlers(
+		tb.onConsole,
+		func(ev server.StatusEvent) {
+			e := &cloudv2.ServerStatusEvent{ServerId: ev.ServerID, Status: ev.Status}
+			if ev.Reason != "" {
+				reason := strutil.ToValidUTF8(ev.Reason)
+				e.Reason = &reason
+			}
+			if ev.ExitCode != nil {
+				e.ExitCode = ev.ExitCode
+			}
+			if ev.Signal != "" {
+				sig := strutil.ToValidUTF8(ev.Signal)
+				e.Signal = &sig
+			}
+			if ev.BootDurationMs != nil {
+				e.BootDurationMs = ev.BootDurationMs
+			}
+			push(&services.DaemonEvent{Event: &services.DaemonEvent_ServerStatusChanged{ServerStatusChanged: e}})
+		},
+		tb.onStats,
+	)
 
 	provision.Default.SetProgressHandler(func(p provision.SetupProgress) {
 		push(&services.DaemonEvent{
@@ -142,9 +141,7 @@ func bindServiceEvents(nodeID string, push func(*services.DaemonEvent)) func() {
 			activeTelemetry = nil
 		}
 		activeTelemetryMu.Unlock()
-		sm.OnConsole = prevConsole
-		sm.OnStatus = prevStatus
-		sm.OnStats = prevStats
+		sm.SetEventHandlers(prevConsole, prevStatus, prevStats)
 	}
 }
 

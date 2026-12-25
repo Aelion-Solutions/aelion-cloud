@@ -100,6 +100,7 @@ type runningServer struct {
 // Manager handles Minecraft server process lifecycle with callback-based events.
 type Manager struct {
 	mu           sync.RWMutex
+	cbMu         sync.RWMutex
 	servers      map[string]*runningServer
 	statsTicker  *time.Ticker
 	statsStop    chan struct{}
@@ -113,26 +114,48 @@ type Manager struct {
 
 var Default = &Manager{servers: make(map[string]*runningServer)}
 
+// SetEventHandlers atomically updates the event callbacks and returns the previous handlers.
+func (m *Manager) SetEventHandlers(
+	onConsole func(ConsoleMessage),
+	onStatus func(StatusEvent),
+	onStats func(Stats),
+) (prevConsole func(ConsoleMessage), prevStatus func(StatusEvent), prevStats func(Stats)) {
+	m.cbMu.Lock()
+	prevConsole, prevStatus, prevStats = m.OnConsole, m.OnStatus, m.OnStats
+	m.OnConsole, m.OnStatus, m.OnStats = onConsole, onStatus, onStats
+	m.cbMu.Unlock()
+	return prevConsole, prevStatus, prevStats
+}
+
 // BeginShutdown suppresses ERROR status from late queued starts during ephemeral wipe.
 func (m *Manager) BeginShutdown() {
 	m.shuttingDown.Store(true)
 }
 
 func (m *Manager) emitConsole(msg ConsoleMessage) {
-	if m.OnConsole != nil {
-		m.OnConsole(msg)
+	m.cbMu.RLock()
+	fn := m.OnConsole
+	m.cbMu.RUnlock()
+	if fn != nil {
+		fn(msg)
 	}
 }
 
 func (m *Manager) emitStatus(ev StatusEvent) {
-	if m.OnStatus != nil {
-		m.OnStatus(ev)
+	m.cbMu.RLock()
+	fn := m.OnStatus
+	m.cbMu.RUnlock()
+	if fn != nil {
+		fn(ev)
 	}
 }
 
 func (m *Manager) emitStats(st Stats) {
-	if m.OnStats != nil {
-		m.OnStats(st)
+	m.cbMu.RLock()
+	fn := m.OnStats
+	m.cbMu.RUnlock()
+	if fn != nil {
+		fn(st)
 	}
 }
 

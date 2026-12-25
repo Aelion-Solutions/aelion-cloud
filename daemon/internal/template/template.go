@@ -53,6 +53,7 @@ type ProgressHandler func(SyncProgress)
 
 type Manager struct {
 	mu             sync.Mutex
+	cbMu           sync.RWMutex
 	syncInProgress map[string]struct{}
 	onProgress     ProgressHandler
 }
@@ -62,12 +63,17 @@ var Default = &Manager{
 }
 
 func (m *Manager) SetProgressHandler(h ProgressHandler) {
+	m.cbMu.Lock()
 	m.onProgress = h
+	m.cbMu.Unlock()
 }
 
 func (m *Manager) emitProgress(p SyncProgress) {
-	if m.onProgress != nil {
-		m.onProgress(p)
+	m.cbMu.RLock()
+	fn := m.onProgress
+	m.cbMu.RUnlock()
+	if fn != nil {
+		fn(p)
 	}
 	log.Debug("template sync progress", "templateId", p.TemplateID, "stage", p.Stage, "progress", p.Progress, "message", p.Message)
 }

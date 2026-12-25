@@ -309,10 +309,39 @@ func TestW3DispatchCoreServerSnapshotAndTelemetry(t *testing.T) {
 	}}, nil); !r.Success {
 		t.Fatalf("ConsoleCommand: %v", r.Error)
 	}
+	// Observe async server start completions so config.C.Paths.Servers is not mutated while EnqueueStart runs.
+	missingStartDone := make(chan struct{}, 1)
+	provOkDone := make(chan struct{}, 1)
+	prevConsole, prevStatus, prevStats := server.Default.SetEventHandlers(nil, func(ev server.StatusEvent) {
+		switch ev.Status {
+		case cloudv2.ServerStatus_SERVER_STATUS_ERROR,
+			cloudv2.ServerStatus_SERVER_STATUS_CRASHED,
+			cloudv2.ServerStatus_SERVER_STATUS_STOPPED:
+			if ev.ServerID == "s-missing-start" {
+				select {
+				case missingStartDone <- struct{}{}:
+				default:
+				}
+			}
+			if ev.ServerID == "s-prov-ok" {
+				select {
+				case provOkDone <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}, nil)
+	defer server.Default.SetEventHandlers(prevConsole, prevStatus, prevStats)
+
 	if r := run("st1", &services.ControlEvent{Event: &services.ControlEvent_StartServer{
 		StartServer: &cloudv2.ServerStartConfig{Id: "s-missing-start", Name: "M", JavaPath: "java"},
 	}}, nil); !r.Success {
 		t.Fatalf("StartServer: %v", r.Error)
+	}
+	select {
+	case <-missingStartDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for async StartServer failure")
 	}
 	if r := run("sp1", &services.ControlEvent{Event: &services.ControlEvent_StopServer{
 		StopServer: &services.ServerIdRequest{ServerId: "s-missing-stop"},
@@ -394,19 +423,16 @@ func TestW3DispatchCoreServerSnapshotAndTelemetry(t *testing.T) {
 	}}, nil); !r.Success {
 		t.Fatalf("ProvisionServer ok ack: %v", r.Error)
 	}
-	// Wait until provisioned directory gets startup config so async goroutine finishes cleanly before cleanup.
-	waitDeadline := time.Now().Add(5 * time.Second)
-	tick := time.NewTicker(20 * time.Millisecond)
-	for {
-		if _, err := os.Stat(filepath.Join(config.C.Paths.Servers, "s-prov-ok", ".aelion-start.ae")); err == nil {
-			break
-		}
-		if time.Now().After(waitDeadline) {
-			break
-		}
-		<-tick.C
+	// Wait until provisioned directory gets startup config AND the async AutoStart finishes
+	// cleanly so subsequent config.C.Paths.Servers mutations cannot race StartServer.
+	select {
+	case <-provOkDone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for async AutoStart terminal status")
 	}
-	tick.Stop()
+	if _, err := os.Stat(filepath.Join(config.C.Paths.Servers, "s-prov-ok", ".aelion-start.ae")); err != nil {
+		t.Fatalf("expected .aelion-start.ae after provision: %v", err)
+	}
 
 	// CleanupOrphans success + error when Servers root missing.
 	_ = fsperm.MkdirAll(filepath.Join(config.C.Paths.Servers, "orphan-srv"))
