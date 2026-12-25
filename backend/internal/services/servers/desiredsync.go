@@ -19,7 +19,6 @@ import (
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
-	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
@@ -180,22 +179,11 @@ func (d *DesiredSync) reconcileObservedRuntime(ctx context.Context, dbServers []
 }
 
 func buildDesiredSyncStartConfig(server DesiredSyncServer) *types.ServerStartConfig {
-	javaPath := "java"
-	if server.JavaPath != nil && *server.JavaPath != "" {
-		javaPath = *server.JavaPath
-	}
-	return &types.ServerStartConfig{
-		Id:             server.ID,
-		Name:           server.Name,
-		Port:           server.Port,
-		Memory:         server.Memory,
-		JavaPath:       javaPath,
-		JvmArgs:        common.StringsFromJSON(server.JvmArgs),
-		ServerArgs:     common.StringsFromJSON(server.ServerArgs),
-		Environment:    common.StringMapFromJSON(server.Environment),
-		RestartOnCrash: server.RestartOnCrash,
-		MaxRestarts:    server.MaxRestarts,
-	}
+	return buildStartConfigFromFields(startConfigFields{
+		id: server.ID, name: server.Name, port: server.Port, memory: server.Memory,
+		javaPath: server.JavaPath, jvmArgs: server.JvmArgs, serverArgs: server.ServerArgs,
+		environment: server.Environment, restartOnCrash: server.RestartOnCrash, maxRestarts: server.MaxRestarts,
+	})
 }
 
 // ensureRunningDecision mirrors one branch of the decision matrix in

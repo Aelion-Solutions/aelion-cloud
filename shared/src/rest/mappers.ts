@@ -65,7 +65,7 @@ function mapRestScalingToProto(scaling: RestCreateGroupRequest['scaling']) {
   return mapped as unknown as GroupScaling;
 }
 
-export function restCreateGroupToProto(body: RestCreateGroupRequest): CreateGroupRequest {
+function restCreateGroupToProto(body: RestCreateGroupRequest): CreateGroupRequest {
   return create(CreateGroupRequestSchema, {
     name: body.name,
     description: body.description,
@@ -89,7 +89,7 @@ export function restCreateGroupToProto(body: RestCreateGroupRequest): CreateGrou
   });
 }
 
-export function restUpdateGroupToProto(body: RestUpdateGroupRequest): UpdateGroupRequest {
+function restUpdateGroupToProto(body: RestUpdateGroupRequest): UpdateGroupRequest {
   return create(UpdateGroupRequestSchema, {
     name: body.name,
     description: body.description,
@@ -146,7 +146,7 @@ export function protoCreateGroupToServiceInput(proto: CreateGroupRequest) {
   };
 }
 
-export function protoUpdateGroupToServiceInput(proto: UpdateGroupRequest) {
+function protoUpdateGroupToServiceInput(proto: UpdateGroupRequest) {
   const input: Record<string, unknown> = {};
   if (proto.name !== undefined) input.name = proto.name;
   if (proto.description !== undefined) input.description = proto.description;
@@ -229,7 +229,7 @@ function mapRestTemplateConfig(config: RestCreateTemplateRequest['defaultConfig'
   };
 }
 
-export function restCreateTemplateToProto(body: RestCreateTemplateRequest): CreateTemplateRequest {
+function restCreateTemplateToProto(body: RestCreateTemplateRequest): CreateTemplateRequest {
   return create(CreateTemplateRequestSchema, {
     name: body.name,
     description: body.description,
@@ -243,7 +243,7 @@ export function restCreateTemplateToProto(body: RestCreateTemplateRequest): Crea
   });
 }
 
-export function restUpdateTemplateToProto(body: RestUpdateTemplateRequest): UpdateTemplateRequest {
+function restUpdateTemplateToProto(body: RestUpdateTemplateRequest): UpdateTemplateRequest {
   return create(UpdateTemplateRequestSchema, {
     name: body.name,
     description: body.description,
@@ -271,7 +271,7 @@ export function protoCreateTemplateToServiceInput(proto: CreateTemplateRequest) 
   };
 }
 
-export function protoUpdateTemplateToServiceInput(proto: UpdateTemplateRequest) {
+function protoUpdateTemplateToServiceInput(proto: UpdateTemplateRequest) {
   const input: Record<string, unknown> = {};
   if (proto.name !== undefined) input.name = proto.name;
   if (proto.description !== undefined) input.description = proto.description;

@@ -156,7 +156,7 @@ func (l *Limiter) Auth() func(http.Handler) http.Handler {
 		WindowMS:    15 * 60 * 1000,
 		MaxRequests: 30,
 		Message:     "Too many login attempts, please try again in 15 minutes",
-		KeyFunc:     func(r *http.Request) string { return requestIP(r) },
+		KeyFunc:     requestIP,
 	})
 }
 
@@ -166,7 +166,7 @@ func (l *Limiter) Refresh() func(http.Handler) http.Handler {
 		WindowMS:    60 * 1000,
 		MaxRequests: 10,
 		Message:     "Too many refresh attempts, please try again later",
-		KeyFunc:     func(r *http.Request) string { return requestIP(r) },
+		KeyFunc:     requestIP,
 	})
 }
 

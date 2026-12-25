@@ -62,7 +62,7 @@ export function setNestedValue<T extends Record<string, any>>(obj: T, path: stri
 export function parseValue(value: string, type: 'string' | 'number' | 'boolean' | 'array'): any {
   switch (type) {
     case 'number':
-      return parseInt(value, 10)
+      return Number.parseInt(value, 10)
     case 'boolean':
       return value === 'true' || value === '1'
     case 'array':

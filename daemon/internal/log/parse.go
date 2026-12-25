@@ -88,33 +88,7 @@ func nextToken(s string) (string, string, bool) {
 }
 
 func parseMsgValue(s string) (string, string, bool) {
-	s = strings.TrimLeft(s, " ")
-	if s == "" {
-		return "", "", false
-	}
-	if s[0] == '"' {
-		end := 1
-		for end < len(s) {
-			if s[end] == '\\' && end+1 < len(s) {
-				end += 2
-				continue
-			}
-			if s[end] == '"' {
-				val, err := unquote(s[:end+1])
-				if err != nil {
-					return "", "", false
-				}
-				return val, strings.TrimLeft(s[end+1:], " "), true
-			}
-			end++
-		}
-		return "", "", false
-	}
-	i := strings.IndexByte(s, ' ')
-	if i < 0 {
-		return s, "", true
-	}
-	return s[:i], s[i+1:], true
+	return nextToken(s)
 }
 
 func parseAttrs(s string) map[string]string {
@@ -134,39 +108,12 @@ func parseAttrs(s string) map[string]string {
 			attrs[key] = ""
 			break
 		}
-		var val string
-		if s[0] == '"' {
-			end := 1
-			for end < len(s) {
-				if s[end] == '\\' && end+1 < len(s) {
-					end += 2
-					continue
-				}
-				if s[end] == '"' {
-					v, err := unquote(s[:end+1])
-					if err != nil {
-						return attrs
-					}
-					val = v
-					s = strings.TrimLeft(s[end+1:], " ")
-					break
-				}
-				end++
-			}
-			if val == "" && s[0] == '"' {
-				break
-			}
-		} else {
-			i := strings.IndexByte(s, ' ')
-			if i < 0 {
-				val = s
-				s = ""
-			} else {
-				val = s[:i]
-				s = strings.TrimLeft(s[i+1:], " ")
-			}
+		val, rest, ok := nextToken(s)
+		if !ok {
+			break
 		}
 		attrs[key] = val
+		s = strings.TrimLeft(rest, " ")
 	}
 	return attrs
 }

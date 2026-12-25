@@ -21,24 +21,18 @@ func ComputeGroupDesiredCount(
 	if totalCapacity > 0 {
 		utilization = float64(totalPlayers) / float64(totalCapacity) * 100
 	}
-	_ = utilization
 
 	desired := currentCount
 	metric := mappers.ScalingMetricFromJSON(scaling.ScalingMetric)
 
-	if metric == types.ScalingMetric_SCALING_METRIC_TIME_BASED && scheduledTarget != nil {
+	switch {
+	case metric == types.ScalingMetric_SCALING_METRIC_TIME_BASED && scheduledTarget != nil:
 		desired = *scheduledTarget
-	} else if totalCapacity > 0 && float64(totalPlayers)/float64(totalCapacity)*100 >= float64(scaling.ScaleUpThreshold) {
-		inc := scaling.ScaleUpIncrement
-		if inc < 1 {
-			inc = 1
-		}
+	case totalCapacity > 0 && utilization >= float64(scaling.ScaleUpThreshold):
+		inc := max(scaling.ScaleUpIncrement, 1)
 		desired = currentCount + inc
-	} else if totalCapacity > 0 && float64(totalPlayers)/float64(totalCapacity)*100 <= float64(scaling.ScaleDownThreshold) {
-		dec := scaling.ScaleDownIncrement
-		if dec < 1 {
-			dec = 1
-		}
+	case totalCapacity > 0 && utilization <= float64(scaling.ScaleDownThreshold):
+		dec := max(scaling.ScaleDownIncrement, 1)
 		desired = currentCount - dec
 	}
 

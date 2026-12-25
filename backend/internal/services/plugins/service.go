@@ -46,10 +46,12 @@ type Service struct {
 	client   *http.Client
 }
 
+const pluginAvailabilityAvailable = "available"
+
 // NewService constructs the plugins service.
 func NewService(q *db.Queries, nodeManager *nodes.Manager, settingsSvc *settings.Service, githubToken, dataDir string) *Service {
 	if dataDir == "" {
-		dataDir = filepath.Join("data")
+		dataDir = "data"
 	}
 	return &Service{
 		q: q, nodes: nodeManager, settings: settingsSvc, token: strings.TrimSpace(githubToken),
@@ -97,7 +99,7 @@ func probesForPackage(id PackageID) []struct{ software, version string } {
 // PrefetchPackage ports prefetchPluginPackage.
 func (s *Service) PrefetchPackage(ctx context.Context, packageID string, onProgress func(progress int, message string)) ([]PrefetchResultRow, *common.ServiceError) {
 	pkg := GetPackage(packageID)
-	if pkg == nil || pkg.Availability != "available" {
+	if pkg == nil || pkg.Availability != pluginAvailabilityAvailable {
 		return nil, common.Err("Unknown or unavailable plugin package", "PLUGIN_UNKNOWN")
 	}
 	var results []PrefetchResultRow
@@ -165,7 +167,7 @@ func (s *Service) ResolveCachedArtifact(ctx context.Context, packageID, software
 	if pkg == nil {
 		return nil, common.Err("Unknown plugin package: "+packageID, "PLUGIN_UNKNOWN")
 	}
-	if pkg.Availability != "available" {
+	if pkg.Availability != pluginAvailabilityAvailable {
 		return nil, nil
 	}
 	kind, ok := pkg.SoftwareArtifacts[software]
@@ -561,16 +563,7 @@ func min(a, b int) int {
 	return b
 }
 
-// InstallJarOnDaemon ports injectPluginJarOnDaemon.
-func (s *Service) InstallJarOnDaemon(ctx context.Context, serverID string, packageID PackageID) (bool, string, string, *common.ServiceError) {
-	server, err := s.q.GetServerByID(ctx, serverID)
-	if err != nil {
-		return false, "", "", common.Err("Server not found", "NOT_FOUND")
-	}
-	artifact, svcErr := s.ResolveCachedArtifact(ctx, string(packageID), string(server.Software), server.Version)
-	if svcErr != nil {
-		return false, "", "", svcErr
-	}
+func (s *Service) writePluginArtifactToDaemon(ctx context.Context, nodeID, serverID string, artifact *CachedArtifact, cleanupPrefix string) (bool, string, string, *common.ServiceError) {
 	if artifact == nil {
 		return false, "", "", nil
 	}
@@ -581,8 +574,8 @@ func (s *Service) InstallJarOnDaemon(ctx context.Context, serverID string, packa
 	rel := "plugins/" + artifact.Filename
 	encoding := "base64"
 	content := base64.StdEncoding.EncodeToString(data)
-	result := s.nodes.RequestNodeControl(ctx, server.NodeID, controls.WriteFile(&types.WriteFileRequest{
-		ServerId: server.ID, Path: rel, Content: content, Encoding: &encoding,
+	result := s.nodes.RequestNodeControl(ctx, nodeID, controls.WriteFile(&types.WriteFileRequest{
+		ServerId: serverID, Path: rel, Content: content, Encoding: &encoding,
 	}), 60*time.Second, true)
 	if result == nil || !result.Success {
 		msg := "Daemon rejected plugin JAR write"
@@ -591,8 +584,21 @@ func (s *Service) InstallJarOnDaemon(ctx context.Context, serverID string, packa
 		}
 		return false, "", "", common.Err(msg, "PLUGIN_WRITE_FAILED")
 	}
-	s.cleanupStaleJars(ctx, server.NodeID, server.ID, JarCleanupPrefix(packageID), artifact.Filename)
+	s.cleanupStaleJars(ctx, nodeID, serverID, cleanupPrefix, artifact.Filename)
 	return true, artifact.Filename, artifact.Version, nil
+}
+
+// InstallJarOnDaemon ports injectPluginJarOnDaemon.
+func (s *Service) InstallJarOnDaemon(ctx context.Context, serverID string, packageID PackageID) (bool, string, string, *common.ServiceError) {
+	server, err := s.q.GetServerByID(ctx, serverID)
+	if err != nil {
+		return false, "", "", common.Err("Server not found", "NOT_FOUND")
+	}
+	artifact, svcErr := s.ResolveCachedArtifact(ctx, string(packageID), string(server.Software), server.Version)
+	if svcErr != nil {
+		return false, "", "", svcErr
+	}
+	return s.writePluginArtifactToDaemon(ctx, server.NodeID, server.ID, artifact, JarCleanupPrefix(packageID))
 }
 
 // InstallAllOnDaemon ports injectInstallablePluginJarsOnDaemon (Aero first, then optional

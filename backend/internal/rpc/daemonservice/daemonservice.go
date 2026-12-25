@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	services "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/services"
+	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/daemonauth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
@@ -260,6 +261,138 @@ func (h *Handler) onNodeDisconnect(nodeID string, generation uint64) {
 	h.manager.UnregisterNode(nodeID, &generation)
 }
 
+func buildHeartbeatSnapshot(nodeID string, hb *types.NodeHeartbeat, now time.Time) *heartbeats.Snapshot {
+	snapshot := &heartbeats.Snapshot{
+		NodeID:         nodeID,
+		Timestamp:      now,
+		RunningServers: append([]string{}, hb.GetRunningServers()...),
+	}
+	if allocated := hb.GetAllocatedResources(); allocated != nil {
+		snapshot.Allocated = heartbeats.Resources{
+			Memory: allocated.GetMemory(),
+			Cpu:    allocated.GetCpu(),
+			Disk:   allocated.GetDisk(),
+		}
+	}
+	if total := hb.GetResources(); total != nil {
+		snapshot.Total = heartbeats.Resources{
+			Memory: total.GetMemory(),
+			Cpu:    total.GetCpu(),
+			Disk:   total.GetDisk(),
+		}
+	}
+	if ip := hb.GetPublicIp(); ip != "" {
+		snapshot.PublicIP = ip
+	}
+	if sftp := hb.GetSftp(); sftp != nil {
+		snapshot.SFTPEnabled = sftp.GetEnabled()
+		snapshot.SFTPListening = sftp.GetListening()
+		snapshot.SFTPPort = sftp.GetPort()
+		snapshot.SFTPFingerprint = sftp.GetHostKeyFingerprint()
+	}
+	return snapshot
+}
+
+func (h *Handler) persistHeartbeatAsync(nodeID string, now time.Time, hb *types.NodeHeartbeat) {
+	total := hb.GetResources()
+	bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := h.q.UpdateNodeLastHeartbeat(bgCtx, db.UpdateNodeLastHeartbeatParams{ID: nodeID, LastHeartbeat: &now}); err != nil {
+		h.log.Error("Failed to update node heartbeat:", "source", "rpc", "nodeId", nodeID, "error", err)
+		return
+	}
+	if total == nil {
+		return
+	}
+	params := db.UpdateNodeResourceTotalsParams{NodeID: nodeID}
+	hasTotals := false
+	if total.GetCpu() > 0 {
+		cpu := total.GetCpu()
+		params.TotalCpuCores = &cpu
+		hasTotals = true
+	}
+	if total.GetMemory() > 0 {
+		memory := total.GetMemory()
+		params.TotalMemoryMb = &memory
+		hasTotals = true
+	}
+	if total.GetDisk() > 0 {
+		disk := int64(total.GetDisk())
+		params.TotalDiskMb = &disk
+		hasTotals = true
+	}
+	if hasTotals {
+		if err := h.q.UpdateNodeResourceTotals(bgCtx, params); err != nil {
+			h.log.Error("Failed to update node heartbeat:", "source", "rpc", "nodeId", nodeID, "error", err)
+		}
+	}
+}
+
+func (h *Handler) handleHeartbeatEvent(ctx context.Context, nodeID string, hb *types.NodeHeartbeat) {
+	now := time.Now()
+	snapshot := buildHeartbeatSnapshot(nodeID, hb, now)
+	h.heartbeats.Set(snapshot)
+	h.manager.UpdateHeartbeat(nodeID, snapshot)
+	go h.runNodeConnectSync(nodeID)
+	// Booking (allocated*) stays panel-authoritative via reserve/release/sync.
+	// Heartbeat may refresh capacity totals only.
+	go h.persistHeartbeatAsync(nodeID, now, hb)
+	h.events.OnHeartbeat(ctx, nodeID, hb, now)
+}
+
+func buildUpsertHardwareParams(nodeID, daemonVersion string, hardware *types.DetectedHardware) db.UpsertNodeHardwareParams {
+	params := db.UpsertNodeHardwareParams{ID: store.NewID(), NodeID: nodeID}
+	if cpu := hardware.GetCpu(); cpu != nil {
+		if model := cpu.GetModel(); model != "" {
+			params.CpuModel = &model
+		}
+		cores, threads, speed := cpu.GetCores(), cpu.GetThreads(), cpu.GetSpeed()
+		params.CpuCores = &cores
+		params.CpuThreads = &threads
+		params.CpuFrequencyMhz = &speed
+	}
+	if memory := hardware.GetMemory(); memory != nil {
+		total, available := memory.GetTotal(), memory.GetAvailable()
+		params.TotalMemoryMb = &total
+		params.AvailableMemoryMb = &available
+	}
+	if storage := hardware.GetStorage(); storage != nil {
+		total, available := int64(storage.GetTotal()), int64(storage.GetAvailable())
+		params.TotalDiskMb = &total
+		params.AvailableDiskMb = &available
+		params.DiskType = storage.Type
+	}
+	if system := hardware.GetSystem(); system != nil {
+		if osName := system.GetOs(); osName != "" {
+			params.Platform = &osName
+		}
+		if kernel := system.GetKernel(); kernel != "" {
+			params.PlatformVersion = &kernel
+		}
+		if hostname := system.GetHostname(); hostname != "" {
+			params.Hostname = &hostname
+		}
+	}
+	if daemonVersion != "" {
+		params.DaemonVersion = &daemonVersion
+	}
+	return params
+}
+
+func (h *Handler) handleHardwareUpdateEvent(ctx context.Context, dctx *daemonauth.Context, hardware *types.DetectedHardware) {
+	nodeID := dctx.NodeID
+	h.manager.UpdateHardwareSnapshot(nodeID, hardware)
+	params := buildUpsertHardwareParams(nodeID, dctx.DaemonVersion, hardware)
+	if err := h.q.UpsertNodeHardware(ctx, params); err != nil {
+		h.log.Error("Failed to update node hardware:", "source", "rpc", "nodeId", nodeID, "error", err)
+		return
+	}
+	// Host inventory belongs in node_hardware only. Do not overwrite
+	// node_resources totals (allocation capacity from create/daemon config).
+	h.events.OnHardwareUpdate(ctx, nodeID, hardware)
+	h.events.OnNodeUpdated(ctx, nodeID)
+}
+
 // HandleDaemonEvent ports handleDaemonEvent (exported for tests).
 func (h *Handler) HandleDaemonEvent(ctx context.Context, dctx *daemonauth.Context, event *services.DaemonEvent) {
 	nodeID := dctx.NodeID
@@ -268,175 +401,28 @@ func (h *Handler) HandleDaemonEvent(ctx context.Context, dctx *daemonauth.Contex
 	switch ev := event.GetEvent().(type) {
 	case *services.DaemonEvent_ControlResponse:
 		return
-
 	case *services.DaemonEvent_Heartbeat:
-		hb := ev.Heartbeat
-		now := time.Now()
-		snapshot := &heartbeats.Snapshot{
-			NodeID:         nodeID,
-			Timestamp:      now,
-			RunningServers: append([]string{}, hb.GetRunningServers()...),
-		}
-		if allocated := hb.GetAllocatedResources(); allocated != nil {
-			snapshot.Allocated = heartbeats.Resources{
-				Memory: allocated.GetMemory(),
-				Cpu:    allocated.GetCpu(),
-				Disk:   allocated.GetDisk(),
-			}
-		}
-		if total := hb.GetResources(); total != nil {
-			snapshot.Total = heartbeats.Resources{
-				Memory: total.GetMemory(),
-				Cpu:    total.GetCpu(),
-				Disk:   total.GetDisk(),
-			}
-		}
-		if ip := hb.GetPublicIp(); ip != "" {
-			snapshot.PublicIP = ip
-		}
-		if sftp := hb.GetSftp(); sftp != nil {
-			snapshot.SFTPEnabled = sftp.GetEnabled()
-			snapshot.SFTPListening = sftp.GetListening()
-			snapshot.SFTPPort = sftp.GetPort()
-			snapshot.SFTPFingerprint = sftp.GetHostKeyFingerprint()
-		}
-
-		h.heartbeats.Set(snapshot)
-		h.manager.UpdateHeartbeat(nodeID, snapshot)
-		go h.runNodeConnectSync(nodeID)
-
-		// Booking (allocated*) stays panel-authoritative via reserve/release/
-		// sync. Heartbeat may refresh capacity totals only.
-		total := hb.GetResources()
-		go func() {
-			bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			if err := h.q.UpdateNodeLastHeartbeat(bgCtx, db.UpdateNodeLastHeartbeatParams{ID: nodeID, LastHeartbeat: &now}); err != nil {
-				h.log.Error("Failed to update node heartbeat:", "source", "rpc", "nodeId", nodeID, "error", err)
-				return
-			}
-			if total == nil {
-				return
-			}
-			params := db.UpdateNodeResourceTotalsParams{NodeID: nodeID}
-			hasTotals := false
-			if total.GetCpu() > 0 {
-				cpu := total.GetCpu()
-				params.TotalCpuCores = &cpu
-				hasTotals = true
-			}
-			if total.GetMemory() > 0 {
-				memory := total.GetMemory()
-				params.TotalMemoryMb = &memory
-				hasTotals = true
-			}
-			if total.GetDisk() > 0 {
-				disk := int64(total.GetDisk())
-				params.TotalDiskMb = &disk
-				hasTotals = true
-			}
-			if hasTotals {
-				if err := h.q.UpdateNodeResourceTotals(bgCtx, params); err != nil {
-					h.log.Error("Failed to update node heartbeat:", "source", "rpc", "nodeId", nodeID, "error", err)
-				}
-			}
-		}()
-
-		h.events.OnHeartbeat(ctx, nodeID, hb, now)
-		return
-
+		h.handleHeartbeatEvent(ctx, nodeID, ev.Heartbeat)
 	case *services.DaemonEvent_ServerStatusChanged:
 		h.events.OnServerStatusChanged(ctx, nodeID, ev.ServerStatusChanged)
-		return
-
 	case *services.DaemonEvent_ServerStats:
 		h.events.OnServerStats(ctx, nodeID, ev.ServerStats)
-		return
-
 	case *services.DaemonEvent_ConsoleOutput:
 		h.events.OnConsoleOutput(ctx, nodeID, ev.ConsoleOutput)
-		return
-
 	case *services.DaemonEvent_ConsoleOutputBatch:
 		h.events.OnConsoleOutputBatch(ctx, nodeID, ev.ConsoleOutputBatch)
-		return
-
 	case *services.DaemonEvent_ProvisionProgress:
 		h.events.OnProvisionProgress(ctx, nodeID, ev.ProvisionProgress)
-		return
-
 	case *services.DaemonEvent_TemplateSyncProgress:
 		h.events.OnTemplateSyncProgress(ctx, nodeID, ev.TemplateSyncProgress)
-		return
-
 	case *services.DaemonEvent_TemplateApplyProgress:
 		h.events.OnTemplateApplyProgress(ctx, nodeID, ev.TemplateApplyProgress)
-		return
-
 	case *services.DaemonEvent_SftpLogin:
 		if h.sftpLogins != nil && ev.SftpLogin != nil {
 			go h.sftpLogins.TouchLastUsed(context.Background(), nodeID, ev.SftpLogin.GetUsername())
 		}
-		return
-
 	case *services.DaemonEvent_HardwareUpdate:
-		hardware := ev.HardwareUpdate
-		h.manager.UpdateHardwareSnapshot(nodeID, hardware)
-
-		params := db.UpsertNodeHardwareParams{ID: store.NewID(), NodeID: nodeID}
-		if cpu := hardware.GetCpu(); cpu != nil {
-			if model := cpu.GetModel(); model != "" {
-				params.CpuModel = &model
-			}
-			cores := cpu.GetCores()
-			params.CpuCores = &cores
-			threads := cpu.GetThreads()
-			params.CpuThreads = &threads
-			speed := cpu.GetSpeed()
-			params.CpuFrequencyMhz = &speed
-		}
-		if memory := hardware.GetMemory(); memory != nil {
-			total := memory.GetTotal()
-			params.TotalMemoryMb = &total
-			available := memory.GetAvailable()
-			params.AvailableMemoryMb = &available
-		}
-		if storage := hardware.GetStorage(); storage != nil {
-			total := int64(storage.GetTotal())
-			params.TotalDiskMb = &total
-			available := int64(storage.GetAvailable())
-			params.AvailableDiskMb = &available
-			params.DiskType = storage.Type
-		}
-		if system := hardware.GetSystem(); system != nil {
-			if os := system.GetOs(); os != "" {
-				params.Platform = &os
-			}
-			if kernel := system.GetKernel(); kernel != "" {
-				params.PlatformVersion = &kernel
-			}
-			if hostname := system.GetHostname(); hostname != "" {
-				params.Hostname = &hostname
-			}
-		}
-		if dctx.DaemonVersion != "" {
-			version := dctx.DaemonVersion
-			params.DaemonVersion = &version
-		}
-
-		if err := h.q.UpsertNodeHardware(ctx, params); err != nil {
-			h.log.Error("Failed to update node hardware:", "source", "rpc", "nodeId", nodeID, "error", err)
-			return
-		}
-
-		// Host inventory belongs in node_hardware only. Do not overwrite
-		// node_resources totals (allocation capacity from create/daemon config).
-		h.events.OnHardwareUpdate(ctx, nodeID, hardware)
-		h.events.OnNodeUpdated(ctx, nodeID)
-		return
-
-	default:
-		return
+		h.handleHardwareUpdateEvent(ctx, dctx, ev.HardwareUpdate)
 	}
 }
 

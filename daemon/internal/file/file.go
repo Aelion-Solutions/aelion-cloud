@@ -181,20 +181,37 @@ func (m *Manager) ListDirectory(serverID, relativePath string) ([]Entry, error) 
 	return out, nil
 }
 
+func (m *Manager) resolveStat(serverID, relativePath string) (string, os.FileInfo, error) {
+	validated, err := m.ResolvePath(serverID, relativePath)
+	if err != nil {
+		return "", nil, err
+	}
+	info, err := os.Stat(validated)
+	if err != nil {
+		return "", nil, err
+	}
+	return validated, info, nil
+}
+
+func (m *Manager) resolvePair(serverID, sourcePath, destPath string) (fullSource, fullDest string, err error) {
+	basePath := m.Root(serverID)
+	fullSource = filepath.Join(basePath, filepath.FromSlash(sourcePath))
+	fullDest = filepath.Join(basePath, filepath.FromSlash(destPath))
+	if _, err = validatePath(basePath, fullSource); err != nil {
+		return "", "", err
+	}
+	if _, err = validatePath(basePath, fullDest); err != nil {
+		return "", "", err
+	}
+	return fullSource, fullDest, nil
+}
+
 func (m *Manager) Read(serverID, relativePath string) (*Content, error) {
 	return m.ReadFile(serverID, relativePath)
 }
 
 func (m *Manager) ReadFile(serverID, relativePath string) (*Content, error) {
-	_, fullPath, err := m.resolve(serverID, relativePath)
-	if err != nil {
-		return nil, err
-	}
-	validated, err := validatePath(m.Root(serverID), fullPath)
-	if err != nil {
-		return nil, err
-	}
-	info, err := os.Stat(validated)
+	validated, info, err := m.resolveStat(serverID, relativePath)
 	if err != nil {
 		return nil, err
 	}
@@ -285,15 +302,7 @@ func (m *Manager) WriteChunk(serverID, relativePath string, offset int64, data [
 }
 
 func (m *Manager) ReadChunk(serverID, relativePath string, offset, length int64) (*Chunk, error) {
-	_, fullPath, err := m.resolve(serverID, relativePath)
-	if err != nil {
-		return nil, err
-	}
-	validated, err := validatePath(m.Root(serverID), fullPath)
-	if err != nil {
-		return nil, err
-	}
-	info, err := os.Stat(validated)
+	validated, info, err := m.resolveStat(serverID, relativePath)
 	if err != nil {
 		return nil, err
 	}
@@ -343,15 +352,7 @@ func (m *Manager) Remove(serverID, relativePath string) error {
 }
 
 func (m *Manager) DeleteFile(serverID, relativePath string) error {
-	_, fullPath, err := m.resolve(serverID, relativePath)
-	if err != nil {
-		return err
-	}
-	validated, err := validatePath(m.Root(serverID), fullPath)
-	if err != nil {
-		return err
-	}
-	info, err := os.Stat(validated)
+	validated, info, err := m.resolveStat(serverID, relativePath)
 	if err != nil {
 		return err
 	}
@@ -388,13 +389,8 @@ func (m *Manager) Rename(serverID, source, dest string) error {
 }
 
 func (m *Manager) MoveFile(serverID, sourcePath, destPath string) error {
-	basePath := m.Root(serverID)
-	fullSource := filepath.Join(basePath, filepath.FromSlash(sourcePath))
-	fullDest := filepath.Join(basePath, filepath.FromSlash(destPath))
-	if _, err := validatePath(basePath, fullSource); err != nil {
-		return err
-	}
-	if _, err := validatePath(basePath, fullDest); err != nil {
+	fullSource, fullDest, err := m.resolvePair(serverID, sourcePath, destPath)
+	if err != nil {
 		return err
 	}
 	if err := fsperm.MkdirAll(filepath.Dir(fullDest)); err != nil {
@@ -412,13 +408,8 @@ func (m *Manager) Copy(serverID, source, dest string) error {
 }
 
 func (m *Manager) CopyFile(serverID, sourcePath, destPath string) error {
-	basePath := m.Root(serverID)
-	fullSource := filepath.Join(basePath, filepath.FromSlash(sourcePath))
-	fullDest := filepath.Join(basePath, filepath.FromSlash(destPath))
-	if _, err := validatePath(basePath, fullSource); err != nil {
-		return err
-	}
-	if _, err := validatePath(basePath, fullDest); err != nil {
+	fullSource, fullDest, err := m.resolvePair(serverID, sourcePath, destPath)
+	if err != nil {
 		return err
 	}
 	info, err := os.Stat(fullSource)
@@ -456,21 +447,7 @@ func copyDir(src, dst string) error {
 }
 
 func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = in.Close() }()
-	if err := fsperm.MkdirAll(filepath.Dir(dst)); err != nil {
-		return err
-	}
-	out, err := fsperm.CreateFile(dst)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = out.Close() }()
-	_, err = io.Copy(out, in)
-	if err != nil {
+	if err := fsperm.CopyFile(src, dst); err != nil {
 		return err
 	}
 	log.Info("file copied", "from", src, "to", dst)

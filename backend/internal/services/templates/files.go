@@ -330,12 +330,13 @@ func (s *Service) MoveFile(ctx context.Context, id, sourcePath, targetPath strin
 	filesJSON, _ := json.Marshal(scan.Files)
 	var entry *string
 	if template.EntryPointJar != nil {
-		if *template.EntryPointJar == src {
+		switch {
+		case *template.EntryPointJar == src:
 			entry = &dst
-		} else if strings.HasPrefix(*template.EntryPointJar, src+"/") {
+		case strings.HasPrefix(*template.EntryPointJar, src+"/"):
 			replaced := strings.Replace(*template.EntryPointJar, src, dst, 1)
 			entry = &replaced
-		} else {
+		default:
 			entry = resolveEntryPointJar(template.EntryPointJar, scan.Files)
 		}
 	}

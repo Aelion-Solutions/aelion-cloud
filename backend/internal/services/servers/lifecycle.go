@@ -56,26 +56,47 @@ func NewLifecycleService(q *db.Queries, nodeManager *nodes.Manager, aero AeroInj
 	return &LifecycleService{q: q, nodes: nodeManager, aero: aero, pub: pub, log: applog.With("server")}
 }
 
+type startConfigFields struct {
+	id             string
+	name           string
+	port           int32
+	memory         int32
+	javaPath       *string
+	jvmArgs        []byte
+	serverArgs     []byte
+	environment    []byte
+	restartOnCrash bool
+	maxRestarts    int32
+}
+
+func buildStartConfigFromFields(f startConfigFields) *types.ServerStartConfig {
+	javaPath := "java"
+	if f.javaPath != nil && *f.javaPath != "" {
+		javaPath = *f.javaPath
+	}
+	return &types.ServerStartConfig{
+		Id:             f.id,
+		Name:           f.name,
+		Port:           f.port,
+		Memory:         f.memory,
+		JavaPath:       javaPath,
+		JvmArgs:        common.StringsFromJSON(f.jvmArgs),
+		ServerArgs:     common.StringsFromJSON(f.serverArgs),
+		Environment:    common.StringMapFromJSON(f.environment),
+		RestartOnCrash: f.restartOnCrash,
+		MaxRestarts:    f.maxRestarts,
+	}
+}
+
 // BuildStartConfig builds the daemon ServerStartConfig from persisted server
 // fields. Shared by REST lifecycle, Jobs API workers, and snapshot-restore
 // auto-start so start behavior stays consistent across paths.
 func BuildStartConfig(server db.Server) *types.ServerStartConfig {
-	javaPath := "java"
-	if server.JavaPath != nil && *server.JavaPath != "" {
-		javaPath = *server.JavaPath
-	}
-	return &types.ServerStartConfig{
-		Id:             server.ID,
-		Name:           server.Name,
-		Port:           server.Port,
-		Memory:         server.Memory,
-		JavaPath:       javaPath,
-		JvmArgs:        common.StringsFromJSON(server.JvmArgs),
-		ServerArgs:     common.StringsFromJSON(server.ServerArgs),
-		Environment:    common.StringMapFromJSON(server.Environment),
-		RestartOnCrash: server.RestartOnCrash,
-		MaxRestarts:    server.MaxRestarts,
-	}
+	return buildStartConfigFromFields(startConfigFields{
+		id: server.ID, name: server.Name, port: server.Port, memory: server.Memory,
+		javaPath: server.JavaPath, jvmArgs: server.JvmArgs, serverArgs: server.ServerArgs,
+		environment: server.Environment, restartOnCrash: server.RestartOnCrash, maxRestarts: server.MaxRestarts,
+	})
 }
 
 func lifecycleControl(action LifecycleAction, server db.Server) controls.Builder {

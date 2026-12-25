@@ -2,16 +2,12 @@ package plugins
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
 	"regexp"
 	"strings"
-	"time"
 
-	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
-	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 )
 
@@ -247,26 +243,5 @@ func (s *Service) InstallCustomJarOnDaemon(ctx context.Context, serverID, source
 	if svcErr != nil {
 		return false, "", "", svcErr
 	}
-	if artifact == nil {
-		return false, "", "", nil
-	}
-	data, err := os.ReadFile(artifact.AbsolutePath)
-	if err != nil {
-		return false, "", "", common.Err("Failed to read cached artifact", "PLUGIN_INJECT_ERROR")
-	}
-	rel := "plugins/" + artifact.Filename
-	encoding := "base64"
-	content := base64.StdEncoding.EncodeToString(data)
-	result := s.nodes.RequestNodeControl(ctx, server.NodeID, controls.WriteFile(&types.WriteFileRequest{
-		ServerId: server.ID, Path: rel, Content: content, Encoding: &encoding,
-	}), 60*time.Second, true)
-	if result == nil || !result.Success {
-		msg := "Daemon rejected plugin JAR write"
-		if result != nil && result.Error != "" {
-			msg = result.Error
-		}
-		return false, "", "", common.Err(msg, "PLUGIN_WRITE_FAILED")
-	}
-	s.cleanupStaleJars(ctx, server.NodeID, server.ID, cleanupPrefix, artifact.Filename)
-	return true, artifact.Filename, artifact.Version, nil
+	return s.writePluginArtifactToDaemon(ctx, server.NodeID, server.ID, artifact, cleanupPrefix)
 }

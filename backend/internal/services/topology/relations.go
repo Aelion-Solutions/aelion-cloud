@@ -181,46 +181,51 @@ func mapChildRow(
 	}
 }
 
-// ListChildrenOfProxy ports listChildrenOfProxy.
-func (s *Service) ListChildrenOfProxy(ctx context.Context, parentID string) ([]Relation, *common.ServiceError) {
-	if _, err := s.q.GetServerByID(ctx, parentID); err != nil {
-		return nil, common.Err("Proxy server not found", "NOT_FOUND")
+func mapRelationRow(r db.ListChildrenOfProxyRow) Relation {
+	return mapChildRow(
+		r.ID, r.ParentID, r.ChildID, r.Role, r.ConfigName, r.AddressOverride, r.CreatedAt,
+		r.ParentName, r.ChildName, r.ChildStatus, r.ChildPort, r.ChildHostname,
+		r.ChildGroupID, r.ChildMaxPlayers, r.ChildCurrentPlayers, r.ChildPlayerDistribution,
+	)
+}
+
+func (s *Service) listServerRelations(
+	ctx context.Context, serverID, notFoundMsg, logOp, fetchErrMsg string,
+	query func(context.Context, string) ([]db.ListChildrenOfProxyRow, error),
+) ([]Relation, *common.ServiceError) {
+	if _, err := s.q.GetServerByID(ctx, serverID); err != nil {
+		return nil, common.Err(notFoundMsg, "NOT_FOUND")
 	}
-	rows, err := s.q.ListChildrenOfProxy(ctx, parentID)
+	rows, err := query(ctx, serverID)
 	if err != nil {
-		s.log.Error("listChildrenOfProxy error", "error", err)
-		return nil, common.Err("Failed to list proxy children", "FETCH_ERROR")
+		s.log.Error(logOp, "error", err)
+		return nil, common.Err(fetchErrMsg, "FETCH_ERROR")
 	}
 	out := make([]Relation, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, mapChildRow(
-			r.ID, r.ParentID, r.ChildID, r.Role, r.ConfigName, r.AddressOverride, r.CreatedAt,
-			r.ParentName, r.ChildName, r.ChildStatus, r.ChildPort, r.ChildHostname,
-			r.ChildGroupID, r.ChildMaxPlayers, r.ChildCurrentPlayers, r.ChildPlayerDistribution,
-		))
+		out = append(out, mapRelationRow(r))
 	}
 	return out, nil
 }
 
+// ListChildrenOfProxy ports listChildrenOfProxy.
+func (s *Service) ListChildrenOfProxy(ctx context.Context, parentID string) ([]Relation, *common.ServiceError) {
+	return s.listServerRelations(ctx, parentID, "Proxy server not found", "listChildrenOfProxy error", "Failed to list proxy children", s.q.ListChildrenOfProxy)
+}
+
 // ListParentsOfServer ports listParentsOfServer.
 func (s *Service) ListParentsOfServer(ctx context.Context, childID string) ([]Relation, *common.ServiceError) {
-	if _, err := s.q.GetServerByID(ctx, childID); err != nil {
-		return nil, common.Err("Server not found", "NOT_FOUND")
-	}
-	rows, err := s.q.ListParentsOfServer(ctx, childID)
-	if err != nil {
-		s.log.Error("listParentsOfServer error", "error", err)
-		return nil, common.Err("Failed to list server parents", "FETCH_ERROR")
-	}
-	out := make([]Relation, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, mapChildRow(
-			r.ID, r.ParentID, r.ChildID, r.Role, r.ConfigName, r.AddressOverride, r.CreatedAt,
-			r.ParentName, r.ChildName, r.ChildStatus, r.ChildPort, r.ChildHostname,
-			r.ChildGroupID, r.ChildMaxPlayers, r.ChildCurrentPlayers, r.ChildPlayerDistribution,
-		))
-	}
-	return out, nil
+	return s.listServerRelations(ctx, childID, "Server not found", "listParentsOfServer error", "Failed to list server parents", func(ctx context.Context, id string) ([]db.ListChildrenOfProxyRow, error) {
+		rows, err := s.q.ListParentsOfServer(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]db.ListChildrenOfProxyRow, len(rows))
+		for i, r := range rows {
+			out[i] = db.ListChildrenOfProxyRow(r)
+		}
+		return out, nil
+	})
 }
 
 // ListProxyRelationEdges ports listProxyRelationEdges.

@@ -269,94 +269,60 @@ func (s *Service) Create(ctx context.Context, input CreateNodeInput) (*RestNode,
 	return &mapped, nil
 }
 
-// Update ports crud.update. The input is the raw JSON body (presence semantics
-// mirror the TS `!== undefined` checks).
-func (s *Service) Update(ctx context.Context, id string, input map[string]any) (*RestNode, *common.ServiceError) {
-	getString := func(key string) (string, bool) {
-		v, ok := input[key]
-		if !ok {
-			return "", false
-		}
-		str, isStr := v.(string)
-		return str, isStr
+func inputString(input map[string]any, key string) (string, bool) {
+	v, ok := input[key]
+	if !ok {
+		return "", false
 	}
-	getNumber := func(key string) (float64, bool) {
-		v, ok := input[key]
-		if !ok {
-			return 0, false
-		}
-		n, isNum := v.(float64)
-		return n, isNum
-	}
-	getBool := func(key string) (bool, bool) {
-		v, ok := input[key]
-		if !ok {
-			return false, false
-		}
-		b, isBool := v.(bool)
-		return b, isBool
-	}
+	str, isStr := v.(string)
+	return str, isStr
+}
 
-	if name, ok := getString("name"); ok {
-		if r := common.ValidateName(name, "Name"); !r.Valid {
-			return nil, common.Err(r.Error, "INVALID_NAME")
-		}
+func inputFloat(input map[string]any, key string) (float64, bool) {
+	v, ok := input[key]
+	if !ok {
+		return 0, false
 	}
-	if hostname, ok := getString("hostname"); ok {
-		if r := common.ValidateHostname(hostname); !r.Valid {
-			return nil, common.Err(r.Error, "INVALID_HOSTNAME")
-		}
-	}
+	n, isNum := v.(float64)
+	return n, isNum
+}
 
-	existing, err := s.q.GetNodeByID(ctx, id)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, common.Err("Node not found", "NOT_FOUND")
-		}
-		s.log.Error("update error", "error", err)
-		return nil, common.Err("Failed to update node", "UPDATE_ERROR")
+func inputBool(input map[string]any, key string) (bool, bool) {
+	v, ok := input[key]
+	if !ok {
+		return false, false
 	}
-	var existingResources *db.NodeResource
-	if res, err := s.q.GetNodeResourcesByNodeID(ctx, id); err == nil {
-		existingResources = &res
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		s.log.Error("update error", "error", err)
-		return nil, common.Err("Failed to update node", "UPDATE_ERROR")
-	}
+	b, isBool := v.(bool)
+	return b, isBool
+}
 
-	if name, ok := getString("name"); ok && name != "" && name != existing.Name {
-		if _, err := s.q.FindNodeNameConflict(ctx, db.FindNodeNameConflictParams{Name: name, ID: id}); err == nil {
-			return nil, common.Err("Node name already exists", "CONFLICT")
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			s.log.Error("update error", "error", err)
-			return nil, common.Err("Failed to update node", "UPDATE_ERROR")
-		}
+func parseNodeStatusUpdate(v any) *db.PersistedNodeStatus {
+	str, ok := v.(string)
+	if !ok {
+		return nil
 	}
+	var statusEnum db.PersistedNodeStatus
+	switch str {
+	case "maintenance":
+		statusEnum = db.PersistedNodeStatusMAINTENANCE
+	case "error":
+		statusEnum = db.PersistedNodeStatusERROR
+	default:
+		return nil
+	}
+	return &statusEnum
+}
 
-	var resInput *ResourceSettings
-	if raw, ok := input["resources"]; ok {
-		buf, _ := json.Marshal(raw)
-		parsed := &ResourceSettings{}
-		if err := json.Unmarshal(buf, parsed); err == nil {
-			resInput = parsed
-		}
-	}
-	if resInput != nil {
-		if svcErr := validateResources(resInput); svcErr != nil {
-			return nil, svcErr
-		}
-	}
-
-	// Node table updates (applied on a copy of the existing row).
+func applyNodeRowUpdates(existing db.Node, input map[string]any) (db.Node, bool) {
 	nodeRow := existing
-	nodeChanged := false
-	if name, ok := getString("name"); ok && name != "" {
+	changed := false
+	if name, ok := inputString(input, "name"); ok && name != "" {
 		nodeRow.Name = name
-		nodeChanged = true
+		changed = true
 	}
-	if hostname, ok := getString("hostname"); ok && hostname != "" {
+	if hostname, ok := inputString(input, "hostname"); ok && hostname != "" {
 		nodeRow.Hostname = hostname
-		nodeChanged = true
+		changed = true
 	}
 	if v, ok := input["location"]; ok {
 		if str, isStr := v.(string); isStr {
@@ -364,34 +330,19 @@ func (s *Service) Update(ctx context.Context, id string, input map[string]any) (
 		} else {
 			nodeRow.Location = nil
 		}
-		nodeChanged = true
+		changed = true
 	}
 	if v, ok := input["tags"]; ok {
 		if arr, isArr := v.([]any); isArr {
 			raw, _ := json.Marshal(arr)
 			nodeRow.Tags = raw
-			nodeChanged = true
+			changed = true
 		}
 	}
 	if v, ok := input["status"]; ok {
-		var statusEnum db.PersistedNodeStatus
-		switch str := v.(type) {
-		case string:
-			switch str {
-			case "maintenance":
-				statusEnum = db.PersistedNodeStatusMAINTENANCE
-			case "error":
-				statusEnum = db.PersistedNodeStatusERROR
-			}
-		}
-		if statusEnum != "" {
-			nodeRow.Status = &statusEnum
-		} else {
-			nodeRow.Status = nil
-		}
-		nodeChanged = true
-
-		if statusEnum == db.PersistedNodeStatusMAINTENANCE {
+		nodeRow.Status = parseNodeStatusUpdate(v)
+		changed = true
+		if nodeRow.Status != nil && *nodeRow.Status == db.PersistedNodeStatusMAINTENANCE {
 			nodeRow.IsDraining = true
 			if existing.DrainStartedAt == nil {
 				now := time.Now()
@@ -399,19 +350,17 @@ func (s *Service) Update(ctx context.Context, id string, input map[string]any) (
 			}
 		}
 	}
-	if isDraining, ok := getBool("isDraining"); ok {
-		nodeRow.IsDraining = isDraining
-		nodeChanged = true
-	}
 	if v, ok := input["drainReason"]; ok {
 		if str, isStr := v.(string); isStr {
 			nodeRow.DrainReason = &str
 		} else {
 			nodeRow.DrainReason = nil
 		}
-		nodeChanged = true
+		changed = true
 	}
-	if isDraining, ok := getBool("isDraining"); ok {
+	if isDraining, ok := inputBool(input, "isDraining"); ok {
+		nodeRow.IsDraining = isDraining
+		changed = true
 		if isDraining && existing.DrainStartedAt == nil {
 			now := time.Now()
 			nodeRow.DrainStartedAt = &now
@@ -423,97 +372,110 @@ func (s *Service) Update(ctx context.Context, id string, input map[string]any) (
 			}
 		}
 	}
+	return nodeRow, changed
+}
 
-	// Resource table updates.
-	resChanged := false
+func applyNodeResourceSettings(resRow *db.NodeResource, resInput *ResourceSettings) bool {
+	if resInput == nil {
+		return false
+	}
+	changed := false
+	if resInput.Memory != nil && *resInput.Memory != 0 {
+		resRow.TotalMemoryMb = int32(*resInput.Memory)
+		changed = true
+	}
+	if resInput.Disk != nil && *resInput.Disk != 0 {
+		resRow.TotalDiskMb = int64(*resInput.Disk)
+		changed = true
+	}
+	if resInput.CpuWarningThreshold != nil && *resInput.CpuWarningThreshold != 0 {
+		resRow.CpuWarningThreshold = int32(*resInput.CpuWarningThreshold)
+		changed = true
+	}
+	if resInput.MemoryWarningThreshold != nil && *resInput.MemoryWarningThreshold != 0 {
+		resRow.MemoryWarningThreshold = int32(*resInput.MemoryWarningThreshold)
+		changed = true
+	}
+	if resInput.DiskWarningThreshold != nil && *resInput.DiskWarningThreshold != 0 {
+		resRow.DiskWarningThreshold = int32(*resInput.DiskWarningThreshold)
+		changed = true
+	}
+	return changed
+}
+
+func applyNodeResourceUpdates(existingResources *db.NodeResource, resInput *ResourceSettings, input map[string]any) (db.NodeResource, bool) {
 	var resRow db.NodeResource
 	if existingResources != nil {
 		resRow = *existingResources
 	}
-	if resInput != nil {
-		if resInput.Memory != nil && *resInput.Memory != 0 {
-			resRow.TotalMemoryMb = int32(*resInput.Memory)
-			resChanged = true
-		}
-		if resInput.Disk != nil && *resInput.Disk != 0 {
-			resRow.TotalDiskMb = int64(*resInput.Disk)
-			resChanged = true
-		}
-		if resInput.CpuWarningThreshold != nil && *resInput.CpuWarningThreshold != 0 {
-			resRow.CpuWarningThreshold = int32(*resInput.CpuWarningThreshold)
-			resChanged = true
-		}
-		if resInput.MemoryWarningThreshold != nil && *resInput.MemoryWarningThreshold != 0 {
-			resRow.MemoryWarningThreshold = int32(*resInput.MemoryWarningThreshold)
-			resChanged = true
-		}
-		if resInput.DiskWarningThreshold != nil && *resInput.DiskWarningThreshold != 0 {
-			resRow.DiskWarningThreshold = int32(*resInput.DiskWarningThreshold)
-			resChanged = true
-		}
-	}
-	if n, ok := getNumber("maxAllocatableRam"); ok {
+	changed := applyNodeResourceSettings(&resRow, resInput)
+	if n, ok := inputFloat(input, "maxAllocatableRam"); ok {
 		v := int32(n)
 		resRow.MaxAllocatableMemoryMb = &v
-		resChanged = true
+		changed = true
 	}
-	if n, ok := getNumber("maxAllocatableDisk"); ok {
+	if n, ok := inputFloat(input, "maxAllocatableDisk"); ok {
 		v := int64(n)
 		resRow.MaxAllocatableDiskMb = &v
-		resChanged = true
+		changed = true
 	}
-	if n, ok := getNumber("maxAllocatableCores"); ok {
+	if n, ok := inputFloat(input, "maxAllocatableCores"); ok {
 		v := n
 		resRow.MaxAllocatableCpuCores = &v
-		resChanged = true
+		changed = true
 	}
-	if n, ok := getNumber("reservedRam"); ok {
+	if n, ok := inputFloat(input, "reservedRam"); ok {
 		resRow.ReservedMemoryMb = int32(n)
-		resChanged = true
+		changed = true
 	}
-	if n, ok := getNumber("reservedDisk"); ok {
+	if n, ok := inputFloat(input, "reservedDisk"); ok {
 		resRow.ReservedDiskMb = int64(n)
-		resChanged = true
+		changed = true
 	}
-	if n, ok := getNumber("reservedCores"); ok {
+	if n, ok := inputFloat(input, "reservedCores"); ok {
 		resRow.ReservedCpuCores = n
-		resChanged = true
+		changed = true
 	}
-	if b, ok := getBool("allowCpuOverallocation"); ok {
+	if b, ok := inputBool(input, "allowCpuOverallocation"); ok {
 		resRow.AllowCpuOverallocation = b
-		resChanged = true
+		changed = true
 	}
-	if b, ok := getBool("allowMemoryOverallocation"); ok {
+	if b, ok := inputBool(input, "allowMemoryOverallocation"); ok {
 		resRow.AllowMemoryOverallocation = b
-		resChanged = true
+		changed = true
 	}
-	if n, ok := getNumber("portRangeStart"); ok {
+	if n, ok := inputFloat(input, "portRangeStart"); ok {
 		resRow.PortRangeStart = int32(n)
-		resChanged = true
+		changed = true
 	}
-	if n, ok := getNumber("portRangeEnd"); ok {
+	if n, ok := inputFloat(input, "portRangeEnd"); ok {
 		resRow.PortRangeEnd = int32(n)
-		resChanged = true
+		changed = true
 	}
 	if v, ok := input["reservedPorts"]; ok {
 		if arr, isArr := v.([]any); isArr {
 			raw, _ := json.Marshal(arr)
 			resRow.ReservedPorts = raw
-			resChanged = true
+			changed = true
 		}
 	}
+	return resRow, changed
+}
 
-	// Validate port range if either value is being updated.
-	if existingResources != nil {
-		if resRow.PortRangeStart != 0 && resRow.PortRangeEnd != 0 && resRow.PortRangeStart > resRow.PortRangeEnd {
-			return nil, common.Err("Port range start must be less than or equal to end", "INVALID_PORT_RANGE")
-		}
+func parseResourceSettingsInput(input map[string]any) *ResourceSettings {
+	raw, ok := input["resources"]
+	if !ok {
+		return nil
 	}
-
-	if !nodeChanged && !resChanged {
-		return nil, common.Err("No updates provided", "NO_UPDATES")
+	buf, _ := json.Marshal(raw)
+	parsed := &ResourceSettings{}
+	if err := json.Unmarshal(buf, parsed); err != nil {
+		return nil
 	}
+	return parsed
+}
 
+func (s *Service) persistNodeUpdateTx(ctx context.Context, id string, nodeRow db.Node, nodeChanged bool, resRow db.NodeResource, resChanged bool) (*Bundle, *common.ServiceError) {
 	tx, err := s.st.Pool.Begin(ctx)
 	if err != nil {
 		s.log.Error("update error", "error", err)
@@ -538,7 +500,7 @@ func (s *Service) Update(ctx context.Context, id string, input map[string]any) (
 			return nil, common.Err("Failed to update node", "UPDATE_ERROR")
 		}
 	}
-	if resChanged && existingResources != nil {
+	if resChanged {
 		if err := qtx.UpdateNodeResourcesRow(ctx, db.UpdateNodeResourcesRowParams{
 			NodeID:                    id,
 			TotalMemoryMb:             resRow.TotalMemoryMb,
@@ -562,7 +524,6 @@ func (s *Service) Update(ctx context.Context, id string, input map[string]any) (
 			return nil, common.Err("Failed to update node", "UPDATE_ERROR")
 		}
 	}
-
 	bundle, err := s.loadBundle(ctx, qtx, id)
 	if err != nil {
 		s.log.Error("update error", "error", err)
@@ -571,6 +532,69 @@ func (s *Service) Update(ctx context.Context, id string, input map[string]any) (
 	if err := tx.Commit(ctx); err != nil {
 		s.log.Error("update error", "error", err)
 		return nil, common.Err("Failed to update node", "UPDATE_ERROR")
+	}
+	return bundle, nil
+}
+
+// Update ports crud.update. The input is the raw JSON body (presence semantics
+// mirror the TS `!== undefined` checks).
+func (s *Service) Update(ctx context.Context, id string, input map[string]any) (*RestNode, *common.ServiceError) {
+	if name, ok := inputString(input, "name"); ok {
+		if r := common.ValidateName(name, "Name"); !r.Valid {
+			return nil, common.Err(r.Error, "INVALID_NAME")
+		}
+	}
+	if hostname, ok := inputString(input, "hostname"); ok {
+		if r := common.ValidateHostname(hostname); !r.Valid {
+			return nil, common.Err(r.Error, "INVALID_HOSTNAME")
+		}
+	}
+
+	existing, err := s.q.GetNodeByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, common.Err("Node not found", "NOT_FOUND")
+		}
+		s.log.Error("update error", "error", err)
+		return nil, common.Err("Failed to update node", "UPDATE_ERROR")
+	}
+	var existingResources *db.NodeResource
+	if res, err := s.q.GetNodeResourcesByNodeID(ctx, id); err == nil {
+		existingResources = &res
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		s.log.Error("update error", "error", err)
+		return nil, common.Err("Failed to update node", "UPDATE_ERROR")
+	}
+
+	if name, ok := inputString(input, "name"); ok && name != "" && name != existing.Name {
+		if _, err := s.q.FindNodeNameConflict(ctx, db.FindNodeNameConflictParams{Name: name, ID: id}); err == nil {
+			return nil, common.Err("Node name already exists", "CONFLICT")
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			s.log.Error("update error", "error", err)
+			return nil, common.Err("Failed to update node", "UPDATE_ERROR")
+		}
+	}
+
+	resInput := parseResourceSettingsInput(input)
+	if resInput != nil {
+		if svcErr := validateResources(resInput); svcErr != nil {
+			return nil, svcErr
+		}
+	}
+
+	nodeRow, nodeChanged := applyNodeRowUpdates(existing, input)
+	resRow, resChanged := applyNodeResourceUpdates(existingResources, resInput, input)
+
+	if existingResources != nil && resRow.PortRangeStart != 0 && resRow.PortRangeEnd != 0 && resRow.PortRangeStart > resRow.PortRangeEnd {
+		return nil, common.Err("Port range start must be less than or equal to end", "INVALID_PORT_RANGE")
+	}
+	if !nodeChanged && !resChanged {
+		return nil, common.Err("No updates provided", "NO_UPDATES")
+	}
+
+	bundle, svcErr := s.persistNodeUpdateTx(ctx, id, nodeRow, nodeChanged, resRow, resChanged && existingResources != nil)
+	if svcErr != nil {
+		return nil, svcErr
 	}
 
 	connection := s.manager.GetConnection(id)

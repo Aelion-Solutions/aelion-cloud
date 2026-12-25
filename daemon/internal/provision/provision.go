@@ -3,8 +3,6 @@ package provision
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +12,7 @@ import (
 	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/aero"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/profile"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/servermetadata"
@@ -21,7 +20,9 @@ import (
 )
 
 const (
-	startupConfigFile = ".aelion-start.ae"
+	startupConfigFile    = ".aelion-start.ae"
+	templateManifestFile = ".manifest.ae"
+	defaultServerJar     = "server.jar"
 )
 
 type SetupRequest struct {
@@ -82,6 +83,63 @@ type SetupResult struct {
 	Error   string
 }
 
+func (m *Manager) tryRestoreCachedGroupServer(req SetupRequest, serverPath string) (SetupResult, bool) {
+	cacheKey := imageCacheKey(req.Software, req.Version, req.TemplateID)
+	if !hasCachedImage(cacheKey) {
+		return SetupResult{}, false
+	}
+	m.emitProgress(SetupProgress{ServerID: req.ServerID, Stage: "cache", Progress: 20, Message: "Restoring from cached image..."})
+	if err := restoreFromCache(cacheKey, serverPath); err != nil {
+		log.Warn("cache restore failed, falling through to full setup", "error", err, "key", cacheKey)
+		return SetupResult{}, false
+	}
+	if req.TemplateID != "" {
+		if err := m.restoreTemplateWorldDirs(req.TemplateID, serverPath); err != nil {
+			log.Warn("template world restore failed after cache restore", "error", err, "templateId", req.TemplateID)
+		}
+	}
+	if err := m.writeInstanceConfig(req, serverPath); err != nil {
+		return m.fail(req.ServerID, err), true
+	}
+	if err := applyProvisionProxyForwarding(req, serverPath); err != nil {
+		return m.fail(req.ServerID, err), true
+	}
+	interpolateTextFiles(serverPath, varsFromSetup(req))
+	m.emitProgress(SetupProgress{ServerID: req.ServerID, Stage: "complete", Progress: 100, Message: "Server setup complete (cached)!"})
+	log.Info("server provisioned from cache", "name", req.Name, "id", req.ServerID, "cacheKey", cacheKey)
+	return SetupResult{Success: true}, true
+}
+
+func resolveTemplateEntryPoint(templateID string) (string, error) {
+	if templateID == "" {
+		return "", nil
+	}
+	manifest, _ := template.Default.GetManifest(templateID)
+	if manifest == nil || manifest.EntryPointJar == "" {
+		return "", nil
+	}
+	return normalizeStartupJar(manifest.EntryPointJar)
+}
+
+func (m *Manager) writeProfileAndMetadata(req SetupRequest, serverPath string) error {
+	prof := profile.ForSoftware(req.Software)
+	if prof.RequiresEula {
+		if err := m.createEula(serverPath); err != nil {
+			return err
+		}
+	}
+	if err := prof.EnsureInstanceConfig(profile.ConfigRequest{
+		ServerID: req.ServerID, Name: req.Name, Software: req.Software,
+		Port: req.Port, MaxPlayers: req.MaxPlayers, ProxyMode: req.ProxyMode,
+	}, serverPath); err != nil {
+		return err
+	}
+	return servermetadata.Write(req.ServerID, servermetadata.Record{
+		Software: req.Software, Port: req.Port, MaxPlayers: req.MaxPlayers,
+		ManagementType: req.ManagementType,
+	})
+}
+
 func (m *Manager) SetupServer(req SetupRequest) SetupResult {
 	m.mu.Lock()
 	if _, ok := m.inProgress[req.ServerID]; ok {
@@ -101,51 +159,21 @@ func (m *Manager) SetupServer(req SetupRequest) SetupResult {
 	serverPath := filepath.Join(config.C.Paths.Servers, req.ServerID)
 	isGroupServer := req.ManagementType == cloudv2.ServerManagementType_SERVER_MANAGEMENT_TYPE_GROUP
 
-	// For group servers, try to restore from a cached golden image.
 	if isGroupServer {
-		cacheKey := imageCacheKey(req.Software, req.Version, req.TemplateID)
-		if hasCachedImage(cacheKey) {
-			m.emitProgress(SetupProgress{ServerID: req.ServerID, Stage: "cache", Progress: 20, Message: "Restoring from cached image..."})
-			if err := restoreFromCache(cacheKey, serverPath); err != nil {
-				log.Warn("cache restore failed, falling through to full setup", "error", err, "key", cacheKey)
-			} else {
-				if req.TemplateID != "" {
-					if err := m.restoreTemplateWorldDirs(req.TemplateID, serverPath); err != nil {
-						log.Warn("template world restore failed after cache restore", "error", err, "templateId", req.TemplateID)
-					}
-				}
-				if err := m.writeInstanceConfig(req, serverPath); err != nil {
-					return m.fail(req.ServerID, err)
-				}
-				if err := applyProvisionProxyForwarding(req, serverPath); err != nil {
-					return m.fail(req.ServerID, err)
-				}
-				interpolateTextFiles(serverPath, varsFromSetup(req))
-				m.emitProgress(SetupProgress{ServerID: req.ServerID, Stage: "complete", Progress: 100, Message: "Server setup complete (cached)!"})
-				log.Info("server provisioned from cache", "name", req.Name, "id", req.ServerID, "cacheKey", cacheKey)
-				return SetupResult{Success: true}
-			}
+		if res, handled := m.tryRestoreCachedGroupServer(req, serverPath); handled {
+			return res
 		}
 	}
 
-	var templateManifest *template.CachedTemplateManifest
-	var templateEntry string
-	if req.TemplateID != "" {
-		templateManifest, _ = template.Default.GetManifest(req.TemplateID)
-		if templateManifest != nil && templateManifest.EntryPointJar != "" {
-			entry, err := normalizeStartupJar(templateManifest.EntryPointJar)
-			if err != nil {
-				return m.fail(req.ServerID, err)
-			}
-			templateEntry = entry
-		}
+	templateEntry, err := resolveTemplateEntryPoint(req.TemplateID)
+	if err != nil {
+		return m.fail(req.ServerID, err)
 	}
-
 	if err := fsperm.MkdirAll(serverPath); err != nil {
 		return m.fail(req.ServerID, err)
 	}
 
-	startupJar := "server.jar"
+	startupJar := defaultServerJar
 	if templateEntry == "" {
 		m.emitProgress(SetupProgress{ServerID: req.ServerID, Stage: "download", Progress: 10, Message: "Downloading server software..."})
 		jar, err := m.downloadServerJar(req, serverPath)
@@ -167,47 +195,21 @@ func (m *Manager) SetupServer(req SetupRequest) SetupResult {
 	}
 
 	m.emitProgress(SetupProgress{ServerID: req.ServerID, Stage: "configure", Progress: 70, Message: "Creating configuration files..."})
-	prof := profile.ForSoftware(req.Software)
-	if prof.RequiresEula {
-		if err := m.createEula(serverPath); err != nil {
-			return m.fail(req.ServerID, err)
-		}
-	}
-	if err := prof.EnsureInstanceConfig(profile.ConfigRequest{
-		ServerID: req.ServerID, Name: req.Name, Software: req.Software,
-		Port: req.Port, MaxPlayers: req.MaxPlayers, ProxyMode: req.ProxyMode,
-	}, serverPath); err != nil {
+	if err := m.writeProfileAndMetadata(req, serverPath); err != nil {
 		return m.fail(req.ServerID, err)
 	}
-	if err := servermetadata.Write(req.ServerID, servermetadata.Record{
-		Software: req.Software, Port: req.Port, MaxPlayers: req.MaxPlayers,
-		ManagementType: req.ManagementType,
-	}); err != nil {
-		return m.fail(req.ServerID, err)
-	}
-
 	// Apply forwarding after template so template files cannot wipe paper-global.yml / spigot.yml.
 	if err := applyProvisionProxyForwarding(req, serverPath); err != nil {
 		return m.fail(req.ServerID, err)
 	}
-
-	if templateEntry != "" {
-		if _, err := os.Stat(filepath.Join(serverPath, templateEntry)); err != nil {
-			return m.fail(req.ServerID, err)
-		}
-		if err := m.writeStartupConfig(serverPath, templateEntry, "template-entrypoint"); err != nil {
-			return m.fail(req.ServerID, err)
-		}
-	} else if err := m.writeStartupConfig(serverPath, startupJar, "default"); err != nil {
+	if err := m.finalizeStartupConfig(serverPath, templateEntry, startupJar); err != nil {
 		return m.fail(req.ServerID, err)
 	}
-
 	if err := m.createDirectories(serverPath); err != nil {
 		return m.fail(req.ServerID, err)
 	}
 	m.writeEnvironmentAndAero(req, serverPath)
 
-	// For group servers, cache the freshly provisioned image for future use.
 	if isGroupServer {
 		cacheKey := imageCacheKey(req.Software, req.Version, req.TemplateID)
 		if err := saveToCache(cacheKey, req, serverPath); err != nil {
@@ -218,54 +220,39 @@ func (m *Manager) SetupServer(req SetupRequest) SetupResult {
 	}
 
 	interpolateTextFiles(serverPath, varsFromSetup(req))
-
 	m.emitProgress(SetupProgress{ServerID: req.ServerID, Stage: "complete", Progress: 100, Message: "Server setup complete!"})
 	log.Info("server provisioned", "name", req.Name, "id", req.ServerID)
 	return SetupResult{Success: true}
 }
 
+func (m *Manager) finalizeStartupConfig(serverPath, templateEntry, startupJar string) error {
+	if templateEntry != "" {
+		if _, err := os.Stat(filepath.Join(serverPath, templateEntry)); err != nil {
+			return err
+		}
+		return m.writeStartupConfig(serverPath, templateEntry, "template-entrypoint")
+	}
+	return m.writeStartupConfig(serverPath, startupJar, "default")
+}
+
 // writeInstanceConfig writes all per-instance configuration files.
 // Used after cache restore to apply instance-specific settings (port, name, metadata, env).
 func (m *Manager) writeInstanceConfig(req SetupRequest, serverPath string) error {
-	prof := profile.ForSoftware(req.Software)
-	if prof.RequiresEula {
-		if err := m.createEula(serverPath); err != nil {
-			return err
-		}
-	}
-	if err := prof.EnsureInstanceConfig(profile.ConfigRequest{
-		ServerID: req.ServerID, Name: req.Name, Software: req.Software,
-		Port: req.Port, MaxPlayers: req.MaxPlayers, ProxyMode: req.ProxyMode,
-	}, serverPath); err != nil {
-		return err
-	}
-	if err := servermetadata.Write(req.ServerID, servermetadata.Record{
-		Software: req.Software, Port: req.Port, MaxPlayers: req.MaxPlayers,
-		ManagementType: req.ManagementType,
-	}); err != nil {
+	if err := m.writeProfileAndMetadata(req, serverPath); err != nil {
 		return err
 	}
 	m.writeEnvironmentAndAero(req, serverPath)
 	if err := m.createDirectories(serverPath); err != nil {
 		return err
 	}
-
-	// Resolve startup jar from cached files.
-	var templateEntry string
-	if req.TemplateID != "" {
-		manifest, _ := template.Default.GetManifest(req.TemplateID)
-		if manifest != nil && manifest.EntryPointJar != "" {
-			entry, err := normalizeStartupJar(manifest.EntryPointJar)
-			if err != nil {
-				return err
-			}
-			templateEntry = entry
-		}
+	templateEntry, err := resolveTemplateEntryPoint(req.TemplateID)
+	if err != nil {
+		return err
 	}
 	if templateEntry != "" {
 		return m.writeStartupConfig(serverPath, templateEntry, "template-entrypoint")
 	}
-	return m.writeStartupConfig(serverPath, "server.jar", "default")
+	return m.writeStartupConfig(serverPath, defaultServerJar, "default")
 }
 
 func (m *Manager) fail(serverID string, err error) SetupResult {
@@ -419,7 +406,7 @@ func (m *Manager) ReplaceServerJar(req SetupRequest) SetupResult {
 	}
 	startupJar := jar
 	if startupJar == "" {
-		startupJar = "server.jar"
+		startupJar = defaultServerJar
 	}
 	if err := m.writeStartupConfig(serverPath, startupJar, "version-switch"); err != nil {
 		return m.fail(req.ServerID, err)
@@ -447,7 +434,7 @@ func copyDirectory(src, dest string, skipExisting bool, onFile func()) error {
 		return err
 	}
 	for _, entry := range entries {
-		if entry.Name() == ".manifest.ae" {
+		if entry.Name() == templateManifestFile {
 			continue
 		}
 		srcPath := filepath.Join(src, entry.Name())
@@ -482,7 +469,7 @@ func countFiles(dir string) (int, error) {
 	}
 	total := 0
 	for _, e := range entries {
-		if e.Name() == ".manifest.ae" {
+		if e.Name() == templateManifestFile {
 			continue
 		}
 		p := filepath.Join(dir, e.Name())
@@ -500,21 +487,7 @@ func countFiles(dir string) (int, error) {
 }
 
 func copyFile(src, dest string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = in.Close() }()
-	if err := fsperm.MkdirAll(filepath.Dir(dest)); err != nil {
-		return err
-	}
-	out, err := fsperm.CreateFile(dest)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = out.Close() }()
-	_, err = io.Copy(out, in)
-	return err
+	return fsperm.CopyFile(src, dest)
 }
 
 // applyProvisionProxyForwarding writes online-mode=false + Paper Velocity / Bungee

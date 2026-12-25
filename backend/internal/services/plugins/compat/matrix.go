@@ -50,14 +50,46 @@ func softwareMatches(rowSoftware, aliases []string) bool {
 	return false
 }
 
+func isProxyAliases(aliases []string) bool {
+	return containsAlias(aliases, "velocity") || containsAlias(aliases, "bungeecord") || containsAlias(aliases, "waterfall")
+}
+
+func resolveBackendBand(software, version string, aliases []string, backends []CompatBackendRow, noBackendMsg, versionReqMsg, noBandPrefix, ambiguousPrefix string) (CompatResolution, *resolveFail) {
+	var backendMatches []CompatBackendRow
+	for _, row := range backends {
+		if softwareMatches(row.Software, aliases) {
+			backendMatches = append(backendMatches, row)
+		}
+	}
+	if len(backendMatches) == 0 {
+		return CompatResolution{}, &resolveFail{Code: "COMPAT_NO_BACKEND", Message: noBackendMsg + software}
+	}
+	if strings.TrimSpace(version) == "" {
+		return CompatResolution{}, &resolveFail{Code: "COMPAT_VERSION_REQUIRED", Message: versionReqMsg}
+	}
+	var inRange []CompatBackendRow
+	for _, row := range backendMatches {
+		if VersionInRange(version, row.McMin, row.McMax) {
+			inRange = append(inRange, row)
+		}
+	}
+	if len(inRange) == 0 {
+		return CompatResolution{}, &resolveFail{Code: "COMPAT_NO_BAND", Message: noBandPrefix + software + " " + version}
+	}
+	if len(inRange) > 1 {
+		return CompatResolution{}, &resolveFail{Code: "COMPAT_AMBIGUOUS", Message: ambiguousPrefix + software + " " + version}
+	}
+	row := inRange[0]
+	return CompatResolution{Artifact: row.Artifact, AssetPrefix: row.Artifact + "-", Kind: "backend"}, nil
+}
+
 // ResolveAeroArtifact ports resolveAeroArtifact.
 func ResolveAeroArtifact(software, version string, matrix CompatMatrix) (CompatResolution, *resolveFail) {
 	aliases := SoftwareAliases(software)
 	if len(aliases) == 0 {
 		return CompatResolution{}, &resolveFail{Code: "COMPAT_SOFTWARE_UNKNOWN", Message: "Unsupported software: " + software}
 	}
-	isProxy := containsAlias(aliases, "velocity") || containsAlias(aliases, "bungeecord") || containsAlias(aliases, "waterfall")
-	if isProxy {
+	if isProxyAliases(aliases) {
 		var matches []CompatProxyRow
 		for _, row := range matrix.Proxies {
 			if softwareMatches(row.Software, aliases) {
@@ -80,69 +112,28 @@ func ResolveAeroArtifact(software, version string, matrix CompatMatrix) (CompatR
 		}
 		return CompatResolution{Artifact: row.Artifact, AssetPrefix: row.Artifact + "-", Kind: "proxy"}, nil
 	}
-	var backendMatches []CompatBackendRow
-	for _, row := range matrix.Backends {
-		if softwareMatches(row.Software, aliases) {
-			backendMatches = append(backendMatches, row)
-		}
-	}
-	if len(backendMatches) == 0 {
-		return CompatResolution{}, &resolveFail{Code: "COMPAT_NO_BACKEND", Message: "No Aero backend artifact for software=" + software}
-	}
-	if strings.TrimSpace(version) == "" {
-		return CompatResolution{}, &resolveFail{Code: "COMPAT_VERSION_REQUIRED", Message: "Server Minecraft version is required to select an Aero backend JAR"}
-	}
-	var inRange []CompatBackendRow
-	for _, row := range backendMatches {
-		if VersionInRange(version, row.McMin, row.McMax) {
-			inRange = append(inRange, row)
-		}
-	}
-	if len(inRange) == 0 {
-		return CompatResolution{}, &resolveFail{Code: "COMPAT_NO_BAND", Message: "No Aero backend band for " + software + " " + version}
-	}
-	if len(inRange) > 1 {
-		return CompatResolution{}, &resolveFail{Code: "COMPAT_AMBIGUOUS", Message: "Ambiguous Aero bands for " + software + " " + version}
-	}
-	row := inRange[0]
-	return CompatResolution{Artifact: row.Artifact, AssetPrefix: row.Artifact + "-", Kind: "backend"}, nil
+	return resolveBackendBand(
+		software, version, aliases, matrix.Backends,
+		"No Aero backend artifact for software=",
+		"Server Minecraft version is required to select an Aero backend JAR",
+		"No Aero backend band for ",
+		"Ambiguous Aero bands for ",
+	)
 }
 
 // ResolveSignsArtifact ports resolveSignsArtifact.
 func ResolveSignsArtifact(software, version string, matrix CompatMatrix) (CompatResolution, *resolveFail) {
 	aliases := SoftwareAliases(software)
-	if containsAlias(aliases, "velocity") || containsAlias(aliases, "bungeecord") || containsAlias(aliases, "waterfall") {
+	if isProxyAliases(aliases) {
 		return CompatResolution{}, &resolveFail{Code: "COMPAT_SIGNS_PROXY", Message: "Aelion Signs is not installed on proxy software"}
 	}
-	var backendMatches []CompatBackendRow
-	for _, row := range matrix.Backends {
-		if softwareMatches(row.Software, aliases) {
-			backendMatches = append(backendMatches, row)
-		}
-	}
-	if len(backendMatches) == 0 {
-		return CompatResolution{}, &resolveFail{Code: "COMPAT_NO_BACKEND", Message: "No Signs artifact for software=" + software}
-	}
-	if strings.TrimSpace(version) == "" {
-		return CompatResolution{}, &resolveFail{Code: "COMPAT_VERSION_REQUIRED", Message: "Server Minecraft version is required to select a Signs JAR"}
-	}
-	var inRange []CompatBackendRow
-	for _, row := range backendMatches {
-		if VersionInRange(version, row.McMin, row.McMax) {
-			inRange = append(inRange, row)
-		}
-	}
-	if len(inRange) != 1 {
-		code := "COMPAT_NO_BAND"
-		msg := "No Signs band for " + software + " " + version
-		if len(inRange) > 1 {
-			code = "COMPAT_AMBIGUOUS"
-			msg = "Ambiguous Signs bands for " + software + " " + version
-		}
-		return CompatResolution{}, &resolveFail{Code: code, Message: msg}
-	}
-	row := inRange[0]
-	return CompatResolution{Artifact: row.Artifact, AssetPrefix: row.Artifact + "-", Kind: "backend"}, nil
+	return resolveBackendBand(
+		software, version, aliases, matrix.Backends,
+		"No Signs artifact for software=",
+		"Server Minecraft version is required to select a Signs JAR",
+		"No Signs band for ",
+		"Ambiguous Signs bands for ",
+	)
 }
 
 func containsAlias(aliases []string, target string) bool {

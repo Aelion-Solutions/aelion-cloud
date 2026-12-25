@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/archive"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
-	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 )
 
 type Info struct {
@@ -276,21 +276,7 @@ func (m *Manager) copyDirectory(sourcePath, destPath string, opts *Options) (int
 }
 
 func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = in.Close() }()
-	if err := fsperm.MkdirAll(filepath.Dir(dst)); err != nil {
-		return err
-	}
-	out, err := fsperm.CreateFile(dst)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = out.Close() }()
-	_, err = io.Copy(out, in)
-	return err
+	return fsperm.CopyFile(src, dst)
 }
 
 func ignorePatterns(opts *Options) []string {
@@ -381,44 +367,7 @@ func extractTarGz(gzPath, destPath string) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	gr, err := gzip.NewReader(f)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = gr.Close() }()
-	tr := tar.NewReader(gr)
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		target, err := paths.JoinUnderPath(destPath, hdr.Name)
-		if err != nil {
-			return fmt.Errorf("invalid tar path: %s: %w", hdr.Name, err)
-		}
-		switch hdr.Typeflag {
-		case tar.TypeDir:
-			if err := fsperm.MkdirAll(target); err != nil {
-				return err
-			}
-		case tar.TypeReg:
-			if err := fsperm.MkdirAll(filepath.Dir(target)); err != nil {
-				return err
-			}
-			out, err := fsperm.CreateFile(target)
-			if err != nil {
-				return err
-			}
-			if _, err := io.Copy(out, tr); err != nil {
-				_ = out.Close()
-				return err
-			}
-			_ = out.Close()
-		}
-	}
+	return archive.ExtractTarGz(f, destPath)
 }
 
 func (m *Manager) ListSnapshots(serverID string) ([]Info, error) {

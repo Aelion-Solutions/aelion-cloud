@@ -13,6 +13,24 @@ import (
 	templatessvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/templates"
 )
 
+func authorizeDaemonTemplate(w http.ResponseWriter, r *http.Request, svc *templatessvc.Service) (string, bool) {
+	dc := daemonauth.HTTPFromContext(r.Context())
+	if dc == nil {
+		respond.Error(w, http.StatusUnauthorized, "MISSING_HEADERS", "Missing daemon authentication metadata")
+		return "", false
+	}
+	templateID := chi.URLParam(r, "id")
+	if err := svc.AssertTemplateAccessibleOnNode(r.Context(), templateID, dc.NodeID); err != nil {
+		if err.Code == "NOT_FOUND" {
+			respond.NotFound(w, "Template")
+			return "", false
+		}
+		respond.Forbidden(w, err.Message)
+		return "", false
+	}
+	return templateID, true
+}
+
 // RegisterDaemonTemplates mounts /api/daemon/templates (daemon HTTP auth).
 func (d *Deps) RegisterDaemonTemplates(r chi.Router, auth *daemonauth.Authenticator) {
 	svc := d.Templates
@@ -23,18 +41,8 @@ func (d *Deps) RegisterDaemonTemplates(r chi.Router, auth *daemonauth.Authentica
 		r.Use(auth.HTTPMiddleware)
 
 		r.Get("/{id}/files", func(w http.ResponseWriter, r *http.Request) {
-			dc := daemonauth.HTTPFromContext(r.Context())
-			if dc == nil {
-				respond.Error(w, http.StatusUnauthorized, "MISSING_HEADERS", "Missing daemon authentication metadata")
-				return
-			}
-			templateID := chi.URLParam(r, "id")
-			if err := svc.AssertTemplateAccessibleOnNode(r.Context(), templateID, dc.NodeID); err != nil {
-				if err.Code == "NOT_FOUND" {
-					respond.NotFound(w, "Template")
-					return
-				}
-				respond.Forbidden(w, err.Message)
+			templateID, ok := authorizeDaemonTemplate(w, r, svc)
+			if !ok {
 				return
 			}
 			filePath := r.URL.Query().Get("path")
@@ -55,18 +63,8 @@ func (d *Deps) RegisterDaemonTemplates(r chi.Router, auth *daemonauth.Authentica
 		})
 
 		r.Get("/{id}/archive", func(w http.ResponseWriter, r *http.Request) {
-			dc := daemonauth.HTTPFromContext(r.Context())
-			if dc == nil {
-				respond.Error(w, http.StatusUnauthorized, "MISSING_HEADERS", "Missing daemon authentication metadata")
-				return
-			}
-			templateID := chi.URLParam(r, "id")
-			if err := svc.AssertTemplateAccessibleOnNode(r.Context(), templateID, dc.NodeID); err != nil {
-				if err.Code == "NOT_FOUND" {
-					respond.NotFound(w, "Template")
-					return
-				}
-				respond.Forbidden(w, err.Message)
+			templateID, ok := authorizeDaemonTemplate(w, r, svc)
+			if !ok {
 				return
 			}
 			row, svcErr := svc.FindByID(r.Context(), templateID)

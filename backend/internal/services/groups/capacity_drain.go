@@ -10,6 +10,29 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
+func (s *Service) reloadDrainGroup(ctx context.Context, id, errMsg string) (Data, *common.ServiceError) {
+	data, loadErr := s.loadGroupData(ctx, id)
+	if loadErr != nil {
+		if se, ok := loadErr.(*common.ServiceError); ok {
+			return Data{}, se
+		}
+		if errMsg != "" {
+			return Data{}, common.Err(errMsg, "UPDATE_ERROR")
+		}
+	}
+	return data, nil
+}
+
+func (s *Service) persistDrainScaling(ctx context.Context, id string, scaling ScalingConfig, errMsg string) (Data, *common.ServiceError) {
+	if err := s.q.UpdateServerGroupScaling(ctx, db.UpdateServerGroupScalingParams{
+		ID: id, Scaling: marshalScaling(scaling),
+	}); err != nil {
+		return Data{}, common.Err(errMsg, "UPDATE_ERROR")
+	}
+	s.publishUpdated(ctx, id)
+	return s.reloadDrainGroup(ctx, id, errMsg)
+}
+
 // StartCapacityDrain ports startCapacityDrain.
 func (s *Service) StartCapacityDrain(ctx context.Context, id string, kickMessage *string) (Data, *common.ServiceError) {
 	row, err := s.q.GetServerGroupForDrain(ctx, id)
@@ -25,11 +48,7 @@ func (s *Service) StartCapacityDrain(ctx context.Context, id string, kickMessage
 	}
 	scaling := parseScalingJSON(row.Scaling)
 	if ParseCapacityDrainFromScaling(&scaling) != nil {
-		data, loadErr := s.loadGroupData(ctx, id)
-		if se, ok := loadErr.(*common.ServiceError); ok {
-			return Data{}, se
-		}
-		return data, nil
+		return s.reloadDrainGroup(ctx, id, "")
 	}
 	startedAt := time.Now().UTC().Format(time.RFC3339)
 	var kick *string
@@ -42,20 +61,7 @@ func (s *Service) StartCapacityDrain(ctx context.Context, id string, kickMessage
 		At: startedAt, Action: "hold",
 		Message: "Capacity drain started - evacuating players from ephemeral group servers",
 	}
-	if err := s.q.UpdateServerGroupScaling(ctx, db.UpdateServerGroupScalingParams{
-		ID: id, Scaling: marshalScaling(scaling),
-	}); err != nil {
-		return Data{}, common.Err("Failed to start capacity drain", "UPDATE_ERROR")
-	}
-	s.publishUpdated(ctx, id)
-	data, loadErr := s.loadGroupData(ctx, id)
-	if loadErr != nil {
-		if se, ok := loadErr.(*common.ServiceError); ok {
-			return Data{}, se
-		}
-		return Data{}, common.Err("Failed to start capacity drain", "UPDATE_ERROR")
-	}
-	return data, nil
+	return s.persistDrainScaling(ctx, id, scaling, "Failed to start capacity drain")
 }
 
 // CancelCapacityDrain ports cancelCapacityDrain.
@@ -66,29 +72,12 @@ func (s *Service) CancelCapacityDrain(ctx context.Context, id string) (Data, *co
 	}
 	scaling := parseScalingJSON(row.Scaling)
 	if ParseCapacityDrainFromScaling(&scaling) == nil {
-		data, loadErr := s.loadGroupData(ctx, id)
-		if se, ok := loadErr.(*common.ServiceError); ok {
-			return Data{}, se
-		}
-		return data, nil
+		return s.reloadDrainGroup(ctx, id, "")
 	}
 	scaling.CapacityDrain = nil
 	cancelledAt := time.Now().UTC().Format(time.RFC3339)
 	scaling.LastScaleEvent = &GroupScaleEvent{At: cancelledAt, Action: "hold", Message: "Capacity drain cancelled"}
-	if err := s.q.UpdateServerGroupScaling(ctx, db.UpdateServerGroupScalingParams{
-		ID: id, Scaling: marshalScaling(scaling),
-	}); err != nil {
-		return Data{}, common.Err("Failed to cancel capacity drain", "UPDATE_ERROR")
-	}
-	s.publishUpdated(ctx, id)
-	data, loadErr := s.loadGroupData(ctx, id)
-	if loadErr != nil {
-		if se, ok := loadErr.(*common.ServiceError); ok {
-			return Data{}, se
-		}
-		return Data{}, common.Err("Failed to cancel capacity drain", "UPDATE_ERROR")
-	}
-	return data, nil
+	return s.persistDrainScaling(ctx, id, scaling, "Failed to cancel capacity drain")
 }
 func (s *Service) ClearCapacityDrain(ctx context.Context, groupID, startedAt string, event GroupScaleEvent) bool {
 	raw, err := s.q.GetServerGroupScaling(ctx, groupID)

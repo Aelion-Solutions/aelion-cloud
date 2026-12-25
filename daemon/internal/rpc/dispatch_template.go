@@ -71,11 +71,12 @@ func handleDeleteTemplate(ev *services.ControlEvent_DeleteTemplate, respond resp
 
 func handleApplyTemplate(ctx context.Context, ev *services.ControlEvent_ApplyTemplate, dc *DispatchContext, respond respondFn) {
 	result, err := applyTemplate(ctx, ev.ApplyTemplate, dc)
-	if err != nil {
+	switch {
+	case err != nil:
 		respond(false, err.Error(), nil)
-	} else if result.success {
+	case result.success:
 		respond(true, "", result.payload)
-	} else {
+	default:
 		respond(false, result.errMsg, nil)
 	}
 }

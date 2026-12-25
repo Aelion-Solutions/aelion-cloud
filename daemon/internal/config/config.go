@@ -91,6 +91,61 @@ type SFTPConfig struct {
 
 var C AppConfig
 
+func overrideEnvString(key string, dst *string) {
+	if v := os.Getenv(key); v != "" {
+		*dst = v
+	}
+}
+
+func overrideEnvInt(key string, dst *int) {
+	if v := os.Getenv(key); v != "" {
+		*dst = envInt(v, *dst)
+	}
+}
+
+func overrideEnvBool(key string, dst *bool) {
+	if v := os.Getenv(key); v != "" {
+		*dst = envBool(v, *dst)
+	}
+}
+
+func applyEnvOverrides(cfg *AppConfig) {
+	overrideEnvString("NODE_ID", &cfg.Node.ID)
+	overrideEnvString("NODE_NAME", &cfg.Node.Name)
+	overrideEnvString("NODE_LOCATION", &cfg.Node.Location)
+	overrideEnvString("API_URL", &cfg.API.URL)
+	overrideEnvString("AELION_PANEL_URL", &cfg.API.URL)
+	overrideEnvInt("API_TIMEOUT", &cfg.API.Timeout)
+	overrideEnvString("SERVERS_PATH", &cfg.Paths.Servers)
+	overrideEnvString("TEMPLATES_PATH", &cfg.Paths.Templates)
+	overrideEnvString("LOGS_PATH", &cfg.Paths.Logs)
+	overrideEnvString("BACKUPS_PATH", &cfg.Paths.Backups)
+	overrideEnvString("DEFAULT_JAVA_PATH", &cfg.Java.DefaultPath)
+	overrideEnvString("JAVA_PATH", &cfg.Java.DefaultPath)
+	overrideEnvBool("JAVA_AUTO_DETECT", &cfg.Java.AutoDetect)
+	overrideEnvInt("HEARTBEAT_INTERVAL", &cfg.Heartbeat.Interval)
+	overrideEnvInt("HEARTBEAT_TIMEOUT", &cfg.Heartbeat.Timeout)
+	overrideEnvInt("NODE_MEMORY", &cfg.Resources.Memory)
+	overrideEnvInt("NODE_DISK", &cfg.Resources.Disk)
+	overrideEnvInt("CPU_WARNING_THRESHOLD", &cfg.Resources.CPUWarningThreshold)
+	overrideEnvInt("MEMORY_WARNING_THRESHOLD", &cfg.Resources.MemoryWarningThreshold)
+	overrideEnvInt("DISK_WARNING_THRESHOLD", &cfg.Resources.DiskWarningThreshold)
+	overrideEnvInt("CONSOLE_BUFFER_SIZE", &cfg.Console.BufferSize)
+	overrideEnvInt("CONSOLE_FLUSH_INTERVAL", &cfg.Console.FlushInterval)
+	overrideEnvInt("MAX_CONCURRENT_STARTS", &cfg.Servers.MaxConcurrentStarts)
+	overrideEnvInt("STATS_INTERVAL_MS", &cfg.Servers.StatsIntervalMs)
+	overrideEnvBool("AUTO_BACKUP", &cfg.Backups.AutoBackup)
+	overrideEnvInt("BACKUP_INTERVAL", &cfg.Backups.Interval)
+	overrideEnvInt("MAX_BACKUPS", &cfg.Backups.MaxBackups)
+	overrideEnvBool("BACKUP_COMPRESS", &cfg.Backups.Compress)
+	overrideEnvString("AELION_ADMIN_BIND", &cfg.AdminBind)
+	if v := os.Getenv("AELION_PUBLIC_IP"); v != "" {
+		cfg.PublicIP = strings.TrimSpace(v)
+	}
+	overrideEnvBool("AELION_SFTP_ENABLED", &cfg.SFTP.Enabled)
+	overrideEnvInt("AELION_SFTP_PORT", &cfg.SFTP.Port)
+}
+
 func Load() AppConfig {
 	if paths.LaunchedFromGoTool() {
 		repoRoot := paths.RepoRoot()
@@ -157,103 +212,7 @@ func Load() AppConfig {
 		},
 	}
 
-	if v := os.Getenv("NODE_ID"); v != "" {
-		cfg.Node.ID = v
-	}
-	if v := os.Getenv("NODE_NAME"); v != "" {
-		cfg.Node.Name = v
-	}
-	if v := os.Getenv("NODE_LOCATION"); v != "" {
-		cfg.Node.Location = v
-	}
-	if v := os.Getenv("API_URL"); v != "" {
-		cfg.API.URL = v
-	}
-	if v := os.Getenv("AELION_PANEL_URL"); v != "" {
-		cfg.API.URL = v
-	}
-	if v := os.Getenv("API_TIMEOUT"); v != "" {
-		cfg.API.Timeout = envInt(v, cfg.API.Timeout)
-	}
-	if v := os.Getenv("SERVERS_PATH"); v != "" {
-		cfg.Paths.Servers = v
-	}
-	if v := os.Getenv("TEMPLATES_PATH"); v != "" {
-		cfg.Paths.Templates = v
-	}
-	if v := os.Getenv("LOGS_PATH"); v != "" {
-		cfg.Paths.Logs = v
-	}
-	if v := os.Getenv("BACKUPS_PATH"); v != "" {
-		cfg.Paths.Backups = v
-	}
-	if v := os.Getenv("DEFAULT_JAVA_PATH"); v != "" {
-		cfg.Java.DefaultPath = v
-	}
-	if v := os.Getenv("JAVA_PATH"); v != "" {
-		cfg.Java.DefaultPath = v
-	}
-	if v := os.Getenv("JAVA_AUTO_DETECT"); v != "" {
-		cfg.Java.AutoDetect = envBool(v, cfg.Java.AutoDetect)
-	}
-	if v := os.Getenv("HEARTBEAT_INTERVAL"); v != "" {
-		cfg.Heartbeat.Interval = envInt(v, cfg.Heartbeat.Interval)
-	}
-	if v := os.Getenv("HEARTBEAT_TIMEOUT"); v != "" {
-		cfg.Heartbeat.Timeout = envInt(v, cfg.Heartbeat.Timeout)
-	}
-	if v := os.Getenv("NODE_MEMORY"); v != "" {
-		cfg.Resources.Memory = envInt(v, cfg.Resources.Memory)
-	}
-	if v := os.Getenv("NODE_DISK"); v != "" {
-		cfg.Resources.Disk = envInt(v, cfg.Resources.Disk)
-	}
-	if v := os.Getenv("CPU_WARNING_THRESHOLD"); v != "" {
-		cfg.Resources.CPUWarningThreshold = envInt(v, cfg.Resources.CPUWarningThreshold)
-	}
-	if v := os.Getenv("MEMORY_WARNING_THRESHOLD"); v != "" {
-		cfg.Resources.MemoryWarningThreshold = envInt(v, cfg.Resources.MemoryWarningThreshold)
-	}
-	if v := os.Getenv("DISK_WARNING_THRESHOLD"); v != "" {
-		cfg.Resources.DiskWarningThreshold = envInt(v, cfg.Resources.DiskWarningThreshold)
-	}
-	if v := os.Getenv("CONSOLE_BUFFER_SIZE"); v != "" {
-		cfg.Console.BufferSize = envInt(v, cfg.Console.BufferSize)
-	}
-	if v := os.Getenv("CONSOLE_FLUSH_INTERVAL"); v != "" {
-		cfg.Console.FlushInterval = envInt(v, cfg.Console.FlushInterval)
-	}
-	if v := os.Getenv("MAX_CONCURRENT_STARTS"); v != "" {
-		cfg.Servers.MaxConcurrentStarts = envInt(v, cfg.Servers.MaxConcurrentStarts)
-	}
-	if v := os.Getenv("STATS_INTERVAL_MS"); v != "" {
-		cfg.Servers.StatsIntervalMs = envInt(v, cfg.Servers.StatsIntervalMs)
-	}
-	if v := os.Getenv("AUTO_BACKUP"); v != "" {
-		cfg.Backups.AutoBackup = envBool(v, cfg.Backups.AutoBackup)
-	}
-	if v := os.Getenv("BACKUP_INTERVAL"); v != "" {
-		cfg.Backups.Interval = envInt(v, cfg.Backups.Interval)
-	}
-	if v := os.Getenv("MAX_BACKUPS"); v != "" {
-		cfg.Backups.MaxBackups = envInt(v, cfg.Backups.MaxBackups)
-	}
-	if v := os.Getenv("BACKUP_COMPRESS"); v != "" {
-		cfg.Backups.Compress = envBool(v, cfg.Backups.Compress)
-	}
-	if v := os.Getenv("AELION_ADMIN_BIND"); v != "" {
-		cfg.AdminBind = v
-	}
-	if v := os.Getenv("AELION_PUBLIC_IP"); v != "" {
-		cfg.PublicIP = strings.TrimSpace(v)
-	}
-	if v := os.Getenv("AELION_SFTP_ENABLED"); v != "" {
-		cfg.SFTP.Enabled = envBool(v, cfg.SFTP.Enabled)
-	}
-	if v := os.Getenv("AELION_SFTP_PORT"); v != "" {
-		cfg.SFTP.Port = envInt(v, cfg.SFTP.Port)
-	}
-
+	applyEnvOverrides(&cfg)
 	if cfg.Node.ID == "" {
 		cfg.Node.ID = uuid.NewString()
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	filessvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/files"
 	serverssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
@@ -94,44 +96,303 @@ type compressPayload struct {
 	Filename string `json:"filename"`
 }
 
+func (d *Deps) loadAuthorizedServer(w http.ResponseWriter, r *http.Request, level types.ServerAccessLevel) (db.Server, bool) {
+	id := chi.URLParam(r, "id")
+	server, err := d.q().GetServerByID(r.Context(), id)
+	if err != nil {
+		respond.NotFound(w, "Server")
+		return db.Server{}, false
+	}
+	if !ensureServerAccess(w, r, d.ServersAccess, server.ID, level) {
+		return db.Server{}, false
+	}
+	return server, true
+}
+
+func (d *Deps) auditServer(r *http.Request, action, resourceID string, details map[string]any) {
+	p := principal(r)
+	if p == nil {
+		return
+	}
+	d.Audit.FromRequest(r, p.UserID, p.Username, action, "servers", resourceID, details)
+}
+
+func respondFileNodeUnavailable(w http.ResponseWriter) {
+	respond.Error(w, http.StatusInternalServerError, "FILE_NODE_UNAVAILABLE", "Node is unavailable for file operations")
+}
+
+func (d *Deps) handleFileMoveOrCopy(
+	w http.ResponseWriter, r *http.Request,
+	op func(server db.Server, source, dest string) *common.ServiceError,
+	auditAction, okMessage string,
+) {
+	server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR)
+	if !ok {
+		return
+	}
+	sourcePath, destPath, ok := decodeMovePaths(w, r)
+	if !ok {
+		return
+	}
+	if svcErr := op(server, sourcePath, destPath); svcErr != nil {
+		handleServiceErr(w, svcErr)
+		return
+	}
+	d.auditServer(r, auditAction, server.ID, map[string]any{
+		"serverName": server.Name, "sourcePath": sourcePath, "destPath": destPath,
+	})
+	respond.OK(w, okMessage)
+}
+
+func (d *Deps) sendUploadChunk(w http.ResponseWriter, r *http.Request, server db.Server, dest string, offset int64, content string, final bool, timeout time.Duration) bool {
+	enc := "base64"
+	result := d.Nodes.Manager().RequestNodeControl(r.Context(), server.NodeID,
+		controls.WriteFileChunk(&types.WriteFileChunkRequest{
+			ServerId: server.ID, Path: dest, Offset: offset, Content: content,
+			Encoding: &enc, Final: &final,
+		}), timeout, false)
+	if result == nil {
+		respondFileNodeUnavailable(w)
+		return false
+	}
+	if !result.Success {
+		respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", firstNonEmpty(result.Error, "Failed to upload file"))
+		return false
+	}
+	return true
+}
+
+func (d *Deps) uploadMultipartFile(w http.ResponseWriter, r *http.Request, server db.Server, fh *multipart.FileHeader, dest string) bool {
+	src, err := fh.Open()
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", "Failed to read upload")
+		return false
+	}
+	defer func() { _ = src.Close() }()
+
+	var offset int64
+	buf := make([]byte, serverUploadChunkSize)
+	for {
+		n, readErr := src.Read(buf)
+		if n > 0 {
+			b64 := base64.StdEncoding.EncodeToString(buf[:n])
+			if !d.sendUploadChunk(w, r, server, dest, offset, b64, readErr == io.EOF, 2*time.Minute) {
+				return false
+			}
+			offset += int64(n)
+		}
+		if readErr == io.EOF {
+			if offset == 0 && !d.sendUploadChunk(w, r, server, dest, 0, "", true, 0) {
+				return false
+			}
+			return true
+		}
+		if readErr != nil {
+			respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", "Failed to read upload")
+			return false
+		}
+	}
+}
+
+func (d *Deps) parseFileUploadForm(w http.ResponseWriter, r *http.Request, errCode string) (db.Server, string, bool) {
+	server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR)
+	if !ok {
+		return db.Server{}, "", false
+	}
+	if rejectGroupManagedFiles(w, server) {
+		return db.Server{}, "", false
+	}
+	if err := r.ParseMultipartForm(serverMaxUploadBytes); err != nil {
+		respond.Error(w, http.StatusBadRequest, errCode, "Failed to parse upload")
+		return db.Server{}, "", false
+	}
+	targetPath := strings.TrimSpace(r.FormValue("targetPath"))
+	if targetPath != "" && rejectUnsafeFilePath(w, targetPath) {
+		return db.Server{}, "", false
+	}
+	return server, targetPath, true
+}
+
+func (d *Deps) handleServerFileUpload(w http.ResponseWriter, r *http.Request) {
+	server, targetPath, ok := d.parseFileUploadForm(w, r, "UPLOAD_ERROR")
+	if !ok {
+		return
+	}
+	files := r.MultipartForm.File["files"]
+	if len(files) == 0 {
+		respond.Error(w, http.StatusBadRequest, "UPLOAD_ERROR", "No files provided")
+		return
+	}
+	var relativePaths []string
+	if raw := r.FormValue("relativePaths"); raw != "" {
+		_ = json.Unmarshal([]byte(raw), &relativePaths)
+	}
+	uploaded := make([]string, 0, len(files))
+	for i, fh := range files {
+		rel := fh.Filename
+		if i < len(relativePaths) && strings.TrimSpace(relativePaths[i]) != "" {
+			rel = relativePaths[i]
+		}
+		rel = filepath.ToSlash(rel)
+		dest := rel
+		if targetPath != "" {
+			dest = filepath.ToSlash(filepath.Join(targetPath, rel))
+		}
+		if rejectUnsafeFilePath(w, dest) {
+			return
+		}
+		if !d.uploadMultipartFile(w, r, server, fh, dest) {
+			return
+		}
+		uploaded = append(uploaded, dest)
+	}
+	d.auditServer(r, "file.upload", server.ID, map[string]any{"serverName": server.Name, "files": uploaded, "targetPath": targetPath})
+	respond.Success(w, map[string]any{"uploadedCount": len(uploaded), "uploadedFiles": uploaded})
+}
+
+func (d *Deps) handleServerFileDownload(w http.ResponseWriter, r *http.Request) {
+	server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_VIEWER)
+	if !ok {
+		return
+	}
+	relativePath := r.URL.Query().Get("path")
+	if relativePath == "" {
+		validationFailed(w)
+		return
+	}
+	if rejectUnsafeFilePath(w, relativePath) {
+		return
+	}
+	var offset int64
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filepath.Base(relativePath)+`"`)
+	for {
+		result := d.Nodes.Manager().RequestNodeControl(r.Context(), server.NodeID,
+			controls.ReadFileChunk(&types.ReadFileChunkRequest{
+				ServerId: server.ID, Path: relativePath, Offset: offset, Length: serverDownloadChunk,
+			}), 2*time.Minute, false)
+		if result == nil {
+			respondFileNodeUnavailable(w)
+			return
+		}
+		if !result.Success {
+			respond.Error(w, http.StatusInternalServerError, "FILE_DOWNLOAD_FAILED", firstNonEmpty(result.Error, "Failed to download file"))
+			return
+		}
+		var chunk fileChunkPayload
+		if err := json.Unmarshal(result.Data, &chunk); err != nil {
+			respond.Error(w, http.StatusInternalServerError, "FILE_DOWNLOAD_FAILED", "Invalid chunk payload")
+			return
+		}
+		if chunk.Content != "" {
+			data, err := base64.StdEncoding.DecodeString(chunk.Content)
+			if err != nil {
+				respond.Error(w, http.StatusInternalServerError, "FILE_DOWNLOAD_FAILED", "Invalid chunk encoding")
+				return
+			}
+			if _, err := w.Write(data); err != nil {
+				return
+			}
+		}
+		offset = chunk.Offset + chunk.Length
+		if chunk.EOF {
+			return
+		}
+	}
+}
+
+func (d *Deps) handleServerFileDownloadZip(w http.ResponseWriter, r *http.Request) {
+	server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_VIEWER)
+	if !ok {
+		return
+	}
+	var body struct {
+		Paths []string `json:"paths"`
+	}
+	if !decodeJSON(w, r, &body) || len(body.Paths) == 0 {
+		validationFailed(w)
+		return
+	}
+	for _, p := range body.Paths {
+		if rejectUnsafeFilePath(w, p) {
+			return
+		}
+	}
+	result := d.Nodes.Manager().RequestNodeControl(r.Context(), server.NodeID,
+		controls.CompressFiles(&types.CompressFilesRequest{ServerId: server.ID, Paths: body.Paths}), 5*time.Minute, false)
+	if result == nil {
+		respondFileNodeUnavailable(w)
+		return
+	}
+	if !result.Success {
+		respond.Error(w, http.StatusInternalServerError, "FILE_ZIP_FAILED", firstNonEmpty(result.Error, "Failed to create ZIP"))
+		return
+	}
+	var payload compressPayload
+	if err := json.Unmarshal(result.Data, &payload); err != nil {
+		respond.Error(w, http.StatusInternalServerError, "FILE_ZIP_FAILED", "Invalid ZIP payload")
+		return
+	}
+	data, err := base64.StdEncoding.DecodeString(payload.Content)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "FILE_ZIP_FAILED", "Invalid ZIP encoding")
+		return
+	}
+	name := firstNonEmpty(payload.Filename, "files.zip")
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	_, _ = w.Write(data)
+}
+
+func (d *Deps) handleServerFileExtractZip(w http.ResponseWriter, r *http.Request) {
+	server, targetPath, ok := d.parseFileUploadForm(w, r, "EXTRACT_ERROR")
+	if !ok {
+		return
+	}
+	file, _, err := r.FormFile("zipFile")
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, "EXTRACT_ERROR", "zipFile is required")
+		return
+	}
+	defer func() { _ = file.Close() }()
+	data, err := io.ReadAll(io.LimitReader(file, serverMaxUploadBytes))
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "EXTRACT_ERROR", "Failed to read ZIP")
+		return
+	}
+	enc := "base64"
+	b64 := base64.StdEncoding.EncodeToString(data)
+	clearExisting := r.FormValue("clearExisting") == "true"
+	result := d.Nodes.Manager().RequestNodeControl(r.Context(), server.NodeID,
+		controls.ExtractZip(&types.ExtractZipRequest{
+			ServerId: server.ID, TargetPath: targetPath, Content: &b64, Encoding: &enc, ClearExisting: &clearExisting,
+		}), 5*time.Minute, false)
+	if result == nil {
+		respondFileNodeUnavailable(w)
+		return
+	}
+	if !result.Success {
+		respond.Error(w, http.StatusInternalServerError, "EXTRACT_ERROR", firstNonEmpty(result.Error, "Failed to extract ZIP"))
+		return
+	}
+	d.auditServer(r, "file.extractZip", server.ID, map[string]any{
+		"serverName": server.Name, "targetPath": targetPath, "clearExisting": clearExisting,
+	})
+	respond.OK(w, "ZIP extracted successfully")
+}
+
 // RegisterServerFiles mounts /api/servers/{id}/files* and DELETE
 // /{id}/console (ports console.ts's router).
 func (d *Deps) RegisterServerFiles(r chi.Router) {
-	access := d.ServersAccess
 	files := d.Files
 	if files == nil {
 		files = filessvc.NewService(d.Nodes.Manager(), d.q())
 	}
 
-	loadServer := func(w http.ResponseWriter, r *http.Request) (db.Server, bool) {
-		id := chi.URLParam(r, "id")
-		server, err := d.q().GetServerByID(r.Context(), id)
-		if err != nil {
-			respond.NotFound(w, "Server")
-			return db.Server{}, false
-		}
-		return server, true
-	}
-
-	serversAudit := func(r *http.Request, action, resourceID string, details map[string]any) {
-		p := principal(r)
-		if p == nil {
-			return
-		}
-		d.Audit.FromRequest(r, p.UserID, p.Username, action, "servers", resourceID, details)
-	}
-
-	nodeUnavailable := func(w http.ResponseWriter) {
-		respond.Error(w, http.StatusInternalServerError, "FILE_NODE_UNAVAILABLE", "Node is unavailable for file operations")
-	}
-
 	// GET /api/servers/{id}/files
 	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.read")).Get("/{id}/files", func(w http.ResponseWriter, r *http.Request) {
-		server, ok := loadServer(w, r)
+		server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_VIEWER)
 		if !ok {
-			return
-		}
-		if !ensureServerAccess(w, r, access, server.ID, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_VIEWER) {
 			return
 		}
 		data, svcErr := files.List(r.Context(), server, r.URL.Query().Get("path"))
@@ -144,11 +405,8 @@ func (d *Deps) RegisterServerFiles(r chi.Router) {
 
 	// GET /api/servers/{id}/files/content
 	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.read")).Get("/{id}/files/content", func(w http.ResponseWriter, r *http.Request) {
-		server, ok := loadServer(w, r)
+		server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_VIEWER)
 		if !ok {
-			return
-		}
-		if !ensureServerAccess(w, r, access, server.ID, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_VIEWER) {
 			return
 		}
 		data, svcErr := files.Read(r.Context(), server, r.URL.Query().Get("path"))
@@ -161,14 +419,10 @@ func (d *Deps) RegisterServerFiles(r chi.Router) {
 
 	// PUT /api/servers/{id}/files/content
 	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.update")).Put("/{id}/files/content", func(w http.ResponseWriter, r *http.Request) {
-		server, ok := loadServer(w, r)
+		server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR)
 		if !ok {
 			return
 		}
-		if !ensureServerAccess(w, r, access, server.ID, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR) {
-			return
-		}
-
 		var body struct {
 			Path     string  `json:"path"`
 			Content  string  `json:"content"`
@@ -185,21 +439,16 @@ func (d *Deps) RegisterServerFiles(r chi.Router) {
 			handleServiceErr(w, svcErr)
 			return
 		}
-
-		serversAudit(r, "file.write", server.ID, map[string]any{"serverName": server.Name, "path": body.Path})
+		d.auditServer(r, "file.write", server.ID, map[string]any{"serverName": server.Name, "path": body.Path})
 		respond.OK(w, "File written successfully")
 	})
 
 	// POST /api/servers/{id}/files/directories
 	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.update")).Post("/{id}/files/directories", func(w http.ResponseWriter, r *http.Request) {
-		server, ok := loadServer(w, r)
+		server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR)
 		if !ok {
 			return
 		}
-		if !ensureServerAccess(w, r, access, server.ID, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR) {
-			return
-		}
-
 		var body struct {
 			Path string `json:"path"`
 		}
@@ -210,363 +459,62 @@ func (d *Deps) RegisterServerFiles(r chi.Router) {
 			handleServiceErr(w, svcErr)
 			return
 		}
-
-		serversAudit(r, "file.createDir", server.ID, map[string]any{"serverName": server.Name, "path": body.Path})
+		d.auditServer(r, "file.createDir", server.ID, map[string]any{"serverName": server.Name, "path": body.Path})
 		respond.OK(w, "Directory created successfully")
 	})
 
 	// POST /api/servers/{id}/files/move
 	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.update")).Post("/{id}/files/move", func(w http.ResponseWriter, r *http.Request) {
-		server, ok := loadServer(w, r)
-		if !ok {
-			return
-		}
-		if !ensureServerAccess(w, r, access, server.ID, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR) {
-			return
-		}
-
-		sourcePath, destPath, ok := decodeMovePaths(w, r)
-		if !ok {
-			return
-		}
-		if svcErr := files.Move(r.Context(), server, sourcePath, destPath); svcErr != nil {
-			handleServiceErr(w, svcErr)
-			return
-		}
-
-		serversAudit(r, "file.move", server.ID, map[string]any{
-			"serverName": server.Name, "sourcePath": sourcePath, "destPath": destPath,
-		})
-		respond.OK(w, "File moved successfully")
+		d.handleFileMoveOrCopy(w, r, func(server db.Server, src, dst string) *common.ServiceError {
+			return files.Move(r.Context(), server, src, dst)
+		}, "file.move", "File moved successfully")
 	})
 
 	// POST /api/servers/{id}/files/copy
 	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.update")).Post("/{id}/files/copy", func(w http.ResponseWriter, r *http.Request) {
-		server, ok := loadServer(w, r)
-		if !ok {
-			return
-		}
-		if !ensureServerAccess(w, r, access, server.ID, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR) {
-			return
-		}
-
-		sourcePath, destPath, ok := decodeMovePaths(w, r)
-		if !ok {
-			return
-		}
-		if svcErr := files.Copy(r.Context(), server, sourcePath, destPath); svcErr != nil {
-			handleServiceErr(w, svcErr)
-			return
-		}
-
-		serversAudit(r, "file.copy", server.ID, map[string]any{
-			"serverName": server.Name, "sourcePath": sourcePath, "destPath": destPath,
-		})
-		respond.OK(w, "File copied successfully")
+		d.handleFileMoveOrCopy(w, r, func(server db.Server, src, dst string) *common.ServiceError {
+			return files.Copy(r.Context(), server, src, dst)
+		}, "file.copy", "File copied successfully")
 	})
 
 	// DELETE /api/servers/{id}/files
 	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.update")).Delete("/{id}/files", func(w http.ResponseWriter, r *http.Request) {
-		server, ok := loadServer(w, r)
+		server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR)
 		if !ok {
 			return
 		}
-		if !ensureServerAccess(w, r, access, server.ID, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR) {
-			return
-		}
-		if svcErr := files.Delete(r.Context(), server, r.URL.Query().Get("path")); svcErr != nil {
+		filePath := r.URL.Query().Get("path")
+		if svcErr := files.Delete(r.Context(), server, filePath); svcErr != nil {
 			handleServiceErr(w, svcErr)
 			return
 		}
-
-		serversAudit(r, "file.delete", server.ID, map[string]any{
-			"serverName": server.Name, "path": r.URL.Query().Get("path"),
-		})
+		d.auditServer(r, "file.delete", server.ID, map[string]any{"serverName": server.Name, "path": filePath})
 		respond.OK(w, "File deleted successfully")
 	})
 
 	// POST /api/servers/{id}/files - multipart upload
-	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.update")).Post("/{id}/files", func(w http.ResponseWriter, r *http.Request) {
-		server, ok := loadServer(w, r)
-		if !ok {
-			return
-		}
-		if !ensureServerAccess(w, r, access, server.ID, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR) {
-			return
-		}
-		if rejectGroupManagedFiles(w, server) {
-			return
-		}
-		if err := r.ParseMultipartForm(serverMaxUploadBytes); err != nil {
-			respond.Error(w, http.StatusBadRequest, "UPLOAD_ERROR", "Failed to parse upload")
-			return
-		}
-		targetPath := strings.TrimSpace(r.FormValue("targetPath"))
-		if targetPath != "" && rejectUnsafeFilePath(w, targetPath) {
-			return
-		}
-		files := r.MultipartForm.File["files"]
-		if len(files) == 0 {
-			respond.Error(w, http.StatusBadRequest, "UPLOAD_ERROR", "No files provided")
-			return
-		}
-		var relativePaths []string
-		if raw := r.FormValue("relativePaths"); raw != "" {
-			_ = json.Unmarshal([]byte(raw), &relativePaths)
-		}
-		uploaded := make([]string, 0, len(files))
-		enc := "base64"
-		finalTrue := true
-		for i, fh := range files {
-			rel := fh.Filename
-			if i < len(relativePaths) && strings.TrimSpace(relativePaths[i]) != "" {
-				rel = relativePaths[i]
-			}
-			rel = filepath.ToSlash(rel)
-			dest := rel
-			if targetPath != "" {
-				dest = filepath.ToSlash(filepath.Join(targetPath, rel))
-			}
-			if rejectUnsafeFilePath(w, dest) {
-				return
-			}
-			src, err := fh.Open()
-			if err != nil {
-				respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", "Failed to read upload")
-				return
-			}
-			var offset int64
-			buf := make([]byte, serverUploadChunkSize)
-			for {
-				n, readErr := src.Read(buf)
-				if n > 0 {
-					chunk := buf[:n]
-					b64 := base64.StdEncoding.EncodeToString(chunk)
-					isFinal := readErr == io.EOF
-					finalFlag := isFinal
-					result := d.Nodes.Manager().RequestNodeControl(r.Context(), server.NodeID,
-						controls.WriteFileChunk(&types.WriteFileChunkRequest{
-							ServerId: server.ID, Path: dest, Offset: offset, Content: b64,
-							Encoding: &enc, Final: &finalFlag,
-						}), 2*time.Minute, false)
-					if result == nil {
-						_ = src.Close()
-						nodeUnavailable(w)
-						return
-					}
-					if !result.Success {
-						_ = src.Close()
-						respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", firstNonEmpty(result.Error, "Failed to upload file"))
-						return
-					}
-					offset += int64(n)
-				}
-				if readErr == io.EOF {
-					if offset == 0 {
-						// empty file
-						result := d.Nodes.Manager().RequestNodeControl(r.Context(), server.NodeID,
-							controls.WriteFileChunk(&types.WriteFileChunkRequest{
-								ServerId: server.ID, Path: dest, Offset: 0, Content: "",
-								Encoding: &enc, Final: &finalTrue,
-							}), 0, false)
-						if result == nil || !result.Success {
-							_ = src.Close()
-							if result == nil {
-								nodeUnavailable(w)
-							} else {
-								respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", firstNonEmpty(result.Error, "Failed to upload file"))
-							}
-							return
-						}
-					}
-					break
-				}
-				if readErr != nil {
-					_ = src.Close()
-					respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", "Failed to read upload")
-					return
-				}
-			}
-			_ = src.Close()
-			uploaded = append(uploaded, dest)
-		}
-		serversAudit(r, "file.upload", server.ID, map[string]any{"serverName": server.Name, "files": uploaded, "targetPath": targetPath})
-		respond.Success(w, map[string]any{"uploadedCount": len(uploaded), "uploadedFiles": uploaded})
-	})
+	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.update")).Post("/{id}/files", d.handleServerFileUpload)
 
 	// GET /api/servers/{id}/files/download
-	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.read")).Get("/{id}/files/download", func(w http.ResponseWriter, r *http.Request) {
-		server, ok := loadServer(w, r)
-		if !ok {
-			return
-		}
-		if !ensureServerAccess(w, r, access, server.ID, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_VIEWER) {
-			return
-		}
-		relativePath := r.URL.Query().Get("path")
-		if relativePath == "" {
-			validationFailed(w)
-			return
-		}
-		if rejectUnsafeFilePath(w, relativePath) {
-			return
-		}
-		var offset int64
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Disposition", `attachment; filename="`+filepath.Base(relativePath)+`"`)
-		for {
-			result := d.Nodes.Manager().RequestNodeControl(r.Context(), server.NodeID,
-				controls.ReadFileChunk(&types.ReadFileChunkRequest{
-					ServerId: server.ID, Path: relativePath, Offset: offset, Length: serverDownloadChunk,
-				}), 2*time.Minute, false)
-			if result == nil {
-				nodeUnavailable(w)
-				return
-			}
-			if !result.Success {
-				respond.Error(w, http.StatusInternalServerError, "FILE_DOWNLOAD_FAILED", firstNonEmpty(result.Error, "Failed to download file"))
-				return
-			}
-			var chunk fileChunkPayload
-			if err := json.Unmarshal(result.Data, &chunk); err != nil {
-				respond.Error(w, http.StatusInternalServerError, "FILE_DOWNLOAD_FAILED", "Invalid chunk payload")
-				return
-			}
-			if chunk.Content != "" {
-				data, err := base64.StdEncoding.DecodeString(chunk.Content)
-				if err != nil {
-					respond.Error(w, http.StatusInternalServerError, "FILE_DOWNLOAD_FAILED", "Invalid chunk encoding")
-					return
-				}
-				if _, err := w.Write(data); err != nil {
-					return
-				}
-			}
-			offset = chunk.Offset + chunk.Length
-			if chunk.EOF {
-				return
-			}
-		}
-	})
+	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.read")).Get("/{id}/files/download", d.handleServerFileDownload)
 
 	// POST /api/servers/{id}/files/download-zip
-	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.read")).Post("/{id}/files/download-zip", func(w http.ResponseWriter, r *http.Request) {
-		server, ok := loadServer(w, r)
-		if !ok {
-			return
-		}
-		if !ensureServerAccess(w, r, access, server.ID, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_VIEWER) {
-			return
-		}
-		var body struct {
-			Paths []string `json:"paths"`
-		}
-		if !decodeJSON(w, r, &body) || len(body.Paths) == 0 {
-			validationFailed(w)
-			return
-		}
-		for _, p := range body.Paths {
-			if rejectUnsafeFilePath(w, p) {
-				return
-			}
-		}
-		result := d.Nodes.Manager().RequestNodeControl(r.Context(), server.NodeID,
-			controls.CompressFiles(&types.CompressFilesRequest{ServerId: server.ID, Paths: body.Paths}), 5*time.Minute, false)
-		if result == nil {
-			nodeUnavailable(w)
-			return
-		}
-		if !result.Success {
-			respond.Error(w, http.StatusInternalServerError, "FILE_ZIP_FAILED", firstNonEmpty(result.Error, "Failed to create ZIP"))
-			return
-		}
-		var payload compressPayload
-		if err := json.Unmarshal(result.Data, &payload); err != nil {
-			respond.Error(w, http.StatusInternalServerError, "FILE_ZIP_FAILED", "Invalid ZIP payload")
-			return
-		}
-		data, err := base64.StdEncoding.DecodeString(payload.Content)
-		if err != nil {
-			respond.Error(w, http.StatusInternalServerError, "FILE_ZIP_FAILED", "Invalid ZIP encoding")
-			return
-		}
-		name := payload.Filename
-		if name == "" {
-			name = "files.zip"
-		}
-		w.Header().Set("Content-Type", "application/zip")
-		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
-		_, _ = w.Write(data)
-	})
+	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.read")).Post("/{id}/files/download-zip", d.handleServerFileDownloadZip)
 
 	// POST /api/servers/{id}/files/extract-zip
-	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.update")).Post("/{id}/files/extract-zip", func(w http.ResponseWriter, r *http.Request) {
-		server, ok := loadServer(w, r)
-		if !ok {
-			return
-		}
-		if !ensureServerAccess(w, r, access, server.ID, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR) {
-			return
-		}
-		if rejectGroupManagedFiles(w, server) {
-			return
-		}
-		if err := r.ParseMultipartForm(serverMaxUploadBytes); err != nil {
-			respond.Error(w, http.StatusBadRequest, "EXTRACT_ERROR", "Failed to parse upload")
-			return
-		}
-		targetPath := strings.TrimSpace(r.FormValue("targetPath"))
-		if targetPath != "" && rejectUnsafeFilePath(w, targetPath) {
-			return
-		}
-		file, _, err := r.FormFile("zipFile")
-		if err != nil {
-			respond.Error(w, http.StatusBadRequest, "EXTRACT_ERROR", "zipFile is required")
-			return
-		}
-		defer func() { _ = file.Close() }()
-		data, err := io.ReadAll(io.LimitReader(file, serverMaxUploadBytes))
-		if err != nil {
-			respond.Error(w, http.StatusInternalServerError, "EXTRACT_ERROR", "Failed to read ZIP")
-			return
-		}
-		enc := "base64"
-		b64 := base64.StdEncoding.EncodeToString(data)
-		clearExisting := r.FormValue("clearExisting") == "true"
-		result := d.Nodes.Manager().RequestNodeControl(r.Context(), server.NodeID,
-			controls.ExtractZip(&types.ExtractZipRequest{
-				ServerId: server.ID, TargetPath: targetPath, Content: &b64, Encoding: &enc, ClearExisting: &clearExisting,
-			}), 5*time.Minute, false)
-		if result == nil {
-			nodeUnavailable(w)
-			return
-		}
-		if !result.Success {
-			respond.Error(w, http.StatusInternalServerError, "EXTRACT_ERROR", firstNonEmpty(result.Error, "Failed to extract ZIP"))
-			return
-		}
-		serversAudit(r, "file.extractZip", server.ID, map[string]any{
-			"serverName": server.Name, "targetPath": targetPath, "clearExisting": clearExisting,
-		})
-		respond.OK(w, "ZIP extracted successfully")
-	})
+	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.update")).Post("/{id}/files/extract-zip", d.handleServerFileExtractZip)
 
 	// DELETE /api/servers/{id}/console - clear persisted console history.
 	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.update")).Delete("/{id}/console", func(w http.ResponseWriter, r *http.Request) {
-		server, ok := loadServer(w, r)
+		server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR)
 		if !ok {
 			return
 		}
-		if !ensureServerAccess(w, r, access, server.ID, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR) {
-			return
-		}
-
 		if err := d.Console.DeleteServerHistory(r.Context(), server.ID); err != nil {
 			respond.Error(w, http.StatusInternalServerError, "CONSOLE_CLEAR_ERROR", "Failed to clear console history")
 			return
 		}
-
-		serversAudit(r, "console.clear", server.ID, map[string]any{"serverName": server.Name})
+		d.auditServer(r, "console.clear", server.ID, map[string]any{"serverName": server.Name})
 		respond.OK(w, "Console history cleared")
 	})
 }

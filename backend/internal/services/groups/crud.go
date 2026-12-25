@@ -154,6 +154,89 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Data, *common.Ser
 	return data, nil
 }
 
+func mergeGroupScalingConfig(existing ScalingConfig, in *ScalingConfig, clearDrain bool) ScalingConfig {
+	merged := existing
+	merged.Enabled = in.Enabled
+	if in.MinInstances != 0 || existing.MinInstances != 0 {
+		merged.MinInstances = in.MinInstances
+	}
+	if in.MaxInstances != 0 {
+		merged.MaxInstances = in.MaxInstances
+	}
+	merged.MinNonEmpty = in.MinNonEmpty
+	merged.TargetPlayersPerServer = in.TargetPlayersPerServer
+	if in.ScalingMetric != "" {
+		merged.ScalingMetric = in.ScalingMetric
+	}
+	if in.ScaleUpThreshold != 0 {
+		merged.ScaleUpThreshold = in.ScaleUpThreshold
+	}
+	if in.ScaleDownThreshold != 0 {
+		merged.ScaleDownThreshold = in.ScaleDownThreshold
+	}
+	if in.EvaluationPeriod != 0 {
+		merged.EvaluationPeriod = in.EvaluationPeriod
+	}
+	if in.CooldownPeriod != 0 {
+		merged.CooldownPeriod = in.CooldownPeriod
+	}
+	if in.ScaleUpIncrement != 0 {
+		merged.ScaleUpIncrement = in.ScaleUpIncrement
+	}
+	if in.ScaleDownIncrement != 0 {
+		merged.ScaleDownIncrement = in.ScaleDownIncrement
+	}
+	if in.Schedule != nil {
+		merged.Schedule = in.Schedule
+	}
+	if in.LastScaleEvent != nil {
+		merged.LastScaleEvent = in.LastScaleEvent
+	}
+	if clearDrain {
+		merged.CapacityDrain = nil
+	}
+	return merged
+}
+
+func (s *Service) applyGroupScalingUpdate(ctx context.Context, id string, existingScalingRaw []byte, in UpdateInput, params *db.UpdateServerGroupFieldsParams) *common.ServiceError {
+	existingScaling := parseScalingJSON(existingScalingRaw)
+	if in.Scaling.CapacityDrain != nil && !in.ClearCapacityDrain {
+		return common.Err(
+			"Start capacity drain via POST /api/groups/:id/drain-capacity",
+			"CAPACITY_DRAIN_VIA_UPDATE",
+		)
+	}
+	merged := mergeGroupScalingConfig(existingScaling, in.Scaling, in.ClearCapacityDrain)
+	if err := ValidateScalingConfig(merged); err != nil {
+		return err
+	}
+	if merged.Enabled && !existingScaling.Enabled {
+		count, err := s.q.CountStaticGroupMembers(ctx, &id)
+		if err != nil {
+			return common.Err("Failed to update group", "UPDATE_ERROR")
+		}
+		if count > 0 {
+			return common.Err(
+				"Release static servers or move them out before enabling autoscale",
+				"GROUP_STATIC_MEMBERS_BLOCK_AUTOSCALE",
+			)
+		}
+	}
+	b := marshalScaling(merged)
+	if merged.Enabled && HasActiveCapacityDrain(b) {
+		return common.Err(
+			"Cancel capacity drain before resuming or enabling autoscaling",
+			"CAPACITY_DRAIN_IN_PROGRESS",
+		)
+	}
+	params.Scaling = b
+	if in.Status == nil {
+		st := resolveStatusForScaling(merged.Enabled)
+		params.Status = &st
+	}
+	return nil
+}
+
 // Update ports update.
 func (s *Service) Update(ctx context.Context, id string, in UpdateInput) (Data, *common.ServiceError) {
 	existing, err := s.q.GetServerGroupByID(ctx, id)
@@ -204,94 +287,19 @@ func (s *Service) Update(ctx context.Context, id string, in UpdateInput) (Data, 
 		if svcErr := s.topology.ValidateProxyServerID(ctx, in.ServerConfig["proxyServerId"]); svcErr != nil {
 			return Data{}, svcErr
 		}
-		b := marshalServerConfig(in.ServerConfig)
-		params.ServerConfig = b
+		params.ServerConfig = marshalServerConfig(in.ServerConfig)
 		hasUpdate = true
 	}
 	if in.NodeSelector != nil {
-		b := marshalNodeSelector(in.NodeSelector)
-		params.NodeSelector = b
+		params.NodeSelector = marshalNodeSelector(in.NodeSelector)
 		hasUpdate = true
 	}
 
 	if in.Scaling != nil {
-		existingScaling := parseScalingJSON(existing.Scaling)
-		if in.Scaling.CapacityDrain != nil && !in.ClearCapacityDrain {
-			return Data{}, common.Err(
-				"Start capacity drain via POST /api/groups/:id/drain-capacity",
-				"CAPACITY_DRAIN_VIA_UPDATE",
-			)
+		if svcErr := s.applyGroupScalingUpdate(ctx, id, existing.Scaling, in, &params); svcErr != nil {
+			return Data{}, svcErr
 		}
-		merged := existingScaling
-		merged.Enabled = in.Scaling.Enabled
-		if in.Scaling.MinInstances != 0 || existingScaling.MinInstances != 0 {
-			merged.MinInstances = in.Scaling.MinInstances
-		}
-		if in.Scaling.MaxInstances != 0 {
-			merged.MaxInstances = in.Scaling.MaxInstances
-		}
-		merged.MinNonEmpty = in.Scaling.MinNonEmpty
-		merged.TargetPlayersPerServer = in.Scaling.TargetPlayersPerServer
-		if in.Scaling.ScalingMetric != "" {
-			merged.ScalingMetric = in.Scaling.ScalingMetric
-		}
-		if in.Scaling.ScaleUpThreshold != 0 {
-			merged.ScaleUpThreshold = in.Scaling.ScaleUpThreshold
-		}
-		if in.Scaling.ScaleDownThreshold != 0 {
-			merged.ScaleDownThreshold = in.Scaling.ScaleDownThreshold
-		}
-		if in.Scaling.EvaluationPeriod != 0 {
-			merged.EvaluationPeriod = in.Scaling.EvaluationPeriod
-		}
-		if in.Scaling.CooldownPeriod != 0 {
-			merged.CooldownPeriod = in.Scaling.CooldownPeriod
-		}
-		if in.Scaling.ScaleUpIncrement != 0 {
-			merged.ScaleUpIncrement = in.Scaling.ScaleUpIncrement
-		}
-		if in.Scaling.ScaleDownIncrement != 0 {
-			merged.ScaleDownIncrement = in.Scaling.ScaleDownIncrement
-		}
-		if in.Scaling.Schedule != nil {
-			merged.Schedule = in.Scaling.Schedule
-		}
-		if in.Scaling.LastScaleEvent != nil {
-			merged.LastScaleEvent = in.Scaling.LastScaleEvent
-		}
-		if in.ClearCapacityDrain {
-			merged.CapacityDrain = nil
-		}
-
-		if err := ValidateScalingConfig(merged); err != nil {
-			return Data{}, err
-		}
-		enabled := merged.Enabled
-		if enabled && !existingScaling.Enabled {
-			count, err := s.q.CountStaticGroupMembers(ctx, &id)
-			if err != nil {
-				return Data{}, common.Err("Failed to update group", "UPDATE_ERROR")
-			}
-			if count > 0 {
-				return Data{}, common.Err(
-					"Release static servers or move them out before enabling autoscale",
-					"GROUP_STATIC_MEMBERS_BLOCK_AUTOSCALE",
-				)
-			}
-		}
-		if enabled && HasActiveCapacityDrain(marshalScaling(merged)) {
-			return Data{}, common.Err(
-				"Cancel capacity drain before resuming or enabling autoscaling",
-				"CAPACITY_DRAIN_IN_PROGRESS",
-			)
-		}
-		b := marshalScaling(merged)
-		params.Scaling = b
 		hasUpdate = true
-		if in.Status == nil {
-			st := resolveStatusForScaling(enabled)
-			params.Status = &st
-		}
 	}
 
 	if in.Status != nil {

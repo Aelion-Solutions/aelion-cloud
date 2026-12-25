@@ -204,6 +204,77 @@ type resolvedCreateInput struct {
 	maxRestarts     int32
 }
 
+func resolveCustomJarURL(software types.ServerSoftware, rawPtr *string) (*string, *common.ServiceError) {
+	raw := ""
+	if rawPtr != nil {
+		raw = strings.TrimSpace(*rawPtr)
+	}
+	if software == types.ServerSoftware_SERVER_SOFTWARE_CUSTOM {
+		if raw == "" {
+			return nil, common.Err("customJarUrl is required when software is custom", "VALIDATION_ERROR")
+		}
+		parsed, err := url.Parse(raw)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return nil, common.Err("customJarUrl must use http or https", "VALIDATION_ERROR")
+		}
+		if err := netutil.ValidatePublicHTTPURL(raw); err != nil {
+			return nil, common.Err("customJarUrl must not target private or local network addresses", "VALIDATION_ERROR")
+		}
+		return &raw, nil
+	}
+	if raw == "" {
+		return nil, nil
+	}
+	if err := netutil.ValidatePublicHTTPURL(raw); err != nil {
+		return nil, common.Err("customJarUrl must not target private or local network addresses", "VALIDATION_ERROR")
+	}
+	return &raw, nil
+}
+
+func resolveCreateResources(
+	in CreateInput, software types.ServerSoftware, template *db.GetTemplateDefaultsByIDRow, serverSettings map[string]any,
+) (memory int32, disk int64, cores float64, javaPath string, svcErr *common.ServiceError) {
+	maxMemory := int32(16384)
+	if v, ok := serverSettings["maxMemory"].(int); ok {
+		maxMemory = int32(v)
+	}
+	defaultJavaPath := "java"
+	if v, ok := serverSettings["defaultJavaPath"].(string); ok && strings.TrimSpace(v) != "" {
+		defaultJavaPath = strings.TrimSpace(v)
+	}
+	var overrides SoftwareStartingResourcesMap
+	if raw, ok := serverSettings["softwareStartingResources"].(map[string]any); ok {
+		overrides = ParseStartingResourcesOverrides(raw)
+	}
+	starting := StartingResourcesForSoftware(software, overrides)
+
+	memory, disk, cores = starting.Memory, starting.Disk, starting.Cores
+	if template != nil {
+		memory, disk, cores = template.DefaultRam, template.DefaultDisk, template.DefaultCores
+	}
+	if in.Memory != nil {
+		memory = *in.Memory
+	}
+	if in.Disk != nil {
+		disk = *in.Disk
+	}
+	if in.Cores != nil {
+		cores = *in.Cores
+	}
+	javaPath = defaultJavaPath
+	if in.JavaPath != nil && strings.TrimSpace(*in.JavaPath) != "" {
+		javaPath = strings.TrimSpace(*in.JavaPath)
+	}
+
+	if !isFinite(float64(memory)) || memory < 512 {
+		return 0, 0, 0, "", common.Err("Memory must be at least 512 MB", "VALIDATION_ERROR")
+	}
+	if memory > maxMemory {
+		return 0, 0, 0, "", common.Err(fmt.Sprintf("Memory cannot exceed %d MB", maxMemory), "VALIDATION_ERROR")
+	}
+	return memory, disk, cores, javaPath, nil
+}
+
 func (s *Service) resolveCreateInput(ctx context.Context, in CreateInput) (resolvedCreateInput, *common.ServiceError) {
 	software := types.ServerSoftware_SERVER_SOFTWARE_PAPER
 	if in.Software != nil {
@@ -219,8 +290,6 @@ func (s *Service) resolveCreateInput(ctx context.Context, in CreateInput) (resol
 	if version == "" {
 		version = serverguards.DefaultVersionForServerSoftware(software)
 	}
-
-	proxyMode := serverguards.SupportsProxyMode(software) && in.ProxyMode != nil && *in.ProxyMode
 
 	var template *db.GetTemplateDefaultsByIDRow
 	if in.TemplateID != nil && *in.TemplateID != "" {
@@ -238,83 +307,19 @@ func (s *Service) resolveCreateInput(ctx context.Context, in CreateInput) (resol
 	if err != nil {
 		return resolvedCreateInput{}, common.Err(err.Error(), "CREATE_ERROR")
 	}
-	maxMemory := int32(16384)
-	if v, ok := serverSettings["maxMemory"].(int); ok {
-		maxMemory = int32(v)
+	memory, disk, cores, javaPath, svcErr := resolveCreateResources(in, software, template, serverSettings)
+	if svcErr != nil {
+		return resolvedCreateInput{}, svcErr
 	}
-	defaultJavaPath := "java"
-	if v, ok := serverSettings["defaultJavaPath"].(string); ok && strings.TrimSpace(v) != "" {
-		defaultJavaPath = strings.TrimSpace(v)
-	}
-	var overrides SoftwareStartingResourcesMap
-	if raw, ok := serverSettings["softwareStartingResources"].(map[string]any); ok {
-		overrides = ParseStartingResourcesOverrides(raw)
-	}
-	starting := StartingResourcesForSoftware(software, overrides)
-
-	memory := starting.Memory
-	if template != nil {
-		memory = template.DefaultRam
-	}
-	if in.Memory != nil {
-		memory = *in.Memory
-	}
-	disk := starting.Disk
-	if template != nil {
-		disk = template.DefaultDisk
-	}
-	if in.Disk != nil {
-		disk = *in.Disk
-	}
-	cores := starting.Cores
-	if template != nil {
-		cores = template.DefaultCores
-	}
-	if in.Cores != nil {
-		cores = *in.Cores
-	}
-	javaPath := defaultJavaPath
-	if in.JavaPath != nil && strings.TrimSpace(*in.JavaPath) != "" {
-		javaPath = strings.TrimSpace(*in.JavaPath)
-	}
-
-	if !isFinite(float64(memory)) || memory < 512 {
-		return resolvedCreateInput{}, common.Err("Memory must be at least 512 MB", "VALIDATION_ERROR")
-	}
-	if memory > maxMemory {
-		return resolvedCreateInput{}, common.Err(fmt.Sprintf("Memory cannot exceed %d MB", maxMemory), "VALIDATION_ERROR")
-	}
-
-	var customJarURL *string
-	if software == types.ServerSoftware_SERVER_SOFTWARE_CUSTOM {
-		raw := ""
-		if in.CustomJarURL != nil {
-			raw = strings.TrimSpace(*in.CustomJarURL)
-		}
-		if raw == "" {
-			return resolvedCreateInput{}, common.Err("customJarUrl is required when software is custom", "VALIDATION_ERROR")
-		}
-		parsed, err := url.Parse(raw)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-			return resolvedCreateInput{}, common.Err("customJarUrl must use http or https", "VALIDATION_ERROR")
-		}
-		if err := netutil.ValidatePublicHTTPURL(raw); err != nil {
-			return resolvedCreateInput{}, common.Err("customJarUrl must not target private or local network addresses", "VALIDATION_ERROR")
-		}
-		customJarURL = &raw
-	} else if in.CustomJarURL != nil && strings.TrimSpace(*in.CustomJarURL) != "" {
-		trimmed := strings.TrimSpace(*in.CustomJarURL)
-		if err := netutil.ValidatePublicHTTPURL(trimmed); err != nil {
-			return resolvedCreateInput{}, common.Err("customJarUrl must not target private or local network addresses", "VALIDATION_ERROR")
-		}
-		customJarURL = &trimmed
+	customJarURL, svcErr := resolveCustomJarURL(software, in.CustomJarURL)
+	if svcErr != nil {
+		return resolvedCreateInput{}, svcErr
 	}
 
 	managementType := db.ServerManagementTypeSTANDALONE
 	if in.ManagementType != nil && *in.ManagementType == "GROUP" {
 		managementType = db.ServerManagementTypeGROUP
 	}
-
 	jvmArgs := in.JvmArgs
 	if jvmArgs == nil {
 		jvmArgs = []string{"-Xms512M"}
@@ -335,14 +340,10 @@ func (s *Service) resolveCreateInput(ctx context.Context, in CreateInput) (resol
 	if in.MaxPlayers != nil {
 		maxPlayers = *in.MaxPlayers
 	}
-	autoStart := in.AutoStart != nil && *in.AutoStart
-	autoStartOnBoot := in.AutoStartOnBoot != nil && *in.AutoStartOnBoot
-	restartOnCrash := in.RestartOnCrash != nil && *in.RestartOnCrash
 	maxRestarts := int32(3)
 	if in.MaxRestarts != nil {
 		maxRestarts = *in.MaxRestarts
 	}
-
 	var templateRev *int32
 	if template != nil {
 		rev := template.Revision
@@ -356,7 +357,7 @@ func (s *Service) resolveCreateInput(ctx context.Context, in CreateInput) (resol
 		managementType:  managementType,
 		software:        software,
 		version:         version,
-		proxyMode:       proxyMode,
+		proxyMode:       serverguards.SupportsProxyMode(software) && in.ProxyMode != nil && *in.ProxyMode,
 		port:            in.Port,
 		memory:          memory,
 		disk:            disk,
@@ -369,9 +370,9 @@ func (s *Service) resolveCreateInput(ctx context.Context, in CreateInput) (resol
 		jvmArgs:         jvmArgs,
 		serverArgs:      serverArgs,
 		environment:     environment,
-		autoStart:       autoStart,
-		autoStartOnBoot: autoStartOnBoot,
-		restartOnCrash:  restartOnCrash,
+		autoStart:       in.AutoStart != nil && *in.AutoStart,
+		autoStartOnBoot: in.AutoStartOnBoot != nil && *in.AutoStartOnBoot,
+		restartOnCrash:  in.RestartOnCrash != nil && *in.RestartOnCrash,
 		maxRestarts:     maxRestarts,
 	}, nil
 }
@@ -425,81 +426,113 @@ func computeNodeCapacity(r db.GetNodeWithResourcesByIDRow) nodeCapacity {
 	}
 }
 
-func (s *Service) Create(ctx context.Context, in CreateInput) (db.Server, *common.ServiceError) {
-	if strings.TrimSpace(in.Name) == "" {
-		return db.Server{}, common.Err("Name is required", "VALIDATION_ERROR")
-	}
-
-	resolved, svcErr := s.resolveCreateInput(ctx, in)
-	if svcErr != nil {
-		return db.Server{}, svcErr
-	}
-
-	if _, err := s.q.FindServerIDByName(ctx, resolved.name); err == nil {
-		return db.Server{}, common.Err("Server name already exists", "CONFLICT")
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
-	}
-
-	var candidates []db.GetNodeWithResourcesByIDRow
-	explicitNode := resolved.nodeID != nil && *resolved.nodeID != ""
-	if explicitNode {
-		row, err := s.q.GetNodeWithResourcesByID(ctx, *resolved.nodeID)
+func (s *Service) resolveCreateCandidateNodes(ctx context.Context, nodeID *string) ([]db.GetNodeWithResourcesByIDRow, bool, *common.ServiceError) {
+	if nodeID != nil && *nodeID != "" {
+		row, err := s.q.GetNodeWithResourcesByID(ctx, *nodeID)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return db.Server{}, common.Err("Node not found", "NOT_FOUND")
+			return nil, true, common.Err("Node not found", "NOT_FOUND")
 		}
 		if err != nil {
-			return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
+			return nil, true, common.Err(err.Error(), "CREATE_ERROR")
 		}
-		if !s.nodes.IsNodeConnected(*resolved.nodeID) {
-			return db.Server{}, common.Err("Node is not online", "NODE_OFFLINE")
+		if !s.nodes.IsNodeConnected(*nodeID) {
+			return nil, true, common.Err("Node is not online", "NODE_OFFLINE")
 		}
 		if row.IsDraining {
-			return db.Server{}, common.Err("Node is in draining mode", "NODE_DRAINING")
+			return nil, true, common.Err("Node is in draining mode", "NODE_DRAINING")
 		}
-		candidates = []db.GetNodeWithResourcesByIDRow{row}
+		return []db.GetNodeWithResourcesByIDRow{row}, true, nil
+	}
+
+	connected := s.nodes.ConnectedNodeIDs()
+	if len(connected) == 0 {
+		return nil, false, common.Err("No online nodes available for auto-selection", "NODE_OFFLINE")
+	}
+	resourceRows, err := s.q.ListNodesWithResourcesByIDs(ctx, connected)
+	if err != nil {
+		return nil, false, common.Err(err.Error(), "CREATE_ERROR")
+	}
+	candidates := make([]db.GetNodeWithResourcesByIDRow, 0, len(resourceRows))
+	for _, rr := range resourceRows {
+		candidates = append(candidates, db.GetNodeWithResourcesByIDRow{
+			IsDraining:                false,
+			ID:                        rr.ID,
+			NodeID:                    rr.NodeID,
+			TotalCpuCores:             rr.TotalCpuCores,
+			TotalMemoryMb:             rr.TotalMemoryMb,
+			TotalDiskMb:               rr.TotalDiskMb,
+			AllocatedCpuCores:         rr.AllocatedCpuCores,
+			AllocatedMemoryMb:         rr.AllocatedMemoryMb,
+			AllocatedDiskMb:           rr.AllocatedDiskMb,
+			MaxAllocatableCpuCores:    rr.MaxAllocatableCpuCores,
+			MaxAllocatableMemoryMb:    rr.MaxAllocatableMemoryMb,
+			MaxAllocatableDiskMb:      rr.MaxAllocatableDiskMb,
+			ReservedCpuCores:          rr.ReservedCpuCores,
+			ReservedMemoryMb:          rr.ReservedMemoryMb,
+			ReservedDiskMb:            rr.ReservedDiskMb,
+			AllowCpuOverallocation:    rr.AllowCpuOverallocation,
+			AllowMemoryOverallocation: rr.AllowMemoryOverallocation,
+			PortRangeStart:            rr.PortRangeStart,
+			PortRangeEnd:              rr.PortRangeEnd,
+			ReservedPorts:             rr.ReservedPorts,
+		})
+	}
+	if len(candidates) == 0 {
+		return nil, false, common.Err("No online nodes available for auto-selection", "NODE_OFFLINE")
+	}
+	return candidates, false, nil
+}
+
+func (s *Service) validatePlacementCandidate(
+	ctx context.Context, node db.GetNodeWithResourcesByIDRow, capacity nodeCapacity,
+	resolved resolvedCreateInput, requestedDisk int64, requestedCores float64, explicitNode bool,
+) (int32, bool, *common.ServiceError) {
+	failOrSkip := func(msg, code string) (int32, bool, *common.ServiceError) {
+		if explicitNode {
+			return 0, false, common.Err(msg, code)
+		}
+		return 0, false, nil
+	}
+	if float64(resolved.memory) > capacity.availableMemory {
+		return failOrSkip(fmt.Sprintf("Insufficient memory: requested %d MB, available %.0f MB", resolved.memory, capacity.availableMemory), "RESOURCE_VALIDATION_FAILED")
+	}
+	if requestedDisk > capacity.availableDisk {
+		return failOrSkip(fmt.Sprintf("Insufficient disk space: requested %d MB, available %d MB", requestedDisk, capacity.availableDisk), "RESOURCE_VALIDATION_FAILED")
+	}
+	if requestedCores > capacity.availableCores {
+		return failOrSkip(fmt.Sprintf("Insufficient CPU cores: requested %.1f, available %.1f", requestedCores, capacity.availableCores), "RESOURCE_VALIDATION_FAILED")
+	}
+
+	var port int32
+	if resolved.port != nil {
+		port = *resolved.port
 	} else {
-		connected := s.nodes.ConnectedNodeIDs()
-		if len(connected) == 0 {
-			return db.Server{}, common.Err("No online nodes available for auto-selection", "NODE_OFFLINE")
-		}
-		resourceRows, err := s.q.ListNodesWithResourcesByIDs(ctx, connected)
+		p, err := ports.FindAvailablePortForNode(ctx, s.q, node.NodeID)
 		if err != nil {
-			return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
+			return failOrSkip("No available ports on this node", "NO_AVAILABLE_PORTS")
 		}
-		for _, rr := range resourceRows {
-			candidates = append(candidates, db.GetNodeWithResourcesByIDRow{
-				IsDraining:                false,
-				ID:                        rr.ID,
-				NodeID:                    rr.NodeID,
-				TotalCpuCores:             rr.TotalCpuCores,
-				TotalMemoryMb:             rr.TotalMemoryMb,
-				TotalDiskMb:               rr.TotalDiskMb,
-				AllocatedCpuCores:         rr.AllocatedCpuCores,
-				AllocatedMemoryMb:         rr.AllocatedMemoryMb,
-				AllocatedDiskMb:           rr.AllocatedDiskMb,
-				MaxAllocatableCpuCores:    rr.MaxAllocatableCpuCores,
-				MaxAllocatableMemoryMb:    rr.MaxAllocatableMemoryMb,
-				MaxAllocatableDiskMb:      rr.MaxAllocatableDiskMb,
-				ReservedCpuCores:          rr.ReservedCpuCores,
-				ReservedMemoryMb:          rr.ReservedMemoryMb,
-				ReservedDiskMb:            rr.ReservedDiskMb,
-				AllowCpuOverallocation:    rr.AllowCpuOverallocation,
-				AllowMemoryOverallocation: rr.AllowMemoryOverallocation,
-				PortRangeStart:            rr.PortRangeStart,
-				PortRangeEnd:              rr.PortRangeEnd,
-				ReservedPorts:             rr.ReservedPorts,
-			})
-		}
-		if len(candidates) == 0 {
-			return db.Server{}, common.Err("No online nodes available for auto-selection", "NODE_OFFLINE")
+		port = p
+	}
+	if port < node.PortRangeStart || port > node.PortRangeEnd {
+		return failOrSkip(fmt.Sprintf("Port %d is outside allowed range (%d-%d)", port, node.PortRangeStart, node.PortRangeEnd), "RESOURCE_VALIDATION_FAILED")
+	}
+	for _, rp := range common.Int32sFromJSON(node.ReservedPorts) {
+		if rp == port {
+			return failOrSkip(fmt.Sprintf("Port %d is reserved on this node", port), "RESOURCE_VALIDATION_FAILED")
 		}
 	}
-
-	if explicitNode && len(candidates) == 0 {
-		return db.Server{}, common.Err("Node resources not configured", "RESOURCE_VALIDATION_FAILED")
+	if _, err := s.q.FindServerPortConflictOnNode(ctx, db.FindServerPortConflictOnNodeParams{NodeID: node.NodeID, Port: port}); err == nil {
+		return failOrSkip(fmt.Sprintf("Port %d is already in use on this node", port), "RESOURCE_VALIDATION_FAILED")
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, common.Err(err.Error(), "CREATE_ERROR")
 	}
+	return port, true, nil
+}
 
+func (s *Service) selectNodeAndPortForCreate(
+	ctx context.Context, candidates []db.GetNodeWithResourcesByIDRow,
+	resolved resolvedCreateInput, requestedDisk int64, requestedCores float64, explicitNode bool,
+) (string, int32, *common.ServiceError) {
 	type ranked struct {
 		node     db.GetNodeWithResourcesByIDRow
 		capacity nodeCapacity
@@ -515,97 +548,23 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Server, *commo
 		return rankedCandidates[i].capacity.bookedCores > rankedCandidates[j].capacity.bookedCores
 	})
 
-	requestedDisk := resolved.disk
-	if requestedDisk < 0 {
-		requestedDisk = 0
-	}
-	requestedCores := resolved.cores
-	if requestedCores < 0 {
-		requestedCores = 0
-	}
-
-	var selectedNode *db.GetNodeWithResourcesByIDRow
-	var selectedPort int32
 	for _, cand := range rankedCandidates {
-		node := cand.node
-		capacity := cand.capacity
-
-		if float64(resolved.memory) > capacity.availableMemory {
-			if explicitNode {
-				return db.Server{}, common.Err(fmt.Sprintf("Insufficient memory: requested %d MB, available %.0f MB", resolved.memory, capacity.availableMemory), "RESOURCE_VALIDATION_FAILED")
-			}
-			continue
+		port, ok, svcErr := s.validatePlacementCandidate(ctx, cand.node, cand.capacity, resolved, requestedDisk, requestedCores, explicitNode)
+		if svcErr != nil {
+			return "", 0, svcErr
 		}
-		if requestedDisk > capacity.availableDisk {
-			if explicitNode {
-				return db.Server{}, common.Err(fmt.Sprintf("Insufficient disk space: requested %d MB, available %d MB", requestedDisk, capacity.availableDisk), "RESOURCE_VALIDATION_FAILED")
-			}
-			continue
+		if ok {
+			return cand.node.NodeID, port, nil
 		}
-		if requestedCores > capacity.availableCores {
-			if explicitNode {
-				return db.Server{}, common.Err(fmt.Sprintf("Insufficient CPU cores: requested %.1f, available %.1f", requestedCores, capacity.availableCores), "RESOURCE_VALIDATION_FAILED")
-			}
-			continue
-		}
-
-		var port int32
-		if resolved.port != nil {
-			port = *resolved.port
-		} else {
-			p, err := ports.FindAvailablePortForNode(ctx, s.q, node.NodeID)
-			if err != nil {
-				if explicitNode {
-					return db.Server{}, common.Err("No available ports on this node", "NO_AVAILABLE_PORTS")
-				}
-				continue
-			}
-			port = p
-		}
-
-		if port < node.PortRangeStart || port > node.PortRangeEnd {
-			if explicitNode {
-				return db.Server{}, common.Err(fmt.Sprintf("Port %d is outside allowed range (%d-%d)", port, node.PortRangeStart, node.PortRangeEnd), "RESOURCE_VALIDATION_FAILED")
-			}
-			continue
-		}
-		reserved := common.Int32sFromJSON(node.ReservedPorts)
-		isReserved := false
-		for _, rp := range reserved {
-			if rp == port {
-				isReserved = true
-				break
-			}
-		}
-		if isReserved {
-			if explicitNode {
-				return db.Server{}, common.Err(fmt.Sprintf("Port %d is reserved on this node", port), "RESOURCE_VALIDATION_FAILED")
-			}
-			continue
-		}
-		if _, err := s.q.FindServerPortConflictOnNode(ctx, db.FindServerPortConflictOnNodeParams{NodeID: node.NodeID, Port: port}); err == nil {
-			if explicitNode {
-				return db.Server{}, common.Err(fmt.Sprintf("Port %d is already in use on this node", port), "RESOURCE_VALIDATION_FAILED")
-			}
-			continue
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
-		}
-
-		selectedNode = &node
-		selectedPort = port
-		break
 	}
-
-	if selectedNode == nil {
-		msg := "No online node has sufficient resources and available ports"
-		if explicitNode {
-			msg = "No valid placement found on the selected node"
-		}
-		return db.Server{}, common.Err(msg, "RESOURCE_VALIDATION_FAILED")
+	msg := "No online node has sufficient resources and available ports"
+	if explicitNode {
+		msg = "No valid placement found on the selected node"
 	}
-	resolvedNodeID := selectedNode.NodeID
+	return "", 0, common.Err(msg, "RESOURCE_VALIDATION_FAILED")
+}
 
+func (s *Service) createServerRowTx(ctx context.Context, resolved resolvedCreateInput, resolvedNodeID string, selectedPort int32, requestedDisk int64, requestedCores float64) (db.Server, *common.ServiceError) {
 	tx, err := s.st.Pool.Begin(ctx)
 	if err != nil {
 		return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
@@ -658,13 +617,45 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Server, *commo
 	if err != nil {
 		return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
 	}
-
 	if err := ports.EnsurePrimaryPortAllocation(ctx, qtx, row.ID, resolvedNodeID, selectedPort); err != nil {
 		return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
 	}
-
 	if err := tx.Commit(ctx); err != nil {
 		return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
+	}
+	return row, nil
+}
+
+func (s *Service) Create(ctx context.Context, in CreateInput) (db.Server, *common.ServiceError) {
+	if strings.TrimSpace(in.Name) == "" {
+		return db.Server{}, common.Err("Name is required", "VALIDATION_ERROR")
+	}
+
+	resolved, svcErr := s.resolveCreateInput(ctx, in)
+	if svcErr != nil {
+		return db.Server{}, svcErr
+	}
+
+	if _, err := s.q.FindServerIDByName(ctx, resolved.name); err == nil {
+		return db.Server{}, common.Err("Server name already exists", "CONFLICT")
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
+	}
+
+	candidates, explicitNode, svcErr := s.resolveCreateCandidateNodes(ctx, resolved.nodeID)
+	if svcErr != nil {
+		return db.Server{}, svcErr
+	}
+	requestedDisk := max(resolved.disk, 0)
+	requestedCores := math.Max(resolved.cores, 0)
+	resolvedNodeID, selectedPort, svcErr := s.selectNodeAndPortForCreate(ctx, candidates, resolved, requestedDisk, requestedCores, explicitNode)
+	if svcErr != nil {
+		return db.Server{}, svcErr
+	}
+
+	row, svcErr := s.createServerRowTx(ctx, resolved, resolvedNodeID, selectedPort, requestedDisk, requestedCores)
+	if svcErr != nil {
+		return db.Server{}, svcErr
 	}
 
 	seedTemplateID := resolved.templateID
@@ -674,21 +665,10 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Server, *commo
 		}
 	}
 
-	if in.SkipProvision {
-		s.fleet.PushFleetNotify(ctx, FleetNotifyEvent{
-			ID:      row.ID,
-			Name:    row.Name,
-			Status:  mappers.ServerStatusToJSON(mappers.ServerStatusFromDb(string(row.Status))),
-			GroupID: row.GroupID,
-			OwnerID: row.OwnerID,
-		})
-		s.resyncSftp(ctx, resolvedNodeID)
-		return row, nil
-	}
-
-	provisionErr := s.provisioner.StartProvision(ctx, row.ID, seedTemplateID)
-	if provisionErr == nil {
-		s.publisher.PublishServerCreated(row.ID)
+	if !in.SkipProvision {
+		if s.provisioner.StartProvision(ctx, row.ID, seedTemplateID) == nil {
+			s.publisher.PublishServerCreated(row.ID)
+		}
 	}
 
 	s.fleet.PushFleetNotify(ctx, FleetNotifyEvent{
@@ -698,7 +678,6 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Server, *commo
 		GroupID: row.GroupID,
 		OwnerID: row.OwnerID,
 	})
-
 	s.resyncSftp(ctx, resolvedNodeID)
 	return row, nil
 }

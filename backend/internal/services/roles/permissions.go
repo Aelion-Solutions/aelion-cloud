@@ -65,71 +65,74 @@ var permissionCategories = []permissionCategoryDef{
 	{Slug: "settings", Name: "Settings", Description: "System settings and configuration", Icon: "Settings", SortOrder: 80},
 }
 
-// permissionDefs ports PERMISSIONS from permission.ts exactly.
-var permissionDefs = []permissionDef{
-	// Servers
-	{Key: "servers.read", Resource: "servers", Action: "read", Label: "View Servers", Description: "View server list and details", Category: "servers", SortOrder: 10},
-	{Key: "servers.create", Resource: "servers", Action: "create", Label: "Create Servers", Description: "Create new servers", Category: "servers", SortOrder: 20},
-	{Key: "servers.update", Resource: "servers", Action: "update", Label: "Edit Servers", Description: "Modify server settings", Category: "servers", SortOrder: 30},
-	{Key: "servers.delete", Resource: "servers", Action: "delete", Label: "Delete Servers", Description: "Remove servers", Category: "servers", SortOrder: 40},
-	{Key: "servers.execute", Resource: "servers", Action: "execute", Label: "Control Servers", Description: "Start, stop, restart servers", Category: "servers", SortOrder: 50},
-	{Key: "servers.console", Resource: "servers", Action: "console", Label: "Access Console", Description: "View and send console commands", Category: "servers", SortOrder: 60},
-	{Key: "servers.files", Resource: "servers", Action: "files", Label: "Manage Files", Description: "Access server file manager", Category: "servers", SortOrder: 70},
-
-	// Server Groups
-	{Key: "server_groups.read", Resource: "server_groups", Action: "read", Label: "View Groups", Description: "View game server groups", Category: "server_groups", SortOrder: 10},
-	{Key: "server_groups.create", Resource: "server_groups", Action: "create", Label: "Create Groups", Description: "Create new groups", Category: "server_groups", SortOrder: 20},
-	{Key: "server_groups.update", Resource: "server_groups", Action: "update", Label: "Edit Groups", Description: "Modify group settings", Category: "server_groups", SortOrder: 30},
-	{Key: "server_groups.delete", Resource: "server_groups", Action: "delete", Label: "Delete Groups", Description: "Remove groups", Category: "server_groups", SortOrder: 40},
-
-	// Tags
-	{Key: "tags.read", Resource: "tags", Action: "read", Label: "View Tags", Description: "View organization tags", Category: "tags", SortOrder: 10},
-	{Key: "tags.create", Resource: "tags", Action: "create", Label: "Create Tags", Description: "Create organization tags", Category: "tags", SortOrder: 20},
-	{Key: "tags.update", Resource: "tags", Action: "update", Label: "Edit Tags", Description: "Modify tags and assignments", Category: "tags", SortOrder: 30},
-	{Key: "tags.delete", Resource: "tags", Action: "delete", Label: "Delete Tags", Description: "Remove organization tags", Category: "tags", SortOrder: 40},
-
-	// Nodes
-	{Key: "nodes.read", Resource: "nodes", Action: "read", Label: "View Nodes", Description: "View node list and status", Category: "nodes", SortOrder: 10},
-	{Key: "nodes.create", Resource: "nodes", Action: "create", Label: "Create Nodes", Description: "Register new nodes", Category: "nodes", SortOrder: 20},
-	{Key: "nodes.update", Resource: "nodes", Action: "update", Label: "Edit Nodes", Description: "Modify node settings", Category: "nodes", SortOrder: 30},
-	{Key: "nodes.delete", Resource: "nodes", Action: "delete", Label: "Delete Nodes", Description: "Remove nodes", Category: "nodes", SortOrder: 40},
-
-	// Templates
-	{Key: "templates.read", Resource: "templates", Action: "read", Label: "View Templates", Description: "View template list", Category: "templates", SortOrder: 10},
-	{Key: "templates.create", Resource: "templates", Action: "create", Label: "Create Templates", Description: "Create new templates", Category: "templates", SortOrder: 20},
-	{Key: "templates.update", Resource: "templates", Action: "update", Label: "Edit Templates", Description: "Modify templates", Category: "templates", SortOrder: 30},
-	{Key: "templates.delete", Resource: "templates", Action: "delete", Label: "Delete Templates", Description: "Remove templates", Category: "templates", SortOrder: 40},
-
-	// Users
-	{Key: "users.read", Resource: "users", Action: "read", Label: "View Users", Description: "View user list", Category: "users", SortOrder: 10},
-	{Key: "users.create", Resource: "users", Action: "create", Label: "Create Users", Description: "Create new users", Category: "users", SortOrder: 20},
-	{Key: "users.update", Resource: "users", Action: "update", Label: "Edit Users", Description: "Modify user settings", Category: "users", SortOrder: 30},
-	{Key: "users.delete", Resource: "users", Action: "delete", Label: "Delete Users", Description: "Remove users", Category: "users", SortOrder: 40},
-	{Key: "users.roles", Resource: "users", Action: "roles", Label: "Manage Roles", Description: "Create, edit, and assign roles", Category: "users", SortOrder: 50},
-
-	// API Keys
-	{Key: "api_keys.read", Resource: "api_keys", Action: "read", Label: "View Own Keys", Description: "View own personal API keys", Category: "api_keys", SortOrder: 10},
-	{Key: "api_keys.create", Resource: "api_keys", Action: "create", Label: "Create Own Keys", Description: "Generate own personal API keys", Category: "api_keys", SortOrder: 20},
-	{Key: "api_keys.delete", Resource: "api_keys", Action: "delete", Label: "Revoke Own Keys", Description: "Delete own personal API keys", Category: "api_keys", SortOrder: 30},
-	{Key: "api_keys.manage_all", Resource: "api_keys", Action: "manage_all", Label: "Manage All Keys (Admin)", Description: "View and manage ALL users' API keys", Category: "api_keys", SortOrder: 40},
-
-	// Jobs
-	{Key: "jobs.read", Resource: "jobs", Action: "read", Label: "View Own Jobs", Description: "View background jobs and progress for accessible actions", Category: "jobs", SortOrder: 10},
-	{Key: "jobs.read.all", Resource: "jobs", Action: "read_all", Label: "View All Jobs", Description: "View background jobs created by all users", Category: "jobs", SortOrder: 20},
-	{Key: "jobs.create", Resource: "jobs", Action: "create", Label: "Create Jobs", Description: "Create background jobs directly through the jobs API", Category: "jobs", SortOrder: 30},
-	{Key: "jobs.delete", Resource: "jobs", Action: "delete", Label: "Manage Jobs", Description: "Cancel, recover, and clear background jobs", Category: "jobs", SortOrder: 40},
-
-	// Logs
-	{Key: "logs.read", Resource: "logs", Action: "read", Label: "View Logs", Description: "Access system logs", Category: "logs", SortOrder: 10},
-	{Key: "logs.audit", Resource: "logs", Action: "audit", Label: "View Audit Trail", Description: "View security audit logs", Category: "logs", SortOrder: 20},
-	{Key: "logs.export", Resource: "logs", Action: "export", Label: "Export Logs", Description: "Download and export logs", Category: "logs", SortOrder: 30},
-
-	// Settings
-	{Key: "settings.read", Resource: "settings", Action: "read", Label: "View Settings", Description: "View system settings", Category: "settings", SortOrder: 10},
-	{Key: "settings.update", Resource: "settings", Action: "update", Label: "Edit Settings", Description: "Modify system settings", Category: "settings", SortOrder: 20},
-	{Key: "settings.branding", Resource: "settings", Action: "branding", Label: "Manage Branding", Description: "Customize appearance", Category: "settings", SortOrder: 30},
-	{Key: "settings.backup", Resource: "settings", Action: "backup", Label: "Backup & Restore", Description: "Create and restore backups", Category: "settings", SortOrder: 40},
+func buildPermissionDefs(specs [][4]string) []permissionDef {
+	out := make([]permissionDef, 0, len(specs))
+	orderByCategory := make(map[string]int32)
+	for _, s := range specs {
+		resource, action, label, desc := s[0], s[1], s[2], s[3]
+		key := resource + "." + action
+		if resource == "jobs" && action == "read_all" {
+			key = "jobs.read.all"
+		}
+		orderByCategory[resource] += 10
+		out = append(out, permissionDef{
+			Key:         key,
+			Resource:    resource,
+			Action:      action,
+			Label:       label,
+			Description: desc,
+			Category:    resource,
+			SortOrder:   orderByCategory[resource],
+		})
+	}
+	return out
 }
+
+func appendCRUDSpecs(dst [][4]string, resource, plural, viewDesc, createDesc, editDesc, deleteDesc string) [][4]string {
+	return append(dst,
+		[4]string{resource, "read", "View " + plural, viewDesc},
+		[4]string{resource, "create", "Create " + plural, createDesc},
+		[4]string{resource, "update", "Edit " + plural, editDesc},
+		[4]string{resource, "delete", "Delete " + plural, deleteDesc},
+	)
+}
+
+func initPermissionDefs() []permissionDef {
+	var specs [][4]string
+	specs = appendCRUDSpecs(specs, "servers", "Servers", "View server list and details", "Create new servers", "Modify server settings", "Remove servers")
+	specs = append(specs,
+		[4]string{"servers", "execute", "Control Servers", "Start, stop, restart servers"},
+		[4]string{"servers", "console", "Access Console", "View and send console commands"},
+		[4]string{"servers", "files", "Manage Files", "Access server file manager"},
+	)
+	specs = appendCRUDSpecs(specs, "server_groups", "Groups", "View game server groups", "Create new groups", "Modify group settings", "Remove groups")
+	specs = appendCRUDSpecs(specs, "tags", "Tags", "View organization tags", "Create organization tags", "Modify tags and assignments", "Remove organization tags")
+	specs = appendCRUDSpecs(specs, "nodes", "Nodes", "View node list and status", "Register new nodes", "Modify node settings", "Remove nodes")
+	specs = appendCRUDSpecs(specs, "templates", "Templates", "View template list", "Create new templates", "Modify templates", "Remove templates")
+	specs = appendCRUDSpecs(specs, "users", "Users", "View user list", "Create new users", "Modify user settings", "Remove users")
+	specs = append(specs,
+		[4]string{"users", "roles", "Manage Roles", "Create, edit, and assign roles"},
+		[4]string{"api_keys", "read", "View Own Keys", "View own personal API keys"},
+		[4]string{"api_keys", "create", "Create Own Keys", "Generate own personal API keys"},
+		[4]string{"api_keys", "delete", "Revoke Own Keys", "Delete own personal API keys"},
+		[4]string{"api_keys", "manage_all", "Manage All Keys (Admin)", "View and manage ALL users' API keys"},
+		[4]string{"jobs", "read", "View Own Jobs", "View background jobs and progress for accessible actions"},
+		[4]string{"jobs", "read_all", "View All Jobs", "View background jobs created by all users"},
+		[4]string{"jobs", "create", "Create Jobs", "Create background jobs directly through the jobs API"},
+		[4]string{"jobs", "delete", "Manage Jobs", "Cancel, recover, and clear background jobs"},
+		[4]string{"logs", "read", "View Logs", "Access system logs"},
+		[4]string{"logs", "audit", "View Audit Trail", "View security audit logs"},
+		[4]string{"logs", "export", "Export Logs", "Download and export logs"},
+		[4]string{"settings", "read", "View Settings", "View system settings"},
+		[4]string{"settings", "update", "Edit Settings", "Modify system settings"},
+		[4]string{"settings", "branding", "Manage Branding", "Customize appearance"},
+		[4]string{"settings", "backup", "Backup & Restore", "Create and restore backups"},
+	)
+	return buildPermissionDefs(specs)
+}
+
+// permissionDefs ports PERMISSIONS from permission.ts exactly.
+var permissionDefs = initPermissionDefs()
 
 var (
 	categoriesCacheMu sync.Mutex
