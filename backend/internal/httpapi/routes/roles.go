@@ -118,7 +118,8 @@ func (d *Deps) handleRoleUsersMutation(w http.ResponseWriter, r *http.Request, l
 	d.Audit.FromRequest(r, p.UserID, p.Username, auditAct, "roles", id, map[string]any{
 		"roleName": roleName, "userCount": count, "userIds": body.UserIDs,
 	})
-	log.Info(infoLog, "roleId", id, "roleName", roleName, "userCount", count, byKey, p.Username)
+	safeRoleID := strings.ReplaceAll(strings.ReplaceAll(id, "\r", ""), "\n", "")
+	log.Info(infoLog, "roleId", safeRoleID, "roleName", roleName, "userCount", count, byKey, p.Username)
 	respond.Success(w, map[string]any{
 		"message": fmt.Sprintf(msgFmt, count, roleName),
 		"count":   count,

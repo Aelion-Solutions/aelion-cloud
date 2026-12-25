@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -109,7 +110,9 @@ func (a *AutoScaler) TriggerForGroup(groupID, reason string) {
 		a.mu.Lock()
 		delete(a.pendingTerminalTriggers, groupID)
 		a.mu.Unlock()
-		a.svc.log.Info("Group scaler terminal trigger", "source", "server", "groupId", groupID, "reason", reason)
+		safeGroupID := strings.ReplaceAll(strings.ReplaceAll(groupID, "\r", ""), "\n", "")
+		safeReason := strings.ReplaceAll(strings.ReplaceAll(reason, "\r", ""), "\n", "")
+		a.svc.log.Info("Group scaler terminal trigger", "source", "server", "groupId", safeGroupID, "reason", safeReason)
 		a.evaluateGroupByID(context.Background(), groupID)
 	})
 	a.pendingTerminalTriggers[groupID] = timer

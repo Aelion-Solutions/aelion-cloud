@@ -124,7 +124,14 @@ func IsFilenameValid(filename string) bool {
 
 // IsPathSafe ports isPathSafe.
 func IsPathSafe(templateID, relativePath string) bool {
-	templateDir := filepath.Clean(filepath.Join(StorageDir, templateID))
+	if templateID == "" || strings.Contains(templateID, "..") || strings.ContainsAny(templateID, `/\`+"\x00") || filepath.Base(templateID) != templateID {
+		return false
+	}
+	storageRoot := filepath.Clean(StorageDir)
+	templateDir := filepath.Clean(filepath.Join(storageRoot, filepath.Base(templateID)))
+	if !strings.HasPrefix(templateDir, storageRoot+string(filepath.Separator)) {
+		return false
+	}
 	fullPath := filepath.Clean(filepath.Join(templateDir, relativePath))
 	return strings.HasPrefix(fullPath, templateDir+string(filepath.Separator)) || fullPath == templateDir
 }

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // BuildTemplateArchive returns a cached .archives/<checksum>.tar.gz path.
@@ -15,9 +16,28 @@ func BuildTemplateArchive(templateID, checksum string) (string, error) {
 	if checksum == "" {
 		return "", nil
 	}
-	templatePath := filepath.Join(StorageDir, templateID)
-	archiveDir := filepath.Join(templatePath, ".archives")
-	archivePath := filepath.Join(archiveDir, checksum+".tar.gz")
+	if templateID == "" || strings.Contains(templateID, "..") || strings.ContainsAny(templateID, `/\`+"\x00") || filepath.Base(templateID) != templateID {
+		return "", fmt.Errorf("invalid template id")
+	}
+	if strings.Contains(checksum, "..") || strings.ContainsAny(checksum, `/\`+"\x00") || filepath.Base(checksum) != checksum {
+		return "", fmt.Errorf("invalid template checksum")
+	}
+	rootAbs, err := filepath.Abs(StorageDir)
+	if err != nil {
+		return "", err
+	}
+	templatePath := filepath.Clean(filepath.Join(rootAbs, filepath.Base(templateID)))
+	if !strings.HasPrefix(templatePath, rootAbs+string(filepath.Separator)) {
+		return "", fmt.Errorf("invalid template path")
+	}
+	archiveDir := filepath.Clean(filepath.Join(templatePath, ".archives"))
+	if !strings.HasPrefix(archiveDir, templatePath+string(filepath.Separator)) {
+		return "", fmt.Errorf("invalid archive directory")
+	}
+	archivePath := filepath.Clean(filepath.Join(archiveDir, filepath.Base(checksum)+".tar.gz"))
+	if !strings.HasPrefix(archivePath, archiveDir+string(filepath.Separator)) {
+		return "", fmt.Errorf("invalid archive path")
+	}
 
 	if _, err := os.Stat(templatePath); err != nil {
 		return "", fmt.Errorf("template directory not found: %w", err)
@@ -46,7 +66,12 @@ func BuildTemplateArchive(templateID, checksum string) (string, error) {
 	gz := gzip.NewWriter(out)
 	tw := tar.NewWriter(gz)
 	for _, rel := range entries {
-		full := filepath.Join(templatePath, filepath.FromSlash(rel))
+		full := filepath.Clean(filepath.Join(templatePath, filepath.FromSlash(rel)))
+		if !strings.HasPrefix(full, templatePath+string(filepath.Separator)) {
+			_ = tw.Close()
+			_ = gz.Close()
+			return "", fmt.Errorf("invalid archive entry path")
+		}
 		info, err := os.Stat(full)
 		if err != nil {
 			_ = tw.Close()
@@ -93,7 +118,15 @@ func BuildTemplateArchive(templateID, checksum string) (string, error) {
 }
 
 func collectArchiveEntries(templatePath, relativePath string) ([]string, error) {
-	entries, err := os.ReadDir(templatePath)
+	rootAbs, err := filepath.Abs(StorageDir)
+	if err != nil {
+		return nil, err
+	}
+	cleanDir, err := filepath.Abs(templatePath)
+	if err != nil || !strings.HasPrefix(cleanDir, rootAbs+string(filepath.Separator)) {
+		return nil, fmt.Errorf("invalid template path")
+	}
+	entries, err := os.ReadDir(cleanDir)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +142,7 @@ func collectArchiveEntries(templatePath, relativePath string) ([]string, error) 
 		rel = filepath.ToSlash(rel)
 		if entry.IsDir() {
 			out = append(out, rel)
-			nested, err := collectArchiveEntries(filepath.Join(templatePath, entry.Name()), rel)
+			nested, err := collectArchiveEntries(filepath.Join(cleanDir, entry.Name()), rel)
 			if err != nil {
 				return nil, err
 			}

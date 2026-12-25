@@ -454,7 +454,14 @@ func (s *Service) GetDownloadPath(_ context.Context, id, filePath string) (strin
 	if !IsPathSafe(id, filePath) {
 		return "", common.Err("Invalid file path", "INVALID_PATH")
 	}
-	full := filepath.Join(StorageDir, id, filepath.FromSlash(filePath))
+	rootAbs, err := filepath.Abs(StorageDir)
+	if err != nil {
+		return "", common.Err("Invalid file path", "INVALID_PATH")
+	}
+	full := filepath.Clean(filepath.Join(rootAbs, filepath.Base(id), filepath.FromSlash(filePath)))
+	if !strings.HasPrefix(full, rootAbs+string(filepath.Separator)) {
+		return "", common.Err("Invalid file path", "INVALID_PATH")
+	}
 	if _, err := os.Stat(full); err != nil {
 		return "", common.Err("File not found", "NOT_FOUND")
 	}
