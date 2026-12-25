@@ -246,6 +246,9 @@ func (d *Deps) handleTwoFactorDisable(log *slog.Logger) http.HandlerFunc {
 			respond.Error(w, http.StatusInternalServerError, "2FA_DISABLE_ERROR", "Failed to disable 2FA")
 			return
 		}
+		if d.Users != nil {
+			d.Users.InvalidateUserAuth(r.Context(), user.ID)
+		}
 		log.Info(fmt.Sprintf("2FA disabled for user %s", user.Username))
 		respond.OK(w, "2FA has been disabled")
 	}
@@ -349,13 +352,14 @@ func (d *Deps) consumeTwoFactorBackupCode(r *http.Request, user db.User, normali
 // RegisterTwoFactor mounts /api/2fa (ports routes/two-factor.ts).
 func (d *Deps) RegisterTwoFactor(r chi.Router) {
 	log := applog.With("api")
+	d.Auth.AttachRedis(d.Redis)
 
 	r.Route("/2fa", func(r chi.Router) {
-		r.With(d.Auth.Authenticate).Get("/status", d.handleTwoFactorStatus)
-		r.With(d.Auth.Authenticate).Post("/setup", d.handleTwoFactorSetup(log))
-		r.With(d.Auth.Authenticate).Post("/verify", d.handleTwoFactorVerify(log))
-		r.With(d.Auth.Authenticate).Post("/disable", d.handleTwoFactorDisable(log))
-		r.With(d.Auth.Authenticate).Post("/regenerate-backup", d.handleTwoFactorRegenerateBackup(log))
+		r.With(d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Get("/status", d.handleTwoFactorStatus)
+		r.With(d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Post("/setup", d.handleTwoFactorSetup(log))
+		r.With(d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Post("/verify", d.handleTwoFactorVerify(log))
+		r.With(d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Post("/disable", d.handleTwoFactorDisable(log))
+		r.With(d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Post("/regenerate-backup", d.handleTwoFactorRegenerateBackup(log))
 		r.With(d.RateLimit.Auth()).Post("/validate", d.handleTwoFactorValidate(log))
 	})
 }

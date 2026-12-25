@@ -40,11 +40,18 @@ type SessionInfo struct {
 	ExpiresAt  string  `json:"expiresAt"`
 }
 
+const (
+	sessionRememberKeyPrefix = "session:remember:"
+	errCodeAccountDisabled   = "ACCOUNT_DISABLED"
+	errMsgAccountDisabled    = "Account is disabled"
+)
+
 // RefreshResult mirrors RefreshAccessTokenResult.
 type RefreshResult struct {
 	AccessToken        string
 	RefreshToken       string
 	RefreshTokenExpiry time.Time
+	RememberMe         bool
 }
 
 func generateRefreshToken() string {
@@ -87,11 +94,36 @@ func (s *Service) signAccessTokenFor(ctx context.Context, user db.User, roleSlug
 		Username:    user.Username,
 		Role:        roleSlug,
 		Permissions: permissions,
+		AuthVersion: auth.UserAuthVersion(ctx, s.rdb, user.ID),
 	}
 	if user.RoleID != nil {
 		claims.RoleID = *user.RoleID
 	}
 	return auth.SignAccessToken(s.cfg.JWT.Secret, claims, s.accessTokenLifetime)
+}
+
+func (s *Service) setSessionRememberMe(ctx context.Context, familyID string, rememberMe bool, ttl time.Duration) {
+	if s.rdb == nil || familyID == "" || ttl <= 0 {
+		return
+	}
+	val := "0"
+	if rememberMe {
+		val = "1"
+	}
+	_ = s.rdb.Set(ctx, sessionRememberKeyPrefix+familyID, val, ttl).Err()
+}
+
+func (s *Service) isSessionRemembered(ctx context.Context, tokenRecord db.RefreshToken) bool {
+	if s.rdb != nil && tokenRecord.FamilyID != "" {
+		if val, err := s.rdb.Get(ctx, sessionRememberKeyPrefix+tokenRecord.FamilyID).Result(); err == nil {
+			return val == "1"
+		}
+	}
+	if !tokenRecord.CreatedAt.IsZero() {
+		sessionWindow := s.refreshTokenExpiry(ctx, false)
+		return tokenRecord.ExpiresAt.Sub(tokenRecord.CreatedAt) > sessionWindow+time.Minute
+	}
+	return false
 }
 
 func (s *Service) issueAccessToken(ctx context.Context, user db.User) (string, error) {
@@ -130,6 +162,9 @@ func (s *Service) CreateSession(ctx context.Context, userID, userAgent, ipAddres
 		s.log.Error("Create session error", "error", err)
 		return nil, common.Err("Failed to create session", "CREATE_SESSION_ERROR")
 	}
+	if !user.IsActive {
+		return nil, common.Err(errMsgAccountDisabled, errCodeAccountDisabled)
+	}
 
 	accessToken, err := s.issueAccessToken(ctx, user)
 	if err != nil {
@@ -158,6 +193,7 @@ func (s *Service) CreateSession(ctx context.Context, userID, userAgent, ipAddres
 		s.log.Error("Create session error", "error", err)
 		return nil, common.Err("Failed to create session", "CREATE_SESSION_ERROR")
 	}
+	s.setSessionRememberMe(ctx, familyID, rememberMe, expiry.Sub(now))
 
 	if err := s.q.UpdateUserLastLogin(ctx, db.UpdateUserLastLoginParams{ID: user.ID, LastLogin: &now}); err != nil {
 		s.log.Error("Create session error", "error", err)
@@ -204,8 +240,17 @@ func (s *Service) RefreshAccessToken(ctx context.Context, refreshToken string) (
 
 	user, err := s.q.GetUserByID(ctx, tokenRecord.UserID)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			s.InvalidateUserAuth(ctx, tokenRecord.UserID)
+			return nil, common.Err(errMsgAccountDisabled, errCodeAccountDisabled)
+		}
 		s.log.Error("Refresh token error", "error", err)
 		return nil, common.Err("Failed to refresh token", "REFRESH_TOKEN_ERROR")
+	}
+	if !user.IsActive {
+		s.InvalidateUserAuth(ctx, user.ID)
+		s.log.Warn("Refresh token rejected for disabled account", "userId", user.ID)
+		return nil, common.Err(errMsgAccountDisabled, errCodeAccountDisabled)
 	}
 	accessToken, err := s.issueAccessToken(ctx, user)
 	if err != nil {
@@ -229,6 +274,7 @@ func (s *Service) RefreshAccessToken(ctx context.Context, refreshToken string) (
 		AccessToken:        accessToken,
 		RefreshToken:       nextRefreshToken,
 		RefreshTokenExpiry: tokenRecord.ExpiresAt,
+		RememberMe:         s.isSessionRemembered(ctx, tokenRecord),
 	}, nil
 }
 
@@ -309,11 +355,44 @@ func (s *Service) RevokeSession(ctx context.Context, sessionID, userID string) *
 	return nil
 }
 
+// RevokeTokenForUser revokes a raw refresh token only when it belongs to userID.
+func (s *Service) RevokeTokenForUser(ctx context.Context, userID, token string) *common.ServiceError {
+	if token == "" {
+		return nil
+	}
+	record, err := s.q.GetRefreshTokenByToken(ctx, hashRefreshToken(token))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return common.Err("Token not found", "TOKEN_NOT_FOUND")
+		}
+		s.log.Error("Revoke token error", "error", err)
+		return common.Err("Failed to revoke token", "REVOKE_TOKEN_ERROR")
+	}
+	if record.UserID != userID {
+		return common.Err("Token not found", "TOKEN_NOT_FOUND")
+	}
+	return s.RevokeToken(ctx, token)
+}
+
 // RevokeAllSessions ports revokeAllSessions.
 func (s *Service) RevokeAllSessions(ctx context.Context, userID string) *common.ServiceError {
 	if err := s.q.RevokeAllUserTokens(ctx, userID); err != nil {
 		s.log.Error("Revoke all sessions error", "error", err)
 		return common.Err("Failed to revoke all sessions", "REVOKE_ALL_SESSIONS_ERROR")
 	}
+	auth.RevokeUserAuth(ctx, s.rdb, userID)
 	return nil
+}
+
+// InvalidateUserAuth revokes all refresh tokens and immediately invalidates
+// all existing JWT access tokens for userID (called on account disable,
+// deletion, password change/reset, role/permission change, and 2FA disable).
+func (s *Service) InvalidateUserAuth(ctx context.Context, userID string) {
+	if userID == "" {
+		return
+	}
+	if err := s.q.RevokeAllUserTokens(ctx, userID); err != nil {
+		s.log.Error("Failed to revoke user refresh tokens", "userId", userID, "error", err)
+	}
+	auth.RevokeUserAuth(ctx, s.rdb, userID)
 }

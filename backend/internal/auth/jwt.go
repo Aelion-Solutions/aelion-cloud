@@ -21,6 +21,8 @@ type Claims struct {
 	RoleID      string   `json:"roleId,omitempty"`
 	Permissions []string `json:"permissions,omitempty"`
 	SessionID   string   `json:"sessionId,omitempty"`
+	Type        string   `json:"type,omitempty"`
+	AuthVersion int64    `json:"av,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -29,6 +31,9 @@ var ErrTokenExpired = errors.New("token expired")
 // SignAccessToken issues an HS256 JWT with the given lifetime.
 func SignAccessToken(secret string, claims Claims, lifetime time.Duration) (string, error) {
 	now := time.Now()
+	if claims.Type == "" {
+		claims.Type = "access"
+	}
 	claims.IssuedAt = jwt.NewNumericDate(now)
 	claims.ExpiresAt = jwt.NewNumericDate(now.Add(lifetime))
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -50,6 +55,12 @@ func VerifyAccessToken(secret, tokenString string) (*Claims, error) {
 			return nil, ErrTokenExpired
 		}
 		return nil, err
+	}
+	if strings.TrimSpace(claims.UserID) == "" {
+		return nil, errors.New("token missing userId")
+	}
+	if claims.Type != "" && claims.Type != "access" {
+		return nil, fmt.Errorf("unexpected token type %q", claims.Type)
 	}
 	return claims, nil
 }

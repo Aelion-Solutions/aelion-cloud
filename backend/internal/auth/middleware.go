@@ -7,10 +7,12 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/audit"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
@@ -51,25 +53,58 @@ func FromContext(ctx context.Context) *Principal {
 
 // Middleware provides Authenticate / Authorize, porting middleware/auth.ts.
 type Middleware struct {
-	cfg   *config.Config
-	q     *db.Queries
-	roles *roles.Service
-	audit *audit.Logger
-	log   *slog.Logger
+	cfg           *config.Config
+	q             *db.Queries
+	mu            sync.RWMutex
+	rdb           *redis.Client
+	strictDBCheck bool
+	roles         *roles.Service
+	audit         *audit.Logger
+	log           *slog.Logger
 
 	// AccessTokenLifetime is derived from JWT_EXPIRES_IN.
 	AccessTokenLifetime time.Duration
 }
 
 func NewMiddleware(cfg *config.Config, st *store.Store, rolesSvc *roles.Service, auditLog *audit.Logger) *Middleware {
+	var q *db.Queries
+	if st != nil {
+		q = st.Queries
+	}
+	strict := cfg != nil && cfg.Server.Env != config.EnvTest && cfg.Server.Env != ""
+	if strict && q != nil {
+		RegisterProcessQueries(q)
+	}
 	return &Middleware{
 		cfg:                 cfg,
-		q:                   st.Queries,
+		q:                   q,
+		strictDBCheck:       strict,
 		roles:               rolesSvc,
 		audit:               auditLog,
 		log:                 applog.With("auth"),
 		AccessTokenLifetime: ParseLifetime(cfg.JWT.ExpiresIn, 15*time.Minute),
 	}
+}
+
+// AttachRedis wires a Redis client for immediate cross-request JWT revocation
+// checks without altering NewMiddleware's constructor signature.
+func (m *Middleware) AttachRedis(rdb *redis.Client) {
+	if m == nil || rdb == nil {
+		return
+	}
+	m.mu.Lock()
+	m.rdb = rdb
+	strict := m.strictDBCheck
+	m.mu.Unlock()
+	if strict {
+		RegisterProcessRedis(rdb)
+	}
+}
+
+func (m *Middleware) redisClient() *redis.Client {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.rdb
 }
 
 // Authenticate validates identity via API key (X-API-Key) or JWT bearer
@@ -97,6 +132,10 @@ func (m *Middleware) Authenticate(next http.Handler) http.Handler {
 			respond.Error(w, http.StatusUnauthorized, "INVALID_TOKEN", "Invalid access token")
 			return
 		}
+		if err := ValidateJWTStatus(r.Context(), claims, m.q, m.redisClient(), m.strictDBCheck); err != nil {
+			m.writeJWTStatusError(w, r, err)
+			return
+		}
 		principal := &Principal{
 			UserID:      claims.UserID,
 			Username:    claims.Username,
@@ -106,6 +145,59 @@ func (m *Middleware) Authenticate(next http.Handler) http.Handler {
 			Method:      MethodJWT,
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, principal)))
+	})
+}
+
+func (m *Middleware) writeJWTStatusError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, ErrUserInactive):
+		respond.Error(w, http.StatusUnauthorized, "USER_INACTIVE", "User account is inactive")
+	case errors.Is(err, ErrTokenRevoked):
+		respond.Error(w, http.StatusUnauthorized, "TOKEN_REVOKED", "Access token has been revoked")
+	default:
+		m.log.Error("JWT status verification error", "error", err, "requestId", middleware.GetReqID(r.Context()))
+		respond.Error(w, http.StatusInternalServerError, "AUTH_ERROR", "Authentication failed")
+	}
+}
+
+// RequireInteractiveSession rejects non-JWT authentication (such as API keys)
+// on sensitive self-service endpoints like SFTP credential management, 2FA
+// configuration, password/email/avatar updates, and session management.
+func (m *Middleware) RequireInteractiveSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		principal := FromContext(r.Context())
+		if principal == nil {
+			respond.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
+			return
+		}
+		if principal.Method != MethodJWT {
+			if m.audit != nil {
+				m.audit.Log(audit.Entry{
+					UserID:   principal.UserID,
+					Username: principal.Username,
+					Action:   "access_violation",
+					Resource: resourceFromPath(r.URL.Path),
+					Details: map[string]any{
+						"method":     r.Method,
+						"path":       auditRequestPath(r),
+						"authMethod": string(principal.Method),
+						"reason":     "interactive session required",
+					},
+					IPAddress: ClientIP(r),
+					UserAgent: r.UserAgent(),
+				})
+			}
+			m.log.Warn("Interactive session required; API key rejected",
+				"userId", principal.UserID,
+				"username", principal.Username,
+				"path", r.URL.Path,
+				"method", r.Method,
+				"requestId", middleware.GetReqID(r.Context()),
+			)
+			respond.Error(w, http.StatusForbidden, "FORBIDDEN", "This endpoint requires an interactive session and cannot be accessed with an API key")
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -147,7 +239,6 @@ func (m *Middleware) authenticateWithAPIKey(w http.ResponseWriter, r *http.Reque
 	}
 
 	keyPermissions := common.StringsFromJSON(keyRecord.Permissions)
-	userPermissions := common.StringsFromJSON(user.Permissions)
 	roleSlug := ""
 	if user.RoleSlug != nil {
 		roleSlug = *user.RoleSlug
@@ -157,19 +248,9 @@ func (m *Middleware) authenticateWithAPIKey(w http.ResponseWriter, r *http.Reque
 		roleID = *user.RoleID
 	}
 
-	permissions := keyPermissions
-	if len(keyPermissions) == 0 || IsLegacyAPIKeyPermissions(keyPermissions) {
-		roleRef := roleID
-		if roleRef == "" {
-			roleRef = roleSlug
-		}
-		permissions, err = m.roles.EffectivePermissions(ctx, roleRef, userPermissions)
-		if err != nil {
-			m.log.Error("API key authentication error", "error", err, "requestId", middleware.GetReqID(ctx))
-			respond.Error(w, http.StatusInternalServerError, "AUTH_ERROR", "Authentication failed")
-			return
-		}
-	}
+	// Fail closed: an API key with empty or legacy non-dotted permissions
+	// receives ZERO permissions instead of inheriting the owner's role.
+	permissions := filterExplicitAPIKeyPermissions(keyPermissions)
 
 	principal := &Principal{
 		UserID:      user.ID,
@@ -180,6 +261,17 @@ func (m *Middleware) authenticateWithAPIKey(w http.ResponseWriter, r *http.Reque
 		Method:      MethodAPIKey,
 	}
 	next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, ctxKey{}, principal)))
+}
+
+func filterExplicitAPIKeyPermissions(perms []string) []string {
+	out := make([]string, 0, len(perms))
+	for _, perm := range perms {
+		p := strings.TrimSpace(perm)
+		if p == "*" || strings.Contains(p, ".") {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // Authorize checks required permissions after Authenticate, mirroring the TS
@@ -228,23 +320,25 @@ func (m *Middleware) Authorize(requiredPermissions ...string) func(http.Handler)
 			allPermissions := UnionPermissions(rolePermissions, userPermissions)
 
 			if !HasAllPermissions(normalized, allPermissions) {
-				m.audit.Log(audit.Entry{
-					UserID:   principal.UserID,
-					Username: principal.Username,
-					Action:   "access_violation",
-					Resource: resourceFromPath(r.URL.Path),
-					Details: map[string]any{
-						"method":              r.Method,
-						"path":                auditRequestPath(r),
-						"requiredPermissions": normalized,
-						"userPermissions":     userPermissions,
-						"rolePermissions":     rolePermissions,
-						"combinedPermissions": allPermissions,
-						"userRole":            principal.Role,
-					},
-					IPAddress: ClientIP(r),
-					UserAgent: r.UserAgent(),
-				})
+				if m.audit != nil {
+					m.audit.Log(audit.Entry{
+						UserID:   principal.UserID,
+						Username: principal.Username,
+						Action:   "access_violation",
+						Resource: resourceFromPath(r.URL.Path),
+						Details: map[string]any{
+							"method":              r.Method,
+							"path":                auditRequestPath(r),
+							"requiredPermissions": normalized,
+							"userPermissions":     userPermissions,
+							"rolePermissions":     rolePermissions,
+							"combinedPermissions": allPermissions,
+							"userRole":            principal.Role,
+						},
+						IPAddress: ClientIP(r),
+						UserAgent: r.UserAgent(),
+					})
+				}
 				m.log.Warn("Permission denied",
 					"userId", principal.UserID,
 					"username", principal.Username,

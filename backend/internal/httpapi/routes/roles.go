@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -62,6 +63,41 @@ func (d *Deps) loadRoleByIDOrRespond(w http.ResponseWriter, r *http.Request, log
 	return role, true
 }
 
+func (d *Deps) authorizeRoleUsersMutation(w http.ResponseWriter, r *http.Request, log *slog.Logger, id string, userIDs []string, assign bool) (*roles.Role, bool) {
+	role, ok := d.loadRoleByIDOrRespond(w, r, log, id)
+	if !ok || !d.checkRoleHierarchy(w, r, role.Hierarchy) {
+		return nil, false
+	}
+	seen := make(map[string]struct{}, len(userIDs))
+	for _, uid := range userIDs {
+		if _, dup := seen[uid]; dup {
+			continue
+		}
+		seen[uid] = struct{}{}
+		if !d.checkOutranksUser(w, r, uid) {
+			return nil, false
+		}
+	}
+	if assign != isAdminRole(role) && !d.checkNotRemovingLastActiveAdmin(w, r, userIDs) {
+		return nil, false
+	}
+	return role, true
+}
+
+func (d *Deps) invalidateRoleMutationUsers(ctx context.Context, userIDs []string) {
+	if d.Users == nil {
+		return
+	}
+	seen := make(map[string]struct{}, len(userIDs))
+	for _, uid := range userIDs {
+		if _, dup := seen[uid]; dup {
+			continue
+		}
+		seen[uid] = struct{}{}
+		d.Users.InvalidateUserAuth(ctx, uid)
+	}
+}
+
 func (d *Deps) handleRoleUsersMutation(w http.ResponseWriter, r *http.Request, log *slog.Logger, assign bool) {
 	id := chi.URLParam(r, "id")
 	var body struct {
@@ -72,6 +108,9 @@ func (d *Deps) handleRoleUsersMutation(w http.ResponseWriter, r *http.Request, l
 	}
 	if body.UserIDs == nil {
 		respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "userIds must be an array")
+		return
+	}
+	if _, ok := d.authorizeRoleUsersMutation(w, r, log, id, body.UserIDs, assign); !ok {
 		return
 	}
 
@@ -86,10 +125,6 @@ func (d *Deps) handleRoleUsersMutation(w http.ResponseWriter, r *http.Request, l
 		msgFmt   string
 	)
 	if assign {
-		role, ok := d.loadRoleByIDOrRespond(w, r, log, id)
-		if !ok || !d.checkRoleHierarchy(w, r, role.Hierarchy) {
-			return
-		}
 		count, roleName, err = d.Roles.AssignUsers(r.Context(), id, body.UserIDs)
 		errLog = "Failed to bulk assign users to role"
 		auditAct = "assign_users"
@@ -113,6 +148,7 @@ func (d *Deps) handleRoleUsersMutation(w http.ResponseWriter, r *http.Request, l
 		updateError(w, "role users")
 		return
 	}
+	d.invalidateRoleMutationUsers(r.Context(), body.UserIDs)
 
 	p := principal(r)
 	d.Audit.FromRequest(r, p.UserID, p.Username, auditAct, "roles", id, map[string]any{
@@ -138,6 +174,7 @@ func respondRoleMutationErr(w http.ResponseWriter, log *slog.Logger, logMsg, err
 // RegisterRoles mounts /api/roles (ports routes/roles.ts).
 func (d *Deps) RegisterRoles(r chi.Router) {
 	log := applog.With("api")
+	d.Auth.AttachRedis(d.Redis)
 
 	r.Route("/roles", func(r chi.Router) {
 		r.Use(d.Auth.Authenticate)
@@ -270,6 +307,10 @@ func (d *Deps) RegisterRoles(r chi.Router) {
 		// DELETE /api/roles/:id
 		r.With(d.Auth.Authorize("settings.update")).Delete("/{id}", func(w http.ResponseWriter, r *http.Request) {
 			id := chi.URLParam(r, "id")
+			existing, ok := d.loadRoleByIDOrRespond(w, r, log, id)
+			if !ok || !d.checkRoleHierarchy(w, r, existing.Hierarchy) {
+				return
+			}
 			if err := d.Roles.Delete(r.Context(), id); err != nil {
 				respondRoleMutationErr(w, log, "Failed to delete role", "DELETE_ERROR", err)
 				return
@@ -277,7 +318,8 @@ func (d *Deps) RegisterRoles(r chi.Router) {
 
 			p := principal(r)
 			d.Audit.FromRequest(r, p.UserID, p.Username, "delete", "roles", id, nil)
-			log.Info("Role deleted", "roleId", id, "deletedBy", p.Username, "userId", p.UserID)
+			safeRoleID := strings.ReplaceAll(strings.ReplaceAll(id, "\r", ""), "\n", "")
+			log.Info("Role deleted", "roleId", safeRoleID, "deletedBy", p.Username, "userId", p.UserID)
 			respond.OK(w, "Role deleted successfully")
 		})
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
@@ -12,6 +13,88 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
+
+const redactedBackupValue = "[redacted]"
+
+var sensitiveSettingSuffixes = []string{
+	".password", ".secret", ".token", ".apikey", ".privatekey", ".secretaccesskey",
+}
+
+var sensitiveFieldNames = map[string]struct{}{
+	"password":         {},
+	"smtppassword":     {},
+	"secret":           {},
+	"secretaccesskey":  {},
+	"accesskeyid":      {},
+	"token":            {},
+	"apikey":           {},
+	"privatekey":       {},
+	"aeropaneltoken":   {},
+	"aerocontroltoken": {},
+	"encryptionkey":    {},
+}
+
+func isSensitiveSettingKey(key string) bool {
+	lower := strings.ToLower(strings.TrimSpace(key))
+	if lower == "mail.password" {
+		return true
+	}
+	for _, suffix := range sensitiveSettingSuffixes {
+		if strings.HasSuffix(lower, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func redactNestedSecrets(val any) any {
+	switch t := val.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, v := range t {
+			if _, sensitive := sensitiveFieldNames[strings.ToLower(strings.TrimSpace(k))]; sensitive {
+				continue
+			}
+			out[k] = redactNestedSecrets(v)
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, item := range t {
+			out[i] = redactNestedSecrets(item)
+		}
+		return out
+	default:
+		return val
+	}
+}
+
+func redactBackupSettings(all map[string]any) map[string]any {
+	out := make(map[string]any, len(all))
+	for k, v := range all {
+		if isSensitiveSettingKey(k) {
+			continue
+		}
+		out[k] = redactNestedSecrets(v)
+	}
+	return out
+}
+
+func sanitizeRestoreSettings(raw map[string]any) map[string]any {
+	out := make(map[string]any, len(raw))
+	for k, v := range raw {
+		if s, ok := v.(string); ok && strings.TrimSpace(s) == redactedBackupValue {
+			continue
+		}
+		if isSensitiveSettingKey(k) {
+			if s, ok := v.(string); ok && strings.TrimSpace(s) == "" {
+				continue
+			}
+		}
+		out[k] = v
+	}
+	return out
+}
 
 // PanelService ports backend/routes/backup.ts panel export/restore.
 type PanelService struct {
@@ -52,7 +135,7 @@ func (s *PanelService) ExportFull(ctx context.Context, exportedBy, _ string) (ma
 		"version": "2.0", "productVersion": aero.PanelVersion,
 		"exportedAt": time.Now().UTC().Format(time.RFC3339Nano),
 		"exportedBy": exportedBy,
-		"settings":   allSettings,
+		"settings":   redactBackupSettings(allSettings),
 		"roles":      backupRoles(roleRows),
 		"users":      backupUsers(userRows),
 		"nodes":      backupNodes(nodeRows),
@@ -119,7 +202,7 @@ func backupTemplates(rows []db.Template) []map[string]any {
 			"id": t.ID, "name": t.Name, "description": t.Description,
 			"serverSoftware": sw, "minecraftVersion": t.MinecraftVersion,
 			"category":      cat,
-			"defaultConfig": jsonRawString(t.DefaultConfig),
+			"defaultConfig": redactNestedSecrets(jsonRawString(t.DefaultConfig)),
 			"defaultRam":    t.DefaultRam,
 			"defaultDisk":   t.DefaultDisk,
 			"defaultCores":  t.DefaultCores,
@@ -137,7 +220,7 @@ func backupGroups(rows []db.ListServerGroupsRow) []map[string]any {
 			"type":               string(g.Type),
 			"templateId":         g.TemplateID,
 			"scaling":            jsonValueOrNil(g.Scaling),
-			"serverConfig":       jsonValueOrNil(g.ServerConfig),
+			"serverConfig":       redactNestedSecrets(jsonValueOrNil(g.ServerConfig)),
 			"nodeSelector":       jsonValueOrNil(g.NodeSelector),
 			"playerDistribution": string(g.PlayerDistribution),
 			"status":             string(g.Status),
@@ -225,10 +308,13 @@ func (s *PanelService) Restore(ctx context.Context, backup map[string]any, opts 
 	results := map[string]int{}
 	if opts.RestoreSettings {
 		if settingsMap, ok := backup["settings"].(map[string]any); ok {
-			if err := s.Settings.SetMany(ctx, settingsMap, changedBy); err != nil {
-				return results, err
+			sanitized := sanitizeRestoreSettings(settingsMap)
+			if len(sanitized) > 0 {
+				if err := s.Settings.SetMany(ctx, sanitized, changedBy); err != nil {
+					return results, err
+				}
 			}
-			results["settings"] = len(settingsMap)
+			results["settings"] = len(sanitized)
 		}
 	}
 	if s.Q == nil {
@@ -239,6 +325,9 @@ func (s *PanelService) Restore(ctx context.Context, backup map[string]any, opts 
 			n, err := restoreRoles(ctx, s.Q, rows)
 			if err != nil {
 				return results, err
+			}
+			if s.Roles != nil {
+				s.Roles.Invalidate()
 			}
 			results["roles"] = n
 		}

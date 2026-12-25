@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -34,6 +36,10 @@ func (r stubRow) Scan(dest ...any) error {
 		return r.err
 	}
 	rv := reflect.ValueOf(r.val)
+	if rv.Kind() != reflect.Struct {
+		reflect.ValueOf(dest[0]).Elem().Set(rv)
+		return nil
+	}
 	for i := 0; i < rv.NumField() && i < len(dest); i++ {
 		reflect.ValueOf(dest[i]).Elem().Set(rv.Field(i))
 	}
@@ -41,13 +47,15 @@ func (r stubRow) Scan(dest ...any) error {
 }
 
 type authStubDB struct {
-	apiKey      *db.ApiKey
-	apiKeyErr   error
-	touchErr    error
-	user        *db.GetUserWithRoleByIDRow
-	userErr     error
-	roleErr     error
-	auditLogged chan struct{}
+	apiKey       *db.ApiKey
+	apiKeyErr    error
+	touchErr     error
+	user         *db.GetUserWithRoleByIDRow
+	userErr      error
+	activeStatus *bool
+	activeErr    error
+	roleErr      error
+	auditLogged  chan struct{}
 }
 
 func (s *authStubDB) Exec(_ context.Context, sql string, _ ...any) (pgconn.CommandTag, error) {
@@ -88,6 +96,14 @@ func (s *authStubDB) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
 			return stubRow{err: pgx.ErrNoRows}
 		}
 		return stubRow{val: *s.user}
+	case strings.Contains(sql, "GetUserAuthStatus"):
+		if s.activeErr != nil {
+			return stubRow{err: s.activeErr}
+		}
+		if s.activeStatus == nil {
+			return stubRow{err: pgx.ErrNoRows}
+		}
+		return stubRow{val: *s.activeStatus}
 	default:
 		if s.roleErr != nil {
 			return stubRow{err: s.roleErr}
@@ -275,31 +291,173 @@ func TestAuthenticateAPIKey(t *testing.T) {
 		assert.Equal(t, []string{"nodes.read"}, p.Permissions)
 	})
 
-	t.Run("empty or legacy key resolves effective role and user permissions", func(t *testing.T) {
-		stub := &authStubDB{
-			apiKey: &db.ApiKey{ID: "k1", UserID: "u1", Permissions: []byte(`["read","write"]`), IsActive: true},
-			user: &db.GetUserWithRoleByIDRow{
-				ID: "u1", Username: "bob", IsActive: true, RoleSlug: strPtr("operator"),
-				Permissions: []byte(`["logs.read"]`),
-			},
+	t.Run("empty or legacy key fails closed to zero permissions (P0-2)", func(t *testing.T) {
+		for _, rawPerms := range []string{`[]`, `["read","write"]`, `["read",""]`} {
+			stub := &authStubDB{
+				apiKey: &db.ApiKey{ID: "k1", UserID: "u1", Permissions: []byte(rawPerms), IsActive: true},
+				user: &db.GetUserWithRoleByIDRow{
+					ID: "u1", Username: "bob", IsActive: true, RoleSlug: strPtr("operator"),
+					Permissions: []byte(`["*"]`),
+				},
+			}
+			rec, p := run(t, stub, rolesSvc, rawKey)
+			assert.Equal(t, http.StatusOK, rec.Code)
+			require.NotNil(t, p)
+			assert.Empty(t, p.Permissions, "rawPerms=%s must grant zero permissions", rawPerms)
 		}
-		rec, p := run(t, stub, rolesSvc, rawKey)
-		assert.Equal(t, http.StatusOK, rec.Code)
-		require.NotNil(t, p)
-		assert.ElementsMatch(t, []string{"servers.read", "servers.execute", "logs.read"}, p.Permissions)
 	})
 
-	t.Run("effective permissions error returns AUTH_ERROR", func(t *testing.T) {
-		errStub := &authStubDB{
-			apiKey:  &db.ApiKey{ID: "k1", UserID: "u1", Permissions: []byte(`[]`), IsActive: true},
-			user:    &db.GetUserWithRoleByIDRow{ID: "u1", Username: "bob", IsActive: true, RoleID: strPtr("r-op")},
-			roleErr: errors.New("roles unavailable"),
+	t.Run("explicit wildcard admin API key preserves wildcard", func(t *testing.T) {
+		stub := &authStubDB{
+			apiKey: &db.ApiKey{ID: "k1", UserID: "u1", Permissions: []byte(`["*"]`), IsActive: true},
+			user: &db.GetUserWithRoleByIDRow{
+				ID: "u1", Username: "admin", IsActive: true, RoleSlug: strPtr("admin"),
+			},
 		}
-		dbRoles := roles.NewService(&store.Store{Queries: db.New(errStub)})
-		rec, _ := run(t, errStub, dbRoles, rawKey)
+		rec, p := run(t, stub, rolesSvc, "aelion_"+rawKey)
+		assert.Equal(t, http.StatusOK, rec.Code)
+		require.NotNil(t, p)
+		assert.Equal(t, []string{"*"}, p.Permissions)
+	})
+}
+
+func TestAuthenticateJWTRevocationAndInactiveUser(t *testing.T) {
+	rolesSvc := roles.NewStaticService()
+	okNext := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	t.Run("disabled user rejected immediately with 401 USER_INACTIVE", func(t *testing.T) {
+		inactive := false
+		mw, secret := newTestMiddleware(t, &authStubDB{activeStatus: &inactive}, rolesSvc)
+		tok, err := SignAccessToken(secret, Claims{UserID: "u-dis", Username: "bob", Role: "viewer"}, time.Hour)
+		require.NoError(t, err)
+
+		req := httptest.NewRequest(http.MethodGet, "/api/servers", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		mw.Authenticate(okNext).ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		code, _ := decodeErrCode(t, rec)
+		assert.Equal(t, "USER_INACTIVE", code)
+	})
+
+	t.Run("deleted user rejected in production strict mode", func(t *testing.T) {
+		secret := "test-jwt-secret-minimum-length-32-chars"
+		cfg := &config.Config{
+			Server: config.Server{Env: config.EnvProduction},
+			JWT:    config.JWT{Secret: secret, ExpiresIn: "15m"},
+		}
+		st := &store.Store{Queries: db.New(&authStubDB{activeErr: pgx.ErrNoRows})}
+		t.Cleanup(func() {
+			RegisterProcessQueries(nil)
+			RegisterProcessRedis(nil)
+		})
+		mw := NewMiddleware(cfg, st, rolesSvc, audit.New(st))
+		tok, err := SignAccessToken(secret, Claims{UserID: "u-del", Username: "ghost", Role: "viewer"}, time.Hour)
+		require.NoError(t, err)
+
+		req := httptest.NewRequest(http.MethodGet, "/api/servers", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		mw.Authenticate(okNext).ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		code, _ := decodeErrCode(t, rec)
+		assert.Equal(t, "USER_INACTIVE", code)
+	})
+
+	t.Run("DB failure checking active status returns 500 AUTH_ERROR", func(t *testing.T) {
+		mw, secret := newTestMiddleware(t, &authStubDB{activeErr: errors.New("db down")}, rolesSvc)
+		tok, err := SignAccessToken(secret, Claims{UserID: "u-err", Username: "bob", Role: "viewer"}, time.Hour)
+		require.NoError(t, err)
+
+		req := httptest.NewRequest(http.MethodGet, "/api/servers", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		mw.Authenticate(okNext).ServeHTTP(rec, req)
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
 		code, _ := decodeErrCode(t, rec)
 		assert.Equal(t, "AUTH_ERROR", code)
+	})
+
+	t.Run("redis revocation immediately rejects old JWT and accepts fresh JWT", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+		t.Cleanup(func() { _ = rdb.Close() })
+
+		active := true
+		mw, secret := newTestMiddleware(t, &authStubDB{activeStatus: &active}, rolesSvc)
+		mw.AttachRedis(rdb)
+
+		oldTok, err := SignAccessToken(secret, Claims{UserID: "u-rot", Username: "alice", Role: "admin", AuthVersion: 0}, time.Hour)
+		require.NoError(t, err)
+
+		reqOK := httptest.NewRequest(http.MethodGet, "/api/servers", nil)
+		reqOK.Header.Set("Authorization", "Bearer "+oldTok)
+		recOK := httptest.NewRecorder()
+		mw.Authenticate(okNext).ServeHTTP(recOK, reqOK)
+		assert.Equal(t, http.StatusNoContent, recOK.Code)
+
+		ver := RevokeUserAuth(context.Background(), rdb, "u-rot")
+		require.Equal(t, int64(1), ver)
+
+		reqRevoked := httptest.NewRequest(http.MethodGet, "/api/servers", nil)
+		reqRevoked.Header.Set("Authorization", "Bearer "+oldTok)
+		recRevoked := httptest.NewRecorder()
+		mw.Authenticate(okNext).ServeHTTP(recRevoked, reqRevoked)
+		assert.Equal(t, http.StatusUnauthorized, recRevoked.Code)
+		code, _ := decodeErrCode(t, recRevoked)
+		assert.Equal(t, "TOKEN_REVOKED", code)
+
+		newTok, err := SignAccessToken(secret, Claims{UserID: "u-rot", Username: "alice", Role: "admin", AuthVersion: ver}, time.Hour)
+		require.NoError(t, err)
+		reqNew := httptest.NewRequest(http.MethodGet, "/api/servers", nil)
+		reqNew.Header.Set("Authorization", "Bearer "+newTok)
+		recNew := httptest.NewRecorder()
+		mw.Authenticate(okNext).ServeHTTP(recNew, reqNew)
+		assert.Equal(t, http.StatusNoContent, recNew.Code)
+	})
+}
+
+func TestRequireInteractiveSession(t *testing.T) {
+	rolesSvc := roles.NewStaticService()
+	auditCh := make(chan struct{}, 2)
+	mw, _ := newTestMiddleware(t, &authStubDB{auditLogged: auditCh}, rolesSvc)
+	okNext := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	t.Run("missing principal returns 401", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		mw.RequireInteractiveSession(okNext).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/users/me/sftp", nil))
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	})
+
+	t.Run("API key principal rejected with 403 and audit entry", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/users/me/sftp", nil)
+		req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, &Principal{
+			UserID: "u1", Username: "ci", Role: "admin", Permissions: []string{"*"}, Method: MethodAPIKey,
+		}))
+		rec := httptest.NewRecorder()
+		mw.RequireInteractiveSession(okNext).ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+		code, _ := decodeErrCode(t, rec)
+		assert.Equal(t, "FORBIDDEN", code)
+		select {
+		case <-auditCh:
+		case <-time.After(time.Second):
+			t.Fatal("expected access_violation audit entry")
+		}
+	})
+
+	t.Run("JWT principal allowed", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/users/me/sftp", nil)
+		req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, &Principal{
+			UserID: "u1", Username: "alice", Role: "viewer", Method: MethodJWT,
+		}))
+		rec := httptest.NewRecorder()
+		mw.RequireInteractiveSession(okNext).ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusNoContent, rec.Code)
 	})
 }
 

@@ -546,7 +546,7 @@ func TestW3UsersCRUDLoginAPIKeysAndAvatarsErrors(t *testing.T) {
 		t.Fatalf("APIKeys err: %+v", err)
 	}
 	stub.errBySQL = map[string]error{"CreateAPIKey": dbErr}
-	if _, err := svc.CreateAPIKey(ctx, "u1", "k", nil, nil); err == nil || err.Code != "CREATE_ERROR" {
+	if _, err := svc.CreateAPIKey(ctx, "u1", "k", []string{"servers.read"}, nil); err == nil || err.Code != "CREATE_ERROR" {
 		t.Fatalf("CreateAPIKey err: %+v", err)
 	}
 	stub.errBySQL = map[string]error{"GetAPIKeyByIDAndUser": dbErr}

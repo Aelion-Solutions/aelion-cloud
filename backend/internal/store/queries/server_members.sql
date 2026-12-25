@@ -55,7 +55,12 @@ WHERE s.owner_id = sqlc.arg('user_id')
 SELECT r.slug AS role_slug, u.permissions
 FROM users u
 LEFT JOIN roles r ON r.id = u.role_id
-WHERE u.id = $1;
+WHERE u.id = $1 AND u.is_active = true;
+
+-- name: GetUserAuthStatus :one
+SELECT is_active
+FROM users
+WHERE id = $1;
 
 -- name: ListAccessibleGroupIDs :many
 -- Ports getAccessibleGroupIds from backend/services/group-access.ts

@@ -25,7 +25,6 @@ var avatarSignatures = map[string][][]byte{
 	"image/jpeg": {{0xFF, 0xD8, 0xFF}},
 	"image/png":  {{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}},
 	"image/gif":  {{0x47, 0x49, 0x46, 0x38, 0x37, 0x61}, {0x47, 0x49, 0x46, 0x38, 0x39, 0x61}},
-	"image/webp": {{0x52, 0x49, 0x46, 0x46}},
 }
 
 var suspiciousUploadName = regexp.MustCompile(`(?i)\.(php|js|html|htm|asp|aspx|jsp|cgi|exe|sh|bat|cmd|ps1)$`)
@@ -40,7 +39,13 @@ var suspiciousContent = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)system\(`),
 }
 
+var webpMagicRIFF = []byte("RIFF")
+var webpMagicWEBP = []byte("WEBP")
+
 func verifyAvatarSignature(buf []byte, mimeType string) bool {
+	if mimeType == "image/webp" {
+		return len(buf) >= 12 && bytes.Equal(buf[0:4], webpMagicRIFF) && bytes.Equal(buf[8:12], webpMagicWEBP)
+	}
 	for _, sig := range avatarSignatures[mimeType] {
 		if len(buf) >= len(sig) && bytes.Equal(buf[:len(sig)], sig) {
 			return true

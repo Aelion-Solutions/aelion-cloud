@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -34,6 +35,7 @@ type loginSuccessBody struct {
 // RegisterAuth mounts /api/auth (ports routes/auth.ts).
 func (d *Deps) RegisterAuth(r chi.Router) {
 	log := applog.With("api")
+	d.Auth.AttachRedis(d.Redis)
 
 	r.Route("/auth", func(r chi.Router) {
 		// GET /api/auth/csrf-token
@@ -81,6 +83,33 @@ func (d *Deps) RegisterAuth(r chi.Router) {
 				respond.Success(w, loginSuccessBody{LoginSuccess: *full, RecoveryKey: recoveryKey})
 			})
 
+		// POST /api/auth/cli/logout
+		r.With(d.Cookies.RequireSecureCredentialRequest, d.Auth.Authenticate, d.Auth.RequireInteractiveSession).
+			Post("/cli/logout", func(w http.ResponseWriter, r *http.Request) {
+				p := principal(r)
+
+				var body struct {
+					RefreshToken string `json:"refreshToken"`
+				}
+				if r.Body != nil {
+					_ = decodeOptionalJSON(r, &body)
+				}
+				if tok := strings.TrimSpace(body.RefreshToken); tok != "" {
+					_ = d.Users.RevokeTokenForUser(r.Context(), p.UserID, tok)
+				}
+
+				d.Audit.Log(audit.Entry{
+					UserID:    p.UserID,
+					Username:  p.Username,
+					Action:    "logout",
+					Resource:  "auth",
+					Details:   map[string]any{"viaCli": true},
+					IPAddress: auth.ClientIP(r),
+					UserAgent: r.UserAgent(),
+				})
+				respond.Success(w, nil)
+			})
+
 		// POST /api/auth/login
 		r.With(d.Cookies.RequireSecureCookieRequest, d.CSRF.Require, d.RateLimit.Auth()).
 			Post("/login", func(w http.ResponseWriter, r *http.Request) {
@@ -103,6 +132,8 @@ func (d *Deps) RegisterAuth(r chi.Router) {
 						switch svcErr.Code {
 						case "INVALID_2FA_TOKEN":
 							respond.Error(w, http.StatusUnauthorized, "2FA_TOKEN_EXPIRED", "Two-factor verification expired. Please sign in again.")
+						case "ACCOUNT_DISABLED":
+							respond.Error(w, http.StatusUnauthorized, svcErr.Code, svcErr.Message)
 						case "INVALID_2FA_CODE":
 							respond.Error(w, http.StatusBadRequest, svcErr.Code, svcErr.Message)
 						default:
@@ -175,7 +206,7 @@ func (d *Deps) RegisterAuth(r chi.Router) {
 				if svcErr != nil {
 					d.Cookies.ClearRefreshToken(w, r)
 					switch svcErr.Code {
-					case "INVALID_REFRESH_TOKEN", "TOKEN_EXPIRED", "TOKEN_REVOKED", "TOKEN_REPLAY_DETECTED":
+					case "INVALID_REFRESH_TOKEN", "TOKEN_EXPIRED", "TOKEN_REVOKED", "TOKEN_REPLAY_DETECTED", "ACCOUNT_DISABLED", "USER_INACTIVE":
 						respond.Error(w, http.StatusUnauthorized, svcErr.Code, svcErr.Message)
 					default:
 						respond.Error(w, http.StatusInternalServerError, svcErr.Code, svcErr.Message)
@@ -183,8 +214,12 @@ func (d *Deps) RegisterAuth(r chi.Router) {
 					return
 				}
 
-				expiry := result.RefreshTokenExpiry
-				d.Cookies.SetRefreshToken(w, r, result.RefreshToken, &expiry)
+				var cookieExpiry *time.Time
+				if result.RememberMe {
+					expiry := result.RefreshTokenExpiry
+					cookieExpiry = &expiry
+				}
+				d.Cookies.SetRefreshToken(w, r, result.RefreshToken, cookieExpiry)
 
 				respond.Success(w, map[string]any{
 					"accessToken": result.AccessToken,
@@ -298,9 +333,19 @@ func (d *Deps) setRefreshCookie(w http.ResponseWriter, r *http.Request, token, r
 }
 
 func writeLoginError(w http.ResponseWriter, svcErr *common.ServiceError) {
-	if svcErr.Code == "INVALID_CREDENTIALS" || svcErr.Code == "ACCOUNT_DISABLED" {
+	switch svcErr.Code {
+	case "INVALID_CREDENTIALS", "ACCOUNT_DISABLED":
 		respond.Error(w, http.StatusUnauthorized, svcErr.Code, svcErr.Message)
-		return
+	case "ACCOUNT_LOCKED":
+		respond.Error(w, http.StatusTooManyRequests, svcErr.Code, svcErr.Message)
+	default:
+		respond.Error(w, http.StatusInternalServerError, svcErr.Code, svcErr.Message)
 	}
-	respond.Error(w, http.StatusInternalServerError, svcErr.Code, svcErr.Message)
+}
+
+func decodeOptionalJSON(r *http.Request, dst any) error {
+	if r.Body == nil {
+		return nil
+	}
+	return json.NewDecoder(r.Body).Decode(dst)
 }

@@ -335,7 +335,7 @@ func TestUsersLogin2FASessionsAPIKeysAndAvatars(t *testing.T) {
 	if keys, err := svc.APIKeys(ctx, "u1"); err != nil || len(keys) != 1 {
 		t.Fatalf("APIKeys: %+v err=%+v", keys, err)
 	}
-	if createdKey, err := svc.CreateAPIKey(ctx, "u1", "Deploy", nil, nil); err != nil || !strings.HasPrefix(createdKey.Key, "aelion_") {
+	if createdKey, err := svc.CreateAPIKey(ctx, "u1", "Deploy", []string{"servers.read"}, nil); err != nil || !strings.HasPrefix(createdKey.Key, "aelion_") {
 		t.Fatalf("CreateAPIKey: %+v err=%+v", createdKey, err)
 	}
 	if name, err := svc.DeleteAPIKey(ctx, "u1", "ak-1"); err != nil || name != "CI" {

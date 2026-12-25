@@ -53,3 +53,27 @@ func TestValidateAndStoreAvatarRejectsOversize(t *testing.T) {
 		t.Fatalf("expected FILE_TOO_LARGE, got %+v", err)
 	}
 }
+
+func TestValidateAndStoreAvatarWebP12ByteHeader(t *testing.T) {
+	t.Setenv("AELION_DATA_DIR", t.TempDir())
+
+	validWebP := []byte("RIFF\x10\x00\x00\x00WEBPVP8 \x00\x00")
+	name, err := ValidateAndStoreAvatar("image/webp", "avatar.webp", validWebP)
+	if err != nil {
+		t.Fatalf("expected valid WebP accepted, got %+v", err)
+	}
+	if filepath.Ext(name) != ".webp" {
+		t.Fatalf("expected .webp extension, got %q", name)
+	}
+
+	// Non-WebP RIFF containers (WAV, AVI) and truncated RIFF headers must be rejected.
+	for label, payload := range map[string][]byte{
+		"wav":       []byte("RIFF\x24\x00\x00\x00WAVEfmt "),
+		"avi":       []byte("RIFF\x24\x00\x00\x00AVI LIST"),
+		"truncated": []byte("RIFF\x00\x00\x00\x00WEB"),
+	} {
+		if _, err := ValidateAndStoreAvatar("image/webp", label+".webp", payload); err == nil || err.Code != "INVALID_FILE" {
+			t.Fatalf("case %s: expected INVALID_FILE, got %+v", label, err)
+		}
+	}
+}

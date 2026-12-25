@@ -1,6 +1,7 @@
 package users
 
 import (
+	"bytes"
 	"context"
 	"errors"
 
@@ -396,7 +397,26 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (*Us
 		s.log.Error("update error", "error", err)
 		return nil, common.Err("Failed to update user", "UPDATE_ERROR")
 	}
+	if shouldRevokeAfterUpdate(existing, input, params) {
+		s.InvalidateUserAuth(ctx, id)
+	}
 	return s.mapUserWithRole(ctx, user, "update error", "Failed to update user", "UPDATE_ERROR")
+}
+
+func shouldRevokeAfterUpdate(existing db.User, input UpdateInput, params db.UpdateUserParams) bool {
+	if input.IsActive != nil && !*input.IsActive {
+		return true
+	}
+	if input.Password != "" {
+		return true
+	}
+	if params.RoleID != nil && (existing.RoleID == nil || *existing.RoleID != *params.RoleID) {
+		return true
+	}
+	if input.Permissions != nil && !bytes.Equal(existing.Permissions, params.Permissions) {
+		return true
+	}
+	return false
 }
 
 // Delete ports deleteUser (self-delete + original-admin protection).
@@ -427,6 +447,7 @@ func (s *Service) Delete(ctx context.Context, id, currentUserID string) (string,
 		s.log.Error("deleteUser error", "error", err)
 		return "", common.Err("Failed to delete user", "DELETE_ERROR")
 	}
+	s.InvalidateUserAuth(ctx, id)
 	return user.Username, nil
 }
 
@@ -458,5 +479,6 @@ func (s *Service) ChangePassword(ctx context.Context, userID, currentPassword, n
 		s.log.Error("changePassword error", "error", err)
 		return common.Err("Failed to update password", "UPDATE_ERROR")
 	}
+	s.InvalidateUserAuth(ctx, userID)
 	return nil
 }
