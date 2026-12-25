@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,8 +24,11 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
 )
 
-const credentialsFile = "daemon-credentials.ae"
-const keySize = 4096
+const (
+	credentialsFile      = "daemon-credentials.ae"
+	keySize              = 4096
+	maxRegisterRespBytes = 1 * 1024 * 1024 // 1 MiB
+)
 
 type Credentials struct {
 	NodeID           string `json:"nodeId"`
@@ -156,7 +161,56 @@ func Unregister(dataDir string) (bool, error) {
 	return true, DeleteCredentials(dataDir)
 }
 
+// NewPanelHTTPClient builds an HTTP client honoring AELION_RPC_TLS_CA (failing
+// closed if a configured CA bundle cannot be loaded) and AELION_RPC_TLS_INSECURE.
+func NewPanelHTTPClient(timeout time.Duration) (*http.Client, error) {
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	transport := &http.Transport{
+		DialContext: (&net.Dialer{
+			Timeout:   15 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		TLSHandshakeTimeout: 10 * time.Second,
+	}
+	var tlsCfg *tls.Config
+	if caPath := strings.TrimSpace(os.Getenv("AELION_RPC_TLS_CA")); caPath != "" {
+		pemData, err := os.ReadFile(caPath)
+		if err != nil {
+			return nil, fmt.Errorf("read AELION_RPC_TLS_CA %q: %w", caPath, err)
+		}
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if !pool.AppendCertsFromPEM(pemData) {
+			return nil, fmt.Errorf("no valid CA certificates found in AELION_RPC_TLS_CA %q", caPath)
+		}
+		tlsCfg = &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			RootCAs:    pool,
+		}
+	}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("AELION_RPC_TLS_INSECURE")), "true") {
+		if tlsCfg == nil {
+			tlsCfg = &tls.Config{MinVersion: tls.VersionTLS12}
+		}
+		tlsCfg.InsecureSkipVerify = true
+		log.Warn("TLS certificate verification disabled via AELION_RPC_TLS_INSECURE - do not use in production")
+	}
+	if tlsCfg != nil {
+		transport.TLSClientConfig = tlsCfg
+	}
+	return &http.Client{Timeout: timeout, Transport: transport}, nil
+}
+
 func RegisterDaemon(backendURL, token, dataDir string) (*Credentials, error) {
+	client, err := NewPanelHTTPClient(30 * time.Second)
+	if err != nil {
+		return nil, err
+	}
+
 	log.Info("Generating RSA key pair...")
 	pub, priv, err := GenerateKeyPair()
 	if err != nil {
@@ -171,14 +225,16 @@ func RegisterDaemon(backendURL, token, dataDir string) (*Credentials, error) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	raw, _ := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxRegisterRespBytes))
+	if err != nil {
+		return nil, err
+	}
 	var envelope apiEnvelope
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return nil, err

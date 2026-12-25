@@ -8,6 +8,13 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
 )
 
+// Tunable process sample pruning thresholds (overridable in tests).
+var (
+	prevProcStaleAfter   = 5 * time.Minute
+	prevProcPruneMinWait = 1 * time.Minute
+	maxPrevProcEntries   = 2048
+)
+
 type SystemMetrics struct {
 	Timestamp  time.Time
 	CPUPercent float64
@@ -37,14 +44,18 @@ type Manager struct {
 	mu              sync.Mutex
 	ticker          *time.Ticker
 	stopCh          chan struct{}
+	loopDone        chan struct{}
 	prevProc        map[int]*processSample
+	lastPruneMs     int64
 	onSystemMetrics func(SystemMetrics)
 }
 
 var Default = &Manager{prevProc: make(map[int]*processSample)}
 
 func (m *Manager) SetSystemHandler(h func(SystemMetrics)) {
+	m.mu.Lock()
 	m.onSystemMetrics = h
+	m.mu.Unlock()
 }
 
 func (m *Manager) Start(interval time.Duration) {
@@ -55,13 +66,16 @@ func (m *Manager) Start(interval time.Duration) {
 		return
 	}
 	stopCh := make(chan struct{})
+	loopDone := make(chan struct{})
 	ticker := time.NewTicker(interval)
 	m.stopCh = stopCh
+	m.loopDone = loopDone
 	m.ticker = ticker
 	m.mu.Unlock()
 
 	log.Info("resource monitor started", "interval", interval)
-	go func(t *time.Ticker, stop <-chan struct{}) {
+	go func(t *time.Ticker, stop <-chan struct{}, done chan struct{}) {
+		defer close(done)
 		m.emitSystem()
 		for {
 			select {
@@ -71,27 +85,48 @@ func (m *Manager) Start(interval time.Duration) {
 				return
 			}
 		}
-	}(ticker, stopCh)
+	}(ticker, stopCh, loopDone)
 }
 
 func (m *Manager) Stop() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.ticker != nil {
-		m.ticker.Stop()
-		m.ticker = nil
+	ticker := m.ticker
+	stopCh := m.stopCh
+	loopDone := m.loopDone
+	m.ticker = nil
+	m.stopCh = nil
+	m.loopDone = nil
+	clear(m.prevProc)
+	m.lastPruneMs = 0
+	m.mu.Unlock()
+
+	if ticker != nil {
+		ticker.Stop()
 	}
-	if m.stopCh != nil {
-		close(m.stopCh)
-		m.stopCh = nil
+	if stopCh != nil {
+		close(stopCh)
+	}
+	if loopDone != nil {
+		<-loopDone
 	}
 	log.Info("resource monitor stopped")
 }
 
+// ForgetProcess removes cached CPU delta state for an exited PID.
+func (m *Manager) ForgetProcess(pid int) {
+	m.mu.Lock()
+	delete(m.prevProc, pid)
+	m.mu.Unlock()
+}
+
 func (m *Manager) emitSystem() {
 	metrics := m.measureSystem()
-	if m.onSystemMetrics != nil {
-		m.onSystemMetrics(metrics)
+	m.mu.Lock()
+	m.pruneStaleProcessesLocked(time.Now().UnixMilli(), false)
+	fn := m.onSystemMetrics
+	m.mu.Unlock()
+	if fn != nil {
+		fn(metrics)
 	}
 }
 
@@ -116,7 +151,12 @@ func (m *Manager) GetProcessMetrics(pid int) *ProcessMetrics {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if m.prevProc == nil {
+		m.prevProc = make(map[int]*processSample)
+	}
 	now := time.Now().UnixMilli()
+	m.pruneStaleProcessesLocked(now, false)
+
 	userMicro, sysMicro, rssMB, ok := sampleProcess(pid)
 	if !ok {
 		delete(m.prevProc, pid)
@@ -137,9 +177,48 @@ func (m *Manager) GetProcessMetrics(pid int) *ProcessMetrics {
 		sysMicro:   sysMicro,
 		wallTimeMs: now,
 	}
+	if len(m.prevProc) > maxPrevProcEntries {
+		m.pruneStaleProcessesLocked(now, true)
+	}
 
 	return &ProcessMetrics{
 		PID: pid, CPUPercent: cpuPercent, MemoryMB: rssMB, Uptime: 0,
+	}
+}
+
+func (m *Manager) pruneStaleProcessesLocked(nowMs int64, force bool) {
+	if len(m.prevProc) == 0 {
+		return
+	}
+	if !force && m.lastPruneMs > 0 && nowMs-m.lastPruneMs < prevProcPruneMinWait.Milliseconds() {
+		return
+	}
+	m.lastPruneMs = nowMs
+	cutoff := nowMs - prevProcStaleAfter.Milliseconds()
+	for pid, sample := range m.prevProc {
+		if sample == nil || sample.wallTimeMs < cutoff {
+			delete(m.prevProc, pid)
+		}
+	}
+	for len(m.prevProc) > maxPrevProcEntries {
+		oldestPID := 0
+		var oldestTime int64
+		first := true
+		for pid, sample := range m.prevProc {
+			t := int64(0)
+			if sample != nil {
+				t = sample.wallTimeMs
+			}
+			if first || t < oldestTime {
+				first = false
+				oldestPID = pid
+				oldestTime = t
+			}
+		}
+		if first {
+			break
+		}
+		delete(m.prevProc, oldestPID)
 	}
 }
 

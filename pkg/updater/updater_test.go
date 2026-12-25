@@ -196,7 +196,12 @@ func newMockFixture(t *testing.T, prefix, tag, goos, goarch string, files map[st
 		_, _ = w.Write(fix.sigBody)
 	})
 	fix.server = httptest.NewServer(mux)
-	t.Cleanup(fix.server.Close)
+	origLoopback := AllowInsecureLoopbackForTests
+	AllowInsecureLoopbackForTests = true
+	t.Cleanup(func() {
+		AllowInsecureLoopbackForTests = origLoopback
+		fix.server.Close()
+	})
 	return fix
 }
 
@@ -483,6 +488,10 @@ func TestExtractArchiveAllCases(t *testing.T) {
 }
 
 func TestHTTPFetchAndDownloadErrors(t *testing.T) {
+	origLoopback := AllowInsecureLoopbackForTests
+	AllowInsecureLoopbackForTests = true
+	t.Cleanup(func() { AllowInsecureLoopbackForTests = origLoopback })
+
 	ctx := context.Background()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

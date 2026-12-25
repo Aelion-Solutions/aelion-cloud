@@ -50,30 +50,35 @@ func TestW3TemplateErrorBranches(t *testing.T) {
 	}
 	config.C.Paths.Templates = root
 
-	// 2. SyncTemplate directory entry MkdirAll error (existing regular file blocks subdir).
-	tDir := filepath.Join(root, "t-dir-block")
-	_ = fsperm.MkdirAll(tDir)
-	_ = os.WriteFile(filepath.Join(tDir, "sub"), []byte("file"), 0o600)
+	// 2. SyncTemplate directory entry MkdirAll error (manifest writes file "sub" then dir "sub/child").
 	res := mgr.SyncTemplate(CachedTemplateManifest{
 		TemplateID: "t-dir-block",
-		Files:      []CachedTemplateFile{{Path: "sub/child", IsDirectory: true}},
-	}, nil)
+		Files: []CachedTemplateFile{
+			{Path: "sub", Checksum: sha256Hex([]byte("file"))},
+			{Path: "sub/child", IsDirectory: true},
+		},
+	}, map[string][]byte{"sub": []byte("file")})
 	if res.Success {
 		t.Fatal("expected dir entry MkdirAll failure")
 	}
 
-	// 3. SyncTemplate file parent MkdirAll error & WriteFile over existing dir.
+	// 3. SyncTemplate file parent MkdirAll error & WriteFile over directory in staged sync.
 	res = mgr.SyncTemplate(CachedTemplateManifest{
 		TemplateID: "t-dir-block",
-		Files:      []CachedTemplateFile{{Path: "sub/file.txt"}},
-	}, map[string][]byte{"sub/file.txt": []byte("hi")})
+		Files: []CachedTemplateFile{
+			{Path: "sub", Checksum: sha256Hex([]byte("file"))},
+			{Path: "sub/file.txt", Checksum: sha256Hex([]byte("hi"))},
+		},
+	}, map[string][]byte{"sub": []byte("file"), "sub/file.txt": []byte("hi")})
 	if res.Success {
 		t.Fatal("expected file parent MkdirAll failure")
 	}
-	_ = fsperm.MkdirAll(filepath.Join(tDir, "asdir"))
 	res = mgr.SyncTemplate(CachedTemplateManifest{
 		TemplateID: "t-dir-block",
-		Files:      []CachedTemplateFile{{Path: "asdir"}},
+		Files: []CachedTemplateFile{
+			{Path: "asdir", IsDirectory: true},
+			{Path: "asdir", Checksum: sha256Hex([]byte("hi"))},
+		},
 	}, map[string][]byte{"asdir": []byte("hi")})
 	if res.Success {
 		t.Fatal("expected WriteFile over directory failure")

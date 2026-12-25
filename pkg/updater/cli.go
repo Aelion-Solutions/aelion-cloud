@@ -154,7 +154,7 @@ func PrintCLIResult(stdout io.Writer, subject string, res *Result, flags *CLIFla
 	case res.DryRun:
 		_, _ = fmt.Fprintf(stdout, "Dry run succeeded: verified %s (signature=%v, sha256=%v); no changes made.\n",
 			res.ArchiveName, res.VerifiedSignature, res.VerifiedChecksum)
-	case flags.NoRestart:
+	case flags.NoRestart || res.RestartSkipped:
 		_, _ = fmt.Fprintf(stdout, "Upgraded %s to %s (%s). %s\n",
 			subject, res.TargetVersion, backupSummary, restartHint)
 	default:

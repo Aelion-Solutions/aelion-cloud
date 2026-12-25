@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"runtime"
+	"syscall"
 
 	pkgupdater "github.com/Aelion-Solutions/aelion-cloud/pkg/updater"
 )
@@ -22,7 +25,10 @@ type CLIConfig struct {
 
 // RunCLI parses `daemonctl upgrade [flags]` and executes the daemon upgrader.
 func RunCLI(args []string, cfg CLIConfig) error {
-	return pkgupdater.ExecuteCLI(context.Background(), args, pkgupdater.CLIRunConfig{
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	return pkgupdater.ExecuteCLI(ctx, args, pkgupdater.CLIRunConfig{
 		Parse: pkgupdater.CLIParseConfig{
 			UsageHeader:        "\nUsage:\n  daemonctl upgrade [flags]\n\nUpgrades both aelion-daemon and daemonctl from the signed aelion-daemon release archive.\n\nFlags:\n",
 			CurrentVersion:     cfg.CurrentVersion,
@@ -36,20 +42,19 @@ func RunCLI(args []string, cfg CLIConfig) error {
 		Subject:     "aelion-daemon and daemonctl",
 		RestartHint: "Restart the daemon manually to activate.",
 		Stdout:      cfg.Stdout,
-		Run: func(ctx context.Context, opts Options) (*Result, string, error) {
+		Run: func(runCtx context.Context, opts Options) (*Result, string, error) {
 			opts.RestartService = cfg.RestartService
 			if opts.HealthURL == "" && cfg.CheckHealth != nil {
 				opts.CheckHealth = cfg.CheckHealth
 			}
-			res, err := Run(ctx, opts, cfg.DaemonBinaryPath, cfg.CtlBinaryPath)
+			res, err := Run(runCtx, opts, cfg.DaemonBinaryPath, cfg.CtlBinaryPath)
 			if err != nil {
 				return nil, "", err
 			}
 			goos := pkgupdater.FirstNonEmpty(opts.GOOS, runtime.GOOS)
-			summary := fmt.Sprintf("backups: %s, %s",
-				res.BackupPaths[DaemonBinaryName(goos)],
-				res.BackupPaths[CtlBinaryName(goos)],
-			)
+			daemonBak := pkgupdater.FirstNonEmpty(res.BackupPaths[DaemonBinaryName(goos)], "none")
+			ctlBak := pkgupdater.FirstNonEmpty(res.BackupPaths[CtlBinaryName(goos)], "none")
+			summary := fmt.Sprintf("backups: %s, %s", daemonBak, ctlBak)
 			return res, summary, nil
 		},
 	})

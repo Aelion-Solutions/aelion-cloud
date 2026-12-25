@@ -323,7 +323,7 @@ func TestServerEndToEndSSHAndSFTP(t *testing.T) {
 	config.C.SFTP.Enabled = true
 	config.C.SFTP.Port = 0
 
-	srv := &Server{accounts: make(map[string]Account)}
+	srv := &Server{accounts: make(map[string]Account), bindHost: "127.0.0.1"}
 	var loginCount atomic.Int32
 	srv.SetLoginReporter(func(username string) {
 		if username == "alice" {

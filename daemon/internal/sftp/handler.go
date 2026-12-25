@@ -12,6 +12,10 @@ import (
 	"github.com/pkg/sftp"
 )
 
+// maxSFTPFileSize matches the File Manager single-file size cap (512 MiB).
+// Overridable in tests.
+var maxSFTPFileSize int64 = 512 * 1024 * 1024
+
 type sftpHandler struct {
 	username string
 	server   *Server
@@ -84,7 +88,44 @@ func (h *sftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 		return nil, err
 	}
 	flags := openFlags(r.Pflags())
-	return os.OpenFile(abs, flags, 0o644)
+	f, err := os.OpenFile(abs, flags, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	return &boundedFileWriter{
+		f:          f,
+		maxSize:    maxSFTPFileSize,
+		appendMode: flags&os.O_APPEND != 0,
+	}, nil
+}
+
+type boundedFileWriter struct {
+	f          *os.File
+	maxSize    int64
+	appendMode bool
+}
+
+func (w *boundedFileWriter) WriteAt(p []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, fmt.Errorf("invalid negative write offset")
+	}
+	if w.maxSize > 0 {
+		if off > w.maxSize || int64(len(p)) > w.maxSize-off {
+			return 0, fmt.Errorf("file size exceeds maximum limit (%d bytes)", w.maxSize)
+		}
+		if w.appendMode {
+			if st, err := w.f.Stat(); err == nil {
+				if st.Size() > w.maxSize || int64(len(p)) > w.maxSize-st.Size() {
+					return 0, fmt.Errorf("file size exceeds maximum limit (%d bytes)", w.maxSize)
+				}
+			}
+		}
+	}
+	return w.f.WriteAt(p, off)
+}
+
+func (w *boundedFileWriter) Close() error {
+	return w.f.Close()
 }
 
 func (h *sftpHandler) Filecmd(r *sftp.Request) error {
@@ -207,6 +248,9 @@ func applySetstat(serverID, rel string, r *sftp.Request) error {
 		}
 	}
 	if flags.Size {
+		if maxSFTPFileSize > 0 && attrs.Size > uint64(maxSFTPFileSize) {
+			return fmt.Errorf("file size exceeds maximum limit (%d bytes)", maxSFTPFileSize)
+		}
 		if err := os.Truncate(abs, int64(attrs.Size)); err != nil {
 			return err
 		}
