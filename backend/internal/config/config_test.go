@@ -149,3 +149,71 @@ func TestDefaultFrontendURL(t *testing.T) {
 		t.Fatalf("FRONTEND_URL fallback %q", got)
 	}
 }
+
+func TestValidateCORSWildcardWithCredentialsAndTrustedProxies(t *testing.T) {
+	base := func() *Config {
+		return &Config{
+			Server:   Server{Env: EnvDevelopment},
+			Database: Database{URL: "postgresql://aelion:aelion_dev@localhost:5432/aelion_dev"},
+			Redis:    Redis{URL: "redis://:aelion_redis_dev@localhost:6380"},
+			CORS:     CORS{Origins: []string{"http://localhost:3000"}, Credentials: true},
+		}
+	}
+
+	t.Run("rejects wildcard origin with credentials enabled", func(t *testing.T) {
+		cfg := base()
+		cfg.CORS.Origins = []string{" * "}
+		cfg.CORS.Credentials = true
+		err := cfg.validate()
+		if err == nil || !strings.Contains(err.Error(), "CORS_ORIGINS cannot contain '*'") {
+			t.Fatalf("expected wildcard CORS rejection, got %v", err)
+		}
+	})
+
+	t.Run("allows wildcard origin when credentials disabled", func(t *testing.T) {
+		cfg := base()
+		cfg.CORS.Origins = []string{"*"}
+		cfg.CORS.Credentials = false
+		if err := cfg.validate(); err != nil {
+			t.Fatalf("expected wildcard without credentials to pass, got %v", err)
+		}
+	})
+
+	t.Run("parses and validates TRUSTED_PROXIES entries", func(t *testing.T) {
+		nets, err := ParseTrustedProxies([]string{"127.0.0.1", "10.0.0.0/8", "::1", " "})
+		if err != nil || len(nets) != 3 {
+			t.Fatalf("ParseTrustedProxies valid entries: nets=%v err=%v", nets, err)
+		}
+
+		cfg := base()
+		cfg.Server.TrustedProxies = []string{"not-an-ip"}
+		if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXIES") {
+			t.Fatalf("expected invalid IP error, got %v", err)
+		}
+
+		cfg.Server.TrustedProxies = []string{"10.0.0.0/99"}
+		if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXIES") {
+			t.Fatalf("expected invalid CIDR error, got %v", err)
+		}
+	})
+}
+
+func TestLocalDevDefaultsMatchCompose(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("AELION_ENV", "development")
+	t.Setenv("TRUSTED_PROXIES", "127.0.0.1, 10.0.0.0/8")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() dev defaults failed: %v", err)
+	}
+	if cfg.Database.URL != "postgresql://aelion:aelion_dev@localhost:5432/aelion_dev" {
+		t.Fatalf("unexpected default Database.URL: %q", cfg.Database.URL)
+	}
+	if cfg.Redis.URL != "redis://:aelion_redis_dev@localhost:6380" {
+		t.Fatalf("unexpected default Redis.URL: %q", cfg.Redis.URL)
+	}
+	if len(cfg.Server.TrustedProxies) != 2 || cfg.Server.TrustedProxies[0] != "127.0.0.1" || cfg.Server.TrustedProxies[1] != "10.0.0.0/8" {
+		t.Fatalf("unexpected TrustedProxies: %v", cfg.Server.TrustedProxies)
+	}
+}

@@ -3,7 +3,6 @@ package routes
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -79,7 +78,7 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 			}
 			values, err := d.Settings.ByCategory(r.Context(), category)
 			if err != nil {
-				log.Error(fmt.Sprintf("Failed to get %s settings", category), "error", err)
+				log.Error("Failed to get category settings", "category", category, "error", err)
 				respond.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to get settings")
 				return
 			}
@@ -265,7 +264,7 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 			// phase; the gate is intentionally stubbed until then.
 
 			if err := d.Settings.SetMany(r.Context(), prefixed, principal(r).UserID); err != nil {
-				log.Error(fmt.Sprintf("Failed to update %s settings", category), "error", err)
+				log.Error("Failed to update category settings", "category", category, "error", err)
 				respond.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to update settings")
 				return
 			}
@@ -274,7 +273,7 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 			d.Audit.FromRequest(r, p.UserID, p.Username, "settings.bulk_update", "settings", category, map[string]any{
 				"category": category, "keys": keys,
 			})
-			log.Info(fmt.Sprintf("Settings updated: %s", category),
+			log.Info("Settings updated",
 				"userId", principal(r).UserID, "category", category, "keys", keys)
 			respond.OK(w, category+" settings updated")
 		})
@@ -298,7 +297,7 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 			}
 
 			if err := d.Settings.Set(r.Context(), key, value, principal(r).UserID); err != nil {
-				log.Error(fmt.Sprintf("Failed to update setting %s", key), "error", err)
+				log.Error("Failed to update setting", "setting", key, "error", err)
 				respond.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to update setting")
 				return
 			}
@@ -307,14 +306,14 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 			if s, isString := value.(string); isString {
 				auditValue = s
 			}
-			if key == "plugins.customSources" {
-				auditValue = "[redacted]"
+			if settings.IsSensitiveKey(key) {
+				auditValue = settings.RedactedSecretPlaceholder
 			}
 			p := principal(r)
 			d.Audit.FromRequest(r, p.UserID, p.Username, "settings.update", "settings", key, map[string]any{
 				"key": key, "value": auditValue,
 			})
-			log.Info(fmt.Sprintf("Setting updated: %s", key), "userId", principal(r).UserID, "setting", key)
+			log.Info("Setting updated", "userId", principal(r).UserID, "setting", key)
 			respond.OK(w, "Setting updated")
 		})
 	})

@@ -5,17 +5,53 @@
 package ratelimit
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 )
+
+const failClosedRetryAfterSeconds int64 = 5
+
+// fixedWindowScript atomically increments the key and ensures it has a TTL,
+// repairing any pre-existing key with missing expiration (PTTL < 0).
+var fixedWindowScript = redis.NewScript(`
+local count = redis.call('INCR', KEYS[1])
+local ttl = redis.call('PTTL', KEYS[1])
+if count == 1 or ttl < 0 then
+	redis.call('PEXPIRE', KEYS[1], ARGV[1])
+	ttl = tonumber(ARGV[1])
+end
+return {count, ttl}
+`)
+
+var defaultLoopbackTrustedNets = mustParseLoopbackNets()
+
+func mustParseLoopbackNets() []*net.IPNet {
+	nets, err := config.ParseTrustedProxies([]string{"127.0.0.1/8", "::1/128"})
+	if err != nil {
+		panic(err)
+	}
+	return nets
+}
+
+// Options configures trusted proxy handling for client IP extraction.
+type Options struct {
+	TrustProxy     bool
+	TrustedProxies []string
+}
 
 // KeyFunc derives the rate-limit identity for a request.
 type KeyFunc func(r *http.Request) string
@@ -30,12 +66,41 @@ type Config struct {
 
 // Limiter evaluates fixed windows in Redis.
 type Limiter struct {
-	rdb *redis.Client
-	log *slog.Logger
+	rdb         *redis.Client
+	log         *slog.Logger
+	trustProxy  bool
+	trustedNets []*net.IPNet
 }
 
 func New(rdb *redis.Client) *Limiter {
-	return &Limiter{rdb: rdb, log: applog.With("ratelimit")}
+	return NewWithOptions(rdb, Options{})
+}
+
+// NewWithOptions creates a limiter with optional trusted-proxy IP extraction.
+// When TrustProxy is true and TrustedProxies is empty, only loopback proxies
+// are trusted to supply forwarded headers.
+func NewWithOptions(rdb *redis.Client, opts Options) *Limiter {
+	logger := applog.With("ratelimit")
+	var trustedNets []*net.IPNet
+	if opts.TrustProxy {
+		if len(opts.TrustedProxies) > 0 {
+			parsed, err := config.ParseTrustedProxies(opts.TrustedProxies)
+			if err != nil {
+				logger.Warn("Ignoring invalid trusted proxy configuration; falling back to loopback", "error", err)
+				trustedNets = defaultLoopbackTrustedNets
+			} else {
+				trustedNets = parsed
+			}
+		} else {
+			trustedNets = defaultLoopbackTrustedNets
+		}
+	}
+	return &Limiter{
+		rdb:         rdb,
+		log:         logger,
+		trustProxy:  opts.TrustProxy,
+		trustedNets: trustedNets,
+	}
 }
 
 // Key builds the Redis key for an identifier (matches the TS "ratelimit:" prefix).
@@ -75,7 +140,7 @@ func (l *Limiter) Handler(cfg Config) func(http.Handler) http.Handler {
 			if p := auth.FromContext(r.Context()); p != nil {
 				userID = p.UserID
 			}
-			return DefaultKey(requestIP(r), userID)
+			return DefaultKey(l.clientIP(r), userID)
 		}
 	}
 	message := cfg.Message
@@ -86,38 +151,33 @@ func (l *Limiter) Handler(cfg Config) func(http.Handler) http.Handler {
 	if windowSeconds < 1 {
 		windowSeconds = 1
 	}
+	windowMS := windowSeconds * 1000
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
 			key := Key(keyFunc(r))
 
-			count, err := l.rdb.Incr(ctx, key).Result()
+			count, ttlMS, err := l.incrementWindow(ctx, key, windowMS)
 			if err != nil {
-				l.failClosed(w, r, key, message, err)
-				return
-			}
-			if count == 1 {
-				if err := l.rdb.Expire(ctx, key, time.Duration(windowSeconds)*time.Second).Err(); err != nil {
-					l.failClosed(w, r, key, message, err)
-					return
-				}
-			}
-			ttl, err := l.rdb.TTL(ctx, key).Result()
-			if err != nil {
-				l.failClosed(w, r, key, message, err)
+				l.failClosed(w, r, key, err)
 				return
 			}
 
-			allowed, remaining, resetSeconds := Evaluate(count, int64(ttl/time.Second), cfg.MaxRequests)
+			ttlSeconds := (ttlMS + 999) / 1000
+			allowed, remaining, resetSeconds := Evaluate(count, ttlSeconds, cfg.MaxRequests)
 
-			w.Header().Set("X-RateLimit-Limit", fmt.Sprint(cfg.MaxRequests))
-			w.Header().Set("X-RateLimit-Remaining", fmt.Sprint(remaining))
-			w.Header().Set("X-RateLimit-Reset", fmt.Sprint(resetSeconds))
+			w.Header().Set("X-RateLimit-Limit", strconv.Itoa(cfg.MaxRequests))
+			w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(remaining))
+			w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(resetSeconds, 10))
 
 			if !allowed {
-				l.log.Warn("Rate limit exceeded for "+key, "ip", requestIP(r), "path", r.URL.Path, "method", r.Method)
-				writeRateLimited(w, message, resetSeconds)
+				retryAfter := resetSeconds
+				if retryAfter < 1 {
+					retryAfter = 1
+				}
+				l.log.Warn("Rate limit exceeded", "key", key, "ip", l.clientIP(r), "path", r.URL.Path, "method", r.Method)
+				writeRateLimited(w, r, message, retryAfter)
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -125,25 +185,134 @@ func (l *Limiter) Handler(cfg Config) func(http.Handler) http.Handler {
 	}
 }
 
-// failClosed denies the request when Redis cannot arbitrate the limit.
-func (l *Limiter) failClosed(w http.ResponseWriter, r *http.Request, key, message string, err error) {
-	l.log.Error("Rate limit backend error; denying request (fail-closed)",
-		"key", key, "path", r.URL.Path, "method", r.Method, "error", err)
-	writeRateLimited(w, message, 0)
+func (l *Limiter) incrementWindow(ctx context.Context, key string, windowMS int64) (int64, int64, error) {
+	res, err := fixedWindowScript.Run(ctx, l.rdb, []string{key}, windowMS).Int64Slice()
+	if err != nil {
+		return 0, 0, err
+	}
+	if len(res) != 2 {
+		return 0, 0, fmt.Errorf("unexpected rate-limit script result length %d", len(res))
+	}
+	return res[0], res[1], nil
 }
 
-func writeRateLimited(w http.ResponseWriter, message string, retryAfter int64) {
+// failClosed denies the request with 503 when Redis cannot arbitrate the limit.
+func (l *Limiter) failClosed(w http.ResponseWriter, r *http.Request, key string, err error) {
+	l.log.Error("Rate limit backend error; denying request (fail-closed)",
+		"key", key, "path", r.URL.Path, "method", r.Method, "error", err)
+	writeBackendUnavailable(w, r, "Rate limiting service is temporarily unavailable. Please try again shortly.", failClosedRetryAfterSeconds)
+}
+
+type rateLimitErrorPayload struct {
+	Code       string         `json:"code"`
+	Message    string         `json:"message"`
+	RetryAfter int64          `json:"retryAfter"`
+	RequestID  string         `json:"requestId,omitempty"`
+	Details    map[string]any `json:"details,omitempty"`
+}
+
+type rateLimitEnvelope struct {
+	Success bool                  `json:"success"`
+	Error   rateLimitErrorPayload `json:"error"`
+}
+
+func writeRateLimited(w http.ResponseWriter, r *http.Request, message string, retryAfter int64) {
+	w.Header().Set("Retry-After", strconv.FormatInt(retryAfter, 10))
+	writeRateLimitJSON(w, http.StatusTooManyRequests, rateLimitErrorPayload{
+		Code:       "RATE_LIMIT_EXCEEDED",
+		Message:    message,
+		RetryAfter: retryAfter,
+		RequestID:  middleware.GetReqID(r.Context()),
+		Details:    map[string]any{"retryAfter": retryAfter},
+	})
+}
+
+func writeBackendUnavailable(w http.ResponseWriter, r *http.Request, message string, retryAfter int64) {
+	w.Header().Set("Retry-After", strconv.FormatInt(retryAfter, 10))
+	writeRateLimitJSON(w, http.StatusServiceUnavailable, rateLimitErrorPayload{
+		Code:       "RATE_LIMIT_UNAVAILABLE",
+		Message:    message,
+		RetryAfter: retryAfter,
+		RequestID:  middleware.GetReqID(r.Context()),
+		Details:    map[string]any{"retryAfter": retryAfter},
+	})
+}
+
+func writeRateLimitJSON(w http.ResponseWriter, status int, payload rateLimitErrorPayload) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusTooManyRequests)
-	_, _ = fmt.Fprintf(w,
-		`{"success":false,"error":{"code":"RATE_LIMIT_EXCEEDED","message":%q,"retryAfter":%d}}`+"\n",
-		message, retryAfter)
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(rateLimitEnvelope{Success: false, Error: payload})
+}
+
+func (l *Limiter) clientIP(r *http.Request) string {
+	peer := requestIP(r)
+	if !l.trustProxy || len(l.trustedNets) == 0 {
+		return peer
+	}
+	peerIP := net.ParseIP(peer)
+	if peerIP == nil || !ipInNets(peerIP, l.trustedNets) {
+		return peer
+	}
+	if forwarded := extractClientIPFromForwarded(r.Header.Get("X-Forwarded-For"), l.trustedNets); forwarded != "" {
+		return forwarded
+	}
+	if realIP := parseSingleIP(r.Header.Get("X-Real-IP")); realIP != "" {
+		return realIP
+	}
+	return peer
+}
+
+func extractClientIPFromForwarded(header string, trustedNets []*net.IPNet) string {
+	if strings.TrimSpace(header) == "" {
+		return ""
+	}
+	parts := strings.Split(header, ",")
+	var firstValid string
+	for i := len(parts) - 1; i >= 0; i-- {
+		ipStr := parseSingleIP(parts[i])
+		if ipStr == "" {
+			continue
+		}
+		if firstValid == "" {
+			firstValid = ipStr
+		}
+		ip := net.ParseIP(ipStr)
+		if ip != nil && !ipInNets(ip, trustedNets) {
+			return ipStr
+		}
+	}
+	return firstValid
+}
+
+func parseSingleIP(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if host, _, err := net.SplitHostPort(trimmed); err == nil {
+		trimmed = host
+	}
+	trimmed = strings.TrimPrefix(strings.TrimSuffix(trimmed, "]"), "[")
+	ip := net.ParseIP(trimmed)
+	if ip == nil {
+		return ""
+	}
+	return ip.String()
+}
+
+func ipInNets(ip net.IP, nets []*net.IPNet) bool {
+	for _, n := range nets {
+		if n != nil && n.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func requestIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		return strings.TrimPrefix(strings.TrimSuffix(r.RemoteAddr, "]"), "[")
 	}
 	return host
 }
@@ -156,7 +325,7 @@ func (l *Limiter) Auth() func(http.Handler) http.Handler {
 		WindowMS:    15 * 60 * 1000,
 		MaxRequests: 30,
 		Message:     "Too many login attempts, please try again in 15 minutes",
-		KeyFunc:     requestIP,
+		KeyFunc:     l.clientIP,
 	})
 }
 
@@ -166,7 +335,7 @@ func (l *Limiter) Refresh() func(http.Handler) http.Handler {
 		WindowMS:    60 * 1000,
 		MaxRequests: 10,
 		Message:     "Too many refresh attempts, please try again later",
-		KeyFunc:     requestIP,
+		KeyFunc:     l.clientIP,
 	})
 }
 

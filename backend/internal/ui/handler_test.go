@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"crypto/tls"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -43,6 +44,52 @@ func TestHandlerServesIndex(t *testing.T) {
 	if rec.Header().Get("X-Frame-Options") != "DENY" {
 		t.Fatal("missing security headers")
 	}
+	csp := rec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "default-src 'self'") || !strings.Contains(csp, "frame-ancestors 'none'") {
+		t.Fatalf("unexpected CSP header: %q", csp)
+	}
+	if strings.Contains(csp, "upgrade-insecure-requests") {
+		t.Fatalf("CSP must not emit upgrade-insecure-requests on HTTP deployments: %q", csp)
+	}
+	if got := rec.Header().Get("Strict-Transport-Security"); got != "" {
+		t.Fatalf("HSTS must not be emitted on plain HTTP, got %q", got)
+	}
+}
+
+func TestHandlerConditionalHSTS(t *testing.T) {
+	t.Run("emits HSTS on direct TLS request", func(t *testing.T) {
+		h := testHandler(t)
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.TLS = &tls.ConnectionState{}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if got := rec.Header().Get("Strict-Transport-Security"); got != StrictTransportSecurityValue {
+			t.Fatalf("TLS HSTS = %q, want %q", got, StrictTransportSecurityValue)
+		}
+	})
+
+	t.Run("ignores spoofed X-Forwarded-Proto when trustProxy is false", func(t *testing.T) {
+		h := testHandler(t)
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("X-Forwarded-Proto", "https")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if got := rec.Header().Get("Strict-Transport-Security"); got != "" {
+			t.Fatalf("untrusted forwarded proto must not emit HSTS, got %q", got)
+		}
+	})
+
+	t.Run("emits HSTS on X-Forwarded-Proto https when trustProxy is true", func(t *testing.T) {
+		h := testHandler(t)
+		h.SetTrustProxy(true)
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("X-Forwarded-Proto", "https, http")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if got := rec.Header().Get("Strict-Transport-Security"); got != StrictTransportSecurityValue {
+			t.Fatalf("trusted proxy HSTS = %q, want %q", got, StrictTransportSecurityValue)
+		}
+	})
 }
 
 func TestHandlerDummyIDFallback(t *testing.T) {

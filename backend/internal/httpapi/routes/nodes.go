@@ -3,12 +3,15 @@ package routes
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
@@ -46,6 +49,91 @@ func isIntInRange(v any, minimum, maximum float64) bool {
 	return ok && n == float64(int64(n)) && n >= minimum && n <= maximum
 }
 
+func normalizeConfiguredPanelOrigin(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || strings.ContainsAny(trimmed, "\r\n\t ") {
+		return ""
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if (scheme != "http" && scheme != "https") || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return scheme + "://" + u.Host
+}
+
+func isValidLoopbackOrAllowedHost(host string, allowedOrigins []string) bool {
+	trimmed := strings.TrimSpace(host)
+	if trimmed == "" || strings.ContainsAny(trimmed, "/\\@\r\n\t ") {
+		return false
+	}
+	u, err := url.Parse("http://" + trimmed)
+	if err != nil || u.Host != trimmed || u.Hostname() == "" {
+		return false
+	}
+	hostname := strings.ToLower(u.Hostname())
+	if hostname == "localhost" {
+		return true
+	}
+	if ip := net.ParseIP(hostname); ip != nil && ip.IsLoopback() {
+		return true
+	}
+	for _, origin := range allowedOrigins {
+		ou, err := url.Parse(strings.TrimSpace(origin))
+		if err == nil && strings.EqualFold(ou.Host, trimmed) {
+			return true
+		}
+	}
+	return false
+}
+
+// resolvePublicPanelURL derives the canonical panel origin for daemon register
+// and migrate instructions without trusting arbitrary client Host headers.
+func (d *Deps) resolvePublicPanelURL(r *http.Request) string {
+	if d.Settings != nil {
+		if configured := normalizeConfiguredPanelOrigin(d.Settings.GetString(r.Context(), "urls.backendUrl", "")); configured != "" {
+			return configured
+		}
+	}
+	if d.Cfg != nil {
+		if configured := normalizeConfiguredPanelOrigin(d.Cfg.URLs.PublicBackendURL); configured != "" {
+			return configured
+		}
+		if d.Cfg.Server.Env == config.EnvProduction {
+			if configured := normalizeConfiguredPanelOrigin(d.Cfg.URLs.FrontendURL); configured != "" {
+				return configured
+			}
+		}
+	}
+
+	protocol := "http"
+	if r.TLS != nil {
+		protocol = "https"
+	} else if d.Cfg != nil && d.Cfg.Server.TrustProxy {
+		proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])
+		if strings.EqualFold(proto, "https") {
+			protocol = "https"
+		}
+	}
+
+	var allowedOrigins []string
+	port := 8080
+	if d.Cfg != nil {
+		allowedOrigins = d.Cfg.CORS.Origins
+		if d.Cfg.Server.Port > 0 {
+			port = d.Cfg.Server.Port
+		}
+	}
+
+	if isValidLoopbackOrAllowedHost(r.Host, allowedOrigins) {
+		return fmt.Sprintf("%s://%s", protocol, strings.TrimSpace(r.Host))
+	}
+	return fmt.Sprintf("%s://localhost:%d", protocol, port)
+}
+
 // RegisterNodes mounts /api/nodes (ports routes/nodes.ts).
 func (d *Deps) RegisterNodes(r chi.Router) {
 	svc := d.Nodes
@@ -62,8 +150,8 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 	r.Route("/nodes", func(r chi.Router) {
 		// Public endpoints - before /{id} routes to avoid conflicts.
 
-		// POST /api/nodes/register (daemon exchanges token + public key)
-		r.Post("/register", func(w http.ResponseWriter, r *http.Request) {
+		// POST /api/nodes/register (daemon exchanges one-time registration JWT + public key)
+		r.With(d.withAuthRateLimit()).Post("/register", func(w http.ResponseWriter, r *http.Request) {
 			var body struct {
 				Token     string `json:"token"`
 				PublicKey string `json:"publicKey"`
@@ -83,8 +171,8 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 			respond.Success(w, data)
 		})
 
-		// GET /api/nodes/daemon-settings (public; polled by daemons)
-		r.Get("/daemon-settings", func(w http.ResponseWriter, r *http.Request) {
+		// GET /api/nodes/daemon-settings (requires nodes.read)
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("nodes.read")).Get("/daemon-settings", func(w http.ResponseWriter, r *http.Request) {
 			data, svcErr := svc.DaemonSettings(r.Context())
 			if svcErr != nil {
 				handleNodeServiceErr(w, svcErr)
@@ -315,10 +403,7 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 				return
 			}
 
-			hostname := ""
-			if node, err := d.q().GetNodeByID(r.Context(), id); err == nil {
-				hostname = node.Hostname
-			}
+			panelURL := d.resolvePublicPanelURL(r)
 			nodeAudit(r, "generate_token", id, map[string]any{
 				"nodeName":  data["nodeName"],
 				"expiresAt": data["expiresAt"],
@@ -327,8 +412,8 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 				"token":     data["token"],
 				"expiresAt": data["expiresAt"],
 				"instructions": fmt.Sprintf(
-					"Run on the node: aelion-daemon register --token %q --panel-url \"http://%s:%d\"",
-					data["token"], hostname, d.Cfg.Server.Port,
+					"Run on the node: aelion-daemon register --token %q --panel-url %q",
+					data["token"], panelURL,
 				),
 			})
 		})
@@ -460,17 +545,7 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 		// POST /api/nodes/{id}/migrate (machine migration)
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("nodes.update")).Post("/{id}/migrate", func(w http.ResponseWriter, r *http.Request) {
 			id := chi.URLParam(r, "id")
-			protocol := "http"
-			if forwarded := r.Header.Get("X-Forwarded-Proto"); forwarded != "" {
-				protocol = forwarded
-			} else if r.TLS != nil {
-				protocol = "https"
-			}
-			host := r.Host
-			if host == "" {
-				host = fmt.Sprintf("localhost:%d", d.Cfg.Server.Port)
-			}
-			backendURL := fmt.Sprintf("%s://%s", protocol, host)
+			backendURL := d.resolvePublicPanelURL(r)
 
 			data, svcErr := svc.Migrate(r.Context(), id, backendURL)
 			if svcErr != nil {

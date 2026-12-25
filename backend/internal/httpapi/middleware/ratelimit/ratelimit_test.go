@@ -96,26 +96,81 @@ func TestLimiterHandlerAndPresets(t *testing.T) {
 			assert.NotEmpty(t, rec.Header().Get("X-RateLimit-Reset"))
 		}
 
-		// Third request exceeds max -> 429 JSON with default message.
+		// Third request exceeds max -> 429 JSON with default message, Retry-After header, and details.retryAfter.
 		req := httptest.NewRequest(http.MethodGet, "/api/test", nil)
 		req.RemoteAddr = ip + ":1234"
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		assert.Equal(t, http.StatusTooManyRequests, rec.Code)
 		assert.Equal(t, "0", rec.Header().Get("X-RateLimit-Remaining"))
+		assert.NotEmpty(t, rec.Header().Get("Retry-After"))
 
 		var body struct {
 			Success bool `json:"success"`
 			Error   struct {
-				Code       string `json:"code"`
-				Message    string `json:"message"`
-				RetryAfter int64  `json:"retryAfter"`
+				Code       string         `json:"code"`
+				Message    string         `json:"message"`
+				RetryAfter int64          `json:"retryAfter"`
+				Details    map[string]any `json:"details"`
 			} `json:"error"`
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 		assert.False(t, body.Success)
 		assert.Equal(t, "RATE_LIMIT_EXCEEDED", body.Error.Code)
 		assert.Equal(t, "Too many requests, please try again later", body.Error.Message)
+		assert.GreaterOrEqual(t, body.Error.RetryAfter, int64(1))
+		require.NotNil(t, body.Error.Details)
+		assert.Equal(t, float64(body.Error.RetryAfter), body.Error.Details["retryAfter"])
+	})
+
+	t.Run("repairs pre-existing Redis key without TTL atomically", func(t *testing.T) {
+		ip := testIP("203", "0", "113", "55")
+		require.NoError(t, mr.Set(Key(ip), "1"))
+		assert.Equal(t, time.Duration(0), mr.TTL(Key(ip)))
+
+		h := limiter.Handler(Config{WindowMS: 30_000, MaxRequests: 5, KeyFunc: requestIP})(okNext)
+		req := httptest.NewRequest(http.MethodGet, "/api/heal", nil)
+		req.RemoteAddr = ip + ":5555"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Greater(t, mr.TTL(Key(ip)), time.Duration(0))
+	})
+
+	t.Run("trusted proxy IP extraction blocks X-Forwarded-For spoofing", func(t *testing.T) {
+		// Default limiter (TrustProxy=false) ignores X-Forwarded-For completely.
+		untrustedLimiter := New(rdb)
+		req := httptest.NewRequest(http.MethodGet, "/api/x", nil)
+		req.RemoteAddr = testIP("203", "0", "113", "77") + ":1234"
+		req.Header.Set("X-Forwarded-For", testIP("198", "51", "100", "1"))
+		assert.Equal(t, testIP("203", "0", "113", "77"), untrustedLimiter.clientIP(req))
+
+		// TrustProxy=true with default loopback trust rejects non-loopback peers.
+		loopbackLimiter := NewWithOptions(rdb, Options{TrustProxy: true})
+		assert.Equal(t, testIP("203", "0", "113", "77"), loopbackLimiter.clientIP(req))
+
+		// Loopback proxy honors rightmost untrusted IP in X-Forwarded-For (prevents leftmost spoofing).
+		proxyReq := httptest.NewRequest(http.MethodGet, "/api/x", nil)
+		proxyReq.RemoteAddr = "127.0.0.1:4321"
+		proxyReq.Header.Set("X-Forwarded-For", testIP("198", "51", "100", "9")+", "+testIP("203", "0", "113", "88"))
+		assert.Equal(t, testIP("203", "0", "113", "88"), loopbackLimiter.clientIP(proxyReq))
+
+		// Explicit trusted proxy CIDR skips trusted intermediate hops and falls back to X-Real-IP.
+		cidrLimiter := NewWithOptions(rdb, Options{TrustProxy: true, TrustedProxies: []string{"10.0.0.0/8"}})
+		chainedReq := httptest.NewRequest(http.MethodGet, "/api/x", nil)
+		chainedReq.RemoteAddr = "10.0.0.5:8080"
+		chainedReq.Header.Set("X-Forwarded-For", testIP("198", "51", "100", "1")+", "+testIP("203", "0", "113", "66")+", 10.0.0.2")
+		assert.Equal(t, testIP("203", "0", "113", "66"), cidrLimiter.clientIP(chainedReq))
+
+		realIPReq := httptest.NewRequest(http.MethodGet, "/api/x", nil)
+		realIPReq.RemoteAddr = "10.0.0.5:8080"
+		realIPReq.Header.Set("X-Real-IP", testIP("198", "51", "100", "44"))
+		assert.Equal(t, testIP("198", "51", "100", "44"), cidrLimiter.clientIP(realIPReq))
+
+		// Invalid trusted proxy config falls back safely to loopback only.
+		badCfgLimiter := NewWithOptions(rdb, Options{TrustProxy: true, TrustedProxies: []string{"not-a-cidr"}})
+		assert.Equal(t, testIP("203", "0", "113", "88"), badCfgLimiter.clientIP(proxyReq))
+		assert.Equal(t, testIP("203", "0", "113", "77"), badCfgLimiter.clientIP(req))
 	})
 
 	t.Run("default key incorporates authenticated user ID", func(t *testing.T) {
@@ -160,15 +215,15 @@ func TestLimiterHandlerAndPresets(t *testing.T) {
 		}
 	})
 
-	t.Run("fail-closed when Redis backend is unavailable", func(t *testing.T) {
+	t.Run("fail-closed returns 503 when Redis backend is unavailable", func(t *testing.T) {
 		mr.Close()
 		h := limiter.Handler(Config{WindowMS: 60_000, MaxRequests: 10, Message: "Backend down"})(okNext)
 		req := httptest.NewRequest(http.MethodGet, "/api/down", nil)
 		req.RemoteAddr = testIP("203", "0", "113", "99") + ":1000"
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
-		assert.Equal(t, http.StatusTooManyRequests, rec.Code)
-		assert.Contains(t, rec.Body.String(), `"RATE_LIMIT_EXCEEDED"`)
-		assert.Contains(t, rec.Body.String(), `"Backend down"`)
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		assert.Equal(t, "5", rec.Header().Get("Retry-After"))
+		assert.Contains(t, rec.Body.String(), `"RATE_LIMIT_UNAVAILABLE"`)
 	})
 }

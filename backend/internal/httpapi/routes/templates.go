@@ -3,10 +3,10 @@ package routes
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -16,6 +16,11 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	templatessvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/templates"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+)
+
+const (
+	templateMultipartMemoryLimit = 32 << 20
+	templateMultipartFrameBuffer = 32 << 20
 )
 
 func handleTemplateServiceErr(w http.ResponseWriter, err *common.ServiceError) {
@@ -255,7 +260,7 @@ func (d *Deps) RegisterTemplates(r chi.Router) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/zip")
-			w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+			w.Header().Set("Content-Disposition", contentDispositionAttachment(name))
 			_, _ = w.Write(data)
 		})
 
@@ -337,15 +342,26 @@ func createdBy(r *http.Request) *string {
 	return nil
 }
 
-func handleTemplateUploadFiles(w http.ResponseWriter, r *http.Request, svc *templatessvc.Service, auditFn func(*http.Request, string, string, map[string]any)) {
-	id := chi.URLParam(r, "id")
-	if err := r.ParseMultipartForm(templatessvc.MaxFileSize * templatessvc.MaxFilesPerUpload); err != nil {
-		respond.Error(w, http.StatusBadRequest, "UPLOAD_ERROR", "Failed to parse upload")
-		return
+func parseTemplateMultipartForm(w http.ResponseWriter, r *http.Request, errCode string) bool {
+	if r.Body != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, templatessvc.MaxTemplateSize+templateMultipartFrameBuffer)
 	}
-	staging, err := templatessvc.StagingDirForUpload(id)
-	if err != nil {
-		respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", "Failed to stage upload")
+	if err := r.ParseMultipartForm(templateMultipartMemoryLimit); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			respond.Error(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Upload exceeds maximum allowed size")
+			return false
+		}
+		respond.Error(w, http.StatusBadRequest, errCode, "Failed to parse upload")
+		return false
+	}
+	return true
+}
+
+func handleTemplateUploadFiles(w http.ResponseWriter, r *http.Request, svc *templatessvc.Service, auditFn func(*http.Request, string, string, map[string]any)) {
+	defer cleanupMultipartForm(r)
+	id := chi.URLParam(r, "id")
+	if !parseTemplateMultipartForm(w, r, "UPLOAD_ERROR") {
 		return
 	}
 	files := r.MultipartForm.File["files"]
@@ -353,26 +369,43 @@ func handleTemplateUploadFiles(w http.ResponseWriter, r *http.Request, svc *temp
 		respond.Error(w, http.StatusBadRequest, "NO_FILES", "No files provided")
 		return
 	}
+	if len(files) > templatessvc.MaxFilesPerUpload {
+		respond.Error(w, http.StatusBadRequest, "FILE_COUNT_LIMIT", "Too many files in a single upload")
+		return
+	}
+	staging, err := templatessvc.StagingDirForUpload(id)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", "Failed to stage upload")
+		return
+	}
+	defer func() { _ = os.RemoveAll(staging) }()
+
 	uploaded := make([]templatessvc.UploadedFile, 0, len(files))
 	names := make([]string, 0, len(files))
 	for _, header := range files {
 		src, err := header.Open()
 		if err != nil {
-			continue
+			respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", "Failed to read uploaded file")
+			return
 		}
-		dest := filepath.Join(staging, filepath.Base(header.Filename))
-		out, err := os.Create(dest)
+		out, err := os.CreateTemp(staging, "upload-*")
 		if err != nil {
 			_ = src.Close()
-			continue
+			respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", "Failed to stage uploaded file")
+			return
 		}
-		if _, err := io.Copy(out, src); err != nil {
-			_ = out.Close()
-			_ = src.Close()
-			continue
-		}
-		_ = out.Close()
+		dest := out.Name()
+		written, copyErr := io.Copy(out, io.LimitReader(src, templatessvc.MaxFileSize+1))
+		closeOutErr := out.Close()
 		_ = src.Close()
+		if copyErr != nil || closeOutErr != nil {
+			respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", "Failed to stage uploaded file")
+			return
+		}
+		if written > templatessvc.MaxFileSize {
+			respond.Error(w, http.StatusBadRequest, "FILE_TOO_LARGE", "Uploaded file exceeds maximum allowed size")
+			return
+		}
 		uploaded = append(uploaded, templatessvc.UploadedFile{TempPath: dest, OriginalName: header.Filename})
 		names = append(names, header.Filename)
 	}
@@ -392,9 +425,9 @@ func handleTemplateUploadFiles(w http.ResponseWriter, r *http.Request, svc *temp
 }
 
 func handleTemplateExtractZip(w http.ResponseWriter, r *http.Request, svc *templatessvc.Service, auditFn func(*http.Request, string, string, map[string]any)) {
+	defer cleanupMultipartForm(r)
 	id := chi.URLParam(r, "id")
-	if err := r.ParseMultipartForm(templatessvc.MaxTemplateSize); err != nil {
-		respond.Error(w, http.StatusBadRequest, "EXTRACT_ERROR", "Failed to parse upload")
+	if !parseTemplateMultipartForm(w, r, "EXTRACT_ERROR") {
 		return
 	}
 	file, header, err := r.FormFile("zipFile")
@@ -408,18 +441,24 @@ func handleTemplateExtractZip(w http.ResponseWriter, r *http.Request, svc *templ
 		respond.Error(w, http.StatusInternalServerError, "EXTRACT_ERROR", "Failed to stage upload")
 		return
 	}
-	zipPath := filepath.Join(staging, filepath.Base(header.Filename))
-	out, err := os.Create(zipPath)
+	defer func() { _ = os.RemoveAll(staging) }()
+
+	out, err := os.CreateTemp(staging, "zip-*.zip")
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "EXTRACT_ERROR", "Failed to stage ZIP")
 		return
 	}
-	if _, err := io.Copy(out, file); err != nil {
-		_ = out.Close()
+	zipPath := out.Name()
+	written, copyErr := io.Copy(out, io.LimitReader(file, templatessvc.MaxTemplateSize+1))
+	closeErr := out.Close()
+	if copyErr != nil || closeErr != nil {
 		respond.Error(w, http.StatusInternalServerError, "EXTRACT_ERROR", "Failed to stage ZIP")
 		return
 	}
-	_ = out.Close()
+	if written > templatessvc.MaxTemplateSize {
+		respond.Error(w, http.StatusBadRequest, "SIZE_LIMIT", "ZIP file exceeds maximum allowed size")
+		return
+	}
 	clearExisting := r.FormValue("clearExisting") == "true"
 	result, svcErr := svc.ExtractZip(r.Context(), id, zipPath, clearExisting)
 	if svcErr != nil {

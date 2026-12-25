@@ -59,12 +59,13 @@ func TestNodesRoutes(t *testing.T) {
 		assert.False(t, isIntInRange(float64(80), 1024, 65535))
 	})
 
-	t.Run("public register and daemon-settings", func(t *testing.T) {
+	t.Run("public register and authenticated daemon-settings", func(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/nodes/register", "", "{bad").Code)
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/nodes/register", "", map[string]any{"token": "abc"}).Code)
 		assert.Equal(t, http.StatusUnauthorized, doReq(r, http.MethodPost, "/api/nodes/register", "", map[string]any{"token": "bad", "publicKey": "pem"}).Code)
 
-		assert.Equal(t, http.StatusOK, doReq(r, http.MethodGet, "/api/nodes/daemon-settings", "", nil).Code)
+		assert.Equal(t, http.StatusUnauthorized, doReq(r, http.MethodGet, "/api/nodes/daemon-settings", "", nil).Code)
+		assert.Equal(t, http.StatusOK, doReq(r, http.MethodGet, "/api/nodes/daemon-settings", adminTok, nil).Code)
 	})
 
 	nodeRow := db.Node{ID: "n1", Name: "EU-1", Hostname: "eu1.example.com", Tags: []byte(`[]`), CreatedAt: now, UpdatedAt: now}

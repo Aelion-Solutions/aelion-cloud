@@ -15,9 +15,38 @@ import (
 
 const dummyID = "__dynamic__"
 
+// ContentSecurityPolicy is the embedded Next.js dashboard CSP. It allows
+// Next.js static-export inline hydration scripts/styles, Shiki WebAssembly,
+// Monaco editor assets/workers, Connect-RPC/WebSocket connections, data-URI
+// 2FA QR codes, and HTTPS branding assets while blocking framing, object
+// plugins, and base-URI/form-action hijacking. It intentionally omits
+// upgrade-insecure-requests so plain-HTTP LAN/staging deployments keep working.
+const ContentSecurityPolicy = "default-src 'self'; " +
+	"script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net; " +
+	"style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; " +
+	"img-src 'self' data: blob: https:; " +
+	"font-src 'self' data: https://cdn.jsdelivr.net; " +
+	"connect-src 'self' ws: wss: https://cdn.jsdelivr.net; " +
+	"worker-src 'self' blob:; " +
+	"frame-ancestors 'none'; " +
+	"base-uri 'self'; " +
+	"form-action 'self'; " +
+	"object-src 'none'"
+
+// StrictTransportSecurityValue is emitted only when requests arrive over HTTPS.
+const StrictTransportSecurityValue = "max-age=31536000; includeSubDomains"
+
 // Handler serves the panel dashboard after /api, /rpc, and /uploads.
 type Handler struct {
-	root fs.FS
+	root       fs.FS
+	trustProxy bool
+}
+
+// SetTrustProxy configures whether X-Forwarded-Proto is trusted for HSTS.
+func (h *Handler) SetTrustProxy(enabled bool) {
+	if h != nil {
+		h.trustProxy = enabled
+	}
 }
 
 // New returns a UI handler. When dir is non-empty, files are served from that
@@ -39,7 +68,7 @@ func New(dir string) (*Handler, error) {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	setSecurityHeaders(w)
+	setSecurityHeaders(w, r, h.trustProxy)
 
 	p := path.Clean("/" + r.URL.Path)
 	if p != "/" && strings.HasSuffix(r.URL.Path, "/") && !strings.HasSuffix(p, "/") {
@@ -171,12 +200,30 @@ func (h *Handler) serveNamed(w http.ResponseWriter, r *http.Request, name string
 	return true
 }
 
-func setSecurityHeaders(w http.ResponseWriter) {
+func isHTTPSRequest(r *http.Request, trustProxy bool) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	if !trustProxy {
+		return false
+	}
+	proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])
+	return strings.EqualFold(proto, "https")
+}
+
+func setSecurityHeaders(w http.ResponseWriter, r *http.Request, trustProxy bool) {
 	header := w.Header()
+	header.Set("Content-Security-Policy", ContentSecurityPolicy)
 	header.Set("X-Frame-Options", "DENY")
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("X-XSS-Protection", "1; mode=block")
 	header.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	header.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()")
 	header.Set("X-Robots-Tag", "noindex, nofollow, noarchive, nosnippet")
+	if isHTTPSRequest(r, trustProxy) {
+		header.Set("Strict-Transport-Security", StrictTransportSecurityValue)
+	}
 }

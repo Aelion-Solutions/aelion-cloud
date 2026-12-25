@@ -121,15 +121,17 @@ func (s *Service) ExtractZip(ctx context.Context, id string, zipPath string, cle
 	} else if err != nil {
 		return UploadFilesResult{}, common.Err("Failed to extract ZIP file", "EXTRACT_ERROR")
 	}
-	templateDir := filepath.Join(StorageDir, id)
+	templateDir := filepath.Join(StorageDir, filepath.Base(id))
 	if err := os.MkdirAll(templateDir, 0o755); err != nil {
 		return UploadFilesResult{}, common.Err("Failed to extract ZIP file", "EXTRACT_ERROR")
 	}
-	stagingName := BuildExtractStagingName()
-	stagingDir := filepath.Join(templateDir, stagingName)
-	if err := os.MkdirAll(stagingDir, 0o755); err != nil {
+	stagingDir, err := os.MkdirTemp(templateDir, ".extract-staging-*")
+	if err != nil {
 		return UploadFilesResult{}, common.Err("Failed to extract ZIP file", "EXTRACT_ERROR")
 	}
+	defer func() { _ = os.RemoveAll(stagingDir) }()
+	stagingName := filepath.Base(stagingDir)
+
 	if err := ExtractZipToTemplate(id, zipPath, stagingName); err != nil {
 		if ze, ok := err.(*ZipSecurityError); ok {
 			return UploadFilesResult{}, common.Err(ze.Message, ze.Code)
@@ -504,6 +506,12 @@ func moveDirectoryContents(sourceDir, destinationDir string) error {
 
 // StagingDirForUpload returns a unique upload staging directory for a template.
 func StagingDirForUpload(templateID string) (string, error) {
-	dir := filepath.Join(StorageDir, templateID, ".upload-tmp", fmt.Sprintf("%d", os.Getpid()))
-	return dir, os.MkdirAll(dir, 0o755)
+	if !IsPathSafe(templateID, ".upload-tmp") {
+		return "", fmt.Errorf("invalid template ID")
+	}
+	parent := filepath.Join(StorageDir, filepath.Base(templateID), ".upload-tmp")
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(parent, "upload-*")
 }

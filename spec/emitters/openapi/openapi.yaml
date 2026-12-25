@@ -9192,6 +9192,6 @@ components:
       scheme: Bearer
       description: 'Session JWT in `Authorization: Bearer <token>`.'
 servers:
-  - url: http://localhost:3001
+  - url: http://localhost:8080
     description: Local development
     variables: {}

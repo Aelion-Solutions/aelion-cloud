@@ -4,6 +4,8 @@ import (
 	"context"
 
 	gomail "github.com/wneessen/go-mail"
+
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/netutil"
 )
 
 // EmailResult mirrors the TS EmailResult shape.
@@ -32,7 +34,7 @@ type resolvedMailSettings struct {
 }
 
 func (s *Service) mailSettings(ctx context.Context) resolvedMailSettings {
-	stored, _ := s.ByCategory(ctx, "mail")
+	stored, _ := s.rawByCategory(ctx, "mail")
 	out := resolvedMailSettings{
 		Enabled:  s.cfg.Email.SMTPHost != "",
 		Host:     s.cfg.Email.SMTPHost,
@@ -111,9 +113,16 @@ func (s *Service) sendEmail(ctx context.Context, to, subject, text, html string)
 	msg.SetBodyString(gomail.TypeTextPlain, text)
 	msg.AddAlternativeString(gomail.TypeTextHTML, html)
 
+	// Block cloud metadata / link-local / reserved SSRF targets while still
+	// allowing local/LAN SMTP relays configured by self-hosters.
+	if err := netutil.ValidateHostWithResolver(ctx, settings.Host, true, nil); err != nil {
+		s.log.Warn("Blocked outbound SMTP host", "host", settings.Host, "error", err)
+		return nil, &EmailError{Code: "EMAIL_SEND_ERROR", Message: "Configured SMTP host is not permitted"}
+	}
+
 	if err := client.DialAndSendWithContext(ctx, msg); err != nil {
 		s.log.Error("Failed to send email", "error", err, "to", to, "subject", subject)
-		return nil, &EmailError{Code: "EMAIL_SEND_ERROR", Message: err.Error()}
+		return nil, &EmailError{Code: "EMAIL_SEND_ERROR", Message: "Failed to deliver email via configured SMTP server"}
 	}
 
 	messageID := msg.GetMessageID()

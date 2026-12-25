@@ -12,22 +12,22 @@ cp .env.example .env
 # edit .env
 ```
 
-## 2) Build images (optional if already pulled)
-
-```bash
-cd ../..
-docker build -t aelion-cloud/panel:latest -f docker/Dockerfile.panel .
-docker build -t aelion-cloud/daemon:latest -f docker/Dockerfile.daemon .
-```
-
-## 3) Run full stack (all services in compose)
+## 2) Run full stack (pulls prebuilt GHCR images by default)
 
 ```bash
 cd examples/docker
 docker compose -f docker-compose.full.yml --env-file .env up -d
 ```
 
-## 4) Check full stack
+Optional — build images locally instead of pulling from GHCR (set `PANEL_IMAGE` / `DAEMON_IMAGE` in `.env` to match):
+
+```bash
+cd ../..
+docker build -t ghcr.io/aelion-solutions/aelion-cloud/panel:latest -f docker/Dockerfile.panel .
+docker build -t ghcr.io/aelion-solutions/aelion-cloud/daemon:latest -f docker/Dockerfile.daemon .
+```
+
+## 3) Check full stack
 
 ```bash
 docker compose -f docker-compose.full.yml --env-file .env ps
@@ -35,14 +35,14 @@ docker compose -f docker-compose.full.yml --env-file .env logs -f panel
 docker compose -f docker-compose.full.yml --env-file .env logs -f daemon
 ```
 
-## 5) Run external mode (optional)
+## 4) Run external mode (optional)
 
 ```bash
 cd examples/docker
 docker compose -f docker-compose.external.yml --env-file .env up -d
 ```
 
-## 6) Check external mode
+## 5) Check external mode
 
 ```bash
 docker compose -f docker-compose.external.yml --env-file .env ps
@@ -52,9 +52,9 @@ docker compose -f docker-compose.external.yml --env-file .env logs -f daemon
 
 ## Notes
 
-- Image names used:
-  - `aelion-cloud/panel`
-  - `aelion-cloud/daemon`
-- You can override images with `PANEL_IMAGE` and `DAEMON_IMAGE`.
+- Default GHCR images used by the compose files:
+  - `ghcr.io/aelion-solutions/aelion-cloud/panel:latest`
+  - `ghcr.io/aelion-solutions/aelion-cloud/daemon:latest`
+- You can override images with `PANEL_IMAGE` and `DAEMON_IMAGE` in `.env`.
 - **Ports:** panel publishes **80** (and **443** when Caddy or panel TLS is used). UI, `/api`, and `/rpc` (including daemon sessions) share that origin. The daemon is an outbound client - it does not listen on any API port.
 - If external services require TLS, provide full `DATABASE_URL` and `REDIS_URL` and leave host/port vars as defaults.
