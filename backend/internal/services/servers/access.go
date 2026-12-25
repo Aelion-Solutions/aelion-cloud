@@ -93,11 +93,23 @@ func (s *AccessService) EffectiveLevel(ctx context.Context, userID, serverID str
 		return AccessViewer, false, err
 	}
 	effective := resolveEffectiveLevel(userID, row)
-	hasGrant := row.ServerOwnerID != nil || row.ServerMemberLevel != nil || row.GroupOwnerID != nil || row.GroupMemberLevel != nil
-	if effective == AccessViewer && !hasGrant {
+	if !hasServerGrant(userID, row) {
 		return AccessViewer, false, nil
 	}
 	return effective, true, nil
+}
+
+// hasServerGrant reports whether userID holds an actual ownership or membership
+// grant on the server or its parent group. Checking non-nil owner pointers
+// without comparing to userID would grant viewer access to any owned server.
+func hasServerGrant(userID string, row db.GetServerAccessContextRow) bool {
+	if row.ServerOwnerID != nil && *row.ServerOwnerID == userID {
+		return true
+	}
+	if row.GroupOwnerID != nil && *row.GroupOwnerID == userID {
+		return true
+	}
+	return row.ServerMemberLevel != nil || row.GroupMemberLevel != nil
 }
 
 // IsAdmin ports resolveUserPermissions's isAdmin flag: role slug "admin" or
@@ -170,8 +182,7 @@ func (s *AccessService) CanAccessServer(ctx context.Context, userID, serverID st
 	}
 
 	effective := resolveEffectiveLevel(userID, row)
-	hasGrant := row.ServerOwnerID != nil || row.ServerMemberLevel != nil || row.GroupOwnerID != nil || row.GroupMemberLevel != nil
-	if effective == AccessViewer && !hasGrant {
+	if !hasServerGrant(userID, row) {
 		return false, nil
 	}
 

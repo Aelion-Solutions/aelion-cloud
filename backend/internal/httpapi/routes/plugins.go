@@ -1,15 +1,18 @@
 package routes
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins"
+	serverssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
@@ -155,6 +158,23 @@ func (d *Deps) RegisterPlugins(r chi.Router) {
 		r.With(d.Auth.Authorize("servers.execute")).Post("/custom/{sourceId}/install/{serverId}", func(w http.ResponseWriter, r *http.Request) {
 			sourceID := chi.URLParam(r, "sourceId")
 			serverID := chi.URLParam(r, "serverId")
+			if !ensureServerAccess(w, r, d.ServersAccess, serverID, serverssvc.AccessOperator) {
+				return
+			}
+			server, lookupErr := d.q().GetServerByID(r.Context(), serverID)
+			if errors.Is(lookupErr, pgx.ErrNoRows) {
+				respond.Error(w, http.StatusNotFound, "NOT_FOUND", "Server not found")
+				return
+			}
+			if lookupErr != nil {
+				respond.Error(w, http.StatusInternalServerError, "FETCH_ERROR", "Failed to load server")
+				return
+			}
+			if server.ManagementType == db.ServerManagementTypeGROUP {
+				respond.Error(w, http.StatusForbidden, "GROUP_MANAGED_SERVER",
+					"Custom plugin installation is not available for group-managed servers")
+				return
+			}
 			written, filename, version, err := svc.InstallCustomJarOnDaemon(r.Context(), serverID, sourceID)
 			if err != nil {
 				switch err.Code {

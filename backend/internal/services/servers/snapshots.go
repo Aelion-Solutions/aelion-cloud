@@ -7,16 +7,28 @@ package servers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
+	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/secrets"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
+
+// OffsiteSecretPlaceholder is the redacted value returned in API responses
+// for a configured offsite secretAccessKey.
+const OffsiteSecretPlaceholder = "********"
+
+func offsiteSecretContext(serverID string) string {
+	return "offsite-s3-" + serverID
+}
 
 // ParseDaemonSnapshotTimestamp ports parseDaemonSnapshotTimestamp.
 func ParseDaemonSnapshotTimestamp(raw any) *time.Time {
@@ -62,15 +74,85 @@ func ParseOffsiteConfig(raw []byte) map[string]any {
 }
 
 // SanitizeOffsiteConfigForResponse ports sanitizeOffsiteConfigForResponse.
+// Redacts secretAccessKey (whether plaintext or encrypted ciphertext) so secret
+// material is never returned by API or job endpoints.
 func SanitizeOffsiteConfigForResponse(config map[string]any) map[string]any {
 	out := make(map[string]any, len(config))
 	for k, v := range config {
 		out[k] = v
 	}
-	if secret, ok := out["secretAccessKey"].(string); ok && secret != "" {
-		out["secretAccessKey"] = "********"
+	if secret, ok := out["secretAccessKey"].(string); ok && strings.TrimSpace(secret) != "" {
+		out["secretAccessKey"] = OffsiteSecretPlaceholder
 	}
 	return out
+}
+
+// SealOffsiteConfig encrypts secretAccessKey at rest with the panel master
+// secret when available. Already-encrypted values are left intact.
+func SealOffsiteConfig(config map[string]any, serverID string, secretsMgr *secrets.Manager) (map[string]any, error) {
+	out := make(map[string]any, len(config))
+	for k, v := range config {
+		out[k] = v
+	}
+	secret, ok := out["secretAccessKey"].(string)
+	if !ok || strings.TrimSpace(secret) == "" {
+		return out, nil
+	}
+	if secrets.IsRecoverableSecretCiphertext(secret) {
+		return out, nil
+	}
+	if secretsMgr == nil || !secretsMgr.HasMasterSecret() {
+		applog.With("backups").Warn("Master secret unavailable; storing offsite secretAccessKey without at-rest encryption",
+			"serverId", serverID)
+		return out, nil
+	}
+	master, err := secretsMgr.MasterSecret()
+	if err != nil {
+		applog.With("backups").Warn("Master secret unavailable; storing offsite secretAccessKey without at-rest encryption",
+			"serverId", serverID)
+		return out, nil
+	}
+	sealed, err := secrets.EncryptRecoverableSecret(secret, master, offsiteSecretContext(serverID))
+	if err != nil {
+		return nil, err
+	}
+	out["secretAccessKey"] = sealed
+	return out, nil
+}
+
+// MergeAndSealOffsiteConfig merges an incoming settings update with existing
+// persisted offsite config (preserving an existing secret when the client
+// echoes back the redacted placeholder or omits it) and seals secretAccessKey
+// at rest.
+func MergeAndSealOffsiteConfig(incoming, existing map[string]any, serverID string, secretsMgr *secrets.Manager) (map[string]any, error) {
+	merged := make(map[string]any, len(incoming))
+	for k, v := range incoming {
+		merged[k] = v
+	}
+	incomingSecret, _ := merged["secretAccessKey"].(string)
+	if strings.TrimSpace(incomingSecret) == "" || incomingSecret == OffsiteSecretPlaceholder {
+		if prev, ok := existing["secretAccessKey"].(string); ok && strings.TrimSpace(prev) != "" {
+			merged["secretAccessKey"] = prev
+		}
+	}
+	return SealOffsiteConfig(merged, serverID, secretsMgr)
+}
+
+// OpenOffsiteSecret decrypts an encrypted offsite secretAccessKey. Legacy
+// plaintext values written prior to at-rest encryption are returned unchanged
+// for backward compatibility until re-saved.
+func OpenOffsiteSecret(value, serverID string, secretsMgr *secrets.Manager) (string, error) {
+	if !secrets.IsRecoverableSecretCiphertext(value) {
+		return value, nil
+	}
+	if secretsMgr == nil || !secretsMgr.HasMasterSecret() {
+		return "", errors.New("master secret required to decrypt offsite credentials")
+	}
+	master, err := secretsMgr.MasterSecret()
+	if err != nil {
+		return "", errors.New("master secret required to decrypt offsite credentials")
+	}
+	return secrets.DecryptRecoverableSecret(value, master, offsiteSecretContext(serverID))
 }
 
 // MapSnapshotToResponse ports mapSnapshotToResponse.

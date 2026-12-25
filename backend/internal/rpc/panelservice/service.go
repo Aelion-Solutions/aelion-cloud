@@ -121,18 +121,83 @@ func (s *Service) Subscribe(ctx context.Context, req *connect.Request[services.P
 			if !ok {
 				return nil
 			}
-			// Newly created servers are not in the ACL snapshot from subscribe time.
-			if created, isCreated := event.GetEvent().(*services.PanelEvent_ServerCreated); isCreated && acl.canReadServers {
-				if id := created.ServerCreated.GetId(); id != "" {
-					acl.allowedServerIDs[id] = struct{}{}
-				}
-			}
+			s.reconcileLivePanelAcl(ctx, user.UserID, event, acl)
 			if !matchesPanelSubscription(event, req.Msg, acl) {
 				continue
 			}
 			if err := stream.Send(event); err != nil {
 				return nil
 			}
+			pruneDeletedFromPanelAcl(event, acl)
+		}
+	}
+}
+
+// reconcileLivePanelAcl updates a non-admin subscriber's in-memory ACL cache
+// against live DB authorization checks when servers or groups are created or
+// updated, preventing cross-tenant live event leaks (P0-12).
+func (s *Service) reconcileLivePanelAcl(ctx context.Context, userID string, event *services.PanelEvent, acl *panelAcl) {
+	switch ev := event.GetEvent().(type) {
+	case *services.PanelEvent_ServerCreated:
+		if !acl.canReadServers || acl.allServers {
+			return
+		}
+		if id := ev.ServerCreated.GetId(); id != "" {
+			if ok, err := s.access.CanAccessServer(ctx, userID, id, servers.AccessViewer); err == nil && ok {
+				acl.allowedServerIDs[id] = struct{}{}
+			}
+		}
+	case *services.PanelEvent_ServerUpdated:
+		if !acl.canReadServers || acl.allServers {
+			return
+		}
+		if id := ev.ServerUpdated.GetId(); id != "" {
+			ok, err := s.access.CanAccessServer(ctx, userID, id, servers.AccessViewer)
+			if err != nil {
+				return
+			}
+			if ok {
+				acl.allowedServerIDs[id] = struct{}{}
+			} else {
+				delete(acl.allowedServerIDs, id)
+			}
+		}
+	case *services.PanelEvent_GroupCreated:
+		if !acl.canReadGroups || acl.allGroups {
+			return
+		}
+		if id := ev.GroupCreated.GetId(); id != "" {
+			if ok, err := s.access.CanAccessGroup(ctx, userID, id, servers.AccessViewer); err == nil && ok {
+				acl.allowedGroupIDs[id] = struct{}{}
+			}
+		}
+	case *services.PanelEvent_GroupUpdated:
+		if !acl.canReadGroups || acl.allGroups {
+			return
+		}
+		if id := ev.GroupUpdated.GetId(); id != "" {
+			ok, err := s.access.CanAccessGroup(ctx, userID, id, servers.AccessViewer)
+			if err != nil {
+				return
+			}
+			if ok {
+				acl.allowedGroupIDs[id] = struct{}{}
+			} else {
+				delete(acl.allowedGroupIDs, id)
+			}
+		}
+	}
+}
+
+func pruneDeletedFromPanelAcl(event *services.PanelEvent, acl *panelAcl) {
+	switch ev := event.GetEvent().(type) {
+	case *services.PanelEvent_ServerDeleted:
+		if ev.ServerDeleted != "" {
+			delete(acl.allowedServerIDs, ev.ServerDeleted)
+		}
+	case *services.PanelEvent_GroupDeleted:
+		if ev.GroupDeleted != "" {
+			delete(acl.allowedGroupIDs, ev.GroupDeleted)
 		}
 	}
 }

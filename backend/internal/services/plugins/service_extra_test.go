@@ -399,19 +399,19 @@ func TestCompatErrorsAndPathSafetyPanics(t *testing.T) {
 		t.Fatalf("expected COMPAT_MATRIX_INVALID, got %+v", err)
 	}
 
-	// Path-traversal guards panic on bad input.
-	assertPanic := func(label string, fn func()) {
-		t.Helper()
-		defer func() {
-			if r := recover(); r == nil {
-				t.Fatalf("%s: expected panic", label)
-			}
-		}()
-		fn()
+	// Path-traversal guards return errors (never panic) on bad input.
+	if _, err := safeSegment("..", "ver"); err == nil {
+		t.Fatal("safeSegment dotdot: expected error")
 	}
-	assertPanic("safeSegment dotdot", func() { safeSegment("..", "ver") })
-	assertPanic("safeSegment nul", func() { safeSegment("a\x00b", "ver") })
-	assertPanic("containedUnder escape", func() { containedUnder(t.TempDir(), "..", "outside") })
+	if _, err := safeSegment("a\x00b", "ver"); err == nil {
+		t.Fatal("safeSegment nul: expected error")
+	}
+	if _, err := safeSegment("a/b", "ver"); err == nil {
+		t.Fatal("safeSegment slash: expected error")
+	}
+	if _, err := containedUnder(t.TempDir(), "..", "outside"); err == nil {
+		t.Fatal("containedUnder escape: expected error")
+	}
 
 	// min helper both branches.
 	if min(2, 5) != 2 || min(9, 3) != 3 {

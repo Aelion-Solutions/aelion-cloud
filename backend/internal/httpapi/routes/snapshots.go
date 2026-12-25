@@ -58,6 +58,17 @@ func validateSnapshotSettingsPayload(body snapshotSettingsUpdatePayload) string 
 	if body.OffsiteTarget != nil && *body.OffsiteTarget != "s3" && *body.OffsiteTarget != "minio" {
 		return `offsiteTarget must be "s3" or "minio"`
 	}
+	if body.OffsiteConfig != nil {
+		if ep, ok := body.OffsiteConfig["endpoint"].(string); ok && strings.TrimSpace(ep) != "" {
+			target := "s3"
+			if body.OffsiteTarget != nil && *body.OffsiteTarget != "" {
+				target = *body.OffsiteTarget
+			}
+			if _, _, err := serverssvc.ValidateOffsiteEndpoint(target, ep, serverssvc.OffsiteAllowPrivateFromEnv()); err != nil {
+				return "invalid offsite endpoint: " + err.Error()
+			}
+		}
+	}
 	return ""
 }
 
@@ -183,6 +194,8 @@ func (d *Deps) RegisterServerSnapshots(r chi.Router) {
 	uploader := d.OffsiteUploader
 	if uploader == nil {
 		uploader = serverssvc.FailClosedOffsiteUploader{}
+	} else if s3u, ok := uploader.(*serverssvc.S3OffsiteUploader); ok && d.Secrets != nil {
+		s3u.SetSecrets(d.Secrets)
 	}
 
 	// GET /api/servers/{id}/backups
@@ -254,6 +267,18 @@ func (d *Deps) RegisterServerSnapshots(r chi.Router) {
 		if reason := validateSnapshotSettingsPayload(body); reason != "" {
 			validationFailed(w, reason)
 			return
+		}
+		if body.OffsiteConfig != nil {
+			var existingCfg map[string]any
+			if cur, err := q.GetServerBackupSettings(r.Context(), server.ID); err == nil {
+				existingCfg = serverssvc.ParseOffsiteConfig(cur.SnapshotOffsiteConfig)
+			}
+			sealedCfg, err := serverssvc.MergeAndSealOffsiteConfig(body.OffsiteConfig, existingCfg, server.ID, d.Secrets)
+			if err != nil {
+				respond.Error(w, http.StatusInternalServerError, "UPDATE_ERROR", "Failed to secure snapshot offsite credentials")
+				return
+			}
+			body.OffsiteConfig = sealedCfg
 		}
 		params, updatedFields := collectBackupSettingsParams(server.ID, body)
 		updated, err := q.UpdateServerBackupSettings(r.Context(), params)

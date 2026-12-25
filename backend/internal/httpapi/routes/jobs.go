@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -25,7 +26,24 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 	disp := d.Jobs
 
 	canReadAllJobs := func(p *auth.Principal) bool {
-		return p != nil && (p.Role == "admin" || auth.HasAllPermissions([]string{"jobs.read.all"}, p.Permissions))
+		if p == nil {
+			return false
+		}
+		if p.Method != auth.MethodAPIKey && p.Role == "admin" {
+			return true
+		}
+		return auth.HasAllPermissions([]string{"jobs.read.all"}, p.Permissions)
+	}
+
+	canManageAllJobs := func(p *auth.Principal) bool {
+		if p == nil {
+			return false
+		}
+		if p.Method != auth.MethodAPIKey && p.Role == "admin" {
+			return true
+		}
+		return auth.HasAllPermissions([]string{"*"}, p.Permissions) ||
+			auth.HasAllPermissions([]string{"jobs.manage_all"}, p.Permissions)
 	}
 
 	r.Route("/jobs", func(r chi.Router) {
@@ -183,6 +201,10 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 				CreatedBy: createdBy, MessageID: messageID,
 			})
 			if err != nil {
+				if errors.Is(err, jobs.ErrInvalidPayload) {
+					respond.ValidationError(w, err.Error())
+					return
+				}
 				respond.Error(w, http.StatusInternalServerError, "JOB_CREATE_FAILED", "Failed to create job")
 				return
 			}
@@ -197,14 +219,31 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authorize("jobs.delete")).Delete("/{id}", func(w http.ResponseWriter, r *http.Request) {
+			jobID := chi.URLParam(r, "id")
+			existing, err := disp.Get(r.Context(), jobID)
+			if err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					respond.BadRequest(w, "Failed to cancel job - it may not exist or is already completed", "CANCEL_FAILED")
+					return
+				}
+				respond.Error(w, http.StatusInternalServerError, "CANCEL_FAILED", "Failed to cancel job")
+				return
+			}
 			p := principal(r)
+			if !canManageAllJobs(p) {
+				createdBy, _ := existing["createdBy"].(string)
+				if p == nil || createdBy == "" || createdBy != p.UserID {
+					respond.Error(w, http.StatusForbidden, "FORBIDDEN", "You can only cancel your own jobs")
+					return
+				}
+			}
 			var by *string
 			if p != nil {
 				by = &p.UserID
 			}
-			ok, err := disp.Cancel(r.Context(), chi.URLParam(r, "id"), by)
+			ok, err := disp.Cancel(r.Context(), jobID, by)
 			if err != nil {
-				if err == pgx.ErrNoRows {
+				if errors.Is(err, pgx.ErrNoRows) {
 					respond.BadRequest(w, "Failed to cancel job - it may not exist or is already completed", "CANCEL_FAILED")
 					return
 				}
@@ -212,12 +251,16 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 				return
 			}
 			_ = ok
-			rec, _ := disp.Get(r.Context(), chi.URLParam(r, "id"))
+			rec, _ := disp.Get(r.Context(), jobID)
 			respond.Success(w, rec)
 		})
 
 		r.With(d.Auth.Authorize("jobs.delete")).Post("/cleanup", func(w http.ResponseWriter, r *http.Request) {
-			days := queryInt(r.URL.Query(), "olderThanDays", 30)
+			days, ok := parseOlderThanDays(r.URL.Query(), 30)
+			if !ok {
+				respond.ValidationError(w, "olderThanDays must be an integer between 1 and 3650")
+				return
+			}
 			n, err := disp.Cleanup(r.Context(), days)
 			if err != nil {
 				fetchError(w, "jobs")

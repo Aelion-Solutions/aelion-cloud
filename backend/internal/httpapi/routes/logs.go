@@ -97,7 +97,11 @@ func (d *Deps) RegisterLogs(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authorize("logs.delete")).Delete("/audit", func(w http.ResponseWriter, r *http.Request) {
-			days := queryInt(r.URL.Query(), "olderThanDays", 90)
+			days, ok := parseOlderThanDays(r.URL.Query(), 90)
+			if !ok {
+				respond.ValidationError(w, "olderThanDays must be an integer between 1 and 3650")
+				return
+			}
 			cutoff := time.Now().AddDate(0, 0, -days)
 			n, err := svc.DeleteOldAuditLogs(r.Context(), cutoff)
 			if err != nil {
@@ -108,7 +112,11 @@ func (d *Deps) RegisterLogs(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authorize("logs.delete")).Delete("/system", func(w http.ResponseWriter, r *http.Request) {
-			days := queryInt(r.URL.Query(), "olderThanDays", 30)
+			days, ok := parseOlderThanDays(r.URL.Query(), 30)
+			if !ok {
+				respond.ValidationError(w, "olderThanDays must be an integer between 1 and 3650")
+				return
+			}
 			cutoff := time.Now().AddDate(0, 0, -days)
 			n, err := svc.DeleteOldSystemLogs(r.Context(), cutoff)
 			if err != nil {
@@ -153,6 +161,26 @@ func (d *Deps) RegisterLogs(r chi.Router) {
 			respond.Success(w, payload)
 		})
 	})
+}
+
+const (
+	minRetentionDays = 1
+	maxRetentionDays = 3650
+)
+
+// parseOlderThanDays parses an optional olderThanDays query parameter,
+// returning defaultDays when omitted and rejecting non-integer, <=0, or >3650
+// values so callers cannot accidentally wipe recent or all records.
+func parseOlderThanDays(q map[string][]string, defaultDays int) (int, bool) {
+	vals, ok := q["olderThanDays"]
+	if !ok || len(vals) == 0 || strings.TrimSpace(vals[0]) == "" {
+		return defaultDays, true
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(vals[0]))
+	if err != nil || n < minRetentionDays || n > maxRetentionDays {
+		return 0, false
+	}
+	return n, true
 }
 
 func queryInt(q map[string][]string, key string, def int) int {

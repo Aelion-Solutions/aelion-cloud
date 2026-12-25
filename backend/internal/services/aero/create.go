@@ -268,15 +268,19 @@ func (c *Creator) CreateGroupFromAero(ctx context.Context, actorServerID string,
 		return nil, common.Err(err.Error(), "AERO_CREATE_ERROR")
 	}
 
-	name := strings.TrimSpace(fmt.Sprint(body["name"]))
+	if !serverguards.IsProxySoftware(mappers.ServerSoftwareFromDb(string(actor.Software))) {
+		return nil, common.Err("create-group is only available on proxy servers", "INVALID_PROXY")
+	}
+
+	name := strFromMap(body, "name")
 	if name == "" {
 		return nil, common.Err("name is required", "VALIDATION_ERROR")
 	}
-	templateID := strings.TrimSpace(fmt.Sprint(body["templateId"]))
+	templateID := strFromMap(body, "templateId")
 	if templateID == "" {
 		return nil, common.Err("templateId is required", "VALIDATION_ERROR")
 	}
-	groupType := strings.TrimSpace(fmt.Sprint(body["type"]))
+	groupType := strFromMap(body, "type")
 	if groupType == "" {
 		return nil, common.Err("type is required", "VALIDATION_ERROR")
 	}
@@ -306,7 +310,7 @@ func (c *Creator) CreateGroupFromAero(ctx context.Context, actorServerID string,
 		creatorID = *actor.OwnerID
 	}
 	var desc *string
-	if d := strings.TrimSpace(fmt.Sprint(body["description"])); d != "" {
+	if d := strFromMap(body, "description"); d != "" {
 		desc = &d
 	}
 
@@ -323,7 +327,7 @@ func (c *Creator) CreateGroupFromAero(ctx context.Context, actorServerID string,
 		},
 		ServerConfig:       serverConfig,
 		NodeSelector:       nodeSelector,
-		PlayerDistribution: fmt.Sprint(body["playerDistribution"]),
+		PlayerDistribution: strFromMap(body, "playerDistribution"),
 		CreatorUserID:      creatorID,
 	})
 	if svcErr != nil {
@@ -341,6 +345,17 @@ func (c *Creator) CreateGroupFromAero(ctx context.Context, actorServerID string,
 	}
 
 	return &CreatedServer{ID: created.ID, Name: created.Name, Status: created.Status}, nil
+}
+
+func strFromMap(m map[string]any, key string) string {
+	if m == nil {
+		return ""
+	}
+	v, ok := m[key]
+	if !ok || v == nil {
+		return ""
+	}
+	return strings.TrimSpace(fmt.Sprint(v))
 }
 
 func intFromMap(m map[string]any, key string, def int) int {

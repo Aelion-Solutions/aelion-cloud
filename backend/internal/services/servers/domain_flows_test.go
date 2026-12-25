@@ -441,11 +441,16 @@ func TestMapperSnapshotsOffsiteRecoveryAndTemplateApply(t *testing.T) {
 	}))
 	defer s3Srv.Close()
 
-	tmpFile := filepath.Join(t.TempDir(), "snap.tar.gz")
+	tmpDir := t.TempDir()
+	tmpFile := filepath.Join(tmpDir, "snap.tar.gz")
 	if err := os.WriteFile(tmpFile, []byte("archive-bytes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s3Up := &S3OffsiteUploader{Log: slog.Default()}
+	s3Up := &S3OffsiteUploader{
+		Log:                   slog.Default(),
+		AllowedRoot:           tmpDir,
+		AllowPrivateEndpoints: true,
+	}
 	// Invalid config
 	if res := s3Up.Upload(context.Background(), OffsiteUploadRequest{Provider: "minio", Config: map[string]any{"bucket": "b"}}); res.Success {
 		t.Fatal("expected minio missing endpoint error")

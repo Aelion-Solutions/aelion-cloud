@@ -32,6 +32,7 @@ type AutoScaler struct {
 	mu                          sync.Mutex
 	timer                       *time.Ticker
 	stop                        chan struct{}
+	cancel                      context.CancelFunc
 	lastScaleActionAt           map[string]time.Time
 	lastEvacuateAt              map[string]time.Time
 	lastEvaluatedAt             map[string]time.Time
@@ -60,30 +61,60 @@ func (a *AutoScaler) Start(ctx context.Context, interval time.Duration) {
 	a.consecutiveCreateFailures = map[string]int{}
 	a.pendingTerminalTriggers = map[string]*time.Timer{}
 	a.pendingRetryAfterInProgress = map[string]struct{}{}
-	a.stop = make(chan struct{})
-	a.timer = time.NewTicker(interval)
+	stop := make(chan struct{})
+	ticker := time.NewTicker(interval)
+	runCtx, cancel := context.WithCancel(ctx)
+	a.stop = stop
+	a.timer = ticker
+	a.cancel = cancel
 	a.mu.Unlock()
 
 	a.svc.log.Info("Group auto-scaler started", "source", "system", "intervalMs", interval.Milliseconds())
-	go func() {
-		a.evaluateAllGroups(ctx)
+	go func(runCtx context.Context, ticker *time.Ticker, stop chan struct{}) {
+		defer ticker.Stop()
+		a.evaluateAllGroups(runCtx)
 		for {
 			select {
-			case <-ctx.Done():
-				a.Stop()
+			case <-stop:
 				return
-			case <-a.stop:
+			case <-runCtx.Done():
+				a.stopInstance(stop)
 				return
-			case <-a.timer.C:
-				a.evaluateAllGroups(ctx)
+			default:
+			}
+			select {
+			case <-stop:
+				return
+			case <-runCtx.Done():
+				a.stopInstance(stop)
+				return
+			case <-ticker.C:
+				a.evaluateAllGroups(runCtx)
 			}
 		}
-	}()
+	}(runCtx, ticker, stop)
 }
 
 func (a *AutoScaler) Stop() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.stopLocked()
+}
+
+func (a *AutoScaler) stopInstance(stop chan struct{}) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.stop != stop {
+		return
+	}
+	a.stopLocked()
+}
+
+func (a *AutoScaler) stopLocked() {
+	if a.cancel != nil {
+		a.cancel()
+		a.cancel = nil
+	}
 	if a.timer != nil {
 		a.timer.Stop()
 		a.timer = nil
@@ -103,12 +134,18 @@ func (a *AutoScaler) TriggerForGroup(groupID, reason string) {
 	delete(a.lastEvaluatedAt, groupID)
 	delete(a.lastScaleActionAt, groupID)
 	delete(a.lastEvacuateAt, groupID)
+	if a.pendingTerminalTriggers == nil {
+		a.pendingTerminalTriggers = map[string]*time.Timer{}
+	}
 	if t, ok := a.pendingTerminalTriggers[groupID]; ok {
 		t.Stop()
 	}
-	timer := time.AfterFunc(terminalStatusTriggerDebounce, func() {
+	var timer *time.Timer
+	timer = time.AfterFunc(terminalStatusTriggerDebounce, func() {
 		a.mu.Lock()
-		delete(a.pendingTerminalTriggers, groupID)
+		if a.pendingTerminalTriggers[groupID] == timer {
+			delete(a.pendingTerminalTriggers, groupID)
+		}
 		a.mu.Unlock()
 		safeGroupID := strings.ReplaceAll(strings.ReplaceAll(groupID, "\r", ""), "\n", "")
 		safeReason := strings.ReplaceAll(strings.ReplaceAll(reason, "\r", ""), "\n", "")

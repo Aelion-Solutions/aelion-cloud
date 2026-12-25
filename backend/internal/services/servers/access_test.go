@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/roles"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
@@ -130,5 +132,73 @@ func TestResyncSftpHook(t *testing.T) {
 	s.resyncSftp(context.Background(), "node-9")
 	if got != "node-9" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestHasServerGrantRejectsForeignOwners(t *testing.T) {
+	viewer := db.ServerAccessLevelVIEWER
+	cases := []struct {
+		name string
+		row  db.GetServerAccessContextRow
+		want bool
+	}{
+		{"empty row", db.GetServerAccessContextRow{}, false},
+		{"other server owner must NOT grant access", db.GetServerAccessContextRow{ServerOwnerID: strp("tenant-b")}, false},
+		{"other group owner must NOT grant access", db.GetServerAccessContextRow{GroupOwnerID: strp("tenant-b")}, false},
+		{"other server and group owner must NOT grant access", db.GetServerAccessContextRow{ServerOwnerID: strp("tenant-b"), GroupOwnerID: strp("tenant-c")}, false},
+		{"matching server owner grants access", db.GetServerAccessContextRow{ServerOwnerID: strp("tenant-a")}, true},
+		{"matching group owner grants access", db.GetServerAccessContextRow{GroupOwnerID: strp("tenant-a")}, true},
+		{"direct server member grants access", db.GetServerAccessContextRow{ServerOwnerID: strp("tenant-b"), ServerMemberLevel: &viewer}, true},
+		{"group member grants access", db.GetServerAccessContextRow{GroupOwnerID: strp("tenant-b"), GroupMemberLevel: &viewer}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := hasServerGrant("tenant-a", tc.row); got != tc.want {
+				t.Fatalf("hasServerGrant(tenant-a, %+v) = %v, want %v", tc.row, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCanAccessServerAndEffectiveLevelRejectForeignOwner(t *testing.T) {
+	viewerSlug := "viewer"
+	tenantA := "tenant-a"
+	tenantB := "tenant-b"
+	viewer := db.ServerAccessLevelVIEWER
+	stub := &bigSrvDB{
+		userPerms: map[string]db.GetUserRoleAndPermissionsRow{
+			tenantA: {RoleSlug: &viewerSlug, Permissions: []byte(`["servers.read"]`)},
+		},
+		serverAccess: map[string]db.GetServerAccessContextRow{
+			tenantA + ":srv-b":      {ServerOwnerID: &tenantB},
+			tenantA + ":srv-b-grp":  {GroupOwnerID: &tenantB},
+			tenantA + ":srv-a":      {ServerOwnerID: &tenantA},
+			tenantA + ":srv-shared": {ServerOwnerID: &tenantB, ServerMemberLevel: &viewer},
+		},
+	}
+	st := &store.Store{Queries: db.New(stub)}
+	roleSvc := roles.NewStaticService(roles.Role{ID: "r-v", Slug: "viewer", Permissions: []string{"servers.read"}})
+	acc := NewAccessService(st, roleSvc)
+	ctx := context.Background()
+
+	// Cross-tenant owned server and group-owned server MUST be denied even for AccessViewer!
+	for _, sid := range []string{"srv-b", "srv-b-grp"} {
+		if ok, err := acc.CanAccessServer(ctx, tenantA, sid, AccessViewer); err != nil || ok {
+			t.Fatalf("CanAccessServer(%s, %s, Viewer) = (%v, %v), want (false, nil)", tenantA, sid, ok, err)
+		}
+		if _, ok, err := acc.EffectiveLevel(ctx, tenantA, sid); err != nil || ok {
+			t.Fatalf("EffectiveLevel(%s, %s) = (_, %v, %v), want ok=false", tenantA, sid, ok, err)
+		}
+	}
+
+	// Own server and explicitly shared server MUST be allowed.
+	if ok, err := acc.CanAccessServer(ctx, tenantA, "srv-a", AccessOwner); err != nil || !ok {
+		t.Fatalf("owner access failed: ok=%v err=%v", ok, err)
+	}
+	if ok, err := acc.CanAccessServer(ctx, tenantA, "srv-shared", AccessViewer); err != nil || !ok {
+		t.Fatalf("shared viewer access failed: ok=%v err=%v", ok, err)
+	}
+	if ok, err := acc.CanAccessServer(ctx, tenantA, "srv-shared", AccessOperator); err != nil || ok {
+		t.Fatalf("shared viewer must not meet operator: ok=%v err=%v", ok, err)
 	}
 }
