@@ -181,4 +181,87 @@ describe('useDashboardPanelSync', () => {
     handlers.onNodeHardware?.()
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes'] })
   })
+
+  it('preserves cached CPU and disk allocations when heartbeat omits them or sends daemon zeroes', () => {
+    const initialNode: NodeCardApiData = {
+      id: 'node-1',
+      name: 'Edge-1',
+      hostname: 'edge-1.example.test',
+      status: null,
+      liveStatus: 'online',
+      resources: { cpu: 16, memory: 32768, disk: 204800, memoryWarningThreshold: 85 },
+      allocatedResources: { cpu: 22, memory: 12288, disk: 112640 },
+      maxAllocatableRam: 30720,
+      maxAllocatableDisk: 184320,
+      tags: [],
+      reservedPorts: [],
+      createdAt: '2026-06-24T00:00:00.000Z',
+      updatedAt: '2026-06-24T00:00:00.000Z',
+      isConnected: true,
+    }
+    queryClient.setQueryData<NodeCardApiData[]>(['nodes'], [initialNode])
+    queryClient.setQueryData<NodeCardApiData>(['node', 'node-1'], initialNode)
+
+    mountSync()
+    const handlers = panelMock.getHandlers()!
+
+    // Raw daemon-style heartbeat (cpu=0, disk=0, memory=12288) must not zero out cpu or disk.
+    handlers.onNodeHeartbeat?.({
+      nodeId: 'node-1',
+      timestamp: timestampFromDate(new Date('2026-06-24T12:01:00.000Z')),
+      resources: create(NodeResourcesSchema, { cpu: 16, memory: 32768, disk: 204800 }),
+      allocatedResources: create(NodeResourcesSchema, { cpu: 0, memory: 12288, disk: 0 }),
+      runningServers: ['srv-1'],
+    } as never)
+
+    expect(queryClient.getQueryData<NodeCardApiData[]>(['nodes'])?.[0]?.allocatedResources).toEqual({
+      cpu: 22,
+      memory: 12288,
+      disk: 112640,
+    })
+    expect(queryClient.getQueryData<NodeCardApiData>(['node', 'node-1'])?.allocatedResources).toEqual({
+      cpu: 22,
+      memory: 12288,
+      disk: 112640,
+    })
+
+    // Heartbeat without allocatedResources (e.g. backend DB miss) preserves all cached allocations.
+    handlers.onNodeHeartbeat?.({
+      nodeId: 'node-1',
+      timestamp: timestampFromDate(new Date('2026-06-24T12:02:00.000Z')),
+    } as never)
+    expect(queryClient.getQueryData<NodeCardApiData>(['node', 'node-1'])?.allocatedResources).toEqual({
+      cpu: 22,
+      memory: 12288,
+      disk: 112640,
+    })
+
+    // NodeUpdated without allocatedResources preserves cached allocations and capacity ceilings.
+    handlers.onNodeUpdated?.(
+      create(NodeSchema, {
+        id: 'node-1',
+        name: 'Edge-1',
+        hostname: 'edge-1.example.test',
+        resources: create(NodeResourcesSchema, { cpu: 16, memory: 32768, disk: 204800 }),
+        isConnected: true,
+      }),
+    )
+    const afterUpdate = queryClient.getQueryData<NodeCardApiData>(['node', 'node-1'])
+    expect(afterUpdate?.allocatedResources).toEqual({ cpu: 22, memory: 12288, disk: 112640 })
+    expect(afterUpdate?.maxAllocatableDisk).toBe(184320)
+    expect(afterUpdate?.resources.memoryWarningThreshold).toBe(85)
+
+    // Legitimate empty node (memory=0 and 0 running servers) resets allocations to 0.
+    handlers.onNodeHeartbeat?.({
+      nodeId: 'node-1',
+      timestamp: timestampFromDate(new Date('2026-06-24T12:03:00.000Z')),
+      allocatedResources: create(NodeResourcesSchema, { cpu: 0, memory: 0, disk: 0 }),
+      runningServers: [],
+    } as never)
+    expect(queryClient.getQueryData<NodeCardApiData>(['node', 'node-1'])?.allocatedResources).toEqual({
+      cpu: 0,
+      memory: 0,
+      disk: 0,
+    })
+  })
 })

@@ -17,6 +17,7 @@ import {
   recentJobsQueryKey,
 } from '@/lib/jobs-panel-cache'
 import {
+  getNodeAllocatableDiskMb,
   getNodeAllocatableMemoryMb,
   getNodeHostMemory,
   getNodeMemoryWarningThreshold,
@@ -155,10 +156,14 @@ describe('jobs-panel-cache', () => {
 })
 
 describe('node-capacity', () => {
-  it('computes allocatable memory, host memory stats, and warning threshold', () => {
+  it('computes allocatable memory, allocatable disk, host memory stats, and warning threshold', () => {
     expect(getNodeAllocatableMemoryMb({ maxAllocatableRam: 12288, resources: { memory: 16384 } })).toBe(12288)
     expect(getNodeAllocatableMemoryMb({ resources: { memory: 8192 }, reservedRam: 2048 })).toBe(6144)
     expect(getNodeAllocatableMemoryMb({ resources: { memory: 512 } })).toBe(0)
+
+    expect(getNodeAllocatableDiskMb({ maxAllocatableDisk: 184320, resources: { disk: 204800 } })).toBe(184320)
+    expect(getNodeAllocatableDiskMb({ resources: { disk: 102400 } })).toBe(102400)
+    expect(getNodeAllocatableDiskMb({})).toBe(0)
 
     expect(getNodeHostMemory({})).toBeNull()
     expect(getNodeHostMemory({ hardware: { memory: { total: 16384 } } })).toEqual({

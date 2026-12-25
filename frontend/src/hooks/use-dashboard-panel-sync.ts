@@ -12,6 +12,7 @@ import {
 import { timestampDate } from '@bufbuild/protobuf/wkt'
 import { usePanelSubscription } from '@/lib/rpc'
 import {
+  buildHeartbeatAllocatedResourcesPatch,
   invalidateDashboardEntityQueries,
   mergeGroupUpdate,
   mergeServerDetail,
@@ -27,7 +28,10 @@ import {
 import { normalizeServerFromApi, type NormalizedServer } from '@/lib/server-normalize'
 import type { NodeCardApiData } from '@/types/api-responses'
 
-function mapProtoNodeToPanelNode(node: ReturnType<typeof mapProtoNodeToRest>): NodeCardApiData {
+function mapProtoNodeToPanelNode(
+  node: ReturnType<typeof mapProtoNodeToRest>,
+  existing?: NodeCardApiData,
+): NodeCardApiData {
   return {
     id: node.id,
     name: node.name,
@@ -35,18 +39,53 @@ function mapProtoNodeToPanelNode(node: ReturnType<typeof mapProtoNodeToRest>): N
     status: (node.status ?? null) as NodeCardApiData['status'],
     liveStatus: (node.liveStatus ?? 'offline') as NodeCardApiData['liveStatus'],
     resources: {
-      cpu: node.resources?.cpu ?? 0,
-      memory: node.resources?.memory ?? 0,
-      disk: node.resources?.disk ?? 0,
+      ...(existing?.resources ?? {}),
+      cpu: node.resources?.cpu ?? existing?.resources?.cpu ?? 0,
+      memory: node.resources?.memory ?? existing?.resources?.memory ?? 0,
+      disk: node.resources?.disk ?? existing?.resources?.disk ?? 0,
     },
-    allocatedResources: {
-      cpu: node.allocatedResources?.cpu ?? 0,
-      memory: node.allocatedResources?.memory ?? 0,
-      disk: node.allocatedResources?.disk ?? 0,
-    },
+    allocatedResources: node.allocatedResources
+      ? {
+          cpu: node.allocatedResources.cpu ?? existing?.allocatedResources.cpu ?? 0,
+          memory: node.allocatedResources.memory ?? existing?.allocatedResources.memory ?? 0,
+          disk: node.allocatedResources.disk ?? existing?.allocatedResources.disk ?? 0,
+        }
+      : (existing?.allocatedResources ?? { cpu: 0, memory: 0, disk: 0 }),
+    ...(node.maxAllocatableRam != null
+      ? { maxAllocatableRam: node.maxAllocatableRam }
+      : existing?.maxAllocatableRam !== undefined
+        ? { maxAllocatableRam: existing.maxAllocatableRam }
+        : {}),
+    ...(node.maxAllocatableDisk != null
+      ? { maxAllocatableDisk: node.maxAllocatableDisk }
+      : existing?.maxAllocatableDisk !== undefined
+        ? { maxAllocatableDisk: existing.maxAllocatableDisk }
+        : {}),
+    ...(node.maxAllocatableCores != null
+      ? { maxAllocatableCores: node.maxAllocatableCores }
+      : existing?.maxAllocatableCores !== undefined
+        ? { maxAllocatableCores: existing.maxAllocatableCores }
+        : {}),
+    ...(node.reservedRam && node.reservedRam > 0
+      ? { reservedRam: node.reservedRam }
+      : existing?.reservedRam !== undefined
+        ? { reservedRam: existing.reservedRam }
+        : {}),
+    ...(node.reservedDisk && node.reservedDisk > 0
+      ? { reservedDisk: node.reservedDisk }
+      : existing?.reservedDisk !== undefined
+        ? { reservedDisk: existing.reservedDisk }
+        : {}),
+    ...(node.reservedCores && node.reservedCores > 0
+      ? { reservedCores: node.reservedCores }
+      : existing?.reservedCores !== undefined
+        ? { reservedCores: existing.reservedCores }
+        : {}),
     location: node.location ?? undefined,
     tags: node.tags ?? [],
-    reservedPorts: node.reservedPorts ?? [],
+    reservedPorts: node.reservedPorts?.length
+      ? node.reservedPorts
+      : (existing?.reservedPorts ?? []),
     lastHeartbeat: typeof node.lastHeartbeat === 'string' ? node.lastHeartbeat : undefined,
     createdAt: typeof node.createdAt === 'string' ? node.createdAt : new Date().toISOString(),
     updatedAt: typeof node.updatedAt === 'string' ? node.updatedAt : new Date().toISOString(),
@@ -55,9 +94,11 @@ function mapProtoNodeToPanelNode(node: ReturnType<typeof mapProtoNodeToRest>): N
     authFailures: node.authFailures,
     isLocked: node.isLocked,
     isConnected: node.isConnected,
-    hardware: node.hardware ?? undefined,
+    hardware: node.hardware ?? existing?.hardware ?? undefined,
     hardwareUpdatedAt:
-      typeof node.hardwareUpdatedAt === 'string' ? node.hardwareUpdatedAt : undefined,
+      typeof node.hardwareUpdatedAt === 'string'
+        ? node.hardwareUpdatedAt
+        : existing?.hardwareUpdatedAt,
   }
 }
 
@@ -157,13 +198,15 @@ export function useDashboardPanelSync(enabled = true): void {
         queryClient.removeQueries({ queryKey: ['group', groupId] })
       },
       onNodeUpdated: (node) => {
-        const mapped = mapProtoNodeToPanelNode(mapProtoNodeToRest(node))
-        queryClient.setQueryData<NodeCardApiData[]>(['nodes'], (current) =>
-          upsertNodeInList(current, mapped),
-        )
-        queryClient.setQueryData<NodeCardApiData | undefined>(['node', mapped.id], (current) =>
-          current ? { ...current, ...mapped } : mapped,
-        )
+        const rest = mapProtoNodeToRest(node)
+        queryClient.setQueryData<NodeCardApiData[]>(['nodes'], (current) => {
+          const existing = current?.find((item) => item.id === rest.id)
+          return upsertNodeInList(current, mapProtoNodeToPanelNode(rest, existing))
+        })
+        queryClient.setQueryData<NodeCardApiData | undefined>(['node', rest.id], (current) => {
+          const mapped = mapProtoNodeToPanelNode(rest, current)
+          return current ? { ...current, ...mapped } : mapped
+        })
       },
       onNodeConnected: (nodeId) => {
         patchDashboardNodeLiveFields(queryClient, nodeId, {
@@ -185,6 +228,10 @@ export function useDashboardPanelSync(enabled = true): void {
       onNodeHeartbeat: (heartbeat) => {
         // Heartbeats usually omit hardware; never wipe a cached snapshot with undefined.
         const hardware = mapProtoHardwareToRest(heartbeat.hardware)
+        const allocatedResources = buildHeartbeatAllocatedResourcesPatch(
+          heartbeat.allocatedResources,
+          heartbeat.runningServers?.length ?? 0,
+        )
         patchDashboardNodeLiveFields(queryClient, heartbeat.nodeId, {
           lastHeartbeat: heartbeat.timestamp
             ? timestampDate(heartbeat.timestamp).toISOString()
@@ -198,15 +245,7 @@ export function useDashboardPanelSync(enabled = true): void {
                 },
               }
             : {}),
-          ...(heartbeat.allocatedResources
-            ? {
-                allocatedResources: {
-                  cpu: heartbeat.allocatedResources.cpu,
-                  memory: heartbeat.allocatedResources.memory,
-                  disk: heartbeat.allocatedResources.disk,
-                },
-              }
-            : {}),
+          ...(allocatedResources ? { allocatedResources } : {}),
           ...(hardware ? { hardware } : {}),
         })
       },

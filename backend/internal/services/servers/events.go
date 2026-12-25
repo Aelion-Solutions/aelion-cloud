@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
 
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/domain/serverguards"
@@ -220,11 +221,54 @@ func (e *Events) scheduleOrphanSweep(nodeID string) {
 	e.mu.Unlock()
 }
 
-func (e *Events) OnHeartbeat(_ context.Context, nodeID string, hb *types.NodeHeartbeat, at time.Time) {
+func clampInt64ToInt32(v int64) int32 {
+	if v <= 0 {
+		return 0
+	}
+	if v > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int32(v)
+}
+
+// resolvePanelHeartbeat clones a daemon heartbeat and replaces its
+// AllocatedResources with the panel DB's authoritative booked totals so daemon
+// runtime-only zeroes never overwrite booked CPU/memory/disk on panel clients.
+func (e *Events) resolvePanelHeartbeat(ctx context.Context, nodeID string, hb *types.NodeHeartbeat) *types.NodeHeartbeat {
+	if hb == nil {
+		return nil
+	}
+	panelHB, ok := proto.Clone(hb).(*types.NodeHeartbeat)
+	if !ok {
+		return hb
+	}
+	panelHB.AllocatedResources = nil
+	if e.q == nil {
+		return panelHB
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	res, err := e.q.GetNodeResourcesByNodeID(ctx, nodeID)
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			e.log.Warn("Failed to load authoritative node allocated resources for heartbeat", "nodeId", nodeID, "error", err)
+		}
+		return panelHB
+	}
+	panelHB.AllocatedResources = &types.NodeResources{
+		Cpu:    math.Max(0, res.AllocatedCpuCores),
+		Memory: clampInt64ToInt32(int64(res.AllocatedMemoryMb)),
+		Disk:   clampInt64ToInt32(res.AllocatedDiskMb),
+	}
+	return panelHB
+}
+
+func (e *Events) OnHeartbeat(ctx context.Context, nodeID string, hb *types.NodeHeartbeat, at time.Time) {
 	e.mu.Lock()
 	e.lastRunningIDs[nodeID] = append([]string{}, hb.GetRunningServers()...)
 	e.mu.Unlock()
-	e.publisher.PublishNodeHeartbeat(nodeID, hb, at)
+	e.publisher.PublishNodeHeartbeat(nodeID, e.resolvePanelHeartbeat(ctx, nodeID, hb), at)
 }
 
 func (e *Events) OnServerStatusChanged(ctx context.Context, nodeID string, ev *types.ServerStatusEvent) {

@@ -12,6 +12,13 @@ import (
 )
 
 func hostMemoryMb() (total, available int32) {
+	if runtime.GOOS == "linux" {
+		if data, err := os.ReadFile("/proc/meminfo"); err == nil {
+			if total, available, ok := parseLinuxMemInfoMb(string(data)); ok {
+				return total, available
+			}
+		}
+	}
 	var info syscall.Sysinfo_t
 	if err := syscall.Sysinfo(&info); err != nil {
 		return 0, 0
@@ -19,6 +26,9 @@ func hostMemoryMb() (total, available int32) {
 	unit := uint64(info.Unit)
 	total = int32(info.Totalram * unit / (1024 * 1024))
 	available = int32((info.Freeram + info.Bufferram) * unit / (1024 * 1024))
+	if available > total {
+		available = total
+	}
 	return total, available
 }
 

@@ -363,6 +363,8 @@ func TestLoadBundleToProtoAndRemoteConfig(t *testing.T) {
 	mac := "aa:bb:cc:dd:ee:ff"
 	memType := "DDR5"
 	memSpeed := int32(4800)
+	maxRam := int32(14336)
+	maxDisk := int64(92160)
 
 	stub := &nodeStubDB{
 		nodesByID: map[string]db.Node{
@@ -373,7 +375,21 @@ func TestLoadBundleToProtoAndRemoteConfig(t *testing.T) {
 			},
 		},
 		resByID: map[string]db.NodeResource{
-			"n1": {NodeID: "n1", TotalCpuCores: 8, TotalMemoryMb: 16384, TotalDiskMb: 102400},
+			"n1": {
+				NodeID:                 "n1",
+				TotalCpuCores:          8,
+				TotalMemoryMb:          16384,
+				TotalDiskMb:            102400,
+				AllocatedCpuCores:      4,
+				AllocatedMemoryMb:      6144,
+				AllocatedDiskMb:        51200,
+				MaxAllocatableMemoryMb: &maxRam,
+				MaxAllocatableDiskMb:   &maxDisk,
+				MaxAllocatableCpuCores: float64Ptr(7),
+				ReservedMemoryMb:       2048,
+				ReservedDiskMb:         10240,
+				ReservedCpuCores:       1,
+			},
 		},
 		secByID: map[string]db.NodeSecurity{
 			"n1": {NodeID: "n1", IsRegistered: true, KeyFingerprint: &fp, LastAuthAt: &now},
@@ -419,6 +435,19 @@ func TestLoadBundleToProtoAndRemoteConfig(t *testing.T) {
 	protoNode := ToProto(bundle, true, conn)
 	if protoNode.GetLiveStatus() != types.NodeLiveStatus_NODE_LIVE_STATUS_MAINTENANCE || protoNode.GetResources().GetCpu() != 8 || protoNode.GetHardware() != liveHW {
 		t.Fatalf("ToProto mismatch: %+v", protoNode)
+	}
+	if protoNode.GetAllocatedResources().GetCpu() != 4 ||
+		protoNode.GetAllocatedResources().GetMemory() != 6144 ||
+		protoNode.GetAllocatedResources().GetDisk() != 51200 {
+		t.Fatalf("ToProto allocated resources mismatch: %+v", protoNode.GetAllocatedResources())
+	}
+	if protoNode.GetMaxAllocatableRam() != 14336 ||
+		protoNode.GetMaxAllocatableDisk() != 92160 ||
+		protoNode.GetMaxAllocatableCores() != 7 ||
+		protoNode.GetReservedRam() != 2048 ||
+		protoNode.GetReservedDisk() != 10240 ||
+		protoNode.GetReservedCores() != 1 {
+		t.Fatalf("ToProto capacity fields mismatch: %+v", protoNode)
 	}
 	bundle.Node.Status = &errStat
 	if ToProto(bundle, false, nil).GetLiveStatus() != types.NodeLiveStatus_NODE_LIVE_STATUS_ERROR {
