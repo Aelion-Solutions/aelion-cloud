@@ -17,6 +17,7 @@ import (
 	nodessvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/roles"
+	serverssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
@@ -55,6 +56,9 @@ func TestRegisterPluginsCustomEndpoints(t *testing.T) {
 		servers: map[string]db.Server{
 			"srv-vel": {ID: "srv-vel", Name: "Proxy", NodeID: "node-1", Software: db.ServerSoftwareVELOCITY, Version: "4.4.1"},
 		},
+		userRole: map[string]string{
+			"user-1": "admin",
+		},
 	}
 	st := &store.Store{Queries: db.New(fakeDB)}
 	settingsSvc := settings.NewService(st, cfg)
@@ -68,11 +72,12 @@ func TestRegisterPluginsCustomEndpoints(t *testing.T) {
 	authMW := auth.NewMiddleware(cfg, st, rolesSvc, nil)
 
 	deps := &Deps{
-		Cfg:     cfg,
-		Store:   st,
-		Auth:    authMW,
-		Plugins: pluginsSvc,
-		Audit:   audit.New(&store.Store{}),
+		Cfg:           cfg,
+		Store:         st,
+		Auth:          authMW,
+		ServersAccess: serverssvc.NewAccessService(st, rolesSvc),
+		Plugins:       pluginsSvc,
+		Audit:         audit.New(&store.Store{}),
 	}
 
 	// Nil plugins guard does not panic.

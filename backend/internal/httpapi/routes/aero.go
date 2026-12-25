@@ -203,11 +203,7 @@ func (d *Deps) RegisterAeroV1(r chi.Router) {
 			_ = decodeJSONOptional(r, &body)
 			created, svcErr := d.AeroCreator.CreateGroupFromAero(r.Context(), principal.ID, body)
 			if svcErr != nil {
-				status := http.StatusInternalServerError
-				if svcErr.Code == "VALIDATION_ERROR" || svcErr.Code == "CONFLICT" {
-					status = http.StatusBadRequest
-				}
-				aeroErr(w, status, svcErr.Code, svcErr.Message)
+				aeroErr(w, aeroCreateServerErrStatus(svcErr.Code), svcErr.Code, svcErr.Message)
 				return
 			}
 			aeroJSON(w, http.StatusCreated, created)

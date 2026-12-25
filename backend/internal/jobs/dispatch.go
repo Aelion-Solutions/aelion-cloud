@@ -3,7 +3,9 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,6 +16,10 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
+
+// ErrInvalidPayload is wrapped by CreateFromREST when a client supplies a
+// disallowed or malformed REST job payload.
+var ErrInvalidPayload = errors.New("invalid job payload")
 
 // defaultMaxAttempts matches queue.ts's createJob default
 // (`options.maxAttempts ?? 3`).
@@ -206,8 +212,13 @@ func (d *Dispatcher) CreateFromREST(ctx context.Context, jobType db.JobType, pay
 	case db.JobTypeOFFSITEBACKUPUPLOAD:
 		args := OffsiteBackupUploadArgs{}
 		if err := json.Unmarshal(raw, &args); err != nil {
-			return db.Job{}, fmt.Errorf("invalid offsite upload payload: %w", err)
+			return db.Job{}, fmt.Errorf("%w: invalid offsite upload payload: %v", ErrInvalidPayload, err)
 		}
+		if args.SourcePath != nil && strings.TrimSpace(*args.SourcePath) != "" {
+			return db.Job{}, fmt.Errorf("%w: sourcePath is not permitted in REST offsite upload payloads", ErrInvalidPayload)
+		}
+		// Never accept caller-supplied filesystem paths; worker resolves snapshot from DB.
+		args.SourcePath = nil
 		args.ServerID = opts.ResourceIDOrEmpty()
 		return Enqueue(ctx, d, jobType, args, opts)
 	case db.JobTypeLOGRETENTIONCLEANUP:

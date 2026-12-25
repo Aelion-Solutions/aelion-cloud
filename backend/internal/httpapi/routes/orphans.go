@@ -22,8 +22,10 @@ type orphanCleanupSummary struct {
 // RegisterOrphans mounts POST /api/servers/orphans/cleanup (ports orphans.ts,
 // mounted before the generic /:id/:action route in TS; chi resolves static
 // segments ahead of {id}/{action} regardless of registration order).
+// Restricted to node management (nodes.delete / admin '*') rather than bare
+// servers.delete because cleanup operates cluster-wide across daemon nodes.
 func (d *Deps) RegisterOrphans(r chi.Router) {
-	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.delete")).Post("/orphans/cleanup", func(w http.ResponseWriter, r *http.Request) {
+	r.With(d.Auth.Authenticate, d.Auth.Authorize("nodes.delete")).Post("/orphans/cleanup", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			NodeID *string `json:"nodeId"`
 			DryRun *bool   `json:"dryRun"`

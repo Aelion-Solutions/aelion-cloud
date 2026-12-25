@@ -8,8 +8,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -17,6 +19,7 @@ import (
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/netutil"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
@@ -24,6 +27,15 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
+
+const (
+	pluginAvailabilityAvailable = "available"
+	maxPluginJarBytes           = 100 << 20 // 100 MiB
+	maxCompatMatrixBytes        = 1 << 20   // 1 MiB
+	maxReleaseJSONBytes         = 4 << 20   // 4 MiB
+)
+
+var versionSegmentRE = regexp.MustCompile(`^[0-9A-Za-z._+-]{1,128}$`)
 
 var allowedGithubHosts = map[string]struct{}{
 	"api.github.com": {}, "github.com": {}, "objects.githubusercontent.com": {}, "release-assets.githubusercontent.com": {},
@@ -46,8 +58,6 @@ type Service struct {
 	client   *http.Client
 }
 
-const pluginAvailabilityAvailable = "available"
-
 // NewService constructs the plugins service.
 func NewService(q *db.Queries, nodeManager *nodes.Manager, settingsSvc *settings.Service, githubToken, dataDir string) *Service {
 	if dataDir == "" {
@@ -56,7 +66,17 @@ func NewService(q *db.Queries, nodeManager *nodes.Manager, settingsSvc *settings
 	return &Service{
 		q: q, nodes: nodeManager, settings: settingsSvc, token: strings.TrimSpace(githubToken),
 		dataDir: dataDir, log: applog.With("plugins"),
-		client: &http.Client{Timeout: 60 * time.Second},
+		client: &http.Client{
+			Timeout: 60 * time.Second,
+			Transport: netutil.SafeHTTPTransport(netutil.SafeDialOptions{
+				AllowPrivate: false,
+				Timeout:      15 * time.Second,
+				KeepAlive:    30 * time.Second,
+			}),
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 	}
 }
 
@@ -230,12 +250,45 @@ func (s *Service) fetchRelease(ctx context.Context, repo, pin string) (ghRelease
 	return s.fetchReleaseWithToken(ctx, repo, pin, s.token)
 }
 
-func (s *Service) fetchReleaseWithToken(ctx context.Context, repo, pin, token string) (ghRelease, *common.ServiceError) {
-	url := fmt.Sprintf("https://api.github.com/repos/%s/releases/latest", repo)
-	if pin != "" {
-		url = fmt.Sprintf("https://api.github.com/repos/%s/releases/tags/v%s", repo, strings.TrimPrefix(pin, "v"))
+func validateGithubRepo(repo string) error {
+	if !githubRepoRE.MatchString(repo) || strings.Contains(repo, "..") {
+		return fmt.Errorf("invalid GitHub repository %q (expected owner/repo)", repo)
 	}
-	resp, err := s.githubFetchWithToken(ctx, url, "application/vnd.github+json", token)
+	return nil
+}
+
+func validateVersionSegment(ver string) error {
+	if !versionSegmentRE.MatchString(ver) || strings.Contains(ver, "..") {
+		return fmt.Errorf("invalid version %q", ver)
+	}
+	return nil
+}
+
+func readLimitedBody(r io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("response body exceeds maximum allowed size (%d bytes)", limit)
+	}
+	return data, nil
+}
+
+func (s *Service) fetchReleaseWithToken(ctx context.Context, repo, pin, token string) (ghRelease, *common.ServiceError) {
+	repo = normalizeGithubRepo(repo)
+	if err := validateGithubRepo(repo); err != nil {
+		return ghRelease{}, common.Err(err.Error(), "AERO_GITHUB_VALIDATION")
+	}
+	reqURL := fmt.Sprintf("https://api.github.com/repos/%s/releases/latest", repo)
+	if pin != "" {
+		cleanPin := strings.TrimPrefix(strings.TrimSpace(pin), "v")
+		if err := validateVersionSegment(cleanPin); err != nil {
+			return ghRelease{}, common.Err(err.Error(), "AERO_GITHUB_VALIDATION")
+		}
+		reqURL = fmt.Sprintf("https://api.github.com/repos/%s/releases/tags/v%s", repo, cleanPin)
+	}
+	resp, err := s.githubFetchWithToken(ctx, reqURL, "application/vnd.github+json", token)
 	if err != nil {
 		return ghRelease{}, common.Err(err.Error(), "AERO_GITHUB_VALIDATION")
 	}
@@ -252,20 +305,30 @@ func (s *Service) fetchReleaseWithToken(ctx context.Context, repo, pin, token st
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return ghRelease{}, common.Err(fmt.Sprintf("GitHub Releases HTTP %d", resp.StatusCode), "AERO_GITHUB_HTTP")
 	}
+	raw, err := readLimitedBody(resp.Body, maxReleaseJSONBytes)
+	if err != nil {
+		return ghRelease{}, common.Err("Failed to read GitHub release", "AERO_GITHUB_HTTP")
+	}
 	var body ghRelease
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err := json.Unmarshal(raw, &body); err != nil {
 		return ghRelease{}, common.Err("Failed to parse GitHub release", "AERO_GITHUB_HTTP")
 	}
 	return body, nil
 }
 
-func (s *Service) githubFetch(ctx context.Context, url, accept string) (*http.Response, error) {
-	return s.githubFetchWithToken(ctx, url, accept, s.token)
+func (s *Service) githubFetch(ctx context.Context, targetURL, accept string) (*http.Response, error) {
+	return s.githubFetchWithToken(ctx, targetURL, accept, s.token)
 }
 
-func (s *Service) githubFetchWithToken(ctx context.Context, url, accept, token string) (*http.Response, error) {
-	current := url
+func (s *Service) githubFetchWithToken(ctx context.Context, targetURL, accept, token string) (*http.Response, error) {
+	current := targetURL
 	tok := strings.TrimSpace(token)
+	// Always disable automatic redirect following so every hop is validated
+	// against assertGithubURL and never leaks Bearer credentials to CDN hosts.
+	client := *s.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
 	for hop := 0; hop < 5; hop++ {
 		if err := assertGithubURL(current); err != nil {
 			return nil, err
@@ -280,17 +343,21 @@ func (s *Service) githubFetchWithToken(ctx context.Context, url, accept, token s
 		if tok != "" && isGithubAuthHost(current) {
 			req.Header.Set("Authorization", "Bearer "+tok)
 		}
-		resp, err := s.client.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			return nil, err
 		}
 		if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-			loc := resp.Header.Get("Location")
+			loc := strings.TrimSpace(resp.Header.Get("Location"))
 			_ = resp.Body.Close()
 			if loc == "" {
 				return nil, fmt.Errorf("GitHub redirect missing Location (%d)", resp.StatusCode)
 			}
-			current = loc
+			nextURL, err := req.URL.Parse(loc)
+			if err != nil {
+				return nil, fmt.Errorf("invalid GitHub redirect Location: %w", err)
+			}
+			current = nextURL.String()
 			continue
 		}
 		return resp, nil
@@ -298,27 +365,41 @@ func (s *Service) githubFetchWithToken(ctx context.Context, url, accept, token s
 	return nil, fmt.Errorf("too many GitHub redirects")
 }
 
-func extractGithubHost(urlString string) string {
-	host := strings.TrimPrefix(strings.TrimPrefix(urlString, "https://"), "www.")
-	if i := strings.Index(host, "/"); i >= 0 {
-		host = host[:i]
+func parseGithubURLHost(urlString string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(urlString))
+	if err != nil {
+		return "", fmt.Errorf("invalid GitHub URL: %w", err)
 	}
-	return strings.ToLower(host)
+	if u.Scheme != "https" {
+		return "", fmt.Errorf("GitHub URL must use https")
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("GitHub URL must not contain credentials")
+	}
+	if u.Port() != "" {
+		return "", fmt.Errorf("GitHub URL must use default HTTPS port")
+	}
+	host := strings.ToLower(strings.TrimPrefix(u.Hostname(), "www."))
+	if host == "" {
+		return "", fmt.Errorf("GitHub URL missing host")
+	}
+	return host, nil
 }
 
 func isGithubAuthHost(urlString string) bool {
-	if !strings.HasPrefix(urlString, "https://") {
+	host, err := parseGithubURLHost(urlString)
+	if err != nil {
 		return false
 	}
-	_, ok := authGithubHosts[extractGithubHost(urlString)]
+	_, ok := authGithubHosts[host]
 	return ok
 }
 
 func assertGithubURL(urlString string) error {
-	if !strings.HasPrefix(urlString, "https://") {
-		return fmt.Errorf("GitHub URL must use https")
+	host, err := parseGithubURLHost(urlString)
+	if err != nil {
+		return err
 	}
-	host := extractGithubHost(urlString)
 	if _, ok := allowedGithubHosts[host]; !ok {
 		return fmt.Errorf("refusing non-GitHub host: %s", host)
 	}
@@ -334,10 +415,22 @@ func (s *Service) ensureCachedArtifactWithToken(ctx context.Context, packageID P
 	if asset == nil {
 		return nil, common.Err(fmt.Sprintf("Release %s missing %s*.jar asset", release.TagName, assetPrefix), "AERO_ASSET_MISSING")
 	}
-	version := safeSegment(strings.TrimPrefix(release.TagName, "v"), "release version")
-	filename := safeSegment(asset.Name, "asset filename")
-	dir := containedUnder(s.cacheRoot(), string(packageID), version)
-	abs := containedUnder(dir, filename)
+	version, err := safeSegment(strings.TrimPrefix(release.TagName, "v"), "release version")
+	if err != nil {
+		return nil, common.Err(err.Error(), "PLUGIN_RESOLVE_ERROR")
+	}
+	filename, err := safeSegment(asset.Name, "asset filename")
+	if err != nil {
+		return nil, common.Err(err.Error(), "PLUGIN_RESOLVE_ERROR")
+	}
+	dir, err := containedUnder(s.cacheRoot(), string(packageID), version)
+	if err != nil {
+		return nil, common.Err(err.Error(), "PLUGIN_RESOLVE_ERROR")
+	}
+	abs, err := containedUnder(dir, filename)
+	if err != nil {
+		return nil, common.Err(err.Error(), "PLUGIN_RESOLVE_ERROR")
+	}
 	if st, err := os.Stat(abs); err == nil && st.Size() == asset.Size && st.Size() > 0 {
 		return &CachedArtifact{PackageID: packageID, Version: version, Kind: kind, Filename: filename, AbsolutePath: abs, Size: st.Size()}, nil
 	}
@@ -356,7 +449,7 @@ func (s *Service) ensureCachedArtifactWithToken(ctx context.Context, packageID P
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, common.Err(fmt.Sprintf("Failed to download %s: HTTP %d", filename, resp.StatusCode), "AERO_DOWNLOAD_FAILED")
 	}
-	data, err := io.ReadAll(resp.Body)
+	data, err := readLimitedBody(resp.Body, maxPluginJarBytes)
 	if err != nil {
 		return nil, common.Err("Failed to read download", "AERO_DOWNLOAD_FAILED")
 	}
@@ -373,10 +466,22 @@ func (s *Service) ensureCachedCompat(ctx context.Context, pkg *Package, release 
 	if pkg.Compat == nil {
 		return compat.CompatMatrix{}, common.Err("no compat metadata", "COMPAT_MATRIX_UNAVAILABLE")
 	}
-	version := safeSegment(strings.TrimPrefix(release.TagName, "v"), "release version")
-	filename := safeSegment(pkg.Compat.AssetName, "compat asset filename")
-	dir := containedUnder(s.cacheRoot(), string(pkg.ID), version)
-	abs := containedUnder(dir, filename)
+	version, err := safeSegment(strings.TrimPrefix(release.TagName, "v"), "release version")
+	if err != nil {
+		return compat.CompatMatrix{}, common.Err(err.Error(), "COMPAT_MATRIX_UNAVAILABLE")
+	}
+	filename, err := safeSegment(pkg.Compat.AssetName, "compat asset filename")
+	if err != nil {
+		return compat.CompatMatrix{}, common.Err(err.Error(), "COMPAT_MATRIX_UNAVAILABLE")
+	}
+	dir, err := containedUnder(s.cacheRoot(), string(pkg.ID), version)
+	if err != nil {
+		return compat.CompatMatrix{}, common.Err(err.Error(), "COMPAT_MATRIX_UNAVAILABLE")
+	}
+	abs, err := containedUnder(dir, filename)
+	if err != nil {
+		return compat.CompatMatrix{}, common.Err(err.Error(), "COMPAT_MATRIX_UNAVAILABLE")
+	}
 	if raw, err := os.ReadFile(abs); err == nil && len(strings.TrimSpace(string(raw))) > 0 {
 		if matrix, err := compat.ParseCompatMatrix(string(raw), pkg.Compat.Product); err == nil {
 			return matrix, nil
@@ -385,16 +490,19 @@ func (s *Service) ensureCachedCompat(ctx context.Context, pkg *Package, release 
 	}
 	var raw string
 	if asset := pickAssetByName(release, pkg.Compat.AssetName); asset != nil {
-		url := asset.URL
-		if url == "" {
-			url = asset.BrowserDownloadURL
+		assetURL := asset.URL
+		if assetURL == "" {
+			assetURL = asset.BrowserDownloadURL
 		}
-		resp, err := s.githubFetch(ctx, url, "application/octet-stream")
+		resp, err := s.githubFetch(ctx, assetURL, "application/octet-stream")
 		if err != nil {
 			return compat.CompatMatrix{}, common.Err(err.Error(), "COMPAT_MATRIX_UNAVAILABLE")
 		}
-		b, _ := io.ReadAll(resp.Body)
+		b, readErr := readLimitedBody(resp.Body, maxCompatMatrixBytes)
 		_ = resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 || readErr != nil {
+			return compat.CompatMatrix{}, common.Err("Failed to download compat matrix", "COMPAT_MATRIX_UNAVAILABLE")
+		}
 		raw = string(b)
 	} else {
 		return compat.CompatMatrix{}, common.Err("Compat matrix not found on release", "COMPAT_MATRIX_UNAVAILABLE")
@@ -452,21 +560,25 @@ func pickAssetByName(release ghRelease, name string) *ghAsset {
 	return nil
 }
 
-func safeSegment(value, label string) string {
-	base := filepath.Base(strings.TrimSpace(value))
-	if base == "" || base == "." || base == ".." || strings.Contains(base, "\x00") {
-		panic("invalid " + label)
+func safeSegment(value, label string) (string, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || strings.Contains(trimmed, "\x00") || strings.ContainsAny(trimmed, `/\`) {
+		return "", fmt.Errorf("invalid %s", label)
 	}
-	return base
+	base := filepath.Base(trimmed)
+	if base == "" || base == "." || base == ".." || base != trimmed {
+		return "", fmt.Errorf("invalid %s", label)
+	}
+	return base, nil
 }
 
-func containedUnder(root string, segments ...string) string {
+func containedUnder(root string, segments ...string) (string, error) {
 	resolvedRoot := filepath.Clean(root)
 	resolved := filepath.Clean(filepath.Join(append([]string{resolvedRoot}, segments...)...))
 	if resolved != resolvedRoot && !strings.HasPrefix(resolved, resolvedRoot+string(os.PathSeparator)) {
-		panic("path escapes plugin cache root")
+		return "", fmt.Errorf("path escapes plugin cache root")
 	}
-	return resolved
+	return resolved, nil
 }
 
 func normalizeGithubRepo(raw string) string {
@@ -482,6 +594,9 @@ func (s *Service) resolveRepo(ctx context.Context, pkg Package) (string, error) 
 	}
 	repo := normalizeGithubRepo(s.settings.GetString(ctx, key, ""))
 	if repo != "" {
+		if err := validateGithubRepo(repo); err != nil {
+			return "", err
+		}
 		return repo, nil
 	}
 	return pkg.DefaultGithubRepo, nil

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/riverqueue/river"
 
@@ -12,6 +13,9 @@ import (
 )
 
 // OffsiteBackupUploadWorker runs snapshot offsite uploads via S3OffsiteUploader.
+// It always resolves the snapshot storage path from the verified DB snapshot
+// record for (ServerID, SnapshotID) and ignores any sourcePath supplied in job
+// arguments to prevent panel-host arbitrary file exfiltration (P0-1).
 type OffsiteBackupUploadWorker struct {
 	river.WorkerDefaults[OffsiteBackupUploadArgs]
 	Queries  *db.Queries
@@ -25,12 +29,34 @@ func (w *OffsiteBackupUploadWorker) Work(ctx context.Context, job *river.Job[Off
 	if err != nil {
 		return fmt.Errorf("load server for offsite upload job: %w", err)
 	}
+	if !server.SnapshotOffsiteEnabled {
+		return nil
+	}
+	snapshotID := strings.TrimSpace(args.SnapshotID)
+	if snapshotID == "" {
+		return fmt.Errorf("missing snapshotId for offsite upload job")
+	}
+
+	snapshots, err := w.Queries.ListServerSnapshots(ctx, args.ServerID)
+	if err != nil {
+		return fmt.Errorf("list server snapshots for offsite upload job: %w", err)
+	}
+	var matched *db.ServerSnapshot
+	for i := range snapshots {
+		if snapshots[i].SnapshotID == snapshotID {
+			matched = &snapshots[i]
+			break
+		}
+	}
+	if matched == nil {
+		return fmt.Errorf("snapshot %q not found for server %q", snapshotID, args.ServerID)
+	}
 
 	if err := servers.SyncOffsiteForSnapshot(ctx, w.Queries, w.Uploader, servers.SyncOffsiteInput{
 		ServerID:       args.ServerID,
-		SnapshotID:     args.SnapshotID,
-		SourcePath:     args.SourcePath,
-		SizeBytes:      args.SizeBytes,
+		SnapshotID:     snapshotID,
+		SourcePath:     matched.StoragePath,
+		SizeBytes:      matched.SizeBytes,
 		OffsiteEnabled: server.SnapshotOffsiteEnabled,
 		OffsiteTarget:  server.SnapshotOffsiteTarget,
 		OffsiteConfig:  server.SnapshotOffsiteConfig,

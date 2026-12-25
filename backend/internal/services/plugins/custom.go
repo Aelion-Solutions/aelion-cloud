@@ -62,6 +62,11 @@ func ValidateCustomSource(src CustomSource) error {
 	if !githubRepoRE.MatchString(repo) || strings.Contains(repo, "..") {
 		return fmt.Errorf("invalid githubRepo %q (expected owner/repo)", src.GithubRepo)
 	}
+	if pin := strings.TrimPrefix(strings.TrimSpace(src.PinnedVersion), "v"); pin != "" {
+		if err := validateVersionSegment(pin); err != nil {
+			return fmt.Errorf("invalid pinnedVersion %q: %w", src.PinnedVersion, err)
+		}
+	}
 	if envName := strings.TrimSpace(src.TokenEnv); envName != "" && !allowedEnvRE.MatchString(envName) {
 		return fmt.Errorf("tokenEnv %q must match *_TOKEN or *_PAT", envName)
 	}
