@@ -19,6 +19,18 @@ var validSettingCategories = map[string]bool{
 	"features": true, "roles": true, "nodes": true, "aero": true, "urls": true,
 }
 
+func sanitizeLog(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r", ""), "\n", "")
+}
+
+func sanitizeLogSlice(items []string) []string {
+	out := make([]string, len(items))
+	for i, item := range items {
+		out[i] = sanitizeLog(item)
+	}
+	return out
+}
+
 // isSettingValue ports isSettingValue (string | number | boolean | object).
 func isSettingValue(v any) bool {
 	switch v.(type) {
@@ -78,7 +90,7 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 			}
 			values, err := d.Settings.ByCategory(r.Context(), category)
 			if err != nil {
-				log.Error("Failed to get category settings", "category", category, "error", err)
+				log.Error("Failed to get category settings", "category", sanitizeLog(category), "error", err)
 				respond.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to get settings")
 				return
 			}
@@ -264,7 +276,7 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 			// phase; the gate is intentionally stubbed until then.
 
 			if err := d.Settings.SetMany(r.Context(), prefixed, principal(r).UserID); err != nil {
-				log.Error("Failed to update category settings", "category", category, "error", err)
+				log.Error("Failed to update category settings", "category", sanitizeLog(category), "error", err)
 				respond.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to update settings")
 				return
 			}
@@ -274,7 +286,9 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 				"category": category, "keys": keys,
 			})
 			log.Info("Settings updated",
-				"userId", principal(r).UserID, "category", category, "keys", keys)
+				"userId", sanitizeLog(principal(r).UserID),
+				"category", sanitizeLog(category),
+				"keys", sanitizeLogSlice(keys))
 			respond.OK(w, category+" settings updated")
 		})
 
@@ -297,7 +311,7 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 			}
 
 			if err := d.Settings.Set(r.Context(), key, value, principal(r).UserID); err != nil {
-				log.Error("Failed to update setting", "setting", key, "error", err)
+				log.Error("Failed to update setting", "setting", sanitizeLog(key), "error", err)
 				respond.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to update setting")
 				return
 			}
@@ -313,7 +327,7 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 			d.Audit.FromRequest(r, p.UserID, p.Username, "settings.update", "settings", key, map[string]any{
 				"key": key, "value": auditValue,
 			})
-			log.Info("Setting updated", "userId", principal(r).UserID, "setting", key)
+			log.Info("Setting updated", "userId", sanitizeLog(principal(r).UserID), "setting", sanitizeLog(key))
 			respond.OK(w, "Setting updated")
 		})
 	})

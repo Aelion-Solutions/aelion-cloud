@@ -381,11 +381,15 @@ func (s *Service) GetBool(ctx context.Context, key string, fallback bool) bool {
 	return fallback
 }
 
+func sanitizeLog(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r", ""), "\n", "")
+}
+
 // ByCategory returns parsed settings for a category with the prefix stripped.
 func (s *Service) ByCategory(ctx context.Context, category string) (map[string]any, error) {
 	rows, err := s.q.ListSettingsByCategory(ctx, category)
 	if err != nil {
-		s.log.Error("Failed to get settings for category", "category", category, "error", err)
+		s.log.Error("Failed to get settings for category", "category", sanitizeLog(category), "error", err)
 		return map[string]any{}, err
 	}
 	out := make(map[string]any, len(rows))
@@ -401,7 +405,7 @@ func (s *Service) ByCategory(ctx context.Context, category string) (map[string]a
 func (s *Service) rawByCategory(ctx context.Context, category string) (map[string]any, error) {
 	rows, err := s.q.ListSettingsByCategory(ctx, category)
 	if err != nil {
-		s.log.Error("Failed to get raw settings for category", "category", category, "error", err)
+		s.log.Error("Failed to get raw settings for category", "category", sanitizeLog(category), "error", err)
 		return map[string]any{}, err
 	}
 	out := make(map[string]any, len(rows))
@@ -552,7 +556,7 @@ func (s *Service) Set(ctx context.Context, key string, value any, changedBy stri
 			return err
 		}
 	}
-	s.log.Debug("Setting updated", "key", key)
+	s.log.Debug("Setting updated", "key", sanitizeLog(key))
 	return nil
 }
 

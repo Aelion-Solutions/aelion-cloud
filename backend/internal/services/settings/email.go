@@ -116,17 +116,17 @@ func (s *Service) sendEmail(ctx context.Context, to, subject, text, html string)
 	// Block cloud metadata / link-local / reserved SSRF targets while still
 	// allowing local/LAN SMTP relays configured by self-hosters.
 	if err := netutil.ValidateHostWithResolver(ctx, settings.Host, true, nil); err != nil {
-		s.log.Warn("Blocked outbound SMTP host", "host", settings.Host, "error", err)
+		s.log.Warn("Blocked outbound SMTP host", "host", sanitizeLog(settings.Host), "error", err)
 		return nil, &EmailError{Code: "EMAIL_SEND_ERROR", Message: "Configured SMTP host is not permitted"}
 	}
 
 	if err := client.DialAndSendWithContext(ctx, msg); err != nil {
-		s.log.Error("Failed to send email", "error", err, "to", to, "subject", subject)
+		s.log.Error("Failed to send email", "error", err, "to", sanitizeLog(to), "subject", sanitizeLog(subject))
 		return nil, &EmailError{Code: "EMAIL_SEND_ERROR", Message: "Failed to deliver email via configured SMTP server"}
 	}
 
 	messageID := msg.GetMessageID()
-	s.log.Info("Email sent successfully", "messageId", messageID, "to", to, "subject", subject)
+	s.log.Info("Email sent successfully", "messageId", sanitizeLog(messageID), "to", sanitizeLog(to), "subject", sanitizeLog(subject))
 	return &EmailResult{
 		MessageID: messageID,
 		Accepted:  []string{to},

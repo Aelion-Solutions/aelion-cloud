@@ -106,33 +106,31 @@ func TestW2ExtractZipSecurityHardening(t *testing.T) {
 		}
 	})
 
-	t.Run("defeats spoofed UncompressedSize64=0 zip bomb using actual written bytes", func(t *testing.T) {
-		// Create a real high-ratio deflate ZIP, then forge the uncompressed size
-		// fields in both the local file header and central directory to 1 byte so
-		// header-only checks are bypassed and actual io.Copy accounting must catch it.
+	t.Run("defeats spoofed central-directory UncompressedSize64=1 zip bomb using actual written bytes", func(t *testing.T) {
+		// Create a real high-ratio deflate ZIP, then forge the central directory
+		// uncompressed size to 1 byte so header-only checks are bypassed and
+		// actual io.Copy accounting catches the zip bomb.
 		var buf bytes.Buffer
 		zw := zip.NewWriter(&buf)
 		w, err := zw.Create("spoofed.txt")
 		if err != nil {
 			t.Fatal(err)
 		}
-		payload := bytes.Repeat([]byte("Z"), 512*1024)
+		payload := bytes.Repeat([]byte("Z"), 2*1024*1024)
 		if _, err := w.Write(payload); err != nil {
 			t.Fatal(err)
 		}
 		if err := zw.Close(); err != nil {
 			t.Fatal(err)
 		}
-		raw := buf.Bytes()
+		raw := append([]byte(nil), buf.Bytes()...)
 
-		// Patch local file header (PK\x03\x04) uncompressed size (offset +22, 4 bytes) to 1.
-		if lfh := bytes.Index(raw, []byte{0x50, 0x4b, 0x03, 0x04}); lfh >= 0 {
-			binary.LittleEndian.PutUint32(raw[lfh+22:lfh+26], 1)
-		}
 		// Patch central directory header (PK\x01\x02) uncompressed size (offset +24, 4 bytes) to 1.
-		if cdh := bytes.Index(raw, []byte{0x50, 0x4b, 0x01, 0x02}); cdh >= 0 {
-			binary.LittleEndian.PutUint32(raw[cdh+24:cdh+28], 1)
+		cdh := bytes.Index(raw, []byte{0x50, 0x4b, 0x01, 0x02})
+		if cdh < 0 || cdh+28 > len(raw) {
+			t.Fatal("failed to locate central directory header")
 		}
+		binary.LittleEndian.PutUint32(raw[cdh+24:cdh+28], 1)
 
 		zipPath := filepath.Join(tmp, "spoofed-bomb.zip")
 		if err := os.WriteFile(zipPath, raw, 0o600); err != nil {
@@ -146,6 +144,24 @@ func TestW2ExtractZipSecurityHardening(t *testing.T) {
 		}
 		if _, statErr := os.Stat(filepath.Join(StorageDir, templateID, "spoofed-out", "spoofed.txt")); !os.IsNotExist(statErr) {
 			t.Fatal("partial extracted bomb file should have been removed")
+		}
+	})
+
+	t.Run("extracts nested dirs with dot entry and rejects bad compressTemplatePaths inputs", func(t *testing.T) {
+		nestedZip := createZipFile(t, tmp, "nested.zip", map[string]string{
+			"./":                     "",
+			"a/b/c/":                 "",
+			"a/b/c/settings.yml":     "ok: true\n",
+			"a/b/c/extra.properties": "k=v\n",
+		})
+		if err := ExtractZipToTemplate(templateID, nestedZip, "nested-out"); err != nil {
+			t.Fatalf("ExtractZipToTemplate nested failed: %v", err)
+		}
+		if _, _, err := compressTemplatePaths(filepath.Join(StorageDir, templateID), "../bad", []string{"a"}); err == nil {
+			t.Fatal("expected invalid templateID error")
+		}
+		if _, _, err := compressTemplatePaths(filepath.Join(StorageDir, "nonexistent-dir"), templateID, []string{"a"}); err == nil {
+			t.Fatal("expected missing root dir error")
 		}
 	})
 

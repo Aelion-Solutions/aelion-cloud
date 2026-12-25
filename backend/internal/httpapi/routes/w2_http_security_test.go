@@ -37,11 +37,17 @@ func TestW2DecodeJSONAndServiceErrorMappings(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, recEmpty.Code)
 		assert.Contains(t, recEmpty.Body.String(), "Request body is empty")
 
-		// Syntax error with offset.
+		// Truncated JSON -> unexpected EOF syntax error.
+		recTrunc := httptest.NewRecorder()
+		assert.False(t, decodeJSON(recTrunc, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"count":`)), &out))
+		assert.Equal(t, http.StatusBadRequest, recTrunc.Code)
+		assert.Contains(t, recTrunc.Body.String(), "Invalid JSON syntax")
+
+		// Syntax error with byte offset.
 		recSyntax := httptest.NewRecorder()
-		assert.False(t, decodeJSON(recSyntax, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"count":`)), &out))
+		assert.False(t, decodeJSON(recSyntax, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"count":!}`)), &out))
 		assert.Equal(t, http.StatusBadRequest, recSyntax.Code)
-		assert.Contains(t, recSyntax.Body.String(), "Invalid JSON syntax")
+		assert.Contains(t, recSyntax.Body.String(), "byte offset")
 
 		// Type mismatch with field name.
 		recType := httptest.NewRecorder()

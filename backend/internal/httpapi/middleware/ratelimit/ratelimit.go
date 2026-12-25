@@ -131,6 +131,10 @@ func Evaluate(count int64, ttlSeconds int64, maxRequests int) (allowed bool, rem
 	return allowed, remaining, ttlSeconds
 }
 
+func sanitizeLog(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r", ""), "\n", "")
+}
+
 // Handler builds the middleware for one limiter configuration.
 func (l *Limiter) Handler(cfg Config) func(http.Handler) http.Handler {
 	keyFunc := cfg.KeyFunc
@@ -176,7 +180,11 @@ func (l *Limiter) Handler(cfg Config) func(http.Handler) http.Handler {
 				if retryAfter < 1 {
 					retryAfter = 1
 				}
-				l.log.Warn("Rate limit exceeded", "key", key, "ip", l.clientIP(r), "path", r.URL.Path, "method", r.Method)
+				l.log.Warn("Rate limit exceeded",
+					"key", sanitizeLog(key),
+					"ip", sanitizeLog(l.clientIP(r)),
+					"path", sanitizeLog(r.URL.Path),
+					"method", sanitizeLog(r.Method))
 				writeRateLimited(w, r, message, retryAfter)
 				return
 			}
@@ -199,7 +207,10 @@ func (l *Limiter) incrementWindow(ctx context.Context, key string, windowMS int6
 // failClosed denies the request with 503 when Redis cannot arbitrate the limit.
 func (l *Limiter) failClosed(w http.ResponseWriter, r *http.Request, key string, err error) {
 	l.log.Error("Rate limit backend error; denying request (fail-closed)",
-		"key", key, "path", r.URL.Path, "method", r.Method, "error", err)
+		"key", sanitizeLog(key),
+		"path", sanitizeLog(r.URL.Path),
+		"method", sanitizeLog(r.Method),
+		"error", err)
 	writeBackendUnavailable(w, r, "Rate limiting service is temporarily unavailable. Please try again shortly.", failClosedRetryAfterSeconds)
 }
 

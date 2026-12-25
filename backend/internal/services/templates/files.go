@@ -121,7 +121,10 @@ func (s *Service) ExtractZip(ctx context.Context, id string, zipPath string, cle
 	} else if err != nil {
 		return UploadFilesResult{}, common.Err("Failed to extract ZIP file", "EXTRACT_ERROR")
 	}
-	templateDir := filepath.Join(StorageDir, filepath.Base(id))
+	if !IsPathSafe(template.ID, "") {
+		return UploadFilesResult{}, common.Err("Invalid template ID", "INVALID_PATH")
+	}
+	templateDir := filepath.Clean(filepath.Join(filepath.Clean(StorageDir), filepath.Base(template.ID)))
 	if err := os.MkdirAll(templateDir, 0o755); err != nil {
 		return UploadFilesResult{}, common.Err("Failed to extract ZIP file", "EXTRACT_ERROR")
 	}
@@ -132,7 +135,7 @@ func (s *Service) ExtractZip(ctx context.Context, id string, zipPath string, cle
 	defer func() { _ = os.RemoveAll(stagingDir) }()
 	stagingName := filepath.Base(stagingDir)
 
-	if err := ExtractZipToTemplate(id, zipPath, stagingName); err != nil {
+	if err := ExtractZipToTemplate(template.ID, zipPath, stagingName); err != nil {
 		if ze, ok := err.(*ZipSecurityError); ok {
 			return UploadFilesResult{}, common.Err(ze.Message, ze.Code)
 		}
@@ -424,7 +427,17 @@ func (s *Service) CompressPaths(_ context.Context, id string, paths []string) (f
 	if len(paths) == 0 {
 		return "", nil, common.Err("No paths provided", "VALIDATION_ERROR")
 	}
-	root := filepath.Join(StorageDir, id)
+	if !IsPathSafe(id, "") {
+		return "", nil, common.Err("Invalid template ID", "INVALID_PATH")
+	}
+	storageAbs, err := filepath.Abs(StorageDir)
+	if err != nil {
+		return "", nil, common.Err("Invalid template path", "INVALID_PATH")
+	}
+	root := filepath.Clean(filepath.Join(storageAbs, filepath.Base(id)))
+	if !strings.HasPrefix(root, storageAbs+string(filepath.Separator)) {
+		return "", nil, common.Err("Invalid template path", "INVALID_PATH")
+	}
 	name, zipData, err := compressTemplatePaths(root, id, paths)
 	if err != nil {
 		return "", nil, common.Err(err.Error(), "ZIP_ERROR")

@@ -167,6 +167,10 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 			respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Request body is empty")
 			return false
 		}
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid JSON syntax: unexpected end of input")
+			return false
+		}
 		var syntaxErr *json.SyntaxError
 		if errors.As(err, &syntaxErr) {
 			respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", fmt.Sprintf("Invalid JSON syntax at byte offset %d", syntaxErr.Offset))

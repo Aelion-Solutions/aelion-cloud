@@ -90,6 +90,14 @@ func TestHandlerConditionalHSTS(t *testing.T) {
 			t.Fatalf("trusted proxy HSTS = %q, want %q", got, StrictTransportSecurityValue)
 		}
 	})
+
+	t.Run("nil request and nil receiver safety", func(t *testing.T) {
+		var nilHandler *Handler
+		nilHandler.SetTrustProxy(true)
+		if isHTTPSRequest(nil, true) {
+			t.Fatal("nil request must not be HTTPS")
+		}
+	})
 }
 
 func TestHandlerDummyIDFallback(t *testing.T) {

@@ -260,4 +260,86 @@ func TestBodyLimitAndLongTransferPathMatchers(t *testing.T) {
 	if got := string(enrichErrorEnvelopeWithRequestID([]byte(`not-json`), "req-1")); got != `not-json` {
 		t.Fatalf("non-JSON payload was mutated: %q", got)
 	}
+	if got := string(enrichErrorEnvelopeWithRequestID([]byte(`{"success":false,"error":"plain"}`), "req-1")); got != `{"success":false,"error":"plain"}` {
+		t.Fatalf("non-object error payload was mutated: %q", got)
+	}
+}
+
+func TestRouterEdgeCasesFlushOversizedAndNonAPIPanic(t *testing.T) {
+	applog.InitTest()
+	r := NewRouter(&Deps{
+		Config: &config.Config{
+			Server: config.Server{
+				TrustProxy:     true,
+				TrustedProxies: []string{"not-a-valid-cidr"},
+			},
+			CORS: config.CORS{Origins: []string{"http://localhost:3000"}},
+		},
+		Mounts: map[string]http.Handler{
+			"/boom": http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				panic("non-api crash")
+			}),
+			"/partial": http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusAccepted)
+				panic("after-header crash")
+			}),
+		},
+		APIRoutes: []func(r chi.Router){
+			func(api chi.Router) {
+				api.Get("/flush-err", func(w http.ResponseWriter, _ *http.Request) {
+					respond.BadRequest(w, "flushed")
+					if f, ok := w.(http.Flusher); ok {
+						f.Flush()
+					}
+					if uw, ok := w.(interface{ Unwrap() http.ResponseWriter }); ok && uw.Unwrap() == nil {
+						t.Error("Unwrap returned nil")
+					}
+				})
+				api.Get("/huge-err", func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = w.Write(bytes.Repeat([]byte("x"), maxErrorEnvelopeWrapBytes+100))
+				})
+				api.Get("/servers/s1/files/download", func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/octet-stream")
+					_, _ = w.Write([]byte("raw"))
+				})
+			},
+		},
+	})
+
+	// Non-API panic returns plain 500.
+	recNonAPI := httptest.NewRecorder()
+	r.ServeHTTP(recNonAPI, httptest.NewRequest(http.MethodGet, "/boom", nil))
+	if recNonAPI.Code != http.StatusInternalServerError {
+		t.Fatalf("non-api panic code = %d, want 500", recNonAPI.Code)
+	}
+
+	// Panic after header already sent preserves original status.
+	recPartial := httptest.NewRecorder()
+	r.ServeHTTP(recPartial, httptest.NewRequest(http.MethodGet, "/partial", nil))
+	if recPartial.Code != http.StatusAccepted {
+		t.Fatalf("partial panic code = %d, want 202", recPartial.Code)
+	}
+
+	// Flushing an error envelope still injects requestId cleanly.
+	recFlush := httptest.NewRecorder()
+	r.ServeHTTP(recFlush, httptest.NewRequest(http.MethodGet, "/api/flush-err", nil))
+	if recFlush.Code != http.StatusBadRequest || !strings.Contains(recFlush.Body.String(), `"requestId"`) {
+		t.Fatalf("flushed error mismatch: code=%d body=%s", recFlush.Code, recFlush.Body.String())
+	}
+
+	// Oversized JSON error bypasses capture buffer cleanly without truncating.
+	recHuge := httptest.NewRecorder()
+	r.ServeHTTP(recHuge, httptest.NewRequest(http.MethodGet, "/api/huge-err", nil))
+	if recHuge.Code != http.StatusBadRequest || recHuge.Body.Len() != maxErrorEnvelopeWrapBytes+100 {
+		t.Fatalf("oversized error mismatch: code=%d len=%d", recHuge.Code, recHuge.Body.Len())
+	}
+
+	// Long-transfer route bypasses 120s timeout wrapper cleanly.
+	recLong := httptest.NewRecorder()
+	r.ServeHTTP(recLong, httptest.NewRequest(http.MethodGet, "/api/servers/s1/files/download", nil))
+	if recLong.Code != http.StatusOK || recLong.Body.String() != "raw" {
+		t.Fatalf("long transfer mismatch: code=%d body=%q", recLong.Code, recLong.Body.String())
+	}
 }
