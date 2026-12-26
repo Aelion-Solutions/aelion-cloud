@@ -157,7 +157,8 @@ function applySgrParams(raw: string, current: AnsiStyle): AnsiStyle {
   const codes = parseSgrNumbers(raw)
   let next = cloneStyle(current)
 
-  for (let i = 0; i < codes.length; i++) {
+  let i = 0
+  while (i < codes.length) {
     const code = codes[i]
     if (code === 0) {
       next = {}
@@ -190,6 +191,7 @@ function applySgrParams(raw: string, current: AnsiStyle): AnsiStyle {
     } else if (code === 48) {
       i = applyExtendedColor(codes, i, next, false)
     }
+    i += 1
   }
 
   return next
