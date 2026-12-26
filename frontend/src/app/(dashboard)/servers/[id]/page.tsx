@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useQueryClient } from '@tanstack/react-query'
 import { useParams, usePathname, useRouter } from 'next/navigation'
-import { useState, useEffect, useRef } from 'react'
+import { Suspense, useState, useEffect, useRef } from 'react'
 import { useSessionTab } from '@/hooks/use-session-tab'
 import { useConsoleCommandHistory } from '@/hooks/use-console-command-history'
 import type { ApiResponse, Server } from '@aelion/shared'
@@ -215,7 +215,19 @@ interface ServerDetailResponse extends Omit<Server, 'createdAt' | 'updatedAt' | 
 }
 
 
-export default function ServerDetailPage() {
+const SERVER_DETAIL_TABS = [
+  'console',
+  'files',
+  'config',
+  'advanced',
+  'backups',
+  'metrics',
+  'activity',
+  'access',
+  'proxy',
+] as const
+
+function ServerDetailContent() {
   const queryClient = useQueryClient()
   const params = useParams()
   const pathname = usePathname()
@@ -238,7 +250,9 @@ export default function ServerDetailPage() {
     jvmArgs: '',
   })
   const [isSavingAdvanced, setIsSavingAdvanced] = useState(false)
-  const [activeTab, setActiveTab] = useSessionTab('aelion-server-tab', serverId, 'console')
+  const [activeTab, setActiveTab] = useSessionTab('aelion-server-tab', serverId, 'console', {
+    allowedTabs: SERVER_DETAIL_TABS,
+  })
   const [liveStats, setLiveStats] = useState<ServerStatsPoint | null>(null)
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -271,7 +285,7 @@ export default function ServerDetailPage() {
   const isProxyServer = softwareIsProxy(server?.software)
 
   // Non-proxy servers only show the Proxy tab when registered under a proxy.
-  const { data: proxyParents = [] } = useQuery({
+  const { data: proxyParents = [], isLoading: proxyParentsLoading } = useQuery({
     queryKey: ['proxy-parents', serverId],
     enabled: hasServerId && Boolean(server) && !isProxyServer,
     queryFn: async () => {
@@ -284,10 +298,10 @@ export default function ServerDetailPage() {
   const behindProxy = !isProxyServer && (proxyParents.length > 0 || Boolean(server?.proxyMode))
 
   useEffect(() => {
-    if (!showProxyTab && activeTab === 'proxy') {
+    if (server && !proxyParentsLoading && !showProxyTab && activeTab === 'proxy') {
       setActiveTab('console')
     }
-  }, [showProxyTab, activeTab])
+  }, [server, proxyParentsLoading, showProxyTab, activeTab, setActiveTab])
 
   // Seed header/metrics from REST last-stats cache so the UI is not blank until the next daemon push.
   useEffect(() => {
@@ -819,5 +833,13 @@ export default function ServerDetailPage() {
       </AlertDialog>
 
     </div>
+  )
+}
+
+export default function ServerDetailPage() {
+  return (
+    <Suspense fallback={<ServerDetailLoading />}>
+      <ServerDetailContent />
+    </Suspense>
   )
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { Suspense, useState, useMemo } from 'react'
 import Link from 'next/link'
 import { useParams, usePathname, useRouter } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -94,7 +94,9 @@ const statusConfig: Record<number, { color: string; bgColor: string; label: stri
   [ServerStatus.ERROR]: { color: 'text-destructive', bgColor: 'bg-destructive', label: 'Error' },
 }
 
-export default function NodeDetailPage() {
+const NODE_DETAIL_TABS = ['overview', 'hardware', 'servers', 'security'] as const
+
+function NodeDetailContent() {
   const params = useParams<{ id: string }>()
   const pathname = usePathname()
   const id = resolveDynamicRouteParam(params.id, pathname, 'nodes')
@@ -113,7 +115,9 @@ export default function NodeDetailPage() {
   const [configOpen, setConfigOpen] = useState(false)
   const [migrationOpen, setMigrationOpen] = useState(false)
   const [resourcesOpen, setResourcesOpen] = useState(false)
-  const [activeTab, setActiveTab] = useSessionTab('aelion-node-tab', id, 'overview')
+  const [activeTab, setActiveTab] = useSessionTab('aelion-node-tab', id, 'overview', {
+    allowedTabs: NODE_DETAIL_TABS,
+  })
 
   const { data: node, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['node', id],
@@ -1005,6 +1009,14 @@ export default function NodeDetailPage() {
         />
       )}
     </div>
+  )
+}
+
+export default function NodeDetailPage() {
+  return (
+    <Suspense fallback={<NodeDetailSkeleton />}>
+      <NodeDetailContent />
+    </Suspense>
   )
 }
 

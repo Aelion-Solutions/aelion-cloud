@@ -1,9 +1,17 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ApiResponse, Node } from '@aelion/shared'
+import { formatRelativeTime, type ApiResponse, type Node } from '@aelion/shared'
+import type { NodeApiResponse } from '@/types/api-responses'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { usePanelSubscription } from '@/lib/rpc'
+import {
+  formatDetectedHardware,
+  readHardwareSummary,
+  type DetectedHardware,
+} from '@/components/dialogs/create-node-dialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -41,9 +49,10 @@ import {
   AlertTriangle,
   Lock,
   RotateCcw,
+  ArrowRight,
+  CheckCircle2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { formatRelativeTime } from '@aelion/shared'
 import { RegistrationTokenPicker } from '@/components/registration-token-picker'
 
 interface NodeAuthDialogProps {
@@ -74,9 +83,81 @@ interface RegistrationToken {
 }
 
 export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps) {
+  const router = useRouter()
   const queryClient = useQueryClient()
   const [generatedToken, setGeneratedToken] = useState<RegistrationToken | null>(null)
   const [revokeConfirmOpen, setRevokeConfirmOpen] = useState(false)
+  const [liveRegistered, setLiveRegistered] = useState(false)
+  const [liveConnected, setLiveConnected] = useState(false)
+  const [detectedHardware, setDetectedHardware] = useState<DetectedHardware | null>(null)
+
+  const syncHardwareFromCache = useCallback(() => {
+    const detail = queryClient.getQueryData<NodeApiResponse>(['node', node.id])
+    const list = queryClient.getQueryData<NodeApiResponse[]>(['nodes'])
+    const match = detail ?? list?.find((entry) => entry.id === node.id)
+    const hw = readHardwareSummary(match)
+    if (hw) {
+      setDetectedHardware((prev) => ({
+        cores: hw.cores ?? prev?.cores,
+        memoryMb: hw.memoryMb ?? prev?.memoryMb,
+      }))
+    }
+  }, [queryClient, node.id])
+
+  usePanelSubscription(
+    { nodeIds: node.id ? [node.id] : [], enabled: Boolean(open && node.id) },
+    {
+      onNodeRegistered: (data) => {
+        if (data.nodeId !== node.id) return
+        setLiveRegistered(true)
+        void queryClient.invalidateQueries({ queryKey: ['node-auth-status', node.id] })
+        void queryClient.invalidateQueries({ queryKey: ['node', node.id] })
+        void queryClient.invalidateQueries({ queryKey: ['nodes'] })
+      },
+      onNodeConnected: (connectedNodeId) => {
+        if (connectedNodeId !== node.id) return
+        setLiveRegistered(true)
+        setLiveConnected(true)
+        syncHardwareFromCache()
+        void queryClient.invalidateQueries({ queryKey: ['node-auth-status', node.id] })
+        void queryClient.invalidateQueries({ queryKey: ['node', node.id] })
+        void queryClient.invalidateQueries({ queryKey: ['nodes'] })
+      },
+      onNodeDisconnected: (disconnectedNodeId) => {
+        if (disconnectedNodeId !== node.id) return
+        setLiveConnected(false)
+      },
+      onNodeHardware: () => {
+        syncHardwareFromCache()
+        void queryClient.invalidateQueries({ queryKey: ['node', node.id] })
+        void queryClient.invalidateQueries({ queryKey: ['nodes'] })
+      },
+      onNodeUpdated: (protoNode) => {
+        if (protoNode.id !== node.id) return
+        if (protoNode.isRegistered) setLiveRegistered(true)
+        if (protoNode.isConnected) setLiveConnected(true)
+        const hw = readHardwareSummary(protoNode)
+        if (hw) {
+          setDetectedHardware((prev) => ({
+            cores: hw.cores ?? prev?.cores,
+            memoryMb: hw.memoryMb ?? prev?.memoryMb,
+          }))
+        }
+      },
+      onNodeHeartbeat: (heartbeat) => {
+        if (heartbeat.nodeId !== node.id) return
+        setLiveRegistered(true)
+        setLiveConnected(true)
+        const hw = readHardwareSummary(heartbeat)
+        if (hw) {
+          setDetectedHardware((prev) => ({
+            cores: hw.cores ?? prev?.cores,
+            memoryMb: hw.memoryMb ?? prev?.memoryMb,
+          }))
+        }
+      },
+    },
+  )
 
   const { data: authStatus, isLoading: statusLoading, refetch: refetchStatus } = useQuery({
     queryKey: ['node-auth-status', node.id],
@@ -94,6 +175,9 @@ export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps
     },
     onSuccess: (data) => {
       setGeneratedToken(data)
+      setLiveRegistered(false)
+      setLiveConnected(false)
+      setDetectedHardware(null)
       toast.success('Registration token generated')
       void refetchStatus()
     },
@@ -110,6 +194,9 @@ export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps
     onSuccess: () => {
       toast.success('Node registration revoked')
       setGeneratedToken(null)
+      setLiveRegistered(false)
+      setLiveConnected(false)
+      setDetectedHardware(null)
       setRevokeConfirmOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['nodes'] })
       void refetchStatus()
@@ -123,6 +210,13 @@ export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps
   const formatDate = (dateStr: string | null) => {
     if (!dateStr) return 'Never'
     return new Date(dateStr).toLocaleString()
+  }
+
+  const hardwareSummaryText = formatDetectedHardware(detectedHardware)
+
+  const handleGoToNode = () => {
+    onOpenChange(false)
+    router.push(`/nodes/${node.id}`)
   }
 
   return (
@@ -287,6 +381,47 @@ export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps
           <TabsContent value="register" className="mt-4 min-w-0 space-y-3">
             {generatedToken ? (
               <>
+                <div
+                  data-testid="node-auth-onboarding-status"
+                  className={cn(
+                    'flex items-center justify-between gap-3 rounded-lg border p-3',
+                    liveConnected ? 'border-success/40 bg-success/10' : 'bg-muted/40',
+                  )}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {liveConnected ? (
+                      <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="h-2.5 w-2.5 shrink-0 rounded-full bg-primary animate-pulse"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">
+                        {liveConnected
+                          ? 'Registered & Connected!'
+                          : liveRegistered
+                            ? 'Registered — waiting for daemon connection...'
+                            : 'Waiting for daemon connection...'}
+                      </p>
+                      <p className="text-xs text-muted-foreground truncate">
+                        {liveConnected
+                          ? hardwareSummaryText
+                            ? `Detected: ${hardwareSummaryText}`
+                            : 'Daemon is online and connected to the panel.'
+                          : 'Status updates automatically as soon as the daemon connects.'}
+                      </p>
+                    </div>
+                  </div>
+                  {liveConnected && (
+                    <Button type="button" size="sm" onClick={handleGoToNode} className="shrink-0">
+                      Go to Node
+                      <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
+                    </Button>
+                  )}
+                </div>
+
                 <Alert>
                   <Key className="h-4 w-4" />
                   <AlertTitle>Registration Token Generated</AlertTitle>

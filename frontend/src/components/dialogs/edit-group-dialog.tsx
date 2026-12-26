@@ -36,12 +36,14 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ResourceSlider, memoryPresets, playerPresets, formatMemory } from '@/components/ui/resource-slider'
 import { GroupNodeSelector } from '@/components/group-node-selector'
 import {
   DEFAULT_GROUP_PROXY_ROLE,
   GroupProxyRegistrationFields,
 } from '@/components/group-proxy-registration-fields'
+import { buildAutoScalingSummary } from '@/components/dialogs/create-group-dialog'
 import { toast } from 'sonner'
 
 const PLAYER_DISTRIBUTION_OPTIONS = [
@@ -51,6 +53,11 @@ const PLAYER_DISTRIBUTION_OPTIONS = [
   { value: 'round_robin', label: 'Round robin' },
   { value: 'lowest_ping', label: 'Lowest ping (falls back to balance)' },
 ] as const
+
+function safeParseInt(raw: string, fallback: number): number {
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isNaN(parsed) ? fallback : parsed
+}
 
 interface EditGroupDialogProps {
   group: RestServerGroup | null
@@ -156,7 +163,13 @@ export function EditGroupDialog({ group, open, onOpenChange }: EditGroupDialogPr
 
 function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogProps, 'group' | 'onOpenChange'>) {
   const queryClient = useQueryClient()
+  const [activeTab, setActiveTab] = useState<'general' | 'resources' | 'scaling'>('general')
   const [formData, setFormData] = useState<EditGroupFormData>(() => getInitialGroupFormData(group))
+
+  const minExceedsMax = formData.scalingEnabled && formData.minInstances > formData.maxInstances
+  const thresholdsInvalid =
+    formData.scalingEnabled && formData.scaleDownThreshold >= formData.scaleUpThreshold
+  const hasValidationErrors = minExceedsMax || thresholdsInvalid
 
   const { data: templates } = useQuery<ServerTemplate[]>({
     queryKey: ['templates'],
@@ -242,11 +255,35 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    if (!formData.name.trim()) {
+      setActiveTab('general')
+      return
+    }
+    if (hasValidationErrors) {
+      setActiveTab('scaling')
+      return
+    }
     updateMutation.mutate(formData)
   }
 
+  const scalingSummary = hasValidationErrors
+    ? 'Fix the validation errors below before saving auto-scaling rules.'
+    : buildAutoScalingSummary({
+        enabled: formData.scalingEnabled,
+        active: formData.scalingActive,
+        minInstances: formData.minInstances,
+        maxInstances: formData.maxInstances,
+        minNonEmpty: formData.minNonEmpty,
+        scaleUpThreshold: formData.scaleUpThreshold,
+        scaleDownThreshold: formData.scaleDownThreshold,
+        evaluationPeriod: formData.evaluationPeriod,
+        cooldownPeriod: formData.cooldownPeriod,
+        scaleUpIncrement: formData.scaleUpIncrement,
+        scaleDownIncrement: formData.scaleDownIncrement,
+      })
+
   return (
-      <DialogContent className="sm:max-w-[620px]">
+      <DialogContent className="sm:max-w-[640px]">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>Edit Server Group</DialogTitle>
@@ -254,104 +291,95 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
               Update group configuration and scaling settings.
             </DialogDescription>
           </DialogHeader>
-          
-          <div className="grid gap-3 py-3 max-h-[60vh] overflow-y-auto pr-2">
-            <div className="grid gap-2">
-              <Label htmlFor="name">Group Name</Label>
-              <Input
-                id="name"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                required
-              />
-            </div>
 
-            <div className="grid gap-2">
-              <Label htmlFor="description">Description</Label>
-              <Textarea
-                id="description"
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                rows={2}
-              />
-            </div>
+          <Tabs
+            value={activeTab}
+            onValueChange={(value) => setActiveTab(value as 'general' | 'resources' | 'scaling')}
+            className="mt-3"
+          >
+            <TabsList className="grid w-full grid-cols-3">
+              <TabsTrigger value="general">General &amp; Template</TabsTrigger>
+              <TabsTrigger value="resources">Resources &amp; Placement</TabsTrigger>
+              <TabsTrigger value="scaling" className="gap-1.5">
+                Auto-Scaling
+                {hasValidationErrors && (
+                  <span
+                    aria-label="Validation error"
+                    className="h-2 w-2 rounded-full bg-destructive"
+                  />
+                )}
+              </TabsTrigger>
+            </TabsList>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="grid gap-2">
-                <Label htmlFor="type">Server Type</Label>
-                <Select
-                  value={formData.type}
-                  onValueChange={(value) => setFormData({ ...formData, type: value })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SERVER_TYPE_OPTIONS.map((type) => (
-                      <SelectItem key={type} value={serverTypeToJSON(type)}>
-                        {getServerTypeLabel(type)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+            <div className="max-h-[56vh] overflow-y-auto py-3 pr-2">
+              <TabsContent
+                value="general"
+                forceMount
+                className="mt-0 grid gap-3 data-[state=inactive]:hidden"
+              >
+                <div className="grid gap-2">
+                  <Label htmlFor="name">Group Name</Label>
+                  <Input
+                    id="name"
+                    value={formData.name}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    required
+                  />
+                </div>
 
-              <div className="grid gap-2">
-                <Label htmlFor="template">Template <span className="text-destructive">*</span></Label>
-                <Select
-                  value={formData.templateId}
-                  onValueChange={(value) => setFormData({ ...formData, templateId: value })}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select a template" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {templates?.map((template) => (
-                      <SelectItem key={template.id} value={template.id}>
-                        {template.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">
-                  Template inherited by all servers in this group
-                </p>
-              </div>
-            </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="description">Description</Label>
+                  <Textarea
+                    id="description"
+                    value={formData.description}
+                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                    rows={2}
+                  />
+                </div>
 
-            <div className="border-t pt-4 mt-2">
-              <Label className="text-sm font-medium">Server Configuration</Label>
-              <div className="grid gap-3 mt-4">
-                <ResourceSlider
-                  label="Memory"
-                  unit="MB"
-                  min={512}
-                  max={8192}
-                  value={formData.memory}
-                  onChange={(value) => setFormData({ ...formData, memory: value })}
-                  formatValue={formatMemory}
-                  presets={memoryPresets}
-                  description="RAM allocated to each server in this group"
-                />
-                <ResourceSlider
-                  label="CPU Cores"
-                  min={0}
-                  max={32}
-                  step={0.5}
-                  value={formData.cores}
-                  onChange={(value) => setFormData({ ...formData, cores: value })}
-                  formatValue={(v) => (v <= 0 ? 'None (shared)' : `${v} core${v === 1 ? '' : 's'}`)}
-                  description="Reserved CPU cores per server (0 = no reservation, allows overcommit on the node)"
-                />
-                <ResourceSlider
-                  label="Max Players"
-                  min={1}
-                  max={200}
-                  value={formData.maxPlayers}
-                  onChange={(value) => setFormData({ ...formData, maxPlayers: value })}
-                  presets={playerPresets}
-                  description="Maximum concurrent players per server"
-                />
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="grid gap-2">
+                    <Label htmlFor="type">Server Type</Label>
+                    <Select
+                      value={formData.type}
+                      onValueChange={(value) => setFormData({ ...formData, type: value })}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SERVER_TYPE_OPTIONS.map((type) => (
+                          <SelectItem key={type} value={serverTypeToJSON(type)}>
+                            {getServerTypeLabel(type)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="grid gap-2">
+                    <Label htmlFor="template">Template <span className="text-destructive">*</span></Label>
+                    <Select
+                      value={formData.templateId}
+                      onValueChange={(value) => setFormData({ ...formData, templateId: value })}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select a template" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {templates?.map((template) => (
+                          <SelectItem key={template.id} value={template.id}>
+                            {template.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">
+                      Template inherited by all servers in this group
+                    </p>
+                  </div>
+                </div>
+
                 <div className="space-y-2">
                   <Label htmlFor="minecraftVersion">Minecraft Version Override</Label>
                   <Input
@@ -364,211 +392,281 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
                     Optional. Overrides template version for new group servers (group → template → defaults).
                   </p>
                 </div>
-              </div>
-            </div>
+              </TabsContent>
 
-            <GroupProxyRegistrationFields
-              value={{
-                proxyServerId: formData.proxyServerId,
-                proxyRole: formData.proxyRole,
-              }}
-              onChange={(next) => setFormData({ ...formData, ...next })}
-              description="Optional. When members become running, they are added to this Velocity/Bungee server's backend list. Create the proxy as a normal server first."
-            />
-
-            <GroupNodeSelector
-              value={{
-                preferredNodes: formData.preferredNodes,
-                excludeNodes: formData.excludeNodes,
-              }}
-              onChange={(nodeSelector) => setFormData({
-                ...formData,
-                preferredNodes: nodeSelector.preferredNodes,
-                excludeNodes: nodeSelector.excludeNodes,
-              })}
-            />
-
-            <div className="border-t pt-4 mt-2">
-              <div className="grid gap-2 mb-4">
-                <Label htmlFor="playerDistribution">Player distribution</Label>
-                <Select
-                  value={formData.playerDistribution}
-                  onValueChange={(value) => setFormData({ ...formData, playerDistribution: value })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PLAYER_DISTRIBUTION_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="flex items-center justify-between rounded-lg border p-3 mb-4 dark:border-border/50">
-                <div className="space-y-0.5">
-                  <Label htmlFor="scalingEnabled" className="cursor-pointer">
-                    {formData.scalingEnabled ? 'Autoscaled group' : 'Scaling off'}
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    {formData.scalingEnabled
-                      ? 'Scaler creates ephemeral servers'
-                      : 'Group holds configuration only; no automatic capacity changes'}
-                  </p>
+              <TabsContent
+                value="resources"
+                forceMount
+                className="mt-0 grid gap-4 data-[state=inactive]:hidden"
+              >
+                <div>
+                  <Label className="text-sm font-medium">Server Configuration</Label>
+                  <div className="grid gap-3 mt-3">
+                    <ResourceSlider
+                      label="Memory"
+                      unit="MB"
+                      min={512}
+                      max={8192}
+                      value={formData.memory}
+                      onChange={(value) => setFormData({ ...formData, memory: value })}
+                      formatValue={formatMemory}
+                      presets={memoryPresets}
+                      description="RAM allocated to each server in this group"
+                    />
+                    <ResourceSlider
+                      label="CPU Cores"
+                      min={0}
+                      max={32}
+                      step={0.5}
+                      value={formData.cores}
+                      onChange={(value) => setFormData({ ...formData, cores: value })}
+                      formatValue={(v) => (v <= 0 ? 'None (shared)' : `${v} core${v === 1 ? '' : 's'}`)}
+                      description="Reserved CPU cores per server (0 = no reservation, allows overcommit on the node)"
+                    />
+                    <ResourceSlider
+                      label="Max Players"
+                      min={1}
+                      max={200}
+                      value={formData.maxPlayers}
+                      onChange={(value) => setFormData({ ...formData, maxPlayers: value })}
+                      presets={playerPresets}
+                      description="Maximum concurrent players per server"
+                    />
+                  </div>
                 </div>
-                <Switch
-                  id="scalingEnabled"
-                  checked={formData.scalingEnabled}
-                  onCheckedChange={(checked) => setFormData({
+
+                <GroupProxyRegistrationFields
+                  value={{
+                    proxyServerId: formData.proxyServerId,
+                    proxyRole: formData.proxyRole,
+                  }}
+                  onChange={(next) => setFormData({ ...formData, ...next })}
+                  description="Optional. When members become running, they are added to this Velocity/Bungee server's backend list. Create the proxy as a normal server first."
+                />
+
+                <GroupNodeSelector
+                  value={{
+                    preferredNodes: formData.preferredNodes,
+                    excludeNodes: formData.excludeNodes,
+                  }}
+                  onChange={(nodeSelector) => setFormData({
                     ...formData,
-                    scalingEnabled: checked,
-                    scalingActive: checked ? formData.scalingActive : false,
+                    preferredNodes: nodeSelector.preferredNodes,
+                    excludeNodes: nodeSelector.excludeNodes,
                   })}
                 />
-              </div>
+              </TabsContent>
 
-              {formData.scalingEnabled && (
-                <div className="flex items-center justify-between rounded-lg border p-3 mb-4 dark:border-border/50">
+              <TabsContent
+                value="scaling"
+                forceMount
+                className="mt-0 grid gap-3 data-[state=inactive]:hidden"
+              >
+                <div
+                  role="status"
+                  data-testid="autoscaling-summary"
+                  className={
+                    hasValidationErrors
+                      ? 'rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-xs text-destructive'
+                      : formData.scalingEnabled
+                        ? 'rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5 text-xs text-foreground'
+                        : 'rounded-lg border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground'
+                  }
+                >
+                  {scalingSummary}
+                </div>
+
+                <div className="grid gap-2">
+                  <Label htmlFor="playerDistribution">Player distribution</Label>
+                  <Select
+                    value={formData.playerDistribution}
+                    onValueChange={(value) => setFormData({ ...formData, playerDistribution: value })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PLAYER_DISTRIBUTION_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="flex items-center justify-between rounded-lg border p-3 dark:border-border/50">
                   <div className="space-y-0.5">
-                    <Label htmlFor="scalingActive" className="cursor-pointer">Resume Scaling</Label>
-                    <p className="text-xs text-muted-foreground">Pause to stop automatic scale actions without disabling config</p>
+                    <Label htmlFor="scalingEnabled" className="cursor-pointer">
+                      {formData.scalingEnabled ? 'Autoscaled group' : 'Scaling off'}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      {formData.scalingEnabled
+                        ? 'Scaler creates ephemeral servers'
+                        : 'Group holds configuration only; no automatic capacity changes'}
+                    </p>
                   </div>
                   <Switch
-                    id="scalingActive"
-                    checked={formData.scalingActive}
-                    onCheckedChange={(checked) => setFormData({ ...formData, scalingActive: checked })}
+                    id="scalingEnabled"
+                    checked={formData.scalingEnabled}
+                    onCheckedChange={(checked) => setFormData({
+                      ...formData,
+                      scalingEnabled: checked,
+                      scalingActive: checked ? formData.scalingActive : false,
+                    })}
                   />
                 </div>
-              )}
-              
-              {formData.scalingEnabled && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="grid gap-2">
-                      <Label htmlFor="minInstances">Min Instances</Label>
-                      <Input
-                        id="minInstances"
-                        type="number"
-                        min={0}
-                        value={formData.minInstances}
-                        onChange={(e) => setFormData({ ...formData, minInstances: Number.parseInt(e.target.value) || 0 })}
-                      />
-                      <p className="text-xs text-muted-foreground">Never scale below this</p>
-                    </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="maxInstances">Max Instances</Label>
-                      <Input
-                        id="maxInstances"
-                        type="number"
-                        min={1}
-                        value={formData.maxInstances}
-                        onChange={(e) => setFormData({ ...formData, maxInstances: Number.parseInt(e.target.value) || 1 })}
-                      />
-                      <p className="text-xs text-muted-foreground">Never scale above this</p>
-                    </div>
-                  </div>
 
-                  <div className="grid gap-2">
-                    <Label htmlFor="minNonEmpty">Min Servers With Players</Label>
-                    <Input
-                      id="minNonEmpty"
-                      type="number"
-                      min={0}
-                      value={formData.minNonEmpty}
-                      onChange={(e) => setFormData({ ...formData, minNonEmpty: Number.parseInt(e.target.value) || 0 })}
+                {formData.scalingEnabled && (
+                  <div className="flex items-center justify-between rounded-lg border p-3 dark:border-border/50">
+                    <div className="space-y-0.5">
+                      <Label htmlFor="scalingActive" className="cursor-pointer">Resume Scaling</Label>
+                      <p className="text-xs text-muted-foreground">Pause to stop automatic scale actions without disabling config</p>
+                    </div>
+                    <Switch
+                      id="scalingActive"
+                      checked={formData.scalingActive}
+                      onCheckedChange={(checked) => setFormData({ ...formData, scalingActive: checked })}
                     />
-                    <p className="text-xs text-muted-foreground">Keep at least this many servers with active players</p>
                   </div>
+                )}
 
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="grid gap-2">
-                      <Label htmlFor="scaleUpThreshold">Scale Up Threshold (%)</Label>
-                      <Input
-                        id="scaleUpThreshold"
-                        type="number"
-                        min={1}
-                        max={100}
-                        value={formData.scaleUpThreshold}
-                        onChange={(e) => setFormData({ ...formData, scaleUpThreshold: Number.parseInt(e.target.value) || 75 })}
-                      />
-                      <p className="text-xs text-muted-foreground">Add servers above this %</p>
+                {formData.scalingEnabled && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="grid gap-2">
+                        <Label htmlFor="minInstances">Min Instances</Label>
+                        <Input
+                          id="minInstances"
+                          type="number"
+                          min={0}
+                          value={formData.minInstances}
+                          onChange={(e) => setFormData({ ...formData, minInstances: safeParseInt(e.target.value, 0) })}
+                        />
+                        <p className="text-xs text-muted-foreground">Never scale below this</p>
+                      </div>
+                      <div className="grid gap-2">
+                        <Label htmlFor="maxInstances">Max Instances</Label>
+                        <Input
+                          id="maxInstances"
+                          type="number"
+                          min={1}
+                          value={formData.maxInstances}
+                          onChange={(e) => setFormData({ ...formData, maxInstances: safeParseInt(e.target.value, 1) })}
+                        />
+                        <p className="text-xs text-muted-foreground">Never scale above this</p>
+                      </div>
                     </div>
+                    {minExceedsMax && (
+                      <p role="alert" className="text-xs text-destructive">
+                        Min instances cannot exceed max instances.
+                      </p>
+                    )}
+
                     <div className="grid gap-2">
-                      <Label htmlFor="scaleDownThreshold">Scale Down Threshold (%)</Label>
+                      <Label htmlFor="minNonEmpty">Min Servers With Players</Label>
                       <Input
-                        id="scaleDownThreshold"
+                        id="minNonEmpty"
                         type="number"
                         min={0}
-                        max={99}
-                        value={formData.scaleDownThreshold}
-                        onChange={(e) => setFormData({ ...formData, scaleDownThreshold: Number.parseInt(e.target.value) || 25 })}
+                        value={formData.minNonEmpty}
+                        onChange={(e) => setFormData({ ...formData, minNonEmpty: safeParseInt(e.target.value, 0) })}
                       />
-                      <p className="text-xs text-muted-foreground">Remove servers below this %</p>
+                      <p className="text-xs text-muted-foreground">Keep at least this many servers with active players</p>
                     </div>
-                  </div>
 
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="grid gap-2">
-                      <Label htmlFor="evaluationPeriod">Evaluation Period (sec)</Label>
-                      <Input
-                        id="evaluationPeriod"
-                        type="number"
-                        min={30}
-                        value={formData.evaluationPeriod}
-                        onChange={(e) => setFormData({ ...formData, evaluationPeriod: Number.parseInt(e.target.value) || 60 })}
-                      />
-                      <p className="text-xs text-muted-foreground">Time before scaling decision</p>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="grid gap-2">
+                        <Label htmlFor="scaleUpThreshold">Scale Up Threshold (%)</Label>
+                        <Input
+                          id="scaleUpThreshold"
+                          type="number"
+                          min={1}
+                          max={100}
+                          value={formData.scaleUpThreshold}
+                          onChange={(e) => setFormData({ ...formData, scaleUpThreshold: safeParseInt(e.target.value, 1) })}
+                        />
+                        <p className="text-xs text-muted-foreground">Add servers above this %</p>
+                      </div>
+                      <div className="grid gap-2">
+                        <Label htmlFor="scaleDownThreshold">Scale Down Threshold (%)</Label>
+                        <Input
+                          id="scaleDownThreshold"
+                          type="number"
+                          min={0}
+                          max={99}
+                          value={formData.scaleDownThreshold}
+                          onChange={(e) => setFormData({ ...formData, scaleDownThreshold: safeParseInt(e.target.value, 0) })}
+                        />
+                        <p className="text-xs text-muted-foreground">Remove servers below this %</p>
+                      </div>
                     </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="cooldownPeriod">Cooldown Period (sec)</Label>
-                      <Input
-                        id="cooldownPeriod"
-                        type="number"
-                        min={30}
-                        value={formData.cooldownPeriod}
-                        onChange={(e) => setFormData({ ...formData, cooldownPeriod: Number.parseInt(e.target.value) || 60 })}
-                      />
-                      <p className="text-xs text-muted-foreground">Wait between scale actions</p>
-                    </div>
-                  </div>
+                    {thresholdsInvalid && (
+                      <p role="alert" className="text-xs text-destructive">
+                        Scale down threshold must be lower than scale up threshold.
+                      </p>
+                    )}
 
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="grid gap-2">
-                      <Label htmlFor="scaleUpIncrement">Scale Up By</Label>
-                      <Input
-                        id="scaleUpIncrement"
-                        type="number"
-                        min={1}
-                        value={formData.scaleUpIncrement}
-                        onChange={(e) => setFormData({ ...formData, scaleUpIncrement: Number.parseInt(e.target.value) || 1 })}
-                      />
-                      <p className="text-xs text-muted-foreground">Servers to add at once</p>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="grid gap-2">
+                        <Label htmlFor="evaluationPeriod">Evaluation Period (sec)</Label>
+                        <Input
+                          id="evaluationPeriod"
+                          type="number"
+                          min={30}
+                          value={formData.evaluationPeriod}
+                          onChange={(e) => setFormData({ ...formData, evaluationPeriod: safeParseInt(e.target.value, 30) })}
+                        />
+                        <p className="text-xs text-muted-foreground">Time before scaling decision</p>
+                      </div>
+                      <div className="grid gap-2">
+                        <Label htmlFor="cooldownPeriod">Cooldown Period (sec)</Label>
+                        <Input
+                          id="cooldownPeriod"
+                          type="number"
+                          min={30}
+                          value={formData.cooldownPeriod}
+                          onChange={(e) => setFormData({ ...formData, cooldownPeriod: safeParseInt(e.target.value, 30) })}
+                        />
+                        <p className="text-xs text-muted-foreground">Wait between scale actions</p>
+                      </div>
                     </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="scaleDownIncrement">Scale Down By</Label>
-                      <Input
-                        id="scaleDownIncrement"
-                        type="number"
-                        min={1}
-                        value={formData.scaleDownIncrement}
-                        onChange={(e) => setFormData({ ...formData, scaleDownIncrement: Number.parseInt(e.target.value) || 1 })}
-                      />
-                      <p className="text-xs text-muted-foreground">Servers to remove at once</p>
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="grid gap-2">
+                        <Label htmlFor="scaleUpIncrement">Scale Up By</Label>
+                        <Input
+                          id="scaleUpIncrement"
+                          type="number"
+                          min={1}
+                          value={formData.scaleUpIncrement}
+                          onChange={(e) => setFormData({ ...formData, scaleUpIncrement: safeParseInt(e.target.value, 1) })}
+                        />
+                        <p className="text-xs text-muted-foreground">Servers to add at once</p>
+                      </div>
+                      <div className="grid gap-2">
+                        <Label htmlFor="scaleDownIncrement">Scale Down By</Label>
+                        <Input
+                          id="scaleDownIncrement"
+                          type="number"
+                          min={1}
+                          value={formData.scaleDownIncrement}
+                          onChange={(e) => setFormData({ ...formData, scaleDownIncrement: safeParseInt(e.target.value, 1) })}
+                        />
+                        <p className="text-xs text-muted-foreground">Servers to remove at once</p>
+                      </div>
                     </div>
                   </div>
-                </div>
-              )}
+                )}
+              </TabsContent>
             </div>
-          </div>
+          </Tabs>
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={updateMutation.isPending}>
+            <Button type="submit" disabled={updateMutation.isPending || hasValidationErrors}>
               {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
             </Button>
           </DialogFooter>

@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { Suspense, useState, useEffect, useCallback } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAuthStore } from '@/stores/auth'
+import { useSessionTab } from '@/hooks/use-session-tab'
 import { api, getApiErrorMessage } from '@/lib/api'
 import type { PermissionCategory } from '@/components/permission-checklist'
 import { PageHeader } from '@/components/shell'
@@ -14,26 +15,15 @@ import { ProfileTab, SecurityTab, ApiKeysTab, SftpTab, type Session, type ApiKey
 
 const ACCOUNT_TABS = ['profile', 'security', 'api-keys', 'sftp'] as const
 
-function resolveAccountTab(tab: string | null | undefined): string {
-  return tab && (ACCOUNT_TABS as readonly string[]).includes(tab) ? tab : 'profile'
-}
-
-export default function AccountSettingsPage() {
+function AccountSettingsContent() {
   const { user, setUser } = useAuthStore()
   const searchParams = useSearchParams()
-  const [activeTab, setActiveTab] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const tabFromUrl = new URLSearchParams(window.location.search).get('tab')
-      return resolveAccountTab(tabFromUrl || sessionStorage.getItem('account-tab'))
-    }
-    return 'profile'
+  const [activeTab, setActiveTab] = useSessionTab('account-tab', '', 'profile', {
+    allowedTabs: ACCOUNT_TABS,
   })
 
-  // Persist tab selection
   const handleTabChange = (tab: string) => {
-    const next = resolveAccountTab(tab)
-    setActiveTab(next)
-    sessionStorage.setItem('account-tab', next)
+    setActiveTab(tab)
   }
   
   // Profile state
@@ -86,12 +76,6 @@ export default function AccountSettingsPage() {
   
   useEffect(() => {
     const setup2fa = searchParams?.get('setup2fa')
-    const tab = searchParams?.get('tab')
-    
-    if (tab) {
-      setActiveTab(resolveAccountTab(tab))
-    }
-    
     if (setup2fa === 'true' && !user?.twoFactorEnabled) {
       // Auto-open 2FA setup dialog
       setShow2FASetup(true)
@@ -421,5 +405,13 @@ export default function AccountSettingsPage() {
         }}
       />
     </div>
+  )
+}
+
+export default function AccountSettingsPage() {
+  return (
+    <Suspense fallback={null}>
+      <AccountSettingsContent />
+    </Suspense>
   )
 }

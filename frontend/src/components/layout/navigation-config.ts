@@ -5,6 +5,7 @@ import {
   Network,
   Users,
   FileCode,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -13,6 +14,7 @@ export interface NavItem {
   href: string
   icon: LucideIcon
   permission?: string | null
+  adminAccess?: boolean
   disabled?: boolean
   adminOnly?: boolean
 }
@@ -36,9 +38,10 @@ const infrastructureNavigation: NavItem[] = [
   { name: 'Templates', href: '/templates', icon: FileCode, permission: 'templates.read' },
 ]
 
-// Management - user/team management
+// Management - user/team & platform administration
 const managementNavigation: NavItem[] = [
   { name: 'Users', href: '/users', icon: Users, permission: 'users.read' },
+  { name: 'Administration', href: '/admin', icon: Wrench, adminAccess: true },
 ]
 
 // All sections for full sidebar view
@@ -47,6 +50,38 @@ export const navigationSections: NavSection[] = [
   { title: 'Infrastructure', items: infrastructureNavigation },
   { title: 'Management', items: managementNavigation },
 ]
+
+export type AdminTabPermission =
+  | 'settings.read'
+  | 'settings.update'
+  | 'logs.read'
+  | 'logs.audit'
+  | 'jobs.read'
+  | 'nodes.update'
+  | 'api_keys.manage_all'
+  | 'users.roles'
+
+export const ADMIN_TABS = [
+  { id: 'overview', label: 'Overview', permissions: ['settings.read'] },
+  { id: 'branding', label: 'Branding', permissions: ['settings.read'] },
+  { id: 'mail', label: 'Mail', permissions: ['settings.update'] },
+  { id: 'security', label: 'Security', permissions: ['settings.update'] },
+  { id: 'roles', label: 'Roles', permissions: ['users.roles', 'settings.update'] },
+  { id: 'servers', label: 'Servers', permissions: ['settings.update'] },
+  { id: 'plugins', label: 'Plugins', permissions: ['settings.update'] },
+  { id: 'nodes', label: 'Nodes', permissions: ['nodes.update'] },
+  { id: 'api-keys', label: 'API Keys', permissions: ['api_keys.manage_all'] },
+  { id: 'jobs', label: 'Jobs', permissions: ['jobs.read'] },
+  { id: 'logs', label: 'Logs', permissions: ['logs.read', 'logs.audit'] },
+  { id: 'health', label: 'Health', permissions: ['logs.read'] },
+  { id: 'backup', label: 'Backup', permissions: ['settings.update'] },
+] as const satisfies ReadonlyArray<{
+  id: string
+  label: string
+  permissions: readonly AdminTabPermission[]
+}>
+
+export type AdminTabId = (typeof ADMIN_TABS)[number]['id']
 
 // Helper to check if user has permission
 export function hasPermission(
@@ -59,7 +94,7 @@ export function hasPermission(
   return user.permissions?.includes(permission) || user.permissions?.includes('*') || false
 }
 
-// List of admin-level permissions (for showing admin settings UI - wrench icon)
+// List of admin-level permissions (for showing Administration nav & /admin tabs)
 const ADMIN_SETTINGS_PERMISSIONS = [
   'settings.read', 'settings.update',
   'logs.read', 'logs.audit',
@@ -68,10 +103,29 @@ const ADMIN_SETTINGS_PERMISSIONS = [
   'users.roles', // Role management is in admin settings
 ]
 
-// Check if user has ANY admin panel permission (for showing admin settings link/wrench)
+// Check if user has ANY admin panel permission
 export function hasAnyAdminPermission(user: { role: string; permissions?: string[] } | null): boolean {
   if (!user) return false
   if (user.role === 'admin') return true
   if (user.permissions?.includes('*')) return true
   return ADMIN_SETTINGS_PERMISSIONS.some(p => user.permissions?.includes(p))
+}
+
+// Unified RBAC check for sidebar and command palette navigation items
+export function canAccessNavItem(
+  user: { role: string; permissions?: string[] } | null,
+  item: Pick<NavItem, 'permission' | 'adminAccess'>,
+): boolean {
+  if (item.adminAccess) {
+    return hasAnyAdminPermission(user)
+  }
+  return hasPermission(user, item.permission)
+}
+
+export function getAccessibleAdminTabs(
+  user: { role: string; permissions?: string[] } | null,
+): Array<(typeof ADMIN_TABS)[number]> {
+  return ADMIN_TABS.filter((tab) =>
+    tab.permissions.some((permission) => hasPermission(user, permission)),
+  )
 }

@@ -1,9 +1,11 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { Suspense, useState, useEffect, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuthStore } from '@/stores/auth'
 import { usePermission } from '@/hooks/use-permission'
+import { useSessionTab } from '@/hooks/use-session-tab'
+import { ADMIN_TABS, type AdminTabId } from '@/components/layout/navigation-config'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
@@ -50,37 +52,43 @@ import {
   type ServerDefaultSettings,
 } from './_components'
 
-// Tab permission requirements
-type TabPermission =
-  | 'settings.read'
-  | 'settings.update'
-  | 'logs.read'
-  | 'logs.audit'
-  | 'jobs.read'
-  | 'nodes.update'
-  | 'api_keys.manage_all'
-  | 'users.roles'
+const tabIcons: Record<AdminTabId, typeof Activity> = {
+  overview: Activity,
+  branding: Palette,
+  mail: Mail,
+  security: Shield,
+  roles: Users,
+  servers: Server,
+  plugins: Puzzle,
+  nodes: Network,
+  'api-keys': Key,
+  jobs: Boxes,
+  logs: ScrollText,
+  health: HeartPulse,
+  backup: FileJson,
+}
 
-// Navigation items definition with permission requirements (OR-evaluated per tab)
-const navItems = [
-  { id: 'overview', label: 'Overview', icon: Activity, permissions: ['settings.read'] as readonly TabPermission[] },
-  { id: 'branding', label: 'Branding', icon: Palette, permissions: ['settings.read'] as readonly TabPermission[] },
-  { id: 'mail', label: 'Mail', icon: Mail, permissions: ['settings.update'] as readonly TabPermission[] },
-  { id: 'security', label: 'Security', icon: Shield, permissions: ['settings.update'] as readonly TabPermission[] },
-  { id: 'roles', label: 'Roles', icon: Users, permissions: ['users.roles', 'settings.update'] as readonly TabPermission[] },
-  { id: 'servers', label: 'Servers', icon: Server, permissions: ['settings.update'] as readonly TabPermission[] },
-  { id: 'plugins', label: 'Plugins', icon: Puzzle, permissions: ['settings.update'] as readonly TabPermission[] },
-  { id: 'nodes', label: 'Nodes', icon: Network, permissions: ['nodes.update'] as readonly TabPermission[] },
-  { id: 'api-keys', label: 'API Keys', icon: Key, permissions: ['api_keys.manage_all'] as readonly TabPermission[] },
-  { id: 'jobs', label: 'Jobs', icon: Boxes, permissions: ['jobs.read'] as readonly TabPermission[] },
-  { id: 'logs', label: 'Logs', icon: ScrollText, permissions: ['logs.read', 'logs.audit'] as readonly TabPermission[] },
-  { id: 'health', label: 'Health', icon: HeartPulse, permissions: ['logs.read'] as readonly TabPermission[] },
-  { id: 'backup', label: 'Backup', icon: FileJson, permissions: ['settings.update'] as readonly TabPermission[] },
-] as const
+const navItems = ADMIN_TABS.map((tab) => ({
+  ...tab,
+  icon: tabIcons[tab.id],
+}))
 
-type TabId = typeof navItems[number]['id']
+type TabId = AdminTabId
 
-export default function SystemConfigurationPage() {
+function AdminPageSkeleton() {
+  return (
+    <div className="space-y-3 py-8">
+      <Skeleton className="h-7 w-48" />
+      <Skeleton className="h-4 w-72" />
+      <div className="flex gap-4 pt-4">
+        <Skeleton className="h-64 w-48 hidden lg:block" />
+        <Skeleton className="h-64 flex-1" />
+      </div>
+    </div>
+  )
+}
+
+function SystemConfigurationContent() {
   const router = useRouter()
   const user = useAuthStore((state) => state.user)
 
@@ -104,25 +112,25 @@ export default function SystemConfigurationPage() {
     || canUpdateNodes
     || canManageAllApiKeys
 
-  const canAccessNavItem = (item: typeof navItems[number]) =>
-    item.permissions.some((permission) => checkPermission(permission))
+  const visibleNavItems = useMemo(
+    () => navItems.filter((item) => item.permissions.some((permission) => checkPermission(permission))),
+    [checkPermission],
+  )
 
-  const visibleNavItems = navItems.filter(canAccessNavItem)
+  const visibleTabIds = useMemo(
+    () => visibleNavItems.map((item) => item.id),
+    [visibleNavItems],
+  )
 
-  const [activeTab, setActiveTab] = useState<TabId>(() => {
-    if (typeof window !== 'undefined') {
-      const stored = sessionStorage.getItem('settings-tab')
-      const storedItem = navItems.find(item => item.id === stored)
-      if (storedItem && canAccessNavItem(storedItem)) {
-        return stored as TabId
-      }
-    }
-    return visibleNavItems[0]?.id || 'overview'
+  const defaultTab: TabId = visibleNavItems[0]?.id ?? 'overview'
+
+  const [activeTab, setActiveTab] = useSessionTab('settings-tab', '', defaultTab, {
+    allowedTabs: visibleTabIds,
   })
 
-  const effectiveActiveTab = visibleNavItems.some((item) => item.id === activeTab)
-    ? activeTab
-    : (visibleNavItems[0]?.id ?? 'overview')
+  const effectiveActiveTab: TabId = visibleTabIds.includes(activeTab as TabId)
+    ? (activeTab as TabId)
+    : defaultTab
 
   const [branding, setBranding] = useState<BrandingSettings>(DEFAULT_BRANDING)
   const [mail, setMail] = useState<MailSettings>(DEFAULT_MAIL)
@@ -131,7 +139,6 @@ export default function SystemConfigurationPage() {
 
   const handleTabChange = (tab: TabId) => {
     setActiveTab(tab)
-    sessionStorage.setItem('settings-tab', tab)
   }
 
   const handleImport = (data: {
@@ -154,16 +161,7 @@ export default function SystemConfigurationPage() {
   }, [user, hasAnyAdminAccess, router])
 
   if (!hasAnyAdminAccess) {
-    return (
-      <div className="space-y-3 py-8">
-        <Skeleton className="h-7 w-48" />
-        <Skeleton className="h-4 w-72" />
-        <div className="flex gap-4 pt-4">
-          <Skeleton className="h-64 w-48 hidden lg:block" />
-          <Skeleton className="h-64 flex-1" />
-        </div>
-      </div>
-    )
+    return <AdminPageSkeleton />
   }
 
   const renderTabContent = () => {
@@ -260,5 +258,13 @@ export default function SystemConfigurationPage() {
 
       <SettingsSaveBar />
     </SettingsProvider>
+  )
+}
+
+export default function SystemConfigurationPage() {
+  return (
+    <Suspense fallback={<AdminPageSkeleton />}>
+      <SystemConfigurationContent />
+    </Suspense>
   )
 }

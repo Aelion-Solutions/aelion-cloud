@@ -27,10 +27,10 @@ import {
   Menu,
   X,
   User,
-  Wrench,
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  Search,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
@@ -49,8 +49,10 @@ import {
   navigationSections,
   hasPermission,
   hasAnyAdminPermission,
+  canAccessNavItem,
   type NavItem,
 } from '@/components/layout/navigation-config'
+import { openCommandPalette } from '@/components/layout/command-palette'
 import { isServersParentActive } from '@/lib/recent-servers'
 import { getUserRoleName } from '@/lib/user-role'
 
@@ -236,10 +238,43 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
             </span>
           </div>
 
+          <div className="ae-chrome-sidebar__search">
+            {compact ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={() => openCommandPalette()}
+                    aria-label="Search (Cmd+K)"
+                    className="ae-chrome-sidebar__search-btn"
+                  >
+                    <Search className="h-4 w-4 shrink-0" />
+                    <span className="ae-chrome-sidebar__label flex-1 text-left truncate">Search</span>
+                    <kbd className="ae-chrome-sidebar__kbd ae-chrome-sidebar__label">⌘K</kbd>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="right" sideOffset={8}>
+                  Search (Cmd+K)
+                </TooltipContent>
+              </Tooltip>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openCommandPalette()}
+                aria-label="Search (Cmd+K)"
+                className="ae-chrome-sidebar__search-btn"
+              >
+                <Search className="h-4 w-4 shrink-0" />
+                <span className="ae-chrome-sidebar__label flex-1 text-left truncate">Search</span>
+                <kbd className="ae-chrome-sidebar__kbd ae-chrome-sidebar__label">⌘K</kbd>
+              </button>
+            )}
+          </div>
+
           <nav className="ae-chrome-sidebar__nav">
             {navigationSections.map((section, idx) => {
               const visibleItems = section.items.filter((item) =>
-                hasPermission(user, item.permission),
+                canAccessNavItem(user, item),
               )
               if (visibleItems.length === 0) return null
 
@@ -286,22 +321,6 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
                     <TooltipContent>Documentation</TooltipContent>
                   </Tooltip>
                   <BugReporter variant="minimal" />
-                  {showAdminAccess && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
-                          <Link
-                            href="/admin"
-                            aria-label="Administration"
-                            onClick={(e) => handleNavClick(e, '/admin')}
-                          >
-                            <Wrench className="h-4 w-4" />
-                          </Link>
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>Administration</TooltipContent>
-                    </Tooltip>
-                  )}
                 <ThemeToggle />
               </div>
             </div>
