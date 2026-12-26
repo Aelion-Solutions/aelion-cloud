@@ -596,41 +596,6 @@ func (s *Service) validatePlacementCandidate(
 	return s.validatePlacementCandidateWithQueries(ctx, s.q, node, capacity, resolved, requestedDisk, requestedCores, explicitNode)
 }
 
-func (s *Service) selectNodeAndPortForCreate(
-	ctx context.Context, candidates []db.GetNodeWithResourcesByIDRow,
-	resolved resolvedCreateInput, requestedDisk int64, requestedCores float64, explicitNode bool,
-) (string, int32, *common.ServiceError) {
-	type ranked struct {
-		node     db.GetNodeWithResourcesByIDRow
-		capacity nodeCapacity
-	}
-	rankedCandidates := make([]ranked, 0, len(candidates))
-	for _, node := range candidates {
-		rankedCandidates = append(rankedCandidates, ranked{node: node, capacity: computeNodeCapacity(node)})
-	}
-	sort.SliceStable(rankedCandidates, func(i, j int) bool {
-		if rankedCandidates[i].capacity.bookedMemory != rankedCandidates[j].capacity.bookedMemory {
-			return rankedCandidates[i].capacity.bookedMemory > rankedCandidates[j].capacity.bookedMemory
-		}
-		return rankedCandidates[i].capacity.bookedCores > rankedCandidates[j].capacity.bookedCores
-	})
-
-	for _, cand := range rankedCandidates {
-		port, ok, svcErr := s.validatePlacementCandidate(ctx, cand.node, cand.capacity, resolved, requestedDisk, requestedCores, explicitNode)
-		if svcErr != nil {
-			return "", 0, svcErr
-		}
-		if ok {
-			return cand.node.NodeID, port, nil
-		}
-	}
-	msg := "No online node has sufficient resources and available ports"
-	if explicitNode {
-		msg = "No valid placement found on the selected node"
-	}
-	return "", 0, common.Err(msg, "RESOURCE_VALIDATION_FAILED")
-}
-
 func (s *Service) placeAndCreateServerRow(
 	ctx context.Context, candidates []db.GetNodeWithResourcesByIDRow,
 	resolved resolvedCreateInput, requestedDisk int64, requestedCores float64, explicitNode bool,
