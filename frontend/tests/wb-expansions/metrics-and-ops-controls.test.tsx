@@ -81,6 +81,10 @@ describe('F2 — Historical Server Metrics (TPS/MSPT) & Historical Node Metrics'
     )
 
     expect(await screen.findByText('1m buckets')).toBeInTheDocument()
+    expect(screen.getByText('34.2%')).toBeInTheDocument()
+    expect(screen.getByText('Memory (38%)')).toBeInTheDocument()
+    expect(screen.getByText('1536 / 4096 MB')).toBeInTheDocument()
+    expect(screen.getByText('14')).toBeInTheDocument()
     expect(screen.getByText('19.8 / 22.4ms')).toBeInTheDocument()
     expect(screen.getAllByTestId('recharts-container')).toHaveLength(4)
 
@@ -425,5 +429,38 @@ describe('R1 & R2 — Groups Cancel Rollout & Reset Heal Circuit', () => {
     fireEvent.click(screen.getByRole('button', { name: 'List view' }))
     const table = await screen.findByRole('table')
     expect(within(table).getByText('Heal circuit open')).toBeInTheDocument()
+  })
+
+  it('renders em-dash instead of undefined scaling bounds in Groups list view', async () => {
+    const groupWithMissingBounds = {
+      id: 'grp-nobounds',
+      name: 'Event Pool',
+      type: 'minigame',
+      templateId: 'tpl-1',
+      status: 'active',
+      mode: 'autoscaled',
+      servers: [],
+      scaling: {
+        enabled: true,
+      },
+      serverConfig: { memory: 1024, maxPlayers: 20 },
+    }
+
+    useUIPreferencesStore.setState({
+      groupsViewMode: 'list',
+      groupsStatusFilter: 'all',
+      groupsModeFilter: 'all',
+    })
+
+    apiMocks.get.mockImplementation(async (url: string) => {
+      if (url === '/api/groups') return { data: { data: [groupWithMissingBounds] } }
+      return { data: { data: [] } }
+    })
+
+    renderWithProviders(<GroupsPage />, { queryClient: createFastQueryClient() })
+    const table = await screen.findByRole('table')
+    const row = within(table).getByText('Event Pool').closest('tr')!
+    expect(within(row).getByText('—')).toBeInTheDocument()
+    expect(within(row).queryByText(/undefined/i)).not.toBeInTheDocument()
   })
 })

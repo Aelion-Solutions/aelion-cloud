@@ -121,6 +121,72 @@ function formatTimestamp(iso?: string | null): string {
   return parsed.toLocaleString()
 }
 
+export function formatCompactTimestamp(iso?: string | null): string {
+  if (!iso) return '-'
+  const parsed = new Date(iso)
+  if (Number.isNaN(parsed.getTime())) return iso
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(parsed)
+}
+
+export function formatRunDuration(durationMs?: number | null): string {
+  if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs < 0) {
+    return '-'
+  }
+  if (durationMs < 1000) {
+    return `${Math.round(durationMs)}ms`
+  }
+  if (durationMs < 60_000) {
+    const seconds = durationMs / 1000
+    return `${seconds.toFixed(1).replace(/\.0$/, '')}s`
+  }
+  const totalSeconds = Math.round(durationMs / 1000)
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+  if (hours > 0) {
+    return seconds > 0 ? `${hours}h ${minutes}m ${seconds}s` : `${hours}h ${minutes}m`
+  }
+  return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`
+}
+
+export interface ScheduleTargetLookup {
+  servers?: ReadonlyMap<string, string>
+  groups?: ReadonlyMap<string, string>
+  tags?: ReadonlyMap<string, string>
+}
+
+export function formatScheduleTarget(
+  targetType: ScheduleTargetType | string,
+  targetId: string | null | undefined,
+  lookup: ScheduleTargetLookup = {},
+): string {
+  if (targetType === 'fleet') return 'Fleet'
+  const prefix =
+    targetType === 'group'
+      ? 'Group'
+      : targetType === 'server'
+        ? 'Server'
+        : targetType === 'tag'
+          ? 'Tag'
+          : targetType
+  if (!targetId) return prefix
+  const resolved =
+    targetType === 'group'
+      ? lookup.groups?.get(targetId)
+      : targetType === 'server'
+        ? lookup.servers?.get(targetId)
+        : targetType === 'tag'
+          ? lookup.tags?.get(targetId)
+          : undefined
+  return `${prefix}: ${resolved || targetId}`
+}
+
 interface ScheduleFormState {
   name: string
   cronExpr: string
@@ -263,11 +329,14 @@ function TaskRunsPanel({ taskId }: { taskId: string }) {
                   {run.status}
                 </Badge>
               </TableCell>
-              <TableCell className="py-2 align-middle text-xs text-muted-foreground tabular-nums">
-                {formatTimestamp(run.startedAt)}
+              <TableCell
+                className="py-2 align-middle text-xs text-muted-foreground tabular-nums"
+                title={formatTimestamp(run.startedAt)}
+              >
+                {formatCompactTimestamp(run.startedAt)}
               </TableCell>
               <TableCell className="hidden py-2 align-middle text-xs text-muted-foreground tabular-nums sm:table-cell">
-                {typeof run.durationMs === 'number' ? `${run.durationMs} ms` : '-'}
+                {formatRunDuration(run.durationMs)}
               </TableCell>
               <TableCell className="max-w-md truncate py-2 align-middle text-xs">
                 {run.error ? (
@@ -315,9 +384,17 @@ export function SchedulesTab({ enabled }: SchedulesTabProps) {
     },
   })
 
+  const tasks = useMemo(() => schedulesQuery.data ?? [], [schedulesQuery.data])
+  const needsServers =
+    dialogOpen || tasks.some((task) => task.targetType === 'server' && Boolean(task.targetId))
+  const needsGroups =
+    dialogOpen || tasks.some((task) => task.targetType === 'group' && Boolean(task.targetId))
+  const needsTags =
+    dialogOpen || tasks.some((task) => task.targetType === 'tag' && Boolean(task.targetId))
+
   const serversQuery = useQuery({
     queryKey: ['servers', 'schedule-targets'],
-    enabled: enabled && dialogOpen,
+    enabled: enabled && needsServers,
     retry: false,
     queryFn: async () => {
       try {
@@ -332,7 +409,7 @@ export function SchedulesTab({ enabled }: SchedulesTabProps) {
 
   const groupsQuery = useQuery({
     queryKey: ['groups', 'schedule-targets'],
-    enabled: enabled && dialogOpen,
+    enabled: enabled && needsGroups,
     retry: false,
     queryFn: async () => {
       try {
@@ -347,7 +424,7 @@ export function SchedulesTab({ enabled }: SchedulesTabProps) {
 
   const tagsQuery = useQuery({
     queryKey: ['tags', 'schedule-targets'],
-    enabled: enabled && dialogOpen,
+    enabled: enabled && needsTags,
     retry: false,
     queryFn: async () => {
       try {
@@ -359,6 +436,21 @@ export function SchedulesTab({ enabled }: SchedulesTabProps) {
       }
     },
   })
+
+  const targetLookup = useMemo<ScheduleTargetLookup>(() => {
+    const toMap = (items?: EntityOption[]) => {
+      const map = new Map<string, string>()
+      for (const item of items ?? []) {
+        if (item.id && item.name) map.set(item.id, item.name)
+      }
+      return map
+    }
+    return {
+      servers: toMap(serversQuery.data),
+      groups: toMap(groupsQuery.data),
+      tags: toMap(tagsQuery.data),
+    }
+  }, [serversQuery.data, groupsQuery.data, tagsQuery.data])
 
   const saveMutation = useMutation({
     mutationFn: async ({
@@ -499,7 +591,6 @@ export function SchedulesTab({ enabled }: SchedulesTabProps) {
     )
   }
 
-  const tasks = schedulesQuery.data ?? []
   const isEditing = Boolean(editingTask)
   const timezoneChoices = COMMON_TIMEZONES.includes(form.timezone)
     ? COMMON_TIMEZONES
@@ -568,22 +659,27 @@ export function SchedulesTab({ enabled }: SchedulesTabProps) {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-8"></TableHead>
-                    <TableHead>Task</TableHead>
-                    <TableHead>Cron &amp; Timezone</TableHead>
-                    <TableHead className="hidden md:table-cell">Target &amp; Action</TableHead>
-                    <TableHead className="hidden sm:table-cell">Last / Next Run</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead className="w-8 px-1.5"></TableHead>
+                    <TableHead className="px-2.5">Task</TableHead>
+                    <TableHead className="hidden px-2.5 2xl:table-cell">Cron &amp; Timezone</TableHead>
+                    <TableHead className="hidden px-2.5 md:table-cell">Target &amp; Action</TableHead>
+                    <TableHead className="hidden px-2.5 sm:table-cell">Last / Next Run</TableHead>
+                    <TableHead className="px-2.5 text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {tasks.map((task) => {
                     const isExpanded = expandedTaskId === task.id
                     const isRunning = runningTaskId === task.id && runNowMutation.isPending
+                    const targetLabel = formatScheduleTarget(
+                      task.targetType,
+                      task.targetId,
+                      targetLookup,
+                    )
                     return (
                       <Fragment key={task.id}>
                         <TableRow>
-                          <TableCell className="align-middle">
+                          <TableCell className="px-1.5 align-middle">
                             <Button
                               type="button"
                               variant="ghost"
@@ -599,8 +695,8 @@ export function SchedulesTab({ enabled }: SchedulesTabProps) {
                               )}
                             </Button>
                           </TableCell>
-                          <TableCell className="h-auto whitespace-normal py-3 align-middle">
-                            <div className="flex flex-wrap items-center gap-2">
+                          <TableCell className="h-auto whitespace-normal px-2.5 py-2.5 align-middle">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-sm font-medium">{task.name}</span>
                               <Badge
                                 variant="outline"
@@ -625,13 +721,19 @@ export function SchedulesTab({ enabled }: SchedulesTabProps) {
                                 </Badge>
                               )}
                             </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground 2xl:hidden">
+                              <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
+                                {task.cronExpr}
+                              </code>
+                              <span>{task.timezone || 'UTC'}</span>
+                            </div>
                             {task.lastError && (
-                              <p className="mt-0.5 max-w-xs truncate text-xs text-destructive">
+                              <p className="mt-0.5 max-w-[220px] truncate text-xs text-destructive" title={task.lastError}>
                                 {task.lastError}
                               </p>
                             )}
                           </TableCell>
-                          <TableCell className="align-middle">
+                          <TableCell className="hidden px-2.5 align-middle 2xl:table-cell">
                             <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
                               {task.cronExpr}
                             </code>
@@ -639,44 +741,53 @@ export function SchedulesTab({ enabled }: SchedulesTabProps) {
                               {task.timezone || 'UTC'}
                             </p>
                           </TableCell>
-                          <TableCell className="hidden align-middle md:table-cell">
+                          <TableCell className="hidden px-2.5 align-middle md:table-cell">
                             <div className="space-y-1">
                               <Badge variant="outline" className="text-xs">
                                 {formatActionLabel(task.action)}
                               </Badge>
-                              <p className="text-xs text-muted-foreground capitalize">
-                                {task.targetType}
-                                {task.targetId ? `: ${task.targetId}` : ''}
+                              <p
+                                className="max-w-[180px] truncate text-xs text-muted-foreground"
+                                title={targetLabel}
+                              >
+                                {targetLabel}
                               </p>
                             </div>
                           </TableCell>
-                          <TableCell className="hidden align-middle text-xs text-muted-foreground sm:table-cell">
+                          <TableCell className="hidden px-2.5 align-middle text-xs text-muted-foreground sm:table-cell">
                             <div className="space-y-0.5 tabular-nums">
-                              <p>Next: {formatTimestamp(task.nextRunAt)}</p>
-                              <p>Last: {formatTimestamp(task.lastRunAt)}</p>
+                              <p title={formatTimestamp(task.nextRunAt)}>
+                                Next: {formatCompactTimestamp(task.nextRunAt)}
+                              </p>
+                              <p title={formatTimestamp(task.lastRunAt)}>
+                                Last: {formatCompactTimestamp(task.lastRunAt)}
+                              </p>
                             </div>
                           </TableCell>
-                          <TableCell className="align-middle text-right">
+                          <TableCell className="px-2.5 align-middle text-right">
                             <div className="flex items-center justify-end gap-1">
                               <Button
                                 type="button"
                                 variant="outline"
                                 size="sm"
+                                className="h-7 px-2.5 text-xs"
+                                aria-label="Run now"
+                                title="Run now"
                                 disabled={runNowMutation.isPending}
                                 onClick={() => runNowMutation.mutate(task.id)}
                               >
                                 {isRunning ? (
-                                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                  <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
                                 ) : (
-                                  <Play className="mr-1.5 h-3.5 w-3.5" />
+                                  <Play className="mr-1 h-3.5 w-3.5" />
                                 )}
-                                Run Now
+                                Run
                               </Button>
                               <Button
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                className="h-8 w-8"
+                                className="h-7 w-7"
                                 aria-label={`Edit ${task.name}`}
                                 onClick={() => openEditDialog(task)}
                               >
@@ -686,7 +797,7 @@ export function SchedulesTab({ enabled }: SchedulesTabProps) {
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                className="h-8 w-8 text-destructive hover:text-destructive"
+                                className="h-7 w-7 text-destructive hover:text-destructive"
                                 aria-label={`Delete ${task.name}`}
                                 onClick={() => setDeleteTarget(task)}
                               >

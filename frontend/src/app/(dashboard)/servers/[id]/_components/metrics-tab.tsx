@@ -417,10 +417,15 @@ export function MetricsTab({
     }
   }
 
+  const latestSample = blendedHistory.length > 0 ? blendedHistory[blendedHistory.length - 1] : null
+  const displayCpu = latest ? latest.cpu : (latestSample?.cpu ?? null)
+  const displayMemory = latest ? latest.memory : (latestSample?.memory ?? null)
+  const displayPlayers = latest ? latest.players : (latestSample?.players ?? null)
+
   const memoryPercent = useMemo(() => {
-    if (!latest || !memoryMax) return 0
-    return Math.min(100, Math.round((latest.memory / memoryMax) * 100))
-  }, [latest, memoryMax])
+    if (displayMemory === null || !memoryMax) return 0
+    return Math.min(100, Math.round((displayMemory / memoryMax) * 100))
+  }, [displayMemory, memoryMax])
 
   const isRunning = serverStatus === ServerStatus.RUNNING
   const hasBoot =
@@ -482,17 +487,17 @@ export function MetricsTab({
     {
       icon: Cpu,
       label: 'CPU',
-      value: latest ? `${latest.cpu.toFixed(1)}%` : '-',
+      value: displayCpu !== null ? `${displayCpu.toFixed(1)}%` : '-',
     },
     {
       icon: MemoryStick,
-      label: latest ? `Memory (${memoryPercent}%)` : 'Memory',
-      value: latest ? `${latest.memory} / ${memoryMax || '-'} MB` : '-',
+      label: displayMemory !== null && memoryMax > 0 ? `Memory (${memoryPercent}%)` : 'Memory',
+      value: displayMemory !== null ? `${displayMemory} / ${memoryMax || '-'} MB` : '-',
     },
     {
       icon: Users,
       label: 'Players',
-      value: latest?.players ?? '-',
+      value: displayPlayers !== null ? displayPlayers : '-',
     },
     {
       icon: Activity,

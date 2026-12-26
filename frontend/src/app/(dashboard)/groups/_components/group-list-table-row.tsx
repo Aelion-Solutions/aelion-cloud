@@ -160,7 +160,10 @@ export function GroupListTableRow({ group, options }: GroupListTableRowProps) {
       </TableCell>
       <TableCell className="hidden lg:table-cell text-muted-foreground">
         {group.scaling?.enabled
-          ? `${group.scaling.minInstances} – ${group.scaling.maxInstances}`
+          ? typeof group.scaling.minInstances === 'number' ||
+            typeof group.scaling.maxInstances === 'number'
+            ? `${group.scaling.minInstances ?? '—'} – ${group.scaling.maxInstances ?? '—'}`
+            : '—'
           : 'Off'}
       </TableCell>
       <TableCell className="text-right">
