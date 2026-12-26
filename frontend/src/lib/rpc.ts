@@ -145,15 +145,32 @@ function untrackAbort(controller: AbortController): void {
   activeAbortControllers.delete(controller)
 }
 
-const CONSOLE_ERROR_PATTERN =
-  /(?:\[[^\]]*\b(?:ERROR|FATAL|SEVERE)\b[^\]]*\]|\b(?:ERROR|FATAL|SEVERE)\b\s*[:\]/])/i
-const CONSOLE_WARN_PATTERN =
-  /(?:\[[^\]]*\bWARN(?:ING)?\b[^\]]*\]|\bWARN(?:ING)?\b\s*[:\]/])/i
+const CONSOLE_ERROR_TOKEN = /\b(?:ERROR|FATAL|SEVERE)\b/i
+const CONSOLE_WARN_TOKEN = /\bWARN(?:ING)?\b/i
+const CONSOLE_ERROR_DELIMITED = /\b(?:ERROR|FATAL|SEVERE)\b\s*[:\]/]/i
+const CONSOLE_WARN_DELIMITED = /\bWARN(?:ING)?\b\s*[:\]/]/i
+
+function hasBracketedToken(text: string, tokenPattern: RegExp): boolean {
+  let openIdx = text.indexOf('[')
+  while (openIdx !== -1) {
+    const closeIdx = text.indexOf(']', openIdx + 1)
+    if (closeIdx === -1) return false
+    if (tokenPattern.test(text.slice(openIdx + 1, closeIdx))) {
+      return true
+    }
+    openIdx = text.indexOf('[', closeIdx + 1)
+  }
+  return false
+}
 
 export function inferConsoleLogLevel(content: string): 'error' | 'warn' | 'info' {
   const plain = stripAnsi(content)
-  if (CONSOLE_ERROR_PATTERN.test(plain)) return 'error'
-  if (CONSOLE_WARN_PATTERN.test(plain)) return 'warn'
+  if (hasBracketedToken(plain, CONSOLE_ERROR_TOKEN) || CONSOLE_ERROR_DELIMITED.test(plain)) {
+    return 'error'
+  }
+  if (hasBracketedToken(plain, CONSOLE_WARN_TOKEN) || CONSOLE_WARN_DELIMITED.test(plain)) {
+    return 'warn'
+  }
   return 'info'
 }
 

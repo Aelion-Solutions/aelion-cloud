@@ -13,7 +13,12 @@ import {
   type LogEntry,
   type ServerStats,
 } from '@aelion/shared'
-import { logEntryToSystemLog, protoJobToPanelJob, serverStatsToPoint } from '@/lib/rpc'
+import {
+  inferConsoleLogLevel,
+  logEntryToSystemLog,
+  protoJobToPanelJob,
+  serverStatsToPoint,
+} from '@/lib/rpc'
 
 describe('protoJobToPanelJob', () => {
   it('maps tracking job payloads the jobs drawer expects', () => {
@@ -160,5 +165,40 @@ describe('serverStatsToPoint', () => {
       uptime: 3600,
     })
     expect(point.timestamp).toBe('2026-06-26T12:00:00.000Z')
+  })
+})
+
+describe('inferConsoleLogLevel', () => {
+  it('classifies bracketed and delimited error/warn/info console lines', () => {
+    expect(inferConsoleLogLevel('[12:04:11 ERROR]: Failed to bind port')).toBe('error')
+    expect(inferConsoleLogLevel('[12:04:11] [Server thread/FATAL]: Watchdog crash')).toBe('error')
+    expect(inferConsoleLogLevel('[main/SEVERE] Exception in tick loop')).toBe('error')
+    expect(inferConsoleLogLevel('ERROR: database unreachable')).toBe('error')
+    expect(inferConsoleLogLevel('SEVERE/Plugin: invalid state')).toBe('error')
+
+    expect(inferConsoleLogLevel('[12:04:11 WARN]: Can\'t keep up!')).toBe('warn')
+    expect(inferConsoleLogLevel('[12:04:15] [Server thread/WARNING]: Slow chunk load')).toBe('warn')
+    expect(inferConsoleLogLevel('WARN: high memory usage')).toBe('warn')
+    expect(inferConsoleLogLevel('WARNING/Paper: deprecated config')).toBe('warn')
+
+    // ANSI escape codes are stripped before classification
+    expect(inferConsoleLogLevel('\u001b[33m[12:04:11 WARN]\u001b[0m: Lag spike')).toBe('warn')
+    expect(inferConsoleLogLevel('\u001b[31m[12:04:11 ERROR]\u001b[0m: Crash')).toBe('error')
+
+    // Error takes precedence when both appear
+    expect(inferConsoleLogLevel('[12:04:11 ERROR]: WARN threshold exceeded')).toBe('error')
+
+    // Plain info lines or words without brackets/delimiters remain info
+    expect(inferConsoleLogLevel('[12:04:11 INFO]: Done (2.345s)!')).toBe('info')
+    expect(inferConsoleLogLevel('Player Warning joined the game')).toBe('info')
+    expect(inferConsoleLogLevel('No errors detected during startup')).toBe('info')
+    expect(inferConsoleLogLevel('[unclosed bracket ERROR without terminator')).toBe('info')
+  })
+
+  it('handles pathological unclosed bracket strings in linear O(n) time', () => {
+    const pathological = '[' + 'ERROR '.repeat(10_000)
+    const start = performance.now()
+    expect(inferConsoleLogLevel(pathological)).toBe('info')
+    expect(performance.now() - start).toBeLessThan(250)
   })
 })

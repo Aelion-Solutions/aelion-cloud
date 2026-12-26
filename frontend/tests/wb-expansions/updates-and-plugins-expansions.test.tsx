@@ -370,8 +370,9 @@ describe('F7 & R3 — Plugin Updates, Pinning, Rollback, Scope & Drift Inventory
 
     renderWithProviders(<PluginsTab enabled />, { queryClient: createFastQueryClient() })
 
-    // Check for Updates
+    // Check for Updates & verify labeled Actions header in catalog table
     fireEvent.click(await screen.findByRole('button', { name: /Check for Updates/i }))
+    expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument()
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith('/api/plugins/check-updates')
       expect(toastMocks.success).toHaveBeenCalledWith(

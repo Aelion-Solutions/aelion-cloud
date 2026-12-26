@@ -4,6 +4,9 @@ import { NotificationsTab } from '@/app/(dashboard)/admin/_components/notificati
 import {
   SchedulesTab,
   describeCronExpression,
+  formatCompactTimestamp,
+  formatRunDuration,
+  formatScheduleTarget,
 } from '@/app/(dashboard)/admin/_components/schedules-tab'
 import { renderWithProviders } from '../utils/render'
 import { getTestMocks } from '../vitest.mocks'
@@ -209,10 +212,38 @@ describe('F3 — Admin SchedulesTab', () => {
     ensureRadixDomMocks()
   })
 
-  it('describes cron expressions cleanly and handles disabled / 404 / error states', async () => {
+  it('describes cron expressions, formats durations/targets cleanly, and handles disabled / 404 / error states', async () => {
     expect(describeCronExpression('0 4 * * *')).toBe('Every day at 04:00')
     expect(describeCronExpression('*/15 * * * *')).toContain('min=*/15')
     expect(describeCronExpression('bad')).toContain('5-field cron')
+
+    expect(formatRunDuration(null)).toBe('-')
+    expect(formatRunDuration(undefined)).toBe('-')
+    expect(formatRunDuration(-5)).toBe('-')
+    expect(formatRunDuration(0)).toBe('0ms')
+    expect(formatRunDuration(450)).toBe('450ms')
+    expect(formatRunDuration(5000)).toBe('5s')
+    expect(formatRunDuration(12400)).toBe('12.4s')
+    expect(formatRunDuration(92400)).toBe('1m 32s')
+    expect(formatRunDuration(120000)).toBe('2m')
+    expect(formatRunDuration(3665000)).toBe('1h 1m 5s')
+    expect(formatRunDuration(3660000)).toBe('1h 1m')
+
+    expect(formatCompactTimestamp(null)).toBe('-')
+    expect(formatCompactTimestamp('not-a-date')).toBe('not-a-date')
+    expect(formatCompactTimestamp('2026-12-26T13:36:00.000Z')).toMatch(/[A-Z][a-z]{2}\s+\d{1,2},\s+\d{2}:\d{2}/)
+
+    const lookup = {
+      groups: new Map([['grp-lobby', 'Lobby Fleet']]),
+      servers: new Map([['srv-survival-1', 'survival-alpha']]),
+      tags: new Map([['tag-1', 'eu-west']]),
+    }
+    expect(formatScheduleTarget('fleet', null, lookup)).toBe('Fleet')
+    expect(formatScheduleTarget('group', 'grp-lobby', lookup)).toBe('Group: Lobby Fleet')
+    expect(formatScheduleTarget('server', 'srv-survival-1', lookup)).toBe('Server: survival-alpha')
+    expect(formatScheduleTarget('tag', 'tag-1', lookup)).toBe('Tag: eu-west')
+    expect(formatScheduleTarget('group', 'grp-unknown', lookup)).toBe('Group: grp-unknown')
+    expect(formatScheduleTarget('group', null, lookup)).toBe('Group')
 
     const { unmount } = renderWithProviders(<SchedulesTab enabled={false} />)
     expect(screen.queryByRole('heading', { name: 'Scheduled Tasks' })).not.toBeInTheDocument()
@@ -299,11 +330,12 @@ describe('F3 — Admin SchedulesTab', () => {
     expect(await screen.findByText('Nightly Lobby Restart')).toBeInTheDocument()
     expect(screen.getByText('Graceful Restart')).toBeInTheDocument()
     expect(screen.getByText('Node disconnected')).toBeInTheDocument()
+    expect(await screen.findByText('Group: Lobby Pool')).toBeInTheDocument()
 
     // Expand run history
     fireEvent.click(screen.getByRole('button', { name: 'Show run history for Nightly Lobby Restart' }))
     expect(await screen.findByText('Restarted 2 servers')).toBeInTheDocument()
-    expect(screen.getByText('1240 ms')).toBeInTheDocument()
+    expect(screen.getByText('1.2s')).toBeInTheDocument()
     expect(screen.getByText('Timeout draining')).toBeInTheDocument()
 
     // Trigger Run Now

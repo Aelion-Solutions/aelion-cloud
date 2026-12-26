@@ -460,11 +460,11 @@ export function NotificationsTab({ enabled }: NotificationsTabProps) {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Channel</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead className="hidden md:table-cell">Subscriptions</TableHead>
-                    <TableHead className="hidden sm:table-cell">Severity &amp; Cooldown</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead className="px-2.5">Channel</TableHead>
+                    <TableHead className="hidden px-2.5 2xl:table-cell">Type</TableHead>
+                    <TableHead className="hidden px-2.5 md:table-cell">Subscriptions</TableHead>
+                    <TableHead className="hidden px-2.5 sm:table-cell">Severity &amp; Cooldown</TableHead>
+                    <TableHead className="px-2.5 text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -474,9 +474,18 @@ export function NotificationsTab({ enabled }: NotificationsTabProps) {
                     const maskedUrl = channel.urlMasked || channel.urlDisplay || channel.url
                     return (
                       <TableRow key={channel.id}>
-                        <TableCell className="h-auto whitespace-normal py-3 align-middle">
-                          <div className="flex flex-wrap items-center gap-2">
+                        <TableCell className="h-auto whitespace-normal px-2.5 py-2.5 align-middle">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-sm font-medium">{channel.name}</span>
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                'text-[11px] 2xl:hidden',
+                                getChannelTypeBadgeClass(channel.type),
+                              )}
+                            >
+                              {getChannelTypeLabel(channel.type)}
+                            </Badge>
                             {!channel.enabled && (
                               <Badge variant="secondary" className="text-[11px]">
                                 Disabled
@@ -518,7 +527,10 @@ export function NotificationsTab({ enabled }: NotificationsTabProps) {
                             )}
                           </div>
                           {maskedUrl && (
-                            <p className="mt-0.5 max-w-xs truncate font-mono text-xs text-muted-foreground">
+                            <p
+                              className="mt-0.5 max-w-[190px] truncate font-mono text-xs text-muted-foreground"
+                              title={maskedUrl}
+                            >
                               {maskedUrl}
                             </p>
                           )}
@@ -526,7 +538,7 @@ export function NotificationsTab({ enabled }: NotificationsTabProps) {
                             <p className="mt-0.5 text-xs text-destructive">{testResult.error}</p>
                           )}
                         </TableCell>
-                        <TableCell className="align-middle">
+                        <TableCell className="hidden px-2.5 align-middle 2xl:table-cell">
                           <Badge
                             variant="outline"
                             className={cn('text-xs', getChannelTypeBadgeClass(channel.type))}
@@ -534,7 +546,7 @@ export function NotificationsTab({ enabled }: NotificationsTabProps) {
                             {getChannelTypeLabel(channel.type)}
                           </Badge>
                         </TableCell>
-                        <TableCell className="hidden h-auto whitespace-normal align-middle md:table-cell">
+                        <TableCell className="hidden h-auto max-w-[240px] whitespace-normal px-2.5 align-middle md:table-cell">
                           <div className="flex flex-wrap gap-1">
                             {(channel.events ?? []).slice(0, 3).map((ev) => (
                               <Badge key={ev} variant="outline" className="font-mono text-[11px]">
@@ -548,7 +560,7 @@ export function NotificationsTab({ enabled }: NotificationsTabProps) {
                             )}
                           </div>
                         </TableCell>
-                        <TableCell className="hidden align-middle sm:table-cell">
+                        <TableCell className="hidden px-2.5 align-middle sm:table-cell">
                           <div className="flex flex-col gap-1">
                             <Badge
                               variant="outline"
@@ -564,27 +576,30 @@ export function NotificationsTab({ enabled }: NotificationsTabProps) {
                             </span>
                           </div>
                         </TableCell>
-                        <TableCell className="align-middle text-right">
+                        <TableCell className="px-2.5 align-middle text-right">
                           <div className="flex items-center justify-end gap-1">
                             <Button
                               type="button"
                               variant="outline"
                               size="sm"
+                              className="h-7 px-2.5 text-xs"
+                              aria-label="Send test notification"
+                              title="Send test notification"
                               disabled={testMutation.isPending}
                               onClick={() => testMutation.mutate(channel.id)}
                             >
                               {isTesting ? (
-                                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
                               ) : (
-                                <Send className="mr-1.5 h-3.5 w-3.5" />
+                                <Send className="mr-1 h-3.5 w-3.5" />
                               )}
-                              Send Test
+                              Test
                             </Button>
                             <Button
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8"
+                              className="h-7 w-7"
                               aria-label={`Edit ${channel.name}`}
                               onClick={() => openEditDialog(channel)}
                             >
@@ -594,7 +609,7 @@ export function NotificationsTab({ enabled }: NotificationsTabProps) {
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 text-destructive hover:text-destructive"
+                              className="h-7 w-7 text-destructive hover:text-destructive"
                               aria-label={`Delete ${channel.name}`}
                               onClick={() => setDeleteTarget(channel)}
                             >

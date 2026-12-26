@@ -499,7 +499,7 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
                   <TableHead>Role &amp; Scope</TableHead>
                   <TableHead>Version</TableHead>
                   <TableHead>Cache</TableHead>
-                  <TableHead className="w-[1%] text-right"> </TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -557,11 +557,12 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
                       </TableCell>
                       <TableCell className="h-auto align-middle text-right">
                         {pkg.availability === 'available' && (
-                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <div className="inline-grid grid-cols-2 gap-1.5">
                             <Button
                               type="button"
                               variant="outline"
                               size="sm"
+                              className="h-7 px-2.5 text-xs"
                               aria-label={`Pin ${pkg.displayName}`}
                               onClick={() => {
                                 setPinTarget(pkg)
@@ -575,6 +576,7 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
                               type="button"
                               variant="outline"
                               size="sm"
+                              className="h-7 px-2.5 text-xs"
                               aria-label={`Scope ${pkg.displayName}`}
                               onClick={() => setScopeTarget(pkg)}
                             >
@@ -585,6 +587,7 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
                               type="button"
                               variant="outline"
                               size="sm"
+                              className="h-7 px-2.5 text-xs"
                               disabled={!canRollback}
                               aria-label={`Rollback ${pkg.displayName}`}
                               onClick={() => {
@@ -600,12 +603,13 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
                               type="button"
                               variant="outline"
                               size="sm"
+                              className="h-7 px-2.5 text-xs"
                               disabled={prefetchBusy}
                               onClick={() => prefetchMutation.mutate(pkg.id)}
                             >
                               {isPrefetchingThis ? (
                                 <>
-                                  <RefreshCw className="mr-2 h-3.5 w-3.5 animate-spin" />
+                                  <RefreshCw className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                                   Prefetching
                                 </>
                               ) : (
