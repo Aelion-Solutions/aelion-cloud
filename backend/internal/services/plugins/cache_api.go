@@ -19,6 +19,7 @@ type CacheStatus struct {
 	Tracking               string           `json:"tracking"`
 	SelectedVersion        string           `json:"selectedVersion"`
 	LatestRemoteVersion    *string          `json:"latestRemoteVersion"`
+	LastCheckedAt          *string          `json:"lastCheckedAt,omitempty"`
 	GithubRepo             string           `json:"githubRepo"`
 	TokenConfigured        bool             `json:"tokenConfigured"`
 	CachePath              string           `json:"cachePath"`
@@ -34,7 +35,14 @@ func (s *Service) pluginsEnabled(ctx context.Context) bool {
 }
 
 func (s *Service) listCachedVersions(packageID PackageID) ([]string, []map[string]any, []map[string]any) {
-	root := filepath.Join(s.cacheRoot(), string(packageID))
+	seg, err := safeSegment(string(packageID), "package id")
+	if err != nil {
+		return nil, nil, nil
+	}
+	root, err := containedUnder(s.cacheRoot(), seg)
+	if err != nil {
+		return nil, nil, nil
+	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, nil, nil
@@ -116,6 +124,14 @@ func (s *Service) GetCacheStatus(ctx context.Context, packageID PackageID) (Cach
 			if pin == "" {
 				status.SelectedVersion = ver
 			}
+		}
+	}
+	if rec, ok := s.GetUpdateCheckRecord(string(packageID)); ok {
+		ts := rec.LastCheckedAt
+		status.LastCheckedAt = &ts
+		if status.LatestRemoteVersion == nil && rec.LatestRemoteVersion != "" {
+			v := rec.LatestRemoteVersion
+			status.LatestRemoteVersion = &v
 		}
 	}
 	return status, nil

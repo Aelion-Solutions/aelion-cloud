@@ -6,6 +6,9 @@
 package routes
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -104,9 +107,34 @@ func (d *Deps) RegisterServerActions(r chi.Router) {
 			return
 		}
 
+		var drainOpts serverssvc.GracefulDrainOptions
+		if (action == serverssvc.ActionStop || action == serverssvc.ActionRestart) && r.Body != nil {
+			if decErr := json.NewDecoder(r.Body).Decode(&drainOpts); decErr != nil && !errors.Is(decErr, io.EOF) {
+				validationFailed(w)
+				return
+			}
+		}
+
 		liveStatus := serverssvc.ComputeLiveStatus(server, d.Nodes.Manager())
 		if svcErr := serverssvc.ValidateAction(action, liveStatus); svcErr != nil {
 			handleServersServiceErr(w, svcErr)
+			return
+		}
+
+		if drainOpts.GracefulDrain && (action == serverssvc.ActionStop || action == serverssvc.ActionRestart) {
+			message, svcErr := d.Lifecycle.StartGracefulAction(r.Context(), server, action, drainOpts)
+			if svcErr != nil {
+				handleServersServiceErr(w, svcErr)
+				return
+			}
+			serversAudit(r, actionParam, id, map[string]any{
+				"serverName":       server.Name,
+				"gracefulDrain":    true,
+				"countdownSeconds": drainOpts.CountdownSeconds,
+				"transferGroupId":  drainOpts.TransferGroupID,
+			})
+			d.Idempotency.SetReplay(r.Context(), idempotencyScope, serverssvc.IdempotencyReplay{Kind: serverssvc.ReplayOK, Message: message})
+			respond.OK(w, message)
 			return
 		}
 

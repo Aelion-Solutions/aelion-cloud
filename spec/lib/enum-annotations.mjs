@@ -299,6 +299,8 @@ export const ONEOF_PATCHES = {
         "upsert_sftp_account",
         "revoke_sftp_account",
         "sync_sftp_accounts",
+        "trigger_daemon_update",
+        "scan_server_plugins",
       ],
     },
   ],

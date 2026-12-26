@@ -763,6 +763,66 @@ func (x *RunHealthCheckRequest) GetDeep() bool {
 	return false
 }
 
+type TriggerDaemonUpdateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Channel       *string                `protobuf:"bytes,1,opt,name=channel,proto3,oneof" json:"channel,omitempty"`
+	TargetVersion *string                `protobuf:"bytes,2,opt,name=target_version,json=targetVersion,proto3,oneof" json:"target_version,omitempty"`
+	DryRun        bool                   `protobuf:"varint,3,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TriggerDaemonUpdateRequest) Reset() {
+	*x = TriggerDaemonUpdateRequest{}
+	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriggerDaemonUpdateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriggerDaemonUpdateRequest) ProtoMessage() {}
+
+func (x *TriggerDaemonUpdateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriggerDaemonUpdateRequest.ProtoReflect.Descriptor instead.
+func (*TriggerDaemonUpdateRequest) Descriptor() ([]byte, []int) {
+	return file_aelion_cloud_v2_services_daemon_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *TriggerDaemonUpdateRequest) GetChannel() string {
+	if x != nil && x.Channel != nil {
+		return *x.Channel
+	}
+	return ""
+}
+
+func (x *TriggerDaemonUpdateRequest) GetTargetVersion() string {
+	if x != nil && x.TargetVersion != nil {
+		return *x.TargetVersion
+	}
+	return ""
+}
+
+func (x *TriggerDaemonUpdateRequest) GetDryRun() bool {
+	if x != nil {
+		return x.DryRun
+	}
+	return false
+}
+
 // Commands sent from backend to daemon via Session stream.
 type ControlEvent struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -814,6 +874,8 @@ type ControlEvent struct {
 	//	*ControlEvent_UpsertSftpAccount
 	//	*ControlEvent_RevokeSftpAccount
 	//	*ControlEvent_SyncSftpAccounts
+	//	*ControlEvent_TriggerDaemonUpdate
+	//	*ControlEvent_ScanServerPlugins
 	Event         isControlEvent_Event `protobuf_oneof:"event"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -821,7 +883,7 @@ type ControlEvent struct {
 
 func (x *ControlEvent) Reset() {
 	*x = ControlEvent{}
-	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[8]
+	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -833,7 +895,7 @@ func (x *ControlEvent) String() string {
 func (*ControlEvent) ProtoMessage() {}
 
 func (x *ControlEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[8]
+	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -846,7 +908,7 @@ func (x *ControlEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControlEvent.ProtoReflect.Descriptor instead.
 func (*ControlEvent) Descriptor() ([]byte, []int) {
-	return file_aelion_cloud_v2_services_daemon_proto_rawDescGZIP(), []int{8}
+	return file_aelion_cloud_v2_services_daemon_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ControlEvent) GetCorrelationId() string {
@@ -1268,6 +1330,24 @@ func (x *ControlEvent) GetSyncSftpAccounts() *types.SyncSftpAccountsRequest {
 	return nil
 }
 
+func (x *ControlEvent) GetTriggerDaemonUpdate() *TriggerDaemonUpdateRequest {
+	if x != nil {
+		if x, ok := x.Event.(*ControlEvent_TriggerDaemonUpdate); ok {
+			return x.TriggerDaemonUpdate
+		}
+	}
+	return nil
+}
+
+func (x *ControlEvent) GetScanServerPlugins() *ServerIdRequest {
+	if x != nil {
+		if x, ok := x.Event.(*ControlEvent_ScanServerPlugins); ok {
+			return x.ScanServerPlugins
+		}
+	}
+	return nil
+}
+
 type isControlEvent_Event interface {
 	isControlEvent_Event()
 }
@@ -1452,6 +1532,14 @@ type ControlEvent_SyncSftpAccounts struct {
 	SyncSftpAccounts *types.SyncSftpAccountsRequest `protobuf:"bytes,46,opt,name=sync_sftp_accounts,json=syncSftpAccounts,proto3,oneof"`
 }
 
+type ControlEvent_TriggerDaemonUpdate struct {
+	TriggerDaemonUpdate *TriggerDaemonUpdateRequest `protobuf:"bytes,47,opt,name=trigger_daemon_update,json=triggerDaemonUpdate,proto3,oneof"`
+}
+
+type ControlEvent_ScanServerPlugins struct {
+	ScanServerPlugins *ServerIdRequest `protobuf:"bytes,48,opt,name=scan_server_plugins,json=scanServerPlugins,proto3,oneof"`
+}
+
 func (*ControlEvent_ConsoleCommand) isControlEvent_Event() {}
 
 func (*ControlEvent_AuthRevoked) isControlEvent_Event() {}
@@ -1542,6 +1630,10 @@ func (*ControlEvent_RevokeSftpAccount) isControlEvent_Event() {}
 
 func (*ControlEvent_SyncSftpAccounts) isControlEvent_Event() {}
 
+func (*ControlEvent_TriggerDaemonUpdate) isControlEvent_Event() {}
+
+func (*ControlEvent_ScanServerPlugins) isControlEvent_Event() {}
+
 type RotateDaemonKeysRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	NewPublicKey  string                 `protobuf:"bytes,1,opt,name=new_public_key,json=newPublicKey,proto3" json:"new_public_key,omitempty"`
@@ -1551,7 +1643,7 @@ type RotateDaemonKeysRequest struct {
 
 func (x *RotateDaemonKeysRequest) Reset() {
 	*x = RotateDaemonKeysRequest{}
-	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[9]
+	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1563,7 +1655,7 @@ func (x *RotateDaemonKeysRequest) String() string {
 func (*RotateDaemonKeysRequest) ProtoMessage() {}
 
 func (x *RotateDaemonKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[9]
+	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1576,7 +1668,7 @@ func (x *RotateDaemonKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateDaemonKeysRequest.ProtoReflect.Descriptor instead.
 func (*RotateDaemonKeysRequest) Descriptor() ([]byte, []int) {
-	return file_aelion_cloud_v2_services_daemon_proto_rawDescGZIP(), []int{9}
+	return file_aelion_cloud_v2_services_daemon_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *RotateDaemonKeysRequest) GetNewPublicKey() string {
@@ -1597,7 +1689,7 @@ type RotateDaemonKeysResponse struct {
 
 func (x *RotateDaemonKeysResponse) Reset() {
 	*x = RotateDaemonKeysResponse{}
-	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[10]
+	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1609,7 +1701,7 @@ func (x *RotateDaemonKeysResponse) String() string {
 func (*RotateDaemonKeysResponse) ProtoMessage() {}
 
 func (x *RotateDaemonKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[10]
+	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1622,7 +1714,7 @@ func (x *RotateDaemonKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateDaemonKeysResponse.ProtoReflect.Descriptor instead.
 func (*RotateDaemonKeysResponse) Descriptor() ([]byte, []int) {
-	return file_aelion_cloud_v2_services_daemon_proto_rawDescGZIP(), []int{10}
+	return file_aelion_cloud_v2_services_daemon_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *RotateDaemonKeysResponse) GetBackendPublicKey() string {
@@ -1649,7 +1741,7 @@ type CleanupOrphanServersFailedRemoval struct {
 
 func (x *CleanupOrphanServersFailedRemoval) Reset() {
 	*x = CleanupOrphanServersFailedRemoval{}
-	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[11]
+	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1661,7 +1753,7 @@ func (x *CleanupOrphanServersFailedRemoval) String() string {
 func (*CleanupOrphanServersFailedRemoval) ProtoMessage() {}
 
 func (x *CleanupOrphanServersFailedRemoval) ProtoReflect() protoreflect.Message {
-	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[11]
+	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1674,7 +1766,7 @@ func (x *CleanupOrphanServersFailedRemoval) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use CleanupOrphanServersFailedRemoval.ProtoReflect.Descriptor instead.
 func (*CleanupOrphanServersFailedRemoval) Descriptor() ([]byte, []int) {
-	return file_aelion_cloud_v2_services_daemon_proto_rawDescGZIP(), []int{11}
+	return file_aelion_cloud_v2_services_daemon_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CleanupOrphanServersFailedRemoval) GetServerId() string {
@@ -1702,7 +1794,7 @@ type CleanupOrphanServersResponse struct {
 
 func (x *CleanupOrphanServersResponse) Reset() {
 	*x = CleanupOrphanServersResponse{}
-	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[12]
+	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1714,7 +1806,7 @@ func (x *CleanupOrphanServersResponse) String() string {
 func (*CleanupOrphanServersResponse) ProtoMessage() {}
 
 func (x *CleanupOrphanServersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[12]
+	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1727,7 +1819,7 @@ func (x *CleanupOrphanServersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CleanupOrphanServersResponse.ProtoReflect.Descriptor instead.
 func (*CleanupOrphanServersResponse) Descriptor() ([]byte, []int) {
-	return file_aelion_cloud_v2_services_daemon_proto_rawDescGZIP(), []int{12}
+	return file_aelion_cloud_v2_services_daemon_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CleanupOrphanServersResponse) GetFoundServerIds() []string {
@@ -1761,7 +1853,7 @@ type HealthStatusResponse struct {
 
 func (x *HealthStatusResponse) Reset() {
 	*x = HealthStatusResponse{}
-	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[13]
+	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1773,7 +1865,7 @@ func (x *HealthStatusResponse) String() string {
 func (*HealthStatusResponse) ProtoMessage() {}
 
 func (x *HealthStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[13]
+	mi := &file_aelion_cloud_v2_services_daemon_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1786,7 +1878,7 @@ func (x *HealthStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthStatusResponse.ProtoReflect.Descriptor instead.
 func (*HealthStatusResponse) Descriptor() ([]byte, []int) {
-	return file_aelion_cloud_v2_services_daemon_proto_rawDescGZIP(), []int{13}
+	return file_aelion_cloud_v2_services_daemon_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *HealthStatusResponse) GetHealthy() bool {
@@ -1880,7 +1972,14 @@ const file_aelion_cloud_v2_services_daemon_proto_rawDesc = "" +
 	"\x11active_server_ids\x18\x02 \x03(\tR\x0factiveServerIds\"9\n" +
 	"\x15RunHealthCheckRequest\x12\x17\n" +
 	"\x04deep\x18\x01 \x01(\bH\x00R\x04deep\x88\x01\x01B\a\n" +
-	"\x05_deep\"\xf0\x1c\n" +
+	"\x05_deep\"\x9f\x01\n" +
+	"\x1aTriggerDaemonUpdateRequest\x12\x1d\n" +
+	"\achannel\x18\x01 \x01(\tH\x00R\achannel\x88\x01\x01\x12*\n" +
+	"\x0etarget_version\x18\x02 \x01(\tH\x01R\rtargetVersion\x88\x01\x01\x12\x17\n" +
+	"\adry_run\x18\x03 \x01(\bR\x06dryRunB\n" +
+	"\n" +
+	"\b_channelB\x11\n" +
+	"\x0f_target_version\"\xa7\x1e\n" +
 	"\fControlEvent\x12*\n" +
 	"\x0ecorrelation_id\x18\n" +
 	" \x01(\tH\x01R\rcorrelationId\x88\x01\x01\x12J\n" +
@@ -1934,7 +2033,9 @@ const file_aelion_cloud_v2_services_daemon_proto_rawDesc = "" +
 	"extractZip\x12[\n" +
 	"\x13upsert_sftp_account\x18, \x01(\v2).aelion.cloud.v2.UpsertSftpAccountRequestH\x00R\x11upsertSftpAccount\x12[\n" +
 	"\x13revoke_sftp_account\x18- \x01(\v2).aelion.cloud.v2.RevokeSftpAccountRequestH\x00R\x11revokeSftpAccount\x12X\n" +
-	"\x12sync_sftp_accounts\x18. \x01(\v2(.aelion.cloud.v2.SyncSftpAccountsRequestH\x00R\x10syncSftpAccountsB\a\n" +
+	"\x12sync_sftp_accounts\x18. \x01(\v2(.aelion.cloud.v2.SyncSftpAccountsRequestH\x00R\x10syncSftpAccounts\x12a\n" +
+	"\x15trigger_daemon_update\x18/ \x01(\v2+.aelion.cloud.v2.TriggerDaemonUpdateRequestH\x00R\x13triggerDaemonUpdate\x12R\n" +
+	"\x13scan_server_plugins\x180 \x01(\v2 .aelion.cloud.v2.ServerIdRequestH\x00R\x11scanServerPluginsB\a\n" +
 	"\x05eventB\x11\n" +
 	"\x0f_correlation_id\"?\n" +
 	"\x17RotateDaemonKeysRequest\x12$\n" +
@@ -1972,7 +2073,7 @@ func file_aelion_cloud_v2_services_daemon_proto_rawDescGZIP() []byte {
 	return file_aelion_cloud_v2_services_daemon_proto_rawDescData
 }
 
-var file_aelion_cloud_v2_services_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_aelion_cloud_v2_services_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_aelion_cloud_v2_services_daemon_proto_goTypes = []any{
 	(*ControlResponse)(nil),                        // 0: aelion.cloud.v2.ControlResponse
 	(*DaemonEvent)(nil),                            // 1: aelion.cloud.v2.DaemonEvent
@@ -1982,134 +2083,137 @@ var file_aelion_cloud_v2_services_daemon_proto_goTypes = []any{
 	(*ProvisionServerRequest)(nil),                 // 5: aelion.cloud.v2.ProvisionServerRequest
 	(*CleanupOrphanServersRequest)(nil),            // 6: aelion.cloud.v2.CleanupOrphanServersRequest
 	(*RunHealthCheckRequest)(nil),                  // 7: aelion.cloud.v2.RunHealthCheckRequest
-	(*ControlEvent)(nil),                           // 8: aelion.cloud.v2.ControlEvent
-	(*RotateDaemonKeysRequest)(nil),                // 9: aelion.cloud.v2.RotateDaemonKeysRequest
-	(*RotateDaemonKeysResponse)(nil),               // 10: aelion.cloud.v2.RotateDaemonKeysResponse
-	(*CleanupOrphanServersFailedRemoval)(nil),      // 11: aelion.cloud.v2.CleanupOrphanServersFailedRemoval
-	(*CleanupOrphanServersResponse)(nil),           // 12: aelion.cloud.v2.CleanupOrphanServersResponse
-	(*HealthStatusResponse)(nil),                   // 13: aelion.cloud.v2.HealthStatusResponse
-	nil,                                            // 14: aelion.cloud.v2.ProvisionServerRequest.EnvironmentEntry
-	nil,                                            // 15: aelion.cloud.v2.HealthStatusResponse.ChecksEntry
-	(*types.NodeHeartbeat)(nil),                    // 16: aelion.cloud.v2.NodeHeartbeat
-	(*types.ServerStatusEvent)(nil),                // 17: aelion.cloud.v2.ServerStatusEvent
-	(*types.ServerStats)(nil),                      // 18: aelion.cloud.v2.ServerStats
-	(*types.ConsoleLine)(nil),                      // 19: aelion.cloud.v2.ConsoleLine
-	(*types.ProvisionProgress)(nil),                // 20: aelion.cloud.v2.ProvisionProgress
-	(*types.TemplateSyncProgress)(nil),             // 21: aelion.cloud.v2.TemplateSyncProgress
-	(*types.TemplateApplyProgress)(nil),            // 22: aelion.cloud.v2.TemplateApplyProgress
-	(*types.DetectedHardware)(nil),                 // 23: aelion.cloud.v2.DetectedHardware
-	(*types.ConsoleHistory)(nil),                   // 24: aelion.cloud.v2.ConsoleHistory
-	(*types.SftpLoginEvent)(nil),                   // 25: aelion.cloud.v2.SftpLoginEvent
-	(types.ServerSoftware)(0),                      // 26: aelion.cloud.v2.ServerSoftware
-	(types.ServerManagementType)(0),                // 27: aelion.cloud.v2.ServerManagementType
-	(*types.ConsoleCommand)(nil),                   // 28: aelion.cloud.v2.ConsoleCommand
-	(*types.ServerStartConfig)(nil),                // 29: aelion.cloud.v2.ServerStartConfig
-	(*types.ListFilesRequest)(nil),                 // 30: aelion.cloud.v2.ListFilesRequest
-	(*types.ReadFileRequest)(nil),                  // 31: aelion.cloud.v2.ReadFileRequest
-	(*types.WriteFileRequest)(nil),                 // 32: aelion.cloud.v2.WriteFileRequest
-	(*types.DeleteFileRequest)(nil),                // 33: aelion.cloud.v2.DeleteFileRequest
-	(*types.CreateDirectoryRequest)(nil),           // 34: aelion.cloud.v2.CreateDirectoryRequest
-	(*types.MoveFileRequest)(nil),                  // 35: aelion.cloud.v2.MoveFileRequest
-	(*types.CopyFileRequest)(nil),                  // 36: aelion.cloud.v2.CopyFileRequest
-	(*types.CreateSnapshotRequest)(nil),            // 37: aelion.cloud.v2.CreateSnapshotRequest
-	(*types.ListSnapshotsRequest)(nil),             // 38: aelion.cloud.v2.ListSnapshotsRequest
-	(*types.RestoreSnapshotRequest)(nil),           // 39: aelion.cloud.v2.RestoreSnapshotRequest
-	(*types.DeleteSnapshotRequest)(nil),            // 40: aelion.cloud.v2.DeleteSnapshotRequest
-	(*types.SnapshotStatsRequest)(nil),             // 41: aelion.cloud.v2.SnapshotStatsRequest
-	(*types.SyncTemplateRequest)(nil),              // 42: aelion.cloud.v2.SyncTemplateRequest
-	(*types.CheckTemplateRequest)(nil),             // 43: aelion.cloud.v2.CheckTemplateRequest
-	(*types.IdRequest)(nil),                        // 44: aelion.cloud.v2.IdRequest
-	(*types.ApplyTemplateRequest)(nil),             // 45: aelion.cloud.v2.ApplyTemplateRequest
-	(*types.NodeRemoteConfig)(nil),                 // 46: aelion.cloud.v2.NodeRemoteConfig
-	(*emptypb.Empty)(nil),                          // 47: google.protobuf.Empty
-	(*types.UpdateProxyBackendsRequest)(nil),       // 48: aelion.cloud.v2.UpdateProxyBackendsRequest
-	(*types.ReplaceServerJarRequest)(nil),          // 49: aelion.cloud.v2.ReplaceServerJarRequest
-	(*types.EnsureVelocityForwardingRequest)(nil),  // 50: aelion.cloud.v2.EnsureVelocityForwardingRequest
-	(*types.ConfigureBackendProxyModeRequest)(nil), // 51: aelion.cloud.v2.ConfigureBackendProxyModeRequest
-	(*types.EnsureAeroConfigRequest)(nil),          // 52: aelion.cloud.v2.EnsureAeroConfigRequest
-	(*types.AeroKickPlayerRequest)(nil),            // 53: aelion.cloud.v2.AeroKickPlayerRequest
-	(*types.AeroTransferPlayerRequest)(nil),        // 54: aelion.cloud.v2.AeroTransferPlayerRequest
-	(*types.AeroListPlayersRequest)(nil),           // 55: aelion.cloud.v2.AeroListPlayersRequest
-	(*types.AeroFleetNotifyRequest)(nil),           // 56: aelion.cloud.v2.AeroFleetNotifyRequest
-	(*types.WriteFileChunkRequest)(nil),            // 57: aelion.cloud.v2.WriteFileChunkRequest
-	(*types.ReadFileChunkRequest)(nil),             // 58: aelion.cloud.v2.ReadFileChunkRequest
-	(*types.CompressFilesRequest)(nil),             // 59: aelion.cloud.v2.CompressFilesRequest
-	(*types.ExtractZipRequest)(nil),                // 60: aelion.cloud.v2.ExtractZipRequest
-	(*types.UpsertSftpAccountRequest)(nil),         // 61: aelion.cloud.v2.UpsertSftpAccountRequest
-	(*types.RevokeSftpAccountRequest)(nil),         // 62: aelion.cloud.v2.RevokeSftpAccountRequest
-	(*types.SyncSftpAccountsRequest)(nil),          // 63: aelion.cloud.v2.SyncSftpAccountsRequest
+	(*TriggerDaemonUpdateRequest)(nil),             // 8: aelion.cloud.v2.TriggerDaemonUpdateRequest
+	(*ControlEvent)(nil),                           // 9: aelion.cloud.v2.ControlEvent
+	(*RotateDaemonKeysRequest)(nil),                // 10: aelion.cloud.v2.RotateDaemonKeysRequest
+	(*RotateDaemonKeysResponse)(nil),               // 11: aelion.cloud.v2.RotateDaemonKeysResponse
+	(*CleanupOrphanServersFailedRemoval)(nil),      // 12: aelion.cloud.v2.CleanupOrphanServersFailedRemoval
+	(*CleanupOrphanServersResponse)(nil),           // 13: aelion.cloud.v2.CleanupOrphanServersResponse
+	(*HealthStatusResponse)(nil),                   // 14: aelion.cloud.v2.HealthStatusResponse
+	nil,                                            // 15: aelion.cloud.v2.ProvisionServerRequest.EnvironmentEntry
+	nil,                                            // 16: aelion.cloud.v2.HealthStatusResponse.ChecksEntry
+	(*types.NodeHeartbeat)(nil),                    // 17: aelion.cloud.v2.NodeHeartbeat
+	(*types.ServerStatusEvent)(nil),                // 18: aelion.cloud.v2.ServerStatusEvent
+	(*types.ServerStats)(nil),                      // 19: aelion.cloud.v2.ServerStats
+	(*types.ConsoleLine)(nil),                      // 20: aelion.cloud.v2.ConsoleLine
+	(*types.ProvisionProgress)(nil),                // 21: aelion.cloud.v2.ProvisionProgress
+	(*types.TemplateSyncProgress)(nil),             // 22: aelion.cloud.v2.TemplateSyncProgress
+	(*types.TemplateApplyProgress)(nil),            // 23: aelion.cloud.v2.TemplateApplyProgress
+	(*types.DetectedHardware)(nil),                 // 24: aelion.cloud.v2.DetectedHardware
+	(*types.ConsoleHistory)(nil),                   // 25: aelion.cloud.v2.ConsoleHistory
+	(*types.SftpLoginEvent)(nil),                   // 26: aelion.cloud.v2.SftpLoginEvent
+	(types.ServerSoftware)(0),                      // 27: aelion.cloud.v2.ServerSoftware
+	(types.ServerManagementType)(0),                // 28: aelion.cloud.v2.ServerManagementType
+	(*types.ConsoleCommand)(nil),                   // 29: aelion.cloud.v2.ConsoleCommand
+	(*types.ServerStartConfig)(nil),                // 30: aelion.cloud.v2.ServerStartConfig
+	(*types.ListFilesRequest)(nil),                 // 31: aelion.cloud.v2.ListFilesRequest
+	(*types.ReadFileRequest)(nil),                  // 32: aelion.cloud.v2.ReadFileRequest
+	(*types.WriteFileRequest)(nil),                 // 33: aelion.cloud.v2.WriteFileRequest
+	(*types.DeleteFileRequest)(nil),                // 34: aelion.cloud.v2.DeleteFileRequest
+	(*types.CreateDirectoryRequest)(nil),           // 35: aelion.cloud.v2.CreateDirectoryRequest
+	(*types.MoveFileRequest)(nil),                  // 36: aelion.cloud.v2.MoveFileRequest
+	(*types.CopyFileRequest)(nil),                  // 37: aelion.cloud.v2.CopyFileRequest
+	(*types.CreateSnapshotRequest)(nil),            // 38: aelion.cloud.v2.CreateSnapshotRequest
+	(*types.ListSnapshotsRequest)(nil),             // 39: aelion.cloud.v2.ListSnapshotsRequest
+	(*types.RestoreSnapshotRequest)(nil),           // 40: aelion.cloud.v2.RestoreSnapshotRequest
+	(*types.DeleteSnapshotRequest)(nil),            // 41: aelion.cloud.v2.DeleteSnapshotRequest
+	(*types.SnapshotStatsRequest)(nil),             // 42: aelion.cloud.v2.SnapshotStatsRequest
+	(*types.SyncTemplateRequest)(nil),              // 43: aelion.cloud.v2.SyncTemplateRequest
+	(*types.CheckTemplateRequest)(nil),             // 44: aelion.cloud.v2.CheckTemplateRequest
+	(*types.IdRequest)(nil),                        // 45: aelion.cloud.v2.IdRequest
+	(*types.ApplyTemplateRequest)(nil),             // 46: aelion.cloud.v2.ApplyTemplateRequest
+	(*types.NodeRemoteConfig)(nil),                 // 47: aelion.cloud.v2.NodeRemoteConfig
+	(*emptypb.Empty)(nil),                          // 48: google.protobuf.Empty
+	(*types.UpdateProxyBackendsRequest)(nil),       // 49: aelion.cloud.v2.UpdateProxyBackendsRequest
+	(*types.ReplaceServerJarRequest)(nil),          // 50: aelion.cloud.v2.ReplaceServerJarRequest
+	(*types.EnsureVelocityForwardingRequest)(nil),  // 51: aelion.cloud.v2.EnsureVelocityForwardingRequest
+	(*types.ConfigureBackendProxyModeRequest)(nil), // 52: aelion.cloud.v2.ConfigureBackendProxyModeRequest
+	(*types.EnsureAeroConfigRequest)(nil),          // 53: aelion.cloud.v2.EnsureAeroConfigRequest
+	(*types.AeroKickPlayerRequest)(nil),            // 54: aelion.cloud.v2.AeroKickPlayerRequest
+	(*types.AeroTransferPlayerRequest)(nil),        // 55: aelion.cloud.v2.AeroTransferPlayerRequest
+	(*types.AeroListPlayersRequest)(nil),           // 56: aelion.cloud.v2.AeroListPlayersRequest
+	(*types.AeroFleetNotifyRequest)(nil),           // 57: aelion.cloud.v2.AeroFleetNotifyRequest
+	(*types.WriteFileChunkRequest)(nil),            // 58: aelion.cloud.v2.WriteFileChunkRequest
+	(*types.ReadFileChunkRequest)(nil),             // 59: aelion.cloud.v2.ReadFileChunkRequest
+	(*types.CompressFilesRequest)(nil),             // 60: aelion.cloud.v2.CompressFilesRequest
+	(*types.ExtractZipRequest)(nil),                // 61: aelion.cloud.v2.ExtractZipRequest
+	(*types.UpsertSftpAccountRequest)(nil),         // 62: aelion.cloud.v2.UpsertSftpAccountRequest
+	(*types.RevokeSftpAccountRequest)(nil),         // 63: aelion.cloud.v2.RevokeSftpAccountRequest
+	(*types.SyncSftpAccountsRequest)(nil),          // 64: aelion.cloud.v2.SyncSftpAccountsRequest
 }
 var file_aelion_cloud_v2_services_daemon_proto_depIdxs = []int32{
-	16, // 0: aelion.cloud.v2.DaemonEvent.heartbeat:type_name -> aelion.cloud.v2.NodeHeartbeat
-	17, // 1: aelion.cloud.v2.DaemonEvent.server_status_changed:type_name -> aelion.cloud.v2.ServerStatusEvent
-	18, // 2: aelion.cloud.v2.DaemonEvent.server_stats:type_name -> aelion.cloud.v2.ServerStats
-	19, // 3: aelion.cloud.v2.DaemonEvent.console_output:type_name -> aelion.cloud.v2.ConsoleLine
-	20, // 4: aelion.cloud.v2.DaemonEvent.provision_progress:type_name -> aelion.cloud.v2.ProvisionProgress
-	21, // 5: aelion.cloud.v2.DaemonEvent.template_sync_progress:type_name -> aelion.cloud.v2.TemplateSyncProgress
-	22, // 6: aelion.cloud.v2.DaemonEvent.template_apply_progress:type_name -> aelion.cloud.v2.TemplateApplyProgress
-	23, // 7: aelion.cloud.v2.DaemonEvent.hardware_update:type_name -> aelion.cloud.v2.DetectedHardware
+	17, // 0: aelion.cloud.v2.DaemonEvent.heartbeat:type_name -> aelion.cloud.v2.NodeHeartbeat
+	18, // 1: aelion.cloud.v2.DaemonEvent.server_status_changed:type_name -> aelion.cloud.v2.ServerStatusEvent
+	19, // 2: aelion.cloud.v2.DaemonEvent.server_stats:type_name -> aelion.cloud.v2.ServerStats
+	20, // 3: aelion.cloud.v2.DaemonEvent.console_output:type_name -> aelion.cloud.v2.ConsoleLine
+	21, // 4: aelion.cloud.v2.DaemonEvent.provision_progress:type_name -> aelion.cloud.v2.ProvisionProgress
+	22, // 5: aelion.cloud.v2.DaemonEvent.template_sync_progress:type_name -> aelion.cloud.v2.TemplateSyncProgress
+	23, // 6: aelion.cloud.v2.DaemonEvent.template_apply_progress:type_name -> aelion.cloud.v2.TemplateApplyProgress
+	24, // 7: aelion.cloud.v2.DaemonEvent.hardware_update:type_name -> aelion.cloud.v2.DetectedHardware
 	0,  // 8: aelion.cloud.v2.DaemonEvent.control_response:type_name -> aelion.cloud.v2.ControlResponse
-	24, // 9: aelion.cloud.v2.DaemonEvent.console_output_batch:type_name -> aelion.cloud.v2.ConsoleHistory
-	25, // 10: aelion.cloud.v2.DaemonEvent.sftp_login:type_name -> aelion.cloud.v2.SftpLoginEvent
-	26, // 11: aelion.cloud.v2.ProvisionServerRequest.software:type_name -> aelion.cloud.v2.ServerSoftware
-	14, // 12: aelion.cloud.v2.ProvisionServerRequest.environment:type_name -> aelion.cloud.v2.ProvisionServerRequest.EnvironmentEntry
-	27, // 13: aelion.cloud.v2.ProvisionServerRequest.management_type:type_name -> aelion.cloud.v2.ServerManagementType
-	28, // 14: aelion.cloud.v2.ControlEvent.console_command:type_name -> aelion.cloud.v2.ConsoleCommand
+	25, // 9: aelion.cloud.v2.DaemonEvent.console_output_batch:type_name -> aelion.cloud.v2.ConsoleHistory
+	26, // 10: aelion.cloud.v2.DaemonEvent.sftp_login:type_name -> aelion.cloud.v2.SftpLoginEvent
+	27, // 11: aelion.cloud.v2.ProvisionServerRequest.software:type_name -> aelion.cloud.v2.ServerSoftware
+	15, // 12: aelion.cloud.v2.ProvisionServerRequest.environment:type_name -> aelion.cloud.v2.ProvisionServerRequest.EnvironmentEntry
+	28, // 13: aelion.cloud.v2.ProvisionServerRequest.management_type:type_name -> aelion.cloud.v2.ServerManagementType
+	29, // 14: aelion.cloud.v2.ControlEvent.console_command:type_name -> aelion.cloud.v2.ConsoleCommand
 	2,  // 15: aelion.cloud.v2.ControlEvent.auth_revoked:type_name -> aelion.cloud.v2.AuthRevoked
 	3,  // 16: aelion.cloud.v2.ControlEvent.ping:type_name -> aelion.cloud.v2.Ping
-	29, // 17: aelion.cloud.v2.ControlEvent.start_server:type_name -> aelion.cloud.v2.ServerStartConfig
+	30, // 17: aelion.cloud.v2.ControlEvent.start_server:type_name -> aelion.cloud.v2.ServerStartConfig
 	4,  // 18: aelion.cloud.v2.ControlEvent.stop_server:type_name -> aelion.cloud.v2.ServerIdRequest
 	4,  // 19: aelion.cloud.v2.ControlEvent.restart_server:type_name -> aelion.cloud.v2.ServerIdRequest
 	4,  // 20: aelion.cloud.v2.ControlEvent.kill_server:type_name -> aelion.cloud.v2.ServerIdRequest
 	4,  // 21: aelion.cloud.v2.ControlEvent.delete_server:type_name -> aelion.cloud.v2.ServerIdRequest
 	5,  // 22: aelion.cloud.v2.ControlEvent.provision_server:type_name -> aelion.cloud.v2.ProvisionServerRequest
 	6,  // 23: aelion.cloud.v2.ControlEvent.cleanup_orphans:type_name -> aelion.cloud.v2.CleanupOrphanServersRequest
-	30, // 24: aelion.cloud.v2.ControlEvent.list_files:type_name -> aelion.cloud.v2.ListFilesRequest
-	31, // 25: aelion.cloud.v2.ControlEvent.read_file:type_name -> aelion.cloud.v2.ReadFileRequest
-	32, // 26: aelion.cloud.v2.ControlEvent.write_file:type_name -> aelion.cloud.v2.WriteFileRequest
-	33, // 27: aelion.cloud.v2.ControlEvent.delete_file:type_name -> aelion.cloud.v2.DeleteFileRequest
-	34, // 28: aelion.cloud.v2.ControlEvent.create_directory:type_name -> aelion.cloud.v2.CreateDirectoryRequest
-	35, // 29: aelion.cloud.v2.ControlEvent.move_file:type_name -> aelion.cloud.v2.MoveFileRequest
-	36, // 30: aelion.cloud.v2.ControlEvent.copy_file:type_name -> aelion.cloud.v2.CopyFileRequest
-	37, // 31: aelion.cloud.v2.ControlEvent.create_snapshot:type_name -> aelion.cloud.v2.CreateSnapshotRequest
-	38, // 32: aelion.cloud.v2.ControlEvent.list_snapshots:type_name -> aelion.cloud.v2.ListSnapshotsRequest
-	39, // 33: aelion.cloud.v2.ControlEvent.restore_snapshot:type_name -> aelion.cloud.v2.RestoreSnapshotRequest
-	40, // 34: aelion.cloud.v2.ControlEvent.delete_snapshot:type_name -> aelion.cloud.v2.DeleteSnapshotRequest
-	41, // 35: aelion.cloud.v2.ControlEvent.snapshot_stats:type_name -> aelion.cloud.v2.SnapshotStatsRequest
-	42, // 36: aelion.cloud.v2.ControlEvent.sync_template:type_name -> aelion.cloud.v2.SyncTemplateRequest
-	43, // 37: aelion.cloud.v2.ControlEvent.check_template:type_name -> aelion.cloud.v2.CheckTemplateRequest
-	44, // 38: aelion.cloud.v2.ControlEvent.delete_template:type_name -> aelion.cloud.v2.IdRequest
-	45, // 39: aelion.cloud.v2.ControlEvent.apply_template:type_name -> aelion.cloud.v2.ApplyTemplateRequest
+	31, // 24: aelion.cloud.v2.ControlEvent.list_files:type_name -> aelion.cloud.v2.ListFilesRequest
+	32, // 25: aelion.cloud.v2.ControlEvent.read_file:type_name -> aelion.cloud.v2.ReadFileRequest
+	33, // 26: aelion.cloud.v2.ControlEvent.write_file:type_name -> aelion.cloud.v2.WriteFileRequest
+	34, // 27: aelion.cloud.v2.ControlEvent.delete_file:type_name -> aelion.cloud.v2.DeleteFileRequest
+	35, // 28: aelion.cloud.v2.ControlEvent.create_directory:type_name -> aelion.cloud.v2.CreateDirectoryRequest
+	36, // 29: aelion.cloud.v2.ControlEvent.move_file:type_name -> aelion.cloud.v2.MoveFileRequest
+	37, // 30: aelion.cloud.v2.ControlEvent.copy_file:type_name -> aelion.cloud.v2.CopyFileRequest
+	38, // 31: aelion.cloud.v2.ControlEvent.create_snapshot:type_name -> aelion.cloud.v2.CreateSnapshotRequest
+	39, // 32: aelion.cloud.v2.ControlEvent.list_snapshots:type_name -> aelion.cloud.v2.ListSnapshotsRequest
+	40, // 33: aelion.cloud.v2.ControlEvent.restore_snapshot:type_name -> aelion.cloud.v2.RestoreSnapshotRequest
+	41, // 34: aelion.cloud.v2.ControlEvent.delete_snapshot:type_name -> aelion.cloud.v2.DeleteSnapshotRequest
+	42, // 35: aelion.cloud.v2.ControlEvent.snapshot_stats:type_name -> aelion.cloud.v2.SnapshotStatsRequest
+	43, // 36: aelion.cloud.v2.ControlEvent.sync_template:type_name -> aelion.cloud.v2.SyncTemplateRequest
+	44, // 37: aelion.cloud.v2.ControlEvent.check_template:type_name -> aelion.cloud.v2.CheckTemplateRequest
+	45, // 38: aelion.cloud.v2.ControlEvent.delete_template:type_name -> aelion.cloud.v2.IdRequest
+	46, // 39: aelion.cloud.v2.ControlEvent.apply_template:type_name -> aelion.cloud.v2.ApplyTemplateRequest
 	7,  // 40: aelion.cloud.v2.ControlEvent.run_health_check:type_name -> aelion.cloud.v2.RunHealthCheckRequest
-	46, // 41: aelion.cloud.v2.ControlEvent.update_config:type_name -> aelion.cloud.v2.NodeRemoteConfig
-	47, // 42: aelion.cloud.v2.ControlEvent.list_templates:type_name -> google.protobuf.Empty
-	48, // 43: aelion.cloud.v2.ControlEvent.update_proxy_backends:type_name -> aelion.cloud.v2.UpdateProxyBackendsRequest
-	49, // 44: aelion.cloud.v2.ControlEvent.replace_server_jar:type_name -> aelion.cloud.v2.ReplaceServerJarRequest
-	50, // 45: aelion.cloud.v2.ControlEvent.ensure_velocity_forwarding:type_name -> aelion.cloud.v2.EnsureVelocityForwardingRequest
-	51, // 46: aelion.cloud.v2.ControlEvent.configure_backend_proxy_mode:type_name -> aelion.cloud.v2.ConfigureBackendProxyModeRequest
-	52, // 47: aelion.cloud.v2.ControlEvent.ensure_aero_config:type_name -> aelion.cloud.v2.EnsureAeroConfigRequest
-	53, // 48: aelion.cloud.v2.ControlEvent.aero_kick_player:type_name -> aelion.cloud.v2.AeroKickPlayerRequest
-	54, // 49: aelion.cloud.v2.ControlEvent.aero_transfer_player:type_name -> aelion.cloud.v2.AeroTransferPlayerRequest
-	55, // 50: aelion.cloud.v2.ControlEvent.aero_list_players:type_name -> aelion.cloud.v2.AeroListPlayersRequest
-	56, // 51: aelion.cloud.v2.ControlEvent.aero_fleet_notify:type_name -> aelion.cloud.v2.AeroFleetNotifyRequest
-	57, // 52: aelion.cloud.v2.ControlEvent.write_file_chunk:type_name -> aelion.cloud.v2.WriteFileChunkRequest
-	58, // 53: aelion.cloud.v2.ControlEvent.read_file_chunk:type_name -> aelion.cloud.v2.ReadFileChunkRequest
-	59, // 54: aelion.cloud.v2.ControlEvent.compress_files:type_name -> aelion.cloud.v2.CompressFilesRequest
-	60, // 55: aelion.cloud.v2.ControlEvent.extract_zip:type_name -> aelion.cloud.v2.ExtractZipRequest
-	61, // 56: aelion.cloud.v2.ControlEvent.upsert_sftp_account:type_name -> aelion.cloud.v2.UpsertSftpAccountRequest
-	62, // 57: aelion.cloud.v2.ControlEvent.revoke_sftp_account:type_name -> aelion.cloud.v2.RevokeSftpAccountRequest
-	63, // 58: aelion.cloud.v2.ControlEvent.sync_sftp_accounts:type_name -> aelion.cloud.v2.SyncSftpAccountsRequest
-	11, // 59: aelion.cloud.v2.CleanupOrphanServersResponse.failed:type_name -> aelion.cloud.v2.CleanupOrphanServersFailedRemoval
-	15, // 60: aelion.cloud.v2.HealthStatusResponse.checks:type_name -> aelion.cloud.v2.HealthStatusResponse.ChecksEntry
-	1,  // 61: aelion.cloud.v2.DaemonService.Session:input_type -> aelion.cloud.v2.DaemonEvent
-	9,  // 62: aelion.cloud.v2.DaemonService.RotateDaemonKeys:input_type -> aelion.cloud.v2.RotateDaemonKeysRequest
-	8,  // 63: aelion.cloud.v2.DaemonService.Session:output_type -> aelion.cloud.v2.ControlEvent
-	10, // 64: aelion.cloud.v2.DaemonService.RotateDaemonKeys:output_type -> aelion.cloud.v2.RotateDaemonKeysResponse
-	63, // [63:65] is the sub-list for method output_type
-	61, // [61:63] is the sub-list for method input_type
-	61, // [61:61] is the sub-list for extension type_name
-	61, // [61:61] is the sub-list for extension extendee
-	0,  // [0:61] is the sub-list for field type_name
+	47, // 41: aelion.cloud.v2.ControlEvent.update_config:type_name -> aelion.cloud.v2.NodeRemoteConfig
+	48, // 42: aelion.cloud.v2.ControlEvent.list_templates:type_name -> google.protobuf.Empty
+	49, // 43: aelion.cloud.v2.ControlEvent.update_proxy_backends:type_name -> aelion.cloud.v2.UpdateProxyBackendsRequest
+	50, // 44: aelion.cloud.v2.ControlEvent.replace_server_jar:type_name -> aelion.cloud.v2.ReplaceServerJarRequest
+	51, // 45: aelion.cloud.v2.ControlEvent.ensure_velocity_forwarding:type_name -> aelion.cloud.v2.EnsureVelocityForwardingRequest
+	52, // 46: aelion.cloud.v2.ControlEvent.configure_backend_proxy_mode:type_name -> aelion.cloud.v2.ConfigureBackendProxyModeRequest
+	53, // 47: aelion.cloud.v2.ControlEvent.ensure_aero_config:type_name -> aelion.cloud.v2.EnsureAeroConfigRequest
+	54, // 48: aelion.cloud.v2.ControlEvent.aero_kick_player:type_name -> aelion.cloud.v2.AeroKickPlayerRequest
+	55, // 49: aelion.cloud.v2.ControlEvent.aero_transfer_player:type_name -> aelion.cloud.v2.AeroTransferPlayerRequest
+	56, // 50: aelion.cloud.v2.ControlEvent.aero_list_players:type_name -> aelion.cloud.v2.AeroListPlayersRequest
+	57, // 51: aelion.cloud.v2.ControlEvent.aero_fleet_notify:type_name -> aelion.cloud.v2.AeroFleetNotifyRequest
+	58, // 52: aelion.cloud.v2.ControlEvent.write_file_chunk:type_name -> aelion.cloud.v2.WriteFileChunkRequest
+	59, // 53: aelion.cloud.v2.ControlEvent.read_file_chunk:type_name -> aelion.cloud.v2.ReadFileChunkRequest
+	60, // 54: aelion.cloud.v2.ControlEvent.compress_files:type_name -> aelion.cloud.v2.CompressFilesRequest
+	61, // 55: aelion.cloud.v2.ControlEvent.extract_zip:type_name -> aelion.cloud.v2.ExtractZipRequest
+	62, // 56: aelion.cloud.v2.ControlEvent.upsert_sftp_account:type_name -> aelion.cloud.v2.UpsertSftpAccountRequest
+	63, // 57: aelion.cloud.v2.ControlEvent.revoke_sftp_account:type_name -> aelion.cloud.v2.RevokeSftpAccountRequest
+	64, // 58: aelion.cloud.v2.ControlEvent.sync_sftp_accounts:type_name -> aelion.cloud.v2.SyncSftpAccountsRequest
+	8,  // 59: aelion.cloud.v2.ControlEvent.trigger_daemon_update:type_name -> aelion.cloud.v2.TriggerDaemonUpdateRequest
+	4,  // 60: aelion.cloud.v2.ControlEvent.scan_server_plugins:type_name -> aelion.cloud.v2.ServerIdRequest
+	12, // 61: aelion.cloud.v2.CleanupOrphanServersResponse.failed:type_name -> aelion.cloud.v2.CleanupOrphanServersFailedRemoval
+	16, // 62: aelion.cloud.v2.HealthStatusResponse.checks:type_name -> aelion.cloud.v2.HealthStatusResponse.ChecksEntry
+	1,  // 63: aelion.cloud.v2.DaemonService.Session:input_type -> aelion.cloud.v2.DaemonEvent
+	10, // 64: aelion.cloud.v2.DaemonService.RotateDaemonKeys:input_type -> aelion.cloud.v2.RotateDaemonKeysRequest
+	9,  // 65: aelion.cloud.v2.DaemonService.Session:output_type -> aelion.cloud.v2.ControlEvent
+	11, // 66: aelion.cloud.v2.DaemonService.RotateDaemonKeys:output_type -> aelion.cloud.v2.RotateDaemonKeysResponse
+	65, // [65:67] is the sub-list for method output_type
+	63, // [63:65] is the sub-list for method input_type
+	63, // [63:63] is the sub-list for extension type_name
+	63, // [63:63] is the sub-list for extension extendee
+	0,  // [0:63] is the sub-list for field type_name
 }
 
 func init() { file_aelion_cloud_v2_services_daemon_proto_init() }
@@ -2133,7 +2237,8 @@ func file_aelion_cloud_v2_services_daemon_proto_init() {
 	}
 	file_aelion_cloud_v2_services_daemon_proto_msgTypes[5].OneofWrappers = []any{}
 	file_aelion_cloud_v2_services_daemon_proto_msgTypes[7].OneofWrappers = []any{}
-	file_aelion_cloud_v2_services_daemon_proto_msgTypes[8].OneofWrappers = []any{
+	file_aelion_cloud_v2_services_daemon_proto_msgTypes[8].OneofWrappers = []any{}
+	file_aelion_cloud_v2_services_daemon_proto_msgTypes[9].OneofWrappers = []any{
 		(*ControlEvent_ConsoleCommand)(nil),
 		(*ControlEvent_AuthRevoked)(nil),
 		(*ControlEvent_Ping)(nil),
@@ -2179,6 +2284,8 @@ func file_aelion_cloud_v2_services_daemon_proto_init() {
 		(*ControlEvent_UpsertSftpAccount)(nil),
 		(*ControlEvent_RevokeSftpAccount)(nil),
 		(*ControlEvent_SyncSftpAccounts)(nil),
+		(*ControlEvent_TriggerDaemonUpdate)(nil),
+		(*ControlEvent_ScanServerPlugins)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -2186,7 +2293,7 @@ func file_aelion_cloud_v2_services_daemon_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_aelion_cloud_v2_services_daemon_proto_rawDesc), len(file_aelion_cloud_v2_services_daemon_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

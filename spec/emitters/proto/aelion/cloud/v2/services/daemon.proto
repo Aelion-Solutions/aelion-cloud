@@ -95,6 +95,12 @@ message RunHealthCheckRequest {
   optional bool deep = 1;
 }
 
+message TriggerDaemonUpdateRequest {
+  optional string channel = 1;
+  optional string target_version = 2;
+  bool dry_run = 3;
+}
+
 // Commands sent from backend to daemon via Session stream.
 message ControlEvent {
 
@@ -146,6 +152,8 @@ message ControlEvent {
     UpsertSftpAccountRequest upsert_sftp_account = 44;
     RevokeSftpAccountRequest revoke_sftp_account = 45;
     SyncSftpAccountsRequest sync_sftp_accounts = 46;
+    TriggerDaemonUpdateRequest trigger_daemon_update = 47;
+    ServerIdRequest scan_server_plugins = 48;
   }
 }
 

@@ -24,6 +24,7 @@ var notifyStatuses = map[string]bool{
 	"stopping":     true,
 	"stopped":      true,
 	"restarting":   true,
+	"draining":     true,
 	"crashed":      true,
 	"error":        true,
 	"provisioning": true,

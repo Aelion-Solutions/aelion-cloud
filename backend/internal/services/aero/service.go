@@ -112,15 +112,16 @@ func (c *aeroCacheState) doFlight(key string, fn func() (any, any)) (any, any) {
 // injection, fleet notify, player management, and self-status caching. It
 // satisfies servers.AeroInjector and servers.FleetNotifier structurally.
 type Service struct {
-	q        *db.Queries
-	nodes    *nodes.Manager
-	settings *settings.Service
-	secrets  *secrets.Manager
-	stats    *servers.StatsCache
-	redis    *redis.Client
-	log      *slog.Logger
-	rr       *roundRobinState
-	cache    *aeroCacheState
+	q                    *db.Queries
+	nodes                *nodes.Manager
+	settings             *settings.Service
+	secrets              *secrets.Manager
+	stats                *servers.StatsCache
+	redis                *redis.Client
+	log                  *slog.Logger
+	rr                   *roundRobinState
+	cache                *aeroCacheState
+	isGracefullyDraining func(serverID string) bool
 }
 
 func NewService(q *db.Queries, nodeManager *nodes.Manager, settingsSvc *settings.Service, secretsMgr *secrets.Manager, stats *servers.StatsCache, rdb *redis.Client) *Service {
@@ -135,6 +136,15 @@ func NewService(q *db.Queries, nodeManager *nodes.Manager, settingsSvc *settings
 		rr:       newRoundRobinState(),
 		cache:    newAeroCacheState(),
 	}
+}
+
+// SetGracefulDrainChecker attaches an optional callback that reports whether a
+// server is currently inside a graceful-drain shutdown window (F8).
+func (s *Service) SetGracefulDrainChecker(fn func(serverID string) bool) {
+	if s == nil {
+		return
+	}
+	s.isGracefullyDraining = fn
 }
 
 // SetFleetCacheTTL overrides the in-memory fleet snapshot TTL (<= 0 disables caching).

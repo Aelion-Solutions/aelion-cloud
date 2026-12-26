@@ -2,7 +2,9 @@ package routes
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -25,8 +27,10 @@ func handleNodeServiceErr(w http.ResponseWriter, err *common.ServiceError) {
 		respond.NotFound(w, strings.Replace(err.Message, " not found", "", 1))
 	case "CONFLICT":
 		respond.Conflict(w, err.Message)
-	case "NO_UPDATES", "NODE_IN_USE", "INVALID_PORT_RANGE", "INVALID_KEY", "NOT_REGISTERED", "NOT_CONNECTED":
+	case "NO_UPDATES", "NODE_IN_USE", "INVALID_PORT_RANGE", "INVALID_KEY", "NOT_REGISTERED", "NOT_CONNECTED", "VALIDATION_ERROR":
 		respond.Error(w, http.StatusBadRequest, err.Code, err.Message)
+	case "UPDATE_FAILED":
+		respond.Error(w, http.StatusBadGateway, err.Code, err.Message)
 	case "INVALID_TOKEN", "TOKEN_USED", "TOKEN_EXPIRED":
 		respond.Error(w, http.StatusUnauthorized, err.Code, err.Message)
 	default:
@@ -487,6 +491,38 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 					data["token"], panelURL,
 				),
 			})
+		})
+
+		// POST /api/nodes/{id}/update (superadmin / system.update permission)
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("system.update")).Post("/{id}/update", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			var body nodessvc.TriggerNodeUpdateInput
+			if r.Body != nil {
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+					validationFailed(w)
+					return
+				}
+			}
+
+			result, svcErr := svc.TriggerDaemonUpdate(r.Context(), id, body, d.nodeDrainEvacuator())
+			if svcErr != nil {
+				if svcErr.Code == "NOT_CONNECTED" {
+					respond.Error(w, http.StatusServiceUnavailable, svcErr.Code, svcErr.Message)
+					return
+				}
+				handleNodeServiceErr(w, svcErr)
+				return
+			}
+			nodeAudit(r, "update_daemon", id, map[string]any{
+				"channel":            result.Channel,
+				"targetVersion":      result.TargetVersion,
+				"drainFirst":         body.DrainFirst,
+				"dryRun":             body.DryRun,
+				"applied":            result.Applied,
+				"autoUndrainPending": result.AutoUndrainPending,
+				"status":             result.Status,
+			})
+			respond.Success(w, result)
 		})
 
 		// POST /api/nodes/{id}/daemon-health (Connect-RPC control channel)

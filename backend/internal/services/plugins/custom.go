@@ -58,27 +58,29 @@ type CustomSource struct {
 
 // CustomSourceView is the API-safe representation of a CustomSource with secrets redacted.
 type CustomSourceView struct {
-	ID                 string            `json:"id"`
-	DisplayName        string            `json:"displayName"`
-	Provider           string            `json:"provider"`
-	GithubRepo         string            `json:"githubRepo,omitempty"`
-	BaseURL            string            `json:"baseUrl,omitempty"`
-	Repo               string            `json:"repo,omitempty"`
-	MavenRepoURL       string            `json:"mavenRepoUrl,omitempty"`
-	GroupID            string            `json:"groupId,omitempty"`
-	Artifacts          map[string]string `json:"artifacts,omitempty"`
-	Classifier         string            `json:"classifier,omitempty"`
-	PinnedVersion      string            `json:"pinnedVersion,omitempty"`
-	TokenEnv           string            `json:"tokenEnv,omitempty"`
-	TokenConfigured    bool              `json:"tokenConfigured"`
-	UsernameEnv        string            `json:"usernameEnv,omitempty"`
-	UsernameConfigured bool              `json:"usernameConfigured"`
-	Softwares          []string          `json:"softwares"`
-	AssetPrefixes      map[string]string `json:"assetPrefixes,omitempty"`
-	CleanupPrefix      map[string]string `json:"cleanupPrefix,omitempty"`
-	Enabled            bool              `json:"enabled"`
-	AutoInstall        bool              `json:"autoInstall"`
-	Scope              PluginScope       `json:"scope"`
+	ID                  string            `json:"id"`
+	DisplayName         string            `json:"displayName"`
+	Provider            string            `json:"provider"`
+	GithubRepo          string            `json:"githubRepo,omitempty"`
+	BaseURL             string            `json:"baseUrl,omitempty"`
+	Repo                string            `json:"repo,omitempty"`
+	MavenRepoURL        string            `json:"mavenRepoUrl,omitempty"`
+	GroupID             string            `json:"groupId,omitempty"`
+	Artifacts           map[string]string `json:"artifacts,omitempty"`
+	Classifier          string            `json:"classifier,omitempty"`
+	PinnedVersion       string            `json:"pinnedVersion,omitempty"`
+	TokenEnv            string            `json:"tokenEnv,omitempty"`
+	TokenConfigured     bool              `json:"tokenConfigured"`
+	UsernameEnv         string            `json:"usernameEnv,omitempty"`
+	UsernameConfigured  bool              `json:"usernameConfigured"`
+	Softwares           []string          `json:"softwares"`
+	AssetPrefixes       map[string]string `json:"assetPrefixes,omitempty"`
+	CleanupPrefix       map[string]string `json:"cleanupPrefix,omitempty"`
+	Enabled             bool              `json:"enabled"`
+	AutoInstall         bool              `json:"autoInstall"`
+	Scope               PluginScope       `json:"scope"`
+	LatestRemoteVersion *string           `json:"latestRemoteVersion,omitempty"`
+	LastCheckedAt       *string           `json:"lastCheckedAt,omitempty"`
 }
 
 func normalizeProvider(raw string) string {
@@ -372,7 +374,7 @@ func (s *Service) customSourceToView(src CustomSource) CustomSourceView {
 	}
 	tok := ResolveCustomToken(src, globalFallback, os.Getenv)
 	user := ResolveCustomUsername(src, os.Getenv)
-	return CustomSourceView{
+	view := CustomSourceView{
 		ID:                 src.ID,
 		DisplayName:        src.DisplayName,
 		Provider:           normalizeProvider(src.Provider),
@@ -395,6 +397,17 @@ func (s *Service) customSourceToView(src CustomSource) CustomSourceView {
 		AutoInstall:        src.AutoInstall,
 		Scope:              EffectiveCustomScope(src),
 	}
+	if rec, ok := s.GetUpdateCheckRecord("custom:" + src.ID); ok {
+		if rec.LatestRemoteVersion != "" {
+			v := rec.LatestRemoteVersion
+			view.LatestRemoteVersion = &v
+		}
+		if rec.LastCheckedAt != "" {
+			ts := rec.LastCheckedAt
+			view.LastCheckedAt = &ts
+		}
+	}
+	return view
 }
 
 // ListCustomSourceViews returns secret-redacted views for API responses.
