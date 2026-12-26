@@ -148,7 +148,7 @@ func dynamicRSCPath(p string) string {
 		if !hasSlash || id == "" || id == dummyID || sub == "" || strings.Contains(sub, "/") {
 			continue
 		}
-		if sub != "index.txt" && !(strings.HasPrefix(sub, "__next.") && strings.HasSuffix(sub, ".txt")) {
+		if sub != "index.txt" && (!strings.HasPrefix(sub, "__next.") || !strings.HasSuffix(sub, ".txt")) {
 			continue
 		}
 		return strings.TrimPrefix(prefix, "/") + dummyID + "/" + sub

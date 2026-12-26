@@ -164,15 +164,19 @@ func TestBuildTemplateArchiveSingleflightAndPruning(t *testing.T) {
 func TestCopyTemplateFileStreaming(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src.bin")
-	dst := filepath.Join(dir, "dst.bin")
 	payload := []byte("streaming-copy-payload-0123456789")
 	if err := os.WriteFile(src, payload, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := copyTemplateFile(src, dst); err != nil {
-		t.Fatalf("copyTemplateFile: %v", err)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	got, err := os.ReadFile(dst)
+	defer func() { _ = root.Close() }()
+	if err := copyTemplateFileInRoot(root, "src.bin", "dst.bin"); err != nil {
+		t.Fatalf("copyTemplateFileInRoot: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "dst.bin"))
 	if err != nil {
 		t.Fatal(err)
 	}

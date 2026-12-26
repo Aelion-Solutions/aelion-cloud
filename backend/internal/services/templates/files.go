@@ -369,24 +369,43 @@ func (s *Service) CopyFile(ctx context.Context, id, sourcePath, destPath string)
 	if !IsPathSafe(id, src) || !IsPathSafe(id, dst) {
 		return common.Err("Invalid file path", "INVALID_PATH")
 	}
-	fullSrc := filepath.Join(StorageDir, id, filepath.FromSlash(src))
-	fullDst := filepath.Join(StorageDir, id, filepath.FromSlash(dst))
-	info, err := os.Stat(fullSrc)
+	storageAbs, err := filepath.Abs(StorageDir)
+	if err != nil {
+		return common.Err("Invalid file path", "INVALID_PATH")
+	}
+	templateDir := filepath.Clean(filepath.Join(storageAbs, filepath.Base(id)))
+	if !strings.HasPrefix(templateDir, storageAbs+string(filepath.Separator)) {
+		return common.Err("Invalid file path", "INVALID_PATH")
+	}
+	tplRoot, err := os.OpenRoot(templateDir)
 	if err != nil {
 		return common.Err("Source file not found", "NOT_FOUND")
 	}
-	if _, err := os.Stat(fullDst); err == nil {
+	defer func() { _ = tplRoot.Close() }()
+
+	relSrc := filepath.FromSlash(strings.TrimPrefix(src, "./"))
+	relDst := filepath.FromSlash(strings.TrimPrefix(dst, "./"))
+	info, err := tplRoot.Lstat(relSrc)
+	if err != nil {
+		return common.Err("Source file not found", "NOT_FOUND")
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return common.Err("Invalid file path", "INVALID_PATH")
+	}
+	if _, err := tplRoot.Lstat(relDst); err == nil {
 		return common.Err("Target path already exists", "CONFLICT")
 	}
-	if err := os.MkdirAll(filepath.Dir(fullDst), 0o755); err != nil {
-		return common.Err("Failed to copy file", "COPY_ERROR")
+	if parent := filepath.Dir(relDst); parent != "." && parent != "" {
+		if err := mkdirAllInRoot(tplRoot, parent); err != nil {
+			return common.Err("Failed to copy file", "COPY_ERROR")
+		}
 	}
 	if info.IsDir() {
-		if err := copyTemplateDir(fullSrc, fullDst); err != nil {
+		if err := copyTemplateDirInRoot(tplRoot, relSrc, relDst); err != nil {
 			return common.Err("Failed to copy file", "COPY_ERROR")
 		}
 	} else {
-		if err := copyTemplateFile(fullSrc, fullDst); err != nil {
+		if err := copyTemplateFileInRoot(tplRoot, relSrc, relDst); err != nil {
 			return common.Err("Failed to copy file", "COPY_ERROR")
 		}
 	}
@@ -394,41 +413,56 @@ func (s *Service) CopyFile(ctx context.Context, id, sourcePath, destPath string)
 	return svcErr
 }
 
-func copyTemplateFile(src, dst string) error {
-	in, err := os.Open(src)
+func copyTemplateFileInRoot(root *os.Root, relSrc, relDst string) error {
+	st, err := root.Lstat(relSrc)
+	if err != nil {
+		return err
+	}
+	if st.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("symlinks are not allowed in template paths")
+	}
+	in, err := root.Open(relSrc)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
 
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	out, err := root.OpenFile(relDst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
 		_ = out.Close()
-		_ = os.Remove(dst)
+		_ = root.Remove(relDst)
 		return err
 	}
 	return out.Close()
 }
 
-func copyTemplateDir(src, dst string) error {
-	if err := os.MkdirAll(dst, 0o755); err != nil {
+func copyTemplateDirInRoot(root *os.Root, relSrc, relDst string) error {
+	if err := mkdirAllInRoot(root, relDst); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(src)
+	dir, err := root.Open(relSrc)
 	if err != nil {
 		return err
 	}
+	entries, readErr := dir.ReadDir(-1)
+	_ = dir.Close()
+	if readErr != nil {
+		return readErr
+	}
 	for _, e := range entries {
-		s := filepath.Join(src, e.Name())
-		d := filepath.Join(dst, e.Name())
+		if e.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("symlinks are not allowed in template paths")
+		}
+		s := filepath.Join(relSrc, e.Name())
+		d := filepath.Join(relDst, e.Name())
 		if e.IsDir() {
-			if err := copyTemplateDir(s, d); err != nil {
+			if err := copyTemplateDirInRoot(root, s, d); err != nil {
 				return err
 			}
-		} else if err := copyTemplateFile(s, d); err != nil {
+		} else if err := copyTemplateFileInRoot(root, s, d); err != nil {
 			return err
 		}
 	}
