@@ -23,6 +23,12 @@ const (
 	proxySyncControlTimeout = 15 * time.Second
 )
 
+var proxyLogSanitizer = strings.NewReplacer("\r", "", "\n", "")
+
+func sanitizeProxyLog(s string) string {
+	return proxyLogSanitizer.Replace(s)
+}
+
 func withBoundedTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -235,12 +241,12 @@ func (s *Service) syncProxyBackendsOnce(ctx context.Context, proxyServerID strin
 	// velocity.toml window. Fall back to WriteFile only for legacy daemons.
 	if !diskSynced {
 		if diskErr := s.writeProxyRegistryToDisk(ctx, proxy, children, ""); diskErr != nil {
-			s.log.Warn("Proxy registry disk write failed", "proxyServerId", proxyServerID, "error", diskErr.Message)
+			s.log.Warn("Proxy registry disk write failed", "proxyServerId", sanitizeProxyLog(proxyServerID), "error", sanitizeProxyLog(diskErr.Message))
 			return SyncResult{}, diskErr
 		}
 	}
 
-	s.log.Info("Synced proxy backends", "proxyServerId", proxyServerID, "proxyName", proxy.Name, "count", len(backends), "activeCount", activeCount)
+	s.log.Info("Synced proxy backends", "proxyServerId", sanitizeProxyLog(proxyServerID), "proxyName", sanitizeProxyLog(proxy.Name), "count", len(backends), "activeCount", activeCount)
 	return SyncResult{Count: len(backends), ActiveCount: activeCount, AeroApplied: aeroApplied}, nil
 }
 
