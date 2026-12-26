@@ -122,6 +122,35 @@ export default function ArchitecturePage() {
 
       <Card className="border-border bg-card">
         <CardHeader>
+          <CardTitle className="text-foreground">Multi-Panel High Availability (HA)</CardTitle>
+          <CardDescription className="text-muted-foreground">
+            Redis-backed distributed leader election for multi-replica deployments
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm text-muted-foreground">
+          <p>
+            You can run multiple stateless <code className="bg-muted text-foreground px-1 rounded">aelion-panel</code>{' '}
+            replicas behind a load balancer sharing PostgreSQL and Redis. Singleton background loops
+            (<code className="bg-muted text-foreground px-1 rounded">AutoScaler</code>,{' '}
+            <code className="bg-muted text-foreground px-1 rounded">Reconciliation</code>,{' '}
+            <code className="bg-muted text-foreground px-1 rounded">Schedules</code>,{' '}
+            <code className="bg-muted text-foreground px-1 rounded">PluginUpdateChecker</code>,{' '}
+            <code className="bg-muted text-foreground px-1 rounded">MetricsCollector</code>,{' '}
+            <code className="bg-muted text-foreground px-1 rounded">BackupScheduler</code>, and{' '}
+            <code className="bg-muted text-foreground px-1 rounded">ConsoleLogPruner</code>) acquire
+            auto-renewed Redis leases so only one replica executes each loop at a time.
+          </p>
+          <p>
+            Inspect replica identity and active lock ownership in{' '}
+            <strong className="text-foreground">Admin → Overview</strong> (High Availability &amp;
+            Leader Locks card) or via <code className="bg-muted text-foreground px-1 rounded">GET /api/system/health</code>.
+            Single-panel deployments without HA fall back automatically to local single-node mode.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card className="border-border bg-card">
+        <CardHeader>
           <CardTitle className="text-foreground">Terminology</CardTitle>
         </CardHeader>
         <CardContent>

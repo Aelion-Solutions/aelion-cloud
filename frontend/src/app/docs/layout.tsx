@@ -31,6 +31,7 @@ import {
   Gauge,
   Network,
   Search,
+  Activity,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -156,6 +157,11 @@ const navigation: NavItem[] = [
     title: 'Auto-Scaling',
     href: '/docs/auto-scaling',
     icon: Scale,
+  },
+  {
+    title: 'Observability & Cron',
+    href: '/docs/observability',
+    icon: Activity,
   },
   {
     title: 'Troubleshooting',

@@ -246,6 +246,49 @@ export default function NodesOverviewPage() {
         </CardContent>
       </Card>
 
+      {/* Node Cordon & Maintenance Drain */}
+      <Card className="border-border bg-card">
+        <CardHeader>
+          <CardTitle className="text-foreground">Cordon &amp; Maintenance Drain</CardTitle>
+          <CardDescription>
+            Safely take nodes out of rotation before kernel patches, daemon upgrades, or hardware maintenance
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            From any node detail page or via the API, operators can cordon a node to block new
+            server placements or initiate a full maintenance drain to evacuate ephemeral group
+            servers cleanly before rebooting.
+          </p>
+          <div className="grid gap-3 md:grid-cols-3 text-sm">
+            <div className="p-3 rounded-lg bg-muted/50 border border-border/60">
+              <p className="font-medium text-foreground mb-1">1. Cordon</p>
+              <p className="text-xs text-muted-foreground">
+                Marks the node unschedulable (<code className="bg-muted text-foreground px-1 rounded">POST /api/nodes/:id/cordon</code>)
+                while allowing existing servers to keep running.
+              </p>
+            </div>
+            <div className="p-3 rounded-lg bg-muted/50 border border-border/60">
+              <p className="font-medium text-foreground mb-1">2. Drain &amp; Evacuate</p>
+              <p className="text-xs text-muted-foreground">
+                Evacuates group-managed instances (<code className="bg-muted text-foreground px-1 rounded">POST /api/nodes/:id/drain</code>)
+                with configurable grace timeouts and highlights any blocking standalone servers.
+              </p>
+            </div>
+            <div className="p-3 rounded-lg bg-muted/50 border border-border/60">
+              <p className="font-medium text-foreground mb-1">3. Monitor &amp; Undrain</p>
+              <p className="text-xs text-muted-foreground">
+                Track live phase (<code className="bg-muted text-foreground px-1 rounded">cordoned</code>,{' '}
+                <code className="bg-muted text-foreground px-1 rounded">draining</code>,{' '}
+                <code className="bg-muted text-foreground px-1 rounded">blocked</code>,{' '}
+                <code className="bg-muted text-foreground px-1 rounded">drained</code>) and resume
+                scheduling with <code className="bg-muted text-foreground px-1 rounded">POST /api/nodes/:id/drain/stop</code>.
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Key Concepts */}
       <Card className="border-border bg-card">
         <CardHeader>
