@@ -13,6 +13,7 @@ import (
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/notifications"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
@@ -31,16 +32,29 @@ const (
 	maxConcurrentScheduledSnapshots = 3
 )
 
+// BackupAlertEmitter optionally receives backup failure alerts.
+type BackupAlertEmitter interface {
+	Emit(ctx context.Context, ev notifications.Event)
+}
+
 // BackupScheduler ports the module-level schedulerTimer/activeRuns state.
 type BackupScheduler struct {
 	q              *db.Queries
 	nodes          *nodes.Manager
 	uploader       servers.OffsiteUploader
+	alerts         BackupAlertEmitter
 	log            *slog.Logger
 	maxConcurrency int
 
 	mu         sync.Mutex
 	activeRuns map[string]bool
+}
+
+// SetAlertEmitter attaches an optional alert emitter for scheduled backup failures.
+func (s *BackupScheduler) SetAlertEmitter(emitter BackupAlertEmitter) {
+	if s != nil {
+		s.alerts = emitter
+	}
 }
 
 func NewBackupScheduler(q *db.Queries, nodeManager *nodes.Manager, uploader servers.OffsiteUploader) *BackupScheduler {
@@ -164,6 +178,17 @@ func (s *BackupScheduler) runScheduledSnapshot(ctx context.Context, row db.ListS
 	}
 	if !result.Success {
 		s.log.Warn("Scheduled snapshot failed on daemon", "source", "server", "serverId", row.ID, "nodeId", row.NodeID, "error", result.Error)
+		if s.alerts != nil {
+			s.alerts.Emit(ctx, notifications.Event{
+				Type:         notifications.EventBackupFailed,
+				Severity:     notifications.SeverityWarning,
+				Title:        "Scheduled Backup Failed",
+				Message:      "Scheduled snapshot for server " + row.Name + " failed: " + result.Error,
+				ResourceType: "server",
+				ResourceID:   row.ID,
+				Timestamp:    time.Now().UTC(),
+			})
+		}
 		return
 	}
 
@@ -219,6 +244,17 @@ func (s *BackupScheduler) runScheduledSnapshot(ctx context.Context, row db.ListS
 		OffsiteConfig:  row.SnapshotOffsiteConfig,
 	}); err != nil {
 		s.log.Error("Scheduled snapshot offsite sync failed", "source", "server", "serverId", row.ID, "snapshotId", snapshotID, "error", err)
+		if s.alerts != nil {
+			s.alerts.Emit(ctx, notifications.Event{
+				Type:         notifications.EventBackupOffsiteFailed,
+				Severity:     notifications.SeverityWarning,
+				Title:        "Scheduled Offsite Backup Failed",
+				Message:      "Scheduled offsite sync for server " + row.Name + " snapshot " + snapshotID + " failed: " + err.Error(),
+				ResourceType: "server",
+				ResourceID:   row.ID,
+				Timestamp:    time.Now().UTC(),
+			})
+		}
 	}
 }
 

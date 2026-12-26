@@ -29,13 +29,20 @@ func retentionDays(configured, defaultDays int) int {
 	return defaultDays
 }
 
+// MetricsPruner is optionally called by SystemCleanupWorker to enforce metrics
+// retention alongside job cleanup.
+type MetricsPruner interface {
+	PruneOldMetrics(ctx context.Context) error
+}
+
 // SystemCleanupWorker ports the JobType.SYSTEM_CLEANUP processor
 // (system-cleanup.ts): purge old terminal `jobs` tracking rows.
 type SystemCleanupWorker struct {
 	river.WorkerDefaults[SystemCleanupArgs]
-	Queries *db.Queries
-	Pub     events.Publisher
-	Log     *slog.Logger
+	Queries       *db.Queries
+	MetricsPruner MetricsPruner
+	Pub           events.Publisher
+	Log           *slog.Logger
 }
 
 func (w *SystemCleanupWorker) Work(ctx context.Context, job *river.Job[SystemCleanupArgs]) error {
@@ -49,6 +56,11 @@ func (w *SystemCleanupWorker) Work(ctx context.Context, job *river.Job[SystemCle
 	deleted, err := w.Queries.CleanupOldJobs(ctx, &cutoff)
 	if err != nil {
 		return fmt.Errorf("cleanup old jobs: %w", err)
+	}
+	if w.MetricsPruner != nil {
+		if err := w.MetricsPruner.PruneOldMetrics(ctx); err != nil {
+			w.Log.Warn("failed to prune old metrics during system cleanup", "error", err)
+		}
 	}
 	w.Log.Info("cleaned up old jobs", "count", deleted)
 	return nil

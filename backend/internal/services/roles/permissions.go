@@ -63,6 +63,7 @@ var permissionCategories = []permissionCategoryDef{
 	{Slug: "jobs", Name: "Jobs", Description: "Track and manage background jobs", Icon: "Boxes", SortOrder: 65},
 	{Slug: "logs", Name: "Logs & Audits", Description: "View system logs and audit trails", Icon: "ScrollText", SortOrder: 70},
 	{Slug: "settings", Name: "Settings", Description: "System settings and configuration", Icon: "Settings", SortOrder: 80},
+	{Slug: "system", Name: "System", Description: "System observability and metrics", Icon: "Activity", SortOrder: 85},
 }
 
 func buildPermissionDefs(specs [][4]string) []permissionDef {
@@ -73,6 +74,9 @@ func buildPermissionDefs(specs [][4]string) []permissionDef {
 		key := resource + "." + action
 		if resource == "jobs" && action == "read_all" {
 			key = "jobs.read.all"
+		}
+		if resource == "system" && action == "metrics_read" {
+			key = "system.metrics.read"
 		}
 		orderByCategory[resource] += 10
 		out = append(out, permissionDef{
@@ -127,6 +131,7 @@ func initPermissionDefs() []permissionDef {
 		[4]string{"settings", "update", "Edit Settings", "Modify system settings"},
 		[4]string{"settings", "branding", "Manage Branding", "Customize appearance"},
 		[4]string{"settings", "backup", "Backup & Restore", "Create and restore backups"},
+		[4]string{"system", "metrics_read", "Read System Metrics", "Access Prometheus and system observability metrics"},
 	)
 	return buildPermissionDefs(specs)
 }
