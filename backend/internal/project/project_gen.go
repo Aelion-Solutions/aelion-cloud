@@ -4,7 +4,7 @@
 package project
 
 const (
-	Version      = "0.8.0-nightly.1"
+	Version      = "0.8.0-nightly.2"
 	VersionLabel = "Alpha"
 )
 
