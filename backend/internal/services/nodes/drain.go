@@ -3,6 +3,7 @@ package nodes
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -192,10 +193,16 @@ func (s *Service) runDrainEvacuation(ctx context.Context, nodeID string, opts Dr
 	}
 }
 
+var logSanitizer = strings.NewReplacer("\r", "", "\n", "")
+
+func sanitizeDrainLog(s string) string {
+	return logSanitizer.Replace(s)
+}
+
 func (s *Service) evacuateGroupServer(ctx context.Context, nodeID string, srv db.Server, grace time.Duration, evac DrainEvacuator, state *activeNodeDrain) {
 	if err := evac.SurgeReplacementForGroupServer(ctx, srv); err != nil {
 		s.log.Warn("Node drain replacement surge failed; continuing evacuation",
-			"source", "nodes", "nodeId", nodeID, "serverId", srv.ID, "error", err)
+			"source", "nodes", "nodeId", sanitizeDrainLog(nodeID), "serverId", sanitizeDrainLog(srv.ID), "error", sanitizeDrainLog(err.Error()))
 		s.recordDrainError(nodeID, state, err.Error())
 	}
 	s.evacuatePlayersWithGrace(ctx, srv, grace, evac)
@@ -204,7 +211,7 @@ func (s *Service) evacuateGroupServer(ctx context.Context, nodeID string, srv db
 	}
 	if err := evac.DeleteEvacuatedGroupServer(ctx, srv); err != nil {
 		s.log.Warn("Node drain failed to remove ephemeral group server",
-			"source", "nodes", "nodeId", nodeID, "serverId", srv.ID, "error", err)
+			"source", "nodes", "nodeId", sanitizeDrainLog(nodeID), "serverId", sanitizeDrainLog(srv.ID), "error", sanitizeDrainLog(err.Error()))
 		s.recordDrainError(nodeID, state, err.Error())
 	}
 }
@@ -219,7 +226,7 @@ func (s *Service) stopStandaloneForDrain(ctx context.Context, nodeID string, srv
 	}
 	if err := evac.StopStandaloneServer(ctx, srv); err != nil {
 		s.log.Warn("Node drain failed to stop standalone server",
-			"source", "nodes", "nodeId", nodeID, "serverId", srv.ID, "error", err)
+			"source", "nodes", "nodeId", sanitizeDrainLog(nodeID), "serverId", sanitizeDrainLog(srv.ID), "error", sanitizeDrainLog(err.Error()))
 		s.recordDrainError(nodeID, state, err.Error())
 	}
 }
