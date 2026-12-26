@@ -1,74 +1,53 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { format, subDays, endOfDay } from 'date-fns'
-import { api } from '@/lib/api'
-import { useLogsSubscription, type StreamConnectionStatus } from '@/lib/rpc'
-import { toast } from 'sonner'
-import { PanelShell, PanelToolbar, PanelBody, MetricStrip } from '@/components/shell'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Skeleton } from '@/components/ui/skeleton'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { subDays, endOfDay } from 'date-fns'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover'
-import { Calendar } from '@/components/ui/calendar'
-import { ConfirmDialog } from '@/components/dialogs/confirm-dialog'
-import { RefreshButton } from '@/components/refresh-button'
-import { 
-  Activity, 
-  Search, 
-  RefreshCw, 
-  Download, 
+  Activity,
+  Search,
+  RefreshCw,
+  Download,
   Trash2,
   AlertCircle,
   AlertTriangle,
-  Info,
-  Bug,
-  Skull,
-  CalendarIcon,
   ChevronLeft,
   ChevronRight,
   Radio,
   FileJson,
   User,
-  Server,
-  Database,
-  Globe,
-  Zap,
   Terminal,
-  Monitor,
-  Settings2,
   Pause,
   Play,
 } from 'lucide-react'
+import { toast } from 'sonner'
+import { api } from '@/lib/api'
+import { useLogsSubscription, type StreamConnectionStatus } from '@/lib/rpc'
+import { formatDateTime } from '@/lib/format-date'
 import { cn } from '@/lib/utils'
+import {
+  ActionButton,
+  ConfirmModal,
+  EmptyView,
+  Field,
+  KeyValueRow,
+  LedgerTable,
+  SelectField,
+  Sightline,
+  SkeletonBlock,
+  StatusMark,
+  Tag,
+  VantageModal,
+  type LedgerColumn,
+  type LedgerRowStatus,
+  type StatusTone,
+} from '@/ui'
+import {
+  AdminMetricRow,
+  AdminPanel,
+  AdminPanelBody,
+  AdminPanelHeader,
+  AdminRefreshButton,
+} from './admin-surface'
 
 interface SystemLog {
   id: string
@@ -118,56 +97,68 @@ interface LogsTabProps {
   canReadAudit?: boolean
 }
 
-const levelConfig: Record<string, { icon: React.ComponentType<{ className?: string }>; color: string; label: string }> = {
-  debug: { icon: Bug, color: 'text-muted-foreground bg-muted', label: 'Debug' },
-  info: { icon: Info, color: 'text-primary bg-primary/10', label: 'Info' },
-  warn: { icon: AlertTriangle, color: 'text-warning bg-warning/10', label: 'Warning' },
-  error: { icon: AlertCircle, color: 'text-destructive bg-destructive/10', label: 'Error' },
-  fatal: { icon: Skull, color: 'text-destructive bg-destructive/20', label: 'Fatal' },
+const LEVEL_META: Record<string, { label: string; tone: StatusTone; rowStatus: LedgerRowStatus }> = {
+  debug: { label: 'Debug', tone: 'neutral', rowStatus: 'muted' },
+  info: { label: 'Info', tone: 'active', rowStatus: 'active' },
+  warn: { label: 'Warning', tone: 'warn', rowStatus: 'warn' },
+  error: { label: 'Error', tone: 'fault', rowStatus: 'fault' },
+  fatal: { label: 'Fatal', tone: 'fault', rowStatus: 'fault' },
 }
 
-// Source configuration
-const sourceConfig: Record<string, { icon: React.ComponentType<{ className?: string }>; label: string }> = {
-  backend: { icon: Server, label: 'Backend' },
-  daemon: { icon: Terminal, label: 'Daemon' },
-  database: { icon: Database, label: 'Database' },
-  api: { icon: Globe, label: 'API' },
-  socket: { icon: Zap, label: 'RPC (legacy)' },
-  rpc: { icon: Zap, label: 'RPC' },
-  client: { icon: Monitor, label: 'Client' },
-  node: { icon: Server, label: 'Node' },
-  server: { icon: Terminal, label: 'MC Server' },
-  jobs: { icon: Activity, label: 'Jobs' },
-  system: { icon: Settings2, label: 'System' },
+const SOURCE_LABELS: Record<string, string> = {
+  backend: 'Backend',
+  daemon: 'Daemon',
+  database: 'Database',
+  api: 'API',
+  socket: 'RPC (legacy)',
+  rpc: 'RPC',
+  client: 'Client',
+  node: 'Node',
+  server: 'MC Server',
+  jobs: 'Jobs',
+  system: 'System',
 }
 
-// Action icons
-const actionIcons: Record<string, React.ComponentType<{ className?: string }>> = {
-  login: User,
-  logout: User,
-  create: Activity,
-  update: Activity,
-  delete: Trash2,
-  start: Play,
-  stop: Pause,
-  restart: RefreshCw,
-  command: Terminal,
-}
+const LEVEL_OPTIONS = [
+  { value: '__all__', label: 'All levels' },
+  ...Object.entries(LEVEL_META).map(([value, meta]) => ({ value, label: meta.label })),
+]
 
-const auditResourceOptions = [
-  '__all__',
-  'auth',
-  'users',
-  'servers',
-  'nodes',
-  'groups',
-  'templates',
-  'roles',
-  'settings',
-  'logs',
-  'console',
-  'jobs',
-] as const
+const SOURCE_OPTIONS = [
+  { value: '__all__', label: 'All sources' },
+  ...Object.entries(SOURCE_LABELS).map(([value, label]) => ({ value, label })),
+]
+
+const ACTION_OPTIONS = [
+  { value: '__all__', label: 'All actions' },
+  { value: 'login', label: 'Login' },
+  { value: 'logout', label: 'Logout' },
+  { value: 'create', label: 'Create' },
+  { value: 'update', label: 'Update' },
+  { value: 'delete', label: 'Delete' },
+  { value: 'start', label: 'Start' },
+  { value: 'stop', label: 'Stop' },
+]
+
+const AUDIT_RESOURCE_OPTIONS = [
+  { value: '__all__', label: 'All resources' },
+  { value: 'auth', label: 'auth' },
+  { value: 'users', label: 'users' },
+  { value: 'servers', label: 'servers' },
+  { value: 'nodes', label: 'nodes' },
+  { value: 'groups', label: 'groups' },
+  { value: 'templates', label: 'templates' },
+  { value: 'roles', label: 'roles' },
+  { value: 'settings', label: 'settings' },
+  { value: 'logs', label: 'logs' },
+  { value: 'console', label: 'console' },
+  { value: 'jobs', label: 'jobs' },
+]
+
+function toDateInputValue(date?: Date): string {
+  if (!date || Number.isNaN(date.getTime())) return ''
+  return date.toISOString().slice(0, 10)
+}
 
 export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) {
   const allowSystem = enabled && (canReadSystem ?? true)
@@ -181,21 +172,19 @@ export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) 
   } else if (activeTab === 'audit' && !allowAudit) {
     effectiveTab = 'system'
   }
-  
-  // System logs state
+
   const [systemLogs, setSystemLogs] = useState<SystemLog[]>([])
   const [systemStats, setSystemStats] = useState<LogStats | null>(null)
   const [systemLoading, setSystemLoading] = useState(true)
   const [systemTotal, setSystemTotal] = useState(0)
   const [systemOffset, setSystemOffset] = useState(0)
-  
-  // Audit logs state
+
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([])
   const [auditStats, setAuditStats] = useState<AuditStats | null>(null)
   const [auditLoading, setAuditLoading] = useState(true)
   const [auditTotal, setAuditTotal] = useState(0)
   const [auditOffset, setAuditOffset] = useState(0)
-  
+
   const [searchQuery, setSearchQuery] = useState('')
   const [levelFilter, setLevelFilter] = useState<string>('__all__')
   const [sourceFilter, setSourceFilter] = useState<string>('__all__')
@@ -205,8 +194,7 @@ export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) 
   const [dateRange, setDateRange] = useState<{ from?: Date; to?: Date }>({
     from: subDays(new Date(), 7),
   })
-  
-  // Real-time via Connect-RPC SubscribeLogs
+
   const [isStreaming, setIsStreaming] = useState(true)
   const [isPaused, setIsPaused] = useState(false)
   const [streamConnected, setStreamConnected] = useState(false)
@@ -214,74 +202,87 @@ export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) 
   const disconnectNotifiedRef = useRef(false)
   const [selectedLog, setSelectedLog] = useState<SystemLog | AuditLog | null>(null)
   const [cleanupConfirmOpen, setCleanupConfirmOpen] = useState(false)
-  
+
   const limit = 50
 
-  const streamedLogMatchesFilters = useCallback((log: SystemLog) => {
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase()
-      if (!log.message.toLowerCase().includes(q) && !log.source.toLowerCase().includes(q)) {
+  const streamedLogMatchesFilters = useCallback(
+    (log: SystemLog) => {
+      if (searchQuery) {
+        const q = searchQuery.toLowerCase()
+        if (!log.message.toLowerCase().includes(q) && !log.source.toLowerCase().includes(q)) {
+          return false
+        }
+      }
+      if (levelFilter !== '__all__' && log.level !== levelFilter) return false
+      if (
+        sourceFilter !== '__all__' &&
+        log.source !== sourceFilter &&
+        !(sourceFilter === 'rpc' && log.source === 'socket')
+      ) {
         return false
       }
-    }
-    if (levelFilter !== '__all__' && log.level !== levelFilter) return false
-    if (sourceFilter !== '__all__' && log.source !== sourceFilter && !(sourceFilter === 'rpc' && log.source === 'socket')) {
-      return false
-    }
-    const ts = new Date(log.timestamp).getTime()
-    if (dateRange.from && ts < dateRange.from.getTime()) return false
-    if (dateRange.to && ts > endOfDay(dateRange.to).getTime()) return false
-    return true
-  }, [searchQuery, levelFilter, sourceFilter, dateRange])
+      const ts = new Date(log.timestamp).getTime()
+      if (dateRange.from && ts < dateRange.from.getTime()) return false
+      if (dateRange.to && ts > endOfDay(dateRange.to).getTime()) return false
+      return true
+    },
+    [searchQuery, levelFilter, sourceFilter, dateRange],
+  )
 
-  const fetchSystemLogs = useCallback(async (offset = 0) => {
-    if (!allowSystem) return
-    setSystemLoading(true)
-    try {
-      const params = new URLSearchParams()
-      params.set('limit', limit.toString())
-      params.set('offset', offset.toString())
-      if (searchQuery) params.set('search', searchQuery)
-      if (levelFilter !== '__all__') params.set('level', levelFilter)
-      if (sourceFilter !== '__all__') params.set('source', sourceFilter)
-      if (dateRange.from) params.set('startDate', dateRange.from.toISOString())
-      if (dateRange.to) params.set('endDate', endOfDay(dateRange.to).toISOString())
-      
-      const res = await api.get(`/api/logs/system?${params}`)
-      setSystemLogs(res.data.data.logs)
-      setSystemTotal(res.data.data.total)
-      setSystemOffset(offset)
-    } catch {
-      toast.error('Failed to fetch system logs')
-    } finally {
-      setSystemLoading(false)
-    }
-  }, [allowSystem, searchQuery, levelFilter, sourceFilter, dateRange])
+  const fetchSystemLogs = useCallback(
+    async (offset = 0) => {
+      if (!allowSystem) return
+      setSystemLoading(true)
+      try {
+        const params = new URLSearchParams()
+        params.set('limit', limit.toString())
+        params.set('offset', offset.toString())
+        if (searchQuery) params.set('search', searchQuery)
+        if (levelFilter !== '__all__') params.set('level', levelFilter)
+        if (sourceFilter !== '__all__') params.set('source', sourceFilter)
+        if (dateRange.from) params.set('startDate', dateRange.from.toISOString())
+        if (dateRange.to) params.set('endDate', endOfDay(dateRange.to).toISOString())
 
-  const fetchAuditLogs = useCallback(async (offset = 0) => {
-    if (!allowAudit) return
-    setAuditLoading(true)
-    try {
-      const params = new URLSearchParams()
-      params.set('limit', limit.toString())
-      params.set('offset', offset.toString())
-      if (searchQuery) params.set('search', searchQuery)
-      if (actionFilter !== '__all__') params.set('action', actionFilter)
-      if (resourceFilter !== '__all__') params.set('resource', resourceFilter)
-      if (resourceIdFilter.trim()) params.set('resourceId', resourceIdFilter.trim())
-      if (dateRange.from) params.set('startDate', dateRange.from.toISOString())
-      if (dateRange.to) params.set('endDate', endOfDay(dateRange.to).toISOString())
-      
-      const res = await api.get(`/api/logs/audit?${params}`)
-      setAuditLogs(res.data.data.logs)
-      setAuditTotal(res.data.data.total)
-      setAuditOffset(offset)
-    } catch {
-      toast.error('Failed to fetch audit logs')
-    } finally {
-      setAuditLoading(false)
-    }
-  }, [allowAudit, searchQuery, actionFilter, resourceFilter, resourceIdFilter, dateRange])
+        const res = await api.get(`/api/logs/system?${params}`)
+        setSystemLogs(res.data.data.logs)
+        setSystemTotal(res.data.data.total)
+        setSystemOffset(offset)
+      } catch {
+        toast.error('Failed to fetch system logs')
+      } finally {
+        setSystemLoading(false)
+      }
+    },
+    [allowSystem, searchQuery, levelFilter, sourceFilter, dateRange],
+  )
+
+  const fetchAuditLogs = useCallback(
+    async (offset = 0) => {
+      if (!allowAudit) return
+      setAuditLoading(true)
+      try {
+        const params = new URLSearchParams()
+        params.set('limit', limit.toString())
+        params.set('offset', offset.toString())
+        if (searchQuery) params.set('search', searchQuery)
+        if (actionFilter !== '__all__') params.set('action', actionFilter)
+        if (resourceFilter !== '__all__') params.set('resource', resourceFilter)
+        if (resourceIdFilter.trim()) params.set('resourceId', resourceIdFilter.trim())
+        if (dateRange.from) params.set('startDate', dateRange.from.toISOString())
+        if (dateRange.to) params.set('endDate', endOfDay(dateRange.to).toISOString())
+
+        const res = await api.get(`/api/logs/audit?${params}`)
+        setAuditLogs(res.data.data.logs)
+        setAuditTotal(res.data.data.total)
+        setAuditOffset(offset)
+      } catch {
+        toast.error('Failed to fetch audit logs')
+      } finally {
+        setAuditLoading(false)
+      }
+    },
+    [allowAudit, searchQuery, actionFilter, resourceFilter, resourceIdFilter, dateRange],
+  )
 
   const fetchStats = useCallback(async () => {
     if (!allowSystem && !allowAudit) return
@@ -307,7 +308,6 @@ export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) 
     }
   }, [allowSystem, allowAudit])
 
-  // Initial fetch
   useEffect(() => {
     if (allowSystem || allowAudit) {
       void fetchStats()
@@ -351,17 +351,19 @@ export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) 
         })
         setSystemTotal((prev) => prev + 1)
         if (log.level === 'error' || log.level === 'fatal') {
-          setSystemStats((stats) => stats
-            ? { ...stats, recentErrors: stats.recentErrors + 1, totalLogs: stats.totalLogs + 1 }
-            : stats)
+          setSystemStats((stats) =>
+            stats
+              ? { ...stats, recentErrors: stats.recentErrors + 1, totalLogs: stats.totalLogs + 1 }
+              : stats,
+          )
         } else if (log.level === 'warn') {
-          setSystemStats((stats) => stats
-            ? { ...stats, recentWarnings: stats.recentWarnings + 1, totalLogs: stats.totalLogs + 1 }
-            : stats)
+          setSystemStats((stats) =>
+            stats
+              ? { ...stats, recentWarnings: stats.recentWarnings + 1, totalLogs: stats.totalLogs + 1 }
+              : stats,
+          )
         } else {
-          setSystemStats((stats) => stats
-            ? { ...stats, totalLogs: stats.totalLogs + 1 }
-            : stats)
+          setSystemStats((stats) => (stats ? { ...stats, totalLogs: stats.totalLogs + 1 } : stats))
         }
       },
     },
@@ -388,24 +390,20 @@ export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) 
         if (levelFilter !== '__all__') params.set('level', levelFilter)
         if (sourceFilter !== '__all__') params.set('source', sourceFilter)
       }
-      
+
       const res = await api.get(`${exportPath}?${params}`, { responseType: 'blob' })
       const blob = new Blob([res.data], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `logs-${effectiveTab}-${format(new Date(), 'yyyy-MM-dd-HHmmss')}.json`
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+      a.download = `logs-${effectiveTab}-${stamp}.json`
       a.click()
       URL.revokeObjectURL(url)
       toast.success('Logs exported successfully')
     } catch {
       toast.error('Failed to export logs')
     }
-  }
-
-  // Cleanup old logs
-  const handleCleanup = () => {
-    setCleanupConfirmOpen(true)
   }
 
   const executeCleanup = async () => {
@@ -425,7 +423,127 @@ export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) 
     }
   }
 
-  // Pagination
+  const systemColumns = useMemo<LedgerColumn<SystemLog>[]>(
+    () => [
+      {
+        id: 'timestamp',
+        header: 'Timestamp',
+        numeric: true,
+        className: 'w-44 whitespace-nowrap',
+        render: (log) => (
+          <span className="text-[0.75rem] text-[var(--ae-text-muted)]">
+            {formatDateTime(log.timestamp, { includeSeconds: true })}
+          </span>
+        ),
+      },
+      {
+        id: 'level',
+        header: 'Level',
+        className: 'w-28',
+        render: (log) => {
+          const meta = LEVEL_META[log.level] ?? LEVEL_META.info
+          return <StatusMark tone={meta.tone} variant="tag" label={meta.label} />
+        },
+      },
+      {
+        id: 'source',
+        header: 'Source',
+        className: 'w-28',
+        render: (log) => (
+          <span className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+            {SOURCE_LABELS[log.source] ?? log.source}
+          </span>
+        ),
+      },
+      {
+        id: 'message',
+        header: 'Message',
+        className: 'max-w-[440px]',
+        render: (log) => (
+          <span className="block truncate font-mono text-[0.8125rem] text-[var(--ae-text-primary)]">
+            {log.message}
+          </span>
+        ),
+      },
+      {
+        id: 'details',
+        header: 'Context',
+        align: 'right',
+        className: 'w-20',
+        render: (log) =>
+          log.context || log.stackTrace ? (
+            <Tag tone="mono">
+              <FileJson size={12} strokeWidth={1.5} aria-hidden="true" />
+              JSON
+            </Tag>
+          ) : null,
+      },
+    ],
+    [],
+  )
+
+  const auditColumns = useMemo<LedgerColumn<AuditLog>[]>(
+    () => [
+      {
+        id: 'timestamp',
+        header: 'Timestamp',
+        numeric: true,
+        className: 'w-44 whitespace-nowrap',
+        render: (log) => (
+          <span className="text-[0.75rem] text-[var(--ae-text-muted)]">
+            {formatDateTime(log.timestamp, { includeSeconds: true })}
+          </span>
+        ),
+      },
+      {
+        id: 'user',
+        header: 'User',
+        render: (log) => (
+          <span className="inline-flex items-center gap-1.5 text-[0.8125rem] text-[var(--ae-text-primary)]">
+            <User size={13} strokeWidth={1.5} className="text-[var(--ae-text-muted)]" aria-hidden="true" />
+            <span>{log.username || 'System'}</span>
+          </span>
+        ),
+      },
+      {
+        id: 'action',
+        header: 'Action',
+        render: (log) => (
+          <Tag tone="neutral" className="capitalize">
+            {log.action}
+          </Tag>
+        ),
+      },
+      {
+        id: 'resource',
+        header: 'Resource',
+        render: (log) => <span className="capitalize text-[0.8125rem]">{log.resource}</span>,
+      },
+      {
+        id: 'details',
+        header: 'Resource ID',
+        className: 'max-w-[200px]',
+        render: (log) => (
+          <span className="block truncate font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
+            {log.resourceId ? `ID: ${log.resourceId}` : '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'ip',
+        header: 'IP address',
+        align: 'right',
+        numeric: true,
+        render: (log) => (
+          <span className="text-[0.75rem] text-[var(--ae-text-muted)]">
+            {log.ipAddress || '—'}
+          </span>
+        ),
+      },
+    ],
+    [],
+  )
+
   const currentTotal = effectiveTab === 'system' ? systemTotal : auditTotal
   const currentOffset = effectiveTab === 'system' ? systemOffset : auditOffset
   const totalPages = Math.ceil(currentTotal / limit)
@@ -447,136 +565,126 @@ export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) 
     } else if (streamConnected) {
       streamStatusLabel = 'Live'
     } else if (streamReconnecting || logStream?.status === 'reconnecting') {
-      streamStatusLabel = 'Reconnecting…'
+      streamStatusLabel = 'Reconnecting'
     } else {
-      streamStatusLabel = 'Connecting…'
+      streamStatusLabel = 'Connecting'
     }
   }
 
   const showManualReconnect =
-    isStreaming && !isPaused && !streamConnected && (streamReconnecting || logStream?.status === 'reconnecting')
+    isStreaming &&
+    !isPaused &&
+    !streamConnected &&
+    (streamReconnecting || logStream?.status === 'reconnecting')
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <h2 className="sr-only">System Logs</h2>
 
-      <MetricStrip
+      <AdminMetricRow
         items={[
-          { key: 'total', label: 'Total Logs', value: systemStats?.totalLogs?.toLocaleString() || 0, icon: Terminal, tone: 'default' },
-          { key: 'errors', label: 'Errors (24h)', value: systemStats?.recentErrors || 0, icon: AlertCircle, tone: 'destructive' },
-          { key: 'warnings', label: 'Warnings (24h)', value: systemStats?.recentWarnings || 0, icon: AlertTriangle, tone: 'warning' },
-          { key: 'actions', label: 'User Actions (24h)', value: auditStats?.recentActions || 0, icon: Activity, tone: 'default' },
+          {
+            key: 'total',
+            label: 'Total logs',
+            value: systemStats?.totalLogs?.toLocaleString('en-US') || 0,
+            icon: Terminal,
+            tone: 'neutral',
+          },
+          {
+            key: 'errors',
+            label: 'Errors (24h)',
+            value: systemStats?.recentErrors || 0,
+            icon: AlertCircle,
+            tone: (systemStats?.recentErrors ?? 0) > 0 ? 'fault' : 'neutral',
+          },
+          {
+            key: 'warnings',
+            label: 'Warnings (24h)',
+            value: systemStats?.recentWarnings || 0,
+            icon: AlertTriangle,
+            tone: (systemStats?.recentWarnings ?? 0) > 0 ? 'warn' : 'neutral',
+          },
+          {
+            key: 'actions',
+            label: 'User actions (24h)',
+            value: auditStats?.recentActions || 0,
+            icon: Activity,
+            tone: 'neutral',
+          },
         ]}
       />
 
-      <Tabs value={effectiveTab} onValueChange={(v) => setActiveTab(v as 'system' | 'audit')}>
-        <TabsList>
-          {allowSystem && (
-            <TabsTrigger value="system" className="gap-2">
-              <Terminal className="h-4 w-4" />
-              System Logs
-            </TabsTrigger>
-          )}
-          {allowAudit && (
-            <TabsTrigger value="audit" className="gap-2">
-              <Activity className="h-4 w-4" />
-              Audit Trail
-            </TabsTrigger>
-          )}
-        </TabsList>
+      <div
+        role="tablist"
+        aria-label="Log stream category"
+        className="inline-flex items-center gap-1 rounded-[var(--ae-radius-seg)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-1"
+      >
+        {allowSystem ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={effectiveTab === 'system'}
+            onClick={() => setActiveTab('system')}
+            className={cn(
+              'relative inline-flex h-8 items-center gap-2 rounded-[var(--ae-radius-sm)] px-3 text-[0.8125rem] font-medium',
+              'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+              effectiveTab === 'system'
+                ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
+                : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
+            )}
+          >
+            <Terminal size={14} strokeWidth={1.5} aria-hidden="true" />
+            <span>System Logs</span>
+            {effectiveTab === 'system' ? <Sightline orientation="horizontal" tone="accent" /> : null}
+          </button>
+        ) : null}
+        {allowAudit ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={effectiveTab === 'audit'}
+            onClick={() => setActiveTab('audit')}
+            className={cn(
+              'relative inline-flex h-8 items-center gap-2 rounded-[var(--ae-radius-sm)] px-3 text-[0.8125rem] font-medium',
+              'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+              effectiveTab === 'audit'
+                ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
+                : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
+            )}
+          >
+            <Activity size={14} strokeWidth={1.5} aria-hidden="true" />
+            <span>Audit Trail</span>
+            {effectiveTab === 'audit' ? <Sightline orientation="horizontal" tone="accent" /> : null}
+          </button>
+        ) : null}
+      </div>
 
-        <TabsContent value="system" className="mt-3">
-          <PanelShell>
-            <PanelToolbar>
-              <div className="flex flex-1 flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-9 h-8 w-[180px]"
-                  />
-                </div>
-                <Select value={levelFilter} onValueChange={setLevelFilter}>
-                  <SelectTrigger className="w-[120px] h-8">
-                    <SelectValue placeholder="Level" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__all__">All Levels</SelectItem>
-                    {Object.entries(levelConfig).map(([key, config]) => (
-                      <SelectItem key={key} value={key}>
-                        <span className="flex items-center gap-2">
-                          <config.icon className="h-4 w-4" />
-                          {config.label}
-                        </span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select value={sourceFilter} onValueChange={setSourceFilter}>
-                  <SelectTrigger className="w-[120px] h-8">
-                    <SelectValue placeholder="Source" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__all__">All Sources</SelectItem>
-                    {Object.entries(sourceConfig).map(([key, config]) => (
-                      <SelectItem key={key} value={key}>
-                        <span className="flex items-center gap-2">
-                          <config.icon className="h-4 w-4" />
-                          {config.label}
-                        </span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button variant="outline" size="sm" className="h-8 w-[180px] justify-start text-left font-normal">
-                      <CalendarIcon className="mr-2 h-4 w-4" />
-                      {dateRange.from ? (
-                        dateRange.to ? (
-                          <>
-                            {format(dateRange.from, 'MMM d')} - {format(dateRange.to, 'MMM d')}
-                          </>
-                        ) : (
-                          format(dateRange.from, 'MMM d, yyyy')
-                        )
-                      ) : (
-                        'Pick date range'
-                      )}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-auto p-0" align="end">
-                    <Calendar
-                      mode="range"
-                      selected={{ from: dateRange.from, to: dateRange.to }}
-                      onSelect={(range) => setDateRange({ from: range?.from, to: range?.to })}
-                      autoFocus
-                    />
-                  </PopoverContent>
-                </Popover>
-              </div>
-              <div className="flex items-center gap-2">
-                {isStreaming && (
-                  <Button
+      {effectiveTab === 'system' && allowSystem ? (
+        <AdminPanel>
+          <AdminPanelHeader
+            title="System logs"
+            actions={
+              <>
+                {isStreaming ? (
+                  <ActionButton
                     variant="ghost"
-                    size="sm"
-                    className="h-7"
+                    size="icon"
+                    className="h-8 w-8"
                     onClick={() => setIsPaused(!isPaused)}
                     title={isPaused ? 'Resume stream' : 'Pause stream'}
+                    aria-label={isPaused ? 'Resume stream' : 'Pause stream'}
                   >
                     {isPaused ? (
-                      <Play className="h-4 w-4" />
+                      <Play size={14} strokeWidth={1.5} aria-hidden="true" />
                     ) : (
-                      <Pause className="h-4 w-4" />
+                      <Pause size={14} strokeWidth={1.5} aria-hidden="true" />
                     )}
-                  </Button>
-                )}
-                <Button
-                  variant={isStreaming ? 'default' : 'outline'}
+                  </ActionButton>
+                ) : null}
+                <ActionButton
+                  variant={isStreaming ? 'primary' : 'outline'}
                   size="sm"
-                  className="h-7 text-xs"
+                  leadingIcon={<Radio size={14} strokeWidth={1.5} />}
                   onClick={() => {
                     const next = !isStreaming
                     setIsStreaming(next)
@@ -590,430 +698,374 @@ export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) 
                   }}
                   title={isStreaming ? 'Disable real-time updates' : 'Enable real-time updates'}
                 >
-                  <Radio className={cn('h-3.5 w-3.5 mr-1.5', isStreaming && !isPaused && streamConnected && 'animate-pulse text-destructive')} />
                   {streamStatusLabel}
-                </Button>
-                {showManualReconnect && (
-                  <Button
+                </ActionButton>
+                {showManualReconnect ? (
+                  <ActionButton
                     variant="outline"
                     size="sm"
-                    className="h-7 text-xs"
+                    leadingIcon={<RefreshCw size={14} strokeWidth={1.5} />}
                     onClick={() => {
                       disconnectNotifiedRef.current = false
                       logStream?.reconnect()
                     }}
                   >
-                    <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
                     Reconnect
-                  </Button>
-                )}
-                <Button variant="outline" size="sm" className="h-7 text-xs" onClick={handleExport}>
-                  <Download className="h-3.5 w-3.5 mr-1.5" />
+                  </ActionButton>
+                ) : null}
+                <ActionButton
+                  variant="outline"
+                  size="sm"
+                  leadingIcon={<Download size={14} strokeWidth={1.5} />}
+                  onClick={() => void handleExport()}
+                >
                   Export
-                </Button>
-                <Button variant="outline" size="sm" className="h-7 text-xs" onClick={handleCleanup}>
-                  <Trash2 className="h-3.5 w-3.5 mr-1.5" />
+                </ActionButton>
+                <ActionButton
+                  variant="outline"
+                  size="sm"
+                  leadingIcon={<Trash2 size={14} strokeWidth={1.5} />}
+                  onClick={() => setCleanupConfirmOpen(true)}
+                >
                   Cleanup
-                </Button>
-                <RefreshButton
+                </ActionButton>
+                <AdminRefreshButton
                   onRefresh={() => fetchSystemLogs(0)}
                   isRefreshing={systemLoading}
                   iconOnly
-                  size="sm"
-                  className="h-7 w-7"
                 />
-              </div>
-            </PanelToolbar>
-            <PanelBody className="p-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-40">Timestamp</TableHead>
-                    <TableHead className="w-[90px]">Level</TableHead>
-                    <TableHead className="w-[90px]">Source</TableHead>
-                    <TableHead>Message</TableHead>
-                    <TableHead className="w-20">Details</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {systemLoading ? (
-                    Array.from({ length: 5 }).map((_, i) => (
-                      <TableRow key={i}>
-                        <TableCell><Skeleton className="h-4 w-28" /></TableCell>
-                        <TableCell><Skeleton className="h-5 w-16" /></TableCell>
-                        <TableCell><Skeleton className="h-4 w-16" /></TableCell>
-                        <TableCell><Skeleton className="h-4 w-full max-w-md" /></TableCell>
-                        <TableCell><Skeleton className="h-5 w-14" /></TableCell>
-                      </TableRow>
-                    ))
-                  ) : systemLogs.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={5} className="py-4 text-center text-muted-foreground">
-                        No logs found
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    systemLogs.map((log) => {
-                      const level = levelConfig[log.level] || levelConfig.info
-                      const source = sourceConfig[log.source] || sourceConfig.system
-                      const LevelIcon = level.icon
-                      const SourceIcon = source.icon
-                      
-                      return (
-                        <TableRow
-                          key={log.id}
-                          className="cursor-pointer"
-                          onClick={() => setSelectedLog(log)}
-                        >
-                          <TableCell className="font-mono text-xs text-muted-foreground">
-                            {format(new Date(log.timestamp), 'MMM d, HH:mm:ss')}
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant="secondary" className={cn('gap-1', level.color)}>
-                              <LevelIcon className="h-3 w-3" />
-                              {level.label}
-                            </Badge>
-                          </TableCell>
-                          <TableCell>
-                            <span className="flex items-center gap-1 text-sm">
-                              <SourceIcon className="h-3 w-3 text-muted-foreground" />
-                              {source.label}
-                            </span>
-                          </TableCell>
-                          <TableCell className="max-w-md truncate font-mono text-sm">
-                            {log.message}
-                          </TableCell>
-                          <TableCell>
-                            {(log.context || log.stackTrace) && (
-                              <Badge variant="outline" className="gap-1">
-                                <FileJson className="h-3 w-3" />
-                              </Badge>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      )
-                    })
-                  )}
-                </TableBody>
-              </Table>
-            </PanelBody>
-          </PanelShell>
-        </TabsContent>
+              </>
+            }
+          />
 
-        <TabsContent value="audit" className="mt-3">
-          <PanelShell>
-            <PanelToolbar>
-              <div className="flex flex-1 flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-9 h-8 w-[180px]"
-                  />
-                </div>
-                <Select value={actionFilter} onValueChange={setActionFilter}>
-                  <SelectTrigger className="w-[120px] h-8">
-                    <SelectValue placeholder="Action" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__all__">All Actions</SelectItem>
-                    <SelectItem value="login">Login</SelectItem>
-                    <SelectItem value="logout">Logout</SelectItem>
-                    <SelectItem value="create">Create</SelectItem>
-                    <SelectItem value="update">Update</SelectItem>
-                    <SelectItem value="delete">Delete</SelectItem>
-                    <SelectItem value="start">Start</SelectItem>
-                    <SelectItem value="stop">Stop</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Select value={resourceFilter} onValueChange={setResourceFilter}>
-                  <SelectTrigger className="min-w-[148px] w-auto h-8">
-                    <SelectValue placeholder="Resource" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {auditResourceOptions.map((resource) => (
-                      <SelectItem key={resource} value={resource}>
-                        {resource === '__all__' ? 'All Resources' : resource}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Input
-                  placeholder="Resource ID"
-                  value={resourceIdFilter}
-                  onChange={(e) => setResourceIdFilter(e.target.value)}
-                  className="h-8 w-40"
-                />
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button variant="outline" size="sm" className="h-8 w-[180px] justify-start text-left font-normal">
-                      <CalendarIcon className="mr-2 h-4 w-4" />
-                      {dateRange.from ? (
-                        dateRange.to ? (
-                          <>
-                            {format(dateRange.from, 'MMM d')} - {format(dateRange.to, 'MMM d')}
-                          </>
-                        ) : (
-                          format(dateRange.from, 'MMM d, yyyy')
-                        )
-                      ) : (
-                        'Pick date range'
-                      )}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-auto p-0" align="end">
-                    <Calendar
-                      mode="range"
-                      selected={{ from: dateRange.from, to: dateRange.to }}
-                      onSelect={(range) => setDateRange({ from: range?.from, to: range?.to })}
-                      autoFocus
-                    />
-                  </PopoverContent>
-                </Popover>
+          <div className="flex flex-wrap items-center gap-2 border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 px-4 py-3">
+            <Field
+              wrapperClassName="w-48"
+              leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+              placeholder="Filter logs"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            <div className="w-36">
+              <SelectField
+                aria-label="Filter log level"
+                value={levelFilter}
+                onValueChange={setLevelFilter}
+                options={LEVEL_OPTIONS}
+              />
+            </div>
+            <div className="w-36">
+              <SelectField
+                aria-label="Filter log source"
+                value={sourceFilter}
+                onValueChange={setSourceFilter}
+                options={SOURCE_OPTIONS}
+              />
+            </div>
+            <Field
+              wrapperClassName="w-36"
+              aria-label="Start date"
+              type="date"
+              value={toDateInputValue(dateRange.from)}
+              onChange={(e) =>
+                setDateRange((prev) => ({
+                  ...prev,
+                  from: e.target.value ? new Date(`${e.target.value}T00:00:00`) : undefined,
+                }))
+              }
+            />
+            <Field
+              wrapperClassName="w-36"
+              aria-label="End date"
+              type="date"
+              value={toDateInputValue(dateRange.to)}
+              onChange={(e) =>
+                setDateRange((prev) => ({
+                  ...prev,
+                  to: e.target.value ? new Date(`${e.target.value}T00:00:00`) : undefined,
+                }))
+              }
+            />
+          </div>
+
+          <AdminPanelBody className="p-0">
+            {systemLoading ? (
+              <div className="space-y-2 p-4">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <SkeletonBlock key={i} className="h-9 w-full" />
+                ))}
               </div>
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" className="h-7 text-xs" onClick={handleExport}>
-                  <Download className="h-3.5 w-3.5 mr-1.5" />
+            ) : (
+              <LedgerTable
+                rows={systemLogs}
+                columns={systemColumns}
+                getRowKey={(log) => log.id}
+                getRowStatus={(log) => (LEVEL_META[log.level] ?? LEVEL_META.info).rowStatus}
+                getRowDegradedLabel={() => undefined}
+                onRowClick={(log) => setSelectedLog(log)}
+                caption="System logs"
+                className="rounded-none border-0"
+                emptyState={
+                  <EmptyView
+                    icon={Terminal}
+                    title="No logs found"
+                    className="rounded-none border-0 py-8"
+                  />
+                }
+              />
+            )}
+          </AdminPanelBody>
+        </AdminPanel>
+      ) : null}
+
+      {effectiveTab === 'audit' && allowAudit ? (
+        <AdminPanel>
+          <AdminPanelHeader
+            title="Audit trail"
+            actions={
+              <>
+                <ActionButton
+                  variant="outline"
+                  size="sm"
+                  leadingIcon={<Download size={14} strokeWidth={1.5} />}
+                  onClick={() => void handleExport()}
+                >
                   Export
-                </Button>
-                <Button variant="outline" size="sm" className="h-7 text-xs" onClick={handleCleanup}>
-                  <Trash2 className="h-3.5 w-3.5 mr-1.5" />
+                </ActionButton>
+                <ActionButton
+                  variant="outline"
+                  size="sm"
+                  leadingIcon={<Trash2 size={14} strokeWidth={1.5} />}
+                  onClick={() => setCleanupConfirmOpen(true)}
+                >
                   Cleanup
-                </Button>
-                <RefreshButton
+                </ActionButton>
+                <AdminRefreshButton
                   onRefresh={() => fetchAuditLogs(0)}
                   isRefreshing={auditLoading}
                   iconOnly
-                  size="sm"
-                  className="h-7 w-7"
                 />
-              </div>
-            </PanelToolbar>
-            <PanelBody className="p-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-40">Timestamp</TableHead>
-                    <TableHead className="w-[100px]">User</TableHead>
-                    <TableHead className="w-[90px]">Action</TableHead>
-                    <TableHead className="w-[100px]">Resource</TableHead>
-                    <TableHead>Details</TableHead>
-                    <TableHead className="w-[100px]">IP</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {auditLoading ? (
-                    Array.from({ length: 5 }).map((_, i) => (
-                      <TableRow key={i}>
-                        <TableCell><Skeleton className="h-4 w-28" /></TableCell>
-                        <TableCell><Skeleton className="h-4 w-20" /></TableCell>
-                        <TableCell><Skeleton className="h-5 w-16" /></TableCell>
-                        <TableCell><Skeleton className="h-4 w-16" /></TableCell>
-                        <TableCell><Skeleton className="h-4 w-full max-w-xs" /></TableCell>
-                        <TableCell><Skeleton className="h-4 w-20" /></TableCell>
-                      </TableRow>
-                    ))
-                  ) : auditLogs.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={6} className="py-4 text-center text-muted-foreground">
-                        No audit logs found
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    auditLogs.map((log) => {
-                      const ActionIcon = actionIcons[log.action] || Activity
-                      
-                      return (
-                        <TableRow
-                          key={log.id}
-                          className="cursor-pointer"
-                          onClick={() => setSelectedLog(log)}
-                        >
-                          <TableCell className="font-mono text-xs text-muted-foreground">
-                            {format(new Date(log.timestamp), 'MMM d, HH:mm:ss')}
-                          </TableCell>
-                          <TableCell>
-                            <span className="flex items-center gap-2">
-                              <User className="h-3 w-3 text-muted-foreground" />
-                              {log.username || 'System'}
-                            </span>
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant="outline" className="gap-1 capitalize">
-                              <ActionIcon className="h-3 w-3" />
-                              {log.action}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="capitalize">{log.resource}</TableCell>
-                          <TableCell className="max-w-xs truncate text-sm text-muted-foreground">
-                            {log.resourceId ? `ID: ${log.resourceId}` : '-'}
-                          </TableCell>
-                          <TableCell className="font-mono text-xs text-muted-foreground">
-                            {log.ipAddress || '-'}
-                          </TableCell>
-                        </TableRow>
-                      )
-                    })
-                  )}
-                </TableBody>
-              </Table>
-            </PanelBody>
-          </PanelShell>
-        </TabsContent>
-      </Tabs>
+              </>
+            }
+          />
 
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">
-            Showing {currentOffset + 1}-{Math.min(currentOffset + limit, currentTotal)} of {currentTotal}
+          <div className="flex flex-wrap items-center gap-2 border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 px-4 py-3">
+            <Field
+              wrapperClassName="w-48"
+              leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+              placeholder="Filter audit trail"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            <div className="w-36">
+              <SelectField
+                aria-label="Filter action"
+                value={actionFilter}
+                onValueChange={setActionFilter}
+                options={ACTION_OPTIONS}
+              />
+            </div>
+            <div className="w-40">
+              <SelectField
+                aria-label="Filter resource"
+                value={resourceFilter}
+                onValueChange={setResourceFilter}
+                options={AUDIT_RESOURCE_OPTIONS}
+              />
+            </div>
+            <Field
+              wrapperClassName="w-40"
+              aria-label="Resource ID"
+              placeholder="Resource ID"
+              value={resourceIdFilter}
+              onChange={(e) => setResourceIdFilter(e.target.value)}
+            />
+          </div>
+
+          <AdminPanelBody className="p-0">
+            {auditLoading ? (
+              <div className="space-y-2 p-4">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <SkeletonBlock key={i} className="h-9 w-full" />
+                ))}
+              </div>
+            ) : (
+              <LedgerTable
+                rows={auditLogs}
+                columns={auditColumns}
+                getRowKey={(log) => log.id}
+                onRowClick={(log) => setSelectedLog(log)}
+                caption="Audit trail"
+                className="rounded-none border-0"
+                emptyState={
+                  <EmptyView
+                    icon={Activity}
+                    title="No audit logs found"
+                    className="rounded-none border-0 py-8"
+                  />
+                }
+              />
+            )}
+          </AdminPanelBody>
+        </AdminPanel>
+      ) : null}
+
+      {totalPages > 1 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[0.8125rem]">
+          <p className="tabular-nums text-[var(--ae-text-muted)]">
+            Showing {currentOffset + 1}–{Math.min(currentOffset + limit, currentTotal)} of{' '}
+            {currentTotal}
           </p>
           <div className="flex items-center gap-2">
-            <Button
+            <ActionButton
               variant="outline"
-              size="sm"
+              size="icon"
+              className="h-8 w-8"
+              aria-label="Previous page"
               onClick={() => handlePageChange(currentPage - 1)}
               disabled={currentPage === 1}
             >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <span className="text-sm">
+              <ChevronLeft size={15} strokeWidth={1.5} aria-hidden="true" />
+            </ActionButton>
+            <span className="tabular-nums text-[var(--ae-text-secondary)]">
               Page {currentPage} of {totalPages}
             </span>
-            <Button
+            <ActionButton
               variant="outline"
-              size="sm"
+              size="icon"
+              className="h-8 w-8"
+              aria-label="Next page"
               onClick={() => handlePageChange(currentPage + 1)}
               disabled={currentPage === totalPages}
             >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
+              <ChevronRight size={15} strokeWidth={1.5} aria-hidden="true" />
+            </ActionButton>
           </div>
         </div>
-      )}
+      ) : null}
 
-      <Dialog open={!!selectedLog} onOpenChange={() => setSelectedLog(null)}>
-        <DialogContent className="max-w-2xl max-h-[80vh] overflow-auto">
-          <DialogHeader>
-            <DialogTitle>Log Details</DialogTitle>
-            <DialogDescription>
-              {selectedLog && format(new Date(selectedLog.timestamp), 'PPpp')}
-            </DialogDescription>
-          </DialogHeader>
-          
-          {selectedLog && (
-            <div className="space-y-4">
-              {'level' in selectedLog ? (
-                <>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <p className="text-sm text-muted-foreground">Level</p>
-                      <Badge className={cn('mt-1', levelConfig[selectedLog.level]?.color)}>
-                        {levelConfig[selectedLog.level]?.label || selectedLog.level}
-                      </Badge>
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">Source</p>
-                      <p className="font-medium capitalize">{selectedLog.source}</p>
-                    </div>
-                    {selectedLog.nodeId && (
-                      <div>
-                        <p className="text-sm text-muted-foreground">Node ID</p>
-                        <p className="font-mono text-sm">{selectedLog.nodeId}</p>
-                      </div>
-                    )}
-                    {selectedLog.serverId && (
-                      <div>
-                        <p className="text-sm text-muted-foreground">Server ID</p>
-                        <p className="font-mono text-sm">{selectedLog.serverId}</p>
-                      </div>
-                    )}
-                  </div>
-                  
-                  <div>
-                    <p className="text-sm text-muted-foreground mb-1">Message</p>
-                    <pre className="p-3 bg-muted rounded-md font-mono text-sm whitespace-pre-wrap">
-                      {selectedLog.message}
+      <VantageModal
+        open={!!selectedLog}
+        onOpenChange={(open) => {
+          if (!open) setSelectedLog(null)
+        }}
+        size="lg"
+        title="Log Details"
+        description={
+          selectedLog ? formatDateTime(selectedLog.timestamp, { includeSeconds: true }) : undefined
+        }
+        footer={
+          <ActionButton variant="outline" size="sm" onClick={() => setSelectedLog(null)}>
+            Close
+          </ActionButton>
+        }
+      >
+        {selectedLog ? (
+          <div className="space-y-4">
+            {'level' in selectedLog ? (
+              <>
+                <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 px-3">
+                  <KeyValueRow
+                    label="Level"
+                    value={
+                      <StatusMark
+                        tone={(LEVEL_META[selectedLog.level] ?? LEVEL_META.info).tone}
+                        variant="tag"
+                        label={(LEVEL_META[selectedLog.level] ?? LEVEL_META.info).label}
+                      />
+                    }
+                  />
+                  <KeyValueRow
+                    label="Source"
+                    value={SOURCE_LABELS[selectedLog.source] ?? selectedLog.source}
+                  />
+                  {selectedLog.nodeId ? (
+                    <KeyValueRow label="Node ID" value={selectedLog.nodeId} mono copyValue={selectedLog.nodeId} />
+                  ) : null}
+                  {selectedLog.serverId ? (
+                    <KeyValueRow label="Server ID" value={selectedLog.serverId} mono copyValue={selectedLog.serverId} />
+                  ) : null}
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="text-[0.8125rem] font-medium text-[var(--ae-text-secondary)]">
+                    Message
+                  </p>
+                  <pre className="whitespace-pre-wrap rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-console)] p-3 font-mono text-[0.8125rem] leading-5 text-[var(--ae-console-text)]">
+                    {selectedLog.message}
+                  </pre>
+                </div>
+
+                {selectedLog.context ? (
+                  <div className="space-y-1.5">
+                    <p className="text-[0.8125rem] font-medium text-[var(--ae-text-secondary)]">
+                      Context
+                    </p>
+                    <pre className="overflow-auto rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-console)] p-3 font-mono text-[0.75rem] leading-5 text-[var(--ae-console-text)]">
+                      {JSON.stringify(selectedLog.context, null, 2)}
                     </pre>
                   </div>
-                  
-                  {selectedLog.context && (
-                    <div>
-                      <p className="text-sm text-muted-foreground mb-1">Context</p>
-                      <pre className="p-3 bg-muted rounded-md font-mono text-xs overflow-auto">
-                        {JSON.stringify(selectedLog.context, null, 2)}
-                      </pre>
-                    </div>
-                  )}
-                  
-                  {selectedLog.stackTrace && (
-                    <div>
-                      <p className="text-sm text-muted-foreground mb-1">Stack Trace</p>
-                      <pre className="p-3 bg-destructive/10 rounded-md font-mono text-xs overflow-auto text-destructive">
-                        {selectedLog.stackTrace}
-                      </pre>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <p className="text-sm text-muted-foreground">User</p>
-                      <p className="font-medium">{selectedLog.username || 'System'}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">Action</p>
-                      <Badge variant="outline" className="capitalize mt-1">{selectedLog.action}</Badge>
-                    </div>
-                    <div>
-                      <p className="text-sm text-muted-foreground">Resource</p>
-                      <p className="font-medium capitalize">{selectedLog.resource}</p>
-                    </div>
-                    {selectedLog.resourceId && (
-                      <div>
-                        <p className="text-sm text-muted-foreground">Resource ID</p>
-                        <p className="font-mono text-sm">{selectedLog.resourceId}</p>
-                      </div>
-                    )}
-                    {selectedLog.ipAddress && (
-                      <div>
-                        <p className="text-sm text-muted-foreground">IP Address</p>
-                        <p className="font-mono text-sm">{selectedLog.ipAddress}</p>
-                      </div>
-                    )}
-                  </div>
-                  
-                  {selectedLog.userAgent && (
-                    <div>
-                      <p className="text-sm text-muted-foreground mb-1">User Agent</p>
-                      <p className="text-sm text-muted-foreground">{selectedLog.userAgent}</p>
-                    </div>
-                  )}
-                  
-                  {selectedLog.details && (
-                    <div>
-                      <p className="text-sm text-muted-foreground mb-1">Details</p>
-                      <pre className="p-3 bg-muted rounded-md font-mono text-xs overflow-auto">
-                        {JSON.stringify(selectedLog.details, null, 2)}
-                      </pre>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+                ) : null}
 
-      <ConfirmDialog
+                {selectedLog.stackTrace ? (
+                  <div className="space-y-1.5">
+                    <p className="text-[0.8125rem] font-medium text-[var(--ae-status-fault)]">
+                      Stack trace
+                    </p>
+                    <pre className="overflow-auto rounded-[var(--ae-radius-sm)] border border-[var(--ae-status-fault)] bg-[var(--ae-status-fault-soft)] p-3 font-mono text-[0.75rem] leading-5 text-[var(--ae-status-fault-soft-fg)]">
+                      {selectedLog.stackTrace}
+                    </pre>
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 px-3">
+                  <KeyValueRow label="User" value={selectedLog.username || 'System'} />
+                  <KeyValueRow label="Action" value={selectedLog.action} />
+                  <KeyValueRow label="Resource" value={selectedLog.resource} />
+                  {selectedLog.resourceId ? (
+                    <KeyValueRow label="Resource ID" value={selectedLog.resourceId} mono copyValue={selectedLog.resourceId} />
+                  ) : null}
+                  {selectedLog.ipAddress ? (
+                    <KeyValueRow label="IP address" value={selectedLog.ipAddress} mono copyValue={selectedLog.ipAddress} />
+                  ) : null}
+                </div>
+
+                {selectedLog.userAgent ? (
+                  <div className="space-y-1">
+                    <p className="text-[0.8125rem] font-medium text-[var(--ae-text-secondary)]">
+                      User agent
+                    </p>
+                    <p className="text-[0.8125rem] text-[var(--ae-text-muted)]">
+                      {selectedLog.userAgent}
+                    </p>
+                  </div>
+                ) : null}
+
+                {selectedLog.details ? (
+                  <div className="space-y-1.5">
+                    <p className="text-[0.8125rem] font-medium text-[var(--ae-text-secondary)]">
+                      Details
+                    </p>
+                    <pre className="overflow-auto rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-console)] p-3 font-mono text-[0.75rem] leading-5 text-[var(--ae-console-text)]">
+                      {JSON.stringify(selectedLog.details, null, 2)}
+                    </pre>
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+        ) : null}
+      </VantageModal>
+
+      <ConfirmModal
         open={cleanupConfirmOpen}
         onOpenChange={setCleanupConfirmOpen}
         title="Delete old logs?"
         description="Delete logs older than 30 days? This cannot be undone."
         confirmLabel="Delete logs"
-        variant="destructive"
+        destructive
         onConfirm={() => void executeCleanup()}
       />
     </div>

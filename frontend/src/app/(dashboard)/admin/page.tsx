@@ -2,14 +2,6 @@
 
 import { Suspense, useState, useEffect, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
-import { useAuthStore } from '@/stores/auth'
-import { usePermission } from '@/hooks/use-permission'
-import { useSessionTab } from '@/hooks/use-session-tab'
-import { ADMIN_TABS, type AdminTabId } from '@/components/layout/navigation-config'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
-import { cn } from '@/lib/utils'
-import { toast } from 'sonner'
 import {
   Activity,
   Palette,
@@ -27,8 +19,23 @@ import {
   Bell,
   CalendarClock,
   DownloadCloud,
+  type LucideIcon,
 } from 'lucide-react'
-import { PageHeader } from '@/components/shell'
+import { toast } from 'sonner'
+import { useAuthStore } from '@/stores/auth'
+import { usePermission } from '@/hooks/use-permission'
+import { useSessionTab } from '@/hooks/use-session-tab'
+import { ADMIN_TABS, type AdminTabId } from '@/components/layout/navigation-config'
+import { cn } from '@/lib/utils'
+import {
+  ContextRail,
+  ContextRailSlot,
+  PageBand,
+  SelectField,
+  Sightline,
+  SkeletonBlock,
+  type ContextRailSection,
+} from '@/ui'
 import {
   OverviewTab,
   BrandingTab,
@@ -58,41 +65,75 @@ import {
   type ServerDefaultSettings,
 } from './_components'
 
-const tabIcons: Record<AdminTabId, typeof Activity> = {
-  overview: Activity,
-  branding: Palette,
-  mail: Mail,
-  notifications: Bell,
-  schedules: CalendarClock,
-  security: Shield,
-  roles: Users,
-  servers: Server,
-  plugins: Puzzle,
-  nodes: Network,
-  updates: DownloadCloud,
-  'api-keys': Key,
-  jobs: Boxes,
-  logs: ScrollText,
-  health: HeartPulse,
-  backup: FileJson,
+type TabId = AdminTabId
+
+interface AdminTabMeta {
+  id: TabId
+  label: string
+  icon: LucideIcon
 }
 
-const navItems = ADMIN_TABS.map((tab) => ({
-  ...tab,
-  icon: tabIcons[tab.id],
-}))
+interface AdminGroupDefinition {
+  id: string
+  title: string
+  items: readonly AdminTabMeta[]
+}
 
-type TabId = AdminTabId
+const ADMIN_GROUPS: readonly AdminGroupDefinition[] = [
+  {
+    id: 'cluster',
+    title: 'Cluster',
+    items: [
+      { id: 'overview', label: 'Overview', icon: Activity },
+      { id: 'health', label: 'Health', icon: HeartPulse },
+      { id: 'updates', label: 'Updates', icon: DownloadCloud },
+      { id: 'jobs', label: 'Jobs', icon: Boxes },
+    ],
+  },
+  {
+    id: 'operations',
+    title: 'Operations',
+    items: [
+      { id: 'plugins', label: 'Plugins', icon: Puzzle },
+      { id: 'notifications', label: 'Notifications', icon: Bell },
+      { id: 'schedules', label: 'Schedules', icon: CalendarClock },
+      { id: 'backup', label: 'Backups', icon: FileJson },
+      { id: 'logs', label: 'Logs', icon: ScrollText },
+    ],
+  },
+  {
+    id: 'access-security',
+    title: 'Access & security',
+    items: [
+      { id: 'roles', label: 'Roles', icon: Users },
+      { id: 'api-keys', label: 'API keys', icon: Key },
+      { id: 'security', label: 'Security', icon: Shield },
+    ],
+  },
+  {
+    id: 'platform',
+    title: 'Platform',
+    items: [
+      { id: 'servers', label: 'Server defaults', icon: Server },
+      { id: 'nodes', label: 'Node defaults', icon: Network },
+      { id: 'mail', label: 'Mail', icon: Mail },
+      { id: 'branding', label: 'Branding', icon: Palette },
+    ],
+  },
+]
+
+const permissionsByTabId = new Map<TabId, readonly string[]>(
+  ADMIN_TABS.map((tab) => [tab.id, tab.permissions]),
+)
 
 function AdminPageSkeleton() {
   return (
-    <div className="space-y-3 py-8">
-      <Skeleton className="h-7 w-48" />
-      <Skeleton className="h-4 w-72" />
-      <div className="flex gap-4 pt-4">
-        <Skeleton className="h-64 w-48 hidden lg:block" />
-        <Skeleton className="h-64 flex-1" />
+    <div className="space-y-4 py-4">
+      <div className="space-y-2">
+        <SkeletonBlock className="h-7 w-44" />
+        <SkeletonBlock className="h-4 w-72" />
       </div>
+      <SkeletonBlock className="h-64 w-full" radius="md" />
     </div>
   )
 }
@@ -121,9 +162,21 @@ function SystemConfigurationContent() {
     || canUpdateNodes
     || canManageAllApiKeys
 
-  const visibleNavItems = useMemo(
-    () => navItems.filter((item) => item.permissions.some((permission) => checkPermission(permission))),
+  const visibleGroups = useMemo(
+    () =>
+      ADMIN_GROUPS.map((group) => ({
+        ...group,
+        items: group.items.filter((item) => {
+          const perms = permissionsByTabId.get(item.id) ?? []
+          return perms.some((permission) => checkPermission(permission))
+        }),
+      })).filter((group) => group.items.length > 0),
     [checkPermission],
+  )
+
+  const visibleNavItems = useMemo(
+    () => visibleGroups.flatMap((group) => group.items),
+    [visibleGroups],
   )
 
   const visibleTabIds = useMemo(
@@ -156,10 +209,10 @@ function SystemConfigurationContent() {
     security?: Partial<SecuritySettings>
     serverDefaults?: Partial<ServerDefaultSettings>
   }) => {
-    if (data.branding) setBranding(prev => ({ ...prev, ...data.branding }))
-    if (data.mail) setMail(prev => ({ ...prev, ...data.mail }))
-    if (data.security) setSecurity(prev => ({ ...prev, ...data.security }))
-    if (data.serverDefaults) setServerDefaults(prev => ({ ...prev, ...data.serverDefaults }))
+    if (data.branding) setBranding((prev) => ({ ...prev, ...data.branding }))
+    if (data.mail) setMail((prev) => ({ ...prev, ...data.mail }))
+    if (data.security) setSecurity((prev) => ({ ...prev, ...data.security }))
+    if (data.serverDefaults) setServerDefaults((prev) => ({ ...prev, ...data.serverDefaults }))
   }
 
   useEffect(() => {
@@ -168,6 +221,38 @@ function SystemConfigurationContent() {
       toast.error("You don't have permission to access administration settings.")
     }
   }, [user, hasAnyAdminAccess, router])
+
+  const railSections: ContextRailSection[] = useMemo(
+    () =>
+      visibleGroups.map((group) => ({
+        id: group.id,
+        title: group.title,
+        items: group.items.map((item) => ({
+          id: item.id,
+          label: item.label,
+          icon: item.icon,
+          active: effectiveActiveTab === item.id,
+          onClick: () => setActiveTab(item.id),
+        })),
+      })),
+    [visibleGroups, effectiveActiveTab, setActiveTab],
+  )
+
+  const mobileSelectOptions = useMemo(
+    () =>
+      visibleGroups.flatMap((group) =>
+        group.items.map((item) => ({
+          value: item.id,
+          label: `${group.title} — ${item.label}`,
+        })),
+      ),
+    [visibleGroups],
+  )
+
+  const contextRailNode = useMemo(
+    () => <ContextRail title="Administration" sections={railSections} />,
+    [railSections],
+  )
 
   if (!hasAnyAdminAccess) {
     return <AdminPageSkeleton />
@@ -233,47 +318,61 @@ function SystemConfigurationContent() {
 
   return (
     <SettingsProvider>
+      {/* Mount ONE grouped 224px ContextRail into the VantageDeck shell (zero double sidebar) */}
+      <ContextRailSlot>{contextRailNode}</ContextRailSlot>
+
       <div className="space-y-4 pb-16">
-        <PageHeader
+        <PageBand
           title="Administration"
-          description="Configure platform settings, security, and operational health."
+          description="Configure platform defaults, security policy, and operational health"
+          className="pb-2"
         />
 
-        <div className="flex flex-col lg:flex-row gap-4 min-h-[calc(100vh-14rem)]">
-          <aside className="lg:w-52 shrink-0">
-            <div className="sticky top-6">
-              <nav className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
-                {visibleNavItems.map((item) => {
-                  const Icon = item.icon
-                  const isActive = effectiveActiveTab === item.id
+        {/* Mobile (<1024px) accessible section picker with >=44px touch targets */}
+        <div
+          data-testid="admin-mobile-nav"
+          className="space-y-2.5 lg:hidden"
+        >
+          <SelectField
+            id="admin-section-select"
+            aria-label="Administration section"
+            value={effectiveActiveTab}
+            onValueChange={(value) => handleTabChange(value as TabId)}
+            options={mobileSelectOptions}
+          />
 
-                  return (
-                    <Button
-                      key={item.id}
-                      variant={isActive ? 'secondary' : 'ghost'}
-                      size="sm"
-                      className={cn(
-                        'justify-start h-8 px-2.5 shrink-0',
-                        isActive && 'bg-secondary border-l-2 border-primary lg:rounded-l-none',
-                      )}
-                      onClick={() => handleTabChange(item.id)}
-                    >
-                      <Icon className={cn(
-                        'h-3.5 w-3.5 mr-2 shrink-0',
-                        isActive ? 'text-primary' : 'text-muted-foreground',
-                      )} />
-                      <span className="text-sm">{item.label}</span>
-                    </Button>
-                  )
-                })}
-              </nav>
-            </div>
-          </aside>
-
-          <main className="flex-1 min-w-0">
-            {renderTabContent()}
-          </main>
+          <nav
+            aria-label="Administration sections"
+            className="flex items-center gap-1.5 overflow-x-auto pb-1"
+          >
+            {visibleNavItems.map((item) => {
+              const Icon = item.icon
+              const isActive = effectiveActiveTab === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-active={isActive ? 'true' : undefined}
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => handleTabChange(item.id)}
+                  className={cn(
+                    'ae-hit-target relative inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-[var(--ae-radius-sm)] border px-3 text-[0.875rem] font-medium whitespace-nowrap',
+                    'transition-[background-color,color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                    isActive
+                      ? 'border-[var(--ae-border-control)] bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)]'
+                      : 'border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/60 text-[var(--ae-text-secondary)] hover:bg-[var(--ae-bg-elevated)] hover:text-[var(--ae-text-primary)]',
+                  )}
+                >
+                  <Icon size={15} strokeWidth={1.5} aria-hidden="true" className="shrink-0" />
+                  <span>{item.label}</span>
+                  {isActive ? <Sightline orientation="horizontal" tone="accent" /> : null}
+                </button>
+              )
+            })}
+          </nav>
         </div>
+
+        <div className="min-w-0">{renderTabContent()}</div>
       </div>
 
       <SettingsSaveBar />

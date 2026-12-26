@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { JobStatus, ServerStatus, TemplateCategory } from '@aelion/shared'
 import GroupsPage from '@/app/(dashboard)/groups/page'
 import {
@@ -415,11 +415,13 @@ describe('TemplatesPage sync job lifecycle & PluginsTab/HealthTab/BackupTab edge
       queryClient: createFastQueryClient(),
     })
 
-    expect(await screen.findByText('Aelion Aero')).toBeInTheDocument()
-    expect(screen.getByText('GitHub: Rate limited')).toBeInTheDocument()
-    expect(screen.getByText('Coming soon')).toBeInTheDocument()
-    expect(screen.getByText('2.00 MB')).toBeInTheDocument()
-    expect(screen.getByText('512 B')).toBeInTheDocument()
+    const catalogTable = await screen.findByRole('table', { name: /Aelion plugin catalog/i })
+    expect(within(catalogTable).getByText('Aelion Aero')).toBeInTheDocument()
+    expect(within(catalogTable).getByText('GitHub: Rate limited')).toBeInTheDocument()
+    expect(within(catalogTable).getByText('Coming soon')).toBeInTheDocument()
+    const cacheTable = screen.getByRole('table', { name: /Cached plugin versions/i })
+    expect(within(cacheTable).getByText('2 MiB')).toBeInTheDocument()
+    expect(within(cacheTable).getByText('512 B')).toBeInTheDocument()
 
     // Prefetch with processing progress then completed with failedCount > 0
     jobMockState.job = {
@@ -428,7 +430,7 @@ describe('TemplatesPage sync job lifecycle & PluginsTab/HealthTab/BackupTab edge
       progress: 40,
       result: { stage: 'downloading' },
     }
-    fireEvent.click(screen.getByRole('button', { name: 'Prefetch' }))
+    fireEvent.click(within(catalogTable).getByRole('button', { name: 'Prefetch' }))
     expect(await screen.findByText(/Stage: downloading/i)).toBeInTheDocument()
 
     jobMockState.job = {
@@ -443,18 +445,20 @@ describe('TemplatesPage sync job lifecycle & PluginsTab/HealthTab/BackupTab edge
     })
 
     // Delete a cached version via confirm dialog
-    const deleteBtns = screen.getAllByRole('button', { name: 'Delete' })
+    const deleteBtns = within(cacheTable).getAllByRole('button', { name: 'Delete' })
     fireEvent.click(deleteBtns[1]!)
-    expect(await screen.findByText('Delete cached v0.1.9?')).toBeInTheDocument()
-    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' }).pop()!)
+    const deleteDialog = await screen.findByRole('dialog')
+    expect(within(deleteDialog).getByText('Delete cached v0.1.9?')).toBeInTheDocument()
+    fireEvent.click(within(deleteDialog).getByRole('button', { name: 'Delete' }))
     await waitFor(() => {
       expect(toastMocks.success).toHaveBeenCalledWith('Deleted cached v0.1.9')
     })
 
     // Clear unused cache
     fireEvent.click(screen.getByRole('button', { name: 'Clear unused' }))
-    expect(await screen.findByText('Clear unused cache?')).toBeInTheDocument()
-    fireEvent.click(screen.getAllByRole('button', { name: 'Clear unused' }).pop()!)
+    const clearDialog = await screen.findByRole('dialog')
+    expect(within(clearDialog).getByText('Clear unused cache?')).toBeInTheDocument()
+    fireEvent.click(within(clearDialog).getByRole('button', { name: 'Clear unused' }))
     await waitFor(() => {
       expect(toastMocks.success).toHaveBeenCalledWith('Cleared 1 unused version(s); kept v0.2.1')
     })
@@ -487,15 +491,15 @@ describe('TemplatesPage sync job lifecycle & PluginsTab/HealthTab/BackupTab edge
       .mockRejectedValueOnce(new Error('prefetch err'))
       .mockResolvedValueOnce({ data: { data: { jobId: 'job-pre-fail' } } })
     jobMockState.job = null
-    fireEvent.click(screen.getByRole('button', { name: 'Prefetch' }))
+    fireEvent.click(within(catalogTable).getByRole('button', { name: 'Prefetch' }))
     await waitFor(() => {
       expect(toastMocks.error).toHaveBeenCalledWith('Failed to queue plugin prefetch')
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Prefetch' }))
+    fireEvent.click(within(catalogTable).getByRole('button', { name: 'Prefetch' }))
     await waitFor(() => {
       expect(toastMocks.error).toHaveBeenCalledWith('Failed to prefetch plugin JARs')
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Prefetch' }))
+    fireEvent.click(within(catalogTable).getByRole('button', { name: 'Prefetch' }))
     jobMockState.job = { id: 'job-pre-fail', status: JobStatus.FAILED, error: 'GitHub 500' }
     rerender(<PluginsTab enabled />)
     await waitFor(() => {

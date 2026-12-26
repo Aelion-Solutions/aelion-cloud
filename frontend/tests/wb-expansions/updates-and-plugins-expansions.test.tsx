@@ -98,11 +98,12 @@ describe('F5 — Admin UpdatesTab', () => {
 
     expect(await screen.findByText('Aelion Panel')).toBeInTheDocument()
     expect(screen.getByText('Update available: v0.9.0')).toBeInTheDocument()
-    expect(screen.getByText('EU-West-01')).toBeInTheDocument()
-    expect(screen.getByText('US-East-01')).toBeInTheDocument()
+    const matrixTable = screen.getByRole('table', { name: 'Daemon fleet version matrix' })
+    expect(within(matrixTable).getByText('EU-West-01')).toBeInTheDocument()
+    expect(within(matrixTable).getByText('US-East-01')).toBeInTheDocument()
 
     // Offline node update button is disabled
-    const offlineRow = screen.getByText('US-East-01').closest('tr')!
+    const offlineRow = within(matrixTable).getByText('US-East-01').closest('tr')!
     expect(within(offlineRow).getByRole('button', { name: 'Update Daemon' })).toBeDisabled()
 
     // Open Panel update confirmation dialog -> dry-run preview -> confirm
@@ -126,7 +127,7 @@ describe('F5 — Admin UpdatesTab', () => {
     })
 
     // Open Daemon update dialog -> dry-run -> toggle drainFirst -> confirm
-    const onlineRow = screen.getByText('EU-West-01').closest('tr')!
+    const onlineRow = within(matrixTable).getByText('EU-West-01').closest('tr')!
     fireEvent.click(within(onlineRow).getByRole('button', { name: 'Update Daemon' }))
     expect(await screen.findByText('Update Daemon: EU-West-01')).toBeInTheDocument()
 
@@ -280,12 +281,13 @@ describe('F7 & R3 — Plugin Updates, Pinning, Rollback, Scope & Drift Inventory
     })
 
     expect(await screen.findByText('1 drifted')).toBeInTheDocument()
-    expect(screen.getByText('AelionAero')).toBeInTheDocument()
-    expect(screen.getByText('AelionSigns')).toBeInTheDocument()
+    const invTable = screen.getByRole('table', { name: 'Fleet plugin JAR inventory' })
+    expect(within(invTable).getByText('AelionAero')).toBeInTheDocument()
+    expect(within(invTable).getByText('AelionSigns')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Drifted only' }))
-    expect(screen.getByText('AelionAero')).toBeInTheDocument()
-    expect(screen.queryByText('AelionSigns')).not.toBeInTheDocument()
+    expect(within(invTable).getByText('AelionAero')).toBeInTheDocument()
+    expect(within(invTable).queryByText('AelionSigns')).not.toBeInTheDocument()
   })
 
   it('triggers Check for Updates, Pin Version, 1-Click Rollback, and Custom Source Rollback', async () => {
@@ -372,7 +374,8 @@ describe('F7 & R3 — Plugin Updates, Pinning, Rollback, Scope & Drift Inventory
 
     // Check for Updates & verify labeled Actions header in catalog table
     fireEvent.click(await screen.findByRole('button', { name: /Check for Updates/i }))
-    expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument()
+    const catalogTable = screen.getByRole('table', { name: 'Aelion plugin catalog' })
+    expect(within(catalogTable).getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument()
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith('/api/plugins/check-updates')
       expect(toastMocks.success).toHaveBeenCalledWith(
@@ -381,7 +384,7 @@ describe('F7 & R3 — Plugin Updates, Pinning, Rollback, Scope & Drift Inventory
     })
 
     // Pin Version dialog -> pick cached v0.6.5 -> Save Pin
-    fireEvent.click(screen.getByRole('button', { name: 'Pin Aelion Aero' }))
+    fireEvent.click(within(catalogTable).getByRole('button', { name: 'Pin Aelion Aero' }))
     const pinDialog = await screen.findByRole('dialog')
     fireEvent.click(within(pinDialog).getByRole('button', { name: 'v0.6.5' }))
     fireEvent.click(within(pinDialog).getByRole('button', { name: 'Save Pin' }))
@@ -392,7 +395,7 @@ describe('F7 & R3 — Plugin Updates, Pinning, Rollback, Scope & Drift Inventory
     })
 
     // Rollback dialog -> Confirm Rollback with rolloutAffectedGroups: true
-    fireEvent.click(screen.getByRole('button', { name: 'Rollback Aelion Aero' }))
+    fireEvent.click(within(catalogTable).getByRole('button', { name: 'Rollback Aelion Aero' }))
     const rbDialog = await screen.findByRole('dialog')
     fireEvent.click(within(rbDialog).getByRole('button', { name: 'Confirm Rollback' }))
     await waitFor(() => {
@@ -403,7 +406,8 @@ describe('F7 & R3 — Plugin Updates, Pinning, Rollback, Scope & Drift Inventory
     })
 
     // Custom source rollback button
-    const customRbBtn = screen.getByRole('button', { name: 'Rollback My Plugin' })
+    const customTable = screen.getByRole('table', { name: 'Custom plugin sources' })
+    const customRbBtn = within(customTable).getByRole('button', { name: 'Rollback My Plugin' })
     fireEvent.click(customRbBtn)
     const customRbDialog = await screen.findByRole('dialog')
     fireEvent.click(within(customRbDialog).getByRole('button', { name: 'Confirm Rollback' }))
@@ -437,6 +441,7 @@ describe('F7 & R3 — Plugin Updates, Pinning, Rollback, Scope & Drift Inventory
     renderWithProviders(<CustomSourcesSection enabled />, {
       queryClient: createFastQueryClient(),
     })
-    expect(await screen.findByText('Scoped (LOBBY)')).toBeInTheDocument()
+    const customTable = await screen.findByRole('table', { name: 'Custom plugin sources' })
+    expect(within(customTable).getByText('Scoped (LOBBY)')).toBeInTheDocument()
   })
 })

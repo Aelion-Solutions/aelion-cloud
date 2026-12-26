@@ -1,8 +1,8 @@
 'use client'
 
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { WifiOff, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { ActionButton, InlineNotice } from '@/ui'
 
 interface BackendOfflineNoticeProps {
   onRetry?: () => void
@@ -10,28 +10,36 @@ interface BackendOfflineNoticeProps {
   className?: string
 }
 
-export function BackendOfflineNotice({ onRetry, isRetrying, className }: BackendOfflineNoticeProps) {
+export function BackendOfflineNotice({
+  onRetry,
+  isRetrying = false,
+  className,
+}: BackendOfflineNoticeProps) {
   return (
-    <Alert variant="destructive" className={className}>
-      <WifiOff className="h-4 w-4" />
-      <AlertTitle>Server Unavailable</AlertTitle>
-      <AlertDescription className="flex items-center justify-between">
-        <span>
-          Unable to connect to the server. Settings cannot be loaded or saved until the connection is restored.
-        </span>
-        {onRetry && (
-          <Button 
-            variant="outline" 
-            size="sm" 
+    <InlineNotice
+      tone="fault"
+      title="Server unavailable"
+      description="Unable to connect to the control plane — settings cannot be loaded or saved until the connection is restored"
+      className={className}
+      action={
+        onRetry ? (
+          <ActionButton
+            variant="outline"
+            size="sm"
             onClick={onRetry}
             disabled={isRetrying}
-            className="ml-4 shrink-0"
+            leadingIcon={
+              <RefreshCw
+                size={14}
+                strokeWidth={1.5}
+                className={cn(isRetrying ? 'animate-spin' : undefined)}
+              />
+            }
           >
-            <RefreshCw className={`mr-2 h-4 w-4 ${isRetrying ? 'animate-spin' : ''}`} />
             Retry
-          </Button>
-        )}
-      </AlertDescription>
-    </Alert>
+          </ActionButton>
+        ) : undefined
+      }
+    />
   )
 }

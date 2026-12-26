@@ -54,7 +54,7 @@ describe('PermissionChecklist search regression and interactions', () => {
       />,
     )
 
-    const searchInput = screen.getByPlaceholderText('Search permissions or categories...')
+    const searchInput = screen.getByPlaceholderText('Search permissions or categories')
 
     // Search matching a specific permission auto-expands its category without looping
     fireEvent.change(searchInput, { target: { value: 'console' } })
@@ -70,7 +70,7 @@ describe('PermissionChecklist search regression and interactions', () => {
     // Search matching nothing displays the empty search message
     fireEvent.change(searchInput, { target: { value: 'nonexistent-perm-xyz' } })
     expect(screen.getByText('0 matching')).toBeInTheDocument()
-    expect(screen.getByText('No permissions match your search.')).toBeInTheDocument()
+    expect(screen.getByText('No permissions match your search')).toBeInTheDocument()
 
     // Clearing search restores full list and hides matching badge
     fireEvent.change(searchInput, { target: { value: '' } })

@@ -103,10 +103,11 @@ describe('PluginsTab local cache', () => {
     renderWithProviders(<PluginsTab enabled />)
 
     expect(await screen.findByText('Local cache')).toBeInTheDocument()
-    expect(screen.getByText('v0.5.0')).toBeInTheDocument()
-    expect(screen.getByText('v0.4.0')).toBeInTheDocument()
-    expect(screen.getByText('v0.2.1')).toBeInTheDocument()
-    expect(screen.getByText('Active')).toBeInTheDocument()
+    const cacheTable = screen.getByRole('table', { name: 'Cached plugin versions' })
+    expect(within(cacheTable).getByText('v0.5.0')).toBeInTheDocument()
+    expect(within(cacheTable).getByText('v0.4.0')).toBeInTheDocument()
+    expect(within(cacheTable).getByText('v0.2.1')).toBeInTheDocument()
+    expect(within(cacheTable).getByText('Active')).toBeInTheDocument()
 
     expect(screen.queryByText('Remote assets')).not.toBeInTheDocument()
     expect(screen.queryByText('Cached JAR files')).not.toBeInTheDocument()
@@ -120,13 +121,14 @@ describe('PluginsTab local cache', () => {
     })
 
     renderWithProviders(<PluginsTab enabled />)
-    expect(await screen.findByText('v0.2.1')).toBeInTheDocument()
+    const cacheTable = await screen.findByRole('table', { name: 'Cached plugin versions' })
+    expect(within(cacheTable).getByText('v0.2.1')).toBeInTheDocument()
 
-    const row = screen.getByText('v0.2.1').closest('tr')
+    const row = within(cacheTable).getByText('v0.2.1').closest('tr')
     expect(row).toBeTruthy()
     fireEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Delete' }))
 
-    const dialog = await screen.findByRole('alertdialog')
+    const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
     await waitFor(() => {
@@ -139,16 +141,17 @@ describe('PluginsTab local cache', () => {
     mockCatalog()
 
     renderWithProviders(<PluginsTab enabled />)
-    expect(await screen.findByText('v0.4.0')).toBeInTheDocument()
+    const cacheTable = await screen.findByRole('table', { name: 'Cached plugin versions' })
+    expect(within(cacheTable).getByText('v0.4.0')).toBeInTheDocument()
 
-    const row = screen.getByText('v0.4.0').closest('tr')
+    const row = within(cacheTable).getByText('v0.4.0').closest('tr')
     fireEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Delete' }))
 
-    const dialog = await screen.findByRole('alertdialog')
+    const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
     await waitFor(() => {
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
     expect(apiMocks.delete).not.toHaveBeenCalled()
   })
@@ -170,7 +173,7 @@ describe('PluginsTab local cache', () => {
     expect(await screen.findByRole('button', { name: 'Clear unused' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear unused' }))
-    const dialog = await screen.findByRole('alertdialog')
+    const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Clear unused' }))
 
     await waitFor(() => {
@@ -198,7 +201,7 @@ describe('PluginsTab local cache', () => {
 
     renderWithProviders(<PluginsTab enabled />)
     fireEvent.click(await screen.findByRole('button', { name: 'Clear unused' }))
-    const dialog = await screen.findByRole('alertdialog')
+    const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Clear unused' }))
 
     await waitFor(() => {
@@ -221,7 +224,7 @@ describe('PluginsTab local cache', () => {
 
     renderWithProviders(<PluginsTab enabled />)
     fireEvent.click(await screen.findByRole('button', { name: 'Clear all' }))
-    const dialog = await screen.findByRole('alertdialog')
+    const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Clear all' }))
 
     await waitFor(() => {
@@ -298,7 +301,8 @@ describe('PluginsTab local cache', () => {
     })
 
     renderWithProviders(<PluginsTab enabled />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Prefetch' }))
+    const catalogTable = await screen.findByRole('table', { name: 'Aelion plugin catalog' })
+    fireEvent.click(within(catalogTable).getByRole('button', { name: 'Prefetch' }))
 
     await waitFor(() => {
       expect(toastMocks.error).toHaveBeenCalledWith('Prefetch completed with 2 failure(s)')
@@ -372,7 +376,8 @@ describe('PluginsTab local cache', () => {
     })
 
     renderWithProviders(<PluginsTab enabled />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Prefetch' }))
+    const catalogTable = await screen.findByRole('table', { name: 'Aelion plugin catalog' })
+    fireEvent.click(within(catalogTable).getByRole('button', { name: 'Prefetch' }))
 
     await waitFor(() => {
       expect(toastMocks.success).toHaveBeenCalledWith('Cached plugin JARs for v0.5.0')
@@ -437,7 +442,8 @@ describe('PluginsTab local cache', () => {
     })
 
     renderWithProviders(<PluginsTab enabled />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Prefetch' }))
+    const catalogTable = await screen.findByRole('table', { name: 'Aelion plugin catalog' })
+    fireEvent.click(within(catalogTable).getByRole('button', { name: 'Prefetch' }))
 
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith('/api/plugins/aelion/aero/prefetch')
@@ -463,7 +469,8 @@ describe('PluginsTab local cache', () => {
       )
     })
     // Catalog still lists aero versions; assert the Active badge moved to Signs' v0.3.0 row.
-    const active = screen.getByText('Active')
+    const cacheTable = screen.getByRole('table', { name: 'Cached plugin versions' })
+    const active = within(cacheTable).getByText('Active')
     const activeRow = active.closest('tr')
     expect(activeRow).toHaveTextContent('v0.3.0')
     expect(activeRow).not.toHaveTextContent('v0.5.0')

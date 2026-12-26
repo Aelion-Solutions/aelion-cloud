@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { JobStatus, JobType } from '@aelion/shared'
 import { JobsTab } from '@/app/(dashboard)/admin/_components/jobs-tab'
 import { HealthTab } from '@/app/(dashboard)/admin/_components/health-tab'
@@ -82,18 +82,19 @@ describe('Admin JobsTab, HealthTab, and BackupTab', () => {
 
     renderWithProviders(<JobsTab enabled />)
 
-    expect(await screen.findByText('server.start')).toBeInTheDocument()
-    expect(screen.getByText('template.sync')).toBeInTheDocument()
+    const jobsTable = await screen.findByRole('table')
+    expect(within(jobsTable).getByText('server.start')).toBeInTheDocument()
+    expect(within(jobsTable).getByText('template.sync')).toBeInTheDocument()
 
     // Search filters list
-    fireEvent.change(screen.getByPlaceholderText('Search job type...'), {
+    fireEvent.change(screen.getByPlaceholderText('Filter job type'), {
       target: { value: 'server' },
     })
-    expect(screen.queryByText('template.sync')).not.toBeInTheDocument()
-    fireEvent.change(screen.getByPlaceholderText('Search job type...'), { target: { value: '' } })
+    expect(within(jobsTable).queryByText('template.sync')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText('Filter job type'), { target: { value: '' } })
 
     // Open job details dialog for failed job
-    const rows = screen.getAllByRole('row')
+    const rows = within(jobsTable).getAllByRole('row')
     const failedRowBtns = rows[2]!.querySelectorAll('button')
     fireEvent.click(failedRowBtns[0]!)
     expect(await screen.findByText('Job Details')).toBeInTheDocument()
@@ -103,7 +104,7 @@ describe('Admin JobsTab, HealthTab, and BackupTab', () => {
     fireEvent.keyDown(document.body, { key: 'Escape' })
 
     // Cancel pending job
-    const cancelBtn = screen.getByTitle('Cancel job')
+    const cancelBtn = within(jobsTable).getByTitle('Cancel job')
     fireEvent.click(cancelBtn)
     await waitFor(() => {
       expect(apiMocks.delete).toHaveBeenCalledWith('/api/jobs/job-1')
@@ -232,9 +233,9 @@ describe('Admin JobsTab, HealthTab, and BackupTab', () => {
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith('/api/backup/restore', expect.any(Object))
     })
-    expect(toastMocks.success).toHaveBeenCalledWith('Backup restored successfully!')
+    expect(toastMocks.success).toHaveBeenCalledWith('Backup restored successfully')
     expect(toastMocks.info).toHaveBeenCalledWith(
-      'Settings imported! Refresh the page to see changes.',
+      'Settings imported — refresh the page to see changes',
     )
 
     // Invalid JSON file triggers parse error toast

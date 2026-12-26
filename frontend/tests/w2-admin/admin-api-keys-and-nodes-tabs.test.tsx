@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { ApiKeysManagerTab } from '@/app/(dashboard)/admin/_components/api-keys-manager-tab'
 import { NodesTab } from '@/app/(dashboard)/admin/_components/nodes-tab'
 import { DEFAULT_NODE_AUTH } from '@/app/(dashboard)/admin/_components/types'
@@ -98,26 +98,27 @@ describe('Admin ApiKeysManagerTab', () => {
       queryClient: createFastQueryClient(),
     })
 
-    expect(await screen.findByText('CI Deployer')).toBeInTheDocument()
-    expect(screen.getByText('Legacy Sync')).toBeInTheDocument()
-    expect(screen.getByText('Revoked Bot')).toBeInTheDocument()
-    expect(screen.getByText('Brand New')).toBeInTheDocument()
-    expect(screen.getByText('+1')).toBeInTheDocument()
-    expect(screen.getByText('Inactive')).toBeInTheDocument()
-    expect(screen.getAllByText('Expired').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Never Used').length).toBeGreaterThan(0)
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('CI Deployer')).toBeInTheDocument()
+    expect(within(table).getByText('Legacy Sync')).toBeInTheDocument()
+    expect(within(table).getByText('Revoked Bot')).toBeInTheDocument()
+    expect(within(table).getByText('Brand New')).toBeInTheDocument()
+    expect(within(table).getByText('+1')).toBeInTheDocument()
+    expect(within(table).getByText('Inactive')).toBeInTheDocument()
+    expect(within(table).getAllByText('Expired').length).toBeGreaterThan(0)
+    expect(within(table).getAllByText('Never Used').length).toBeGreaterThan(0)
 
     // Search filters rows & empty search notice
     const search = screen.getByPlaceholderText(/Search by name, owner, prefix, or permission/i)
     fireEvent.change(search, { target: { value: 'does-not-exist' } })
-    expect(screen.getByText('No API keys found matching your search.')).toBeInTheDocument()
+    expect(screen.getByText('No API keys found matching your search')).toBeInTheDocument()
     fireEvent.change(search, { target: { value: 'CI Deployer' } })
-    expect(screen.getByText('CI Deployer')).toBeInTheDocument()
-    expect(screen.queryByText('Legacy Sync')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('table')).getByText('CI Deployer')).toBeInTheDocument()
+    expect(within(screen.getByRole('table')).queryByText('Legacy Sync')).not.toBeInTheDocument()
     fireEvent.change(search, { target: { value: '' } })
 
     // Open details dialog on first row
-    const rows = screen.getAllByRole('row')
+    const rows = within(screen.getByRole('table')).getAllByRole('row')
     const firstRowBtns = rows[1]!.querySelectorAll('button')
     fireEvent.click(firstRowBtns[0]!)
     expect(await screen.findByText('API Key Details')).toBeInTheDocument()
@@ -259,7 +260,9 @@ describe('Admin NodesTab', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: /Preview \(Dry Run\)/i }))
     await waitFor(() => {
-      expect(toastMocks.error).toHaveBeenCalledWith('Failed to run orphan cleanup: Daemon timeout')
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        'Failed to run orphan cleanup: Request timed out before the server responded',
+      )
     })
   })
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithProviders } from '../utils/render'
 import { getTestMocks } from '../vitest.mocks'
 import { ensureRadixDomMocks, stubBlobDownload } from './helpers'
@@ -123,8 +123,9 @@ describe('Admin LogsTab', () => {
   it('renders system logs, stats, live stream updates, pause/resume/disconnect, details modal, and pagination', async () => {
     renderWithProviders(<LogsTab enabled />)
 
-    expect(await screen.findByText('Database pool exhausted')).toBeInTheDocument()
-    expect(screen.getByText('Daemon subscribed')).toBeInTheDocument()
+    const sysTable = await screen.findByRole('table')
+    expect(within(sysTable).getByText('Database pool exhausted')).toBeInTheDocument()
+    expect(within(sysTable).getByText('Daemon subscribed')).toBeInTheDocument()
     expect(screen.getByText('Page 1 of 3')).toBeInTheDocument()
     expect(logStreamMocks.enabled).toBe(true)
 
@@ -166,10 +167,10 @@ describe('Admin LogsTab', () => {
       })
     })
 
-    expect(screen.getByText('Live daemon crash')).toBeInTheDocument()
-    expect(screen.getByText('Slow heartbeat')).toBeInTheDocument()
-    expect(screen.getByText('Health probe ok')).toBeInTheDocument()
-    expect(screen.queryByText('Duplicate ignored')).not.toBeInTheDocument()
+    expect(within(sysTable).getByText('Live daemon crash')).toBeInTheDocument()
+    expect(within(sysTable).getByText('Slow heartbeat')).toBeInTheDocument()
+    expect(within(sysTable).getByText('Health probe ok')).toBeInTheDocument()
+    expect(within(sysTable).queryByText('Duplicate ignored')).not.toBeInTheDocument()
 
     // Pause stream -> incoming logs ignored
     fireEvent.click(screen.getByTitle('Pause stream'))
@@ -197,7 +198,7 @@ describe('Admin LogsTab', () => {
     )
 
     // Open system log details dialog
-    fireEvent.click(screen.getByText('Database pool exhausted'))
+    fireEvent.click(within(sysTable).getByText('Database pool exhausted'))
     expect(await screen.findByText('Log Details')).toBeInTheDocument()
     expect(screen.getByText('node-1')).toBeInTheDocument()
     expect(screen.getByText('srv-1')).toBeInTheDocument()
@@ -219,10 +220,11 @@ describe('Admin LogsTab', () => {
   it('filters system logs, exports, cleans up, switches to audit trail, inspects audit details, and handles errors', async () => {
     const { clickSpy } = stubBlobDownload()
     renderWithProviders(<LogsTab enabled />)
-    expect(await screen.findByText('Database pool exhausted')).toBeInTheDocument()
+    const sysTable = await screen.findByRole('table')
+    expect(within(sysTable).getByText('Database pool exhausted')).toBeInTheDocument()
 
     // Search filters incoming streamed log and triggers query
-    const searchInput = screen.getByPlaceholderText('Search...')
+    const searchInput = screen.getByPlaceholderText('Filter logs')
     fireEvent.change(searchInput, { target: { value: 'pool' } })
     await waitFor(() => {
       expect(apiMocks.get).toHaveBeenCalledWith(expect.stringContaining('search=pool'))
@@ -263,8 +265,9 @@ describe('Admin LogsTab', () => {
     fireEvent.mouseDown(auditTab)
     fireEvent.click(auditTab)
 
-    expect(await screen.findByText('203.0.113.10')).toBeInTheDocument()
-    expect(screen.getByText('System')).toBeInTheDocument()
+    const auditTable = await screen.findByRole('table', { name: /Audit trail/i })
+    expect(within(auditTable).getByText('203.0.113.10')).toBeInTheDocument()
+    expect(within(auditTable).getByText('System')).toBeInTheDocument()
 
     // Filter by resourceId
     fireEvent.change(screen.getByPlaceholderText('Resource ID'), { target: { value: 'srv-1' } })
@@ -273,7 +276,8 @@ describe('Admin LogsTab', () => {
     })
 
     // Open audit log details dialog
-    fireEvent.click(screen.getByText('203.0.113.10'))
+    const refreshedAuditTable = await screen.findByRole('table', { name: /Audit trail/i })
+    fireEvent.click(within(refreshedAuditTable).getByText('203.0.113.10'))
     expect(await screen.findByText('Mozilla/5.0 TestBrowser')).toBeInTheDocument()
     expect(screen.getByText(/"memory": 2048/)).toBeInTheDocument()
     fireEvent.keyDown(document.body, { key: 'Escape' })

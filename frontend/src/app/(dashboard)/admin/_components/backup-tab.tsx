@@ -2,19 +2,42 @@
 
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { api, getApiErrorMessage } from '@/lib/api'
-import { PanelShell, PanelToolbar, PanelBody, PanelFooter, PanelNotice } from '@/components/shell'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Label } from '@/components/ui/label'
-import { Download, Upload, AlertTriangle, CheckCircle2, Database, Shield, Users, Server, Package, Layers, Loader2 } from 'lucide-react'
+import {
+  Download,
+  Upload,
+  AlertTriangle,
+  CheckCircle2,
+  Database,
+  Shield,
+  Users,
+  Server,
+  Package,
+  Layers,
+  Loader2,
+} from 'lucide-react'
 import { toast } from 'sonner'
-import type { 
-  BrandingSettings, 
-  SecuritySettings, 
-  ServerDefaultSettings, 
-  MailSettings 
+import { api } from '@/lib/api'
+import { formatDateTime } from '@/lib/format-date'
+import {
+  ActionButton,
+  CheckboxControl,
+  InlineNotice,
+  KeyValueRow,
+  Tag,
+} from '@/ui'
+import type {
+  BrandingSettings,
+  SecuritySettings,
+  ServerDefaultSettings,
+  MailSettings,
 } from './types'
+import {
+  AdminPanel,
+  AdminPanelBody,
+  AdminPanelFooter,
+  AdminPanelHeader,
+  formatAdminError,
+} from './admin-surface'
 
 interface BackupTabProps {
   branding: BrandingSettings
@@ -83,7 +106,7 @@ export function BackupTab(props: BackupTabProps) {
       toast.success('Backup created and downloaded successfully')
     },
     onError: (error: unknown) => {
-      toast.error(getApiErrorMessage(error, 'Failed to create backup'))
+      toast.error(formatAdminError(error, 'Failed to create backup'))
     },
   })
 
@@ -101,51 +124,59 @@ export function BackupTab(props: BackupTabProps) {
       }
     },
     onError: (error: unknown) => {
-      toast.error(getApiErrorMessage(error, 'Failed to validate backup'))
+      toast.error(formatAdminError(error, 'Failed to validate backup'))
       setBackupValidation(null)
     },
   })
 
   const restoreBackupMutation = useMutation({
-    mutationFn: async ({ backup, options }: { backup: BackupValidationResult; options: RestoreOptions }) => {
+    mutationFn: async ({
+      backup,
+      options,
+    }: {
+      backup: BackupValidationResult
+      options: RestoreOptions
+    }) => {
       const { data } = await api.post('/api/backup/restore', { backup, options })
       return data.data
     },
     onSuccess: () => {
-      toast.success('Backup restored successfully!')
+      toast.success('Backup restored successfully')
       setBackupValidation(null)
-      
-      // If only settings were restored, notify to save changes
-      if (restoreOptions.restoreSettings && !restoreOptions.restoreRoles && !restoreOptions.restoreGroups && !restoreOptions.restoreTemplates) {
-        toast.info('Settings imported! Refresh the page to see changes.')
+
+      if (
+        restoreOptions.restoreSettings &&
+        !restoreOptions.restoreRoles &&
+        !restoreOptions.restoreGroups &&
+        !restoreOptions.restoreTemplates
+      ) {
+        toast.info('Settings imported — refresh the page to see changes')
       }
     },
     onError: (error: unknown) => {
-      toast.error(getApiErrorMessage(error, 'Failed to restore backup'))
+      toast.error(formatAdminError(error, 'Failed to restore backup'))
     },
   })
-  
+
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    
+
     try {
       const text = await file.text()
       const backup = JSON.parse(text)
-      
-      // Validate the backup
       validateBackupMutation.mutate(backup)
     } catch {
       toast.error('Failed to parse backup file')
       setBackupValidation(null)
     }
-    
+
     e.target.value = ''
   }
 
   const handleRestore = () => {
     if (!backupValidation || !backupValidation.valid) {
-      toast.error('Please upload and validate a backup file first')
+      toast.error('Upload and validate a backup file first')
       return
     }
 
@@ -156,220 +187,232 @@ export function BackupTab(props: BackupTabProps) {
   }
 
   return (
-    <div className="space-y-3">
-      <h2 className="sr-only">Backup & Restore</h2>
+    <div className="space-y-4">
+      <h2 className="sr-only">Backup and restore</h2>
 
-      <PanelShell>
-        <PanelToolbar>
-          <p className="flex items-center gap-2 text-sm font-medium">
-            <Download className="h-4 w-4" />
-            Create Full Backup
-          </p>
-        </PanelToolbar>
-        <PanelBody className="space-y-3">
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5">
-              <Shield className="h-3.5 w-3.5" /> Settings
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Users className="h-3.5 w-3.5" /> Roles
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Server className="h-3.5 w-3.5" /> Nodes
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Package className="h-3.5 w-3.5" /> Templates
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Layers className="h-3.5 w-3.5" /> Groups
-            </span>
+      <AdminPanel>
+        <AdminPanelHeader icon={Download} title="Create Full Backup" />
+        <AdminPanelBody className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {[
+              { icon: Shield, label: 'Settings' },
+              { icon: Users, label: 'Roles' },
+              { icon: Server, label: 'Nodes' },
+              { icon: Package, label: 'Templates' },
+              { icon: Layers, label: 'Groups' },
+            ].map(({ icon: Icon, label }) => (
+              <Tag key={label} tone="neutral">
+                <Icon size={13} strokeWidth={1.5} aria-hidden="true" />
+                <span>{label}</span>
+              </Tag>
+            ))}
           </div>
-          <PanelNotice variant="warning">
-            <strong>Security:</strong> Passwords, auth tokens, and other sensitive data are automatically excluded from backups.
-          </PanelNotice>
-        </PanelBody>
-        <PanelFooter>
-          <Button 
-            onClick={() => createBackupMutation.mutate()}
-            disabled={createBackupMutation.isPending}
+          <InlineNotice
+            tone="warn"
+            title="Credentials excluded"
+            description="Passwords, auth tokens, and other sensitive secrets are automatically excluded from backup archives"
+          />
+        </AdminPanelBody>
+        <AdminPanelFooter>
+          <ActionButton
+            variant="primary"
             size="sm"
+            loading={createBackupMutation.isPending}
+            leadingIcon={<Download size={14} strokeWidth={1.5} />}
+            onClick={() => createBackupMutation.mutate()}
           >
-            {createBackupMutation.isPending ? (
-              <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Creating Backup...</>
-            ) : (
-              <><Download className="mr-2 h-4 w-4" /> Download Backup (.aebak)</>
-            )}
-          </Button>
-        </PanelFooter>
-      </PanelShell>
-      
-      <PanelShell>
-        <PanelToolbar>
-          <p className="flex items-center gap-2 text-sm font-medium">
-            <Upload className="h-4 w-4" />
-            Restore from Backup
-          </p>
-        </PanelToolbar>
-        <PanelBody className="space-y-3">
-          <div className="border-2 border-dashed rounded-lg p-4 text-center">
+            {createBackupMutation.isPending ? 'Creating backup' : 'Download Backup (.aebak)'}
+          </ActionButton>
+        </AdminPanelFooter>
+      </AdminPanel>
+
+      <AdminPanel>
+        <AdminPanelHeader icon={Upload} title="Restore from backup" />
+        <AdminPanelBody className="space-y-4">
+          <div className="rounded-[var(--ae-radius-md)] border border-dashed border-[var(--ae-border-control)] bg-[var(--ae-bg-recessed)]/40 p-5 text-center">
             <input
               type="file"
               accept=".aebak,.aecnf,.json"
               className="hidden"
               id="restore-file"
-              onChange={handleFileSelect}
+              onChange={(e) => void handleFileSelect(e)}
               disabled={validateBackupMutation.isPending || restoreBackupMutation.isPending}
             />
             <label
               htmlFor="restore-file"
-              className="cursor-pointer flex flex-col items-center gap-1.5"
+              className="flex cursor-pointer flex-col items-center gap-1.5"
             >
               {validateBackupMutation.isPending ? (
-                <Loader2 className="h-7 w-7 animate-spin text-muted-foreground" />
+                <Loader2
+                  size={24}
+                  strokeWidth={1.5}
+                  className="animate-spin text-[var(--ae-text-muted)]"
+                  aria-hidden="true"
+                />
               ) : backupValidation ? (
-                <CheckCircle2 className="h-7 w-7 text-success" />
+                <CheckCircle2
+                  size={24}
+                  strokeWidth={1.5}
+                  className="text-[var(--ae-status-live)]"
+                  aria-hidden="true"
+                />
               ) : (
-                <Upload className="h-7 w-7 text-muted-foreground" />
+                <Upload
+                  size={24}
+                  strokeWidth={1.5}
+                  className="text-[var(--ae-text-muted)]"
+                  aria-hidden="true"
+                />
               )}
-              <span className="text-sm font-medium">
-                {backupValidation ? 'Backup loaded and validated' : 'Click to upload backup file'}
+              <span className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                {backupValidation ? 'Backup loaded and validated' : 'Select backup file to upload'}
               </span>
-              <span className="text-xs text-muted-foreground">
+              <span className="text-[0.75rem] text-[var(--ae-text-muted)]">
                 Supports .aebak or .aecnf formats
               </span>
             </label>
           </div>
 
-          {backupValidation && backupValidation.valid && (
-            <div className="space-y-3 rounded-lg border bg-muted/50 p-3">
-              <div className="space-y-2">
-                <h4 className="font-medium text-sm">Backup Information</h4>
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div>
-                    <span className="text-muted-foreground">Exported:</span>{' '}
-                    {new Date(backupValidation.exportedAt).toLocaleString()}
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">By:</span>{' '}
-                    {backupValidation.exportedBy}
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">Version:</span>{' '}
-                    {backupValidation.productVersion || 'Unknown'}
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">Format:</span>{' '}
-                    v{backupValidation.version}
-                  </div>
+          {backupValidation && backupValidation.valid ? (
+            <div className="space-y-4 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 p-4">
+              <div className="space-y-1.5">
+                <h4 className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                  Backup Information
+                </h4>
+                <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] px-3">
+                  <KeyValueRow
+                    label="Exported"
+                    value={formatDateTime(backupValidation.exportedAt, { includeSeconds: true })}
+                    mono
+                  />
+                  <KeyValueRow label="By" value={backupValidation.exportedBy || '—'} />
+                  <KeyValueRow
+                    label="Version"
+                    value={backupValidation.productVersion || 'Unknown'}
+                    mono
+                  />
+                  <KeyValueRow label="Format" value={`v${backupValidation.version}`} mono />
                 </div>
               </div>
 
               <div className="space-y-2">
-                <h4 className="font-medium text-sm">Backup Contents</h4>
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div><Database className="h-3 w-3 inline mr-1" />Settings: {backupValidation.counts.settings}</div>
-                  <div><Users className="h-3 w-3 inline mr-1" />Roles: {backupValidation.counts.roles}</div>
-                  <div><Server className="h-3 w-3 inline mr-1" />Nodes: {backupValidation.counts.nodes}</div>
-                  <div><Package className="h-3 w-3 inline mr-1" />Templates: {backupValidation.counts.templates}</div>
-                  <div><Layers className="h-3 w-3 inline mr-1" />Groups: {backupValidation.counts.groups}</div>
+                <h4 className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                  Backup contents
+                </h4>
+                <div className="flex flex-wrap gap-2">
+                  <Tag tone="mono">
+                    <Database size={12} strokeWidth={1.5} aria-hidden="true" />
+                    Settings: {backupValidation.counts.settings}
+                  </Tag>
+                  <Tag tone="mono">
+                    <Users size={12} strokeWidth={1.5} aria-hidden="true" />
+                    Roles: {backupValidation.counts.roles}
+                  </Tag>
+                  <Tag tone="mono">
+                    <Server size={12} strokeWidth={1.5} aria-hidden="true" />
+                    Nodes: {backupValidation.counts.nodes}
+                  </Tag>
+                  <Tag tone="mono">
+                    <Package size={12} strokeWidth={1.5} aria-hidden="true" />
+                    Templates: {backupValidation.counts.templates}
+                  </Tag>
+                  <Tag tone="mono">
+                    <Layers size={12} strokeWidth={1.5} aria-hidden="true" />
+                    Groups: {backupValidation.counts.groups}
+                  </Tag>
                 </div>
               </div>
 
-              {backupValidation.warnings && backupValidation.warnings.length > 0 && (
+              {backupValidation.warnings && backupValidation.warnings.length > 0 ? (
                 <div className="space-y-2">
-                  {backupValidation.warnings.map((warning: string, i: number) => (
-                    <PanelNotice key={i} variant="warning">{warning}</PanelNotice>
+                  {backupValidation.warnings.map((warning, i) => (
+                    <InlineNotice key={i} tone="warn" title={warning} />
                   ))}
                 </div>
-              )}
+              ) : null}
 
-              <div className="space-y-3 pt-2">
-                <Label className="text-sm font-medium">Restore Options</Label>
+              <div className="space-y-2.5">
+                <p className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                  Restore options
+                </p>
                 <div className="space-y-2">
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
-                      id="restore-settings"
-                      checked={restoreOptions.restoreSettings}
-                      onCheckedChange={(checked) =>
-                        setRestoreOptions((prev) => ({ ...prev, restoreSettings: checked as boolean }))
-                      }
-                    />
-                    <label htmlFor="restore-settings" className="text-sm cursor-pointer">
-                      Restore settings (branding, mail, security, server defaults)
-                    </label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
-                      id="restore-roles"
-                      checked={restoreOptions.restoreRoles}
-                      onCheckedChange={(checked) =>
-                        setRestoreOptions((prev) => ({ ...prev, restoreRoles: checked as boolean }))
-                      }
-                      disabled={!backupValidation.counts.roles}
-                    />
-                    <label htmlFor="restore-roles" className="text-sm cursor-pointer">
-                      Restore custom roles ({backupValidation.counts.roles} available)
-                    </label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
-                      id="restore-groups"
-                      checked={restoreOptions.restoreGroups}
-                      onCheckedChange={(checked) =>
-                        setRestoreOptions((prev) => ({ ...prev, restoreGroups: checked as boolean }))
-                      }
-                      disabled={!backupValidation.counts.groups}
-                    />
-                    <label htmlFor="restore-groups" className="text-sm cursor-pointer">
-                      Restore server groups ({backupValidation.counts.groups} available)
-                    </label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
-                      id="restore-templates"
-                      checked={restoreOptions.restoreTemplates}
-                      onCheckedChange={(checked) =>
-                        setRestoreOptions((prev) => ({ ...prev, restoreTemplates: checked as boolean }))
-                      }
-                      disabled={!backupValidation.counts.templates}
-                    />
-                    <label htmlFor="restore-templates" className="text-sm cursor-pointer">
-                      Restore templates - metadata only ({backupValidation.counts.templates} available)
-                    </label>
-                  </div>
+                  <CheckboxControl
+                    id="restore-settings"
+                    label="Restore settings (branding, mail, security, server defaults)"
+                    checked={restoreOptions.restoreSettings}
+                    onCheckedChange={(checked) =>
+                      setRestoreOptions((prev) => ({ ...prev, restoreSettings: checked === true }))
+                    }
+                  />
+                  <CheckboxControl
+                    id="restore-roles"
+                    label={`Restore custom roles (${backupValidation.counts.roles} available)`}
+                    checked={restoreOptions.restoreRoles}
+                    onCheckedChange={(checked) =>
+                      setRestoreOptions((prev) => ({ ...prev, restoreRoles: checked === true }))
+                    }
+                    disabled={!backupValidation.counts.roles}
+                  />
+                  <CheckboxControl
+                    id="restore-groups"
+                    label={`Restore server groups (${backupValidation.counts.groups} available)`}
+                    checked={restoreOptions.restoreGroups}
+                    onCheckedChange={(checked) =>
+                      setRestoreOptions((prev) => ({ ...prev, restoreGroups: checked === true }))
+                    }
+                    disabled={!backupValidation.counts.groups}
+                  />
+                  <CheckboxControl
+                    id="restore-templates"
+                    label={`Restore templates — metadata only (${backupValidation.counts.templates} available)`}
+                    checked={restoreOptions.restoreTemplates}
+                    onCheckedChange={(checked) =>
+                      setRestoreOptions((prev) => ({ ...prev, restoreTemplates: checked === true }))
+                    }
+                    disabled={!backupValidation.counts.templates}
+                  />
                 </div>
               </div>
 
-              <Button 
-                onClick={handleRestore}
-                disabled={restoreBackupMutation.isPending}
+              <ActionButton
+                variant="primary"
                 className="w-full"
+                loading={restoreBackupMutation.isPending}
+                leadingIcon={<Upload size={15} strokeWidth={1.5} />}
+                onClick={handleRestore}
               >
-                {restoreBackupMutation.isPending ? (
-                  <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Restoring...</>
-                ) : (
-                  <><Upload className="mr-2 h-4 w-4" /> Restore Selected Data</>
-                )}
-              </Button>
+                {restoreBackupMutation.isPending ? 'Restoring' : 'Restore Selected Data'}
+              </ActionButton>
             </div>
-          )}
-        </PanelBody>
-      </PanelShell>
-      
-      <PanelShell>
-        <PanelToolbar>
-          <p className="flex items-center gap-2 text-sm font-medium">
-            <AlertTriangle className="h-4 w-4" />
-            Important Notes
-          </p>
-        </PanelToolbar>
-        <PanelBody className="space-y-2">
-          <PanelNotice variant="warning"><strong>Security:</strong> Users and node authentication are never restored from backups for security reasons.</PanelNotice>
-          <PanelNotice variant="warning"><strong>Template Files:</strong> Only template metadata is restored. Template files must be re-uploaded manually.</PanelNotice>
-          <PanelNotice variant="warning"><strong>Atomic Restore:</strong> All selected data is restored in a single transaction. If any part fails, nothing is changed.</PanelNotice>
-          <PanelNotice variant="warning"><strong>Refresh Required:</strong> After restore, refresh the page to see changes in the UI.</PanelNotice>
-        </PanelBody>
-      </PanelShell>
+          ) : null}
+        </AdminPanelBody>
+      </AdminPanel>
+
+      <AdminPanel>
+        <AdminPanelHeader icon={AlertTriangle} title="Important notes" />
+        <AdminPanelBody className="space-y-2">
+          <InlineNotice
+            tone="warn"
+            title="Security boundary"
+            description="Users and node authentication keys are never restored from backups"
+          />
+          <InlineNotice
+            tone="warn"
+            title="Template files"
+            description="Only template metadata is restored — template archives must be re-uploaded manually"
+          />
+          <InlineNotice
+            tone="warn"
+            title="Atomic restore"
+            description="All selected records restore in a single transaction; if any step fails, nothing changes"
+          />
+          <InlineNotice
+            tone="warn"
+            title="Refresh required"
+            description="Reload the browser after restoring to apply imported settings in the interface"
+          />
+        </AdminPanelBody>
+      </AdminPanel>
     </div>
   )
 }
