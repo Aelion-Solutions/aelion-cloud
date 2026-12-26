@@ -17,6 +17,36 @@ interface PlayerRoutes {
     @query groupId?: string,
   ): ApiSuccess<LivePlayersResponse> | ApiError;
 
+  @get
+  @route("/{uuid}/avatar")
+  @summary("Get a crisp 2D Minecraft player head PNG via same-origin Mojang proxy with deterministic offline fallback")
+  getPlayerAvatar(
+    @path uuid: string,
+    @query size?: 8 | 16 | 24 | 32 | 64,
+    @header("If-None-Match") ifNoneMatch?: string,
+  ): {
+    @statusCode statusCode: 200;
+    @header("Content-Type") contentType: "image/png";
+    @header("Cache-Control") cacheControl: string;
+    @header("ETag") etag: string;
+    @header("X-Content-Type-Options") contentTypeOptions: "nosniff";
+    @header("X-Avatar-Source") avatarSource: "mojang" | "fallback";
+    @body body: bytes;
+  } | {
+    @statusCode statusCode: 304;
+    @header("ETag") etag: string;
+    @header("Cache-Control") cacheControl: string;
+    @header("X-Content-Type-Options") contentTypeOptions: "nosniff";
+    @header("X-Avatar-Source") avatarSource: "mojang" | "fallback";
+  } | {
+    @statusCode statusCode: 400;
+    @body body: ApiError;
+  } | {
+    @statusCode statusCode: 429;
+    @header("Retry-After") retryAfter: string;
+    @body body: ApiError;
+  };
+
   @post
   @route("/{uuid}/transfer")
   @useAuth(BearerAuth)
