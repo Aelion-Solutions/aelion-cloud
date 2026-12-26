@@ -231,11 +231,13 @@ func (s *Service) ResolveCachedArtifact(ctx context.Context, packageID, software
 	pin, _ := s.resolvePinnedVersion(ctx, *pkg)
 	release, svcErr := s.fetchRelease(ctx, repo, pin)
 	if svcErr != nil {
-		if offline := s.resolveOfflineBuiltinArtifact(pkg, pin, software, version, kind); offline != nil {
-			s.log.Warn("Upstream plugin release lookup failed; serving cached JAR from disk",
-				"source", "plugins", "packageId", pkg.ID, "version", offline.Version,
-				"filename", offline.Filename, "upstreamError", svcErr.Message, "degradedCacheFallback", true)
-			return offline, nil
+		if shouldUseOfflineFallback(svcErr) {
+			if offline := s.resolveOfflineBuiltinArtifact(pkg, pin, software, version, kind); offline != nil {
+				s.log.Warn("Upstream plugin release lookup failed; serving cached JAR from disk",
+					"source", "plugins", "packageId", pkg.ID, "version", offline.Version,
+					"filename", offline.Filename, "upstreamError", svcErr.Message, "degradedCacheFallback", true)
+				return offline, nil
+			}
 		}
 		return nil, svcErr
 	}
@@ -354,7 +356,9 @@ func (s *Service) fetchReleaseWithToken(ctx context.Context, repo, pin, token st
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return ghRelease{}, common.Err("Failed to parse GitHub release", "AERO_GITHUB_HTTP")
 	}
-	s.setCachedRelease(cacheKey, body)
+	if len(body.Assets) > 0 {
+		s.setCachedRelease(cacheKey, body)
+	}
 	return body, nil
 }
 

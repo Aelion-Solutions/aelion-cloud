@@ -178,7 +178,9 @@ func (s *Service) fetchForgejoRelease(ctx context.Context, src CustomSource, tok
 		if err := json.Unmarshal(raw, &body); err != nil {
 			return ghRelease{}, common.Err("Failed to parse Forgejo release", "FORGEJO_HTTP")
 		}
-		s.setCachedRelease(cacheKey, body)
+		if len(body.Assets) > 0 {
+			s.setCachedRelease(cacheKey, body)
+		}
 		return body, nil
 	}
 	return ghRelease{}, common.Err(fmt.Sprintf("Forgejo Releases HTTP %d", lastStatus), "FORGEJO_HTTP")
@@ -193,11 +195,13 @@ func (s *Service) resolveForgejoArtifact(ctx context.Context, src CustomSource, 
 	packageID := PackageID("custom-" + src.ID)
 	release, svcErr := s.fetchForgejoRelease(ctx, src, token)
 	if svcErr != nil {
-		if offline := s.resolveOfflineCustomArtifact(packageID, src.PinnedVersion, software, prefix); offline != nil {
-			s.log.Warn("Upstream Forgejo release lookup failed; serving cached JAR from disk",
-				"source", "plugins", "sourceId", src.ID, "version", offline.Version,
-				"filename", offline.Filename, "upstreamError", svcErr.Message, "degradedCacheFallback", true)
-			return offline, cleanupPrefix, nil
+		if shouldUseOfflineFallback(svcErr) {
+			if offline := s.resolveOfflineCustomArtifact(packageID, src.PinnedVersion, software, prefix); offline != nil {
+				s.log.Warn("Upstream Forgejo release lookup failed; serving cached JAR from disk",
+					"source", "plugins", "sourceId", src.ID, "version", offline.Version,
+					"filename", offline.Filename, "upstreamError", svcErr.Message, "degradedCacheFallback", true)
+				return offline, cleanupPrefix, nil
+			}
 		}
 		return nil, "", svcErr
 	}
@@ -370,11 +374,13 @@ func (s *Service) resolveMavenArtifact(ctx context.Context, src CustomSource, so
 	packageID := PackageID("custom-" + src.ID)
 	rawVersion, svcErr := s.resolveMavenVersion(ctx, src, groupPath, artifactID, authCfg)
 	if svcErr != nil {
-		if offline := s.resolveOfflineMavenArtifact(packageID, src.PinnedVersion, software, artifactID, src.Classifier); offline != nil {
-			s.log.Warn("Upstream Maven metadata lookup failed; serving cached JAR from disk",
-				"source", "plugins", "sourceId", src.ID, "version", offline.Version,
-				"filename", offline.Filename, "upstreamError", svcErr.Message, "degradedCacheFallback", true)
-			return offline, cleanupPrefix, nil
+		if shouldUseOfflineFallback(svcErr) {
+			if offline := s.resolveOfflineMavenArtifact(packageID, src.PinnedVersion, software, artifactID, src.Classifier); offline != nil {
+				s.log.Warn("Upstream Maven metadata lookup failed; serving cached JAR from disk",
+					"source", "plugins", "sourceId", src.ID, "version", offline.Version,
+					"filename", offline.Filename, "upstreamError", svcErr.Message, "degradedCacheFallback", true)
+				return offline, cleanupPrefix, nil
+			}
 		}
 		return nil, "", svcErr
 	}

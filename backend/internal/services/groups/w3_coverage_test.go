@@ -696,6 +696,8 @@ func TestW3GroupsAdapterEvacuatePurgeProvisionAndRollout(t *testing.T) {
 
 	// 3. NodeLifecycle + PurgeEphemeralGroupServersOnNode / OnOfflineNodes.
 	nl := NewNodeLifecycle(svc)
+	nl.bootGrace = 0
+	nl.offlineArmed["n-off"] = struct{}{}
 	nl.ScheduleEphemeralPurge("n-skp")
 	nl.ScheduleEphemeralPurge("n-skp") // re-arms existing timer
 	if !nl.HasPendingPurge("n-skp") {

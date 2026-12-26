@@ -9,8 +9,23 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins/compat"
 )
+
+func shouldUseOfflineFallback(svcErr *common.ServiceError) bool {
+	if svcErr == nil {
+		return false
+	}
+	switch svcErr.Code {
+	case "AERO_GITHUB_AUTH", "FORGEJO_AUTH", "MAVEN_AUTH",
+		"AERO_RELEASE_NOT_FOUND", "PLUGIN_RELEASE_NOT_FOUND",
+		"PLUGIN_VALIDATION":
+		return false
+	default:
+		return true
+	}
+}
 
 const releaseMetadataTTL = 15 * time.Minute
 

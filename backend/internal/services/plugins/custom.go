@@ -521,11 +521,13 @@ func (s *Service) ResolveCustomArtifact(ctx context.Context, src CustomSource, s
 		packageID := PackageID("custom-" + src.ID)
 		release, svcErr := s.fetchReleaseWithToken(ctx, src.GithubRepo, src.PinnedVersion, token)
 		if svcErr != nil {
-			if offline := s.resolveOfflineCustomArtifact(packageID, src.PinnedVersion, software, prefix); offline != nil {
-				s.log.Warn("Upstream custom GitHub release lookup failed; serving cached JAR from disk",
-					"source", "plugins", "sourceId", src.ID, "version", offline.Version,
-					"filename", offline.Filename, "upstreamError", svcErr.Message, "degradedCacheFallback", true)
-				return offline, cleanupPrefix, nil
+			if shouldUseOfflineFallback(svcErr) {
+				if offline := s.resolveOfflineCustomArtifact(packageID, src.PinnedVersion, software, prefix); offline != nil {
+					s.log.Warn("Upstream custom GitHub release lookup failed; serving cached JAR from disk",
+						"source", "plugins", "sourceId", src.ID, "version", offline.Version,
+						"filename", offline.Filename, "upstreamError", svcErr.Message, "degradedCacheFallback", true)
+					return offline, cleanupPrefix, nil
+				}
 			}
 			return nil, "", svcErr
 		}

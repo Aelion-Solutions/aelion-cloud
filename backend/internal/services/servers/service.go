@@ -950,7 +950,7 @@ func (s *Service) Update(ctx context.Context, serverID string, in UpdateInput) (
 		}
 		updated = row
 		if resourcesChanged && existing.NodeID != "" && s.nodes != nil {
-			if err := s.nodes.SyncAllocatedResourcesFromServers(ctx, existing.NodeID, ""); err != nil {
+			if err := s.nodes.SyncAllocatedResourcesFromServers(ctx, existing.NodeID, ""); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				updErr = common.Err(err.Error(), "UPDATE_ERROR")
 				return
 			}
