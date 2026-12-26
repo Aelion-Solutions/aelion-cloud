@@ -27,10 +27,14 @@ func (m *Manager) ensureStartQueue() {
 // StartServerQueued acquires a start slot, then calls StartServer.
 // Stops/kills are not queued and remain immediate.
 func (m *Manager) StartServerQueued(info Info) (bool, error) {
+	return m.startServerQueuedInternal(info, false)
+}
+
+func (m *Manager) startServerQueuedInternal(info Info, fromAutoRestart bool) (bool, error) {
 	m.ensureStartQueue()
 	m.startQueue.sem <- struct{}{}
 	defer func() { <-m.startQueue.sem }()
-	return m.StartServer(info)
+	return m.startServerInternal(info, fromAutoRestart)
 }
 
 // EnqueueStart runs StartServerQueued asynchronously.

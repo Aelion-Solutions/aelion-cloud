@@ -79,6 +79,102 @@ func (m *Manager) templateLock(templateID string) *sync.RWMutex {
 	return lk
 }
 
+// WithTemplateReadLock runs fn while holding the per-template read lock so
+// concurrent commitStagedTemplate or DeleteTemplate swaps cannot race readers
+// (e.g. ApplyTemplateToServer / restoreTemplateWorldDirs).
+func (m *Manager) WithTemplateReadLock(templateID string, fn func() error) error {
+	templateID = strings.TrimSpace(templateID)
+	if templateID == "" {
+		return fn()
+	}
+	lk := m.templateLock(templateID)
+	lk.RLock()
+	defer lk.RUnlock()
+	return fn()
+}
+
+// SyncTemplateStream syncs a template by streaming each file directly into a
+// staging directory via fetchFile while verifying SHA-256 on the fly, avoiding
+// whole-template RAM buffering.
+func (m *Manager) SyncTemplateStream(manifest CachedTemplateManifest, fetchFile func(relPath string, dst io.Writer) error) SyncResult {
+	return m.withSyncLock(manifest, func(templateID, templatePath string) SyncResult {
+		m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "manifest", Progress: 0, Message: "Starting template sync..."})
+
+		if len(manifest.Files) == 0 {
+			if st, err := os.Stat(templatePath); err == nil && st.IsDir() {
+				lk := m.templateLock(templateID)
+				lk.Lock()
+				res := m.saveManifestAtomic(templateID, templatePath, manifest, 0)
+				lk.Unlock()
+				return res
+			}
+		}
+
+		stageDir, err := createStagingDir(templateID)
+		if err != nil {
+			return m.fail(templateID, err)
+		}
+		defer func() {
+			if stageDir != "" {
+				_ = os.RemoveAll(stageDir)
+			}
+		}()
+
+		m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "downloading", Progress: 10, Message: "Streaming template files..."})
+		filesWritten := 0
+		total := len(manifest.Files)
+		for _, file := range manifest.Files {
+			targetPath, err := paths.JoinUnderPath(stageDir, file.Path)
+			if err != nil {
+				return m.fail(templateID, fmt.Errorf("invalid template file path %q: %w", file.Path, err))
+			}
+			if file.IsDirectory {
+				if err := fsperm.MkdirAll(targetPath); err != nil {
+					return m.fail(templateID, err)
+				}
+				continue
+			}
+			if err := fsperm.MkdirAll(filepath.Dir(targetPath)); err != nil {
+				return m.fail(templateID, err)
+			}
+			out, err := fsperm.CreateFile(targetPath)
+			if err != nil {
+				return m.fail(templateID, err)
+			}
+			hasher := sha256.New()
+			fetchErr := fetchFile(file.Path, io.MultiWriter(out, hasher))
+			closeErr := out.Close()
+			if fetchErr != nil {
+				return m.fail(templateID, fetchErr)
+			}
+			if closeErr != nil {
+				return m.fail(templateID, closeErr)
+			}
+			if file.Checksum != "" {
+				if sum := hex.EncodeToString(hasher.Sum(nil)); sum != file.Checksum {
+					return m.fail(templateID, fmt.Errorf("checksum mismatch for %s", file.Path))
+				}
+			}
+			filesWritten++
+			progress := 10
+			if total > 0 {
+				progress = 10 + (filesWritten*80)/total
+			}
+			m.emitProgress(SyncProgress{
+				TemplateID: templateID, Stage: "downloading", Progress: progress,
+				Message:         fmt.Sprintf("Writing files... %d/%d", filesWritten, total),
+				FilesDownloaded: filesWritten, TotalFiles: total,
+			})
+		}
+
+		res := m.commitStagedTemplate(templateID, stageDir, templatePath, manifest, total)
+		if res.Success {
+			stageDir = ""
+		}
+		return res
+	})
+}
+
 func (m *Manager) isSyncing(templateID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()

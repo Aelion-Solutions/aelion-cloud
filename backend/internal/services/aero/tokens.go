@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -300,6 +301,7 @@ func (s *Service) RotateServerAeroTokens(ctx context.Context, serverID string) (
 	}
 
 	s.log.Info("Rotated Aelion Aero tokens for server", "serverId", serverID)
+	s.InvalidateAllFleetCache()
 	return s.EnsureServerAeroTokens(ctx, serverID)
 }
 
@@ -313,6 +315,18 @@ type AeroTokenServerRef struct {
 
 func (s *Service) FindServerByAeroToken(ctx context.Context, token string) (*AeroTokenServerRef, error) {
 	hash := HashAeroToken(token)
+	now := time.Now()
+	if s.cache != nil {
+		s.cache.mu.RLock()
+		ttl := s.cache.tokenTTL
+		entry, ok := s.cache.tokenByHash[hash]
+		s.cache.mu.RUnlock()
+		if ok && ttl > 0 && now.Before(entry.expiresAt) {
+			ref := entry.ref
+			return &ref, nil
+		}
+	}
+
 	row, err := s.q.FindServerByAeroTokenHash(ctx, &hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -320,7 +334,18 @@ func (s *Service) FindServerByAeroToken(ctx context.Context, token string) (*Aer
 	if err != nil {
 		return nil, err
 	}
-	return &AeroTokenServerRef{ID: row.ID, Name: row.Name, Software: string(row.Software), Status: string(row.Status)}, nil
+	ref := AeroTokenServerRef{ID: row.ID, Name: row.Name, Software: string(row.Software), Status: string(row.Status)}
+	if s.cache != nil {
+		s.cache.mu.Lock()
+		if s.cache.tokenTTL > 0 {
+			s.cache.tokenByHash[hash] = cachedTokenEntry{
+				ref:       ref,
+				expiresAt: now.Add(s.cache.tokenTTL),
+			}
+		}
+		s.cache.mu.Unlock()
+	}
+	return &ref, nil
 }
 
 // EnsureAeroControlPortAllocation ports ensureAeroControlPortAllocation:

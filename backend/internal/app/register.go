@@ -8,10 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/redis/go-redis/v9"
 
+	servicespb "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/services"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/services/cloudv2connect"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/appdir"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/audit"
@@ -61,20 +63,23 @@ import (
 	"connectrpc.com/connect"
 )
 
-// Options tunes filesystem paths used during module registration.
+// Options tunes filesystem paths and startup sequencing during module registration.
 type Options struct {
-	DataDir     string
-	InstallPath string
+	DataDir              string
+	InstallPath          string
+	DeferBackgroundLoops bool
 }
 
 // Modules holds handles returned from RegisterModules for tests and shutdown.
 type Modules struct {
-	RouteDeps   *routes.Deps
-	DaemonMux   http.Handler
-	NodeManager *nodes.Manager
-	Registry    sessionregistry.Registry
-	Dispatcher  *jobs.Dispatcher
-	StopJobs    func(context.Context) error
+	RouteDeps            *routes.Deps
+	DaemonMux            http.Handler
+	NodeManager          *nodes.Manager
+	Registry             sessionregistry.Registry
+	Dispatcher           *jobs.Dispatcher
+	Audit                *audit.Logger
+	StopJobs             func(context.Context) error
+	StartBackgroundLoops func(context.Context)
 }
 
 // RegisterModules wires route modules and the panel+daemon RPC mount into deps.
@@ -142,13 +147,12 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	topologySvc := topology.NewService(st.Queries, nodeManager, proxyModeSvc)
 	eventsImpl := servers.NewEvents(st.Queries, nodeManager, statsCache, orphanSuppressor, consoleSvc, desiredSync, topologySvc, aeroSvc, aeroSvc, publisher)
 	eventsImpl.SetProxyModeEnsurer(proxyModeSvc)
+	eventsImpl.SetFleetCacheInvalidator(aeroSvc.InvalidateAllFleetCache)
 	nodeManager.SetEvents(eventsImpl)
 
 	offsiteUploader := &servers.S3OffsiteUploader{Log: applog.With("backups")}
 
 	nodesSvc := nodes.NewService(st, nodeManager, settingsSvc, secretsMgr, cfg, eventsImpl, auditLog)
-	nodeManager.StartHeartbeatLoop(ctx)
-	nodesSvc.StartSecurityEnforcementLoop(ctx, 0)
 
 	sftpSvc := sftpsvc.New(st, nodesSvc, hbCache)
 	eventsImpl.SetSftpSyncer(sftpSvc)
@@ -161,7 +165,6 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	serversAccess.SetSftpResync(resyncSftp)
 
 	provisioningRecovery := servers.NewProvisioningRecovery(st.Queries, nodeManager, 0)
-	provisioningRecovery.StartLoop(ctx)
 
 	actionThrottle := servers.NewActionThrottler(rdb)
 	idempotency := servers.NewIdempotencyCache(rdb)
@@ -215,12 +218,30 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	templateApplier.Dispatcher = dispatcher
 	groupsSvc.SetJobs(dispatcher)
 
-	loops.NewBackupScheduler(st.Queries, nodeManager, offsiteUploader).StartLoop(ctx)
-	loops.NewReconciliation(nodeManager, templatesSvc, groupsSvc, groupLifecycle).StartLoop(ctx)
+	backupScheduler := loops.NewBackupScheduler(st.Queries, nodeManager, offsiteUploader)
+	reconciliationLoop := loops.NewReconciliation(nodeManager, templatesSvc, groupsSvc, groupLifecycle)
 	groupScalerLoop := loops.NewGroupScaler(groupsSvc)
 	eventsImpl.SetGroupHooks(groupScalerLoop.Scaler(), groupLifecycle, offlinePurgerAdapter{groupsSvc, groupLifecycle})
-	groupScalerLoop.StartLoop(ctx)
-	loops.NewTrackingRecovery(st.Queries, 0).StartLoop(ctx)
+	trackingRecovery := loops.NewTrackingRecovery(st.Queries, 0)
+	consolePruner := loops.NewConsoleLogPruner(consoleSvc, 0, 0)
+
+	var loopsOnce sync.Once
+	startBackgroundLoops := func(loopCtx context.Context) {
+		loopsOnce.Do(func() {
+			startPanelEventCleanup(loopCtx, bus, eventsImpl, aeroSvc)
+			nodeManager.StartHeartbeatLoop(loopCtx)
+			nodesSvc.StartSecurityEnforcementLoop(loopCtx, 0)
+			provisioningRecovery.StartLoop(loopCtx)
+			backupScheduler.StartLoop(loopCtx)
+			reconciliationLoop.StartLoop(loopCtx)
+			groupScalerLoop.StartLoop(loopCtx)
+			trackingRecovery.StartLoop(loopCtx)
+			consolePruner.StartLoop(loopCtx)
+		})
+	}
+	if !opts.DeferBackgroundLoops {
+		startBackgroundLoops(ctx)
+	}
 
 	consoleCmdLimiter := servers.NewConsoleCommandLimiter(rdb)
 	panelSvc := panelservice.New(st.Queries, rolesSvc, serversAccess, consoleSvc, statsCache, nodeManager, bus, consoleCmdLimiter, auditLog)
@@ -383,13 +404,58 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	daemonMux := http.NewServeMux()
 	daemonMux.Handle("/rpc/", http.StripPrefix("/rpc", rpcMux))
 	return &Modules{
-		RouteDeps:   routeDeps,
-		DaemonMux:   daemonMux,
-		NodeManager: nodeManager,
-		Registry:    registry,
-		Dispatcher:  dispatcher,
-		StopJobs:    riverClient.Stop,
+		RouteDeps:            routeDeps,
+		DaemonMux:            daemonMux,
+		NodeManager:          nodeManager,
+		Registry:             registry,
+		Dispatcher:           dispatcher,
+		Audit:                auditLog,
+		StopJobs:             riverClient.Stop,
+		StartBackgroundLoops: startBackgroundLoops,
 	}, nil
+}
+
+// startPanelEventCleanup reacts to server deletions and fleet mutations on the
+// panel event bus so StatsCache, OrphanSuppressor, orphanWarned, and Aero fleet
+// caches stay bounded and consistent without coupling service constructors.
+func startPanelEventCleanup(ctx context.Context, bus *eventbus.Bus, ev *servers.Events, aeroSvc *aero.Service) {
+	if bus == nil {
+		return
+	}
+	ch, unsub := bus.SubscribePanel()
+	go func() {
+		defer unsub()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case msg := <-ch:
+				if msg == nil {
+					continue
+				}
+				switch e := msg.GetEvent().(type) {
+				case *servicespb.PanelEvent_ServerDeleted:
+					if ev != nil && e.ServerDeleted != "" {
+						ev.OnServerDeleted(e.ServerDeleted)
+					}
+					if aeroSvc != nil {
+						aeroSvc.InvalidateAllFleetCache()
+					}
+				case *servicespb.PanelEvent_ServerUpdated,
+					*servicespb.PanelEvent_ServerCreated,
+					*servicespb.PanelEvent_GroupUpdated,
+					*servicespb.PanelEvent_GroupCreated,
+					*servicespb.PanelEvent_GroupDeleted,
+					*servicespb.PanelEvent_NodeUpdated,
+					*servicespb.PanelEvent_NodeConnected,
+					*servicespb.PanelEvent_NodeDisconnected:
+					if aeroSvc != nil {
+						aeroSvc.InvalidateAllFleetCache()
+					}
+				}
+			}
+		}
+	}()
 }
 
 func avatarStatic(dir string) http.Handler {

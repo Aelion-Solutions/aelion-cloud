@@ -144,4 +144,16 @@ func TestConsoleService(t *testing.T) {
 	if err := svc.DeleteServerHistory(ctx, "srv-1"); err != nil {
 		t.Fatalf("DeleteServerHistory: %v", err)
 	}
+
+	// PruneOldMessages uses DefaultRetention when maxAge <= 0 and handles nil safely.
+	if _, err := svc.PruneOldMessages(ctx, 0); err != nil {
+		t.Fatalf("PruneOldMessages(0): %v", err)
+	}
+	if _, err := svc.PruneOldMessages(ctx, 24*time.Hour); err != nil {
+		t.Fatalf("PruneOldMessages(24h): %v", err)
+	}
+	var nilSvc *Service
+	if n, err := nilSvc.PruneOldMessages(ctx, 0); err != nil || n != 0 {
+		t.Fatalf("nil PruneOldMessages: n=%d err=%v", n, err)
+	}
 }

@@ -28,6 +28,7 @@ func handleConsoleCommand(ev *services.ControlEvent_ConsoleCommand, respond resp
 
 func handleStartServer(ev *services.ControlEvent_StartServer, respond respondFn) {
 	cfg := ev.StartServer
+	unsuppressServerTelemetry(cfg.GetId())
 	info := server.Info{
 		ID: cfg.GetId(), Name: cfg.GetName(), Port: int(cfg.GetPort()), Memory: int(cfg.GetMemory()),
 		JavaPath: cfg.GetJavaPath(), JvmArgs: cfg.GetJvmArgs(), ServerArgs: cfg.GetServerArgs(),
@@ -91,6 +92,7 @@ func handleDeleteServer(ev *services.ControlEvent_DeleteServer, respond respondF
 
 func handleProvisionServer(ev *services.ControlEvent_ProvisionServer, push func(*services.DaemonEvent), respond respondFn) {
 	req := ev.ProvisionServer
+	unsuppressServerTelemetry(req.GetServerId())
 	respond(true, "", map[string]bool{"accepted": true})
 	go func() {
 		result := provision.Default.SetupServer(provision.SetupRequest{
@@ -124,18 +126,10 @@ func handleProvisionServer(ev *services.ControlEvent_ProvisionServer, push func(
 			}
 			return
 		}
-		if !req.GetAutoStart() {
-			return
-		}
-		javaPath := req.GetJavaPath()
-		if javaPath == "" {
-			javaPath = "java"
-		}
-		server.Default.EnqueueStart(server.Info{
-			ID: req.GetServerId(), Name: req.GetName(), Port: int(req.GetPort()), Memory: int(req.GetMemory()),
-			Software: req.GetSoftware(), JavaPath: javaPath, JvmArgs: req.GetJvmArgs(), ServerArgs: req.GetServerArgs(),
-			Environment: stripAeroProcessEnv(req.GetEnvironment()), RestartOnCrash: req.GetRestartOnCrash(), MaxRestarts: int(req.GetMaxRestarts()),
-		})
+		// Do NOT auto-start here: the Panel handles post-provision Aero runtime
+		// config, plugin JAR installation, and proxy forwarding in
+		// handleProvisionComplete before issuing an explicit StartServer control
+		// so the JVM never boots while plugins/configs are mid-write.
 	}()
 }
 

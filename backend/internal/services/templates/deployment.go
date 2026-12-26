@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -340,7 +341,11 @@ func (s *Service) finalizeTemplateSyncComplete(ctx context.Context, templateID, 
 			s.updateSyncStatus(ctx, templateID, nodeID, db.TemplateSyncStateERROR, nil, &msg)
 			return
 		}
-		time.Sleep(time.Duration(attempt) * time.Second)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Duration(attempt) * time.Second):
+		}
 	}
 	s.updateSyncStatus(ctx, templateID, nodeID, db.TemplateSyncStateSYNCED, &expected, nil)
 }
@@ -367,12 +372,51 @@ func (s *Service) updateSyncStatus(ctx context.Context, templateID, nodeID strin
 	})
 }
 
+type scanFlightCall struct {
+	wg  sync.WaitGroup
+	res ScanResult
+	err error
+}
+
+type scanSingleflight struct {
+	mu    sync.Mutex
+	calls map[string]*scanFlightCall
+}
+
+func (g *scanSingleflight) do(key string, fn func() (ScanResult, error)) (ScanResult, error) {
+	g.mu.Lock()
+	if g.calls == nil {
+		g.calls = make(map[string]*scanFlightCall)
+	}
+	if c, ok := g.calls[key]; ok {
+		g.mu.Unlock()
+		c.wg.Wait()
+		return c.res, c.err
+	}
+	c := &scanFlightCall{}
+	c.wg.Add(1)
+	g.calls[key] = c
+	g.mu.Unlock()
+
+	c.res, c.err = fn()
+	c.wg.Done()
+
+	g.mu.Lock()
+	delete(g.calls, key)
+	g.mu.Unlock()
+	return c.res, c.err
+}
+
+var scanTemplateFlight scanSingleflight
+
 func (s *Service) buildManifest(template db.Template) (*types.TemplateManifest, error) {
 	templatePath := filepath.Join(StorageDir, template.ID)
 	if _, err := os.Stat(templatePath); err != nil {
 		return nil, fmt.Errorf("template directory not found")
 	}
-	scan, err := ScanTemplateDirectory(template.ID)
+	scan, err := scanTemplateFlight.do(templatePath, func() (ScanResult, error) {
+		return ScanTemplateDirectory(template.ID)
+	})
 	if err != nil {
 		return nil, err
 	}

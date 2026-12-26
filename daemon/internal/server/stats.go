@@ -47,48 +47,68 @@ func (m *Manager) StopStatsCollection() {
 	}
 }
 
+type statsTarget struct {
+	id        string
+	software  cloudv2.ServerSoftware
+	port      int
+	memory    int
+	pid       int
+	startedAt time.Time
+}
+
 func (m *Manager) collectStats() {
 	m.mu.RLock()
-	servers := make([]*runningServer, 0, len(m.servers))
+	targets := make([]statsTarget, 0, len(m.servers))
 	for _, s := range m.servers {
-		servers = append(servers, s)
+		if s.status != cloudv2.ServerStatus_SERVER_STATUS_RUNNING {
+			continue
+		}
+		targets = append(targets, statsTarget{
+			id:        s.info.ID,
+			software:  s.info.Software,
+			port:      s.info.Port,
+			memory:    s.info.Memory,
+			pid:       s.pid,
+			startedAt: s.startedAt,
+		})
 	}
 	m.mu.RUnlock()
 
 	var wg sync.WaitGroup
-	for _, s := range servers {
-		if s.status != cloudv2.ServerStatus_SERVER_STATUS_RUNNING {
-			continue
-		}
-		s := s
+	for _, target := range targets {
+		target := target
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			prof := profile.ForSoftware(s.info.Software)
-			port := s.info.Port
+			prof := profile.ForSoftware(target.software)
+			port := target.port
 			if port == 0 {
-				meta := servermetadata.Load(s.info.ID, 0)
+				meta := servermetadata.Load(target.id, 0)
 				port = meta.Port
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			online, max, err := prof.QueryPlayerCount(ctx, profile.RuntimeContext{
-				ServerID: s.info.ID,
+				ServerID: target.id,
 				Port:     port,
 				Host:     "127.0.0.1",
 			})
 			if err == nil {
-				m.UpdatePlayerCount(s.info.ID, online, max)
+				m.UpdatePlayerCount(target.id, online, max)
 			}
 			m.mu.RLock()
-			players := s.players
+			var players *PlayerCount
+			if cur, ok := m.servers[target.id]; ok && cur.players != nil {
+				copied := *cur.players
+				players = &copied
+			}
 			m.mu.RUnlock()
-			metrics := monitor.Default.GetProcessMetrics(s.pid)
-			uptime := int64(time.Since(s.startedAt).Seconds())
+			metrics := monitor.Default.GetProcessMetrics(target.pid)
+			uptime := int64(time.Since(target.startedAt).Seconds())
 			st := Stats{
-				ServerID: s.info.ID, Timestamp: time.Now(),
+				ServerID: target.id, Timestamp: time.Now(),
 				CPU: metrics.CPUPercent, Memory: metrics.MemoryMB,
-				MemoryMax: int32(s.info.Memory), Uptime: uptime, Players: players,
+				MemoryMax: int32(target.memory), Uptime: uptime, Players: players,
 			}
 			m.emitStats(st)
 		}()

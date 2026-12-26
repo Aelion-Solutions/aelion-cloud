@@ -21,10 +21,14 @@ type Service struct {
 // directory (e.g. cwd/data); template files live under storageRoot/templates.
 func NewService(q *db.Queries, nodeManager *nodes.Manager, storageRoot string) *Service {
 	StorageDir = filepath.Join(storageRoot, "templates")
+	log := applog.With("templates")
+	if removed := CleanupOrphanArchives(StorageDir); removed > 0 {
+		log.Info("cleaned up orphaned template archives on startup", "removed", removed)
+	}
 	return &Service{
 		q:     q,
 		nodes: nodeManager,
-		log:   applog.With("templates"),
+		log:   log,
 	}
 }
 

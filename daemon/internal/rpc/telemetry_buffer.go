@@ -83,12 +83,23 @@ func (tb *telemetryBuffer) loop() {
 	}
 }
 
+const maxSuppressedServers = 1024
+
 func (tb *telemetryBuffer) clearServer(serverID string) {
 	tb.mu.Lock()
 	delete(tb.consoleBySrv, serverID)
 	delete(tb.lastStats, serverID)
 	delete(tb.pendingStats, serverID)
+	if len(tb.suppressed) >= maxSuppressedServers {
+		clear(tb.suppressed)
+	}
 	tb.suppressed[serverID] = struct{}{}
+	tb.mu.Unlock()
+}
+
+func (tb *telemetryBuffer) unsuppressServer(serverID string) {
+	tb.mu.Lock()
+	delete(tb.suppressed, serverID)
 	tb.mu.Unlock()
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/domain/serverguards"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/console"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
@@ -31,7 +32,19 @@ var validServerStatuses = map[types.ServerStatus]bool{
 	types.ServerStatus_SERVER_STATUS_ERROR:      true,
 }
 
-const orphanSweepDebounce = 1 * time.Second
+const (
+	orphanSweepDebounce = 1 * time.Second
+
+	// DefaultStartupReconnectGrace suppresses offline-node ephemeral group
+	// purges triggered by the first node reconnecting after a panel restart,
+	// preventing Node A from wiping live ephemeral servers on Node B before
+	// Node B finishes reconnecting.
+	DefaultStartupReconnectGrace = 60 * time.Second
+
+	nodeServerMembershipTTL   = 30 * time.Second
+	maxNodeServerCachePerNode = 1024
+	maxOrphanWarnedPerNode    = 512
+)
 
 type TopologySyncer interface {
 	SyncProxyBackends(ctx context.Context, proxyServerID string)
@@ -50,30 +63,36 @@ type TemplateSyncProgressHandler interface {
 type Events struct {
 	events.Nop
 
-	q            *db.Queries
-	nodes        *nodes.Manager
-	stats        *StatsCache
-	orphans      *OrphanSuppressor
-	console      *console.Service
-	desired      *DesiredSync
-	topology     TopologySyncer
-	fleet        FleetNotifier
-	aero         AeroInjector
-	proxyMode    ChildProxyModeEnsurer
-	publisher    events.Publisher
-	templateSync TemplateSyncProgressHandler
-	groupScaler  GroupScalerTrigger
-	groupLife    EphemeralPurgeLifecycle
-	groupPurge   OfflineEphemeralPurger
-	templateRec  NodeTemplateReconciler
-	plugins      PluginInstaller
-	sftpSync     SftpAccountSyncer
-	log          *slog.Logger
+	q              *db.Queries
+	nodes          *nodes.Manager
+	stats          *StatsCache
+	orphans        *OrphanSuppressor
+	console        *console.Service
+	desired        *DesiredSync
+	topology       TopologySyncer
+	fleet          FleetNotifier
+	aero           AeroInjector
+	proxyMode      ChildProxyModeEnsurer
+	publisher      events.Publisher
+	templateSync   TemplateSyncProgressHandler
+	groupScaler    GroupScalerTrigger
+	groupLife      EphemeralPurgeLifecycle
+	groupPurge     OfflineEphemeralPurger
+	templateRec    NodeTemplateReconciler
+	plugins        PluginInstaller
+	sftpSync       SftpAccountSyncer
+	onFleetMutated func()
+	log            *slog.Logger
 
-	mu             sync.Mutex
-	orphanWarned   map[string]map[string]bool // nodeID -> serverID -> warned
-	orphanSweep    map[string]*time.Timer
-	lastRunningIDs map[string][]string // nodeID -> last known heartbeat running list (for the debounced sweep)
+	startedAt    time.Time
+	startupGrace time.Duration
+	now          func() time.Time
+
+	mu              sync.Mutex
+	orphanWarned    map[string]map[string]bool // nodeID -> serverID -> warned (bounded)
+	orphanSweep     map[string]*time.Timer
+	lastRunningIDs  map[string][]string             // nodeID -> last known heartbeat running list (for the debounced sweep)
+	nodeServerCache map[string]map[string]time.Time // nodeID -> serverID -> expiresAt
 }
 
 type ChildProxyModeEnsurer interface {
@@ -112,22 +131,70 @@ func NewEvents(
 	if aero == nil {
 		aero = NopAeroInjector{}
 	}
+	now := time.Now
 	return &Events{
-		q:              q,
-		nodes:          nodeManager,
-		stats:          stats,
-		orphans:        orphans,
-		console:        consoleSvc,
-		desired:        desired,
-		topology:       topology,
-		fleet:          fleet,
-		aero:           aero,
-		proxyMode:      NopChildProxyModeEnsurer{},
-		publisher:      publisher,
-		log:            applog.With("rpc"),
-		orphanWarned:   map[string]map[string]bool{},
-		orphanSweep:    map[string]*time.Timer{},
-		lastRunningIDs: map[string][]string{},
+		q:               q,
+		nodes:           nodeManager,
+		stats:           stats,
+		orphans:         orphans,
+		console:         consoleSvc,
+		desired:         desired,
+		topology:        topology,
+		fleet:           fleet,
+		aero:            aero,
+		proxyMode:       NopChildProxyModeEnsurer{},
+		publisher:       publisher,
+		log:             applog.With("rpc"),
+		startedAt:       now(),
+		startupGrace:    DefaultStartupReconnectGrace,
+		now:             now,
+		orphanWarned:    map[string]map[string]bool{},
+		orphanSweep:     map[string]*time.Timer{},
+		lastRunningIDs:  map[string][]string{},
+		nodeServerCache: map[string]map[string]time.Time{},
+	}
+}
+
+// SetStartupGrace overrides the post-boot reconnect grace window (primarily for tests).
+func (e *Events) SetStartupGrace(grace time.Duration) {
+	if e != nil {
+		e.startupGrace = grace
+	}
+}
+
+// SetFleetCacheInvalidator registers a callback invoked when server stats
+// player counts or deletions invalidate cached Aero fleet snapshots.
+func (e *Events) SetFleetCacheInvalidator(fn func()) {
+	if e != nil {
+		e.onFleetMutated = fn
+	}
+}
+
+// OnServerDeleted clears cached stats, orphan warning state, node-membership
+// cache entries, and suppresses spurious post-delete orphan warnings for a
+// deleted server.
+func (e *Events) OnServerDeleted(serverID string) {
+	if e == nil || serverID == "" {
+		return
+	}
+	if e.stats != nil {
+		e.stats.Clear(serverID)
+	}
+	if e.orphans != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		e.orphans.NoteServerDeleted(ctx, serverID)
+		cancel()
+	}
+	e.mu.Lock()
+	for _, warned := range e.orphanWarned {
+		delete(warned, serverID)
+	}
+	for _, cached := range e.nodeServerCache {
+		delete(cached, serverID)
+	}
+	e.mu.Unlock()
+	if e.onFleetMutated != nil {
+		e.onFleetMutated()
 	}
 }
 
@@ -177,9 +244,56 @@ func roundProgress(p float64) int32 {
 	return clampProgress(int32(math.Round(p)))
 }
 
+func (e *Events) currentTime() time.Time {
+	if e != nil && e.now != nil {
+		return e.now()
+	}
+	return time.Now()
+}
+
+func (e *Events) withinStartupGrace() bool {
+	if e == nil || e.startupGrace <= 0 {
+		return false
+	}
+	return e.currentTime().Sub(e.startedAt) < e.startupGrace
+}
+
 func (e *Events) serverBelongsToNode(ctx context.Context, serverID, nodeID string) bool {
+	if serverID == "" || nodeID == "" {
+		return false
+	}
+	now := e.currentTime()
+	e.mu.Lock()
+	if nodeMap := e.nodeServerCache[nodeID]; nodeMap != nil {
+		if exp, ok := nodeMap[serverID]; ok && now.Before(exp) {
+			e.mu.Unlock()
+			return true
+		}
+	}
+	e.mu.Unlock()
+
 	_, err := e.q.FindServerIDOnNode(ctx, db.FindServerIDOnNodeParams{ID: serverID, NodeID: nodeID})
-	return err == nil
+	if err != nil {
+		e.mu.Lock()
+		if nodeMap := e.nodeServerCache[nodeID]; nodeMap != nil {
+			delete(nodeMap, serverID)
+		}
+		e.mu.Unlock()
+		return false
+	}
+
+	e.mu.Lock()
+	nodeMap := e.nodeServerCache[nodeID]
+	if nodeMap == nil {
+		nodeMap = make(map[string]time.Time)
+		e.nodeServerCache[nodeID] = nodeMap
+	}
+	if len(nodeMap) >= maxNodeServerCachePerNode {
+		clear(nodeMap)
+	}
+	nodeMap[serverID] = now.Add(nodeServerMembershipTTL)
+	e.mu.Unlock()
+	return true
 }
 
 func (e *Events) warnOrphanServerOnce(ctx context.Context, nodeID, serverID, message string) {
@@ -195,7 +309,12 @@ func (e *Events) warnOrphanServerOnce(ctx context.Context, nodeID, serverID, mes
 		e.orphanWarned[nodeID] = warned
 	}
 	alreadyWarned := warned[serverID]
-	warned[serverID] = true
+	if !alreadyWarned {
+		if len(warned) >= maxOrphanWarnedPerNode {
+			clear(warned)
+		}
+		warned[serverID] = true
+	}
 	e.mu.Unlock()
 
 	if !alreadyWarned {
@@ -424,8 +543,18 @@ func (e *Events) OnServerStats(ctx context.Context, nodeID string, stats *types.
 		return
 	}
 
+	prev := e.stats.Get(stats.GetServerId())
+	playersChanged := prev == nil || prev.GetPlayers() != stats.GetPlayers()
+
 	e.stats.Remember(stats)
 	e.publisher.PublishServerStats(stats)
+
+	if !playersChanged {
+		return
+	}
+	if e.onFleetMutated != nil {
+		e.onFleetMutated()
+	}
 
 	go func() {
 		bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -541,6 +670,30 @@ func (e *Events) handleProvisionComplete(ctx context.Context, nodeID, serverID, 
 		}
 	}
 
+	// Coordinate auto-start AFTER Aero config, plugin JARs, and proxy forwarding
+	// are fully written to disk so Paper/Velocity never boot mid-injection.
+	if server.AutoStart && e.nodes != nil {
+		fullSrv, loadErr := e.q.GetServerByID(ctx, serverID)
+		if loadErr == nil {
+			startRes := e.nodes.RequestNodeControl(
+				ctx,
+				nodeID,
+				controls.StartServerFromConfig(BuildStartConfig(fullSrv)),
+				ActionControlTimeout,
+				true,
+			)
+			if startRes == nil || !startRes.Success {
+				errMsg := "daemon did not accept post-provision start"
+				if startRes != nil && startRes.Error != "" {
+					errMsg = startRes.Error
+				}
+				e.log.Warn("Post-provision auto-start failed", "serverId", serverID, "nodeId", nodeID, "error", errMsg)
+			}
+		} else if !errors.Is(loadErr, pgx.ErrNoRows) {
+			e.log.Warn("Failed to load server for post-provision auto-start", "serverId", serverID, "error", loadErr)
+		}
+	}
+
 	_ = message
 }
 
@@ -626,16 +779,30 @@ func (e *Events) OnNodeConnected(nodeID string) {
 }
 
 func (e *Events) OnNodeDisconnected(nodeID string) {
+	e.mu.Lock()
+	delete(e.orphanWarned, nodeID)
+	delete(e.nodeServerCache, nodeID)
+	delete(e.lastRunningIDs, nodeID)
+	e.mu.Unlock()
 	e.publisher.PublishNodeDisconnected(nodeID)
 	if e.groupLife != nil {
 		e.groupLife.ScheduleEphemeralPurge(nodeID)
+	}
+	if e.onFleetMutated != nil {
+		e.onFleetMutated()
 	}
 }
 
 func (e *Events) OnNodeConnectSync(ctx context.Context, nodeID string, runningServers []string) error {
 	if e.groupPurge != nil {
-		connected := e.nodes.ConnectedNodeIDs()
-		_ = e.groupPurge.PurgeOfflineEphemeral(ctx, connected)
+		if e.withinStartupGrace() {
+			e.log.Info("Skipping offline ephemeral purge during startup reconnect grace period",
+				"nodeId", nodeID,
+			)
+		} else {
+			connected := e.nodes.ConnectedNodeIDs()
+			_ = e.groupPurge.PurgeOfflineEphemeral(ctx, connected)
+		}
 	}
 	if e.desired != nil {
 		if _, err := e.desired.SyncOnNodeConnect(ctx, nodeID, runningServers); err != nil {

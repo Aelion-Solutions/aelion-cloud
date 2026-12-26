@@ -7,6 +7,8 @@ package routes
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"math"
 	"net/http"
@@ -41,6 +43,52 @@ func aeroJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+func computeAeroETag(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return `"` + hex.EncodeToString(sum[:16]) + `"`
+}
+
+// ifNoneMatchMatches checks RFC 9110 §13.1.2 weak ETag comparison against a
+// comma-separated If-None-Match header (supporting * and W/ prefixes).
+func ifNoneMatchMatches(headerVal, etag string) bool {
+	if strings.TrimSpace(headerVal) == "" {
+		return false
+	}
+	target := strings.TrimPrefix(strings.TrimSpace(etag), "W/")
+	for _, candidate := range strings.Split(headerVal, ",") {
+		c := strings.TrimSpace(candidate)
+		if c == "*" {
+			return true
+		}
+		c = strings.TrimPrefix(c, "W/")
+		if c == target {
+			return true
+		}
+	}
+	return false
+}
+
+// aeroJSONWithETag encodes body as JSON, emits an ETag + Cache-Control header,
+// and short-circuits with 304 Not Modified when If-None-Match matches.
+func aeroJSONWithETag(w http.ResponseWriter, r *http.Request, body any) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		aeroErr(w, http.StatusInternalServerError, "ENCODE_ERROR", "Failed to encode response")
+		return
+	}
+	raw = append(raw, '\n')
+	etag := computeAeroETag(raw)
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "no-cache")
+	if ifNoneMatchMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
 }
 
 type aeroErrorBody struct {
@@ -137,7 +185,7 @@ func (d *Deps) RegisterAeroV1(r chi.Router) {
 				aeroErr(w, aeroGetErrStatus(svcErr.Code), svcErr.Code, svcErr.Message)
 				return
 			}
-			aeroJSON(w, http.StatusOK, list)
+			aeroJSONWithETag(w, r, list)
 		})
 
 		// GET /api/aero/v1/servers/{id} - token must belong to the
@@ -154,7 +202,7 @@ func (d *Deps) RegisterAeroV1(r chi.Router) {
 				aeroErr(w, aeroGetErrStatus(svcErr.Code), svcErr.Code, svcErr.Message)
 				return
 			}
-			aeroJSON(w, http.StatusOK, info)
+			aeroJSONWithETag(w, r, info)
 		})
 
 		// POST /api/aero/v1/servers - create a server from a proxy Aero
@@ -173,6 +221,7 @@ func (d *Deps) RegisterAeroV1(r chi.Router) {
 				aeroErr(w, aeroCreateServerErrStatus(svcErr.Code), svcErr.Code, svcErr.Message)
 				return
 			}
+			d.Aero.InvalidateAllFleetCache()
 			aeroJSON(w, http.StatusCreated, created)
 		})
 
@@ -189,7 +238,7 @@ func (d *Deps) RegisterAeroV1(r chi.Router) {
 				aeroErr(w, aeroGetErrStatus(svcErr.Code), svcErr.Code, svcErr.Message)
 				return
 			}
-			aeroJSON(w, http.StatusOK, list)
+			aeroJSONWithETag(w, r, list)
 		})
 
 		// POST /api/aero/v1/groups - create group from proxy Aero token.
@@ -206,6 +255,7 @@ func (d *Deps) RegisterAeroV1(r chi.Router) {
 				aeroErr(w, aeroCreateServerErrStatus(svcErr.Code), svcErr.Code, svcErr.Message)
 				return
 			}
+			d.Aero.InvalidateAllFleetCache()
 			aeroJSON(w, http.StatusCreated, created)
 		})
 	})

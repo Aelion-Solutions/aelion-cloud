@@ -27,26 +27,67 @@ import (
 // ReconciliationInterval matches TS's default intervalMs (30 minutes).
 const ReconciliationInterval = 30 * time.Minute
 
+// DefaultStartupReconnectGrace prevents offline-node ephemeral group server
+// purging from firing immediately after panel boot before daemons have had a
+// chance to reconnect and report their running JVMs.
+const DefaultStartupReconnectGrace = 60 * time.Second
+
 const templateReconcileMaxHeartbeatAge = 90 * time.Second
 
 // Reconciliation ports the reconciliation.ts module's remaining
 // (unported-domain) responsibilities.
 type Reconciliation struct {
-	nodes     *nodes.Manager
-	templates *templates.Service
-	groups    *groups.Service
-	groupLife *groups.NodeLifecycle
-	log       *slog.Logger
+	nodes        *nodes.Manager
+	templates    *templates.Service
+	groups       *groups.Service
+	groupLife    *groups.NodeLifecycle
+	log          *slog.Logger
+	startedAt    time.Time
+	startupGrace time.Duration
+	now          func() time.Time
 }
 
 func NewReconciliation(nodeManager *nodes.Manager, templatesSvc *templates.Service, groupsSvc *groups.Service, groupLife *groups.NodeLifecycle) *Reconciliation {
-	return &Reconciliation{nodes: nodeManager, templates: templatesSvc, groups: groupsSvc, groupLife: groupLife, log: applog.With("node")}
+	now := time.Now
+	return &Reconciliation{
+		nodes:        nodeManager,
+		templates:    templatesSvc,
+		groups:       groupsSvc,
+		groupLife:    groupLife,
+		log:          applog.With("node"),
+		startedAt:    now(),
+		startupGrace: DefaultStartupReconnectGrace,
+		now:          now,
+	}
+}
+
+// SetStartupGrace overrides the startup reconnect grace window (primarily for tests).
+func (r *Reconciliation) SetStartupGrace(grace time.Duration) {
+	if r != nil {
+		r.startupGrace = grace
+	}
 }
 
 // StartLoop ports startReconciliationLoop.
 func (r *Reconciliation) StartLoop(ctx context.Context) {
+	r.startedAt = r.now()
 	Start(ctx, ReconciliationInterval, r.tick)
-	r.log.Info("Starting reconciliation loop", "source", "node", "intervalMs", ReconciliationInterval.Milliseconds())
+	r.log.Info("Starting reconciliation loop",
+		"source", "node",
+		"intervalMs", ReconciliationInterval.Milliseconds(),
+		"startupGraceMs", r.startupGrace.Milliseconds(),
+	)
+}
+
+func (r *Reconciliation) withinStartupGrace() bool {
+	if r.startupGrace <= 0 {
+		return false
+	}
+	nowFn := r.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	return nowFn().Sub(r.startedAt) < r.startupGrace
 }
 
 // tick ports reconcileAllNodes, minus the pieces already covered elsewhere
@@ -57,18 +98,27 @@ func (r *Reconciliation) tick(ctx context.Context) {
 	connected := r.nodes.ConnectedNodeIDs()
 
 	// Ephemeral GROUP server purge on offline nodes (phase 6b).
+	// Skip during the post-boot reconnect grace period so a panel restart never
+	// wipes live ephemeral group servers before daemons reconnect.
 	if r.groups != nil {
-		result, err := r.groups.PurgeEphemeralGroupServersOnOfflineNodes(ctx, connected, r.groupLife)
-		if err != nil {
-			r.log.Warn("Reconciliation group purge failed", "source", "node", "error", err)
-		} else if result.Failed > 0 {
-			r.log.Warn("Reconciliation group purge had failures",
+		if r.withinStartupGrace() {
+			r.log.Info("Skipping offline ephemeral group purge during startup reconnect grace period",
 				"source", "node",
-				"purged", result.Purged,
-				"failed", result.Failed,
-				"nodeIds", result.NodeIDs,
-				"failedServerIds", result.FailedServerIDs,
+				"connectedNodes", len(connected),
 			)
+		} else {
+			result, err := r.groups.PurgeEphemeralGroupServersOnOfflineNodes(ctx, connected, r.groupLife)
+			if err != nil {
+				r.log.Warn("Reconciliation group purge failed", "source", "node", "error", err)
+			} else if result.Failed > 0 {
+				r.log.Warn("Reconciliation group purge had failures",
+					"source", "node",
+					"purged", result.Purged,
+					"failed", result.Failed,
+					"nodeIds", result.NodeIDs,
+					"failedServerIds", result.FailedServerIDs,
+				)
+			}
 		}
 	}
 

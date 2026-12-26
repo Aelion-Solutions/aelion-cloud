@@ -39,6 +39,7 @@ type Options struct {
 
 type Manager struct {
 	mu               sync.Mutex
+	cbMu             sync.RWMutex
 	schedules        map[string]*time.Ticker
 	scheduleStop     map[string]chan struct{}
 	inProgress       map[string]struct{}
@@ -62,9 +63,74 @@ func (m *Manager) SetHandlers(
 	onCompleted func(Info),
 	onFailed func(string, error),
 ) {
+	m.cbMu.Lock()
 	m.onStarted = onStarted
 	m.onCompleted = onCompleted
 	m.onFailed = onFailed
+	m.cbMu.Unlock()
+}
+
+func (m *Manager) emitStarted(serverID, serverName string) {
+	m.cbMu.RLock()
+	fn := m.onStarted
+	m.cbMu.RUnlock()
+	if fn != nil {
+		fn(serverID, serverName)
+	}
+}
+
+func (m *Manager) emitCompleted(info Info) {
+	m.cbMu.RLock()
+	fn := m.onCompleted
+	m.cbMu.RUnlock()
+	if fn != nil {
+		fn(info)
+	}
+}
+
+func (m *Manager) emitFailed(serverID string, err error) {
+	m.cbMu.RLock()
+	fn := m.onFailed
+	m.cbMu.RUnlock()
+	if fn != nil {
+		fn(serverID, err)
+	}
+}
+
+func (m *Manager) emitRestoreStarted(serverID, snapshotID string) {
+	m.cbMu.RLock()
+	fn := m.onRestoreStarted
+	m.cbMu.RUnlock()
+	if fn != nil {
+		fn(serverID, snapshotID)
+	}
+}
+
+func (m *Manager) emitRestoreDone(serverID, snapshotID string) {
+	m.cbMu.RLock()
+	fn := m.onRestoreDone
+	m.cbMu.RUnlock()
+	if fn != nil {
+		fn(serverID, snapshotID)
+	}
+}
+
+func (m *Manager) emitRestoreFailed(serverID, snapshotID string, err error) {
+	m.cbMu.RLock()
+	fn := m.onRestoreFailed
+	m.cbMu.RUnlock()
+	if fn != nil {
+		fn(serverID, snapshotID, err)
+	}
+}
+
+func (m *Manager) emitDeleted(serverID, snapshotID string) {
+	m.cbMu.RLock()
+	fn := m.onDeleted
+	m.cbMu.RUnlock()
+	if fn != nil {
+		fn(serverID, snapshotID)
+	}
 }
 
 func (m *Manager) StartAutoSnapshot(serverID, serverName string, interval time.Duration) {
@@ -83,9 +149,7 @@ func (m *Manager) StartAutoSnapshot(serverID, serverName string, interval time.D
 				log.Info("running automatic snapshot", "serverId", serverID)
 				if _, err := m.CreateSnapshot(serverID, serverName, &Options{Compress: boolPtr(true)}); err != nil {
 					log.Error("automatic snapshot failed", "serverId", serverID, "error", err)
-					if m.onFailed != nil {
-						m.onFailed(serverID, err)
-					}
+					m.emitFailed(serverID, err)
 				}
 			case <-stop:
 				return
@@ -110,6 +174,9 @@ func (m *Manager) StopAutoSnapshot(serverID string) {
 
 func (m *Manager) CreateSnapshot(serverID, serverName string, opts *Options) (*Info, error) {
 	m.mu.Lock()
+	if m.inProgress == nil {
+		m.inProgress = make(map[string]struct{})
+	}
 	if _, ok := m.inProgress[serverID]; ok {
 		m.mu.Unlock()
 		return nil, errors.New("snapshot already in progress for this server")
@@ -122,9 +189,7 @@ func (m *Manager) CreateSnapshot(serverID, serverName string, opts *Options) (*I
 		m.mu.Unlock()
 	}()
 
-	if m.onStarted != nil {
-		m.onStarted(serverID, serverName)
-	}
+	m.emitStarted(serverID, serverName)
 
 	compress := true
 	if opts != nil && opts.Compress != nil {
@@ -170,9 +235,7 @@ func (m *Manager) CreateSnapshot(serverID, serverName string, opts *Options) (*I
 		Timestamp: ts, Size: size, Compressed: compress, Path: snapshotPath,
 	}
 	_ = m.rotateSnapshots(serverID)
-	if m.onCompleted != nil {
-		m.onCompleted(*info)
-	}
+	m.emitCompleted(*info)
 	log.Info("snapshot created", "serverId", serverID, "path", snapshotPath, "sizeMB", float64(size)/(1024*1024))
 	return info, nil
 }
@@ -517,6 +580,22 @@ func findExactSnapshotEntry(files []os.DirEntry, snapshotID string) (os.DirEntry
 // verifies full extraction succeeds, and only then swaps the live server
 // directory (with rollback if the swap fails).
 func (m *Manager) RestoreSnapshot(serverID, snapshotID string) error {
+	m.mu.Lock()
+	if m.inProgress == nil {
+		m.inProgress = make(map[string]struct{})
+	}
+	if _, ok := m.inProgress[serverID]; ok {
+		m.mu.Unlock()
+		return errors.New("snapshot operation already in progress for this server")
+	}
+	m.inProgress[serverID] = struct{}{}
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		delete(m.inProgress, serverID)
+		m.mu.Unlock()
+	}()
+
 	snapshotDir := filepath.Join(config.C.Paths.Backups, serverID)
 	serverPath := filepath.Join(config.C.Paths.Servers, serverID)
 	files, err := os.ReadDir(snapshotDir)
@@ -531,14 +610,10 @@ func (m *Manager) RestoreSnapshot(serverID, snapshotID string) error {
 	snapshotPath := filepath.Join(snapshotDir, snapshotFile)
 	isCompressed := strings.HasSuffix(snapshotFile, ".tar.gz")
 	log.Info("restoring snapshot", "serverId", serverID, "snapshotId", snapshotID)
-	if m.onRestoreStarted != nil {
-		m.onRestoreStarted(serverID, snapshotID)
-	}
+	m.emitRestoreStarted(serverID, snapshotID)
 
 	fail := func(err error) error {
-		if m.onRestoreFailed != nil {
-			m.onRestoreFailed(serverID, snapshotID, err)
-		}
+		m.emitRestoreFailed(serverID, snapshotID, err)
 		return err
 	}
 
@@ -593,9 +668,7 @@ func (m *Manager) RestoreSnapshot(serverID, snapshotID string) error {
 		return fail(statErr)
 	}
 
-	if m.onRestoreDone != nil {
-		m.onRestoreDone(serverID, snapshotID)
-	}
+	m.emitRestoreDone(serverID, snapshotID)
 	log.Info("snapshot restored", "serverId", serverID)
 	return nil
 }
@@ -679,9 +752,7 @@ func (m *Manager) DeleteSnapshot(serverID, snapshotID string) error {
 		return err
 	}
 	log.Info("deleted snapshot", "snapshotId", snapshotID, "serverId", serverID)
-	if m.onDeleted != nil {
-		m.onDeleted(serverID, snapshotID)
-	}
+	m.emitDeleted(serverID, snapshotID)
 	return nil
 }
 

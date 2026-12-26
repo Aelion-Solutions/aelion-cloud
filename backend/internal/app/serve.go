@@ -107,8 +107,9 @@ func Run(parent context.Context) error {
 		Mounts: map[string]http.Handler{},
 	}
 	mods, err := RegisterModules(ctx, Options{
-		DataDir:     appdir.DataDir(),
-		InstallPath: appdir.InstallPath(),
+		DataDir:              appdir.DataDir(),
+		InstallPath:          appdir.InstallPath(),
+		DeferBackgroundLoops: true,
 	}, deps, st, rdb, bus, publisher)
 	if err != nil {
 		return err
@@ -160,6 +161,12 @@ func Run(parent context.Context) error {
 				errCh <- err
 			}
 		}(srv, listeners[i])
+	}
+
+	// Start background reconciliation, autoscaler, and maintenance loops only
+	// AFTER the HTTP/RPC listeners are bound and accepting daemon reconnects.
+	if mods.StartBackgroundLoops != nil {
+		mods.StartBackgroundLoops(ctx)
 	}
 
 	notifySystemd(logger, sdnotify.StateReady+"\nSTATUS=Serving Aelion Panel")
@@ -309,6 +316,9 @@ func gracefulDrain(
 		if err := mods.NodeManager.Wait(waitCtx); err != nil {
 			logger.Warn("node manager loop did not exit before shutdown deadline", "error", err)
 		}
+	}
+	if mods != nil && mods.Audit != nil {
+		_ = mods.Audit.Close(waitCtx)
 	}
 }
 

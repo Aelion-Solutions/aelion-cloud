@@ -25,6 +25,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/profile"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/provision"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/server"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/servermetadata"
 	sftpsvc "github.com/Aelion-Solutions/aelion-cloud/daemon/internal/sftp"
@@ -311,8 +312,14 @@ func TestW3DispatchCoreServerSnapshotAndTelemetry(t *testing.T) {
 	}
 	// Observe async server start completions so config.C.Paths.Servers is not mutated while EnqueueStart runs.
 	missingStartDone := make(chan struct{}, 1)
-	provOkDone := make(chan struct{}, 1)
+	provOkStarted := make(chan struct{}, 1)
 	prevConsole, prevStatus, prevStats := server.Default.SetEventHandlers(nil, func(ev server.StatusEvent) {
+		if ev.ServerID == "s-prov-ok" {
+			select {
+			case provOkStarted <- struct{}{}:
+			default:
+			}
+		}
 		switch ev.Status {
 		case cloudv2.ServerStatus_SERVER_STATUS_ERROR,
 			cloudv2.ServerStatus_SERVER_STATUS_CRASHED,
@@ -320,12 +327,6 @@ func TestW3DispatchCoreServerSnapshotAndTelemetry(t *testing.T) {
 			if ev.ServerID == "s-missing-start" {
 				select {
 				case missingStartDone <- struct{}{}:
-				default:
-				}
-			}
-			if ev.ServerID == "s-prov-ok" {
-				select {
-				case provOkDone <- struct{}{}:
 				default:
 				}
 			}
@@ -398,7 +399,20 @@ func TestW3DispatchCoreServerSnapshotAndTelemetry(t *testing.T) {
 		t.Fatal("timed out waiting for async provision ERROR status")
 	}
 
-	// ProvisionServer success with cached template entrypoint & AutoStart=true.
+	// ProvisionServer success with cached template entrypoint & AutoStart=true:
+	// daemon must finish provisioning WITHOUT prematurely auto-starting so the
+	// Panel can inject Aero config, plugins, and proxy forwarding before StartServer.
+	provCompleteDone := make(chan struct{}, 1)
+	provision.Default.SetProgressHandler(func(p provision.SetupProgress) {
+		if p.ServerID == "s-prov-ok" && p.Stage == "complete" {
+			select {
+			case provCompleteDone <- struct{}{}:
+			default:
+			}
+		}
+	})
+	defer provision.Default.SetProgressHandler(nil)
+
 	tplID := "tpl-rpc-prov"
 	tplDir := filepath.Join(config.C.Paths.Templates, tplID)
 	_ = fsperm.MkdirAll(tplDir)
@@ -423,15 +437,18 @@ func TestW3DispatchCoreServerSnapshotAndTelemetry(t *testing.T) {
 	}}, nil); !r.Success {
 		t.Fatalf("ProvisionServer ok ack: %v", r.Error)
 	}
-	// Wait until provisioned directory gets startup config AND the async AutoStart finishes
-	// cleanly so subsequent config.C.Paths.Servers mutations cannot race StartServer.
 	select {
-	case <-provOkDone:
+	case <-provCompleteDone:
 	case <-time.After(10 * time.Second):
-		t.Fatal("timed out waiting for async AutoStart terminal status")
+		t.Fatal("timed out waiting for async provision complete")
 	}
 	if _, err := os.Stat(filepath.Join(config.C.Paths.Servers, "s-prov-ok", ".aelion-start.ae")); err != nil {
 		t.Fatalf("expected .aelion-start.ae after provision: %v", err)
+	}
+	select {
+	case <-provOkStarted:
+		t.Fatal("daemon must not auto-start JVM directly after provision before panel post-provision hooks")
+	case <-time.After(100 * time.Millisecond):
 	}
 
 	// CleanupOrphans success + error when Servers root missing.

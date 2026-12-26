@@ -841,6 +841,7 @@ func TestW3AeroConfigTokensFleetPlayersSelfStatus(t *testing.T) {
 		t.Fatalf("Transfer NO_CAPACITY: %+v", err)
 	}
 	// resolveProxyServerName when ListAeroServersForActor fails falls through ("", nil).
+	svc.InvalidateAllFleetCache()
 	stub.errBySQL = map[string]error{"GetAeroActorByID": errors.New("actor err")}
 	if name, err := svc.resolveProxyServerName(ctx, "srv-paper", AeroTransferPlayerInput{ServerName: "x"}); err != nil || name != "" {
 		t.Fatalf("resolveProxyServerName fallthrough: %q %+v", name, err)
@@ -866,10 +867,12 @@ func TestW3AeroConfigTokensFleetPlayersSelfStatus(t *testing.T) {
 	if _, err := svc.ListAeroGroupsForActor(ctx, "missing"); err == nil || err.Code != "NOT_FOUND" {
 		t.Fatalf("ListAeroGroupsForActor missing: %+v", err)
 	}
+	svc.InvalidateAllFleetCache()
 	stub.errBySQL = map[string]error{"ListServersByOwnerForAero": dbErr}
 	if _, err := svc.ListAeroServersForActor(ctx, "srv-paper"); err == nil || err.Code != "AERO_LIST_SERVERS_ERROR" {
 		t.Fatalf("ListAeroServersForActor list err: %+v", err)
 	}
+	svc.InvalidateAllFleetCache()
 	if _, err := svc.ListAeroGroupsForActor(ctx, "srv-paper"); err == nil || err.Code != "AERO_LIST_GROUPS_ERROR" {
 		t.Fatalf("ListAeroGroupsForActor members err: %+v", err)
 	}

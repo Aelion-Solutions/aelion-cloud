@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,6 +36,15 @@ import (
 
 // NodeConnectSyncFallback ports NODE_CONNECT_SYNC_FALLBACK_MS.
 const NodeConnectSyncFallback = 2 * time.Second
+
+const (
+	heartbeatQueueCapacity   = 4
+	telemetryQueueCapacity   = 2048
+	businessQueueCapacity    = 4096
+	maxConcurrentSlowEvents  = 8
+	slowEventHandlerTimeout  = 2 * time.Minute
+	telemetryDropLogInterval = 10 * time.Second
+)
 
 // Handler implements cloudv2connect.DaemonServiceHandler.
 type Handler struct {
@@ -162,25 +172,50 @@ func (q *controlQueue) take(ctx context.Context) (*services.ControlEvent, bool) 
 	}
 }
 
-// eventQueue is the unbounded inbound business-event queue (ports the TS
-// businessChain: the stream reader must never block on slow handlers, or
-// control_response frames could not be read).
+// eventQueue is a thread-safe inbound event queue. When maxItems > 0 and
+// dropOldest is true, pushing past capacity evicts the oldest queued event so
+// fast producers (e.g. console floods or heartbeats) never block stream reads
+// or grow RAM without bound.
 type eventQueue struct {
-	mu     sync.Mutex
-	items  []*services.DaemonEvent
-	closed bool
-	notify chan struct{}
+	mu         sync.Mutex
+	items      []*services.DaemonEvent
+	maxItems   int
+	dropOldest bool
+	dropped    uint64
+	closed     bool
+	notify     chan struct{}
 }
 
 func newEventQueue() *eventQueue {
 	return &eventQueue{notify: make(chan struct{}, 1)}
 }
 
-func (q *eventQueue) push(event *services.DaemonEvent) {
+func newBoundedEventQueue(maxItems int, dropOldest bool) *eventQueue {
+	return &eventQueue{
+		maxItems:   maxItems,
+		dropOldest: dropOldest,
+		notify:     make(chan struct{}, 1),
+	}
+}
+
+func (q *eventQueue) push(event *services.DaemonEvent) bool {
 	q.mu.Lock()
 	if q.closed {
 		q.mu.Unlock()
-		return
+		return false
+	}
+	dropped := false
+	if q.maxItems > 0 && len(q.items) >= q.maxItems {
+		if q.dropOldest {
+			q.items[0] = nil
+			q.items = q.items[1:]
+			q.dropped++
+			dropped = true
+		} else {
+			q.dropped++
+			q.mu.Unlock()
+			return true
+		}
 	}
 	q.items = append(q.items, event)
 	q.mu.Unlock()
@@ -188,6 +223,7 @@ func (q *eventQueue) push(event *services.DaemonEvent) {
 	case q.notify <- struct{}{}:
 	default:
 	}
+	return dropped
 }
 
 func (q *eventQueue) close() {
@@ -445,24 +481,77 @@ func (h *Handler) HandleDaemonEvent(ctx context.Context, dctx *daemonauth.Contex
 	}
 }
 
-func (h *Handler) runSessionInbound(
-	ctx context.Context,
-	dctx *daemonauth.Context,
-	stream *connect.BidiStream[services.DaemonEvent, services.ControlEvent],
-	disconnect func(),
-) {
-	business := newEventQueue()
-	businessDone := make(chan struct{})
+func isSlowLifecycleEvent(event *services.DaemonEvent) bool {
+	switch ev := event.GetEvent().(type) {
+	case *services.DaemonEvent_ProvisionProgress:
+		stage := strings.ToLower(strings.TrimSpace(ev.ProvisionProgress.GetStage()))
+		return stage == "complete" || stage == "error"
+	case *services.DaemonEvent_TemplateSyncProgress:
+		stage := strings.ToLower(strings.TrimSpace(ev.TemplateSyncProgress.GetStage()))
+		return stage == "complete" || stage == "error" || stage == "failed"
+	default:
+		return false
+	}
+}
+
+func isTelemetryEvent(event *services.DaemonEvent) bool {
+	switch event.GetEvent().(type) {
+	case *services.DaemonEvent_ConsoleOutput,
+		*services.DaemonEvent_ConsoleOutputBatch,
+		*services.DaemonEvent_ServerStats:
+		return true
+	default:
+		return false
+	}
+}
+
+func (h *Handler) startQueueWorker(q *eventQueue, dctx *daemonauth.Context) <-chan struct{} {
+	done := make(chan struct{})
 	go func() {
-		defer close(businessDone)
+		defer close(done)
 		for {
-			event, ok := business.take()
+			event, ok := q.take()
 			if !ok {
 				return
 			}
 			h.HandleDaemonEvent(context.Background(), dctx, event)
 		}
 	}()
+	return done
+}
+
+func (h *Handler) dispatchSlowEvent(dctx *daemonauth.Context, event *services.DaemonEvent, sem chan struct{}) {
+	go func() {
+		sem <- struct{}{}
+		defer func() { <-sem }()
+		evCtx, cancel := context.WithTimeout(context.Background(), slowEventHandlerTimeout)
+		defer cancel()
+		h.HandleDaemonEvent(evCtx, dctx, event)
+	}()
+}
+
+func (h *Handler) runSessionInbound(
+	ctx context.Context,
+	dctx *daemonauth.Context,
+	stream *connect.BidiStream[services.DaemonEvent, services.ControlEvent],
+	disconnect func(),
+) {
+	// Separate inbound lanes eliminate head-of-line blocking:
+	//   - ControlResponse: inline (instant correlation resolution)
+	//   - Heartbeat: dedicated latest-wins priority lane (never blocked by console/provision/sync)
+	//   - Telemetry (ConsoleOutput/Batch/ServerStats): bounded drop-oldest lane
+	//   - Slow terminal Provision/TemplateSync events: bounded async worker pool
+	//   - Other lifecycle events: bounded business lane
+	heartbeatQ := newBoundedEventQueue(heartbeatQueueCapacity, true)
+	telemetryQ := newBoundedEventQueue(telemetryQueueCapacity, true)
+	businessQ := newBoundedEventQueue(businessQueueCapacity, false)
+	slowSem := make(chan struct{}, maxConcurrentSlowEvents)
+
+	heartbeatDone := h.startQueueWorker(heartbeatQ, dctx)
+	telemetryDone := h.startQueueWorker(telemetryQ, dctx)
+	businessDone := h.startQueueWorker(businessQ, dctx)
+
+	var lastTelemetryDropLog time.Time
 
 	for {
 		event, err := stream.Receive()
@@ -472,14 +561,36 @@ func (h *Handler) runSessionInbound(
 			}
 			break
 		}
-		if _, ok := event.GetEvent().(*services.DaemonEvent_ControlResponse); ok {
+		switch event.GetEvent().(type) {
+		case *services.DaemonEvent_ControlResponse:
 			h.HandleDaemonEvent(ctx, dctx, event)
-			continue
+		case *services.DaemonEvent_Heartbeat:
+			heartbeatQ.push(event)
+		default:
+			if isTelemetryEvent(event) {
+				if telemetryQ.push(event) && time.Since(lastTelemetryDropLog) >= telemetryDropLogInterval {
+					lastTelemetryDropLog = time.Now()
+					h.log.Warn("Daemon telemetry queue full; dropping oldest telemetry event",
+						"source", "rpc", "nodeId", dctx.NodeID, "capacity", telemetryQueueCapacity)
+				}
+				continue
+			}
+			if isSlowLifecycleEvent(event) {
+				h.dispatchSlowEvent(dctx, event, slowSem)
+				continue
+			}
+			if businessQ.push(event) {
+				h.log.Warn("Daemon business event queue full; dropping event",
+					"source", "rpc", "nodeId", dctx.NodeID, "capacity", businessQueueCapacity)
+			}
 		}
-		business.push(event)
 	}
 
-	business.close()
+	heartbeatQ.close()
+	telemetryQ.close()
+	businessQ.close()
+	<-heartbeatDone
+	<-telemetryDone
 	<-businessDone
 	disconnect()
 }
