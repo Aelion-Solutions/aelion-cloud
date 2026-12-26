@@ -30,21 +30,23 @@ const (
 )
 
 type Config struct {
-	Server    Server
-	Database  Database
-	Redis     Redis
-	JWT       JWT
-	CORS      CORS
-	Daemon    Daemon
-	Logging   Logging
-	Uploads   Uploads
-	RateLimit RateLimit
-	Minecraft Minecraft
-	Security  Security
-	Email     Email
-	Plugins   Plugins
-	MCP       MCP
-	URLs      URLs
+	Server        Server
+	Database      Database
+	Redis         Redis
+	JWT           JWT
+	CORS          CORS
+	Daemon        Daemon
+	Logging       Logging
+	Uploads       Uploads
+	RateLimit     RateLimit
+	Minecraft     Minecraft
+	Security      Security
+	Email         Email
+	Plugins       Plugins
+	MCP           MCP
+	Metrics       Metrics
+	Notifications Notifications
+	URLs          URLs
 }
 
 type Server struct {
@@ -150,6 +152,15 @@ type MCP struct {
 	AllowMutations bool
 }
 
+type Metrics struct {
+	PrometheusEnabled bool
+	Token             string
+}
+
+type Notifications struct {
+	AllowPrivateEndpoints bool
+}
+
 // URLs holds public-facing URL hints used for Aero config injection.
 type URLs struct {
 	PublicBackendURL string // API_URL / BACKEND_URL / AELION_PUBLIC_URL
@@ -246,6 +257,13 @@ func Load() (*Config, error) {
 		MCP: MCP{
 			Enabled:        envBool("MCP_ENABLED", false),
 			AllowMutations: envBool("MCP_ALLOW_MUTATIONS", false),
+		},
+		Metrics: Metrics{
+			PrometheusEnabled: envBool("METRICS_PROMETHEUS_ENABLED", false),
+			Token:             envStr("METRICS_TOKEN", ""),
+		},
+		Notifications: Notifications{
+			AllowPrivateEndpoints: envBool("NOTIFICATIONS_ALLOW_PRIVATE_ENDPOINTS", false),
 		},
 		URLs: URLs{
 			PublicBackendURL: publicURL,

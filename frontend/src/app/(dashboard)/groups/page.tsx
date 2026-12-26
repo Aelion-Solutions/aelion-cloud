@@ -193,6 +193,50 @@ export default function GroupsPage() {
     },
   })
 
+  const cancelRolloutMutation = useMutation({
+    mutationFn: async (groupId: string) => {
+      const response = await api.post<ApiResponse<RestServerGroup>>(
+        `/api/groups/${groupId}/template-rollout/cancel`,
+      )
+      return response.data.data
+    },
+    onSuccess: (updated) => {
+      if (updated) {
+        queryClient.setQueryData<RestServerGroup[]>(['groups'], (current) => {
+          if (!Array.isArray(current)) return current
+          return current.map((item) => (item.id === updated.id ? { ...item, ...updated } : item))
+        })
+      }
+      void queryClient.invalidateQueries({ queryKey: ['groups'] })
+      toast.success('Template rollout cancelled')
+    },
+    onError: (mutationError: unknown) => {
+      toast.error(getApiErrorMessage(mutationError, 'Failed to cancel template rollout'))
+    },
+  })
+
+  const resetHealCircuitMutation = useMutation({
+    mutationFn: async (groupId: string) => {
+      const response = await api.post<ApiResponse<RestServerGroup>>(
+        `/api/groups/${groupId}/heal-circuit/reset`,
+      )
+      return response.data.data
+    },
+    onSuccess: (updated) => {
+      if (updated) {
+        queryClient.setQueryData<RestServerGroup[]>(['groups'], (current) => {
+          if (!Array.isArray(current)) return current
+          return current.map((item) => (item.id === updated.id ? { ...item, ...updated } : item))
+        })
+      }
+      void queryClient.invalidateQueries({ queryKey: ['groups'] })
+      toast.success('Heal circuit breaker reset')
+    },
+    onError: (mutationError: unknown) => {
+      toast.error(getApiErrorMessage(mutationError, 'Failed to reset heal circuit breaker'))
+    },
+  })
+
   const syncTemplateMutation = useMutation({
     mutationFn: async ({ templateId, nodeIds }: { templateId: string; nodeIds: string[] }) => {
       const response = await api.post<ApiResponse<{ jobId: string }>>(
@@ -417,6 +461,8 @@ export default function GroupsPage() {
                 canDelete,
                 isToggleScalingPending: toggleScalingMutation.isPending,
                 isDrainPending: cancelDrainMutation.isPending,
+                isCancelRolloutPending: cancelRolloutMutation.isPending,
+                isResetHealCircuitPending: resetHealCircuitMutation.isPending,
                 actions: {
                   onAccess: setAccessGroup,
                   onEdit: setEditGroup,
@@ -426,6 +472,8 @@ export default function GroupsPage() {
                     toggleScalingMutation.mutate({ groupId: group.id, resume }),
                   onDrainCapacity: setDrainGroup,
                   onCancelDrain: (group) => cancelDrainMutation.mutate(group.id),
+                  onCancelRollout: (group) => cancelRolloutMutation.mutate(group.id),
+                  onResetHealCircuit: (group) => resetHealCircuitMutation.mutate(group.id),
                 },
               }}
             />
@@ -443,6 +491,8 @@ export default function GroupsPage() {
                     isToggleScalingPending: toggleScalingMutation.isPending,
                     isSyncTemplatePending: syncTemplateMutation.isPending,
                     isDrainPending: cancelDrainMutation.isPending,
+                    isCancelRolloutPending: cancelRolloutMutation.isPending,
+                    isResetHealCircuitPending: resetHealCircuitMutation.isPending,
                     actions: {
                       onAccess: () => setAccessGroup(group),
                       onEdit: () => setEditGroup(group),
@@ -461,6 +511,8 @@ export default function GroupsPage() {
                         setRolloutGroup(group)
                         setRolloutMode(mode)
                       },
+                      onCancelRollout: () => cancelRolloutMutation.mutate(group.id),
+                      onResetHealCircuit: () => resetHealCircuitMutation.mutate(group.id),
                       onDrainCapacity: () => setDrainGroup(group),
                       onCancelDrain: () => cancelDrainMutation.mutate(group.id),
                     },

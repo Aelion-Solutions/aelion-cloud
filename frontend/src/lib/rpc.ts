@@ -99,6 +99,7 @@ export interface ServerStatsPoint {
   players: number
   uptime: number
   tps?: number
+  mspt?: number
   timestamp: string
 }
 

@@ -3,8 +3,9 @@
 import { Suspense, useState, useMemo } from 'react'
 import Link from 'next/link'
 import { useParams, usePathname, useRouter } from 'next/navigation'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from '@/lib/api'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, getApiErrorMessage } from '@/lib/api'
+import { toast } from 'sonner'
 import { usePanelSubscription } from '@/lib/rpc'
 import { resolveDynamicRouteParam } from '@/lib/route-param'
 import { useSessionTab } from '@/hooks/use-session-tab'
@@ -55,6 +56,9 @@ import {
   RotateCcw,
   ArrowUpRight,
   SlidersHorizontal,
+  Ban,
+  Droplets,
+  Undo2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatMemory, formatDuration, formatServerStatusLabel, ServerStatus } from '@aelion/shared'
@@ -69,6 +73,9 @@ import { NodeAuthDialog } from '@/components/dialogs/node-auth-dialog'
 import { NodeRemoteConfigDialog } from '@/components/dialogs/node-remote-config-dialog'
 import { NodeMigrationDialog } from '@/components/dialogs/node-migration-dialog'
 import { NodeResourcesDialog } from '@/components/dialogs/node-resources-dialog'
+import { NodeDrainDialog, type NodeMaintenanceMode } from '@/components/dialogs/node-drain-dialog'
+import { NodeDrainStatusBanner } from './_components/node-drain-status-banner'
+import { NodeMetricsPanel } from './_components/node-metrics-panel'
 import { ForbiddenState, isForbiddenError, getRequestIdFromError } from '@/components/forbidden-state'
 import { NodeApiResponse, ServerApiResponse } from '@/types'
 
@@ -116,8 +123,24 @@ function NodeDetailContent() {
   const [configOpen, setConfigOpen] = useState(false)
   const [migrationOpen, setMigrationOpen] = useState(false)
   const [resourcesOpen, setResourcesOpen] = useState(false)
+  const [maintenanceMode, setMaintenanceMode] = useState<NodeMaintenanceMode | null>(null)
   const [activeTab, setActiveTab] = useSessionTab('aelion-node-tab', id, 'overview', {
     allowedTabs: NODE_DETAIL_TABS,
+  })
+
+  const undrainMutation = useMutation({
+    mutationFn: async () => {
+      await api.post(`/api/nodes/${encodeURIComponent(id)}/drain/stop`)
+    },
+    onSuccess: () => {
+      toast.success('Node undrained — accepting new server placements')
+      void queryClient.invalidateQueries({ queryKey: ['node', id] })
+      void queryClient.invalidateQueries({ queryKey: ['node-drain-status', id] })
+      void queryClient.invalidateQueries({ queryKey: ['nodes'] })
+    },
+    onError: (err) => {
+      toast.error(getApiErrorMessage(err, 'Failed to undrain node'))
+    },
   })
 
   const { data: node, isLoading, isError, error, refetch, isFetching } = useQuery({
@@ -312,11 +335,19 @@ function NodeDetailContent() {
             </div>
             
             <div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
                 <h1 className="text-xl font-semibold tracking-tight">{node.name}</h1>
                 <Badge variant={node.isConnected ? 'default' : 'secondary'}>
                   {node.isConnected ? 'Connected' : 'Offline'}
                 </Badge>
+                {(node.isDraining || node.liveStatus === 'maintenance') && (
+                  <Badge
+                    variant="outline"
+                    className="border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                  >
+                    Draining
+                  </Badge>
+                )}
                 {authStatus === 'locked' && (
                   <Badge variant="destructive">Locked</Badge>
                 )}
@@ -346,11 +377,29 @@ function NodeDetailContent() {
                   Actions
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuContent align="end" className="w-52">
                 <DropdownMenuItem onClick={() => setResourcesOpen(true)} disabled={!canUpdate}>
                   <SlidersHorizontal className="h-4 w-4 mr-2" />
                   Resource Limits
                 </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setMaintenanceMode('cordon')} disabled={!canUpdate}>
+                  <Ban className="h-4 w-4 mr-2" />
+                  Cordon Node
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setMaintenanceMode('drain')} disabled={!canUpdate}>
+                  <Droplets className="h-4 w-4 mr-2" />
+                  Drain (Evacuate)
+                </DropdownMenuItem>
+                {(node.isDraining || node.liveStatus === 'maintenance') && (
+                  <DropdownMenuItem
+                    onClick={() => undrainMutation.mutate()}
+                    disabled={!canUpdate || undrainMutation.isPending}
+                  >
+                    <Undo2 className="h-4 w-4 mr-2" />
+                    Undrain Node
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setAuthOpen(true)}>
                   <Key className="h-4 w-4 mr-2" />
                   Authentication
@@ -381,6 +430,12 @@ function NodeDetailContent() {
           </div>
         </div>
       </div>
+
+      <NodeDrainStatusBanner
+        nodeId={id}
+        canUpdate={canUpdate}
+        onOpenDrainDialog={() => setMaintenanceMode('drain')}
+      />
 
       <MetricStrip items={metricStripItems} />
 
@@ -518,6 +573,8 @@ function NodeDetailContent() {
               </PanelBody>
             </PanelShell>
           </div>
+
+          <NodeMetricsPanel nodeId={id} />
 
         </TabsContent>
 
@@ -1009,6 +1066,14 @@ function NodeDetailContent() {
           onOpenChange={setResourcesOpen}
         />
       )}
+      <NodeDrainDialog
+        node={maintenanceMode ? { id: node.id, name: node.name } : null}
+        mode={maintenanceMode ?? 'cordon'}
+        open={maintenanceMode !== null}
+        onOpenChange={(open) => {
+          if (!open) setMaintenanceMode(null)
+        }}
+      />
     </div>
   )
 }

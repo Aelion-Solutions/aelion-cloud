@@ -320,6 +320,9 @@ func gracefulDrain(
 	if mods != nil && mods.Audit != nil {
 		_ = mods.Audit.Close(waitCtx)
 	}
+	if mods != nil && mods.Notifications != nil {
+		_ = mods.Notifications.Close(waitCtx)
+	}
 }
 
 func resolveCanonicalRedirectHost(cfg *config.Config) string {

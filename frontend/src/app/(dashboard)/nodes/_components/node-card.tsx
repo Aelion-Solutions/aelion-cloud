@@ -37,6 +37,9 @@ import {
   ExternalLink,
   Settings2,
   Boxes,
+  Ban,
+  Droplets,
+  Undo2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatMemory, ServerStatus } from '@aelion/shared'
@@ -67,6 +70,9 @@ interface NodeCardProps {
   onAuth: () => void
   onRemoteConfig: () => void
   onResources: () => void
+  onCordon?: () => void
+  onDrain?: () => void
+  onUndrain?: () => void
 }
 
 const statusConfig: Record<string | number, { color: string; variant: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
@@ -94,7 +100,7 @@ function formatNodeStatusLabel(status: string): string {
   return `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1).toLowerCase()}`
 }
 
-export function NodeCard({ node, servers, canUpdate, canDelete, onInventory, onEdit, onDelete, onAuth, onRemoteConfig, onResources }: NodeCardProps) {
+export function NodeCard({ node, servers, canUpdate, canDelete, onInventory, onEdit, onDelete, onAuth, onRemoteConfig, onResources, onCordon, onDrain, onUndrain }: NodeCardProps) {
   const runningServers = servers.filter((s) => getServerDisplayStatus(s) === ServerStatus.RUNNING).length
   const sessionUptimeLabel = formatNodeSessionUptime(node)
   
@@ -153,6 +159,14 @@ export function NodeCard({ node, servers, canUpdate, canDelete, onInventory, onE
                 <Badge variant={status.variant} className="shrink-0 text-xs">
                   {formatNodeStatusLabel(String(displayStatus))}
                 </Badge>
+                {(node.isDraining || displayStatus === 'maintenance') && (
+                  <Badge
+                    variant="outline"
+                    className="shrink-0 border-amber-500/40 bg-amber-500/15 text-xs text-amber-800 dark:text-amber-300"
+                  >
+                    Draining
+                  </Badge>
+                )}
                 
                 {/* Auth Status Icon */}
                 <Tooltip>
@@ -222,6 +236,24 @@ export function NodeCard({ node, servers, canUpdate, canDelete, onInventory, onE
                 <Cpu className="h-4 w-4 mr-2" />
                 Resource Limits
               </DropdownMenuItem>
+              {onCordon && (
+                <DropdownMenuItem onClick={onCordon} disabled={!canUpdate}>
+                  <Ban className="h-4 w-4 mr-2" />
+                  Cordon Node
+                </DropdownMenuItem>
+              )}
+              {onDrain && (
+                <DropdownMenuItem onClick={onDrain} disabled={!canUpdate}>
+                  <Droplets className="h-4 w-4 mr-2" />
+                  Drain (Evacuate)
+                </DropdownMenuItem>
+              )}
+              {onUndrain && (node.isDraining || displayStatus === 'maintenance') && (
+                <DropdownMenuItem onClick={onUndrain} disabled={!canUpdate}>
+                  <Undo2 className="h-4 w-4 mr-2" />
+                  Undrain Node
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={onRemoteConfig} disabled={!canUpdate}>
                 <Settings2 className="h-4 w-4 mr-2" />

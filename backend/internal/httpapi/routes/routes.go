@@ -34,9 +34,12 @@ import (
 	groupssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/groups"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/health"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/logs"
+	metricssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/metrics"
 	nodessvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
+	notifsvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/notifications"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/roles"
+	schedsvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/schedules"
 	serverssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
 	sftpsvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/sftp"
@@ -90,6 +93,9 @@ type Deps struct {
 	PanelUpgradeFn    func(ctx context.Context, input updater.PanelUpdateInput) (*updater.PanelUpdateResult, error)
 	Backup            *backups.PanelService
 	OffsiteUploader   serverssvc.OffsiteUploader
+	Notifications     *notifsvc.Service
+	Metrics           *metricssvc.Service
+	Schedules         *schedsvc.Service
 	// Jobs is the River-backed dispatch API used by /api/jobs and by
 	// template/plugin workers. REST POST /servers/{id}/{action} stays on
 	// sync LifecycleService; Jobs API creates use River workers.

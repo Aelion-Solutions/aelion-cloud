@@ -24,6 +24,9 @@ import {
   Boxes,
   Key,
   Puzzle,
+  Bell,
+  CalendarClock,
+  DownloadCloud,
 } from 'lucide-react'
 import { PageHeader } from '@/components/shell'
 import {
@@ -40,6 +43,9 @@ import {
   RolesTab,
   ApiKeysManagerTab,
   PluginsTab,
+  NotificationsTab,
+  SchedulesTab,
+  UpdatesTab,
   SettingsProvider,
   SettingsSaveBar,
   DEFAULT_BRANDING,
@@ -56,11 +62,14 @@ const tabIcons: Record<AdminTabId, typeof Activity> = {
   overview: Activity,
   branding: Palette,
   mail: Mail,
+  notifications: Bell,
+  schedules: CalendarClock,
   security: Shield,
   roles: Users,
   servers: Server,
   plugins: Puzzle,
   nodes: Network,
+  updates: DownloadCloud,
   'api-keys': Key,
   jobs: Boxes,
   logs: ScrollText,
@@ -172,6 +181,10 @@ function SystemConfigurationContent() {
         return <BrandingTab enabled={canUpdateSettings} />
       case 'mail':
         return <MailTab enabled={canUpdateSettings} />
+      case 'notifications':
+        return <NotificationsTab enabled={canUpdateSettings} />
+      case 'schedules':
+        return <SchedulesTab enabled={canUpdateSettings} />
       case 'security':
         return <SecurityTab enabled={canUpdateSettings} />
       case 'roles':
@@ -182,6 +195,13 @@ function SystemConfigurationContent() {
         return <PluginsTab enabled={canUpdateSettings} />
       case 'nodes':
         return <NodesTab enabled={canUpdateNodes} />
+      case 'updates':
+        return (
+          <UpdatesTab
+            enabled={canReadSettings || canUpdateSettings}
+            canTriggerUpdate={canUpdateSettings}
+          />
+        )
       case 'api-keys':
         return <ApiKeysManagerTab enabled={canManageAllApiKeys} />
       case 'jobs':

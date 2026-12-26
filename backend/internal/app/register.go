@@ -45,9 +45,12 @@ import (
 	groupssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/groups"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/health"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/logs"
+	metricssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/metrics"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
+	notifsvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/notifications"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/roles"
+	schedsvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/schedules"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/setuptoken"
@@ -78,6 +81,7 @@ type Modules struct {
 	Registry             sessionregistry.Registry
 	Dispatcher           *jobs.Dispatcher
 	Audit                *audit.Logger
+	Notifications        *notifsvc.Service
 	StopJobs             func(context.Context) error
 	StartBackgroundLoops func(context.Context)
 }
@@ -195,6 +199,27 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	eventsImpl.SetPluginInstaller(pluginInstallerAdapter{pluginsSvc})
 	eventsImpl.SetGroupHooks(nil, groupLifecycle, offlinePurgerAdapter{groupsSvc, groupLifecycle})
 
+	notificationsSvc := notifsvc.NewService(
+		st.Queries,
+		notifsvc.NewCrypto(secretsMgr, cfg.JWT.Secret),
+		notifsvc.Options{
+			AllowPrivateEndpoints: cfg.Notifications.AllowPrivateEndpoints,
+		},
+	)
+	metricsSvc := metricssvc.NewService(st.Queries, statsCache, nodeManager, rdb)
+	schedulesSvc := schedsvc.NewService(schedsvc.Deps{
+		Queries:         st.Queries,
+		Pool:            st.Pool,
+		Nodes:           nodeManager,
+		Lifecycle:       lifecycleSvc,
+		Groups:          groupsSvc,
+		Aero:            aeroSvc,
+		Plugins:         pluginsSvc,
+		OffsiteUploader: offsiteUploader,
+		Alerts:          notificationsSvc,
+		Audit:           auditLog,
+	})
+
 	jobsLog := applog.With("jobs")
 	trackingHooks := jobs.TrackingHooks(st.Queries, publisher, jobsLog)
 	jobErrorHandler := &jobs.ErrorHandler{Log: jobsLog}
@@ -202,6 +227,8 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 		Queries:         st.Queries,
 		Nodes:           nodeManager,
 		OffsiteUploader: offsiteUploader,
+		MetricsPruner:   metricsSvc,
+		Alerts:          notificationsSvc,
 		TemplateDomain:  templatessvc.JobDomain{Svc: templatesSvc, Q: st.Queries, Groups: groupsSvc, Pub: publisher},
 		PluginDomain:    pluginsSvc,
 		EmailSender:     emailSender,
@@ -221,6 +248,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	groupsSvc.SetJobs(dispatcher)
 
 	backupScheduler := loops.NewBackupScheduler(st.Queries, nodeManager, offsiteUploader)
+	backupScheduler.SetAlertEmitter(notificationsSvc)
 	reconciliationLoop := loops.NewReconciliation(nodeManager, templatesSvc, groupsSvc, groupLifecycle)
 	groupScalerLoop := loops.NewGroupScaler(groupsSvc)
 	eventsImpl.SetGroupHooks(groupScalerLoop.Scaler(), groupLifecycle, offlinePurgerAdapter{groupsSvc, groupLifecycle})
@@ -232,6 +260,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	startBackgroundLoops := func(loopCtx context.Context) {
 		loopsOnce.Do(func() {
 			startPanelEventCleanup(loopCtx, bus, eventsImpl, aeroSvc)
+			notificationsSvc.StartEventListener(loopCtx, bus)
 			nodeManager.StartHeartbeatLoop(loopCtx)
 			nodesSvc.StartSecurityEnforcementLoop(loopCtx, 0)
 			provisioningRecovery.StartLoop(loopCtx)
@@ -241,6 +270,8 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 			trackingRecovery.StartLoop(loopCtx)
 			consolePruner.StartLoop(loopCtx)
 			pluginUpdateChecker.StartLoop(loopCtx)
+			metricsSvc.StartLoop(loopCtx)
+			schedulesSvc.StartLoop(loopCtx)
 		})
 	}
 	if !opts.DeferBackgroundLoops {
@@ -321,6 +352,9 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 		UpdateChecker:     updater.NewStatusChecker(updater.StatusCheckerConfig{CurrentVersion: project.Version}),
 		Backup:            backupSvc,
 		OffsiteUploader:   offsiteUploader,
+		Notifications:     notificationsSvc,
+		Metrics:           metricsSvc,
+		Schedules:         schedulesSvc,
 		Jobs:              dispatcher,
 
 		Secrets:            secretsMgr,
@@ -340,6 +374,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 				r.Use(limiter.API())
 			}
 
+			routeDeps.RegisterMetrics(r)
 			routeDeps.RegisterSystem(r)
 			routeDeps.RegisterAuth(r)
 			routeDeps.RegisterUsers(r)
@@ -356,6 +391,8 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 			routeDeps.RegisterLogs(r)
 			routeDeps.RegisterJobs(r)
 			routeDeps.RegisterBackup(r)
+			routeDeps.RegisterNotifications(r)
+			routeDeps.RegisterSchedules(r)
 			routeDeps.RegisterSoftwareVersions(r)
 			routeDeps.RegisterClientHealth(r)
 			routeDeps.RegisterAeroV1(r)
@@ -363,6 +400,11 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	})
 
 	deps.Mounts["/uploads/avatars"] = avatarStatic(users.AvatarsDir())
+
+	if cfg.Metrics.PrometheusEnabled {
+		deps.Mounts["/metrics"] = routeDeps.PrometheusHandler()
+		logger.Info("Prometheus metrics endpoint enabled", "path", "/metrics")
+	}
 
 	if cfg.MCP.Enabled {
 		var mcpHandler http.Handler = mcp.NewHandler(mcp.Deps{
@@ -414,6 +456,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 		Registry:             registry,
 		Dispatcher:           dispatcher,
 		Audit:                auditLog,
+		Notifications:        notificationsSvc,
 		StopJobs:             riverClient.Stop,
 		StartBackgroundLoops: startBackgroundLoops,
 	}, nil
