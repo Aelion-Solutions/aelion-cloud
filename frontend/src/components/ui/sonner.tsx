@@ -62,7 +62,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={theme as ToasterProps["theme"]}
       className="toaster group ae-toaster"
-      position="top-right"
+      position="bottom-left"
       gap={8}
       offset={12}
       visibleToasts={4}

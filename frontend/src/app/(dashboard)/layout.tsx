@@ -9,7 +9,6 @@ import { CommandPalette } from '@/components/layout/command-palette'
 import { useDocumentTitle, getPageTitle } from '@/hooks/use-document-title'
 import { useMounted } from '@/hooks'
 import { DashboardShellSkeleton } from '@/components/layout/dashboard-shell-skeleton'
-import { GlobalJobsDrawer } from '@/components/layout/global-jobs-drawer'
 import { useDashboardPanelSync } from '@/hooks/use-dashboard-panel-sync'
 import { useJobsPanelSync } from '@/hooks/use-jobs-panel-sync'
 import { api } from '@/lib/api'
@@ -95,7 +94,6 @@ export default function DashboardLayout({
         <Suspense fallback={null}>{children}</Suspense>
       </LayoutSidebar>
       <CommandPalette />
-      <GlobalJobsDrawer />
     </>
   )
 }

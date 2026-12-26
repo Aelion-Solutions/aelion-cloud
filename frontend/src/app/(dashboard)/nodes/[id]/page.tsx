@@ -57,7 +57,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { formatMemory, formatDuration, ServerStatus } from '@aelion/shared'
+import { formatMemory, formatDuration, formatServerStatusLabel, ServerStatus } from '@aelion/shared'
 import { formatNodeSessionUptime } from '@/lib/node-session'
 import { getNodeAllocatableDiskMb, getNodeAllocatableMemoryMb } from '@/lib/node-capacity'
 import { normalizeServersFromApi, getServerDisplayStatus, getServerDisplayStatusRaw } from '@/lib/server-normalize'
@@ -85,13 +85,14 @@ function toUsagePercent(total?: number, available?: number): number {
   return Math.max(0, Math.min(100, ((total - available) / total) * 100))
 }
 
-const statusConfig: Record<number, { color: string; bgColor: string; label: string }> = {
-  [ServerStatus.RUNNING]: { color: 'text-success', bgColor: 'bg-success', label: 'Running' },
-  [ServerStatus.STOPPED]: { color: 'text-muted-foreground', bgColor: 'bg-muted-foreground', label: 'Stopped' },
-  [ServerStatus.STARTING]: { color: 'text-warning', bgColor: 'bg-warning', label: 'Starting' },
-  [ServerStatus.STOPPING]: { color: 'text-warning', bgColor: 'bg-warning', label: 'Stopping' },
-  [ServerStatus.CRASHED]: { color: 'text-destructive', bgColor: 'bg-destructive', label: 'Crashed' },
-  [ServerStatus.ERROR]: { color: 'text-destructive', bgColor: 'bg-destructive', label: 'Error' },
+const statusConfig: Record<number, { color: string; bgColor: string; label: string; variant: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
+  [ServerStatus.RUNNING]: { color: 'text-success', bgColor: 'bg-success', label: 'Running', variant: 'default' },
+  [ServerStatus.STOPPED]: { color: 'text-muted-foreground', bgColor: 'bg-muted-foreground', label: 'Stopped', variant: 'secondary' },
+  [ServerStatus.STARTING]: { color: 'text-warning', bgColor: 'bg-warning', label: 'Starting', variant: 'outline' },
+  [ServerStatus.STOPPING]: { color: 'text-warning', bgColor: 'bg-warning', label: 'Stopping', variant: 'outline' },
+  [ServerStatus.RESTARTING]: { color: 'text-warning', bgColor: 'bg-warning', label: 'Restarting', variant: 'outline' },
+  [ServerStatus.CRASHED]: { color: 'text-destructive', bgColor: 'bg-destructive', label: 'Crashed', variant: 'destructive' },
+  [ServerStatus.ERROR]: { color: 'text-destructive', bgColor: 'bg-destructive', label: 'Error', variant: 'destructive' },
 }
 
 const NODE_DETAIL_TABS = ['overview', 'hardware', 'servers', 'security'] as const
@@ -820,7 +821,7 @@ function NodeDetailContent() {
               {servers.map((server) => {
                 const displayStatus = getServerDisplayStatus(server)
                 const displayRaw = getServerDisplayStatusRaw(server)
-                const config = statusConfig[displayStatus] ?? { color: 'text-muted-foreground', bgColor: 'bg-muted-foreground', label: 'Offline' }
+                const config = statusConfig[displayStatus] ?? { color: 'text-muted-foreground', bgColor: 'bg-muted-foreground', label: 'Offline', variant: 'secondary' as const }
                 return (
                   <PanelShell key={server.id} className="transition-colors hover:bg-muted/20">
                     <PanelBody className="py-2.5">
@@ -839,8 +840,8 @@ function NodeDetailContent() {
                             </p>
                           </div>
                         </div>
-                        <Badge variant={displayStatus === ServerStatus.RUNNING ? 'default' : 'secondary'}>
-                          {displayRaw}
+                        <Badge variant={displayRaw === 'provisioning' ? 'outline' : config.variant}>
+                          {formatServerStatusLabel(displayRaw ?? displayStatus)}
                         </Badge>
                       </div>
                       

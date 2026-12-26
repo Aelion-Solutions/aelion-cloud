@@ -24,6 +24,11 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet'
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+import {
   Boxes,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -32,7 +37,11 @@ import { JobListItem } from './job-list-item'
 
 type DrawerJob = PanelJobUpdate
 
-export function GlobalJobsDrawer() {
+export interface GlobalJobsDrawerProps {
+  variant?: 'default' | 'sidebar'
+}
+
+export function GlobalJobsDrawer({ variant = 'default' }: GlobalJobsDrawerProps = {}) {
   const queryClient = useQueryClient()
   const user = useAuthStore((state) => state.user)
   const [isClearing, setIsClearing] = useState(false)
@@ -181,13 +190,41 @@ export function GlobalJobsDrawer() {
     return null
   }
 
+  const triggerLabel = activeCount > 0 ? `Jobs (${activeCount} active)` : 'Jobs'
+
   return (
-    <div className="fixed bottom-4 right-4 z-50">
-      <Sheet>
+    <Sheet>
+      {variant === 'sidebar' ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <SheetTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="relative h-8 w-8"
+                aria-label={triggerLabel}
+                data-global-jobs-trigger
+              >
+                <Boxes className="h-4 w-4" />
+                {activeCount > 0 && (
+                  <span
+                    className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground tabular-nums"
+                    aria-hidden="true"
+                  >
+                    {activeCount > 9 ? '9+' : activeCount}
+                  </span>
+                )}
+              </Button>
+            </SheetTrigger>
+          </TooltipTrigger>
+          <TooltipContent>{triggerLabel}</TooltipContent>
+        </Tooltip>
+      ) : (
         <SheetTrigger asChild>
           <Button
-            className="h-9 gap-2 px-3 shadow-none border border-border/70"
+            className="h-8 gap-2 px-2.5 shadow-none border border-border/70"
             variant="secondary"
+            aria-label={triggerLabel}
             data-global-jobs-trigger
           >
             <Boxes className="h-3.5 w-3.5" />
@@ -199,7 +236,8 @@ export function GlobalJobsDrawer() {
             )}
           </Button>
         </SheetTrigger>
-        <SheetContent className="flex w-full flex-col overflow-hidden p-0 sm:max-w-md">
+      )}
+      <SheetContent className="flex w-full flex-col overflow-hidden p-0 sm:max-w-md">
           <SheetHeader className="shrink-0 border-b border-border/60 px-4 py-3 pr-10 text-left">
             <SheetTitle>Background jobs</SheetTitle>
             <SheetDescription>
@@ -237,8 +275,7 @@ export function GlobalJobsDrawer() {
               </ul>
             )}
           </div>
-        </SheetContent>
-      </Sheet>
-    </div>
+      </SheetContent>
+    </Sheet>
   )
 }

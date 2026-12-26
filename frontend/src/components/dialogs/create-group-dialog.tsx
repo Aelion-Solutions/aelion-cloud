@@ -345,7 +345,7 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                       value={formData.type}
                       onValueChange={(value) => setFormData({ ...formData, type: value })}
                     >
-                      <SelectTrigger id="type">
+                      <SelectTrigger id="type" className="w-full">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -365,7 +365,7 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                       onValueChange={(value) => setFormData({ ...formData, templateId: value })}
                       disabled={hasNoTemplates}
                     >
-                      <SelectTrigger id="template">
+                      <SelectTrigger id="template" className="w-full">
                         <SelectValue placeholder={hasNoTemplates ? 'No templates available' : 'Select a template'} />
                       </SelectTrigger>
                       <SelectContent>
@@ -492,7 +492,7 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                     value={formData.playerDistribution}
                     onValueChange={(value) => setFormData({ ...formData, playerDistribution: value })}
                   >
-                    <SelectTrigger id="playerDistribution">
+                    <SelectTrigger id="playerDistribution" className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

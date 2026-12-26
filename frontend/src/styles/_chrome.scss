@@ -50,7 +50,7 @@
     transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 
     &:hover {
-      background: var(--accent);
+      background: var(--muted);
       color: var(--foreground);
     }
 

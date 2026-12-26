@@ -244,7 +244,7 @@ function DocsSidebar({
       <div className="docs-sidebar-header">
         <Link href="/docs" className="docs-sidebar-brand">
           <BookOpen aria-hidden />
-          <span className="truncate">Documentation</span>
+          <span>Docs</span>
         </Link>
         <div className="docs-sidebar-header-actions">
           <ThemeToggle />

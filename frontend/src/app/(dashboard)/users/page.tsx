@@ -61,6 +61,62 @@ const fallbackRoleColors: Record<string, string> = {
   viewer: '#22c55e',
 }
 
+// High-contrast light/dark Tailwind classes for standard role colors (WCAG >=4.5:1)
+const PRESET_ROLE_BADGE_CLASSES: Record<string, string> = {
+  admin: 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-400',
+  '#ef4444': 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-400',
+  developer: 'border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-400',
+  '#f97316': 'border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-400',
+  operator: 'border-amber-600/40 bg-amber-500/15 text-amber-800 dark:border-amber-400/40 dark:text-amber-300',
+  '#eab308': 'border-amber-600/40 bg-amber-500/15 text-amber-800 dark:border-amber-400/40 dark:text-amber-300',
+  viewer: 'border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/40 dark:text-emerald-400',
+  '#22c55e': 'border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/40 dark:text-emerald-400',
+}
+
+function getRelativeLuminance(hex: string): number | null {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim())
+  if (!match) return null
+  const value = Number.parseInt(match[1], 16)
+  const channels = [(value >> 16) & 255, (value >> 8) & 255, value & 255].map((channel) => {
+    const srgb = channel / 255
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+}
+
+function getRoleBadgePresentation(user: User): {
+  className: string
+  style?: React.CSSProperties
+  avatarBg: string
+  avatarTextClass: string
+} {
+  const slug = getUserRoleSlug(user).toLowerCase()
+  const rawColor = getUserRoleColor(user) || fallbackRoleColors[slug] || '#6b7280'
+  const normalizedHex = rawColor.toLowerCase()
+  const presetClass = PRESET_ROLE_BADGE_CLASSES[normalizedHex] ?? PRESET_ROLE_BADGE_CLASSES[slug]
+  const luminance = getRelativeLuminance(normalizedHex)
+  const avatarTextClass = luminance != null && luminance > 0.45 ? 'text-zinc-950' : 'text-white'
+
+  if (presetClass) {
+    return {
+      className: presetClass,
+      avatarBg: rawColor,
+      avatarTextClass,
+    }
+  }
+
+  // Custom high-luminance colors (e.g. yellow/lime/cyan) need darkening on light surfaces.
+  const isBright = luminance != null && luminance > 0.35
+  return {
+    className: isBright ? 'bg-muted/60 text-foreground' : '',
+    style: isBright
+      ? { borderColor: rawColor }
+      : { borderColor: rawColor, color: rawColor },
+    avatarBg: rawColor,
+    avatarTextClass,
+  }
+}
+
 import { timestampDate, type Timestamp } from '@bufbuild/protobuf/wkt'
 
 function normalizeDate(value: string | Date | Timestamp | null | undefined): string | null | undefined {
@@ -279,7 +335,7 @@ export default function UsersPage() {
                   </TableHeader>
                   <TableBody>
                     {filteredUsers.map((user) => {
-                      const roleColor = getUserRoleColor(user) || fallbackRoleColors[getUserRoleSlug(user)] || '#6b7280'
+                      const roleBadge = getRoleBadgePresentation(user)
                       const isSelected = selectedUser?.id === user.id
                       
                       return (
@@ -295,7 +351,10 @@ export default function UsersPage() {
                             <div className="flex items-center gap-3">
                               <Avatar className="h-9 w-9">
                                 {user.avatarUrl && <AvatarImage src={getAssetUrl(user.avatarUrl)} />}
-                                <AvatarFallback style={{ backgroundColor: roleColor }}>
+                                <AvatarFallback
+                                  className={roleBadge.avatarTextClass}
+                                  style={{ backgroundColor: roleBadge.avatarBg }}
+                                >
                                   {getInitials(user)}
                                 </AvatarFallback>
                               </Avatar>
@@ -308,8 +367,8 @@ export default function UsersPage() {
                           <TableCell>
                             <Badge 
                               variant="outline" 
-                              className="capitalize"
-                              style={{ borderColor: roleColor, color: roleColor }}
+                              className={cn('capitalize', roleBadge.className)}
+                              style={roleBadge.style}
                             >
                               <Shield className="h-3 w-3 mr-1" />
                               {getUserRoleName(user)}
@@ -396,36 +455,39 @@ export default function UsersPage() {
                 </PanelToolbar>
                 <PanelBody className="space-y-4">
                   {/* User Avatar & Name */}
-                  <div className="flex flex-col items-center text-center">
-                    <Avatar className="h-20 w-20 mb-3">
-                      {selectedUser.avatarUrl && <AvatarImage src={getAssetUrl(selectedUser.avatarUrl)} />}
-                      <AvatarFallback 
-                        className="text-xl"
-                        style={{ backgroundColor: getUserRoleColor(selectedUser) || fallbackRoleColors[getUserRoleSlug(selectedUser)] || '#6b7280' }}
-                      >
-                        {getInitials(selectedUser)}
-                      </AvatarFallback>
-                    </Avatar>
-                    <h3 className="font-semibold text-lg">{getDisplayName(selectedUser)}</h3>
-                    <p className="text-sm text-muted-foreground">@{selectedUser.username}</p>
-                    <div className="flex gap-2 mt-3">
-                      <Badge 
-                        variant="outline" 
-                        style={{ 
-                          borderColor: getUserRoleColor(selectedUser) || fallbackRoleColors[getUserRoleSlug(selectedUser)], 
-                          color: getUserRoleColor(selectedUser) || fallbackRoleColors[getUserRoleSlug(selectedUser)] 
-                        }}
-                      >
-                        <Shield className="h-3 w-3 mr-1" />
-                        {getUserRoleName(selectedUser)}
-                      </Badge>
-                      {selectedUser.isActive ? (
-                        <Badge variant="default" className="bg-success hover:bg-success/90">Active</Badge>
-                      ) : (
-                        <Badge variant="secondary">Inactive</Badge>
-                      )}
-                    </div>
-                  </div>
+                  {(() => {
+                    const selectedRoleBadge = getRoleBadgePresentation(selectedUser)
+                    return (
+                      <div className="flex flex-col items-center text-center">
+                        <Avatar className="h-20 w-20 mb-3">
+                          {selectedUser.avatarUrl && <AvatarImage src={getAssetUrl(selectedUser.avatarUrl)} />}
+                          <AvatarFallback 
+                            className={cn('text-xl', selectedRoleBadge.avatarTextClass)}
+                            style={{ backgroundColor: selectedRoleBadge.avatarBg }}
+                          >
+                            {getInitials(selectedUser)}
+                          </AvatarFallback>
+                        </Avatar>
+                        <h3 className="font-semibold text-lg">{getDisplayName(selectedUser)}</h3>
+                        <p className="text-sm text-muted-foreground">@{selectedUser.username}</p>
+                        <div className="flex gap-2 mt-3">
+                          <Badge 
+                            variant="outline" 
+                            className={cn('capitalize', selectedRoleBadge.className)}
+                            style={selectedRoleBadge.style}
+                          >
+                            <Shield className="h-3 w-3 mr-1" />
+                            {getUserRoleName(selectedUser)}
+                          </Badge>
+                          {selectedUser.isActive ? (
+                            <Badge variant="default" className="bg-success hover:bg-success/90">Active</Badge>
+                          ) : (
+                            <Badge variant="secondary">Inactive</Badge>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })()}
 
                   <Separator />
 

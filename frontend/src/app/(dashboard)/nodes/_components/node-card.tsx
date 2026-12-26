@@ -88,6 +88,12 @@ function getUsageToneClass(percent: number | null | undefined, warningAt: number
   return 'text-muted-foreground'
 }
 
+function formatNodeStatusLabel(status: string): string {
+  const trimmed = status.trim()
+  if (!trimmed) return 'Offline'
+  return `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1).toLowerCase()}`
+}
+
 export function NodeCard({ node, servers, canUpdate, canDelete, onInventory, onEdit, onDelete, onAuth, onRemoteConfig, onResources }: NodeCardProps) {
   const runningServers = servers.filter((s) => getServerDisplayStatus(s) === ServerStatus.RUNNING).length
   const sessionUptimeLabel = formatNodeSessionUptime(node)
@@ -145,7 +151,7 @@ export function NodeCard({ node, servers, canUpdate, canDelete, onInventory, onE
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="font-semibold text-base truncate">{node.name}</h3>
                 <Badge variant={status.variant} className="shrink-0 text-xs">
-                  {displayStatus}
+                  {formatNodeStatusLabel(String(displayStatus))}
                 </Badge>
                 
                 {/* Auth Status Icon */}

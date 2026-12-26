@@ -35,8 +35,9 @@ function EditServerDialogContent({ server, onOpenChange }: Pick<EditServerDialog
   if (!server) return null
 
   return (
-    <DialogContent size="wide" className="max-h-[90vh] overflow-y-auto">
+    <DialogContent size="wide" className="flex flex-col max-h-[90vh] overflow-hidden p-0 gap-0">
       <form
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
         onSubmit={(e) => {
           e.preventDefault()
           state.updateMutation.mutate(state.formData, {
@@ -44,29 +45,31 @@ function EditServerDialogContent({ server, onOpenChange }: Pick<EditServerDialog
           })
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="shrink-0 border-b border-border/60 px-4 pt-4 pb-3">
           <DialogTitle>Edit Server</DialogTitle>
           <DialogDescription>
             Update server configuration. Changing version replaces the JAR only (world and plugins are kept).
           </DialogDescription>
         </DialogHeader>
 
-        <EditServerFormFields
-          server={server}
-          formData={state.formData}
-          setFormData={state.setFormData}
-          software={state.software}
-          groupManaged={state.groupManaged}
-          isCustom={state.isCustom}
-          nodes={state.nodes}
-          availableVersions={state.availableVersions}
-          versionsLoading={state.versionsLoading}
-          selectedNode={state.selectedNode}
-          currentGroupName={state.currentGroupName}
-          versionChanged={state.versionChanged}
-        />
+        <div className="min-h-0 flex-1 overflow-y-auto px-4">
+          <EditServerFormFields
+            server={server}
+            formData={state.formData}
+            setFormData={state.setFormData}
+            software={state.software}
+            groupManaged={state.groupManaged}
+            isCustom={state.isCustom}
+            nodes={state.nodes}
+            availableVersions={state.availableVersions}
+            versionsLoading={state.versionsLoading}
+            selectedNode={state.selectedNode}
+            currentGroupName={state.currentGroupName}
+            versionChanged={state.versionChanged}
+          />
+        </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0 px-4 py-3">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>

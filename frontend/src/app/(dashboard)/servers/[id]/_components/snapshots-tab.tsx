@@ -101,6 +101,21 @@ function getSnapshotSizeBytes(snapshot: SnapshotApiItem): number {
   return 0
 }
 
+function formatSnapshotStatusLabel(status?: string): string {
+  const normalized = (status ?? '').trim().toLowerCase()
+  if (!normalized) return 'Unknown'
+  return normalized
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
+    .join(' ')
+}
+
+function canRestoreSnapshotStatus(status?: string): boolean {
+  const normalized = (status ?? '').trim().toLowerCase()
+  return normalized !== 'failed' && normalized !== 'corrupted' && normalized !== 'pending' && normalized !== 'in_progress'
+}
+
 function getSnapshotStatusVariant(status?: string): 'default' | 'destructive' | 'secondary' {
   const normalizedStatus = (status ?? '').toLowerCase()
   if (normalizedStatus === 'failed' || normalizedStatus === 'corrupted') {
@@ -332,7 +347,9 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {snapshots.map((snapshot) => (
+            {snapshots.map((snapshot) => {
+              const restorable = canRestoreSnapshotStatus(snapshot.status)
+              return (
               <TableRow key={snapshot.id}>
                 <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
                   {formatDate(snapshot.timestamp ?? snapshot.createdAt ?? '')}
@@ -342,7 +359,7 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
                 </TableCell>
                 <TableCell>
                   <Badge variant={getSnapshotStatusVariant(snapshot.status)}>
-                    {snapshot.status ?? 'unknown'}
+                    {formatSnapshotStatusLabel(snapshot.status)}
                   </Badge>
                 </TableCell>
                 <TableCell>{getOffsiteStatusBadge(snapshot.offsiteStatus)}</TableCell>
@@ -372,7 +389,8 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
                       size="sm"
                       className="h-7 w-7 px-0"
                       aria-label="Restore snapshot"
-                      title="Restore snapshot"
+                      title={restorable ? 'Restore snapshot' : 'Cannot restore an unavailable or failed snapshot'}
+                      disabled={!restorable}
                       onClick={() => {
                         setSelectedSnapshotId(snapshot.id)
                         setRestoreDialogOpen(true)
@@ -393,7 +411,8 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
                   </div>
                 </TableCell>
               </TableRow>
-            ))}
+              )
+            })}
           </TableBody>
         </Table>
       </div>

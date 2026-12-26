@@ -26,8 +26,10 @@ export interface AuditLogRow {
   action: string
   resource: string
   resourceId?: string
+  username?: string
   details?: Record<string, unknown>
-  createdAt: string
+  createdAt?: string
+  timestamp?: string
 }
 
 export interface HostMemorySummary {

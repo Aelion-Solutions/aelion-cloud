@@ -729,7 +729,7 @@ export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) 
                   </SelectContent>
                 </Select>
                 <Select value={resourceFilter} onValueChange={setResourceFilter}>
-                  <SelectTrigger className="w-[130px] h-8">
+                  <SelectTrigger className="min-w-[148px] w-auto h-8">
                     <SelectValue placeholder="Resource" />
                   </SelectTrigger>
                   <SelectContent>

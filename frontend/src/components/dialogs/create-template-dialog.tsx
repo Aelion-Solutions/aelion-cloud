@@ -183,16 +183,17 @@ export function CreateTemplateDialog({ open, onOpenChange }: CreateTemplateDialo
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
-        <form onSubmit={handleSubmit} className="flex flex-col">
-          <DialogHeader>
+      <DialogContent className="sm:max-w-[600px] flex flex-col max-h-[90vh] overflow-hidden p-0 gap-0">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <DialogHeader className="shrink-0 border-b border-border/60 px-4 pt-4 pb-3">
             <DialogTitle>Create Template</DialogTitle>
             <DialogDescription>
               Create a server template for quick deployment.
             </DialogDescription>
           </DialogHeader>
           
-          <div className="grid gap-3 py-3 pr-1">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+          <div className="grid gap-3">
             <div className="grid gap-2">
               <Label htmlFor="name">Template Name</Label>
               <Input
@@ -232,7 +233,7 @@ export function CreateTemplateDialog({ open, onOpenChange }: CreateTemplateDialo
                     })
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -255,7 +256,7 @@ export function CreateTemplateDialog({ open, onOpenChange }: CreateTemplateDialo
                     value={selectedMinecraftVersion}
                     onValueChange={(value) => setFormData({ ...formData, minecraftVersion: value })}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger className="w-full">
                       <SelectValue placeholder="Select version" />
                     </SelectTrigger>
                     <SelectContent>
@@ -284,7 +285,7 @@ export function CreateTemplateDialog({ open, onOpenChange }: CreateTemplateDialo
                 value={formData.category}
                 onValueChange={(value) => setFormData({ ...formData, category: value })}
               >
-                <SelectTrigger>
+                <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -416,8 +417,9 @@ export function CreateTemplateDialog({ open, onOpenChange }: CreateTemplateDialo
               </div>
             </div>
           </div>
+          </div>
 
-          <DialogFooter className="pt-2">
+          <DialogFooter className="shrink-0 px-4 py-3">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>

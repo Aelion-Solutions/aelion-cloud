@@ -566,7 +566,7 @@ function ServerDetailContent() {
           <span className="text-foreground font-medium truncate">{server.name}</span>
         </div>
 
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 space-y-1.5">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-2xl font-semibold tracking-tight truncate">{server.name}</h1>
@@ -612,7 +612,7 @@ function ServerDetailContent() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap sm:justify-end">
             <RefreshButton iconOnly onRefresh={() => refetch()} />
             {renderLifecycleControls({
               isGroupManaged,
@@ -670,7 +670,7 @@ function ServerDetailContent() {
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-3">
-        <TabsList className="h-10 max-w-full overflow-x-auto">
+        <TabsList className="h-10 w-full max-w-full justify-start overflow-x-auto sm:w-fit">
           <TabsTrigger value="console" className="px-3">
             <Terminal className="h-4 w-4 mr-1.5" />
             Console

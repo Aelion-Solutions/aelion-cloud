@@ -56,14 +56,40 @@ interface JobsTabProps {
 
 const statusConfig: Record<number, { 
   color: string
+  badgeClass: string
   variant: 'default' | 'secondary' | 'destructive' | 'outline'
   icon: React.ElementType
 }> = {
-  [JobStatus.PENDING]: { color: 'text-warning', variant: 'outline', icon: Clock },
-  [JobStatus.PROCESSING]: { color: 'text-primary', variant: 'default', icon: Loader2 },
-  [JobStatus.COMPLETED]: { color: 'text-success', variant: 'default', icon: CheckCircle2 },
-  [JobStatus.FAILED]: { color: 'text-destructive', variant: 'destructive', icon: XCircle },
-  [JobStatus.CANCELLED]: { color: 'text-muted-foreground', variant: 'secondary', icon: X },
+  [JobStatus.PENDING]: {
+    color: 'text-warning',
+    badgeClass: 'border-warning/30 bg-warning/10 text-warning',
+    variant: 'outline',
+    icon: Clock,
+  },
+  [JobStatus.PROCESSING]: {
+    color: 'text-primary',
+    badgeClass: 'border-primary/30 bg-primary/15 text-primary',
+    variant: 'outline',
+    icon: Loader2,
+  },
+  [JobStatus.COMPLETED]: {
+    color: 'text-success',
+    badgeClass: 'border-success/30 bg-success/15 text-success',
+    variant: 'outline',
+    icon: CheckCircle2,
+  },
+  [JobStatus.FAILED]: {
+    color: 'text-current',
+    badgeClass: '',
+    variant: 'destructive',
+    icon: XCircle,
+  },
+  [JobStatus.CANCELLED]: {
+    color: 'text-muted-foreground',
+    badgeClass: '',
+    variant: 'secondary',
+    icon: X,
+  },
 }
 
 export function JobsTab({ enabled }: JobsTabProps) {
@@ -312,7 +338,7 @@ export function JobsTab({ enabled }: JobsTabProps) {
                     <TableRow key={job.id}>
                       <TableCell className="font-medium">{typeLabel}</TableCell>
                       <TableCell>
-                        <Badge variant={config.variant} className="gap-1">
+                        <Badge variant={config.variant} className={cn('gap-1', config.badgeClass)}>
                           <Icon className={cn("h-3 w-3", config.color, jobStatus === JobStatus.PROCESSING && "animate-spin")} />
                           {jobStatusToJSON(jobStatus)}
                         </Badge>
@@ -391,7 +417,10 @@ export function JobsTab({ enabled }: JobsTabProps) {
                 </div>
                 <div>
                   <p className="text-sm font-medium text-muted-foreground">Status</p>
-                  <Badge variant={statusConfig[normalizeJobStatus(selectedJob.status)]?.variant}>
+                  <Badge
+                    variant={statusConfig[normalizeJobStatus(selectedJob.status)]?.variant}
+                    className={statusConfig[normalizeJobStatus(selectedJob.status)]?.badgeClass}
+                  >
                     {jobStatusToJSON(normalizeJobStatus(selectedJob.status))}
                   </Badge>
                 </div>

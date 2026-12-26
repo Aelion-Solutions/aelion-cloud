@@ -291,15 +291,14 @@ export function ApiKeysManagerTab({ enabled = true }: ApiKeysManagerTabProps) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>User</TableHead>
-                  <TableHead>Prefix</TableHead>
-                  <TableHead>Permissions</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Last Used</TableHead>
-                  <TableHead>Expires</TableHead>
-                  <TableHead>Created</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead className="px-2.5">Name</TableHead>
+                  <TableHead className="px-2.5">User</TableHead>
+                  <TableHead className="px-2.5">Permissions</TableHead>
+                  <TableHead className="px-2.5">Status</TableHead>
+                  <TableHead className="px-2.5">Last Used</TableHead>
+                  <TableHead className="px-2.5 hidden xl:table-cell">Expires</TableHead>
+                  <TableHead className="px-2.5 hidden 2xl:table-cell">Created</TableHead>
+                  <TableHead className="px-2.5 text-right whitespace-nowrap">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -309,21 +308,21 @@ export function ApiKeysManagerTab({ enabled = true }: ApiKeysManagerTabProps) {
 
                   return (
                     <TableRow key={key.id}>
-                      <TableCell className="font-medium">{key.name}</TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <Users className="h-4 w-4 text-muted-foreground" />
-                          <div>
-                            <div className="font-medium">{key.user?.username || 'Unknown'}</div>
-                            <div className="text-xs text-muted-foreground">{key.user?.email}</div>
+                      <TableCell className="px-2.5">
+                        <div className="font-medium leading-tight">{key.name}</div>
+                        <code className="text-[11px] text-muted-foreground">{key.keyPrefix}...</code>
+                      </TableCell>
+                      <TableCell className="px-2.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Users className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                          <div className="min-w-0">
+                            <div className="font-medium truncate max-w-[140px]">{key.user?.username || 'Unknown'}</div>
+                            <div className="text-xs text-muted-foreground truncate max-w-[160px]">{key.user?.email}</div>
                           </div>
                         </div>
                       </TableCell>
-                      <TableCell>
-                        <code className="text-xs">{key.keyPrefix}...</code>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1">
+                      <TableCell className="px-2.5">
+                        <div className="flex flex-wrap gap-1 max-w-[170px]">
                           {key.permissions.length > 0 ? key.permissions.slice(0, 2).map((permission) => (
                             <Badge key={permission} variant="secondary" className="text-[10px]">
                               {permission}
@@ -334,35 +333,36 @@ export function ApiKeysManagerTab({ enabled = true }: ApiKeysManagerTabProps) {
                           {key.permissions.length > 2 && <Badge variant="outline">+{key.permissions.length - 2}</Badge>}
                         </div>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="px-2.5 whitespace-nowrap">
                         <Badge variant={status.variant} className="gap-1">
                           <StatusIcon className="h-3 w-3" />
                           {status.label}
                         </Badge>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="px-2.5 whitespace-nowrap">
                         {key.lastUsedAt ? (
-                          <span className="text-sm">{formatDistanceToNow(new Date(key.lastUsedAt), { addSuffix: true })}</span>
+                          <span className="text-xs">{formatDistanceToNow(new Date(key.lastUsedAt), { addSuffix: true })}</span>
                         ) : (
-                          <span className="text-sm text-muted-foreground">Never</span>
+                          <span className="text-xs text-muted-foreground">Never</span>
                         )}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="px-2.5 hidden xl:table-cell whitespace-nowrap">
                         {key.expiresAt ? (
-                          <span className="text-sm">{formatDistanceToNow(new Date(key.expiresAt), { addSuffix: true })}</span>
+                          <span className="text-xs">{formatDistanceToNow(new Date(key.expiresAt), { addSuffix: true })}</span>
                         ) : (
-                          <span className="text-sm text-muted-foreground">Never</span>
+                          <span className="text-xs text-muted-foreground">Never</span>
                         )}
                       </TableCell>
-                      <TableCell>
-                        <span className="text-sm">{formatDistanceToNow(new Date(key.createdAt), { addSuffix: true })}</span>
+                      <TableCell className="px-2.5 hidden 2xl:table-cell whitespace-nowrap">
+                        <span className="text-xs text-muted-foreground">{formatDistanceToNow(new Date(key.createdAt), { addSuffix: true })}</span>
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="px-2.5 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="ghost"
                             size="icon"
                             className="h-7 w-7"
+                            aria-label="View API key details"
                             onClick={() => setSelectedKey(key)}
                           >
                             <Eye className="h-4 w-4" />
@@ -371,6 +371,7 @@ export function ApiKeysManagerTab({ enabled = true }: ApiKeysManagerTabProps) {
                             variant="ghost"
                             size="icon"
                             className="h-7 w-7"
+                            aria-label="Delete API key"
                             onClick={() => setKeyToDelete(key)}
                             disabled={deleteMutation.isPending}
                           >

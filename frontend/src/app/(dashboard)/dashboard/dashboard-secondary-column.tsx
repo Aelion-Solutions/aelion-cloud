@@ -6,6 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ResourceBar } from '@/components/overview'
 import { SectionShell } from '@/components/shell'
 import {
+  formatMemory,
   formatRelativeTime,
   JobStatus,
   jobTypeToJSON,
@@ -88,7 +89,7 @@ function renderHostDiskUsage(
       <ResourceBar
         label="Host disk"
         percent={hostDisk.usedPercent}
-        caption={`${hostDisk.used.toLocaleString()} / ${hostDisk.total.toLocaleString()} MB used`}
+        caption={`${formatMemory(hostDisk.used)} / ${formatMemory(hostDisk.total)} used`}
         icon={HardDrive}
       />
     )
@@ -98,7 +99,7 @@ function renderHostDiskUsage(
       <HardDrive className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
       <span className="font-medium">Host disk</span>
       <span className="ml-auto text-xs tabular-nums text-muted-foreground">
-        {hostDisk.total.toLocaleString()} MB · usage pending
+        {formatMemory(hostDisk.total)} · usage pending
       </span>
     </div>
   )
@@ -155,7 +156,7 @@ export function DashboardSecondaryColumn({
               <ResourceBar
                 label="Memory allocated"
                 percent={metrics.memoryPercent}
-                caption={`${metrics.allocatedMemory.toLocaleString()} / ${metrics.allocatableMemory.toLocaleString()} MB allocatable`}
+                caption={`${formatMemory(metrics.allocatedMemory)} / ${formatMemory(metrics.allocatableMemory)} allocatable`}
                 icon={MemoryStick}
                 thresholds={{ warningAt: metrics.memoryWarningAt, criticalAt: metrics.memoryCriticalAt }}
               />
@@ -166,7 +167,7 @@ export function DashboardSecondaryColumn({
               <ResourceBar
                 label="Host memory"
                 percent={metrics.hostMemory.usedPercent}
-                caption={`${metrics.hostMemory.used!.toLocaleString()} / ${metrics.hostMemory.total.toLocaleString()} MB used`}
+                caption={`${formatMemory(metrics.hostMemory.used!)} / ${formatMemory(metrics.hostMemory.total)} used`}
                 icon={MemoryStick}
                 thresholds={{ warningAt: metrics.memoryWarningAt, criticalAt: metrics.memoryCriticalAt }}
               />
@@ -175,7 +176,7 @@ export function DashboardSecondaryColumn({
                 <MemoryStick className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <span className="font-medium">Host memory</span>
                 <span className="ml-auto text-xs tabular-nums text-muted-foreground">
-                  {metrics.hostMemory.total.toLocaleString()} MB · usage pending
+                  {formatMemory(metrics.hostMemory.total)} · usage pending
                 </span>
               </div>
             ) : null}
@@ -183,7 +184,7 @@ export function DashboardSecondaryColumn({
               <ResourceBar
                 label="Disk allocated"
                 percent={metrics.diskPercent}
-                caption={`${metrics.allocatedDisk.toLocaleString()} / ${metrics.totalDisk.toLocaleString()} MB allocatable`}
+                caption={`${formatMemory(metrics.allocatedDisk)} / ${formatMemory(metrics.totalDisk)} allocatable`}
                 icon={HardDrive}
               />
             ) : null}

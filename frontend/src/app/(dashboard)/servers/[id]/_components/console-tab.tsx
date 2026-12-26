@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { ServerStatus } from '@aelion/shared'
-import type { ConsoleMessage, StreamConnectionStatus } from '@/lib/rpc'
+import { inferConsoleLogLevel, type ConsoleMessage, type StreamConnectionStatus } from '@/lib/rpc'
 import { getAnsiSegmentClassName, parseAnsiSegments, stripAnsi } from '@/lib/ansi'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -84,11 +84,19 @@ function getBaseLineColorClass(type: ConsoleMessage['type']): string {
   }
 }
 
-function matchesLevelFilter(type: ConsoleMessage['type'], filter: LogLevelFilter): boolean {
+function resolveEffectiveLevel(msg: ConsoleMessage): ConsoleMessage['type'] {
+  if (msg.type === 'info') {
+    return inferConsoleLogLevel(msg.content)
+  }
+  return msg.type
+}
+
+function matchesLevelFilter(msg: ConsoleMessage, filter: LogLevelFilter): boolean {
   if (filter === 'all') return true
-  if (filter === 'warn') return type === 'warn'
-  if (filter === 'error') return type === 'error'
-  return type === 'info' || type === 'system' || type === 'command'
+  const effectiveType = resolveEffectiveLevel(msg)
+  if (filter === 'warn') return effectiveType === 'warn'
+  if (filter === 'error') return effectiveType === 'error'
+  return effectiveType === 'info' || effectiveType === 'system' || effectiveType === 'command'
 }
 
 function formatMessagesForExport(messages: ConsoleMessage[]): string {
@@ -146,7 +154,7 @@ export function ConsoleTab({
   const filteredMessages = useMemo(() => {
     if (!isFilterActive) return messages
     return messages.filter((msg) => {
-      if (!matchesLevelFilter(msg.type, levelFilter)) return false
+      if (!matchesLevelFilter(msg, levelFilter)) return false
       if (!normalizedQuery) return true
       return stripAnsi(msg.content).toLowerCase().includes(normalizedQuery)
     })

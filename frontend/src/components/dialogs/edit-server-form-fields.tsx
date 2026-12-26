@@ -80,7 +80,7 @@ export function EditServerFormFields({
             value={formData.nodeId || '__none__'}
             onValueChange={(value) => setFormData({ ...formData, nodeId: value === '__none__' ? '' : value })}
           >
-            <SelectTrigger>
+            <SelectTrigger className="w-full">
               <SelectValue placeholder="Auto-select" />
             </SelectTrigger>
             <SelectContent>
@@ -223,7 +223,7 @@ function VersionField({
             onValueChange={(value) => setFormData({ ...formData, version: value === '__none__' ? '' : value })}
             disabled={versionsLoading}
           >
-            <SelectTrigger id="version">
+            <SelectTrigger id="version" className="w-full">
               <SelectValue placeholder={versionsLoading ? 'Loading versions…' : 'Select version'} />
             </SelectTrigger>
             <SelectContent>

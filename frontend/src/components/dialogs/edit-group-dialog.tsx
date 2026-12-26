@@ -344,7 +344,7 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
                       value={formData.type}
                       onValueChange={(value) => setFormData({ ...formData, type: value })}
                     >
-                      <SelectTrigger>
+                      <SelectTrigger className="w-full">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -363,7 +363,7 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
                       value={formData.templateId}
                       onValueChange={(value) => setFormData({ ...formData, templateId: value })}
                     >
-                      <SelectTrigger>
+                      <SelectTrigger className="w-full">
                         <SelectValue placeholder="Select a template" />
                       </SelectTrigger>
                       <SelectContent>
@@ -482,7 +482,7 @@ function EditGroupDialogContent({ group, onOpenChange }: Pick<EditGroupDialogPro
                     value={formData.playerDistribution}
                     onValueChange={(value) => setFormData({ ...formData, playerDistribution: value })}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
