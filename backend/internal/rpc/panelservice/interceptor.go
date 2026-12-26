@@ -15,13 +15,17 @@ import (
 )
 
 type userContextKeyType struct{}
+type principalContextKeyType struct{}
 
-var userContextKey userContextKeyType
+var (
+	userContextKey      userContextKeyType
+	principalContextKey principalContextKeyType
+)
 
-// JWTAuthInterceptor ports backend/rpc/interceptors/jwt-auth.ts:
-// requires a valid `Authorization: Bearer <jwt>` header on every
-// PanelService call (unary or streaming) and attaches the verified claims
-// to the request context.
+// JWTAuthInterceptor authenticates PanelService Connect-RPC calls (unary and
+// streaming) via either `X-API-Key: <key>` (strictly scoped to the key's
+// explicit permissions) or `Authorization: Bearer <jwt>` and attaches the
+// verified identity to the request context.
 type JWTAuthInterceptor struct {
 	secret        string
 	q             *db.Queries
@@ -53,7 +57,39 @@ func isPanelService(procedure string) bool {
 	return strings.HasPrefix(procedure, "/"+cloudv2connect.PanelServiceName+"/")
 }
 
+func (i *JWTAuthInterceptor) resolveAuthBackend() (*db.Queries, *redis.Client, bool) {
+	if i.customBackend {
+		return i.q, i.rdb, i.strictMissing
+	}
+	return auth.ProcessAuthBackend()
+}
+
 func (i *JWTAuthInterceptor) authenticate(ctx context.Context, header http.Header) (context.Context, error) {
+	if rawHeader := strings.TrimSpace(header.Get("X-API-Key")); rawHeader != "" {
+		q, _, _ := i.resolveAuthBackend()
+		principal, err := auth.AuthenticateAPIKey(ctx, q, rawHeader)
+		if err != nil {
+			switch {
+			case errors.Is(err, auth.ErrInvalidAPIKey):
+				return ctx, connect.NewError(connect.CodeUnauthenticated, errors.New("invalid or expired API key"))
+			case errors.Is(err, auth.ErrUserInactive):
+				return ctx, connect.NewError(connect.CodeUnauthenticated, errors.New("user account is inactive"))
+			default:
+				return ctx, connect.NewError(connect.CodeInternal, errors.New("authentication verification failed"))
+			}
+		}
+		claims := &auth.Claims{
+			UserID:      principal.UserID,
+			Username:    principal.Username,
+			Role:        principal.Role,
+			RoleID:      principal.RoleID,
+			Permissions: principal.Permissions,
+		}
+		ctx = context.WithValue(ctx, userContextKey, claims)
+		ctx = context.WithValue(ctx, principalContextKey, principal)
+		return ctx, nil
+	}
+
 	authHeader := header.Get("Authorization")
 	if !strings.HasPrefix(authHeader, "Bearer ") {
 		return ctx, connect.NewError(connect.CodeUnauthenticated, errors.New("authentication required"))
@@ -63,10 +99,7 @@ func (i *JWTAuthInterceptor) authenticate(ctx context.Context, header http.Heade
 	if err != nil {
 		return ctx, connect.NewError(connect.CodeUnauthenticated, errors.New("invalid or expired token"))
 	}
-	q, rdb, strict := i.q, i.rdb, i.strictMissing
-	if !i.customBackend {
-		q, rdb, strict = auth.ProcessAuthBackend()
-	}
+	q, rdb, strict := i.resolveAuthBackend()
 	if err := auth.ValidateJWTStatus(ctx, claims, q, rdb, strict); err != nil {
 		switch {
 		case errors.Is(err, auth.ErrUserInactive):
@@ -77,7 +110,17 @@ func (i *JWTAuthInterceptor) authenticate(ctx context.Context, header http.Heade
 			return ctx, connect.NewError(connect.CodeInternal, errors.New("authentication verification failed"))
 		}
 	}
-	return context.WithValue(ctx, userContextKey, claims), nil
+	principal := &auth.Principal{
+		UserID:      claims.UserID,
+		Username:    claims.Username,
+		Role:        claims.Role,
+		RoleID:      claims.RoleID,
+		Permissions: claims.Permissions,
+		Method:      auth.MethodJWT,
+	}
+	ctx = context.WithValue(ctx, userContextKey, claims)
+	ctx = context.WithValue(ctx, principalContextKey, principal)
+	return ctx, nil
 }
 
 func (i *JWTAuthInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
@@ -117,4 +160,11 @@ func UserFromContext(ctx context.Context) (*auth.Claims, error) {
 		return nil, connect.NewError(connect.CodeInternal, errors.New("user context missing"))
 	}
 	return claims, nil
+}
+
+// PrincipalFromContext returns the authenticated Principal (JWT or API key),
+// or nil when the context was constructed directly in legacy unit tests.
+func PrincipalFromContext(ctx context.Context) *auth.Principal {
+	p, _ := ctx.Value(principalContextKey).(*auth.Principal)
+	return p
 }

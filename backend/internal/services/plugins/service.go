@@ -49,13 +49,15 @@ var authGithubHosts = map[string]struct{}{
 
 // Service ports backend/services/plugins/*.
 type Service struct {
-	q        *db.Queries
-	nodes    *nodes.Manager
-	settings *settings.Service
-	token    string
-	dataDir  string
-	log      *slog.Logger
-	client   *http.Client
+	q                     *db.Queries
+	nodes                 *nodes.Manager
+	settings              *settings.Service
+	token                 string
+	dataDir               string
+	allowPrivateEndpoints bool
+	log                   *slog.Logger
+	client                *http.Client
+	customClient          *http.Client
 }
 
 // NewService constructs the plugins service.
@@ -63,21 +65,34 @@ func NewService(q *db.Queries, nodeManager *nodes.Manager, settingsSvc *settings
 	if dataDir == "" {
 		dataDir = "data"
 	}
-	return &Service{
+	svc := &Service{
 		q: q, nodes: nodeManager, settings: settingsSvc, token: strings.TrimSpace(githubToken),
 		dataDir: dataDir, log: applog.With("plugins"),
-		client: &http.Client{
-			Timeout: 60 * time.Second,
-			Transport: netutil.SafeHTTPTransport(netutil.SafeDialOptions{
-				AllowPrivate: false,
-				Timeout:      15 * time.Second,
-				KeepAlive:    30 * time.Second,
-			}),
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
+		client: newSafeHTTPClient(false),
+	}
+	svc.customClient = newSafeHTTPClient(false)
+	return svc
+}
+
+func newSafeHTTPClient(allowPrivate bool) *http.Client {
+	return &http.Client{
+		Timeout: 60 * time.Second,
+		Transport: netutil.SafeHTTPTransport(netutil.SafeDialOptions{
+			AllowPrivate: allowPrivate,
+			Timeout:      15 * time.Second,
+			KeepAlive:    30 * time.Second,
+		}),
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
 		},
 	}
+}
+
+// SetAllowPrivateEndpoints toggles RFC1918/loopback access for custom
+// Forgejo/Maven plugin providers (cloud metadata endpoints remain blocked).
+func (s *Service) SetAllowPrivateEndpoints(allow bool) {
+	s.allowPrivateEndpoints = allow
+	s.customClient = newSafeHTTPClient(allow)
 }
 
 func (s *Service) cacheRoot() string { return filepath.Join(s.dataDir, "aero-plugins") }

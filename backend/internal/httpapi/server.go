@@ -75,10 +75,12 @@ func NewRouter(d *Deps) http.Handler {
 			"X-API-Key", "X-CSRF-Token", "X-Request-Id",
 			"Idempotency-Key", "X-Setup-Token",
 			"Connect-Protocol-Version", "Connect-Timeout-Ms",
+			"Mcp-Protocol-Version", "Mcp-Session-Id",
 		},
 		ExposedHeaders: []string{
 			"X-Request-Id", "Retry-After",
 			"X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset",
+			"Mcp-Session-Id",
 		},
 		AllowCredentials: d.Config.CORS.Credentials,
 		MaxAge:           600,

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -104,13 +105,20 @@ func (d *Dispatcher) List(ctx context.Context, filter JobFilter) ([]RestRecord, 
 	if limit <= 0 {
 		limit = 50
 	}
-	if limit > 100 {
-		limit = 100
+	if limit > 500 {
+		limit = 500
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > math.MaxInt32 {
+		offset = math.MaxInt32
 	}
 	rows, err := d.st.Queries.ListJobs(ctx, db.ListJobsParams{
 		Types: parseJobTypes(filter.Type), Statuses: parseJobStatuses(filter.Status),
 		CreatedBy: ptr(filter.CreatedBy), ResourceType: ptr(filter.ResourceType), ResourceID: ptr(filter.ResourceID),
-		Limit: int32(limit), Offset: int32(filter.Offset),
+		Limit: int32(limit), Offset: int32(offset),
 	})
 	if err != nil {
 		return nil, err
@@ -120,6 +128,18 @@ func (d *Dispatcher) List(ctx context.Context, filter JobFilter) ([]RestRecord, 
 		out = append(out, jobToRest(row))
 	}
 	return out, nil
+}
+
+// Count returns the total number of jobs matching the filter.
+func (d *Dispatcher) Count(ctx context.Context, filter JobFilter) (int, error) {
+	total, err := d.st.Queries.CountJobs(ctx, db.CountJobsParams{
+		Types: parseJobTypes(filter.Type), Statuses: parseJobStatuses(filter.Status),
+		CreatedBy: ptr(filter.CreatedBy), ResourceType: ptr(filter.ResourceType), ResourceID: ptr(filter.ResourceID),
+	})
+	if err != nil {
+		return 0, err
+	}
+	return int(total), nil
 }
 
 // Get returns one job by id.

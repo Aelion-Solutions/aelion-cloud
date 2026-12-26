@@ -16,6 +16,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/appdir"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/audit"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/middleware/ratelimit"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
@@ -23,6 +24,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/loops"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/mcp"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/project"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/daemonauth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/daemonservice"
@@ -173,6 +175,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	aeroCreator := aero.NewCreator(st.Queries, serversSvc, groupssvc.AeroAdapter{Svc: groupsSvc}, serversAccess, topologySvc, auditLog)
 	groupLifecycle := groupssvc.NewNodeLifecycle(groupsSvc)
 	pluginsSvc := plugins.NewService(st.Queries, nodeManager, settingsSvc, cfg.Plugins.AeroGithubToken, dataDir)
+	pluginsSvc.SetAllowPrivateEndpoints(cfg.Plugins.AllowPrivateEndpoints)
 	filesSvc := filessvc.NewService(nodeManager, st.Queries)
 	logsSvc := logs.New(st.Queries)
 	healthChecker := health.New(st.Pool, st.Queries, rdb, nodeManager)
@@ -221,7 +224,8 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 
 	consoleCmdLimiter := servers.NewConsoleCommandLimiter(rdb)
 	panelSvc := panelservice.New(st.Queries, rolesSvc, serversAccess, consoleSvc, statsCache, nodeManager, bus, consoleCmdLimiter, auditLog)
-	panelJWTInterceptor := panelservice.NewJWTAuthInterceptor(cfg.JWT.Secret)
+	strictAuth := cfg.Server.Env != config.EnvTest && cfg.Server.Env != ""
+	panelJWTInterceptor := panelservice.NewJWTAuthInterceptor(cfg.JWT.Secret).WithAuthBackend(st.Queries, rdb, strictAuth)
 	panelPath, panelHandler := cloudv2connect.NewPanelServiceHandler(panelSvc, connect.WithInterceptors(panelJWTInterceptor))
 
 	if err := st.Queries.EnsureSetupState(ctx); err != nil {
@@ -334,6 +338,37 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	})
 
 	deps.Mounts["/uploads/avatars"] = avatarStatic(users.AvatarsDir())
+
+	if cfg.MCP.Enabled {
+		var mcpHandler http.Handler = mcp.NewHandler(mcp.Deps{
+			JWTSecret:         cfg.JWT.Secret,
+			StrictAuth:        strictAuth,
+			AllowMutations:    cfg.MCP.AllowMutations,
+			Queries:           st.Queries,
+			Redis:             rdb,
+			Roles:             rolesSvc,
+			Audit:             auditLog,
+			Health:            healthChecker,
+			Nodes:             nodesSvc,
+			Servers:           serversSvc,
+			ServersAccess:     serversAccess,
+			Lifecycle:         lifecycleSvc,
+			Console:           consoleSvc,
+			ConsoleCmdLimiter: consoleCmdLimiter,
+			Bus:               bus,
+			Groups:            groupsSvc,
+			Templates:         templatesSvc,
+			Files:             filesSvc,
+			Plugins:           pluginsSvc,
+			Logs:              logsSvc,
+			Jobs:              dispatcher,
+		})
+		if cfg.RateLimit.Enabled {
+			mcpHandler = limiter.API()(mcpHandler)
+		}
+		deps.Mounts["/mcp"] = mcpHandler
+		logger.Info("Remote MCP endpoint enabled", "path", "/mcp", "allowMutations", cfg.MCP.AllowMutations)
+	}
 
 	interceptor := daemonauth.NewInterceptor(daemonAuthenticator)
 	daemonHandler := daemonservice.New(registry, nodeManager, hbCache, eventsImpl, st, secretsMgr, settingsSvc)

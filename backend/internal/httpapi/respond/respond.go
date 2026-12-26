@@ -10,10 +10,19 @@ import (
 	"net/http"
 )
 
+// PaginationMeta carries non-breaking sibling pagination metadata alongside "data".
+type PaginationMeta struct {
+	Total   int  `json:"total"`
+	Limit   int  `json:"limit"`
+	Offset  int  `json:"offset"`
+	HasMore bool `json:"hasMore"`
+}
+
 type successEnvelope struct {
-	Success bool    `json:"success"`
-	Data    any     `json:"data"`
-	Message *string `json:"message,omitempty"`
+	Success    bool            `json:"success"`
+	Data       any             `json:"data"`
+	Message    *string         `json:"message,omitempty"`
+	Pagination *PaginationMeta `json:"pagination,omitempty"`
 }
 
 type errorBody struct {
@@ -35,6 +44,12 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 
 func Success(w http.ResponseWriter, data any) {
 	writeJSON(w, http.StatusOK, successEnvelope{Success: true, Data: data})
+}
+
+// SuccessPaginated emits the standard success envelope with a sibling
+// "pagination" object while keeping the existing "data" payload intact.
+func SuccessPaginated(w http.ResponseWriter, data any, meta PaginationMeta) {
+	writeJSON(w, http.StatusOK, successEnvelope{Success: true, Data: data, Pagination: &meta})
 }
 
 func SuccessStatus(w http.ResponseWriter, status int, data any) {

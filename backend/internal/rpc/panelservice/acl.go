@@ -59,25 +59,25 @@ func containsStr(list []string, target string) bool {
 // that performs the permission/ACL lookups, then delegates to buildPanelAcl
 // (pure, unit-testable) for the composition logic.
 func (s *Service) resolvePanelSubscribeAcl(ctx context.Context, user *auth.Claims, req *services.PanelSubscribeRequest) (*panelAcl, error) {
-	canReadServers, err := s.roles.HasPermission(ctx, user.UserID, "servers.read")
+	canReadServers, err := s.hasCallerPermission(ctx, user, "servers.read")
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	canReadGroups, err := s.roles.HasPermission(ctx, user.UserID, "server_groups.read")
+	canReadGroups, err := s.hasCallerPermission(ctx, user, "server_groups.read")
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	canReadNodes, err := s.roles.HasPermission(ctx, user.UserID, "nodes.read")
+	canReadNodes, err := s.hasCallerPermission(ctx, user, "nodes.read")
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	canReadJobs, err := s.roles.HasPermission(ctx, user.UserID, "jobs.read")
+	canReadJobs, err := s.hasCallerPermission(ctx, user, "jobs.read")
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	canReadAllJobs := user.Role == "admin"
+	canReadAllJobs := !isAPIKeyCaller(ctx) && user.Role == "admin"
 	if !canReadAllJobs {
-		canReadAllJobs, err = s.roles.HasPermission(ctx, user.UserID, "jobs.read.all")
+		canReadAllJobs, err = s.hasCallerPermission(ctx, user, "jobs.read.all")
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}

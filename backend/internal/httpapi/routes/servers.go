@@ -95,6 +95,11 @@ func (d *Deps) RegisterServers(r chi.Router) {
 	r.Route("/servers", func(r chi.Router) {
 		// GET /api/servers
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.read")).Get("/", func(w http.ResponseWriter, r *http.Request) {
+			pq, ok := parseOptionalPagination(r.URL.Query())
+			if !ok {
+				respondInvalidPagination(w)
+				return
+			}
 			p := principal(r)
 			all, ids, err := access.AccessibleServerIDs(r.Context(), p.UserID, serverssvc.AccessViewer)
 			if err != nil {
@@ -102,7 +107,8 @@ func (d *Deps) RegisterServers(r chi.Router) {
 				return
 			}
 			if !all && len(ids) == 0 {
-				respond.Success(w, []serverssvc.Response{})
+				page, meta := paginateSlice([]serverssvc.Response{}, pq)
+				respond.SuccessPaginated(w, page, meta)
 				return
 			}
 
@@ -132,7 +138,8 @@ func (d *Deps) RegisterServers(r chi.Router) {
 			for _, row := range rows {
 				mapped = append(mapped, serverssvc.ToResponse(row, nil, serverssvc.RuntimeFor(runtimeMap, row.NodeID)))
 			}
-			respond.Success(w, mapped)
+			page, meta := paginateSlice(mapped, pq)
+			respond.SuccessPaginated(w, page, meta)
 		})
 
 		// GET /api/servers/defaults (must be registered before /{id})

@@ -28,6 +28,23 @@ func TestSuccessEnvelopes(t *testing.T) {
 		assert.Equal(t, map[string]any{"k": "v"}, body["data"])
 		_, hasMsg := body["message"]
 		assert.False(t, hasMsg)
+		_, hasPag := body["pagination"]
+		assert.False(t, hasPag)
+	})
+
+	t.Run("SuccessPaginated", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		SuccessPaginated(rec, []string{"a", "b"}, PaginationMeta{Total: 5, Limit: 2, Offset: 1, HasMore: true})
+		assert.Equal(t, http.StatusOK, rec.Code)
+		body := decodeMap(t, rec)
+		assert.Equal(t, true, body["success"])
+		assert.Equal(t, []any{"a", "b"}, body["data"])
+		assert.Equal(t, map[string]any{
+			"total":   float64(5),
+			"limit":   float64(2),
+			"offset":  float64(1),
+			"hasMore": true,
+		}, body["pagination"])
 	})
 
 	t.Run("SuccessStatus", func(t *testing.T) {

@@ -11,7 +11,7 @@ interface TemplateRoutes {
   @get
   @useAuth(BearerAuth)
   @summary("List templates")
-  listTemplates(): ApiSuccess<RestTemplate[]> | ApiError;
+  listTemplates(@query limit?: int32, @query offset?: int32): ApiSuccess<RestTemplate[]> | ApiError;
 
   @get
   @route("/{id}")
@@ -174,4 +174,40 @@ interface PluginRoutes {
   @useAuth(BearerAuth)
   @summary("Clear plugin cache")
   clearPluginCache(@path packageId: string, @query mode?: string): ApiSuccess<EmptyData> | ApiError;
+
+  @get
+  @route("/custom")
+  @useAuth(BearerAuth)
+  @summary("List custom plugin sources (secrets redacted)")
+  listCustomPlugins(): ApiSuccess<{ sources: Record<unknown>[] }> | ApiError;
+
+  @post
+  @route("/custom")
+  @useAuth(BearerAuth)
+  @summary("Create custom plugin source")
+  createCustomPlugin(@body body: Record<unknown>): ApiSuccess<{ source: Record<unknown> }> | ApiError;
+
+  @put
+  @route("/custom/{sourceId}")
+  @useAuth(BearerAuth)
+  @summary("Update custom plugin source")
+  updateCustomPlugin(@path sourceId: string, @body body: Record<unknown>): ApiSuccess<{ source: Record<unknown> }> | ApiError;
+
+  @delete
+  @route("/custom/{sourceId}")
+  @useAuth(BearerAuth)
+  @summary("Delete custom plugin source")
+  deleteCustomPlugin(@path sourceId: string): ApiSuccess<EmptyData> | ApiError;
+
+  @post
+  @route("/custom/{sourceId}/prefetch")
+  @useAuth(BearerAuth)
+  @summary("Prefetch custom plugin source")
+  prefetchCustomPlugin(@path sourceId: string): ApiSuccess<Record<unknown>> | ApiError;
+
+  @post
+  @route("/custom/{sourceId}/install/{serverId}")
+  @useAuth(BearerAuth)
+  @summary("Install custom plugin JAR onto a server")
+  installCustomPlugin(@path sourceId: string, @path serverId: string): ApiSuccess<Record<unknown>> | ApiError;
 }

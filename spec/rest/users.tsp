@@ -125,7 +125,7 @@ interface UserRoutes {
   @get
   @summary("List all users")
   @useAuth(BearerAuth)
-  listUsers(): ApiSuccess<RestUser[]> | ApiError;
+  listUsers(@query limit?: int32, @query offset?: int32): ApiSuccess<RestUser[]> | ApiError;
 
   @get
   @route("/{id}")

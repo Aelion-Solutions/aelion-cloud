@@ -106,9 +106,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -180,9 +183,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -233,9 +239,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -286,9 +295,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -339,9 +351,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -397,9 +412,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -461,9 +479,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -500,9 +521,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -551,9 +575,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -592,9 +619,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -646,9 +676,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -685,9 +718,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -745,9 +781,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -788,9 +827,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -844,9 +886,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -894,9 +939,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -952,9 +1000,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -1005,9 +1056,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -1058,9 +1112,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -1132,9 +1189,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -1196,9 +1256,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -1257,9 +1320,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -1322,9 +1388,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -1373,9 +1442,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -1427,9 +1499,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -1521,7 +1596,28 @@
       "get": {
         "operationId": "GroupRoutes_listGroups",
         "summary": "List server groups",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
+          }
+        ],
         "responses": {
           "200": {
             "description": "The request has succeeded.",
@@ -1550,9 +1646,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -1601,9 +1700,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -1673,9 +1775,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -1733,9 +1838,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -1803,9 +1911,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -1866,9 +1977,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -1928,9 +2042,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -1994,9 +2111,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -2065,9 +2185,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -2143,9 +2266,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -2206,9 +2332,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -2271,9 +2400,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -2334,9 +2466,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -2407,9 +2542,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -2468,9 +2606,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -2512,9 +2653,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -2565,9 +2709,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -2619,9 +2766,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -2670,9 +2820,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -2717,9 +2870,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -2769,9 +2925,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -2813,9 +2972,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -2908,9 +3070,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -2968,9 +3133,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -3043,9 +3211,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -3097,9 +3268,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -3161,9 +3335,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -3223,9 +3400,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -3283,9 +3463,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -3379,9 +3562,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -3431,9 +3617,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -3495,9 +3684,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -3617,9 +3809,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -3669,9 +3864,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -3731,9 +3929,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -3795,9 +3996,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -3822,7 +4026,28 @@
       "get": {
         "operationId": "NodeRoutes_listNodes",
         "summary": "List nodes",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
+          }
+        ],
         "responses": {
           "200": {
             "description": "The request has succeeded.",
@@ -3851,9 +4076,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -3902,9 +4130,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -3966,9 +4197,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -4018,9 +4252,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -4061,9 +4298,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -4128,9 +4368,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -4188,9 +4431,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -4258,9 +4504,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -4321,9 +4570,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -4383,9 +4635,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -4452,9 +4707,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -4514,9 +4772,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -4576,9 +4837,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -4642,9 +4906,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -4705,9 +4972,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -4778,9 +5048,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -4840,9 +5113,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -4900,9 +5176,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -4972,9 +5251,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5034,9 +5316,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5097,9 +5382,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5154,9 +5442,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5225,9 +5516,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5295,9 +5589,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5357,9 +5654,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5383,6 +5683,436 @@
             }
           }
         },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/custom": {
+      "get": {
+        "operationId": "PluginRoutes_listCustomPlugins",
+        "summary": "List custom plugin sources (secrets redacted)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": {}
+                              }
+                            }
+                          },
+                          "required": [
+                            "sources"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Plugins"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "PluginRoutes_createCustomPlugin",
+        "summary": "Create custom plugin source",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "object",
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "source"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Plugins"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/custom/{sourceId}": {
+      "put": {
+        "operationId": "PluginRoutes_updateCustomPlugin",
+        "summary": "Update custom plugin source",
+        "parameters": [
+          {
+            "name": "sourceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "object",
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "source"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Plugins"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "PluginRoutes_deleteCustomPlugin",
+        "summary": "Delete custom plugin source",
+        "parameters": [
+          {
+            "name": "sourceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/EmptyData"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Plugins"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/custom/{sourceId}/install/{serverId}": {
+      "post": {
+        "operationId": "PluginRoutes_installCustomPlugin",
+        "summary": "Install custom plugin JAR onto a server",
+        "parameters": [
+          {
+            "name": "sourceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "serverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Plugins"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/custom/{sourceId}/prefetch": {
+      "post": {
+        "operationId": "PluginRoutes_prefetchCustomPlugin",
+        "summary": "Prefetch custom plugin source",
+        "parameters": [
+          {
+            "name": "sourceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Plugins"
+        ],
         "security": [
           {
             "BearerAuth": []
@@ -5423,9 +6153,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5474,9 +6207,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5541,9 +6277,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5595,9 +6334,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5657,9 +6399,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5719,9 +6464,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5789,9 +6537,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5854,9 +6605,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5914,9 +6668,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -5984,9 +6741,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -6021,7 +6781,28 @@
       "get": {
         "operationId": "ServerRoutes_listServers",
         "summary": "List servers (filtered by ACL)",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
+          }
+        ],
         "responses": {
           "200": {
             "description": "The request has succeeded.",
@@ -6050,9 +6831,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -6101,9 +6885,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -6165,9 +6952,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -6219,9 +7009,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -6276,9 +7069,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -6330,9 +7126,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -6402,9 +7201,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -6462,9 +7264,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -6541,9 +7346,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -6607,9 +7415,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -6669,9 +7480,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -6741,9 +7555,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -6814,9 +7631,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -6880,9 +7700,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -6941,9 +7764,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -7014,9 +7840,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -7075,9 +7904,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -7148,9 +7980,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -7218,9 +8053,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -7289,9 +8127,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -7360,9 +8201,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -7432,9 +8276,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -7507,9 +8354,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -7576,9 +8426,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -7637,9 +8490,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -7716,9 +8572,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -7785,9 +8644,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -7857,9 +8719,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -7929,9 +8794,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -8089,9 +8957,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -8151,9 +9022,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -8232,9 +9106,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -8298,9 +9175,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -8369,9 +9249,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -8447,9 +9330,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -8513,9 +9399,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -8574,9 +9463,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -8654,9 +9546,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -8720,9 +9615,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -8781,9 +9679,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -8862,9 +9763,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -8940,9 +9844,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -9006,9 +9913,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -9068,9 +9978,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -9139,9 +10052,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -9201,9 +10117,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -9272,9 +10191,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -9343,9 +10265,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -9408,9 +10333,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -9471,9 +10399,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -9538,9 +10469,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -9604,9 +10538,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -9668,9 +10605,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -9732,9 +10672,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -9789,9 +10732,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -9841,9 +10787,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -9885,9 +10834,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -9937,9 +10889,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -10000,9 +10955,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -10073,9 +11031,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -10136,9 +11097,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -10200,9 +11164,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -10242,9 +11209,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -10283,9 +11253,12 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/PaginationMeta"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                 }
               }
             }
@@ -10335,9 +11308,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -10395,9 +11371,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -10451,9 +11430,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -10502,9 +11484,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -10574,9 +11559,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -10634,9 +11622,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -10704,9 +11695,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -10731,7 +11725,28 @@
       "get": {
         "operationId": "TemplateRoutes_listTemplates",
         "summary": "List templates",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
+          }
+        ],
         "responses": {
           "200": {
             "description": "The request has succeeded.",
@@ -10760,9 +11775,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -10811,9 +11829,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -10883,9 +11904,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -10943,9 +11967,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -11013,9 +12040,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -11075,9 +12105,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -11148,9 +12181,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -11212,9 +12248,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -11274,9 +12313,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -11391,9 +12433,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -11453,9 +12498,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -11525,9 +12573,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -11645,9 +12696,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -11723,9 +12777,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -11791,9 +12848,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -11864,9 +12924,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -11926,9 +12989,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -11992,9 +13058,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12019,7 +13088,28 @@
       "get": {
         "operationId": "UserRoutes_listUsers",
         "summary": "List all users",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
+          }
+        ],
         "responses": {
           "200": {
             "description": "The request has succeeded.",
@@ -12048,9 +13138,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12099,9 +13192,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12165,9 +13261,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12216,9 +13315,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12288,9 +13390,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12341,9 +13446,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12392,9 +13500,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12458,9 +13569,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12514,9 +13628,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12565,9 +13682,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12637,9 +13757,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12698,9 +13821,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12749,9 +13875,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12802,9 +13931,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12868,9 +14000,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12919,9 +14054,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -12981,9 +14119,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -13034,9 +14175,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -13085,9 +14229,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -13136,9 +14283,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -13189,9 +14339,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -13251,9 +14404,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -13311,9 +14467,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -13381,9 +14540,12 @@
                         },
                         "message": {
                           "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
                         }
                       },
-                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T }`."
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
                     },
                     {
                       "$ref": "#/components/schemas/ApiError"
@@ -14166,6 +15328,33 @@
             "type": "string"
           }
         }
+      },
+      "PaginationMeta": {
+        "type": "object",
+        "required": [
+          "total",
+          "limit",
+          "offset",
+          "hasMore"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        },
+        "description": "Sibling pagination metadata emitted on list endpoints."
       },
       "PluginPrefetchRequest": {
         "type": "object",

@@ -6,11 +6,20 @@ using TypeSpec.OpenAPI;
 
 namespace AelionCloud;
 
-/** Standard success envelope: `{ "success": true, "data": T }`. */
+/** Sibling pagination metadata emitted on list endpoints. */
+model PaginationMeta {
+  total: int32;
+  limit: int32;
+  offset: int32;
+  hasMore: boolean;
+}
+
+/** Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`. */
 model ApiSuccess<T> {
   success: true;
   data: T;
   message?: string;
+  pagination?: PaginationMeta;
 }
 
 /** Standard error envelope. */

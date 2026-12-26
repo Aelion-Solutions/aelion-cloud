@@ -15,6 +15,10 @@
 #   --allow-unsigned                Bypass Ed25519 signature check (SHA256 is still required)
 #   --health-url <url>              Panel health check URL (default: http://127.0.0.1/api/health)
 #   --no-restart                    Do not restart systemd services after upgrade
+#   --install-service               Create /etc/aelion/*.env template if missing, register
+#                                   the systemd unit, and reload systemd
+#   --start                         With --install-service, enable and start the service now
+#                                   when required configuration is already present
 #   --dry-run                       Download and verify checksums/signatures without modifying host
 #   --repo <owner/repo>             GitHub repository (default: Aelion-Solutions/aelion-cloud)
 #   -h, --help                      Show this help message
@@ -34,6 +38,8 @@ HEALTH_URL="${AELION_HEALTH_URL:-}"
 HEALTH_RESOLVE=""
 HEALTH_CA_CERT=""
 NO_RESTART=0
+INSTALL_SERVICE=0
+START_SERVICE=0
 DRY_RUN=0
 HEALTH_TIMEOUT=15
 
@@ -71,7 +77,7 @@ die() {
 }
 
 usage() {
-  sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 parse_args() {
@@ -142,6 +148,14 @@ parse_args() {
         NO_RESTART=1
         shift
         ;;
+      --install-service)
+        INSTALL_SERVICE=1
+        shift
+        ;;
+      --start)
+        START_SERVICE=1
+        shift
+        ;;
       --dry-run)
         DRY_RUN=1
         shift
@@ -173,6 +187,10 @@ parse_args() {
     stable|rc|nightly) ;;
     *) die "Invalid --channel '${CHANNEL}' (expected stable, rc, or nightly)" ;;
   esac
+
+  if [[ "${START_SERVICE}" -eq 1 && "${INSTALL_SERVICE}" -eq 0 ]]; then
+    die "--start requires --install-service"
+  fi
 }
 
 require_cmd() {
@@ -636,6 +654,113 @@ systemd_unit_exists() {
   command -v systemctl >/dev/null 2>&1 && systemctl cat "${unit}.service" >/dev/null 2>&1
 }
 
+ensure_env_template() {
+  local component="$1"
+  local env_dir="/etc/aelion"
+  local env_file="${env_dir}/${component}.env"
+
+  mkdir -p "${env_dir}"
+  chmod 0750 "${env_dir}"
+
+  if [[ -f "${env_file}" ]]; then
+    log "Preserving existing ${env_file} (never overwritten)"
+    return 0
+  fi
+
+  install -m 0640 /dev/null "${env_file}"
+  if [[ "${component}" == "panel" ]]; then
+    cat > "${env_file}" <<'EOF'
+# Aelion Cloud Panel environment configuration
+# Edit all CHANGE_ME placeholders before starting aelion-panel.service.
+AELION_ENV=production
+PORT=80
+DATABASE_URL=postgresql://aelion:CHANGE_ME@127.0.0.1:5432/aelion
+REDIS_URL=redis://:CHANGE_ME@127.0.0.1:6379
+JWT_SECRET=CHANGE_ME_REPLACE_WITH_32_PLUS_CHAR_RANDOM_SECRET
+JWT_REFRESH_SECRET=CHANGE_ME_REPLACE_WITH_DIFFERENT_32_PLUS_CHAR_SECRET
+# PUBLIC_URL=https://panel.example.com
+# TLS_CERT=/etc/aelion/tls/panel.crt
+# TLS_KEY=/etc/aelion/tls/panel.key
+EOF
+  else
+    cat > "${env_file}" <<'EOF'
+# Aelion Cloud Daemon environment configuration
+AELION_DATA_DIR=/var/lib/aelion/daemon
+# AELION_LOG_LEVEL=info
+EOF
+  fi
+  chmod 0640 "${env_file}"
+  log "Created template ${env_file} (mode 0640)"
+}
+
+env_has_required_config() {
+  local component="$1"
+  if [[ "${component}" == "panel" ]]; then
+    [[ -f /etc/aelion/panel.env ]] || return 1
+    local key val
+    for key in DATABASE_URL REDIS_URL JWT_SECRET JWT_REFRESH_SECRET; do
+      val="$(read_panel_env_var "${key}")"
+      if [[ -z "${val}" || "${val}" == *"CHANGE_ME"* ]]; then
+        return 1
+      fi
+    done
+    return 0
+  fi
+  [[ -f /var/lib/aelion/daemon/daemon-credentials.ae ]]
+}
+
+install_systemd_service() {
+  local component="$1"
+  local bin="aelion-${component}"
+  local unit="aelion-${component}"
+  local env_file="/etc/aelion/${component}.env"
+
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    log "[dry-run] Would ensure ${env_file} (0640, preserving existing), run ${INSTALL_DIR}/${bin} install, and run systemctl daemon-reload"
+    if [[ "${START_SERVICE}" -eq 1 ]]; then
+      log "[dry-run] Would run systemctl enable --now ${unit} if required config is present"
+    fi
+    return 0
+  fi
+
+  [[ "$(id -u)" -eq 0 ]] || die "--install-service requires root privileges (re-run with sudo)"
+  require_cmd systemctl
+
+  ensure_env_template "${component}"
+  log "Registering systemd unit via ${INSTALL_DIR}/${bin} install..."
+  "${INSTALL_DIR}/${bin}" install
+  systemctl daemon-reload
+  log "Registered ${unit}.service and reloaded systemd"
+
+  if [[ "${START_SERVICE}" -eq 1 ]]; then
+    if env_has_required_config "${component}"; then
+      log "Enabling and starting ${unit}.service..."
+      systemctl enable --now "${unit}"
+      log "Service ${unit}.service is enabled and started"
+    else
+      warn "Skipping auto-start for ${unit}.service: required configuration is incomplete"
+      if [[ "${component}" == "panel" ]]; then
+        log "Next steps to start ${unit}:"
+        printf '  1. sudo $EDITOR %s   # replace CHANGE_ME values\n' "${env_file}"
+        printf '  2. sudo systemctl enable --now %s\n' "${unit}"
+      else
+        log "Next steps to start ${unit}:"
+        printf '  1. sudo %s/daemonctl register --token <NODE_TOKEN> --panel-url <PANEL_URL>\n' "${INSTALL_DIR}"
+        printf '  2. sudo systemctl enable --now %s\n' "${unit}"
+      fi
+    fi
+  else
+    log "Service ${unit}.service installed (not started; pass --start to auto-start when configured):"
+    if [[ "${component}" == "panel" ]]; then
+      printf '  1. sudo $EDITOR %s\n' "${env_file}"
+      printf '  2. sudo systemctl enable --now %s\n' "${unit}"
+    else
+      printf '  1. sudo %s/daemonctl register --token <NODE_TOKEN> --panel-url <PANEL_URL>\n' "${INSTALL_DIR}"
+      printf '  2. sudo systemctl enable --now %s\n' "${unit}"
+    fi
+  fi
+}
+
 poll_panel_health() {
   local url="$1"
   local deadline=$((SECONDS + HEALTH_TIMEOUT))
@@ -845,13 +970,23 @@ main() {
   case "${COMPONENT}" in
     panel)
       install_panel "${tag}" "${release_json}" "${sums_file}"
+      if [[ "${INSTALL_SERVICE}" -eq 1 ]]; then
+        install_systemd_service "panel"
+      fi
       ;;
     daemon)
       install_daemon "${tag}" "${release_json}" "${sums_file}"
+      if [[ "${INSTALL_SERVICE}" -eq 1 ]]; then
+        install_systemd_service "daemon"
+      fi
       ;;
     all)
       install_panel "${tag}" "${release_json}" "${sums_file}"
       install_daemon "${tag}" "${release_json}" "${sums_file}"
+      if [[ "${INSTALL_SERVICE}" -eq 1 ]]; then
+        install_systemd_service "panel"
+        install_systemd_service "daemon"
+      fi
       ;;
   esac
 
@@ -859,7 +994,7 @@ main() {
     log "Dry run complete for ${COMPONENT} (${tag})."
   else
     log "Completed ${COMPONENT} $([[ "${UPGRADE}" -eq 1 ]] && echo 'upgrade' || echo 'installation') (${tag})."
-    if [[ "${UPGRADE}" -eq 0 ]]; then
+    if [[ "${UPGRADE}" -eq 0 && "${INSTALL_SERVICE}" -eq 0 ]]; then
       print_next_steps
     fi
   fi

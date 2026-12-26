@@ -112,12 +112,18 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 
 	r.Route("/groups", func(r chi.Router) {
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.read")).Get("/", func(w http.ResponseWriter, r *http.Request) {
+			pq, ok := parseOptionalPagination(r.URL.Query())
+			if !ok {
+				respondInvalidPagination(w)
+				return
+			}
 			data, err := svc.FindAll(r.Context(), principal(r).UserID)
 			if err != nil {
 				handleGroupServiceErr(w, err)
 				return
 			}
-			respond.Success(w, data)
+			page, meta := paginateSlice(data, pq)
+			respond.SuccessPaginated(w, page, meta)
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.read")).Get("/{id}", func(w http.ResponseWriter, r *http.Request) {

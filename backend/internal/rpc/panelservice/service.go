@@ -215,14 +215,63 @@ type consoleServerInfo struct {
 	nodeID string
 }
 
-// getConsoleAccessContext ports getConsoleAccessContext.
-func (s *Service) getConsoleAccessContext(ctx context.Context, user *auth.Claims, serverID string, header http.Header) (consoleAccess, error) {
-	hasPermission, err := s.roles.HasPermission(ctx, user.UserID, "servers.console")
+// hasCallerPermission checks whether the authenticated caller holds perm.
+// For API-key callers, ONLY the key's explicit scoped permissions are checked
+// (never inheriting the owner's role permissions).
+func (s *Service) hasCallerPermission(ctx context.Context, user *auth.Claims, perm string) (bool, error) {
+	if p := PrincipalFromContext(ctx); p != nil && p.Method == auth.MethodAPIKey {
+		return auth.HasAllPermissions([]string{perm}, p.Permissions), nil
+	}
+	return s.roles.HasPermission(ctx, user.UserID, perm)
+}
+
+func (s *Service) hasAnyCallerPermission(ctx context.Context, user *auth.Claims, perms ...string) (bool, error) {
+	for _, perm := range perms {
+		ok, err := s.hasCallerPermission(ctx, user, perm)
+		if err != nil {
+			return false, err
+		}
+		if ok {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func isAPIKeyCaller(ctx context.Context) bool {
+	p := PrincipalFromContext(ctx)
+	return p != nil && p.Method == auth.MethodAPIKey
+}
+
+// getConsoleAccessContext validates RBAC + per-server ACL for OpenConsole
+// (readOnly=true) or SendConsoleCommand (readOnly=false).
+func (s *Service) getConsoleAccessContext(ctx context.Context, user *auth.Claims, serverID string, header http.Header, readOnly bool) (consoleAccess, error) {
+	apiKey := isAPIKeyCaller(ctx)
+	var hasPermission bool
+	var err error
+	var requiredPermLabel string
+	var requiredAccessLevel types.ServerAccessLevel
+
+	if apiKey {
+		if readOnly {
+			hasPermission, err = s.hasAnyCallerPermission(ctx, user, "servers.read", "servers.console")
+			requiredPermLabel = "servers.read"
+			requiredAccessLevel = servers.AccessViewer
+		} else {
+			hasPermission, err = s.hasCallerPermission(ctx, user, "servers.execute")
+			requiredPermLabel = "servers.execute"
+			requiredAccessLevel = servers.AccessOperator
+		}
+	} else {
+		hasPermission, err = s.roles.HasPermission(ctx, user.UserID, "servers.console")
+		requiredPermLabel = "servers.console"
+		requiredAccessLevel = servers.AccessOperator
+	}
 	if err != nil {
 		return consoleAccess{}, connect.NewError(connect.CodeInternal, err)
 	}
 	if !hasPermission {
-		return consoleAccess{allowed: false, error: "Permission denied: servers.console required"}, nil
+		return consoleAccess{allowed: false, error: "Permission denied: " + requiredPermLabel + " required"}, nil
 	}
 
 	row, err := s.q.GetServerByID(ctx, serverID)
@@ -234,11 +283,17 @@ func (s *Service) getConsoleAccessContext(ctx context.Context, user *auth.Claims
 	}
 	info := &consoleServerInfo{id: row.ID, name: row.Name, nodeID: row.NodeID}
 
-	hasACL, err := s.access.CanAccessServer(ctx, user.UserID, serverID, servers.AccessOperator)
+	hasACL, err := s.access.CanAccessServer(ctx, user.UserID, serverID, requiredAccessLevel)
 	if err != nil {
 		return consoleAccess{}, connect.NewError(connect.CodeInternal, err)
 	}
 	if !hasACL {
+		reason := "server ACL denied: operator access required"
+		errMsg := "Server console access denied. Operator or owner access is required for this server."
+		if requiredAccessLevel == servers.AccessViewer {
+			reason = "server ACL denied: viewer access required"
+			errMsg = "Server console access denied. Viewer access is required for this server."
+		}
 		s.audit.Log(audit.Entry{
 			UserID:     user.UserID,
 			Username:   user.Username,
@@ -248,13 +303,13 @@ func (s *Service) getConsoleAccessContext(ctx context.Context, user *auth.Claims
 			Details: map[string]any{
 				"attempted":  "console_access",
 				"serverName": info.name,
-				"reason":     "server ACL denied: operator access required",
+				"reason":     reason,
 			},
 			UserAgent: header.Get("user-agent"),
 		})
 		return consoleAccess{
 			allowed: false,
-			error:   "Server console access denied. Operator or owner access is required for this server.",
+			error:   errMsg,
 			server:  info,
 		}, nil
 	}
@@ -289,7 +344,7 @@ func (s *Service) OpenConsole(ctx context.Context, req *connect.Request[types.Co
 	}
 	serverID := req.Msg.GetServerId()
 
-	access, err := s.getConsoleAccessContext(ctx, user, serverID, req.Header())
+	access, err := s.getConsoleAccessContext(ctx, user, serverID, req.Header(), true)
 	if err != nil {
 		return err
 	}
@@ -346,7 +401,7 @@ func (s *Service) SendConsoleCommand(ctx context.Context, req *connect.Request[t
 	}
 	serverID := req.Msg.GetServerId()
 
-	access, err := s.getConsoleAccessContext(ctx, user, serverID, req.Header())
+	access, err := s.getConsoleAccessContext(ctx, user, serverID, req.Header(), false)
 	if err != nil {
 		return nil, err
 	}
@@ -417,7 +472,7 @@ func (s *Service) SubscribeLogs(ctx context.Context, req *connect.Request[types.
 		return err
 	}
 
-	canReadLogs, err := s.roles.HasPermission(ctx, user.UserID, "logs.read")
+	canReadLogs, err := s.hasAnyCallerPermission(ctx, user, "logs.read", "logs.audit")
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err)
 	}

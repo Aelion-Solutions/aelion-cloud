@@ -90,6 +90,32 @@ func TestValidateProductionJWTSecrets(t *testing.T) {
 	})
 }
 
+func TestMCPAndCustomPluginPrivateEndpointDefaults(t *testing.T) {
+	t.Setenv("AELION_ENV", "test")
+	t.Setenv("MCP_ENABLED", "")
+	t.Setenv("MCP_ALLOW_MUTATIONS", "")
+	t.Setenv("PLUGINS_ALLOW_PRIVATE_ENDPOINTS", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load default: %v", err)
+	}
+	if cfg.MCP.Enabled || cfg.MCP.AllowMutations || cfg.Plugins.AllowPrivateEndpoints {
+		t.Fatalf("expected opt-in flags to default false, got mcp=%+v plugins=%+v", cfg.MCP, cfg.Plugins)
+	}
+
+	t.Setenv("MCP_ENABLED", "true")
+	t.Setenv("MCP_ALLOW_MUTATIONS", "1")
+	t.Setenv("PLUGINS_ALLOW_PRIVATE_ENDPOINTS", "true")
+	cfg2, err := Load()
+	if err != nil {
+		t.Fatalf("Load enabled: %v", err)
+	}
+	if !cfg2.MCP.Enabled || !cfg2.MCP.AllowMutations || !cfg2.Plugins.AllowPrivateEndpoints {
+		t.Fatalf("expected opt-in flags true, got mcp=%+v plugins=%+v", cfg2.MCP, cfg2.Plugins)
+	}
+}
+
 func TestValidateProductionCleartext(t *testing.T) {
 	cfg := &Config{
 		Server:   Server{Env: EnvProduction},

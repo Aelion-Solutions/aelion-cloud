@@ -401,12 +401,18 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 
 		// GET /api/users
 		r.With(d.Auth.Authorize("users.read")).Get("/", func(w http.ResponseWriter, r *http.Request) {
+			pq, ok := parseOptionalPagination(r.URL.Query())
+			if !ok {
+				respondInvalidPagination(w)
+				return
+			}
 			list, svcErr := d.Users.FindAll(r.Context())
 			if svcErr != nil {
 				handleServiceErr(w, svcErr)
 				return
 			}
-			respond.Success(w, list)
+			page, meta := paginateSlice(list, pq)
+			respond.SuccessPaginated(w, page, meta)
 		})
 
 		// GET /api/users/:id
