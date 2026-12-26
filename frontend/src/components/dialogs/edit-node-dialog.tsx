@@ -4,21 +4,14 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { NodeApiResponse } from '@/types/api-responses'
 import { api, getApiErrorMessage } from '@/lib/api'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { ActionButton, Divider, Field, VantageModal } from '@/ui'
 import { toast } from 'sonner'
 
 interface EditNodeDialogProps {
-  node: Pick<NodeApiResponse, 'id' | 'name' | 'hostname' | 'location' | 'resources' | 'tags' | 'reservedPorts'> | null
+  node: Pick<
+    NodeApiResponse,
+    'id' | 'name' | 'hostname' | 'location' | 'resources' | 'tags' | 'reservedPorts'
+  > | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }
@@ -50,13 +43,16 @@ export function EditNodeDialog({ node, open, onOpenChange }: EditNodeDialogProps
   const dialogKey = `${node?.id ?? 'none'}-${open ? 'open' : 'closed'}`
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <EditNodeDialogContent key={dialogKey} node={node} onOpenChange={onOpenChange} />
-    </Dialog>
+    <EditNodeDialogContent
+      key={dialogKey}
+      node={node}
+      open={open}
+      onOpenChange={onOpenChange}
+    />
   )
 }
 
-function EditNodeDialogContent({ node, onOpenChange }: Pick<EditNodeDialogProps, 'node' | 'onOpenChange'>) {
+function EditNodeDialogContent({ node, open, onOpenChange }: EditNodeDialogProps) {
   const queryClient = useQueryClient()
   const [formData, setFormData] = useState<EditNodeFormData>(() => getInitialNodeFormData(node))
 
@@ -98,99 +94,101 @@ function EditNodeDialogContent({ node, onOpenChange }: Pick<EditNodeDialogProps,
   }
 
   return (
-      <DialogContent className="sm:max-w-[600px]">
-        <form onSubmit={handleSubmit}>
-          <DialogHeader>
-            <DialogTitle>Edit Node</DialogTitle>
-            <DialogDescription>
-              Update node configuration.
-            </DialogDescription>
-          </DialogHeader>
-          
-          <div className="grid gap-3 py-3">
-            <div className="grid gap-2">
-              <Label htmlFor="name">Node Name</Label>
-              <Input
-                id="name"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                required
-              />
-            </div>
+    <VantageModal
+      open={open}
+      onOpenChange={onOpenChange}
+      size="md"
+      className="sm:max-w-[600px]"
+      title="Edit Node"
+      description="Update node configuration."
+      footer={
+        <>
+          <ActionButton type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+            Cancel
+          </ActionButton>
+          <ActionButton
+            type="submit"
+            form="edit-node-form"
+            variant="primary"
+            loading={updateMutation.isPending}
+          >
+            {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+          </ActionButton>
+        </>
+      }
+    >
+      <form id="edit-node-form" onSubmit={handleSubmit}>
+        <div className="space-y-4">
+          <Field
+            id="name"
+            label="Node Name"
+            value={formData.name}
+            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+            required
+          />
 
-            <div className="grid gap-2">
-              <Label htmlFor="hostname">Hostname / IP</Label>
-              <Input
-                id="hostname"
-                value={formData.hostname}
-                onChange={(e) => setFormData({ ...formData, hostname: e.target.value })}
-                required
-              />
-            </div>
+          <Field
+            id="hostname"
+            label="Hostname / IP"
+            value={formData.hostname}
+            onChange={(e) => setFormData({ ...formData, hostname: e.target.value })}
+            required
+          />
 
-            <div className="grid gap-2">
-              <Label htmlFor="location">Location</Label>
-              <Input
-                id="location"
-                value={formData.location}
-                onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-              />
-            </div>
+          <Field
+            id="location"
+            label="Location"
+            value={formData.location}
+            onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+          />
 
-            <div className="border-t pt-4 mt-2">
-              <Label className="text-sm font-medium">Available Resources</Label>
-              <p className="text-xs text-muted-foreground mt-1 mb-4">
+          <Divider />
+
+          <div className="space-y-3">
+            <div>
+              <p className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                Available Resources
+              </p>
+              <p className="mt-0.5 text-[0.75rem] text-[var(--ae-text-muted)]">
                 CPU core count is reported by the daemon and cannot be edited here.
               </p>
-              
-              <div className="grid gap-2 mb-4">
-                <Label>CPU Cores (detected)</Label>
-                <Input
-                  value={node?.resources?.cpu ? String(node.resources.cpu) : 'Pending daemon connection'}
-                  disabled
-                  readOnly
-                />
-              </div>
+            </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="grid gap-2">
-                  <Label htmlFor="memory">Memory (MB)</Label>
-                  <Input
-                    id="memory"
-                    type="number"
-                    min={512}
-                    value={formData.memory}
-                    onChange={(e) =>
-                      setFormData({ ...formData, memory: safeParseInt(e.target.value, 512) })
-                    }
-                  />
-                </div>
+            <Field
+              label="CPU Cores (detected)"
+              value={
+                node?.resources?.cpu ? String(node.resources.cpu) : 'Pending daemon connection'
+              }
+              disabled
+              readOnly
+            />
 
-                <div className="grid gap-2">
-                  <Label htmlFor="disk">Disk (MB)</Label>
-                  <Input
-                    id="disk"
-                    type="number"
-                    min={1024}
-                    value={formData.disk}
-                    onChange={(e) =>
-                      setFormData({ ...formData, disk: safeParseInt(e.target.value, 1024) })
-                    }
-                  />
-                </div>
-              </div>
+            <div className="grid grid-cols-2 gap-4">
+              <Field
+                id="memory"
+                label="Memory (MB)"
+                type="number"
+                min={512}
+                value={formData.memory}
+                onChange={(e) =>
+                  setFormData({ ...formData, memory: safeParseInt(e.target.value, 512) })
+                }
+              />
+
+              <Field
+                id="disk"
+                label="Disk (MB)"
+                type="number"
+                min={1024}
+                value={formData.disk}
+                onChange={(e) =>
+                  setFormData({ ...formData, disk: safeParseInt(e.target.value, 1024) })
+                }
+              />
             </div>
           </div>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={updateMutation.isPending}>
-              {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
+        </div>
+      </form>
+    </VantageModal>
   )
 }

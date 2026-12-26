@@ -3,54 +3,39 @@
 import { useCallback, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import * as TabsPrimitive from '@radix-ui/react-tabs'
 import { formatRelativeTime, type ApiResponse, type Node } from '@aelion/shared'
 import type { NodeApiResponse } from '@/types/api-responses'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { formatDateTime } from '@/lib/format-date'
 import { usePanelSubscription } from '@/lib/rpc'
 import {
   formatDetectedHardware,
   readHardwareSummary,
   type DetectedHardware,
 } from '@/components/dialogs/create-node-dialog'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from '@/components/ui/alert'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+  ActionButton,
+  ConfirmModal,
+  Divider,
+  InlineNotice,
+  KeyValueRow,
+  StatusMark,
+  VantageModal,
+} from '@/ui'
 import { toast } from 'sonner'
-import { 
-  Key, 
-  Shield, 
-  ShieldAlert, 
-  ShieldCheck,
-  RefreshCw,
-  Clock,
+import {
   AlertTriangle,
-  Lock,
-  RotateCcw,
   ArrowRight,
   CheckCircle2,
+  Clock,
+  Key,
+  Lock,
+  RefreshCw,
+  RotateCcw,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { RegistrationTokenPicker } from '@/components/registration-token-picker'
@@ -81,6 +66,13 @@ interface RegistrationToken {
   token: string
   expiresAt: string
 }
+
+const TAB_TRIGGER_CLASS = cn(
+  'inline-flex h-8 flex-1 items-center justify-center rounded-[var(--ae-radius-sm)] px-3 text-[0.8125rem] font-medium text-[var(--ae-text-secondary)]',
+  'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+  'hover:text-[var(--ae-text-primary)]',
+  'data-[state=active]:bg-[var(--ae-bg-surface)] data-[state=active]:text-[var(--ae-text-primary)] data-[state=active]:shadow-xs',
+)
 
 export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps) {
   const router = useRouter()
@@ -159,7 +151,11 @@ export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps
     },
   )
 
-  const { data: authStatus, isLoading: statusLoading, refetch: refetchStatus } = useQuery({
+  const {
+    data: authStatus,
+    isLoading: statusLoading,
+    refetch: refetchStatus,
+  } = useQuery({
     queryKey: ['node-auth-status', node.id],
     queryFn: async () => {
       const response = await api.get<ApiResponse<AuthStatus>>(`/api/nodes/${node.id}/auth-status`)
@@ -170,7 +166,9 @@ export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps
 
   const generateTokenMutation = useMutation({
     mutationFn: async () => {
-      const response = await api.post<ApiResponse<RegistrationToken>>(`/api/nodes/${node.id}/registration-token`)
+      const response = await api.post<ApiResponse<RegistrationToken>>(
+        `/api/nodes/${node.id}/registration-token`,
+      )
       return response.data.data as RegistrationToken
     },
     onSuccess: (data) => {
@@ -209,7 +207,7 @@ export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps
 
   const formatDate = (dateStr: string | null) => {
     if (!dateStr) return 'Never'
-    return new Date(dateStr).toLocaleString()
+    return formatDateTime(dateStr)
   }
 
   const hardwareSummaryText = formatDetectedHardware(detectedHardware)
@@ -220,192 +218,253 @@ export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[600px] min-w-0 overflow-hidden">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Shield className="h-5 w-5" />
-            Node Authentication
-          </DialogTitle>
-          <DialogDescription>
-            Manage authentication for <span className="font-medium">{node.name}</span>
-          </DialogDescription>
-        </DialogHeader>
+    <>
+      <VantageModal
+        open={open}
+        onOpenChange={onOpenChange}
+        size="md"
+        className="sm:max-w-[600px]"
+        title="Node Authentication"
+        icon={
+          <Shield
+            size={18}
+            strokeWidth={1.5}
+            className="text-[var(--ae-text-secondary)]"
+            aria-hidden="true"
+          />
+        }
+        description={
+          <>
+            Manage authentication for{' '}
+            <span className="font-medium text-[var(--ae-text-primary)]">{node.name}</span>
+          </>
+        }
+        footer={
+          <ActionButton variant="secondary" onClick={() => onOpenChange(false)}>
+            Close
+          </ActionButton>
+        }
+      >
+        <TabsPrimitive.Root defaultValue="status" className="w-full">
+          <TabsPrimitive.List className="grid w-full grid-cols-2 gap-1 rounded-[var(--ae-radius-seg)] bg-[var(--ae-bg-recessed)] p-1">
+            <TabsPrimitive.Trigger value="status" className={TAB_TRIGGER_CLASS}>
+              Status
+            </TabsPrimitive.Trigger>
+            <TabsPrimitive.Trigger value="register" className={TAB_TRIGGER_CLASS}>
+              Register
+            </TabsPrimitive.Trigger>
+          </TabsPrimitive.List>
 
-        <Tabs defaultValue="status" className="w-full">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="status">Status</TabsTrigger>
-            <TabsTrigger value="register">Register</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="status" className="space-y-3 mt-4">
+          <TabsPrimitive.Content value="status" className="mt-4 space-y-4">
             {statusLoading ? (
               <div className="flex items-center justify-center py-8">
-                <RefreshCw className="h-6 w-6 animate-spin text-muted-foreground" />
+                <RefreshCw
+                  size={20}
+                  strokeWidth={1.5}
+                  className="animate-spin text-[var(--ae-text-muted)]"
+                  aria-hidden="true"
+                />
               </div>
             ) : authStatus ? (
               <>
                 {/* Registration Status */}
-                <div className="flex items-center justify-between p-4 rounded-lg border bg-muted/50">
+                <div className="flex items-center justify-between gap-3 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-4">
                   <div className="flex items-center gap-3">
                     {authStatus.isRegistered ? (
-                      <ShieldCheck className="h-8 w-8 text-success" />
+                      <ShieldCheck
+                        size={28}
+                        strokeWidth={1.5}
+                        className="shrink-0 text-[var(--ae-status-live)]"
+                        aria-hidden="true"
+                      />
                     ) : (
-                      <ShieldAlert className="h-8 w-8 text-warning" />
+                      <ShieldAlert
+                        size={28}
+                        strokeWidth={1.5}
+                        className="shrink-0 text-[var(--ae-status-warn)]"
+                        aria-hidden="true"
+                      />
                     )}
                     <div>
-                      <p className="font-medium">
+                      <p className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
                         {authStatus.isRegistered ? 'Registered' : 'Not Registered'}
                       </p>
-                      <p className="text-sm text-muted-foreground">
-                        {authStatus.isRegistered 
+                      <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                        {authStatus.isRegistered
                           ? 'Node is authenticated and can connect'
-                          : 'Node needs to be registered to connect'
-                        }
+                          : 'Node needs to be registered to connect'}
                       </p>
                     </div>
                   </div>
-                  <Badge variant={authStatus.isRegistered ? 'default' : 'secondary'}>
-                    {authStatus.isRegistered ? 'Active' : 'Pending'}
-                  </Badge>
+                  <StatusMark
+                    variant="tag"
+                    tone={authStatus.isRegistered ? 'live' : 'neutral'}
+                    label={authStatus.isRegistered ? 'Active' : 'Pending'}
+                  />
                 </div>
 
                 {/* Key Information */}
                 {authStatus.isRegistered && (
-                  <div className="space-y-3">
-                    <h4 className="text-sm font-medium flex items-center gap-2">
-                      <Key className="h-4 w-4" />
+                  <div className="space-y-2">
+                    <h4 className="flex items-center gap-2 text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                      <Key
+                        size={15}
+                        strokeWidth={1.5}
+                        className="text-[var(--ae-text-muted)]"
+                        aria-hidden="true"
+                      />
                       Key Information
                     </h4>
-                    <div className="grid gap-2 text-sm">
-                      <div className="flex justify-between py-1 border-b">
-                        <span className="text-muted-foreground">Fingerprint</span>
-                        <code className="text-xs bg-muted px-2 py-0.5 rounded">
-                          {authStatus.keyFingerprint?.substring(0, 16) || 'N/A'}...
-                        </code>
-                      </div>
-                      <div className="flex justify-between py-1 border-b">
-                        <span className="text-muted-foreground">Created</span>
-                        <span>{formatDate(authStatus.keyCreatedAt)}</span>
-                      </div>
-                      <div className="flex justify-between py-1 border-b">
-                        <span className="text-muted-foreground">Rotation Due</span>
-                        <span className={cn(
-                          authStatus.keyRotationOverdue && 'text-warning'
-                        )}>
-                          {formatDate(authStatus.keyRotationDue)}
-                          {authStatus.keyRotationOverdue && (
-                            <AlertTriangle className="h-3 w-3 inline ml-1" />
-                          )}
-                        </span>
-                      </div>
-                      <div className="flex justify-between py-1 border-b">
-                        <span className="text-muted-foreground">Last Auth</span>
-                        <span>{formatDate(authStatus.lastAuthAt)}</span>
-                      </div>
+                    <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] px-3.5">
+                      <KeyValueRow
+                        label="Fingerprint"
+                        mono
+                        value={`${authStatus.keyFingerprint?.substring(0, 16) || 'N/A'}...`}
+                      />
+                      <KeyValueRow
+                        label="Created"
+                        mono
+                        value={formatDate(authStatus.keyCreatedAt)}
+                      />
+                      <KeyValueRow
+                        label="Rotation Due"
+                        mono
+                        value={
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1',
+                              authStatus.keyRotationOverdue && 'text-[var(--ae-status-warn)]',
+                            )}
+                          >
+                            {formatDate(authStatus.keyRotationDue)}
+                            {authStatus.keyRotationOverdue && (
+                              <AlertTriangle size={12} strokeWidth={1.5} aria-hidden="true" />
+                            )}
+                          </span>
+                        }
+                      />
+                      <KeyValueRow
+                        label="Last Auth"
+                        mono
+                        value={formatDate(authStatus.lastAuthAt)}
+                      />
                     </div>
                   </div>
                 )}
 
                 {/* Security Status */}
-                <div className="space-y-3">
-                  <h4 className="text-sm font-medium flex items-center gap-2">
-                    <Lock className="h-4 w-4" />
+                <div className="space-y-2">
+                  <h4 className="flex items-center gap-2 text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                    <Lock
+                      size={15}
+                      strokeWidth={1.5}
+                      className="text-[var(--ae-text-muted)]"
+                      aria-hidden="true"
+                    />
                     Security Status
                   </h4>
-                  <div className="grid gap-2 text-sm">
-                    <div className="flex justify-between py-1 border-b">
-                      <span className="text-muted-foreground">Failed Attempts</span>
-                      <span className={cn(
-                        authStatus.authFailures > 0 && 'text-warning',
-                        authStatus.authFailures >= 3 && 'text-destructive'
-                      )}>
-                        {authStatus.authFailures}
-                      </span>
-                    </div>
-                    {authStatus.isLocked && (
-                      <Alert variant="destructive" className="mt-2">
-                        <Lock className="h-4 w-4" />
-                        <AlertTitle>Node Locked</AlertTitle>
-                        <AlertDescription>
-                          This node is locked until {formatDate(authStatus.lockedUntil)} 
-                          ({formatRelativeTime(authStatus.lockedUntil)}) due to too many failed attempts.
-                        </AlertDescription>
-                      </Alert>
-                    )}
+                  <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] px-3.5">
+                    <KeyValueRow
+                      label="Failed Attempts"
+                      mono
+                      value={
+                        <span
+                          className={cn(
+                            authStatus.authFailures > 0 && 'text-[var(--ae-status-warn)]',
+                            authStatus.authFailures >= 3 && 'text-[var(--ae-status-fault)]',
+                          )}
+                        >
+                          {authStatus.authFailures}
+                        </span>
+                      }
+                    />
                   </div>
+                  {authStatus.isLocked && (
+                    <InlineNotice
+                      tone="fault"
+                      title="Node Locked"
+                      description={`This node is locked until ${formatDate(authStatus.lockedUntil)} (${formatRelativeTime(authStatus.lockedUntil)}) due to too many failed attempts.`}
+                    />
+                  )}
                 </div>
 
                 {/* Key Rotation Warning */}
                 {authStatus.keyRotationOverdue && (
-                  <Alert variant="default" className="border-warning/50 bg-warning/10">
-                    <AlertTriangle className="h-4 w-4 text-warning" />
-                    <AlertTitle className="text-warning">Key Rotation Recommended</AlertTitle>
-                    <AlertDescription>
-                      The authentication keys for this node are overdue for rotation.
-                      Consider rotating keys for better security.
-                    </AlertDescription>
-                  </Alert>
+                  <InlineNotice
+                    tone="warn"
+                    title="Key Rotation Recommended"
+                    description="The authentication keys for this node are overdue for rotation. Consider rotating keys for better security."
+                  />
                 )}
 
                 {/* Actions */}
                 {authStatus.isRegistered && (
-                  <div className="flex justify-end gap-2 pt-4 border-t">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void refetchStatus()}
-                    >
-                      <RefreshCw className="h-4 w-4 mr-2" />
-                      Refresh
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      onClick={() => setRevokeConfirmOpen(true)}
-                      disabled={revokeMutation.isPending}
-                    >
-                      <RotateCcw className="h-4 w-4 mr-2" />
-                      Revoke Registration
-                    </Button>
-                  </div>
+                  <>
+                    <Divider />
+                    <div className="flex justify-end gap-2">
+                      <ActionButton
+                        variant="secondary"
+                        size="sm"
+                        leadingIcon={<RefreshCw size={14} strokeWidth={1.5} />}
+                        onClick={() => void refetchStatus()}
+                      >
+                        Refresh
+                      </ActionButton>
+                      <ActionButton
+                        variant="danger-outline"
+                        size="sm"
+                        leadingIcon={<RotateCcw size={14} strokeWidth={1.5} />}
+                        onClick={() => setRevokeConfirmOpen(true)}
+                        disabled={revokeMutation.isPending}
+                      >
+                        Revoke Registration
+                      </ActionButton>
+                    </div>
+                  </>
                 )}
               </>
             ) : (
-              <p className="text-center text-muted-foreground py-8">
+              <p className="py-8 text-center text-[0.875rem] text-[var(--ae-text-muted)]">
                 Failed to load authentication status
               </p>
             )}
-          </TabsContent>
+          </TabsPrimitive.Content>
 
-          <TabsContent value="register" className="mt-4 min-w-0 space-y-3">
+          <TabsPrimitive.Content value="register" className="mt-4 min-w-0 space-y-4">
             {generatedToken ? (
               <>
                 <div
                   data-testid="node-auth-onboarding-status"
                   className={cn(
-                    'flex items-center justify-between gap-3 rounded-lg border p-3',
-                    liveConnected ? 'border-success/40 bg-success/10' : 'bg-muted/40',
+                    'flex items-center justify-between gap-3 rounded-[var(--ae-radius-md)] border p-3',
+                    liveConnected
+                      ? 'border-[var(--ae-status-live)] bg-[var(--ae-status-live-soft)] text-[var(--ae-status-live-soft-fg)]'
+                      : 'border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]',
                   )}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex min-w-0 items-center gap-2.5">
                     {liveConnected ? (
-                      <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />
+                      <CheckCircle2
+                        size={18}
+                        strokeWidth={1.5}
+                        className="shrink-0 text-[var(--ae-status-live)]"
+                        aria-hidden="true"
+                      />
                     ) : (
                       <span
                         aria-hidden="true"
-                        className="h-2.5 w-2.5 shrink-0 rounded-full bg-primary animate-pulse"
+                        className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-[var(--ae-status-active)]"
                       />
                     )}
                     <div className="min-w-0">
-                      <p className="text-sm font-medium">
+                      <p className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
                         {liveConnected
                           ? 'Registered & Connected!'
                           : liveRegistered
                             ? 'Registered — waiting for daemon connection...'
                             : 'Waiting for daemon connection...'}
                       </p>
-                      <p className="text-xs text-muted-foreground truncate">
+                      <p className="truncate text-[0.75rem] text-[var(--ae-text-secondary)]">
                         {liveConnected
                           ? hardwareSummaryText
                             ? `Detected: ${hardwareSummaryText}`
@@ -415,134 +474,114 @@ export function NodeAuthDialog({ node, open, onOpenChange }: NodeAuthDialogProps
                     </div>
                   </div>
                   {liveConnected && (
-                    <Button type="button" size="sm" onClick={handleGoToNode} className="shrink-0">
+                    <ActionButton
+                      type="button"
+                      size="sm"
+                      variant="primary"
+                      onClick={handleGoToNode}
+                      className="shrink-0"
+                      trailingIcon={<ArrowRight size={14} strokeWidth={1.5} />}
+                    >
                       Go to Node
-                      <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
-                    </Button>
+                    </ActionButton>
                   )}
                 </div>
 
-                <Alert>
-                  <Key className="h-4 w-4" />
-                  <AlertTitle>Registration Token Generated</AlertTitle>
-                  <AlertDescription>
-                    This token expires {formatRelativeTime(generatedToken.expiresAt)}.
-                    Use it only once to register the daemon.
-                  </AlertDescription>
-                </Alert>
+                <InlineNotice
+                  tone="active"
+                  title="Registration Token Generated"
+                  description={`This token expires ${formatRelativeTime(generatedToken.expiresAt)}. Use it only once to register the daemon.`}
+                />
 
                 <RegistrationTokenPicker token={generatedToken.token} />
 
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Clock className="h-4 w-4 shrink-0" />
+                <div className="flex items-center gap-2 text-[0.8125rem] tabular-nums text-[var(--ae-text-muted)]">
+                  <Clock size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
                   <span>Expires: {formatDate(generatedToken.expiresAt)}</span>
                 </div>
 
-                <Button
-                  variant="outline"
+                <ActionButton
+                  variant="secondary"
                   className="w-full"
                   onClick={() => setGeneratedToken(null)}
                 >
                   Generate New Token
-                </Button>
+                </ActionButton>
               </>
             ) : (
               <>
-                <div className="text-center py-6 space-y-3">
-                  <div className="mx-auto w-12 h-12 rounded-full bg-muted flex items-center justify-center">
-                    <Key className="h-6 w-6 text-muted-foreground" />
+                <div className="space-y-3 py-5 text-center">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[var(--ae-radius-md)] bg-[var(--ae-bg-recessed)]">
+                    <Key
+                      size={22}
+                      strokeWidth={1.5}
+                      className="text-[var(--ae-text-muted)]"
+                      aria-hidden="true"
+                    />
                   </div>
                   <div>
-                    <h3 className="font-medium">Generate Registration Token</h3>
-                    <p className="text-sm text-muted-foreground mt-1">
-                      Create a one-time token to register the daemon on this node.
-                      The token will expire after 1 hour.
+                    <h3 className="text-[0.9375rem] font-medium text-[var(--ae-text-primary)]">
+                      Generate Registration Token
+                    </h3>
+                    <p className="mt-1 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                      Create a one-time token to register the daemon on this node. The token will
+                      expire after 1 hour.
                     </p>
                   </div>
                 </div>
 
                 {authStatus?.isRegistered && (
-                  <Alert variant="default" className="border-warning/50 bg-warning/10">
-                    <AlertTriangle className="h-4 w-4 text-warning" />
-                    <AlertTitle className="text-warning">Node Already Registered</AlertTitle>
-                    <AlertDescription>
-                      This node is already registered. Generating a new token will
-                      invalidate the current registration when used.
-                    </AlertDescription>
-                  </Alert>
+                  <InlineNotice
+                    tone="warn"
+                    title="Node Already Registered"
+                    description="This node is already registered. Generating a new token will invalidate the current registration when used."
+                  />
                 )}
 
                 {authStatus?.hasPendingToken && (
-                  <Alert>
-                    <Clock className="h-4 w-4" />
-                    <AlertTitle>Pending Token</AlertTitle>
-                    <AlertDescription>
-                      A registration token was already generated and expires{' '}
-                      {formatRelativeTime(authStatus.tokenExpiresAt)}.
-                      Generating a new token will invalidate the previous one.
-                    </AlertDescription>
-                  </Alert>
+                  <InlineNotice
+                    tone="active"
+                    title="Pending Token"
+                    description={`A registration token was already generated and expires ${formatRelativeTime(authStatus.tokenExpiresAt)}. Generating a new token will invalidate the previous one.`}
+                  />
                 )}
 
-                <Button
+                <ActionButton
+                  variant="primary"
                   className="w-full"
                   onClick={() => generateTokenMutation.mutate()}
-                  disabled={generateTokenMutation.isPending}
+                  loading={generateTokenMutation.isPending}
+                  leadingIcon={<Key size={16} strokeWidth={1.5} />}
                 >
-                  {generateTokenMutation.isPending ? (
-                    <>
-                      <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
-                      Generating...
-                    </>
-                  ) : (
-                    <>
-                      <Key className="h-4 w-4 mr-2" />
-                      Generate Registration Token
-                    </>
-                  )}
-                </Button>
+                  {generateTokenMutation.isPending
+                    ? 'Generating...'
+                    : 'Generate Registration Token'}
+                </ActionButton>
               </>
             )}
-          </TabsContent>
-        </Tabs>
+          </TabsPrimitive.Content>
+        </TabsPrimitive.Root>
+      </VantageModal>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Close
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-
-      <AlertDialog
+      <ConfirmModal
         open={revokeConfirmOpen}
         onOpenChange={(next) => {
           if (!revokeMutation.isPending) setRevokeConfirmOpen(next)
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Revoke node registration?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Revoking registration for <span className="font-medium text-foreground">{node.name}</span> will
-              disconnect the daemon and invalidate its current credentials. You will need to generate
-              a new registration token to reconnect this node.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={revokeMutation.isPending}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={revokeMutation.isPending}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={(e) => {
-                e.preventDefault()
-                revokeMutation.mutate()
-              }}
-            >
-              {revokeMutation.isPending ? 'Revoking…' : 'Confirm Revoke'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </Dialog>
+        title="Revoke node registration?"
+        description={
+          <>
+            Revoking registration for{' '}
+            <span className="font-medium text-[var(--ae-text-primary)]">{node.name}</span> will
+            disconnect the daemon and invalidate its current credentials. You will need to generate
+            a new registration token to reconnect this node.
+          </>
+        }
+        destructive
+        loading={revokeMutation.isPending}
+        confirmLabel={revokeMutation.isPending ? 'Revoking…' : 'Confirm Revoke'}
+        onConfirm={() => revokeMutation.mutate()}
+      />
+    </>
   )
 }

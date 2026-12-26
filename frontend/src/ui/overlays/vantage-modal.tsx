@@ -17,6 +17,7 @@ export interface VantageModalProps {
   icon?: React.ReactNode
   footer?: React.ReactNode
   size?: VantageModalSize
+  role?: 'dialog' | 'alertdialog'
   hideCloseButton?: boolean
   onOpenAutoFocus?: (event: Event) => void
   className?: string
@@ -45,6 +46,7 @@ export function VantageModal({
   icon,
   footer,
   size = 'md',
+  role = 'dialog',
   hideCloseButton = false,
   onOpenAutoFocus,
   className,
@@ -61,6 +63,7 @@ export function VantageModal({
         />
         <DialogPrimitive.Content
           data-slot="vantage-modal"
+          role={role}
           onOpenAutoFocus={onOpenAutoFocus}
           className={cn(
             'fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden',

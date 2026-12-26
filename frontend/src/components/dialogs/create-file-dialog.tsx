@@ -1,31 +1,19 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { toast } from 'sonner'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { Badge } from '@/components/ui/badge'
+  ActionButton,
+  Field,
+  SelectField,
+  Tag,
+  VantageModal,
+  type SelectOption,
+} from '@/ui'
 import { getDefaultTemplate } from '@/lib/config-validation'
-import { FilePlus, Folder, FileCode, AlertCircle } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { FilePlus } from 'lucide-react'
 
 interface CreateFileDialogProps {
   open: boolean
@@ -46,15 +34,47 @@ const FILE_TEMPLATES = [
   { value: 'permissions.yml', label: 'permissions.yml', description: 'Permissions config' },
   { value: 'whitelist.json', label: 'whitelist.json', description: 'Player whitelist' },
   { value: 'ops.json', label: 'ops.json', description: 'Server operators' },
-  { value: 'custom', label: 'Custom file...', description: 'Create any file' },
-]
+  { value: 'custom', label: 'Custom file', description: 'Create any file' },
+] as const
+
+const FILE_TEMPLATE_OPTIONS: readonly SelectOption[] = FILE_TEMPLATES.map((template) => ({
+  value: template.value,
+  label:
+    template.value === 'custom'
+      ? template.label
+      : `${template.label} - ${template.description}`,
+}))
 
 const EDITABLE_EXTENSIONS = [
-  '.yml', '.yaml', '.json', '.properties', '.xml', '.toml',
-  '.ini', '.conf', '.cfg', '.sh', '.bat', '.cmd', '.txt', '.md'
+  '.yml',
+  '.yaml',
+  '.json',
+  '.properties',
+  '.xml',
+  '.toml',
+  '.ini',
+  '.conf',
+  '.cfg',
+  '.sh',
+  '.bat',
+  '.cmd',
+  '.txt',
+  '.md',
 ]
 
-export function CreateFileDialog({
+export function CreateFileDialog(props: CreateFileDialogProps) {
+  const { templateId, currentPath = '', open } = props
+
+  return (
+    <CreateFileDialogContent
+      key={`${templateId}:${currentPath}:${open ? 'open' : 'closed'}`}
+      {...props}
+      currentPath={currentPath}
+    />
+  )
+}
+
+function CreateFileDialogContent({
   open,
   onOpenChange,
   templateId,
@@ -72,28 +92,25 @@ export function CreateFileDialog({
     if (!name.trim()) {
       return 'File name is required'
     }
-    
-    // Check for invalid characters
+
     const invalidChars = /[<>:"|?*\x00-\x1f]/
     if (invalidChars.test(name)) {
       return 'File name contains invalid characters'
     }
-    
-    // Check for path traversal
+
     if (name.includes('..') || name.startsWith('/') || name.startsWith('\\')) {
       return 'Invalid file name'
     }
-    
-    // Check extension is editable
+
     const ext = name.substring(name.lastIndexOf('.')).toLowerCase()
     if (!ext || ext === name) {
       return 'File must have an extension (e.g., .yml, .json, .properties)'
     }
-    
+
     if (!EDITABLE_EXTENSIONS.includes(ext)) {
       return `Extension "${ext}" is not supported. Use: ${EDITABLE_EXTENSIONS.join(', ')}`
     }
-    
+
     return null
   }, [])
 
@@ -101,10 +118,10 @@ export function CreateFileDialog({
     mutationFn: async () => {
       const fullPath = targetDir ? `${targetDir}/${fileName}` : fileName
       const content = getDefaultTemplate(fileName)
-      
+
       const response = await api.put(
         `/api/templates/${templateId}/files/${fullPath}/content`,
-        { content }
+        { content },
       )
       return { response: response.data, fullPath }
     },
@@ -114,8 +131,8 @@ export function CreateFileDialog({
       onOpenChange(false)
       onFileCreated?.(fullPath, fileName)
     },
-    onError: (error: unknown) => {
-      const message = getApiErrorMessage(error, 'Failed to create file')
+    onError: (err: unknown) => {
+      const message = getApiErrorMessage(err, 'Failed to create file')
       toast.error('Creation failed', { description: message })
     },
   })
@@ -143,117 +160,96 @@ export function CreateFileDialog({
     setError(null)
   }, [])
 
+  const directoryOptions: SelectOption[] = [
+    { value: '__root__', label: '/ (root)' },
+    ...directories.map((dir) => ({ value: dir, label: `/${dir}` })),
+  ]
+
   const fullPath = targetDir ? `${targetDir}/${fileName}` : fileName
+  const formId = `create-file-form-${templateId}`
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent key={`${templateId}:${currentPath}:${open ? 'open' : 'closed'}`} className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <FilePlus className="h-5 w-5" />
-            Create New File
-          </DialogTitle>
-          <DialogDescription>
-            Create a new configuration file in the template
-          </DialogDescription>
-        </DialogHeader>
+    <VantageModal
+      open={open}
+      onOpenChange={onOpenChange}
+      size="sm"
+      icon={
+        <FilePlus
+          size={18}
+          strokeWidth={1.5}
+          className="text-[var(--ae-text-secondary)]"
+          aria-hidden="true"
+        />
+      }
+      title="Create New File"
+      description="Create a new configuration file in the template"
+      footer={
+        <>
+          <ActionButton type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </ActionButton>
+          <ActionButton
+            type="submit"
+            form={formId}
+            variant="primary"
+            loading={createMutation.isPending}
+            disabled={!fileName || !!error}
+          >
+            {createMutation.isPending ? 'Creating' : 'Create File'}
+          </ActionButton>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        onSubmit={(e) => {
+          e.preventDefault()
+          handleCreate()
+        }}
+      >
+        <div className="space-y-4">
+          <SelectField
+            id="fileTemplate"
+            label="File Template"
+            value={selectedTemplate}
+            onValueChange={handleTemplateChange}
+            placeholder="Select a template"
+            options={FILE_TEMPLATE_OPTIONS}
+          />
 
-        <div className="space-y-3 py-4">
-          {/* Template Selection */}
-          <div className="space-y-2">
-            <Label>File Template</Label>
-            <Select value={selectedTemplate} onValueChange={handleTemplateChange}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select a template" />
-              </SelectTrigger>
-              <SelectContent>
-                {FILE_TEMPLATES.map((template) => (
-                  <SelectItem key={template.value} value={template.value}>
-                    <div className="flex items-center gap-2">
-                      <FileCode className="h-4 w-4 text-muted-foreground" />
-                      <span>{template.label}</span>
-                      {template.value !== 'custom' && (
-                        <span className="text-xs text-muted-foreground">
-                          - {template.description}
-                        </span>
-                      )}
-                    </div>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <Field
+            id="fileName"
+            label="File Name"
+            value={fileName}
+            onChange={(e) => handleFileNameChange(e.target.value)}
+            placeholder="e.g., config.yml"
+            error={error ?? undefined}
+          />
 
-          {/* File Name */}
-          <div className="space-y-2">
-            <Label htmlFor="fileName">File Name</Label>
-            <Input
-              id="fileName"
-              value={fileName}
-              onChange={(e) => handleFileNameChange(e.target.value)}
-              placeholder="e.g., config.yml"
-              className={cn(error && 'border-destructive')}
-            />
-            {error && (
-              <p className="text-sm text-destructive flex items-center gap-1">
-                <AlertCircle className="h-3 w-3" />
-                {error}
-              </p>
-            )}
-          </div>
+          <SelectField
+            id="targetDirectory"
+            label="Target Directory"
+            value={targetDir || '__root__'}
+            onValueChange={(val) => setTargetDir(val === '__root__' ? '' : val)}
+            placeholder="Root directory"
+            options={directoryOptions}
+          />
 
-          {/* Target Directory */}
-          <div className="space-y-2">
-            <Label>Target Directory</Label>
-            <Select value={targetDir || '__root__'} onValueChange={(val) => setTargetDir(val === '__root__' ? '' : val)}>
-              <SelectTrigger>
-                <SelectValue placeholder="Root directory" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__root__">
-                  <div className="flex items-center gap-2">
-                    <Folder className="h-4 w-4 text-warning" />
-                    <span>/ (root)</span>
-                  </div>
-                </SelectItem>
-                {directories.map((dir) => (
-                  <SelectItem key={dir} value={dir}>
-                    <div className="flex items-center gap-2">
-                      <Folder className="h-4 w-4 text-warning" />
-                      <span>/{dir}</span>
-                    </div>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Preview */}
           {fileName && !error && (
-            <div className="rounded-md bg-muted p-3">
-              <Label className="text-xs text-muted-foreground">File will be created at:</Label>
-              <p className="font-mono text-sm mt-1">/{fullPath}</p>
+            <div className="space-y-2 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-3">
+              <p className="text-[0.75rem] text-[var(--ae-text-muted)]">File will be created at:</p>
+              <p className="break-all font-mono text-[0.8125rem] text-[var(--ae-text-primary)]">
+                /{fullPath}
+              </p>
               {selectedTemplate !== 'custom' && (
-                <Badge variant="secondary" className="mt-2 text-xs">
-                  Pre-filled with default content
-                </Badge>
+                <div>
+                  <Tag tone="neutral">Pre-filled with default content</Tag>
+                </div>
               )}
             </div>
           )}
         </div>
-
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button 
-            onClick={handleCreate} 
-            disabled={!fileName || !!error || createMutation.isPending}
-          >
-            {createMutation.isPending ? 'Creating...' : 'Create File'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      </form>
+    </VantageModal>
   )
 }

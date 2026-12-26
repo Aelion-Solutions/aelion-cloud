@@ -2,22 +2,16 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import type { ApiResponse, RestGroupTemplateDrift, RestGroupTemplateRolloutResult } from '@aelion/shared'
+import type {
+  ApiResponse,
+  RestGroupTemplateDrift,
+  RestGroupTemplateRolloutResult,
+} from '@aelion/shared'
 import { JobStatus } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useJob } from '@/hooks/use-job'
 import { openJobsDrawer } from '@/lib/jobs-ui'
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Loader2 } from 'lucide-react'
+import { ActionButton, InlineNotice, VantageModal } from '@/ui'
 import { toast } from 'sonner'
 
 interface TemplateRolloutGroup {
@@ -34,7 +28,12 @@ interface TemplateRolloutDialogProps {
   onOpenChange: (open: boolean) => void
 }
 
-export function TemplateRolloutDialog({ group, mode, open, onOpenChange }: TemplateRolloutDialogProps) {
+export function TemplateRolloutDialog({
+  group,
+  mode,
+  open,
+  onOpenChange,
+}: TemplateRolloutDialogProps) {
   const queryClient = useQueryClient()
   const drift = group?.templateDrift
   const [pendingSyncJobId, setPendingSyncJobId] = useState<string | null>(null)
@@ -45,7 +44,7 @@ export function TemplateRolloutDialog({ group, mode, open, onOpenChange }: Templ
     if (!syncJob || !pendingSyncJobId) return
 
     if (syncJob.status === JobStatus.COMPLETED) {
-      toast.success('Template sync completed', {description: 'Rollout started...'})
+      toast.success('Template sync completed', { description: 'Rollout started...' })
       void queryClient.invalidateQueries({ queryKey: ['groups'] })
       setPendingSyncJobId(null)
       onOpenChange(false)
@@ -105,83 +104,28 @@ export function TemplateRolloutDialog({ group, mode, open, onOpenChange }: Templ
   const waitingForSync = !!pendingSyncJobId
 
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !waitingForSync && onOpenChange(next)}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {isFull ? 'Full template rollout' : 'Gradual template rollout'}
-          </AlertDialogTitle>
-          <AlertDialogDescription asChild>
-            <div className="space-y-3 text-sm text-muted-foreground">
-              {waitingForSync ? (
-                <div className="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin text-primary shrink-0" />
-                  <span className="flex-1">
-                    Syncing template to nodes… Rollout will start automatically when complete.
-                  </span>
-                  <Button variant="link" size="sm" className="h-auto p-0 text-xs shrink-0" onClick={openJobsDrawer}>
-                    Jobs
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <p>
-                    <strong>{group.name}</strong> is running template revision{' '}
-                    <strong>{drift.deployedRevision}</strong>; the current template is revision{' '}
-                    <strong>{drift.currentRevision}</strong>
-                    {drift.reason === 'template_switch' ? ' (template changed)' : ''}.
-                  </p>
-                  {drift.templateEmpty && (
-                    <p className="text-warning">
-                      The template has no files uploaded. Rollout will fail until files are added.
-                    </p>
-                  )}
-                  {isFull ? (
-                    <>
-                      <p>
-                        This will <strong>force-stop and delete all {drift.staleServerCount > 0 ? drift.staleServerCount : ''} group servers</strong>,
-                        including any with players online. Instance data on those servers is removed.
-                      </p>
-                      {scalingEnabled ? (
-                        <p>
-                          Auto-scaling will then provision fresh servers from{' '}
-                          <code>minInstances</code> ({minInstances}) using the updated template.
-                        </p>
-                      ) : (
-                        <p>
-                          This manual group will then reprovision{' '}
-                          <strong>{minInstances}</strong> fresh server{minInstances === 1 ? '' : 's'} from{' '}
-                          <code>minInstances</code> using the updated template.
-                          {minInstances === 0 && (
-                            <span className="block mt-1 text-warning">
-                              minInstances is 0 - the group will be empty until you add servers manually.
-                            </span>
-                          )}
-                        </p>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <p>
-                        Stale servers are replaced one at a time: a new server is provisioned, then empty stopped
-                        stale instances are removed when safe.
-                      </p>
-                      <p>
-                        The group may briefly run one extra instance above <code>minInstances</code> during replacement.
-                      </p>
-                    </>
-                  )}
-                </>
-              )}
-            </div>
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={rolloutMutation.isPending || waitingForSync}>Cancel</AlertDialogCancel>
+    <VantageModal
+      open={open}
+      onOpenChange={(next) => !waitingForSync && onOpenChange(next)}
+      hideCloseButton={waitingForSync}
+      size="md"
+      title={isFull ? 'Full template rollout' : 'Gradual template rollout'}
+      footer={
+        <>
+          <ActionButton
+            type="button"
+            variant="secondary"
+            disabled={rolloutMutation.isPending || waitingForSync}
+            onClick={() => onOpenChange(false)}
+          >
+            Cancel
+          </ActionButton>
           {!waitingForSync && (
-            <Button
-              variant={isFull ? 'destructive' : 'default'}
-              disabled={rolloutMutation.isPending || drift.templateEmpty}
+            <ActionButton
+              type="button"
+              variant={isFull ? 'danger-outline' : 'primary'}
+              loading={rolloutMutation.isPending}
+              disabled={drift.templateEmpty}
               onClick={() => rolloutMutation.mutate(mode)}
             >
               {rolloutMutation.isPending
@@ -189,10 +133,99 @@ export function TemplateRolloutDialog({ group, mode, open, onOpenChange }: Templ
                 : isFull
                   ? 'Delete all & redeploy'
                   : 'Start gradual rollout'}
-            </Button>
+            </ActionButton>
           )}
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+        </>
+      }
+    >
+      <div className="space-y-3 text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
+        {waitingForSync ? (
+          <InlineNotice
+            tone="active"
+            title="Syncing template to nodes"
+            description="Rollout will start automatically when complete."
+            action={
+              <ActionButton variant="ghost" size="sm" onClick={openJobsDrawer}>
+                Jobs
+              </ActionButton>
+            }
+          />
+        ) : (
+          <>
+            <p>
+              <span className="font-semibold text-[var(--ae-text-primary)]">{group.name}</span> is
+              running template revision{' '}
+              <span className="font-mono font-semibold tabular-nums text-[var(--ae-text-primary)]">
+                {drift.deployedRevision}
+              </span>
+              ; the current template is revision{' '}
+              <span className="font-mono font-semibold tabular-nums text-[var(--ae-text-primary)]">
+                {drift.currentRevision}
+              </span>
+              {drift.reason === 'template_switch' ? ' (template changed)' : ''}.
+            </p>
+            {drift.templateEmpty && (
+              <InlineNotice
+                tone="warn"
+                title="Template has no files"
+                description="The template has no files uploaded. Rollout will fail until files are added."
+              />
+            )}
+            {isFull ? (
+              <>
+                <p>
+                  This will{' '}
+                  <span className="font-semibold text-[var(--ae-text-primary)]">
+                    force-stop and delete all{' '}
+                    {drift.staleServerCount > 0 ? drift.staleServerCount : ''} group servers
+                  </span>
+                  , including any with players online. Instance data on those servers is removed.
+                </p>
+                {scalingEnabled ? (
+                  <p>
+                    Auto-scaling will then provision fresh servers from{' '}
+                    <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-recessed)] px-1 py-0.5 font-mono text-[0.8125rem] text-[var(--ae-text-primary)]">
+                      minInstances
+                    </code>{' '}
+                    ({minInstances}) using the updated template.
+                  </p>
+                ) : (
+                  <p>
+                    This manual group will then reprovision{' '}
+                    <span className="font-semibold tabular-nums text-[var(--ae-text-primary)]">
+                      {minInstances}
+                    </span>{' '}
+                    fresh server{minInstances === 1 ? '' : 's'} from{' '}
+                    <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-recessed)] px-1 py-0.5 font-mono text-[0.8125rem] text-[var(--ae-text-primary)]">
+                      minInstances
+                    </code>{' '}
+                    using the updated template.
+                    {minInstances === 0 && (
+                      <span className="mt-1 block text-[var(--ae-status-warn)]">
+                        minInstances is 0 - the group will be empty until you add servers manually.
+                      </span>
+                    )}
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <p>
+                  Stale servers are replaced one at a time: a new server is provisioned, then empty
+                  stopped stale instances are removed when safe.
+                </p>
+                <p>
+                  The group may briefly run one extra instance above{' '}
+                  <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-recessed)] px-1 py-0.5 font-mono text-[0.8125rem] text-[var(--ae-text-primary)]">
+                    minInstances
+                  </code>{' '}
+                  during replacement.
+                </p>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </VantageModal>
   )
 }

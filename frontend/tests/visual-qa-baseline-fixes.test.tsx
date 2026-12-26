@@ -158,7 +158,7 @@ describe('Visual QA baseline & Wave 3 frontend fixes', () => {
 
     const editor = await screen.findByTestId('mock-code-editor')
     const dialog = screen.getByRole('dialog')
-    expect(dialog.className).toContain('sm:max-w-5xl')
+    expect(dialog.className).toContain('sm:max-w-4xl')
     expect(dialog.className).toContain('overflow-hidden')
 
     fireEvent.change(editor, { target: { value: 'line1\nline2-updated' } })
