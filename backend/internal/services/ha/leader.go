@@ -329,7 +329,7 @@ func (m *Manager) AcquireOrHold(ctx context.Context, lockName string, ttl time.D
 		m.mu.Unlock()
 		renewCancel()
 		close(entry.done)
-		m.releaseKey(context.Background(), name, key)
+		_ = m.releaseKey(context.Background(), name, key)
 		return false
 	}
 	if _, already := m.leases[name]; already {

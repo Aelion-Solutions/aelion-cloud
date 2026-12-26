@@ -262,7 +262,7 @@ func TestHelpers_LuaReplyPositiveAndSanitize(t *testing.T) {
 	waitLeaseDone(ctx, make(chan struct{}))
 	doneCh := make(chan struct{})
 	close(doneCh)
-	waitLeaseDone(nil, doneCh)
+	waitLeaseDone(context.Background(), doneCh)
 }
 
 func TestManager_EdgeCasesAndErrorPaths(t *testing.T) {
@@ -281,9 +281,9 @@ func TestManager_EdgeCasesAndErrorPaths(t *testing.T) {
 		_ = m2.ReleaseAll(context.Background())
 	}()
 
-	// Default TTL (<=0) & nil ctx + already-held fast path.
-	if !m1.AcquireOrHold(nil, LockMetricsCollector, 0) {
-		t.Fatal("expected acquire with default TTL and nil ctx")
+	// Default TTL (<=0) + already-held fast path.
+	if !m1.AcquireOrHold(context.Background(), LockMetricsCollector, 0) {
+		t.Fatal("expected acquire with default TTL")
 	}
 	if !m1.AcquireOrHold(context.Background(), LockMetricsCollector, 50*time.Millisecond) {
 		t.Fatal("expected already-held fast path to return true")
@@ -307,7 +307,7 @@ func TestManager_EdgeCasesAndErrorPaths(t *testing.T) {
 	redis.mu.Lock()
 	redis.evalErr = errors.New("del failed")
 	redis.mu.Unlock()
-	if err := m1.ReleaseAll(nil); err == nil {
+	if err := m1.ReleaseAll(context.Background()); err == nil {
 		t.Fatal("expected ReleaseAll to return release error")
 	}
 }
