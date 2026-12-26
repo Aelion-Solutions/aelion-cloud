@@ -226,23 +226,27 @@ func (d *mcpStubDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row
 			return scanStructRow(tpl)
 		}
 	case strings.Contains(sql, "CountServersUsingTemplate"), strings.Contains(sql, "CountGroupsUsingTemplate"):
-		return mcpRow{scan: func(dest ...any) error {
-			switch p := dest[0].(type) {
-			case *int32:
-				*p = 0
-			case *int64:
-				*p = 0
-			}
-			return nil
-		}}
+		return scanIntRow(0)
 	case strings.Contains(sql, "CountAuditLogs"):
-		return mcpRow{scan: func(dest ...any) error { *dest[0].(*int64) = int64(len(d.auditRows)); return nil }}
+		return scanIntRow(int64(len(d.auditRows)))
 	case strings.Contains(sql, "GetMaxConsoleLogID"):
-		return mcpRow{scan: func(dest ...any) error { *dest[0].(*int64) = 1; return nil }}
+		return scanIntRow(1)
 	case strings.Contains(sql, "CountStaticGroupMembers"):
-		return mcpRow{scan: func(dest ...any) error { *dest[0].(*int64) = 0; return nil }}
+		return scanIntRow(0)
 	}
 	return mcpRow{scan: func(...any) error { return pgx.ErrNoRows }}
+}
+
+func scanIntRow(v int64) mcpRow {
+	return mcpRow{scan: func(dest ...any) error {
+		switch p := dest[0].(type) {
+		case *int32:
+			*p = int32(v)
+		case *int64:
+			*p = v
+		}
+		return nil
+	}}
 }
 
 func newTestMCPHandler(t *testing.T, allowMutations bool) (*Handler, string, string, string, string) {
