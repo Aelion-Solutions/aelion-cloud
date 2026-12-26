@@ -31,8 +31,8 @@ export function PropertiesEditor({
   editMode,
 }: PropertiesEditorProps) {
   const file = useServerConfigFile({ serverId, path: 'server.properties' })
-  const [draft, setDraft] = useState<Record<ImportantServerPropertyKey, string>>(
-    () => getImportantPropertyValues({}),
+  const [draft, setDraft] = useState<Record<ImportantServerPropertyKey, string>>(() =>
+    getImportantPropertyValues({}),
   )
   const [baselineDraft, setBaselineDraft] = useState<Record<ImportantServerPropertyKey, string>>(
     () => getImportantPropertyValues({}),
@@ -109,11 +109,15 @@ export function PropertiesEditor({
   }
 
   if (file.loading) {
-    return <p className="text-sm text-muted-foreground py-8">Loading server.properties…</p>
+    return (
+      <p className="py-8 text-[0.8125rem] text-[var(--ae-text-muted)]">
+        Loading server.properties
+      </p>
+    )
   }
 
   if (file.error) {
-    return <p className="text-sm text-destructive py-8">{file.error}</p>
+    return <p className="py-8 text-[0.8125rem] text-[var(--ae-status-fault)]">{file.error}</p>
   }
 
   return (
@@ -123,9 +127,7 @@ export function PropertiesEditor({
         filename="server.properties"
         isRunning={isRunning}
         extra={
-          behindProxy
-            ? 'Behind a proxy - online-mode stays false until you detach.'
-            : undefined
+          behindProxy ? 'Behind a proxy - online-mode stays false until you detach' : undefined
         }
       />
 
@@ -139,8 +141,8 @@ export function PropertiesEditor({
         <div className="space-y-6">
           {PROPERTY_SECTIONS.map((section) => (
             <section key={section.id} className="space-y-3">
-              <div className="border-b border-border/60 pb-1.5">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className="border-b border-[var(--ae-border-subtle)] pb-1.5">
+                <h3 className="text-[0.8125rem] font-medium text-[var(--ae-text-secondary)]">
                   {section.title}
                 </h3>
               </div>

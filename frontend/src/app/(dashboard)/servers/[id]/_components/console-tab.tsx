@@ -10,33 +10,42 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
-import { ServerStatus } from '@aelion/shared'
+import { useQuery } from '@tanstack/react-query'
+import { ServerStatus, type ApiResponse } from '@aelion/shared'
+import { api } from '@/lib/api'
+import { formatTime } from '@/lib/format-date'
 import { inferConsoleLogLevel, type ConsoleMessage, type StreamConnectionStatus } from '@/lib/rpc'
 import { getAnsiSegmentClassName, parseAnsiSegments, stripAnsi } from '@/lib/ansi'
 import { cn } from '@/lib/utils'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { ScrollArea } from '@/components/ui/scroll-area'
+import type { LivePlayersResponse } from '@/types/api-responses'
+import {
+  ActionButton,
+  ConsolePresenceStrip,
+  Divider,
+  InlineNotice,
+  PlayerHead,
+  SwitchControl,
+  type ConsolePresencePlayer,
+} from '@/ui'
 import { toast } from 'sonner'
 import {
   AlertTriangle,
   ArrowDown,
-  Clock,
+  Check,
   Copy,
   Download,
   Eraser,
   Megaphone,
-  Pin,
-  PinOff,
+  MoreHorizontal,
   RefreshCw,
   Search,
-  Send,
-  Terminal,
-  WrapText,
   X,
 } from 'lucide-react'
-import { TabBody, TabShell, TabToolbar } from './tab-shell'
+import {
+  buildConsolePlayerMap,
+  parseConsolePlayerMention,
+  type ConsolePlayerLookupEntry,
+} from '../_lib/console-player-parser'
 import { ServerBroadcastDialog } from './server-broadcast-dialog'
 
 type LogLevelFilter = 'all' | 'info' | 'warn' | 'error'
@@ -79,31 +88,18 @@ interface ConsoleTabProps {
   onReconnect?: () => void
 }
 
-function getStreamStatusBadge(status: StreamConnectionStatus): {
-  label: string
-  variant: 'default' | 'secondary' | 'outline' | 'destructive'
-} {
-  if (status === 'connected') {
-    return { label: 'Live', variant: 'outline' }
-  }
-  if (status === 'reconnecting') {
-    return { label: 'Reconnecting…', variant: 'secondary' }
-  }
-  return { label: 'Disconnected', variant: 'destructive' }
-}
-
 function getBaseLineColorClass(type: ConsoleMessage['type']): string {
   switch (type) {
     case 'error':
-      return 'text-red-400'
+      return 'text-[var(--ae-console-err)]'
     case 'warn':
-      return 'text-amber-300'
+      return 'text-[var(--ae-console-warn)]'
     case 'command':
-      return 'text-sky-400'
+      return 'text-[var(--ae-console-info)]'
     case 'system':
-      return 'text-emerald-400'
+      return 'text-[var(--ae-console-ok)]'
     default:
-      return 'text-zinc-200'
+      return 'text-[var(--ae-console-text)]'
   }
 }
 
@@ -112,6 +108,23 @@ function resolveEffectiveLevel(msg: ConsoleMessage): ConsoleMessage['type'] {
     return inferConsoleLogLevel(msg.content)
   }
   return msg.type
+}
+
+function getLevelBadgeInfo(
+  type: ConsoleMessage['type'],
+): { label: string; colorClass: string } {
+  switch (type) {
+    case 'error':
+      return { label: 'ERR', colorClass: 'text-[var(--ae-console-err)]' }
+    case 'warn':
+      return { label: 'WARN', colorClass: 'text-[var(--ae-console-warn)]' }
+    case 'system':
+      return { label: 'OK', colorClass: 'text-[var(--ae-console-ok)]' }
+    case 'command':
+      return { label: 'CMD', colorClass: 'text-[var(--ae-console-info)]' }
+    default:
+      return { label: 'INFO', colorClass: 'text-[var(--ae-console-info)]' }
+  }
 }
 
 function matchesLevelFilter(msg: ConsoleMessage, filter: LogLevelFilter): boolean {
@@ -127,7 +140,7 @@ function formatMessagesForExport(messages: ConsoleMessage[], includeTimestamps: 
     .map((msg) => {
       const plain = stripAnsi(msg.content)
       if (!includeTimestamps) return plain
-      return `[${new Date(msg.timestamp).toLocaleTimeString()}] ${plain}`
+      return `[${formatTime(msg.timestamp, { includeSeconds: true })}] ${plain}`
     })
     .join('\n')
 }
@@ -219,7 +232,7 @@ function renderSegmentWithHighlights(
         <mark
           key={`${segmentIndex}-m-${r}`}
           data-testid="console-search-highlight"
-          className="rounded-xs bg-amber-400/35 px-0.5 text-amber-100 ring-1 ring-amber-400/50"
+          className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-status-warn-soft)] px-0.5 text-[var(--ae-status-warn-soft-fg)] ring-1 ring-[var(--ae-status-warn)]"
         >
           {text.slice(overlapStart, overlapEnd)}
         </mark>,
@@ -235,29 +248,85 @@ function renderSegmentWithHighlights(
   return nodes
 }
 
-function renderAnsiContent(content: string, normalizedQuery: string) {
+function renderAnsiContent(
+  content: string,
+  normalizedQuery: string,
+  playersByLowerName: ReadonlyMap<string, ConsolePlayerLookupEntry>,
+): ReactNode {
   const segments = parseAnsiSegments(content)
   if (segments.length === 0) return null
 
-  const matchRanges = normalizedQuery
-    ? findMatchRanges(
-        segments.map((s) => s.text).join(''),
-        normalizedQuery,
-      )
-    : []
+  const plainText = segments.map((s) => s.text).join('')
+  const matchRanges = normalizedQuery ? findMatchRanges(plainText, normalizedQuery) : []
+  const playerMention = parseConsolePlayerMention(plainText, playersByLowerName)
 
   let offset = 0
   return segments.map((segment, index) => {
     const segStart = offset
-    offset += segment.text.length
+    const segEnd = offset + segment.text.length
+    offset = segEnd
+
     const className = getAnsiSegmentClassName(segment.style)
     const inlineStyle = segment.style.color ? { color: segment.style.color } : undefined
+
+    // If the parsed player mention starts within this ANSI segment, split right before
+    // the username so the crisp 16px PlayerHead renders inline immediately before the name.
+    if (playerMention && playerMention.start >= segStart && playerMention.start < segEnd) {
+      const splitAt = playerMention.start - segStart
+      const before = segment.text.slice(0, splitAt)
+      const after = segment.text.slice(splitAt)
+
+      return (
+        <span key={index} className={className || undefined} style={inlineStyle}>
+          {before ? renderSegmentWithHighlights(before, segStart, matchRanges, index * 2) : null}
+          <PlayerHead
+            uuid={playerMention.uuid}
+            username={playerMention.username}
+            size="xs"
+            className="mx-1 inline-block align-text-bottom"
+          />
+          {renderSegmentWithHighlights(after, segStart + splitAt, matchRanges, index * 2 + 1)}
+        </span>
+      )
+    }
+
     return (
       <span key={index} className={className || undefined} style={inlineStyle}>
         {renderSegmentWithHighlights(segment.text, segStart, matchRanges, index)}
       </span>
     )
   })
+}
+
+function ToggleChip({
+  pressed,
+  label,
+  ariaLabel,
+  onClick,
+}: {
+  pressed: boolean
+  label: string
+  ariaLabel?: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      aria-label={ariaLabel}
+      onClick={onClick}
+      className={cn(
+        'inline-flex h-7 items-center gap-1 rounded-[var(--ae-radius-sm)] border px-2 text-[0.75rem] font-medium whitespace-nowrap',
+        'transition-[background-color,border-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+        pressed
+          ? 'border-[var(--ae-border-control)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)]'
+          : 'border-[var(--ae-border-subtle)] bg-transparent text-[var(--ae-text-secondary)] hover:border-[var(--ae-border-control)] hover:text-[var(--ae-text-primary)]',
+      )}
+    >
+      {pressed ? <Check size={12} strokeWidth={1.75} aria-hidden="true" /> : null}
+      <span>{label}</span>
+    </button>
+  )
 }
 
 export function ConsoleTab({
@@ -276,7 +345,7 @@ export function ConsoleTab({
   streamError,
   onReconnect,
 }: ConsoleTabProps) {
-  const consoleAreaRef = useRef<HTMLDivElement>(null)
+  const viewportRef = useRef<HTMLDivElement>(null)
   const programmaticScrollRef = useRef(false)
   const autoScrollEnabledRef = useRef(autoScroll.enabled)
   const onAutoScrollChangeRef = useRef(autoScroll.onChange)
@@ -285,9 +354,47 @@ export function ConsoleTab({
   const [levelFilter, setLevelFilter] = useState<LogLevelFilter>('all')
   const [wrapLines, setWrapLines] = useState(true)
   const [showTimestamps, setShowTimestamps] = useState(true)
+  const [darkConsole, setDarkConsole] = useState(false)
   const [broadcastOpen, setBroadcastOpen] = useState(false)
+  const [mobileOverflowOpen, setMobileOverflowOpen] = useState(false)
 
   const canCommand = serverStatus === ServerStatus.RUNNING
+
+  // Live online players for ConsolePresenceStrip + inline console PlayerHead UUID resolution
+  const { data: livePlayersData } = useQuery<LivePlayersResponse>({
+    queryKey: ['players', { serverId }],
+    enabled: Boolean(serverId) && canCommand,
+    refetchInterval: 10_000,
+    retry: false,
+    queryFn: async () => {
+      try {
+        const response = await api.get<ApiResponse<LivePlayersResponse>>(
+          `/api/players?serverId=${encodeURIComponent(serverId!)}`,
+        )
+        const payload = response.data?.data
+        if (payload && Array.isArray(payload.players)) {
+          return payload
+        }
+        return { total: 0, players: [] }
+      } catch {
+        return { total: 0, players: [] }
+      }
+    },
+  })
+
+  const presencePlayers = useMemo<ConsolePresencePlayer[]>(
+    () =>
+      (livePlayersData?.players ?? []).map((player) => ({
+        uuid: player.uuid,
+        username: player.username,
+      })),
+    [livePlayersData?.players],
+  )
+
+  const playersByLowerName = useMemo(
+    () => buildConsolePlayerMap(presencePlayers),
+    [presencePlayers],
+  )
 
   useEffect(() => {
     autoScrollEnabledRef.current = autoScroll.enabled
@@ -316,9 +423,7 @@ export function ConsoleTab({
   )
 
   const scrollToBottom = useCallback(() => {
-    const viewport = consoleAreaRef.current?.querySelector(
-      '[data-slot="scroll-area-viewport"]',
-    ) as HTMLDivElement | null
+    const viewport = viewportRef.current
     if (!viewport) return
     programmaticScrollRef.current = true
     viewport.scrollTop = viewport.scrollHeight
@@ -331,15 +436,12 @@ export function ConsoleTab({
   }, [filteredMessages, autoScroll.enabled, scrollToBottom])
 
   useEffect(() => {
-    const viewport = consoleAreaRef.current?.querySelector(
-      '[data-slot="scroll-area-viewport"]',
-    ) as HTMLDivElement | null
+    const viewport = viewportRef.current
     if (!viewport) return
 
     const handleScroll = () => {
       if (programmaticScrollRef.current) return
-      const distanceFromBottom =
-        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
+      const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
       const atBottom = distanceFromBottom <= SCROLL_BOTTOM_THRESHOLD_PX
       if (!atBottom && autoScrollEnabledRef.current) {
         onAutoScrollChangeRef.current(false)
@@ -412,329 +514,410 @@ export function ConsoleTab({
   )
 
   const emptyMessage = canCommand
-    ? 'Console is empty. New output will appear here.'
-    : 'No console output yet. Start the server to see logs.'
+    ? 'Console is empty. New output will appear here'
+    : 'No console output yet. Start the server to see logs'
 
-  const statusBadge = streamStatus ? getStreamStatusBadge(streamStatus) : null
-  const showReconnect = Boolean(onReconnect && streamStatus && streamStatus !== 'connected')
+  const isDegradedStream = Boolean(streamStatus && streamStatus !== 'connected')
+  const streamNoticeTitle =
+    streamStatus === 'reconnecting'
+      ? 'Reconnecting console stream'
+      : 'Console stream disconnected'
 
   return (
-    <TabShell>
-      <TabToolbar className="flex-wrap gap-2">
-        <div className="flex items-center gap-2">
-          <p className="text-sm font-medium">Console</p>
-          {statusBadge && (
-            <Badge variant={statusBadge.variant} className="text-[11px] font-normal">
-              {statusBadge.label}
-            </Badge>
-          )}
-        </div>
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {showReconnect && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7"
-              onClick={onReconnect}
-            >
-              <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
-              Reconnect
-            </Button>
-          )}
-          <Button
-            type="button"
-            variant={showTimestamps ? 'secondary' : 'outline'}
-            size="sm"
-            className="h-7"
-            aria-pressed={showTimestamps}
-            aria-label={showTimestamps ? 'Hide timestamps' : 'Show timestamps'}
-            onClick={() => setShowTimestamps((prev) => !prev)}
+    <section
+      aria-label="Live server console"
+      data-slot="console-viewport"
+      data-console-theme={darkConsole ? 'dark' : undefined}
+      className="flex flex-col overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-console)]"
+    >
+      {/* Single 36px ConsoleToolbar — ZERO redundant Live pill */}
+      <div
+        data-slot="console-toolbar"
+        className="relative flex min-h-9 flex-wrap items-center justify-between gap-2 border-b border-[var(--ae-console-border)] bg-[var(--ae-bg-console-header)] px-3 py-1.5"
+      >
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Log level filter"
+            className="inline-flex items-center gap-0.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-0.5"
           >
-            <Clock className="h-3.5 w-3.5 mr-1.5" />
-            Timestamps
-          </Button>
-          <Button
-            type="button"
-            variant={wrapLines ? 'secondary' : 'outline'}
-            size="sm"
-            className="h-7"
-            aria-pressed={wrapLines}
-            aria-label={wrapLines ? 'Disable line wrap' : 'Enable line wrap'}
-            onClick={() => setWrapLines((prev) => !prev)}
-          >
-            <WrapText className="h-3.5 w-3.5 mr-1.5" />
-            Wrap
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7"
-            aria-label="Copy logs"
-            onClick={() => void handleCopyLogs()}
-            disabled={filteredMessages.length === 0}
-          >
-            <Copy className="h-3.5 w-3.5 mr-1.5" />
-            Copy
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7"
-            aria-label="Copy errors"
-            onClick={() => void handleCopyErrors()}
-            disabled={errorAndWarnMessages.length === 0}
-          >
-            <AlertTriangle className="h-3.5 w-3.5 mr-1.5" />
-            Copy Errors
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7"
-            aria-label="Download logs"
-            onClick={handleDownloadLogs}
-            disabled={filteredMessages.length === 0}
-          >
-            <Download className="h-3.5 w-3.5 mr-1.5" />
-            Download Log
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7"
-            onClick={onClear}
-            disabled={messages.length === 0}
-          >
-            <Eraser className="h-3.5 w-3.5 mr-1.5" />
-            Clear
-          </Button>
-          <Button
-            type="button"
-            variant={autoScroll.enabled ? 'secondary' : 'outline'}
-            size="sm"
-            className="h-7"
-            onClick={() => autoScroll.onChange(!autoScroll.enabled)}
-          >
-            {autoScroll.enabled ? (
-              <>
-                <Pin className="h-3.5 w-3.5 mr-1.5" />
-                Auto-scroll
-              </>
-            ) : (
-              <>
-                <PinOff className="h-3.5 w-3.5 mr-1.5" />
-                Manual
-              </>
+            {LOG_LEVEL_OPTIONS.map((option) => {
+              const active = levelFilter === option.value
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setLevelFilter(option.value)}
+                  className={cn(
+                    'h-6 rounded-[var(--ae-radius-xs)] px-2 text-[0.75rem] font-medium',
+                    'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                    active
+                      ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
+                      : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
+                  )}
+                >
+                  {option.label}
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="relative flex min-w-[140px] max-w-[230px] flex-1 items-center">
+            <Search
+              size={13}
+              strokeWidth={1.5}
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2 text-[var(--ae-text-muted)]"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filter logs"
+              aria-label="Search console logs"
+              className="h-7 w-full rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-surface)] pl-7 pr-7 font-mono text-[0.75rem] text-[var(--ae-text-primary)] placeholder:text-[var(--ae-text-placeholder)]"
+            />
+            {searchQuery && (
+              <ActionButton
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label="Clear log search"
+                className="absolute right-0.5 top-1/2 h-6 w-6 -translate-y-1/2 p-0"
+                onClick={() => setSearchQuery('')}
+              >
+                <X size={12} strokeWidth={1.5} aria-hidden="true" />
+              </ActionButton>
             )}
-          </Button>
-        </div>
-      </TabToolbar>
+          </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/20 px-3 py-1.5">
-        <div className="flex items-center gap-1" role="group" aria-label="Log level filter">
-          {LOG_LEVEL_OPTIONS.map((option) => (
-            <Button
-              key={option.value}
-              type="button"
-              size="sm"
-              variant={levelFilter === option.value ? 'secondary' : 'ghost'}
-              className="h-6 px-2 text-xs"
-              aria-pressed={levelFilter === option.value}
-              onClick={() => setLevelFilter(option.value)}
-            >
-              {option.label}
-            </Button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-2 ml-auto w-full sm:w-auto">
           {isFilterActive && (
             <span
               data-testid="console-match-count"
-              className="text-xs text-muted-foreground tabular-nums shrink-0"
+              className="shrink-0 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]"
             >
               {filteredMessages.length} / {messages.length}{' '}
               {filteredMessages.length === 1 ? 'match' : 'matches'}
             </span>
           )}
-          <div className="relative flex-1 sm:w-56">
-            <Search className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search logs…"
-              aria-label="Search console logs"
-              className="h-7 pl-7 pr-7 text-xs font-mono"
-            />
-            {searchQuery && (
-              <Button
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {serverId && (
+            <>
+              <ActionButton
                 type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Clear log search"
-                className="absolute right-0.5 top-1/2 -translate-y-1/2 h-6 w-6"
-                onClick={() => setSearchQuery('')}
+                variant="secondary"
+                size="sm"
+                leadingIcon={<Megaphone size={13} strokeWidth={1.5} />}
+                disabled={!canCommand}
+                onClick={() => setBroadcastOpen(true)}
               >
-                <X className="h-3 w-3" />
-              </Button>
-            )}
+                Broadcast
+              </ActionButton>
+              <Divider orientation="vertical" className="hidden h-4 md:block" />
+            </>
+          )}
+
+          <div className="hidden items-center gap-1.5 md:flex">
+            <ToggleChip
+              pressed={showTimestamps}
+              label="Timestamps"
+              ariaLabel={showTimestamps ? 'Hide timestamps' : 'Show timestamps'}
+              onClick={() => setShowTimestamps((prev) => !prev)}
+            />
+            <ToggleChip
+              pressed={wrapLines}
+              label="Wrap"
+              ariaLabel={wrapLines ? 'Disable line wrap' : 'Enable line wrap'}
+              onClick={() => setWrapLines((prev) => !prev)}
+            />
+            <ToggleChip
+              pressed={autoScroll.enabled}
+              label={autoScroll.enabled ? 'Auto-scroll' : 'Manual'}
+              onClick={() => autoScroll.onChange(!autoScroll.enabled)}
+            />
+          </div>
+
+          <div className="hidden items-center gap-2 border-l border-[var(--ae-border-subtle)] pl-2 xl:flex">
+            <SwitchControl
+              aria-label="Dark console"
+              checked={darkConsole}
+              onCheckedChange={setDarkConsole}
+            />
+            <span className="text-[0.75rem] text-[var(--ae-text-secondary)]">Dark console</span>
+          </div>
+
+          <Divider orientation="vertical" className="hidden h-4 md:block" />
+
+          <div className="flex items-center gap-1">
+            <ActionButton
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 p-0"
+              aria-label="Copy logs"
+              title="Copy logs"
+              onClick={() => void handleCopyLogs()}
+              disabled={filteredMessages.length === 0}
+            >
+              <Copy size={14} strokeWidth={1.5} aria-hidden="true" />
+            </ActionButton>
+            <ActionButton
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 p-0"
+              aria-label="Copy errors"
+              title="Copy errors"
+              onClick={() => void handleCopyErrors()}
+              disabled={errorAndWarnMessages.length === 0}
+            >
+              <AlertTriangle size={14} strokeWidth={1.5} aria-hidden="true" />
+            </ActionButton>
+            <ActionButton
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 p-0"
+              aria-label="Download logs"
+              title="Download log"
+              onClick={handleDownloadLogs}
+              disabled={filteredMessages.length === 0}
+            >
+              <Download size={14} strokeWidth={1.5} aria-hidden="true" />
+            </ActionButton>
+            <ActionButton
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 p-0"
+              aria-label="Clear"
+              title="Clear console"
+              onClick={onClear}
+              disabled={messages.length === 0}
+            >
+              <Eraser size={14} strokeWidth={1.5} aria-hidden="true" />
+            </ActionButton>
+
+            <div className="relative md:hidden">
+              <ActionButton
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-7 w-7 p-0"
+                aria-label="Console view options"
+                aria-expanded={mobileOverflowOpen}
+                onClick={() => setMobileOverflowOpen((prev) => !prev)}
+              >
+                <MoreHorizontal size={15} strokeWidth={1.5} aria-hidden="true" />
+              </ActionButton>
+
+              {mobileOverflowOpen && (
+                <div
+                  role="menu"
+                  aria-label="Console display options"
+                  className="absolute right-0 top-full z-30 mt-1.5 flex w-48 flex-col gap-1.5 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-2 shadow-lg"
+                >
+                  <ToggleChip
+                    pressed={showTimestamps}
+                    label="Timestamps"
+                    onClick={() => setShowTimestamps((prev) => !prev)}
+                  />
+                  <ToggleChip
+                    pressed={wrapLines}
+                    label="Wrap"
+                    onClick={() => setWrapLines((prev) => !prev)}
+                  />
+                  <ToggleChip
+                    pressed={autoScroll.enabled}
+                    label={autoScroll.enabled ? 'Auto-scroll' : 'Manual'}
+                    onClick={() => autoScroll.onChange(!autoScroll.enabled)}
+                  />
+                  <div className="flex items-center justify-between border-t border-[var(--ae-border-subtle)] pt-1.5 text-[0.75rem] text-[var(--ae-text-secondary)]">
+                    <span>Dark console</span>
+                    <SwitchControl
+                      aria-label="Dark console"
+                      checked={darkConsole}
+                      onCheckedChange={setDarkConsole}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
 
-      <TabBody className="space-y-0 p-0">
-        {streamError && streamStatus !== 'connected' && (
-          <div
-            role="status"
-            className="flex items-center justify-between gap-2 border-b border-warning/30 bg-warning/10 px-3 py-1.5 text-xs text-warning"
-          >
-            <span className="flex items-center gap-1.5 min-w-0 truncate">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{streamError}</span>
-            </span>
-            {onReconnect && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-6 px-2 text-xs shrink-0"
-                onClick={onReconnect}
-              >
-                Reconnect
-              </Button>
-            )}
-          </div>
-        )}
+      {/* Online Players Presence Strip with 20px crisp pixelated PlayerHead chips */}
+      {serverId && canCommand && (
+        <ConsolePresenceStrip
+          players={presencePlayers}
+          totalCount={livePlayersData?.total ?? presencePlayers.length}
+        />
+      )}
 
-        <div className="relative">
-          <ScrollArea
-            ref={consoleAreaRef}
-            className="h-[min(28rem,55vh)] w-full border-b border-border/60 bg-zinc-950 text-zinc-100 px-3 py-2 font-mono text-sm"
-          >
-            {messages.length === 0 ? (
-              <p className="text-zinc-400 py-2">{emptyMessage}</p>
-            ) : filteredMessages.length === 0 ? (
-              <div className="flex items-center gap-2 py-2 text-zinc-400">
-                <span>No log lines match the current filter.</span>
-                <Button
+      {/* Degraded Stream Notice — surfaced ONLY when offline / reconnecting */}
+      {isDegradedStream && (
+        <div className="border-b border-[var(--ae-console-border)] bg-[var(--ae-bg-console-header)] px-3 py-2">
+          <InlineNotice
+            tone={streamStatus === 'reconnecting' ? 'warn' : 'fault'}
+            title={streamError || streamNoticeTitle}
+            action={
+              onReconnect ? (
+                <ActionButton
                   type="button"
-                  variant="ghost"
+                  variant="secondary"
                   size="sm"
-                  className="h-6 px-2 text-xs text-zinc-200 hover:bg-zinc-800 hover:text-white"
-                  onClick={() => {
-                    setSearchQuery('')
-                    setLevelFilter('all')
-                  }}
+                  leadingIcon={<RefreshCw size={13} strokeWidth={1.5} />}
+                  onClick={onReconnect}
                 >
-                  Reset filters
-                </Button>
-              </div>
-            ) : (
-              filteredMessages.map((msg, idx) => (
-                <div
-                  key={`${msg.timestamp}-${idx}`}
-                  className={cn(
-                    `console-output ${msg.type}`,
-                    wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
-                  )}
-                >
-                  {showTimestamps && (
-                    <span
-                      data-testid="console-line-timestamp"
-                      className="text-zinc-500 select-none mr-2"
-                    >
-                      [{new Date(msg.timestamp).toLocaleTimeString()}]
-                    </span>
-                  )}
-                  <span className={getBaseLineColorClass(msg.type)}>
-                    {renderAnsiContent(msg.content, normalizedQuery)}
-                  </span>
-                </div>
-              ))
-            )}
-          </ScrollArea>
-
-          {!autoScroll.enabled && filteredMessages.length > 0 && (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              className="absolute bottom-3 right-4 z-10 h-7 gap-1.5 shadow-md"
-              onClick={handleJumpToLatest}
-            >
-              <ArrowDown className="h-3.5 w-3.5" />
-              Jump to latest
-            </Button>
-          )}
+                  Reconnect
+                </ActionButton>
+              ) : undefined
+            }
+          />
         </div>
+      )}
 
-        {/* Quick-Commands Bar + Broadcast Trigger */}
+      {/* Console Log Well */}
+      <div className="relative">
         <div
-          className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/20 px-3 py-1.5"
-          aria-label="Quick console actions"
+          ref={viewportRef}
+          data-slot="scroll-area-viewport"
+          role="log"
+          aria-live="polite"
+          aria-relevant="additions"
+          className={cn(
+            'ae-console-well h-[min(28rem,55vh)] w-full overflow-y-auto px-4 py-3',
+            wrapLines ? 'overflow-x-hidden' : 'overflow-x-auto',
+          )}
         >
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground mr-0.5">
-              <Terminal className="h-3 w-3" />
-              Quick:
-            </span>
-            {CONSOLE_QUICK_COMMANDS.map((quickCmd) => (
-              <Button
-                key={quickCmd}
+          {messages.length === 0 ? (
+            <p className="py-2 text-[var(--ae-console-ts)]">{emptyMessage}</p>
+          ) : filteredMessages.length === 0 ? (
+            <div className="flex items-center gap-2 py-2 text-[var(--ae-console-ts)]">
+              <span>No log lines match the current filter</span>
+              <ActionButton
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
-                className="h-6 px-2 font-mono text-[11px]"
-                disabled={!canCommand}
-                onClick={() => handleQuickCommandClick(quickCmd)}
+                onClick={() => {
+                  setSearchQuery('')
+                  setLevelFilter('all')
+                }}
               >
-                {quickCmd}
-              </Button>
-            ))}
-          </div>
-
-          {serverId && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-6 px-2.5 text-xs"
-              disabled={!canCommand}
-              onClick={() => setBroadcastOpen(true)}
-            >
-              <Megaphone className="h-3.5 w-3.5 mr-1.5" />
-              Broadcast
-            </Button>
+                Reset filters
+              </ActionButton>
+            </div>
+          ) : (
+            <ol className="space-y-0.5">
+              {filteredMessages.map((msg, idx) => {
+                const effectiveLevel = resolveEffectiveLevel(msg)
+                const badge = getLevelBadgeInfo(effectiveLevel)
+                return (
+                  <li
+                    key={`${msg.timestamp}-${idx}`}
+                    className={cn(
+                      `console-output ${msg.type} flex items-start gap-2.5`,
+                      wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
+                    )}
+                  >
+                    {showTimestamps && (
+                      <span
+                        data-testid="console-line-timestamp"
+                        className="shrink-0 select-none text-[var(--ae-console-ts)]"
+                      >
+                        {formatTime(msg.timestamp, { includeSeconds: true })}
+                      </span>
+                    )}
+                    <span
+                      className={cn(
+                        'w-10 shrink-0 select-none font-medium',
+                        badge.colorClass,
+                      )}
+                    >
+                      {badge.label}
+                    </span>
+                    <span className={cn('min-w-0 flex-1', getBaseLineColorClass(msg.type))}>
+                      {renderAnsiContent(msg.content, normalizedQuery, playersByLowerName)}
+                    </span>
+                  </li>
+                )
+              })}
+            </ol>
           )}
         </div>
 
-        <form onSubmit={onSubmit} className="flex items-center gap-2 px-3 py-2">
-          <Input
-            placeholder={canCommand ? 'Enter command…' : 'Server must be running'}
+        {!autoScroll.enabled && filteredMessages.length > 0 && (
+          <ActionButton
+            type="button"
+            size="sm"
+            variant="secondary"
+            leadingIcon={<ArrowDown size={13} strokeWidth={1.5} />}
+            className="absolute bottom-3 right-4 z-10 shadow-md"
+            onClick={handleJumpToLatest}
+          >
+            Jump to latest
+          </ActionButton>
+        )}
+      </div>
+
+      {/* Docked ConsolePrompt: `> Send command` + quick-command chips + Primary neutral-ink Send */}
+      <form
+        onSubmit={onSubmit}
+        data-slot="console-prompt"
+        className="flex flex-wrap items-center gap-2 border-t border-[var(--ae-console-border)] bg-[var(--ae-bg-console-header)] px-3 py-2"
+      >
+        <div className="flex min-w-[200px] flex-1 items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="select-none font-mono text-[0.875rem] font-medium text-[var(--ae-accent)]"
+          >
+            &gt;
+          </span>
+          <input
+            type="text"
+            placeholder={canCommand ? 'Send command' : 'Server must be running'}
             value={command}
             onChange={(e) => onCommandChange(e.target.value)}
             onKeyDown={onCommandKeyDown}
             disabled={!canCommand}
-            className="h-8 font-mono text-sm"
             autoComplete="off"
             aria-label="Console command"
+            className="h-8 w-full bg-transparent font-mono text-[var(--ae-type-console)] text-[var(--ae-console-text)] placeholder:text-[var(--ae-text-placeholder)] focus:outline-none disabled:opacity-50"
           />
-          <Button
-            type="submit"
-            size="sm"
-            className="h-8 w-8 px-0"
-            disabled={!canCommand}
-            aria-label="Send command"
-          >
-            <Send className="h-4 w-4" />
-          </Button>
-        </form>
-      </TabBody>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1" aria-label="Quick console actions">
+          {CONSOLE_QUICK_COMMANDS.map((quickCmd) => (
+            <button
+              key={quickCmd}
+              type="button"
+              disabled={!canCommand}
+              onClick={() => handleQuickCommandClick(quickCmd)}
+              className={cn(
+                'h-6 rounded-[var(--ae-radius-xs)] border border-[var(--ae-console-border)] bg-[var(--ae-console-chip)] px-2 font-mono text-[0.75rem] text-[var(--ae-console-ts)]',
+                'transition-[color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                'hover:border-[var(--ae-border-control)] hover:text-[var(--ae-console-text)] disabled:opacity-45',
+              )}
+            >
+              {quickCmd}
+            </button>
+          ))}
+        </div>
+
+        <ActionButton
+          type="submit"
+          variant="primary"
+          size="sm"
+          disabled={!canCommand}
+          aria-label="Send command"
+        >
+          Send
+        </ActionButton>
+      </form>
 
       {serverId && (
         <ServerBroadcastDialog
@@ -744,6 +927,6 @@ export function ConsoleTab({
           serverName={serverName}
         />
       )}
-    </TabShell>
+    </section>
   )
 }

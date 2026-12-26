@@ -2,27 +2,18 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Progress } from '@/components/ui/progress'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+  ActionButton,
+  CheckboxControl,
+  ConfirmModal,
+  Field,
+  ProgressMeter,
+} from '@/ui'
 import { PromptDialog } from '@/components/dialogs/prompt-dialog'
 import { FileTreeItem } from './file-tree-item'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { getFileBrowserErrorMessage } from './errors'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Label } from '@/components/ui/label'
 import {
   Folder,
   Upload,
@@ -156,7 +147,11 @@ export function FileBrowser({
   const files = useMemo(() => data?.files ?? [], [data?.files])
   const fileTree = useMemo(() => buildFileTree(files), [files])
   const directories = useMemo(
-    () => files.filter((f) => f.isDirectory).map((f) => f.path).sort((a, b) => a.localeCompare(b)),
+    () =>
+      files
+        .filter((f) => f.isDirectory)
+        .map((f) => f.path)
+        .sort((a, b) => a.localeCompare(b)),
     [files],
   )
 
@@ -298,7 +293,11 @@ export function FileBrowser({
         folderPath = joinPath(parent, folderPath)
       }
     }
-    const ok = await runMutate(() => adapter.mkdir(folderPath), 'Folder created', 'Failed to create folder')
+    const ok = await runMutate(
+      () => adapter.mkdir(folderPath),
+      'Folder created',
+      'Failed to create folder',
+    )
     if (ok) {
       setShowNewFolderInput(false)
       setNewFolderName('')
@@ -309,7 +308,9 @@ export function FileBrowser({
 
   const handleMove = useCallback(
     async (sourcePath: string, targetDir: string) => {
-      const name = sourcePath.includes('/') ? sourcePath.slice(sourcePath.lastIndexOf('/') + 1) : sourcePath
+      const name = sourcePath.includes('/')
+        ? sourcePath.slice(sourcePath.lastIndexOf('/') + 1)
+        : sourcePath
       const destPath = joinPath(targetDir, name)
       await runMutate(() => adapter.move(sourcePath, destPath), 'Moved', 'Failed to move')
     },
@@ -378,48 +379,56 @@ export function FileBrowser({
 
   const renderTreeContent = () => {
     if (isLoading) {
-      return <div className="p-8 text-center text-muted-foreground">Loading…</div>
+      return (
+        <div className="p-8 text-center text-[0.8125rem] text-[var(--ae-text-muted)]">
+          Loading files
+        </div>
+      )
     }
     if (isError) {
       return (
-        <div className="p-8 text-center space-y-3">
-          <p className="text-sm text-destructive">
+        <div className="space-y-3 p-8 text-center">
+          <p className="text-[0.8125rem] text-[var(--ae-status-fault)]">
             {getFileBrowserErrorMessage(error, 'Failed to load files')}
           </p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
+          <ActionButton type="button" variant="outline" size="sm" onClick={() => void refetch()}>
             Retry
-          </Button>
+          </ActionButton>
         </div>
       )
     }
     if (files.length === 0) {
-      return <div className="p-8 text-center text-muted-foreground">No files yet</div>
+      return (
+        <div className="p-8 text-center text-[0.8125rem] text-[var(--ae-text-muted)]">
+          No files yet
+        </div>
+      )
     }
     if (searchQuery.trim().length > 0 && visibleTree.length === 0) {
       return (
-        <div className="p-8 text-center space-y-2">
-          <p className="text-sm text-muted-foreground">
+        <div className="space-y-2 p-8 text-center">
+          <p className="text-[0.8125rem] text-[var(--ae-text-muted)]">
             No files match &ldquo;{searchQuery.trim()}&rdquo;
           </p>
-          <Button
+          <ActionButton
             type="button"
             variant="outline"
             size="sm"
             onClick={() => setSearchQuery('')}
           >
             Clear filter
-          </Button>
+          </ActionButton>
         </div>
       )
     }
     if (visibleTree.length === 0) {
       return (
-        <div className="p-8 text-center space-y-2">
-          <p className="text-sm text-muted-foreground">This folder is empty</p>
+        <div className="space-y-2 p-8 text-center">
+          <p className="text-[0.8125rem] text-[var(--ae-text-muted)]">This folder is empty</p>
           {activeFocusedDir && (
-            <Button type="button" variant="outline" size="sm" onClick={handleJumpToRoot}>
+            <ActionButton type="button" variant="outline" size="sm" onClick={handleJumpToRoot}>
               Back to Root
-            </Button>
+            </ActionButton>
           )}
         </div>
       )
@@ -447,8 +456,12 @@ export function FileBrowser({
           })
         }}
         onDelete={setDeleteTarget}
-        onDownload={(path) => void adapter.download(path).catch(() => toast.error('Download failed'))}
-        onDownloadZip={(path) => void adapter.downloadZip([path]).catch(() => toast.error('ZIP download failed'))}
+        onDownload={(path) =>
+          void adapter.download(path).catch(() => toast.error('Download failed'))
+        }
+        onDownloadZip={(path) =>
+          void adapter.downloadZip([path]).catch(() => toast.error('ZIP download failed'))
+        }
         onEdit={onEditFile}
         onSetEntryPoint={onSetEntryPoint}
         onMove={features.canMutate ? handleMove : undefined}
@@ -508,24 +521,40 @@ export function FileBrowser({
   }
 
   return (
-    <div className={cn('flex flex-col gap-3 min-h-0 flex-1', className)}>
-      <div className="flex items-center gap-6 py-3 px-4 bg-muted/50 rounded-lg text-sm flex-wrap">
+    <div className={cn('flex min-h-0 flex-1 flex-col gap-3', className)}>
+      <div className="flex flex-wrap items-center gap-6 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-4 py-2.5 text-[0.8125rem]">
         <div className="flex items-center gap-2">
-          <Files className="h-4 w-4 text-muted-foreground" />
-          <span className="text-muted-foreground">Files:</span>
-          <span className="font-medium">{data?.fileCount ?? files.filter((f) => !f.isDirectory).length}</span>
+          <Files
+            size={15}
+            strokeWidth={1.5}
+            className="text-[var(--ae-text-muted)]"
+            aria-hidden="true"
+          />
+          <span className="text-[var(--ae-text-muted)]">Files</span>
+          <span className="font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
+            {data?.fileCount ?? files.filter((f) => !f.isDirectory).length}
+          </span>
         </div>
         <div className="flex items-center gap-2">
-          <HardDrive className="h-4 w-4 text-muted-foreground" />
-          <span className="text-muted-foreground">Size:</span>
-          <span className="font-medium">{formatBytes(data?.totalSize ?? 0)}</span>
+          <HardDrive
+            size={15}
+            strokeWidth={1.5}
+            className="text-[var(--ae-text-muted)]"
+            aria-hidden="true"
+          />
+          <span className="text-[var(--ae-text-muted)]">Size</span>
+          <span className="font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
+            {formatBytes(data?.totalSize ?? 0)}
+          </span>
         </div>
         {updatedAtLabel && (
-          <div className="flex items-center gap-2 text-muted-foreground">{updatedAtLabel}</div>
+          <div className="flex items-center gap-2 text-[var(--ae-text-muted)]">
+            {updatedAtLabel}
+          </div>
         )}
         <div className="ml-auto flex items-center gap-2">
           {headerExtra}
-          <Button
+          <ActionButton
             type="button"
             variant="ghost"
             size="sm"
@@ -533,25 +562,30 @@ export function FileBrowser({
             onClick={() => void refetch()}
             disabled={isLoading}
           >
-            <RefreshCw className={cn('h-4 w-4', isLoading && 'animate-spin')} />
-          </Button>
+            <RefreshCw
+              size={15}
+              strokeWidth={1.5}
+              className={cn(isLoading && 'animate-spin')}
+              aria-hidden="true"
+            />
+          </ActionButton>
         </div>
       </div>
 
       {features.canMutate && (
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex flex-wrap items-center gap-2">
           {features.upload && (
             <>
-              <Button
+              <ActionButton
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm"
+                leadingIcon={<Upload size={14} strokeWidth={1.5} />}
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploadMutation.isPending || extractZipMutation.isPending}
               >
-                <Upload className="h-4 w-4 mr-2" />
                 Upload Files
-              </Button>
+              </ActionButton>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -562,16 +596,16 @@ export function FileBrowser({
                   e.target.value = ''
                 }}
               />
-              <Button
+              <ActionButton
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm"
+                leadingIcon={<Folder size={14} strokeWidth={1.5} />}
                 onClick={() => folderInputRef.current?.click()}
                 disabled={uploadMutation.isPending}
               >
-                <Folder className="h-4 w-4 mr-2" />
                 Upload Folder
-              </Button>
+              </ActionButton>
               <input
                 ref={folderInputRef}
                 type="file"
@@ -581,22 +615,25 @@ export function FileBrowser({
                   if (e.target.files?.length) uploadMutation.mutate(e.target.files)
                   e.target.value = ''
                 }}
-                {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
+                {...({
+                  webkitdirectory: '',
+                  directory: '',
+                } as React.InputHTMLAttributes<HTMLInputElement>)}
               />
             </>
           )}
           {features.extractZip && (
             <>
-              <Button
+              <ActionButton
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm"
+                leadingIcon={<Archive size={14} strokeWidth={1.5} />}
                 onClick={() => zipInputRef.current?.click()}
                 disabled={extractZipMutation.isPending}
               >
-                <Archive className="h-4 w-4 mr-2" />
                 Import ZIP
-              </Button>
+              </ActionButton>
               <input
                 ref={zipInputRef}
                 type="file"
@@ -612,11 +649,11 @@ export function FileBrowser({
           )}
           {showNewFolderInput ? (
             <div className="flex items-center gap-1">
-              <Input
+              <Field
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
                 placeholder="Folder name"
-                className="h-8 w-40"
+                className="h-7 w-40 text-[0.8125rem]"
                 autoFocus
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void handleCreateFolder()
@@ -627,21 +664,21 @@ export function FileBrowser({
                   }
                 }}
               />
-              <Button
+              <ActionButton
                 type="button"
                 variant="ghost"
-                size="icon"
-                className="h-8 w-8"
+                size="sm"
+                className="h-7 w-7 p-0"
                 aria-label="Confirm new folder"
                 onClick={() => void handleCreateFolder()}
               >
-                <Check className="h-4 w-4" />
-              </Button>
-              <Button
+                <Check size={14} strokeWidth={1.5} aria-hidden="true" />
+              </ActionButton>
+              <ActionButton
                 type="button"
                 variant="ghost"
-                size="icon"
-                className="h-8 w-8"
+                size="sm"
+                className="h-7 w-7 p-0"
                 aria-label="Cancel new folder"
                 onClick={() => {
                   setShowNewFolderInput(false)
@@ -649,27 +686,28 @@ export function FileBrowser({
                   setNewFolderParent(null)
                 }}
               >
-                <X className="h-4 w-4" />
-              </Button>
+                <X size={14} strokeWidth={1.5} aria-hidden="true" />
+              </ActionButton>
             </div>
           ) : (
-            <Button
+            <ActionButton
               type="button"
-              variant="outline"
+              variant="secondary"
               size="sm"
+              leadingIcon={<FolderPlus size={14} strokeWidth={1.5} />}
               onClick={() => {
                 setNewFolderParent(null)
                 setShowNewFolderInput(true)
               }}
             >
-              <FolderPlus className="h-4 w-4 mr-2" />
               New Folder
-            </Button>
+            </ActionButton>
           )}
-          <Button
+          <ActionButton
             type="button"
-            variant="outline"
+            variant="secondary"
             size="sm"
+            leadingIcon={<FilePlus size={14} strokeWidth={1.5} />}
             onClick={() => {
               const activeSelection = selectedPath ?? (activeFocusedDir || null)
               const dir =
@@ -681,78 +719,92 @@ export function FileBrowser({
               onCreateFile?.(dir)
             }}
           >
-            <FilePlus className="h-4 w-4 mr-2" />
             New File
-          </Button>
+          </ActionButton>
           {features.multiSelect && (
-            <Button
+            <ActionButton
               type="button"
-              variant={isMultiSelectMode ? 'secondary' : 'outline'}
+              variant={isMultiSelectMode ? 'primary' : 'secondary'}
               size="sm"
+              leadingIcon={<CheckSquare size={14} strokeWidth={1.5} />}
               onClick={() => {
                 setIsMultiSelectMode((v) => !v)
                 setSelectedPaths(new Set())
               }}
             >
-              <CheckSquare className="h-4 w-4 mr-2" />
               Select
-            </Button>
+            </ActionButton>
           )}
           {isMultiSelectMode && selectedPaths.size > 0 && (
             <>
               {features.downloadZip && (
-                <Button
+                <ActionButton
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
-                  onClick={() => void adapter.downloadZip([...selectedPaths]).catch(() => toast.error('Download failed'))}
+                  leadingIcon={<Download size={14} strokeWidth={1.5} />}
+                  onClick={() =>
+                    void adapter
+                      .downloadZip([...selectedPaths])
+                      .catch(() => toast.error('Download failed'))
+                  }
                 >
-                  <Download className="h-4 w-4 mr-2" />
                   ZIP ({selectedPaths.size})
-                </Button>
+                </ActionButton>
               )}
-              <Button
+              <ActionButton
                 type="button"
-                variant="destructive"
+                variant="danger-outline"
                 size="sm"
+                leadingIcon={<Trash2 size={14} strokeWidth={1.5} />}
                 disabled={isBulkDeleting}
                 onClick={() => setBulkDeleteTargets([...selectedPaths])}
               >
-                <Trash2 className="h-4 w-4 mr-2" />
                 Delete ({selectedPaths.size})
-              </Button>
+              </ActionButton>
             </>
           )}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/20 px-2.5 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-2.5 py-1.5">
         <nav
           aria-label="File path"
-          className="flex items-center gap-1 text-xs text-muted-foreground overflow-x-auto min-w-0"
+          className="flex min-w-0 items-center gap-1 overflow-x-auto text-[0.75rem] text-[var(--ae-text-muted)]"
         >
           <button
             type="button"
             onClick={handleJumpToRoot}
             className={cn(
-              'inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-accent hover:text-foreground shrink-0',
-              breadcrumbSegments.length === 0 && !activeFocusedDir && 'font-medium text-foreground',
+              'inline-flex shrink-0 items-center gap-1 rounded-[var(--ae-radius-xs)] px-1.5 py-0.5',
+              'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+              'hover:bg-[var(--ae-bg-elevated)] hover:text-[var(--ae-text-primary)]',
+              breadcrumbSegments.length === 0 &&
+                !activeFocusedDir &&
+                'font-medium text-[var(--ae-text-primary)]',
             )}
           >
-            <Home className="h-3.5 w-3.5" />
+            <Home size={13} strokeWidth={1.5} aria-hidden="true" />
             <span>Root</span>
           </button>
           {breadcrumbSegments.map((segment, index) => {
             const isLast = index === breadcrumbSegments.length - 1
             return (
-              <span key={segment.path} className="inline-flex items-center gap-1 shrink-0">
-                <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/70" />
+              <span key={segment.path} className="inline-flex shrink-0 items-center gap-1">
+                <ChevronRight
+                  size={13}
+                  strokeWidth={1.5}
+                  className="text-[var(--ae-text-muted)]"
+                  aria-hidden="true"
+                />
                 <button
                   type="button"
                   onClick={() => handleJumpToDir(segment.path)}
                   className={cn(
-                    'rounded px-1.5 py-0.5 transition-colors hover:bg-accent hover:text-foreground',
-                    isLast && 'font-medium text-foreground',
+                    'rounded-[var(--ae-radius-xs)] px-1.5 py-0.5',
+                    'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                    'hover:bg-[var(--ae-bg-elevated)] hover:text-[var(--ae-text-primary)]',
+                    isLast && 'font-medium text-[var(--ae-text-primary)]',
                   )}
                 >
                   {segment.label}
@@ -762,45 +814,54 @@ export function FileBrowser({
           })}
         </nav>
 
-        <div className="relative w-full sm:w-56 shrink-0">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-          <Input
+        <div className="relative w-full shrink-0 sm:w-56">
+          <Search
+            size={14}
+            strokeWidth={1.5}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--ae-text-muted)]"
+          />
+          <input
+            type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter files…"
+            placeholder="Filter files"
             aria-label="Filter files"
-            className="h-7 pl-8 pr-7 text-xs"
+            className="h-7 w-full rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-surface)] pl-8 pr-7 text-[0.75rem] text-[var(--ae-text-primary)] placeholder:text-[var(--ae-text-placeholder)]"
           />
           {searchQuery && (
-            <Button
+            <ActionButton
               type="button"
               variant="ghost"
-              size="icon"
+              size="sm"
               aria-label="Clear file filter"
-              className="absolute right-0.5 top-1/2 -translate-y-1/2 h-6 w-6"
+              className="absolute right-0.5 top-1/2 h-6 w-6 -translate-y-1/2 p-0"
               onClick={() => setSearchQuery('')}
             >
-              <X className="h-3 w-3" />
-            </Button>
+              <X size={12} strokeWidth={1.5} aria-hidden="true" />
+            </ActionButton>
           )}
         </div>
       </div>
 
       {uploadProgress !== null && (
-        <div className="space-y-1">
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <CloudUpload className="h-4 w-4" />
-            Uploading… {uploadProgress}%
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+            <CloudUpload size={15} strokeWidth={1.5} aria-hidden="true" />
+            <span className="tabular-nums">Uploading {uploadProgress}%</span>
           </div>
-          <Progress value={uploadProgress} />
+          <ProgressMeter value={uploadProgress} max={100} size="sm" />
         </div>
       )}
 
       <div
         data-testid="file-browser-dropzone"
         className={cn(
-          'flex-1 min-h-[360px] flex flex-col border rounded-lg relative overflow-hidden',
-          isDragging && features.canMutate && features.upload && 'ring-2 ring-primary',
+          'relative flex min-h-[360px] flex-1 flex-col overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]',
+          isDragging &&
+            features.canMutate &&
+            features.upload &&
+            'ring-2 ring-[var(--ae-accent)]',
         )}
         onDragEnter={(e) => {
           if (!features.canMutate || !features.upload) return
@@ -842,112 +903,94 @@ export function FileBrowser({
         {isDragging && features.canMutate && features.upload && (
           <div
             data-testid="file-browser-drop-overlay"
-            className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary bg-background/85 backdrop-blur-[1px]"
+            className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 rounded-[var(--ae-radius-md)] border-2 border-dashed border-[var(--ae-accent)] bg-[var(--ae-bg-surface)]/90 backdrop-blur-[1px]"
           >
-            <CloudUpload className="h-8 w-8 text-primary" />
-            <p className="text-sm font-medium">Drop files or folders to upload</p>
-            <p className="text-xs text-muted-foreground">
+            <CloudUpload
+              size={28}
+              strokeWidth={1.5}
+              className="text-[var(--ae-accent)]"
+              aria-hidden="true"
+            />
+            <p className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+              Drop files or folders to upload
+            </p>
+            <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
               Uploading to {dropUploadTarget ? `/${dropUploadTarget}` : 'Root'}
             </p>
           </div>
         )}
-        <ScrollArea className="flex-1 min-h-[360px] max-h-[65vh] p-2">
+        <div className="min-h-[360px] max-h-[65vh] flex-1 overflow-y-auto p-2">
           {renderTreeContent()}
-        </ScrollArea>
+        </div>
       </div>
 
       {(selectedFile || selectedNode?.isDirectory) && (
-        <div className="text-sm text-muted-foreground px-1">
-          <span className="font-medium text-foreground">{selectedPath}</span>
+        <div className="px-1 text-[0.8125rem] text-[var(--ae-text-muted)]">
+          <span className="font-mono font-medium text-[var(--ae-text-primary)]">
+            {selectedPath}
+          </span>
           {selectedDirInfo && (
-            <span className="ml-2">
+            <span className="ml-2 tabular-nums">
               ({selectedDirInfo.files} files, {selectedDirInfo.folders} folders)
             </span>
           )}
           {selectedFile && !selectedFile.isDirectory && (
-            <span className="ml-2">{formatBytes(selectedFile.size)}</span>
+            <span className="ml-2 font-mono tabular-nums">
+              {formatBytes(selectedFile.size)}
+            </span>
           )}
         </div>
       )}
 
-      <AlertDialog
+      <ConfirmModal
         open={!!deleteTarget}
         onOpenChange={(o) => {
           if (!o && !isSingleDeleting) setDeleteTarget(null)
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Permanently delete <code>{deleteTarget}</code>? This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isSingleDeleting}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={isSingleDeleting}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={(e) => {
-                e.preventDefault()
-                void handleConfirmSingleDelete()
-              }}
-            >
-              {isSingleDeleting ? 'Deleting…' : 'Delete'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title="Delete?"
+        description={
+          <>
+            Permanently delete <code className="font-mono">{deleteTarget}</code>? This action cannot
+            be undone
+          </>
+        }
+        confirmLabel={isSingleDeleting ? 'Deleting' : 'Delete'}
+        loading={isSingleDeleting}
+        onConfirm={handleConfirmSingleDelete}
+      />
 
-      <AlertDialog
+      <ConfirmModal
         open={bulkDeleteTargets !== null}
         onOpenChange={(o) => {
           if (!o && !isBulkDeleting) setBulkDeleteTargets(null)
         }}
+        title={`Delete ${bulkDeleteTargets?.length ?? 0} item${bulkDeleteTargets?.length === 1 ? '' : 's'}?`}
+        description={`Permanently delete ${bulkDeleteTargets?.length ?? 0} selected item${bulkDeleteTargets?.length === 1 ? '' : 's'}? This action cannot be undone`}
+        confirmLabel={
+          isBulkDeleting
+            ? 'Deleting'
+            : `Delete ${bulkDeleteTargets?.length ?? 0} item${bulkDeleteTargets?.length === 1 ? '' : 's'}`
+        }
+        loading={isBulkDeleting}
+        onConfirm={handleConfirmBulkDelete}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Delete {bulkDeleteTargets?.length ?? 0} item{bulkDeleteTargets?.length === 1 ? '' : 's'}?
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              Permanently delete {bulkDeleteTargets?.length ?? 0} selected item
-              {bulkDeleteTargets?.length === 1 ? '' : 's'}? This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {bulkDeleteTargets && bulkDeleteTargets.length > 0 && (
-            <ul className="max-h-36 overflow-y-auto rounded-md border bg-muted/40 px-3 py-2 text-xs font-mono space-y-1">
-              {bulkDeleteTargets.slice(0, 5).map((path) => (
-                <li key={path} className="truncate">
-                  {path}
-                </li>
-              ))}
-              {bulkDeleteTargets.length > 5 && (
-                <li className="text-muted-foreground font-sans">
-                  and {bulkDeleteTargets.length - 5} more…
-                </li>
-              )}
-            </ul>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isBulkDeleting}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={isBulkDeleting}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={(e) => {
-                e.preventDefault()
-                void handleConfirmBulkDelete()
-              }}
-            >
-              {isBulkDeleting
-                ? 'Deleting…'
-                : `Delete ${bulkDeleteTargets?.length ?? 0} item${bulkDeleteTargets?.length === 1 ? '' : 's'}`}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        {bulkDeleteTargets && bulkDeleteTargets.length > 0 && (
+          <ul className="max-h-36 space-y-1 overflow-y-auto rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3 py-2 font-mono text-[0.75rem]">
+            {bulkDeleteTargets.slice(0, 5).map((path) => (
+              <li key={path} className="truncate text-[var(--ae-text-primary)]">
+                {path}
+              </li>
+            ))}
+            {bulkDeleteTargets.length > 5 && (
+              <li className="font-sans text-[var(--ae-text-muted)]">
+                and {bulkDeleteTargets.length - 5} more…
+              </li>
+            )}
+          </ul>
+        )}
+      </ConfirmModal>
 
-      <AlertDialog
+      <ConfirmModal
         open={!!showZipConfirm}
         onOpenChange={(o) => {
           if (!o) {
@@ -955,43 +998,32 @@ export function FileBrowser({
             setZipClearExisting(false)
           }
         }}
+        title="Import ZIP?"
+        description={
+          <>
+            Extract <code className="font-mono">{showZipConfirm?.name}</code> into the current
+            folder. Enabling replace clears the target folder before extracting
+          </>
+        }
+        confirmLabel="Extract"
+        destructive={false}
+        onConfirm={() => {
+          if (!showZipConfirm) return
+          extractZipMutation.mutate({
+            file: showZipConfirm,
+            clearExisting: zipClearExisting,
+          })
+          setShowZipConfirm(null)
+          setZipClearExisting(false)
+        }}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Import ZIP?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Extract <code>{showZipConfirm?.name}</code> into the current folder. Enabling replace
-              clears the target folder before extracting - use carefully on worlds or configs.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <div className="flex items-start gap-2 px-1">
-            <Checkbox
-              id="zip-clear-existing"
-              checked={zipClearExisting}
-              onCheckedChange={(v) => setZipClearExisting(v === true)}
-            />
-            <Label htmlFor="zip-clear-existing" className="text-sm font-normal leading-snug">
-              Replace existing files in the target folder
-            </Label>
-          </div>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (!showZipConfirm) return
-                extractZipMutation.mutate({
-                  file: showZipConfirm,
-                  clearExisting: zipClearExisting,
-                })
-                setShowZipConfirm(null)
-                setZipClearExisting(false)
-              }}
-            >
-              Extract
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        <CheckboxControl
+          id="zip-clear-existing"
+          label="Replace existing files in the target folder"
+          checked={zipClearExisting}
+          onCheckedChange={(v) => setZipClearExisting(v === true)}
+        />
+      </ConfirmModal>
 
       <PromptDialog
         open={!!renamePrompt}
@@ -1004,7 +1036,11 @@ export function FileBrowser({
         onConfirm={async (value) => {
           if (!renamePrompt) return false
           const dest = renamePath(renamePrompt.path, value)
-          const ok = await runMutate(() => adapter.move(renamePrompt.path, dest), 'Renamed', 'Rename failed')
+          const ok = await runMutate(
+            () => adapter.move(renamePrompt.path, dest),
+            'Renamed',
+            'Rename failed',
+          )
           if (ok) setRenamePrompt(null)
           return ok
         }}
@@ -1021,7 +1057,11 @@ export function FileBrowser({
         onConfirm={async (value) => {
           if (!copyPrompt) return false
           const dest = joinPath(parentDir(copyPrompt.path), value.trim())
-          const ok = await runMutate(() => adapter.copy(copyPrompt.path, dest), 'Copied', 'Copy failed')
+          const ok = await runMutate(
+            () => adapter.copy(copyPrompt.path, dest),
+            'Copied',
+            'Copy failed',
+          )
           if (ok) setCopyPrompt(null)
           return ok
         }}

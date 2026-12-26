@@ -1,21 +1,15 @@
 'use client'
 
 import type { LucideIcon } from 'lucide-react'
+import { Play, Square, RotateCcw, Trash2, Terminal, X } from 'lucide-react'
 import {
-  Play,
-  Square,
-  RotateCcw,
-  Trash2,
-  Terminal,
-  X,
-} from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import {
+  ActionButton,
+  Divider,
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
-} from '@/components/ui/tooltip'
+} from '@/ui'
 
 export interface BulkToolbarDisabledReasons {
   start: string | null
@@ -41,13 +35,13 @@ interface ServersBulkToolbarProps {
   handlers: BulkToolbarHandlers
 }
 
-function ActionButton({
+function BulkActionTrigger({
   label,
   reason,
   disabled,
   busy,
   onClick,
-  variant = 'outline',
+  variant = 'secondary',
   icon: Icon,
 }: {
   label: string
@@ -55,21 +49,20 @@ function ActionButton({
   disabled: boolean
   busy: boolean
   onClick: () => void
-  variant?: 'outline' | 'destructive'
+  variant?: 'secondary' | 'danger-outline'
   icon: LucideIcon
 }) {
   const button = (
-    <Button
+    <ActionButton
       type="button"
       size="sm"
       variant={variant}
       disabled={disabled || busy}
+      leadingIcon={<Icon size={14} strokeWidth={1.5} />}
       onClick={onClick}
-      className="h-8"
     >
-      <Icon className="h-3.5 w-3.5 mr-1.5" />
       {label}
-    </Button>
+    </ActionButton>
   )
 
   if (!reason) return button
@@ -92,12 +85,12 @@ export function ServersBulkToolbar({
 }: ServersBulkToolbarProps) {
   return (
     <TooltipProvider>
-      <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-lg border bg-background/95 px-3 py-2 shadow-sm backdrop-blur supports-backdrop-filter:bg-background/80">
-        <span className="text-sm font-medium tabular-nums">
+      <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] px-3 py-2 shadow-sm">
+        <span className="font-mono text-[0.8125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
           {selectedCount} selected
         </span>
-        <div className="h-4 w-px bg-border" />
-        <ActionButton
+        <Divider orientation="vertical" className="h-4" />
+        <BulkActionTrigger
           label="Start"
           icon={Play}
           reason={disabledReasons.start}
@@ -105,7 +98,7 @@ export function ServersBulkToolbar({
           busy={busy}
           onClick={handlers.onStart}
         />
-        <ActionButton
+        <BulkActionTrigger
           label="Stop"
           icon={Square}
           reason={disabledReasons.stop}
@@ -113,7 +106,7 @@ export function ServersBulkToolbar({
           busy={busy}
           onClick={handlers.onStop}
         />
-        <ActionButton
+        <BulkActionTrigger
           label="Restart"
           icon={RotateCcw}
           reason={disabledReasons.restart}
@@ -121,16 +114,16 @@ export function ServersBulkToolbar({
           busy={busy}
           onClick={handlers.onRestart}
         />
-        <ActionButton
+        <BulkActionTrigger
           label="Delete"
           icon={Trash2}
           reason={disabledReasons.delete}
           disabled={Boolean(disabledReasons.delete)}
           busy={busy}
           onClick={handlers.onDelete}
-          variant="destructive"
+          variant="danger-outline"
         />
-        <ActionButton
+        <BulkActionTrigger
           label="Multi Console"
           icon={Terminal}
           reason={disabledReasons.console}
@@ -138,17 +131,17 @@ export function ServersBulkToolbar({
           busy={busy}
           onClick={handlers.onMultiConsole}
         />
-        <Button
+        <ActionButton
           type="button"
           size="sm"
           variant="ghost"
-          className="h-8 ml-auto"
+          className="ml-auto"
           disabled={busy}
+          leadingIcon={<X size={14} strokeWidth={1.5} />}
           onClick={handlers.onClear}
         >
-          <X className="h-3.5 w-3.5 mr-1.5" />
           Clear
-        </Button>
+        </ActionButton>
       </div>
     </TooltipProvider>
   )

@@ -5,31 +5,8 @@ import Link from 'next/link'
 import { useState } from 'react'
 import type { ApiResponse } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { formatError } from '@/lib/format-error'
+import { ActionButton, ConfirmModal, SelectField, Tag } from '@/ui'
 import { Trash2, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -61,7 +38,11 @@ interface UserOption {
   email: string
 }
 
-const ACCESS_LEVELS = ['viewer', 'operator', 'owner'] as const
+const ACCESS_LEVEL_OPTIONS = [
+  { value: 'viewer', label: 'viewer' },
+  { value: 'operator', label: 'operator' },
+  { value: 'owner', label: 'owner' },
+] as const
 
 export function AccessTab({
   serverId,
@@ -119,7 +100,7 @@ export function AccessTab({
       void queryClient.invalidateQueries({ queryKey: ['server-members', serverId] })
     },
     onError: (error: unknown) => {
-      toast.error(getApiErrorMessage(error, 'Failed to add member'))
+      toast.error(formatError(getApiErrorMessage(error, 'Failed to add member'), 'Failed to add member'))
     },
   })
 
@@ -132,7 +113,12 @@ export function AccessTab({
       void queryClient.invalidateQueries({ queryKey: ['server-members', serverId] })
     },
     onError: (error: unknown) => {
-      toast.error(getApiErrorMessage(error, 'Failed to update access level'))
+      toast.error(
+        formatError(
+          getApiErrorMessage(error, 'Failed to update access level'),
+          'Failed to update access level',
+        ),
+      )
     },
   })
 
@@ -146,18 +132,23 @@ export function AccessTab({
       void queryClient.invalidateQueries({ queryKey: ['server-members', serverId] })
     },
     onError: (error: unknown) => {
-      toast.error(getApiErrorMessage(error, 'Failed to remove member'))
+      toast.error(
+        formatError(getApiErrorMessage(error, 'Failed to remove member'), 'Failed to remove member'),
+      )
     },
   })
 
   return (
     <TabShell>
       <TabToolbar>
-        <p className="text-sm font-medium">Access</p>
+        <p className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">Access</p>
         {inheritedFromGroup ? (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
             Inherited from{' '}
-            <Link href="/groups" className="text-primary underline-offset-2 hover:underline">
+            <Link
+              href="/groups"
+              className="text-[var(--ae-accent)] underline-offset-2 hover:underline"
+            >
               {inheritedFromGroup.name}
             </Link>
           </p>
@@ -169,7 +160,7 @@ export function AccessTab({
           <TabNotice>
             Access inherits from the group ACL
             {readOnly ? ' (read-only on autoscaled instances)' : ''}.
-            {!readOnly && ' Server members below can grant additional access.'}
+            {!readOnly && ' Server members below can grant additional access'}
           </TabNotice>
         )}
 
@@ -183,49 +174,34 @@ export function AccessTab({
         {!readOnly && (
           <section className="space-y-2.5">
             <TabSectionTitle>Add server member</TabSectionTitle>
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">User</p>
-                <Select value={selectedUserId} onValueChange={setSelectedUserId}>
-                  <SelectTrigger className="h-8 w-56">
-                    <SelectValue placeholder="Select user" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {availableUsers.map((user) => (
-                      <SelectItem key={user.id} value={user.id}>
-                        {user.username}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Level</p>
-                <Select
-                  value={selectedLevel}
-                  onValueChange={(v) => setSelectedLevel(v as typeof selectedLevel)}
-                >
-                  <SelectTrigger className="h-8 w-32">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ACCESS_LEVELS.map((level) => (
-                      <SelectItem key={level} value={level}>
-                        {level}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <Button
-                size="sm"
-                className="h-8"
+            <div className="flex flex-wrap items-end gap-2.5">
+              <SelectField
+                label="User"
+                placeholder="Select user"
+                value={selectedUserId || undefined}
+                onValueChange={setSelectedUserId}
+                options={availableUsers.map((user) => ({
+                  value: user.id,
+                  label: user.username,
+                }))}
+                className="w-56"
+              />
+              <SelectField
+                label="Level"
+                value={selectedLevel}
+                onValueChange={(v) => setSelectedLevel(v as typeof selectedLevel)}
+                options={ACCESS_LEVEL_OPTIONS}
+                className="w-36"
+              />
+              <ActionButton
+                variant="primary"
+                size="md"
+                leadingIcon={<UserPlus size={14} strokeWidth={1.5} />}
                 onClick={() => addMemberMutation.mutate()}
                 disabled={!selectedUserId || addMemberMutation.isPending}
               >
-                <UserPlus className="h-3.5 w-3.5 mr-1.5" />
                 Add
-              </Button>
+              </ActionButton>
             </div>
           </section>
         )}
@@ -235,14 +211,16 @@ export function AccessTab({
             {readOnly ? 'Server-specific members' : 'Server members'} ({members.length})
           </TabSectionTitle>
           {isLoading ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">Loading members…</p>
+            <p className="py-6 text-center text-[0.8125rem] text-[var(--ae-text-muted)]">
+              Loading members
+            </p>
           ) : members.length === 0 ? (
             <TabEmpty
               title="No explicit members"
               description={
                 readOnly
-                  ? 'Access comes from the group ACL.'
-                  : 'Server owners and admins retain full access.'
+                  ? 'Access comes from the group ACL'
+                  : 'Server owners and admins retain full access'
               }
             />
           ) : (
@@ -257,27 +235,17 @@ export function AccessTab({
       </TabBody>
 
       {!readOnly && (
-        <AlertDialog
+        <ConfirmModal
           open={removeUserId !== null}
           onOpenChange={(open) => !open && setRemoveUserId(null)}
-        >
-          <AlertDialogContent>
-            <AlertDialogTitle>Remove member access?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This user will lose explicit access to this server unless they inherit access from the
-              group or are an admin.
-            </AlertDialogDescription>
-            <div className="flex gap-3 justify-end pt-4">
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={() => removeUserId && removeMemberMutation.mutate(removeUserId)}
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              >
-                Remove
-              </AlertDialogAction>
-            </div>
-          </AlertDialogContent>
-        </AlertDialog>
+          title="Remove member access?"
+          description="This user will lose explicit access to this server unless they inherit access from the group or are an admin"
+          confirmLabel="Remove"
+          loading={removeMemberMutation.isPending}
+          onConfirm={() => {
+            if (removeUserId) removeMemberMutation.mutate(removeUserId)
+          }}
+        />
       )}
     </TabShell>
   )
@@ -295,59 +263,64 @@ function MembersTable({
   onRemove?: (userId: string) => void
 }) {
   return (
-    <div className="ae-panel overflow-hidden">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>User</TableHead>
-            <TableHead className="w-36">Access</TableHead>
-            {editable && <TableHead className="w-12" />}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((member) => (
-            <TableRow key={member.id}>
-              <TableCell>
-                <div className="font-medium text-sm">{member.username}</div>
-                <div className="text-xs text-muted-foreground">{member.email}</div>
-              </TableCell>
-              <TableCell>
-                {editable && onLevelChange ? (
-                  <Select
-                    value={member.level}
-                    onValueChange={(level) => onLevelChange(member.userId, level)}
-                  >
-                    <SelectTrigger className="h-8 w-[120px]">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {ACCESS_LEVELS.map((level) => (
-                        <SelectItem key={level} value={level}>
-                          {level}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <Badge variant="secondary">{member.level}</Badge>
+    <div className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-left">
+          <thead>
+            <tr className="border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]">
+              <th className="px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                User
+              </th>
+              <th className="w-36 px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                Access
+              </th>
+              {editable && <th className="w-12 px-4 py-2" />}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--ae-border-subtle)]">
+            {rows.map((member) => (
+              <tr
+                key={member.id}
+                className="transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]"
+              >
+                <td className="px-4 py-2.5">
+                  <div className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                    {member.username}
+                  </div>
+                  <div className="text-[0.75rem] text-[var(--ae-text-muted)]">{member.email}</div>
+                </td>
+                <td className="px-4 py-2.5">
+                  {editable && onLevelChange ? (
+                    <SelectField
+                      aria-label={`Access level for ${member.username}`}
+                      value={member.level}
+                      onValueChange={(level) => onLevelChange(member.userId, level)}
+                      options={ACCESS_LEVEL_OPTIONS}
+                      className="w-[124px]"
+                      triggerClassName="h-8 text-[0.8125rem]"
+                    />
+                  ) : (
+                    <Tag tone="neutral">{member.level}</Tag>
+                  )}
+                </td>
+                {editable && onRemove && (
+                  <td className="px-4 py-2.5 text-right">
+                    <ActionButton
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 w-7 p-0"
+                      aria-label={`Remove ${member.username}`}
+                      onClick={() => onRemove(member.userId)}
+                    >
+                      <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
+                    </ActionButton>
+                  </td>
                 )}
-              </TableCell>
-              {editable && onRemove && (
-                <TableCell>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7"
-                    onClick={() => onRemove(member.userId)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </TableCell>
-              )}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }

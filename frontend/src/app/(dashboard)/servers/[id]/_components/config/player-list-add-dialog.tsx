@@ -1,17 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Switch } from '@/components/ui/switch'
+import { ActionButton, Field, SwitchControl, VantageModal } from '@/ui'
 import { toast } from 'sonner'
 import type { PlayerListEntry, PlayerListKind } from '@/lib/server-config'
 
@@ -82,7 +72,14 @@ export function PlayerListAddDialog({
   }
 
   const handleAdd = () => {
-    const entry = buildPlayerListEntry(kind, draftName, draftUuid, draftLevel, draftBypass, draftReason)
+    const entry = buildPlayerListEntry(
+      kind,
+      draftName,
+      draftUuid,
+      draftLevel,
+      draftBypass,
+      draftReason,
+    )
     if (!entry) return
     onAdd(entry)
     onOpenChange(false)
@@ -90,76 +87,73 @@ export function PlayerListAddDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Add to {TITLES[kind].toLowerCase()}</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-3 py-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="player-name">Name</Label>
-            <Input
-              id="player-name"
-              className="h-8"
-              value={draftName}
-              onChange={(e) => setDraftName(e.target.value)}
-              placeholder="PlayerName"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="player-uuid">UUID</Label>
-            <Input
-              id="player-uuid"
-              value={draftUuid}
-              onChange={(e) => setDraftUuid(e.target.value)}
-              placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-              className="h-8 font-mono text-sm"
-            />
-          </div>
-          {kind === 'ops' && (
-            <>
-              <div className="space-y-1.5">
-                <Label htmlFor="op-level">Op level (1–4)</Label>
-                <Input
-                  id="op-level"
-                  type="number"
-                  min={1}
-                  max={4}
-                  className="h-8 w-24"
-                  value={draftLevel}
-                  onChange={(e) => setDraftLevel(e.target.value)}
-                />
-              </div>
-              <div className="flex items-center justify-between gap-4 py-1">
-                <Label htmlFor="op-bypass" className="cursor-pointer">
-                  Bypass player limit
-                </Label>
-                <Switch id="op-bypass" checked={draftBypass} onCheckedChange={setDraftBypass} />
-              </div>
-            </>
-          )}
-          {kind === 'banned-players' && (
-            <div className="space-y-1.5">
-              <Label htmlFor="ban-reason">Reason</Label>
-              <Input
-                id="ban-reason"
-                className="h-8"
-                value={draftReason}
-                onChange={(e) => setDraftReason(e.target.value)}
-                placeholder="Banned via Aelion Cloud"
-              />
-            </div>
-          )}
-        </div>
-        <DialogFooter>
-          <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+    <VantageModal
+      open={open}
+      onOpenChange={onOpenChange}
+      size="sm"
+      title={`Add to ${TITLES[kind].toLowerCase()}`}
+      footer={
+        <>
+          <ActionButton
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+          >
             Cancel
-          </Button>
-          <Button type="button" size="sm" onClick={handleAdd}>
+          </ActionButton>
+          <ActionButton type="button" variant="primary" size="sm" onClick={handleAdd}>
             Add
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          </ActionButton>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <Field
+          id="player-name"
+          label="Name"
+          value={draftName}
+          onChange={(e) => setDraftName(e.target.value)}
+          placeholder="PlayerName"
+        />
+        <Field
+          id="player-uuid"
+          label="UUID"
+          value={draftUuid}
+          onChange={(e) => setDraftUuid(e.target.value)}
+          placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+          className="font-mono text-[0.8125rem]"
+        />
+        {kind === 'ops' && (
+          <>
+            <Field
+              id="op-level"
+              label="Op level (1–4)"
+              type="number"
+              min={1}
+              max={4}
+              wrapperClassName="w-28"
+              value={draftLevel}
+              onChange={(e) => setDraftLevel(e.target.value)}
+            />
+            <SwitchControl
+              id="op-bypass"
+              label="Bypass player limit"
+              checked={draftBypass}
+              onCheckedChange={setDraftBypass}
+            />
+          </>
+        )}
+        {kind === 'banned-players' && (
+          <Field
+            id="ban-reason"
+            label="Reason"
+            value={draftReason}
+            onChange={(e) => setDraftReason(e.target.value)}
+            placeholder="Banned via Aelion Cloud"
+          />
+        )}
+      </div>
+    </VantageModal>
   )
 }

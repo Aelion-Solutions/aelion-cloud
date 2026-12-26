@@ -83,7 +83,7 @@ describe('MultiConsoleContent', () => {
     expect(await screen.findByText('Hello from Lobby')).toBeInTheDocument()
     expect(screen.getByText('[Lobby]')).toBeInTheDocument()
 
-    fireEvent.change(screen.getByPlaceholderText(/Enter command/), {
+    fireEvent.change(screen.getByLabelText('Console command'), {
       target: { value: 'say hi' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Send command' }))

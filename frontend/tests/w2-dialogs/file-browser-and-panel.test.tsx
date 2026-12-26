@@ -281,12 +281,12 @@ describe('FileBrowser interactions, context menus, and drag-and-drop', () => {
   })
 
   it('covers file icon classes across all categories and upload target path helper', () => {
-    expect(getFileIconClass('paper.jar').colorClass).toBe('text-orange-500')
-    expect(getFileIconClass('config.yml').colorClass).toBe('text-blue-500')
-    expect(getFileIconClass('world.zip').colorClass).toBe('text-purple-500')
-    expect(getFileIconClass('icon.png').colorClass).toBe('text-green-500')
-    expect(getFileIconClass('start.sh').colorClass).toBe('text-yellow-500')
-    expect(getFileIconClass('readme.bin').colorClass).toBe('text-muted-foreground')
+    expect(getFileIconClass('paper.jar').colorClass).toBe('text-[var(--ae-status-warn)]')
+    expect(getFileIconClass('config.yml').colorClass).toBe('text-[var(--ae-status-active)]')
+    expect(getFileIconClass('world.zip').colorClass).toBe('text-[var(--ae-accent)]')
+    expect(getFileIconClass('icon.png').colorClass).toBe('text-[var(--ae-status-live)]')
+    expect(getFileIconClass('start.sh').colorClass).toBe('text-[var(--ae-text-secondary)]')
+    expect(getFileIconClass('readme.bin').colorClass).toBe('text-[var(--ae-text-muted)]')
 
     expect(resolveUploadTargetPath(null, [])).toBe('')
     expect(resolveUploadTargetPath('missing/dir', [])).toBe('missing/dir')

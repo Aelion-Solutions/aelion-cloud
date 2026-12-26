@@ -2,28 +2,11 @@
 
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Loader2, Megaphone } from 'lucide-react'
+import { Megaphone } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, getApiErrorMessage } from '@/lib/api'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { formatError } from '@/lib/format-error'
+import { ActionButton, Field, SelectField, TextAreaField, VantageModal } from '@/ui'
 import type { BroadcastType, ServerBroadcastPayload } from '@/types/api-responses'
 
 interface ServerBroadcastDialogProps {
@@ -32,6 +15,12 @@ interface ServerBroadcastDialogProps {
   serverId: string
   serverName?: string
 }
+
+const BROADCAST_TYPE_OPTIONS = [
+  { value: 'chat', label: 'Chat Message' },
+  { value: 'title', label: 'Screen Title' },
+  { value: 'actionbar', label: 'Action Bar' },
+] as const
 
 function ServerBroadcastForm({
   serverId,
@@ -55,7 +44,7 @@ function ServerBroadcastForm({
       onClose()
     },
     onError: (error: unknown) => {
-      toast.error(getApiErrorMessage(error, 'Failed to send broadcast'))
+      toast.error(formatError(getApiErrorMessage(error, 'Failed to send broadcast'), 'Failed to send broadcast'))
     },
   })
 
@@ -76,85 +65,54 @@ function ServerBroadcastForm({
   }
 
   return (
-    <>
-      <DialogHeader className="shrink-0">
-        <DialogTitle className="flex items-center gap-2">
-          <Megaphone className="h-4 w-4 text-primary" />
-          Broadcast Message
-        </DialogTitle>
-        <DialogDescription>
-          Send an announcement to all online players on{' '}
-          <span className="font-medium text-foreground">{serverName || 'this server'}</span>.
-        </DialogDescription>
-      </DialogHeader>
+    <form id="server-broadcast-form" onSubmit={handleSubmit} className="space-y-4">
+      <SelectField
+        id="broadcast-type"
+        label="Display Type"
+        value={type}
+        onValueChange={(v) => setType(v as BroadcastType)}
+        options={BROADCAST_TYPE_OPTIONS}
+      />
 
-      <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="flex-1 space-y-4 overflow-y-auto py-3 pr-1">
-          <div className="grid gap-1.5">
-            <Label htmlFor="broadcast-type">Display Type</Label>
-            <Select value={type} onValueChange={(v) => setType(v as BroadcastType)}>
-              <SelectTrigger id="broadcast-type" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="chat">Chat Message</SelectItem>
-                <SelectItem value="title">Screen Title</SelectItem>
-                <SelectItem value="actionbar">Action Bar</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+      <TextAreaField
+        id="broadcast-message"
+        label={type === 'title' ? 'Title' : 'Message'}
+        value={message}
+        onChange={(e) => setMessage(e.target.value)}
+        placeholder={
+          type === 'title'
+            ? 'Server restarting soon'
+            : 'Scheduled maintenance begins in 5 minutes'
+        }
+        rows={3}
+      />
 
-          <div className="grid gap-1.5">
-            <Label htmlFor="broadcast-message">
-              {type === 'title' ? 'Title' : 'Message'}
-            </Label>
-            <Textarea
-              id="broadcast-message"
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              placeholder={
-                type === 'title'
-                  ? 'Server Restarting Soon'
-                  : 'Scheduled maintenance begins in 5 minutes.'
-              }
-              rows={3}
-              required
-            />
-          </div>
+      {type === 'title' && (
+        <Field
+          id="broadcast-subtitle"
+          label="Subtitle (Optional)"
+          value={subtitle}
+          onChange={(e) => setSubtitle(e.target.value)}
+          placeholder="Move to a safe area"
+        />
+      )}
 
-          {type === 'title' && (
-            <div className="grid gap-1.5">
-              <Label htmlFor="broadcast-subtitle">Subtitle (Optional)</Label>
-              <Input
-                id="broadcast-subtitle"
-                value={subtitle}
-                onChange={(e) => setSubtitle(e.target.value)}
-                placeholder="Please move to a safe area…"
-              />
-            </div>
-          )}
-        </div>
-
-        <DialogFooter className="shrink-0">
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={!canSubmit}>
-            {broadcastMutation.isPending ? (
-              <>
-                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                Sending…
-              </>
-            ) : (
-              <>
-                <Megaphone className="mr-1.5 h-4 w-4" />
-                Send Broadcast
-              </>
-            )}
-          </Button>
-        </DialogFooter>
-      </form>
-    </>
+      <div className="flex items-center justify-end gap-2 pt-2">
+        <ActionButton type="button" variant="secondary" size="sm" onClick={onClose}>
+          Cancel
+        </ActionButton>
+        <ActionButton
+          type="submit"
+          variant="primary"
+          size="sm"
+          loading={broadcastMutation.isPending}
+          disabled={!canSubmit}
+          leadingIcon={<Megaphone size={14} strokeWidth={1.5} />}
+        >
+          {broadcastMutation.isPending ? 'Sending' : 'Send Broadcast'}
+        </ActionButton>
+      </div>
+    </form>
   )
 }
 
@@ -165,17 +123,29 @@ export function ServerBroadcastDialog({
   serverName,
 }: ServerBroadcastDialogProps) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-[480px]">
-        {open && (
-          <ServerBroadcastForm
-            key={serverId}
-            serverId={serverId}
-            serverName={serverName}
-            onClose={() => onOpenChange(false)}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+    <VantageModal
+      open={open}
+      onOpenChange={onOpenChange}
+      size="sm"
+      title="Broadcast Message"
+      description={
+        <>
+          Send an announcement to all online players on{' '}
+          <span className="font-mono font-medium text-[var(--ae-text-primary)]">
+            {serverName || 'this server'}
+          </span>
+        </>
+      }
+      icon={<Megaphone size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" />}
+    >
+      {open && (
+        <ServerBroadcastForm
+          key={serverId}
+          serverId={serverId}
+          serverName={serverName}
+          onClose={() => onOpenChange(false)}
+        />
+      )}
+    </VantageModal>
   )
 }

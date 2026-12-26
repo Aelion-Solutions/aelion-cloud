@@ -1,9 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
+import { Field, SwitchControl } from '@/ui'
 import type { BungeeImportantValues } from '@/lib/server-config'
 
 function FieldRow({
@@ -18,36 +16,10 @@ function FieldRow({
   return (
     <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <div className="min-w-0 sm:max-w-[14rem]">
-        <Label className="text-sm font-medium">{label}</Label>
-        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+        <span className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">{label}</span>
+        {hint && <p className="text-[0.75rem] text-[var(--ae-text-muted)]">{hint}</p>}
       </div>
       <div className="shrink-0">{children}</div>
-    </div>
-  )
-}
-
-function SwitchRow({
-  id,
-  label,
-  hint,
-  checked,
-  onCheckedChange,
-}: {
-  id: string
-  label: string
-  hint?: string
-  checked: boolean
-  onCheckedChange: (checked: boolean) => void
-}) {
-  return (
-    <div className="flex items-center justify-between gap-4 py-1.5">
-      <div className="min-w-0">
-        <Label htmlFor={id} className="cursor-pointer text-sm font-medium">
-          {label}
-        </Label>
-        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      </div>
-      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} />
     </div>
   )
 }
@@ -58,48 +30,55 @@ interface BungeeConfigFormProps {
 }
 
 export function BungeeConfigForm({ draft, onChange }: BungeeConfigFormProps) {
-  const setField = <K extends keyof BungeeImportantValues>(key: K, value: BungeeImportantValues[K]) => {
+  const setField = <K extends keyof BungeeImportantValues>(
+    key: K,
+    value: BungeeImportantValues[K],
+  ) => {
     onChange({ ...draft, [key]: value })
   }
 
   return (
     <div className="space-y-3">
-      <div className="border-b border-border/60 pb-1.5">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Listener
-        </h3>
+      <div className="border-b border-[var(--ae-border-subtle)] pb-1.5">
+        <h3 className="text-[0.8125rem] font-medium text-[var(--ae-text-secondary)]">Listener</h3>
       </div>
       <div className="space-y-2.5">
         <FieldRow label="Listener host">
-          <Input
-            className="h-8 w-44"
+          <Field
+            aria-label="Listener host"
+            wrapperClassName="w-44"
+            className="h-8 font-mono text-[0.8125rem]"
             value={draft.host}
             onChange={(e) => setField('host', e.target.value)}
             placeholder="0.0.0.0:25565"
           />
         </FieldRow>
         <FieldRow label="MOTD">
-          <Input
-            className="h-8 w-full max-w-xl"
+          <Field
+            aria-label="MOTD"
+            wrapperClassName="w-full max-w-xl"
+            className="h-8 text-[0.8125rem]"
             value={draft.motd}
             onChange={(e) => setField('motd', e.target.value)}
           />
         </FieldRow>
         <FieldRow label="Max players">
-          <Input
-            className="h-8 w-24"
+          <Field
+            aria-label="Max players"
+            wrapperClassName="w-24"
+            className="h-8 text-[0.8125rem]"
             type="number"
             value={draft.max_players}
             onChange={(e) => setField('max_players', e.target.value)}
           />
         </FieldRow>
-        <SwitchRow
+        <SwitchControl
           id="bungee-online"
           label="Online mode"
           checked={draft.online_mode !== 'false'}
           onCheckedChange={(checked) => setField('online_mode', checked ? 'true' : 'false')}
         />
-        <SwitchRow
+        <SwitchControl
           id="bungee-forward"
           label="IP forwarding"
           checked={draft.ip_forward === 'true'}

@@ -479,7 +479,7 @@ describe('ServerDetailPage error/pending states, UIErrorBoundary production copy
         onReconnect={onReconnect}
       />,
     )
-    expect(screen.getByText('Live')).toBeInTheDocument()
+    expect(screen.queryByText(/^Live$/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Reconnect/i })).not.toBeInTheDocument()
 
     rerender(
@@ -496,7 +496,6 @@ describe('ServerDetailPage error/pending states, UIErrorBoundary production copy
         onReconnect={onReconnect}
       />,
     )
-    expect(screen.getByText('Reconnecting…')).toBeInTheDocument()
     expect(screen.getByText('Console stream lost')).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: /Reconnect/i })[0]!)
     expect(onReconnect).toHaveBeenCalledTimes(1)
@@ -514,7 +513,7 @@ describe('ServerDetailPage error/pending states, UIErrorBoundary production copy
         onReconnect={onReconnect}
       />,
     )
-    expect(screen.getByText('Disconnected')).toBeInTheDocument()
+    expect(screen.getByText('Console stream disconnected')).toBeInTheDocument()
     unmount()
 
     // LogsTab system-only mode hides Audit Trail and exposes manual Reconnect when stream drops

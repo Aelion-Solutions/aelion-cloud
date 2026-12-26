@@ -3,12 +3,12 @@
 import { forwardRef, useCallback, useRef, useState, useEffect, useImperativeHandle } from 'react'
 import Editor, { Monaco, OnMount, OnChange } from '@monaco-editor/react'
 import { useTheme } from 'next-themes'
-import { Skeleton } from '@/components/ui/skeleton'
+import { SkeletonBlock } from '@/ui'
 import { cn } from '@/lib/utils'
 import type { editor } from 'monaco-editor'
 import type { ValidationError, ValidationWarning } from '@/lib/config-validation'
 
-export type SupportedLanguage = 
+export type SupportedLanguage =
   | 'yaml'
   | 'json'
   | 'properties'
@@ -62,48 +62,57 @@ export function getLanguageFromFilename(filename: string): SupportedLanguage {
   return FILE_EXTENSION_TO_LANGUAGE[ext] || 'plaintext'
 }
 
-export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor({
-  value,
-  onChange,
-  language = 'plaintext',
-  readOnly = false,
-  height = '400px',
-  className,
-  onSave,
-  showMinimap = false,
-  wordWrap = 'on',
-  lineNumbers = 'on',
-  fontSize = 14,
-  validationErrors = [],
-  validationWarnings = [],
-}, ref) {
+export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor(
+  {
+    value,
+    onChange,
+    language = 'plaintext',
+    readOnly = false,
+    height = '400px',
+    className,
+    onSave,
+    showMinimap = false,
+    wordWrap = 'on',
+    lineNumbers = 'on',
+    fontSize = 13,
+    validationErrors = [],
+    validationWarnings = [],
+  },
+  ref,
+) {
   const { resolvedTheme } = useTheme()
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null)
   const monacoRef = useRef<Monaco | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
-  useImperativeHandle(ref, () => ({
-    insertAtCursor: (text: string) => {
-      const ed = editorRef.current
-      if (!ed || readOnly) return
-      const selection = ed.getSelection()
-      const model = ed.getModel()
-      const insertRange = selection ?? (model
-        ? {
-            startLineNumber: model.getLineCount(),
-            startColumn: model.getLineMaxColumn(model.getLineCount()),
-            endLineNumber: model.getLineCount(),
-            endColumn: model.getLineMaxColumn(model.getLineCount()),
-          }
-        : null)
-      if (!insertRange) {
-        ed.setValue((ed.getValue() || '') + text)
-        return
-      }
-      ed.executeEdits('insert-variable', [{ range: insertRange, text, forceMoveMarkers: true }])
-      ed.focus()
-    },
-  }), [readOnly])
+  useImperativeHandle(
+    ref,
+    () => ({
+      insertAtCursor: (text: string) => {
+        const ed = editorRef.current
+        if (!ed || readOnly) return
+        const selection = ed.getSelection()
+        const model = ed.getModel()
+        const insertRange =
+          selection ??
+          (model
+            ? {
+                startLineNumber: model.getLineCount(),
+                startColumn: model.getLineMaxColumn(model.getLineCount()),
+                endLineNumber: model.getLineCount(),
+                endColumn: model.getLineMaxColumn(model.getLineCount()),
+              }
+            : null)
+        if (!insertRange) {
+          ed.setValue((ed.getValue() || '') + text)
+          return
+        }
+        ed.executeEdits('insert-variable', [{ range: insertRange, text, forceMoveMarkers: true }])
+        ed.focus()
+      },
+    }),
+    [readOnly],
+  )
 
   useEffect(() => {
     if (!editorRef.current || !monacoRef.current) return
@@ -120,14 +129,16 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
         startLineNumber: error.line || 1,
         startColumn: error.column || 1,
         endLineNumber: error.line || 1,
-        endColumn: (error.column || 1) + 100, // Highlight to end of line
+        endColumn: (error.column || 1) + 100,
       })
     }
 
     for (const warning of validationWarnings) {
       markers.push({
         severity: monacoRef.current.MarkerSeverity.Warning,
-        message: warning.suggestion ? `${warning.message}\n\nSuggestion: ${warning.suggestion}` : warning.message,
+        message: warning.suggestion
+          ? `${warning.message}\n\nSuggestion: ${warning.suggestion}`
+          : warning.message,
         startLineNumber: warning.line || 1,
         startColumn: warning.column || 1,
         endLineNumber: warning.line || 1,
@@ -138,26 +149,30 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     monacoRef.current.editor.setModelMarkers(model, 'validation', markers)
   }, [validationErrors, validationWarnings])
 
-  const handleMount: OnMount = useCallback((editor, monaco) => {
-    editorRef.current = editor
-    monacoRef.current = monaco
-    setIsLoading(false)
+  const handleMount: OnMount = useCallback(
+    (mountedEditor, monaco) => {
+      editorRef.current = mountedEditor
+      monacoRef.current = monaco
+      setIsLoading(false)
 
-    // Configure keyboard shortcuts
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-      if (onSave && !readOnly) {
-        onSave(editor.getValue())
-      }
-    })
+      mountedEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+        if (onSave && !readOnly) {
+          onSave(mountedEditor.getValue())
+        }
+      })
 
-    // Focus the editor
-    editor.focus()
-  }, [onSave, readOnly])
+      mountedEditor.focus()
+    },
+    [onSave, readOnly],
+  )
 
-  const handleChange: OnChange = useCallback((newValue) => {
-    if (readOnly || !onChange || newValue === undefined) return
-    onChange(newValue)
-  }, [onChange, readOnly])
+  const handleChange: OnChange = useCallback(
+    (newValue) => {
+      if (readOnly || !onChange || newValue === undefined) return
+      onChange(newValue)
+    },
+    [onChange, readOnly],
+  )
 
   const handleBeforeMount = useCallback((monaco: Monaco) => {
     monaco.editor.defineTheme('aelion-dark', {
@@ -165,12 +180,12 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       inherit: true,
       rules: [],
       colors: {
-        'editor.background': '#0a0a0a',
-        'editor.foreground': '#fafafa',
-        'editorLineNumber.foreground': '#666666',
-        'editorLineNumber.activeForeground': '#fafafa',
-        'editor.selectionBackground': '#3b82f680',
-        'editor.lineHighlightBackground': '#1a1a1a',
+        'editor.background': '#0D0E12',
+        'editor.foreground': '#E6E9F0',
+        'editorLineNumber.foreground': '#8C93A3',
+        'editorLineNumber.activeForeground': '#EDEFF4',
+        'editor.selectionBackground': '#A98FFF40',
+        'editor.lineHighlightBackground': '#181B22',
       },
     })
 
@@ -179,21 +194,26 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
       inherit: true,
       rules: [],
       colors: {
-        'editor.background': '#ffffff',
-        'editor.foreground': '#0a0a0a',
-        'editorLineNumber.foreground': '#999999',
-        'editorLineNumber.activeForeground': '#0a0a0a',
-        'editor.selectionBackground': '#3b82f640',
-        'editor.lineHighlightBackground': '#f5f5f5',
+        'editor.background': '#FFFFFF',
+        'editor.foreground': '#14161B',
+        'editorLineNumber.foreground': '#575D6C',
+        'editorLineNumber.activeForeground': '#14161B',
+        'editor.selectionBackground': '#5835C430',
+        'editor.lineHighlightBackground': '#F4F5F8',
       },
     })
   }, [])
 
   return (
-    <div className={cn('relative rounded-md border overflow-hidden', className)}>
+    <div
+      className={cn(
+        'relative overflow-hidden rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-surface)]',
+        className,
+      )}
+    >
       {isLoading && (
         <div className="absolute inset-0 z-10">
-          <Skeleton className="h-full w-full rounded-none" />
+          <SkeletonBlock className="h-full w-full" radius="xs" />
         </div>
       )}
       <Editor
