@@ -151,8 +151,11 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
       </LayoutSidebar>,
     )
 
-    const link = screen.getByRole('link', { name: 'Players' })
-    expect(link).toHaveAttribute('href', '/players')
+    const links = screen.getAllByRole('link', { name: 'Players' })
+    expect(links.length).toBeGreaterThanOrEqual(1)
+    for (const link of links) {
+      expect(link).toHaveAttribute('href', '/players')
+    }
   })
 
   it('renders live players directory, online counter, ping badges, UUID copy, search/filter query params, and modals', async () => {

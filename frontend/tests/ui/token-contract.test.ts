@@ -78,14 +78,21 @@ function parseColorValue(value: string, backdropHex?: string): string {
 
 const lightBlock = extractMatchingBlock(tokensCss, /^:root\s*\{/m)
 const darkBlock = extractMatchingBlock(tokensCss, /^\.dark\s*\{/m)
+const forceDarkConsoleBlock = extractMatchingBlock(tokensCss, /^\[data-console-theme="dark"\]\s*\{/m)
 const highContrastBlock = extractMatchingBlock(tokensCss, /@media\s*\(prefers-contrast:\s*more\)\s*\{/)
 const hcLightBlock = extractMatchingBlock(highContrastBlock, /:root\s*\{/)
+const hcDarkConsoleBlock = extractMatchingBlock(highContrastBlock, /\.dark,\s*\[data-console-theme="dark"\]\s*\{/)
 const hcDarkBlock = extractMatchingBlock(highContrastBlock, /\.dark\s*\{/)
 
 const lightTokens: TokenMap = extractDeclarations(lightBlock)
 const darkTokens: TokenMap = { ...lightTokens, ...extractDeclarations(darkBlock) }
+const forceDarkConsoleTokens: TokenMap = { ...lightTokens, ...extractDeclarations(forceDarkConsoleBlock) }
 const hcLightTokens: TokenMap = { ...lightTokens, ...extractDeclarations(hcLightBlock) }
-const hcDarkTokens: TokenMap = { ...darkTokens, ...extractDeclarations(hcDarkBlock) }
+const hcDarkTokens: TokenMap = {
+  ...darkTokens,
+  ...extractDeclarations(hcDarkConsoleBlock),
+  ...extractDeclarations(hcDarkBlock),
+}
 
 interface ContrastAssertion {
   label: string
@@ -137,11 +144,24 @@ function buildThemeAssertions(
     })
   }
 
-  // 3. Muted text (>= 4.5:1 standard, >= 7.0:1 high-contrast)
+  // 3. Muted text & placeholders (>= 4.5:1 standard, >= 7.0:1 high-contrast)
   for (const s of surfaces) {
     assertions.push({
       label: `${themeName} text-muted / ${s.name}`,
       fg: tokens['--ae-text-muted'],
+      bg: s.hex,
+      minRatio: highContrast ? 7.0 : 4.5,
+    })
+  }
+
+  const contentSurfaces = surfaces.filter((s) =>
+    ['canvas', 'surface', 'elevated', 'overlay'].includes(s.name),
+  )
+
+  for (const s of contentSurfaces) {
+    assertions.push({
+      label: `${themeName} text-placeholder / ${s.name}`,
+      fg: tokens['--ae-text-placeholder'],
       bg: s.hex,
       minRatio: highContrast ? 7.0 : 4.5,
     })
@@ -157,10 +177,7 @@ function buildThemeAssertions(
     })
   }
 
-  // 5. Accent & semantic inks on canvas, surface, elevated, overlay (>= 4.5:1 standard, >= 7.0:1 HC)
-  const contentSurfaces = surfaces.filter((s) =>
-    ['canvas', 'surface', 'elevated', 'overlay'].includes(s.name),
-  )
+  // 5. Accent & semantic inks on canvas, surface, elevated, overlay (>= 4.5:1 standard, >= 6.0:1 HC)
   const semanticTokens = [
     '--ae-accent',
     '--ae-status-live',
@@ -234,8 +251,8 @@ function buildThemeAssertions(
   return assertions
 }
 
-describe('Aelion Vantage token contract (WCAG 2.1, geometry, accessibility)', () => {
-  it('passes all >=178 pairwise WCAG 2.1 contrast assertions across Light, Dark, HC Light, HC Dark, and Console Well', () => {
+describe('Aelion Vantage V2 token contract (WCAG 2.1, geometry, accessibility)', () => {
+  it('passes all >=190 pairwise WCAG 2.1 contrast assertions across Light, Dark, HC Light, HC Dark, and Console Wells', () => {
     const allAssertions: ContrastAssertion[] = [
       ...buildThemeAssertions('Light', lightTokens, false),
       ...buildThemeAssertions('Dark', darkTokens, false),
@@ -243,7 +260,7 @@ describe('Aelion Vantage token contract (WCAG 2.1, geometry, accessibility)', ()
       ...buildThemeAssertions('HC-Dark', hcDarkTokens, true),
     ]
 
-    // Console well (always obsidian #0D0E12 in Light/Dark, #000000 in HC)
+    // Console wells: Chalk Slate Light (#F6F7FA), Obsidian Dark (#0D0E12), HC Light (#FFFFFF), HC Dark (#000000)
     const consoleFgs = [
       '--ae-console-text',
       '--ae-console-ts',
@@ -253,22 +270,41 @@ describe('Aelion Vantage token contract (WCAG 2.1, geometry, accessibility)', ()
       '--ae-console-ok',
     ]
     for (const fgToken of consoleFgs) {
-      allAssertions.push({
-        label: `Console ${fgToken} / #0D0E12`,
-        fg: lightTokens[fgToken],
-        bg: lightTokens['--ae-bg-console'],
-        minRatio: 4.5,
-      })
-      allAssertions.push({
-        label: `HC Console ${fgToken} / #000000`,
-        fg: lightTokens[fgToken],
-        bg: hcDarkTokens['--ae-bg-console'],
-        minRatio: 6.0,
-      })
+      allAssertions.push(
+        {
+          label: `Light Console ${fgToken} / #F6F7FA`,
+          fg: lightTokens[fgToken],
+          bg: lightTokens['--ae-bg-console'],
+          minRatio: 4.5,
+        },
+        {
+          label: `Dark Console ${fgToken} / #0D0E12`,
+          fg: darkTokens[fgToken],
+          bg: darkTokens['--ae-bg-console'],
+          minRatio: 4.5,
+        },
+        {
+          label: `Force-Dark Console ${fgToken} / #0D0E12`,
+          fg: forceDarkConsoleTokens[fgToken],
+          bg: forceDarkConsoleTokens['--ae-bg-console'],
+          minRatio: 4.5,
+        },
+        {
+          label: `HC Light Console ${fgToken} / #FFFFFF`,
+          fg: hcLightTokens[fgToken],
+          bg: hcLightTokens['--ae-bg-console'],
+          minRatio: 7.0,
+        },
+        {
+          label: `HC Dark Console ${fgToken} / #000000`,
+          fg: hcDarkTokens[fgToken],
+          bg: hcDarkTokens['--ae-bg-console'],
+          minRatio: 7.0,
+        },
+      )
     }
 
-    // Verify we test at least 178 pairwise combinations
-    expect(allAssertions.length).toBeGreaterThanOrEqual(178)
+    expect(allAssertions.length).toBeGreaterThanOrEqual(190)
 
     const failures: string[] = []
     for (const item of allAssertions) {
@@ -304,17 +340,26 @@ describe('Aelion Vantage token contract (WCAG 2.1, geometry, accessibility)', ()
     }
   })
 
-  it('locks Quarantined Aelion Iris brand tokens and permanently obsidian console well', () => {
+  it('locks Quarantined Aelion Iris tokens, Chalk Slate Light console, Obsidian Dark console, and brightened Dark legibility', () => {
     expect(lightTokens['--ae-accent']).toBe('#5835C4')
     expect(darkTokens['--ae-accent']).toBe('#A98FFF')
     expect(hcLightTokens['--ae-accent']).toBe('#4120A3')
     expect(hcDarkTokens['--ae-accent']).toBe('#C4B3FF')
 
     expect(lightTokens['--ae-action-primary-bg']).toBe('#181A20')
-    expect(darkTokens['--ae-action-primary-bg']).toBe('#EDEFF4')
+    expect(darkTokens['--ae-action-primary-bg']).toBe('#E4E7EE')
+    expect(darkTokens['--ae-action-primary-hover']).toBe('#FFFFFF')
 
-    expect(lightTokens['--ae-bg-console']).toBe('#0D0E12')
+    // Harmonized Light Mode Chalk Slate Console + Dark Mode Obsidian Console + override
+    expect(lightTokens['--ae-bg-console']).toBe('#F6F7FA')
+    expect(lightTokens['--ae-bg-console-header']).toBe('#ECEEF3')
     expect(darkTokens['--ae-bg-console']).toBe('#0D0E12')
+    expect(forceDarkConsoleTokens['--ae-bg-console']).toBe('#0D0E12')
+
+    // Brightened Dark-mode console timestamps, placeholders, and chart axes
+    expect(darkTokens['--ae-console-ts']).toBe('#98A0B2')
+    expect(darkTokens['--ae-text-placeholder']).toBe('#9098AA')
+    expect(darkTokens['--ae-text-muted']).toBe('#949CAE')
   })
 
   it('defines motion curve, durations, and rem-based type scale including 13px/20px console log', () => {
@@ -330,15 +375,18 @@ describe('Aelion Vantage token contract (WCAG 2.1, geometry, accessibility)', ()
     expect(lightTokens['--ae-font-mono']).toContain('IBM Plex Mono')
   })
 
-  it('enforces precision rounded-cap Sightline (zero clip-path chamfers) and all accessibility media queries in vantage.css', () => {
-    // Reject all diagonal clip-path polygon chamfers per user visual review
+  it('enforces hover-expanding Sightline, status-line rows (zero clip-path chamfers), and all accessibility media queries in vantage.css', () => {
+    // Reject all diagonal clip-path polygon chamfers per visual review
     expect(vantageCss).not.toMatch(/clip-path\s*:\s*polygon/i)
 
-    // Precision inset rounded-cap horizontal (16x2) and vertical (2x14) Sightline rules
-    expect(vantageCss).toMatch(/\.ae-sightline\s*\{[\s\S]*width:\s*16px;[\s\S]*height:\s*2px;[\s\S]*border-radius:\s*var\(--ae-radius-full\);/)
-    expect(vantageCss).toMatch(/\.ae-sightline-vertical\s*\{[\s\S]*width:\s*2px;[\s\S]*height:\s*14px;[\s\S]*border-radius:\s*var\(--ae-radius-full\);/)
+    // Hover-expanding 14x2px Sightline (GPU scaleX(1.75)) + inset 2x10px Status-Line (scaleY 1.5 / 1.8)
+    expect(vantageCss).toMatch(/\.ae-sightline\s*\{[\s\S]*width:\s*14px;[\s\S]*height:\s*2px;[\s\S]*border-radius:\s*var\(--ae-radius-full\);/)
+    expect(vantageCss).toContain('scaleX(1.75)')
+    expect(vantageCss).toMatch(/\.ae-status-line\s*\{[\s\S]*left:\s*8px;[\s\S]*width:\s*2px;[\s\S]*height:\s*10px;/)
+    expect(vantageCss).toContain('scaleY(1.5)')
+    expect(vantageCss).toContain('scaleY(1.8)')
 
-    // Pixelated PlayerHead + obsidian console well
+    // Pixelated PlayerHead + console well
     expect(vantageCss).toMatch(/\.ae-player-head\s*\{[\s\S]*image-rendering:\s*pixelated;/)
     expect(vantageCss).toMatch(/\.ae-console-well\s*\{[\s\S]*background-color:\s*var\(--ae-bg-console\);/)
 
@@ -347,9 +395,9 @@ describe('Aelion Vantage token contract (WCAG 2.1, geometry, accessibility)', ()
     expect(tokensCss).toContain('@media (prefers-reduced-transparency: reduce)')
     expect(vantageCss).toContain('@media (prefers-reduced-transparency: reduce)')
     expect(vantageCss).toContain('@media (prefers-reduced-motion: reduce)')
-    expect(vantageCss).toMatch(/@media\s*\(pointer:\s*coarse\)\s*\{[\s\S]*min-height:\s*44px;[\s\S]*min-width:\s*44px;/)
+    expect(vantageCss).toMatch(/@media\s*\(pointer:\s*coarse\),\s*\(max-width:\s*1023px\)\s*\{[\s\S]*min-height:\s*44px;[\s\S]*min-width:\s*44px;/)
 
-    // Universal focus-visible ring
+    // Universal 2px offset focus-visible ring
     expect(vantageCss).toMatch(/:focus-visible\s*\{[\s\S]*outline:\s*var\(--ae-focus-width\)\s+solid\s+var\(--ae-accent\);[\s\S]*outline-offset:\s*var\(--ae-focus-offset\);/)
   })
 })

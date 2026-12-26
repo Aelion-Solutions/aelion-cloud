@@ -2,26 +2,13 @@
 
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-  DialogFooter,
-} from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+  ActionButton,
+  Field,
+  SelectField,
+  TextAreaField,
+  VantageModal,
+} from '@/ui'
 import { Bug, AlertTriangle, Lightbulb, MessageSquare, ExternalLink } from 'lucide-react'
 import { EXTERNAL_ENDPOINTS, VERSION, VERSION_LABEL } from '@aelion/shared'
 import { toast } from 'sonner'
@@ -44,30 +31,30 @@ const reportTypes: ReportType[] = [
   {
     id: 'bug',
     label: 'Bug Report',
-    description: 'Something isn\'t working as expected',
+    description: "Something isn't working as expected",
     icon: Bug,
-    color: 'text-destructive',
+    color: 'text-[var(--ae-status-fault)]',
   },
   {
     id: 'feature',
     label: 'Feature Request',
     description: 'Suggest a new feature or improvement',
     icon: Lightbulb,
-    color: 'text-warning',
+    color: 'text-[var(--ae-status-warn)]',
   },
   {
     id: 'security',
     label: 'Security Issue',
     description: 'Report a security vulnerability',
     icon: AlertTriangle,
-    color: 'text-orange-500',
+    color: 'text-[var(--ae-status-fault)]',
   },
   {
     id: 'feedback',
     label: 'General Feedback',
     description: 'Share your thoughts and suggestions',
     icon: MessageSquare,
-    color: 'text-primary',
+    color: 'text-[var(--ae-accent)]',
   },
 ]
 
@@ -77,6 +64,13 @@ const positionClasses = {
   'top-right': 'fixed top-4 right-4',
   'top-left': 'fixed top-4 left-4',
 }
+
+const PRIORITY_OPTIONS = [
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+  { value: 'critical', label: 'Critical' },
+] as const
 
 const SECURITY_ADVISORY_URL =
   'https://github.com/Aelion-Solutions/aelion-cloud/security/advisories/new'
@@ -92,6 +86,17 @@ export function BugReporter({
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [priority, setPriority] = useState('medium')
+
+  const handleClose = () => {
+    setIsOpen(false)
+    setTimeout(() => {
+      setStep('select')
+      setSelectedType('')
+      setTitle('')
+      setDescription('')
+      setPriority('medium')
+    }, 200)
+  }
 
   const handleTypeSelect = (type: string) => {
     if (type === 'security') {
@@ -109,17 +114,6 @@ export function BugReporter({
   const handleBack = () => {
     setStep('select')
     setSelectedType('')
-  }
-
-  const handleClose = () => {
-    setIsOpen(false)
-    setTimeout(() => {
-      setStep('select')
-      setSelectedType('')
-      setTitle('')
-      setDescription('')
-      setPriority('medium')
-    }, 200)
   }
 
   const handleSubmit = () => {
@@ -154,165 +148,131 @@ export function BugReporter({
     handleClose()
   }
 
-  const selectedTypeData = reportTypes.find(t => t.id === selectedType)
+  const selectedTypeData = reportTypes.find((t) => t.id === selectedType)
+  const ModalIcon = step === 'form' && selectedTypeData ? selectedTypeData.icon : Bug
+  const modalIconColor =
+    step === 'form' && selectedTypeData ? selectedTypeData.color : 'text-[var(--ae-accent)]'
 
-  const dialogContent = (
-    <DialogContent className="sm:max-w-md">
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2">
-          {step === 'form' && selectedTypeData ? (
-            <>
-              <selectedTypeData.icon className={cn('h-5 w-5', selectedTypeData.color)} />
-              {selectedTypeData.label}
-            </>
-          ) : (
-            <>
-              <Bug className="h-5 w-5 text-primary" />
-              Report an Issue
-            </>
-          )}
-        </DialogTitle>
-        <DialogDescription>
-          {step === 'select' 
-            ? 'Help us improve Aelion Cloud by reporting issues or suggesting features.'
-            : 'Fill in the details below to open a pre-filled GitHub issue draft.'}
-        </DialogDescription>
-      </DialogHeader>
-      
+  const trigger =
+    variant === 'floating' ? (
+      <ActionButton
+        variant="primary"
+        className={cn(positionClasses[position], 'z-50 shadow-lg', className)}
+        leadingIcon={<Bug size={16} strokeWidth={1.5} />}
+      >
+        Report Bug
+      </ActionButton>
+    ) : variant === 'minimal' ? (
+      <ActionButton
+        variant="ghost"
+        size="icon"
+        className={cn('h-8 w-8', className)}
+        title="Report a bug"
+        aria-label="Report a bug"
+      >
+        <Bug size={16} strokeWidth={1.5} aria-hidden="true" />
+      </ActionButton>
+    ) : (
+      <ActionButton
+        variant="outline"
+        className={className}
+        leadingIcon={<Bug size={16} strokeWidth={1.5} />}
+      >
+        Report Issue
+      </ActionButton>
+    )
+
+  return (
+    <VantageModal
+      open={isOpen}
+      onOpenChange={(open) => (open ? setIsOpen(true) : handleClose())}
+      trigger={trigger}
+      size="sm"
+      icon={<ModalIcon size={18} strokeWidth={1.5} className={modalIconColor} aria-hidden="true" />}
+      title={step === 'form' && selectedTypeData ? selectedTypeData.label : 'Report an Issue'}
+      description={
+        step === 'select'
+          ? 'Help improve Aelion Cloud by reporting issues or suggesting features'
+          : 'Fill in the details below to open a pre-filled GitHub issue draft'
+      }
+      footer={
+        step === 'form' ? (
+          <>
+            <ActionButton variant="outline" size="sm" onClick={handleBack}>
+              Back
+            </ActionButton>
+            <ActionButton
+              variant="primary"
+              size="sm"
+              leadingIcon={<ExternalLink size={14} strokeWidth={1.5} />}
+              onClick={handleSubmit}
+            >
+              Open on GitHub
+            </ActionButton>
+          </>
+        ) : (
+          <ActionButton variant="ghost" size="sm" onClick={handleClose}>
+            Close
+          </ActionButton>
+        )
+      }
+    >
       {step === 'select' ? (
-        <div className="grid gap-3 py-4">
+        <div className="grid gap-2.5">
           {reportTypes.map((type) => (
             <button
               key={type.id}
+              type="button"
               onClick={() => handleTypeSelect(type.id)}
               className={cn(
-                'flex items-start gap-3 p-3 rounded-lg border border-border',
-                'bg-card hover:bg-accent/50 transition-colors text-left',
-                'focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2'
+                'flex items-start gap-3 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-3 text-left',
+                'transition-[background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                'hover:border-[var(--ae-border-control)] hover:bg-[var(--ae-bg-hover)]',
               )}
             >
-              <type.icon className={cn('h-5 w-5 mt-0.5', type.color)} />
-              <div className="flex-1">
-                <p className="font-medium text-card-foreground">{type.label}</p>
-                <p className="text-sm text-muted-foreground">{type.description}</p>
+              <type.icon size={18} strokeWidth={1.5} className={cn('mt-0.5 shrink-0', type.color)} aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                  {type.label}
+                </p>
+                <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                  {type.description}
+                </p>
               </div>
             </button>
           ))}
         </div>
       ) : (
-        <div className="space-y-4 py-4">
-          <div className="space-y-2">
-            <Label htmlFor="title">Title <span className="text-destructive">*</span></Label>
-            <Input
-              id="title"
-              placeholder="Brief summary of the issue"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </div>
-          
-          <div className="space-y-2">
-            <Label htmlFor="description">Description <span className="text-destructive">*</span></Label>
-            <Textarea
-              id="description"
-              placeholder="Detailed description of the issue, steps to reproduce, expected behavior..."
-              rows={4}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </div>
-          
-          <div className="space-y-2">
-            <Label htmlFor="priority">Priority</Label>
-            <Select value={priority} onValueChange={setPriority}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="low">Low</SelectItem>
-                <SelectItem value="medium">Medium</SelectItem>
-                <SelectItem value="high">High</SelectItem>
-                <SelectItem value="critical">Critical</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+        <div className="space-y-4">
+          <Field
+            id="bug-report-title"
+            label="Title"
+            required
+            placeholder="Brief summary of the issue"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+          />
+
+          <TextAreaField
+            id="bug-report-description"
+            label="Description"
+            required
+            placeholder="Steps to reproduce and expected behavior"
+            rows={4}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+
+          <SelectField
+            id="bug-report-priority"
+            label="Priority"
+            value={priority}
+            onValueChange={setPriority}
+            options={PRIORITY_OPTIONS}
+          />
         </div>
       )}
-
-      <DialogFooter className="flex-col sm:flex-row gap-2">
-        {step === 'form' ? (
-          <>
-            <Button variant="outline" onClick={handleBack}>
-              Back
-            </Button>
-            <Button onClick={handleSubmit}>
-              <ExternalLink className="h-4 w-4 mr-2" />
-              Open on GitHub
-            </Button>
-          </>
-        ) : (
-          <Button variant="ghost" size="sm" className="w-full sm:w-auto" onClick={handleClose}>
-            Close
-          </Button>
-        )}
-      </DialogFooter>
-    </DialogContent>
-  )
-
-  // Floating button variant (fixed position)
-  if (variant === 'floating') {
-    return (
-      <Dialog open={isOpen} onOpenChange={(open) => open ? setIsOpen(true) : handleClose()}>
-        <DialogTrigger asChild>
-          <button
-            className={cn(
-              positionClasses[position],
-              'z-50 flex items-center gap-2 px-4 py-2 rounded-full',
-              'bg-primary text-primary-foreground shadow-lg',
-              'hover:bg-primary/90 transition-all hover:scale-105',
-              'focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2',
-              className
-            )}
-          >
-            <Bug className="h-4 w-4" />
-            <span className="text-sm font-medium">Report Bug</span>
-          </button>
-        </DialogTrigger>
-        {dialogContent}
-      </Dialog>
-    )
-  }
-
-  // Minimal variant (just an icon button)
-  if (variant === 'minimal') {
-    return (
-      <Dialog open={isOpen} onOpenChange={(open) => open ? setIsOpen(true) : handleClose()}>
-        <DialogTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className={cn('h-8 w-8', className)}
-            title="Report a bug"
-          >
-            <Bug className="h-4 w-4" />
-          </Button>
-        </DialogTrigger>
-        {dialogContent}
-      </Dialog>
-    )
-  }
-
-  // Default button variant
-  return (
-    <Dialog open={isOpen} onOpenChange={(open) => open ? setIsOpen(true) : handleClose()}>
-      <DialogTrigger asChild>
-        <Button variant="outline" className={cn('gap-2', className)}>
-          <Bug className="h-4 w-4" />
-          Report Issue
-        </Button>
-      </DialogTrigger>
-      {dialogContent}
-    </Dialog>
+    </VantageModal>
   )
 }
 

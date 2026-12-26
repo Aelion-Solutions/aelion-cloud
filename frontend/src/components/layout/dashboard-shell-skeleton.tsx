@@ -1,71 +1,51 @@
 'use client'
 
-import { Skeleton } from '@/components/ui/skeleton'
-import { PageHeaderSkeleton, CardGridSkeleton } from '@/components/ui/table-skeleton'
-import { cn } from '@/lib/utils'
+import { SkeletonBlock } from '@/ui'
 
 export function DashboardShellSkeleton() {
   return (
-    <div className="min-h-screen bg-background pointer-events-none select-none">
-      {/* Sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-40 w-64 bg-card border-r hidden lg:block">
-        <div className="flex flex-col h-full">
-          {/* Logo */}
-          <div className="flex items-center gap-3 px-6 py-5 border-b">
-            <Skeleton className="h-10 w-10 rounded-xl" />
-            <div className="flex-1 space-y-2">
-              <Skeleton className="h-5 w-28" />
-              <Skeleton className="h-3 w-36" />
-            </div>
-          </div>
-
-          {/* Nav rows */}
-          <nav className="flex-1 px-3 py-4 space-y-4">
-            <div className="space-y-1">
-              <Skeleton className="h-3 w-16 mx-3 mb-2" />
-              {Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-9 w-full rounded-lg" />
-              ))}
-            </div>
-            <div className="space-y-1">
-              <Skeleton className="h-3 w-20 mx-3 mb-2" />
-              {Array.from({ length: 3 }).map((_, i) => (
-                <Skeleton key={i} className="h-9 w-full rounded-lg" />
-              ))}
-            </div>
-          </nav>
-
-          {/* Footer user area */}
-          <div className="p-3 border-t space-y-2">
-            <div className="flex items-center justify-between px-2">
-              <Skeleton className="h-6 w-20" />
-              <div className="flex items-center gap-1">
-                <Skeleton className="h-8 w-8 rounded" />
-                <Skeleton className="h-8 w-8 rounded" />
-              </div>
-            </div>
-            <div className="flex items-center gap-3 px-3 py-2">
-              <Skeleton className="h-8 w-8 rounded-full" />
-              <div className="flex-1 space-y-1.5">
-                <Skeleton className="h-4 w-24" />
-                <Skeleton className="h-3 w-16" />
-              </div>
-            </div>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main content */}
-      <main className={cn('lg:pl-64')}>
-        <div className="p-6 lg:p-8 space-y-6">
-          <PageHeaderSkeleton />
+    <div
+      data-slot="dashboard-shell-skeleton"
+      className="pointer-events-none min-h-screen select-none bg-[var(--ae-bg-canvas)]"
+    >
+      {/* HorizonBar skeleton (52px desktop / 56px mobile) */}
+      <header className="border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-4 lg:h-[52px] lg:px-6">
           <div className="flex items-center gap-4">
-            <Skeleton className="h-10 w-64" />
-            <Skeleton className="h-9 w-24" />
-            <Skeleton className="h-9 w-20" />
+            <SkeletonBlock className="h-6 w-28" />
+            <div className="hidden items-center gap-1.5 rounded-[var(--ae-radius-seg)] bg-[var(--ae-bg-recessed)] p-1 lg:flex">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <SkeletonBlock key={idx} className="h-7 w-16" />
+              ))}
+            </div>
           </div>
-          <CardGridSkeleton cards={6} columns={3} />
+
+          <div className="flex items-center gap-2">
+            <SkeletonBlock className="hidden h-8 w-24 lg:block" />
+            <SkeletonBlock className="h-8 w-28" />
+            <SkeletonBlock radius="full" className="h-7 w-7" />
+          </div>
         </div>
+      </header>
+
+      {/* Main Split-Horizon content skeleton */}
+      <main className="mx-auto max-w-[1440px] space-y-5 px-4 py-5 lg:px-6 lg:py-6">
+        <div className="flex items-end justify-between gap-4">
+          <div className="space-y-2">
+            <SkeletonBlock className="h-7 w-40" />
+            <SkeletonBlock className="h-4 w-64" />
+          </div>
+          <SkeletonBlock className="h-9 w-24" />
+        </div>
+
+        <SkeletonBlock radius="md" className="h-11 w-full" />
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <SkeletonBlock radius="md" className="h-[320px] w-full" />
+          <SkeletonBlock radius="md" className="h-[320px] w-full" />
+        </div>
+
+        <SkeletonBlock radius="md" className="h-56 w-full" />
       </main>
     </div>
   )

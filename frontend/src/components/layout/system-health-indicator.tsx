@@ -6,20 +6,22 @@ import type { ApiResponse, Server as CloudServer, RestServerGroup } from '@aelio
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import { useConnectionStore } from '@/stores/connection'
-import { Button } from '@/components/ui/button'
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
-import { Badge } from '@/components/ui/badge'
-import { Separator } from '@/components/ui/separator'
+import {
+  ActionButton,
+  Divider,
+  StatusMark,
+  VigilCapsule,
+} from '@/ui'
 import {
   AlertTriangle,
   WifiOff,
   Shield,
   Activity,
-  CheckCircle2,
   XCircle,
   ChevronRight,
   Server,
@@ -36,24 +38,31 @@ interface SystemHealth {
   networkInterfaces?: Array<{ name: string; address: string; family: string }>
 }
 
+interface NodeSummary {
+  id?: string
+  status?: string
+  liveStatus?: string
+}
+
 // Check if an IP is public (not private/local)
 function isPublicIP(ip: string): boolean {
-  // IPv4 private ranges
-  if (ip.startsWith('10.') || 
-      ip.startsWith('192.168.') || 
-      ip.startsWith('127.') ||
-      ip.startsWith('0.') ||
-      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(ip)) {
+  if (
+    ip.startsWith('10.') ||
+    ip.startsWith('192.168.') ||
+    ip.startsWith('127.') ||
+    ip.startsWith('0.') ||
+    /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(ip)
+  ) {
     return false
   }
-  // IPv6 private/local
-  if (ip.startsWith('::1') || 
-      ip.startsWith('fe80:') || 
-      ip.startsWith('fc') || 
-      ip.startsWith('fd')) {
+  if (
+    ip.startsWith('::1') ||
+    ip.startsWith('fe80:') ||
+    ip.startsWith('fc') ||
+    ip.startsWith('fd')
+  ) {
     return false
   }
-  // Link-local IPv4
   if (ip.startsWith('169.254.')) {
     return false
   }
@@ -74,20 +83,25 @@ export function SystemHealthIndicator() {
   const connectionStatus = useConnectionStore((state) => state.status)
   const [open, setOpen] = useState(false)
 
-  // Show for users with logs.* or settings.* permissions (health endpoint requires logs.read)
-  const canViewHealth = user?.role === 'admin'
-    || user?.permissions?.includes('*')
-    || user?.permissions?.some((p) => p.startsWith('logs.') || p.startsWith('settings.'))
-  const canReadServers = user?.role === 'admin'
-    || user?.permissions?.includes('*')
-    || user?.permissions?.includes('servers.read')
-  const canReadGroups = user?.role === 'admin'
-    || user?.permissions?.includes('*')
-    || user?.permissions?.includes('server_groups.read')
+  const canViewHealth =
+    user?.role === 'admin' ||
+    user?.permissions?.includes('*') ||
+    user?.permissions?.some((p) => p.startsWith('logs.') || p.startsWith('settings.'))
+  const canReadServers =
+    user?.role === 'admin' ||
+    user?.permissions?.includes('*') ||
+    user?.permissions?.includes('servers.read')
+  const canReadGroups =
+    user?.role === 'admin' ||
+    user?.permissions?.includes('*') ||
+    user?.permissions?.includes('server_groups.read')
+  const canReadNodes =
+    user?.role === 'admin' ||
+    user?.permissions?.includes('*') ||
+    user?.permissions?.includes('nodes.read')
 
-  // Lightweight indicator poll - infrequent background refresh; popover open forces a refresh.
   const { data: health, isError: healthError, refetch: refetchHealth } = useQuery<SystemHealth>({
-    queryKey: ['system-health', 'indicator'], // Related to but separate from 'system-health' detailed
+    queryKey: ['system-health', 'indicator'],
     queryFn: async () => {
       const response = await api.get('/api/health/system', {
         headers: createDebugHeaders('system-health-indicator'),
@@ -95,12 +109,11 @@ export function SystemHealthIndicator() {
       return response.data.data
     },
     enabled: canViewHealth && connectionStatus === 'connected',
-    refetchInterval: 180_000, // 3 minutes - badge freshness; open popover for a live check
+    refetchInterval: 180_000,
     staleTime: 90_000,
     retry: 1,
   })
 
-  // Share dashboard panel caches so CRASHED/ERROR + group ERROR update live.
   const { data: servers } = useQuery({
     queryKey: ['servers'],
     queryFn: async () => {
@@ -121,6 +134,16 @@ export function SystemHealthIndicator() {
     staleTime: Infinity,
   })
 
+  const { data: nodes } = useQuery<NodeSummary[]>({
+    queryKey: ['nodes'],
+    queryFn: async () => {
+      const response = await api.get<ApiResponse<NodeSummary[]>>('/api/nodes')
+      return response.data.data || []
+    },
+    enabled: canViewHealth && canReadNodes && connectionStatus === 'connected',
+    staleTime: Infinity,
+  })
+
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen)
     if (nextOpen && canViewHealth && connectionStatus === 'connected') {
@@ -128,11 +151,9 @@ export function SystemHealthIndicator() {
     }
   }
 
-  // Calculate issues
   const issues = useMemo<HealthIssue[]>(() => {
     const result: HealthIssue[] = []
 
-    // Server offline
     if (connectionStatus !== 'connected') {
       result.push({
         id: 'offline',
@@ -143,7 +164,6 @@ export function SystemHealthIndicator() {
       })
     }
 
-    // Health fetch error
     if (healthError && connectionStatus === 'connected') {
       result.push({
         id: 'health-error',
@@ -168,7 +188,6 @@ export function SystemHealthIndicator() {
       })
     }
 
-    // System status issues
     if (health?.statusIssues) {
       health.statusIssues.forEach((issue, idx) => {
         result.push({
@@ -181,9 +200,7 @@ export function SystemHealthIndicator() {
       })
     }
 
-    // Public IP warning (only show if actually detected)
     const publicIPs = health?.networkInterfaces?.filter((iface) => isPublicIP(iface.address)) || []
-
     if (publicIPs.length > 0) {
       result.push({
         id: 'public-ip',
@@ -195,129 +212,124 @@ export function SystemHealthIndicator() {
     }
 
     return result
-  }, [
-    connectionStatus,
-    healthError,
-    health,
-    servers,
-    groups,
-    canReadServers,
-    canReadGroups,
-  ])
+  }, [connectionStatus, healthError, health, servers, groups, canReadServers, canReadGroups])
 
-  // Don't render for users without admin-level permissions
+  const fleetCounts = useMemo(() => {
+    const nodeList = Array.isArray(nodes) ? nodes : []
+    const totalNodes = nodeList.length
+    const onlineNodes = nodeList.filter((node) => {
+      const s = String(node.liveStatus ?? node.status ?? '').toLowerCase()
+      return s === 'online' || s === 'connected' || s === 'healthy'
+    }).length
+    const onlinePlayers = (Array.isArray(servers) ? servers : []).reduce((acc, srv) => {
+      const record = srv as unknown as { onlinePlayers?: number; playerCount?: number }
+      const count = record.onlinePlayers ?? record.playerCount ?? 0
+      return acc + (typeof count === 'number' && Number.isFinite(count) ? count : 0)
+    }, 0)
+    return { totalNodes, onlineNodes, onlinePlayers }
+  }, [nodes, servers])
+
   if (!canViewHealth) return null
-
-  // If no issues, show a minimal healthy indicator
-  if (issues.length === 0) {
-    return (
-      <Button
-        variant="ghost"
-        size="icon"
-        className="h-8 w-8 text-success hover:bg-success/10"
-        title="System Healthy"
-      >
-        <CheckCircle2 className="h-4 w-4" />
-      </Button>
-    )
-  }
 
   const criticalCount = issues.filter((i) => i.type === 'critical').length
   const warningCount = issues.filter((i) => i.type === 'warning').length
   const totalIssues = criticalCount + warningCount
 
-  const indicatorColor = criticalCount > 0
-    ? 'text-destructive hover:bg-destructive/10'
-    : 'text-warning hover:bg-warning/10'
+  if (issues.length === 0) {
+    return (
+      <VigilCapsule
+        onlineNodes={fleetCounts.onlineNodes}
+        totalNodes={fleetCounts.totalNodes}
+        onlinePlayers={fleetCounts.onlinePlayers}
+        status="live"
+        title="System Healthy"
+        aria-label="System Healthy"
+      />
+    )
+  }
 
-  const badgeColor = criticalCount > 0
-    ? 'bg-destructive text-destructive-foreground'
-    : 'bg-warning text-warning-foreground'
-
-  const IndicatorIcon = criticalCount > 0 ? XCircle : AlertTriangle
+  const capsuleStatus = criticalCount > 0 ? 'fault' : 'warn'
+  const capsuleTitle =
+    criticalCount > 0
+      ? `${criticalCount} Critical Issue${criticalCount > 1 ? 's' : ''}`
+      : `${warningCount} Warning${warningCount > 1 ? 's' : ''}`
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className={`h-8 w-8 relative ${indicatorColor}`}
-          title={criticalCount > 0 ? `${criticalCount} Critical Issue${criticalCount > 1 ? 's' : ''}` : `${warningCount} Warning${warningCount > 1 ? 's' : ''}`}
-        >
-          <IndicatorIcon className="h-4 w-4" />
-          {totalIssues > 0 && (
-            <span className={`absolute -top-1 -right-1 h-4 min-w-4 px-1 text-[10px] font-bold rounded-full flex items-center justify-center ${badgeColor}`}>
-              {totalIssues > 9 ? '9+' : totalIssues}
-            </span>
-          )}
-        </Button>
+        <VigilCapsule
+          onlineNodes={fleetCounts.onlineNodes}
+          totalNodes={fleetCounts.totalNodes}
+          onlinePlayers={fleetCounts.onlinePlayers}
+          status={capsuleStatus}
+          issueCount={totalIssues}
+          title={capsuleTitle}
+          aria-label={capsuleTitle}
+        />
       </PopoverTrigger>
       <PopoverContent
-        className="w-80 p-0"
-        side="right"
-        align="start"
+        className="w-80 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-0 text-[var(--ae-text-primary)] shadow-lg"
+        side="bottom"
+        align="end"
         sideOffset={8}
       >
-        <div className="p-3 border-b">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-muted-foreground" />
-              <span className="font-semibold text-sm">System Status</span>
-            </div>
-            <Badge
-              variant="outline"
-              className={
-                criticalCount > 0
-                  ? 'bg-destructive/10 text-destructive border-destructive/30'
-                  : warningCount > 0
-                    ? 'bg-warning/10 text-warning border-warning/30'
-                    : 'bg-success/10 text-success border-success/30'
-              }
-            >
-              {criticalCount > 0 ? 'Critical' : warningCount > 0 ? 'Warning' : 'Healthy'}
-            </Badge>
+        <div className="flex items-center justify-between border-b border-[var(--ae-border-subtle)] px-3.5 py-3">
+          <div className="flex items-center gap-2">
+            <Activity size={16} strokeWidth={1.5} className="text-[var(--ae-text-muted)]" aria-hidden="true" />
+            <span className="text-[0.875rem] font-medium">System Status</span>
           </div>
+          <StatusMark
+            tone={criticalCount > 0 ? 'fault' : warningCount > 0 ? 'warn' : 'live'}
+            variant="tag"
+            label={criticalCount > 0 ? 'Critical' : warningCount > 0 ? 'Warning' : 'Healthy'}
+          />
         </div>
 
         <div className="max-h-64 overflow-y-auto">
           {issues.map((issue, idx) => {
             const IssueIcon = issue.icon
             const body = (
-              <div className="p-3 flex items-start gap-3">
-                <div className={`rounded-full p-1.5 ${
-                  issue.type === 'critical'
-                    ? 'bg-destructive/10'
-                    : issue.type === 'warning'
-                      ? 'bg-warning/10'
-                      : 'bg-primary/10'
-                }`}
-                >
-                  <IssueIcon className={`h-3.5 w-3.5 ${
+              <div className="flex items-start gap-3 p-3">
+                <div
+                  className={
                     issue.type === 'critical'
-                      ? 'text-destructive'
+                      ? 'rounded-[var(--ae-radius-sm)] bg-[var(--ae-status-fault-soft)] p-1.5 text-[var(--ae-status-fault)]'
                       : issue.type === 'warning'
-                        ? 'text-warning'
-                        : 'text-primary'
-                  }`}
-                  />
+                        ? 'rounded-[var(--ae-radius-sm)] bg-[var(--ae-status-warn-soft)] p-1.5 text-[var(--ae-status-warn)]'
+                        : 'rounded-[var(--ae-radius-sm)] bg-[var(--ae-accent-soft)] p-1.5 text-[var(--ae-accent)]'
+                  }
+                >
+                  <IssueIcon size={14} strokeWidth={1.5} aria-hidden="true" />
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium">{issue.title}</p>
-                  {issue.description && (
-                    <p className="text-xs text-muted-foreground mt-0.5 wrap-break-word">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                    {issue.title}
+                  </p>
+                  {issue.description ? (
+                    <p className="mt-0.5 text-[0.75rem] text-[var(--ae-text-secondary)] wrap-break-word">
                       {issue.description}
                     </p>
-                  )}
+                  ) : null}
                 </div>
-                {issue.href && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground mt-0.5" />}
+                {issue.href ? (
+                  <ChevronRight
+                    size={14}
+                    strokeWidth={1.5}
+                    className="mt-0.5 shrink-0 text-[var(--ae-text-muted)]"
+                    aria-hidden="true"
+                  />
+                ) : null}
               </div>
             )
             return (
               <div key={issue.id}>
-                {idx > 0 && <Separator />}
+                {idx > 0 ? <Divider /> : null}
                 {issue.href ? (
-                  <Link href={issue.href} onClick={() => setOpen(false)} className="block hover:bg-muted/50">
+                  <Link
+                    href={issue.href}
+                    onClick={() => setOpen(false)}
+                    className="block transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]"
+                  >
                     {body}
                   </Link>
                 ) : (
@@ -328,21 +340,21 @@ export function SystemHealthIndicator() {
           })}
         </div>
 
-        <Separator />
+        <Divider />
 
-        <div className="p-2 space-y-1">
-          <Link href="/dashboard" onClick={() => setOpen(false)}>
-            <Button variant="ghost" size="sm" className="w-full justify-between text-xs">
-              View Dashboard
-              <ChevronRight className="h-3 w-3" />
-            </Button>
-          </Link>
-          <Link href="/admin" onClick={() => setOpen(false)}>
-            <Button variant="ghost" size="sm" className="w-full justify-between text-xs">
-              View System Overview
-              <ChevronRight className="h-3 w-3" />
-            </Button>
-          </Link>
+        <div className="space-y-1 p-2">
+          <ActionButton variant="ghost" size="sm" asChild className="w-full justify-between">
+            <Link href="/dashboard" onClick={() => setOpen(false)}>
+              <span>View Dashboard</span>
+              <ChevronRight size={14} strokeWidth={1.5} aria-hidden="true" />
+            </Link>
+          </ActionButton>
+          <ActionButton variant="ghost" size="sm" asChild className="w-full justify-between">
+            <Link href="/admin" onClick={() => setOpen(false)}>
+              <span>Administration</span>
+              <ChevronRight size={14} strokeWidth={1.5} aria-hidden="true" />
+            </Link>
+          </ActionButton>
         </div>
       </PopoverContent>
     </Popover>

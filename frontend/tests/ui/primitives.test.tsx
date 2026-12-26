@@ -64,6 +64,12 @@ describe('@/ui primitives', () => {
     rerender(<ActionButton variant="secondary">Secondary</ActionButton>)
     expect(screen.getByRole('button', { name: 'Secondary' })).toHaveAttribute('data-variant', 'secondary')
 
+    rerender(<ActionButton variant="outline">Outline</ActionButton>)
+    expect(screen.getByRole('button', { name: 'Outline' })).toHaveAttribute('data-variant', 'outline')
+
+    rerender(<ActionButton variant="danger-outline">Danger Outline</ActionButton>)
+    expect(screen.getByRole('button', { name: 'Danger Outline' })).toHaveAttribute('data-variant', 'danger-outline')
+
     rerender(<ActionButton variant="accent">Accent</ActionButton>)
     expect(screen.getByRole('button', { name: 'Accent' })).toHaveAttribute('data-variant', 'accent')
   })
@@ -273,6 +279,7 @@ describe('@/ui primitives', () => {
       <div>
         <Sightline orientation="horizontal" tone="accent" data-testid="sl-h" />
         <Sightline orientation="vertical" tone="fault" data-testid="sl-v" />
+        <Sightline orientation="status-line" tone="live" data-testid="sl-s" />
         <Keycap>⌘K</Keycap>
         <Tag tone="mono">Paper 1.21.4</Tag>
         <Tag tone="accent">Iris</Tag>
@@ -288,6 +295,7 @@ describe('@/ui primitives', () => {
 
     expect(screen.getByTestId('sl-h').className).toContain('ae-sightline')
     expect(screen.getByTestId('sl-v').className).toContain('ae-sightline-vertical')
+    expect(screen.getByTestId('sl-s').className).toContain('ae-status-line')
     expect(screen.getByText('⌘K').tagName).toBe('KBD')
     const paperTag = screen.getByText('Paper 1.21.4')
     expect(paperTag.className).toContain('rounded-[var(--ae-radius-sm)]')

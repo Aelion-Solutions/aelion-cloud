@@ -13,24 +13,14 @@ import {
 } from '@/lib/jobs-ui'
 import { recentJobsQueryKey } from '@/lib/jobs-panel-cache'
 import { useAuthStore } from '@/stores/auth'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from '@/components/ui/sheet'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
-import {
-  Boxes,
-} from 'lucide-react'
+  ActionButton,
+  EmptyView,
+  Tag,
+  VantageDrawer,
+  VantageTooltip,
+} from '@/ui'
+import { Boxes } from 'lucide-react'
 import { toast } from 'sonner'
 import { JobStatus, formatJobTypeLabel, type JobData } from '@aelion/shared'
 import { JobListItem } from './job-list-item'
@@ -44,6 +34,7 @@ export interface GlobalJobsDrawerProps {
 export function GlobalJobsDrawer({ variant = 'default' }: GlobalJobsDrawerProps = {}) {
   const queryClient = useQueryClient()
   const user = useAuthStore((state) => state.user)
+  const [open, setOpen] = useState(false)
   const [isClearing, setIsClearing] = useState(false)
   const announcedTerminalStatus = useRef<Map<string, JobStatus>>(new Map())
   const seededTerminalJobs = useRef(false)
@@ -81,14 +72,13 @@ export function GlobalJobsDrawer({ variant = 'default' }: GlobalJobsDrawerProps 
       return
     }
 
-    // First successful fetch: remember terminal jobs without toasting.
     if (!seededTerminalJobs.current) {
       for (const job of jobs) {
         const jobStatus = normalizeJobStatus(job.status)
         if (
-          jobStatus === JobStatus.COMPLETED
-          || jobStatus === JobStatus.FAILED
-          || jobStatus === JobStatus.CANCELLED
+          jobStatus === JobStatus.COMPLETED ||
+          jobStatus === JobStatus.FAILED ||
+          jobStatus === JobStatus.CANCELLED
         ) {
           announcedTerminalStatus.current.set(job.id, jobStatus)
         }
@@ -100,9 +90,9 @@ export function GlobalJobsDrawer({ variant = 'default' }: GlobalJobsDrawerProps 
     for (const job of jobs) {
       const jobStatus = normalizeJobStatus(job.status)
       if (
-        jobStatus !== JobStatus.COMPLETED
-        && jobStatus !== JobStatus.FAILED
-        && jobStatus !== JobStatus.CANCELLED
+        jobStatus !== JobStatus.COMPLETED &&
+        jobStatus !== JobStatus.FAILED &&
+        jobStatus !== JobStatus.CANCELLED
       ) {
         continue
       }
@@ -118,7 +108,7 @@ export function GlobalJobsDrawer({ variant = 'default' }: GlobalJobsDrawerProps 
         toast.success(`Job completed: ${formatJobTypeLabel(job.type)}`)
       } else if (jobStatus === JobStatus.FAILED) {
         toast.error(`Job failed: ${formatJobTypeLabel(job.type)}`, {
-          description: job.error || getJobDetail(job) || 'Background job finished with an error.',
+          description: job.error || getJobDetail(job) || 'Background job finished with an error',
         })
       } else {
         toast('Job cancelled', {
@@ -129,18 +119,24 @@ export function GlobalJobsDrawer({ variant = 'default' }: GlobalJobsDrawerProps 
   }, [jobs, enabled, user?.id, isFetched])
 
   const activeCount = useMemo(
-    () => jobs.filter((job) => {
-      const status = normalizeJobStatus(job.status)
-      return status === JobStatus.PENDING || status === JobStatus.PROCESSING
-    }).length,
+    () =>
+      jobs.filter((job) => {
+        const status = normalizeJobStatus(job.status)
+        return status === JobStatus.PENDING || status === JobStatus.PROCESSING
+      }).length,
     [jobs],
   )
 
   const terminalCount = useMemo(
-    () => jobs.filter((job) => {
-      const status = normalizeJobStatus(job.status)
-      return status === JobStatus.COMPLETED || status === JobStatus.FAILED || status === JobStatus.CANCELLED
-    }).length,
+    () =>
+      jobs.filter((job) => {
+        const status = normalizeJobStatus(job.status)
+        return (
+          status === JobStatus.COMPLETED ||
+          status === JobStatus.FAILED ||
+          status === JobStatus.CANCELLED
+        )
+      }).length,
     [jobs],
   )
 
@@ -171,8 +167,7 @@ export function GlobalJobsDrawer({ variant = 'default' }: GlobalJobsDrawerProps 
       queryClient.setQueriesData<JobData[]>(
         {
           predicate: (query) =>
-            query.queryKey[0] === 'jobs'
-            && query.queryKey[1] !== 'recent',
+            query.queryKey[0] === 'jobs' && query.queryKey[1] !== 'recent',
         },
         (current) => current?.filter((job) => isActiveJob(job)) ?? current,
       )
@@ -192,90 +187,92 @@ export function GlobalJobsDrawer({ variant = 'default' }: GlobalJobsDrawerProps 
 
   const triggerLabel = activeCount > 0 ? `Jobs (${activeCount} active)` : 'Jobs'
 
+  const trigger =
+    variant === 'sidebar' ? (
+      <VantageTooltip content={triggerLabel}>
+        <ActionButton
+          variant="ghost"
+          size="icon"
+          className="relative h-8 w-8"
+          aria-label={triggerLabel}
+          data-global-jobs-trigger
+          onClick={() => setOpen(true)}
+        >
+          <Boxes size={16} strokeWidth={1.5} aria-hidden="true" />
+          {activeCount > 0 ? (
+            <span
+              className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--ae-action-primary-bg)] px-1 font-mono text-[0.6875rem] font-medium leading-none text-[var(--ae-action-primary-fg)] tabular-nums"
+              aria-hidden="true"
+            >
+              {activeCount > 9 ? '9+' : activeCount}
+            </span>
+          ) : null}
+        </ActionButton>
+      </VantageTooltip>
+    ) : (
+      <ActionButton
+        variant="secondary"
+        size="sm"
+        className="h-8 gap-2 px-2.5"
+        aria-label={triggerLabel}
+        data-global-jobs-trigger
+        onClick={() => setOpen(true)}
+      >
+        <Boxes size={15} strokeWidth={1.5} aria-hidden="true" />
+        <span>Jobs</span>
+        {activeCount > 0 ? (
+          <Tag tone="mono" className="px-1.5 py-0">
+            {activeCount}
+          </Tag>
+        ) : null}
+      </ActionButton>
+    )
+
   return (
-    <Sheet>
-      {variant === 'sidebar' ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <SheetTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="relative h-8 w-8"
-                aria-label={triggerLabel}
-                data-global-jobs-trigger
-              >
-                <Boxes className="h-4 w-4" />
-                {activeCount > 0 && (
-                  <span
-                    className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground tabular-nums"
-                    aria-hidden="true"
-                  >
-                    {activeCount > 9 ? '9+' : activeCount}
-                  </span>
-                )}
-              </Button>
-            </SheetTrigger>
-          </TooltipTrigger>
-          <TooltipContent>{triggerLabel}</TooltipContent>
-        </Tooltip>
-      ) : (
-        <SheetTrigger asChild>
-          <Button
-            className="h-8 gap-2 px-2.5 shadow-none border border-border/70"
-            variant="secondary"
-            aria-label={triggerLabel}
-            data-global-jobs-trigger
-          >
-            <Boxes className="h-3.5 w-3.5" />
-            <span className="text-sm">Jobs</span>
-            {activeCount > 0 && (
-              <Badge variant="outline" className="ml-0.5 h-5 px-1.5 text-[10px] tabular-nums">
-                {activeCount}
-              </Badge>
-            )}
-          </Button>
-        </SheetTrigger>
-      )}
-      <SheetContent className="flex w-full flex-col overflow-hidden p-0 sm:max-w-md">
-          <SheetHeader className="shrink-0 border-b border-border/60 px-4 py-3 pr-10 text-left">
-            <SheetTitle>Background jobs</SheetTitle>
-            <SheetDescription>
-              {showAllJobs ? 'Live activity for all recent jobs.' : 'Live activity for jobs you created.'}
-            </SheetDescription>
-          </SheetHeader>
-
-          {canClearJobs && (
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4 py-2">
-              <p className="text-[10px] uppercase tracking-wide text-muted-foreground tabular-nums">
-                {activeCount} active · {terminalCount} done
-              </p>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 text-xs"
-                onClick={handleClearTerminalJobs}
-                disabled={isClearing || terminalCount === 0}
-              >
-                {isClearing ? 'Clearing…' : 'Clear done'}
-              </Button>
-            </div>
-          )}
-
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            {jobs.length === 0 ? (
-              <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-                No recent jobs yet.
-              </p>
-            ) : (
-              <ul className="divide-y divide-border/60">
-                {jobs.map((job) => (
-                  <JobListItem key={job.id} job={job} />
-                ))}
-              </ul>
-            )}
+    <>
+      {trigger}
+      <VantageDrawer
+        open={open}
+        onOpenChange={setOpen}
+        size="md"
+        title="Background jobs"
+        description={
+          showAllJobs ? 'Live activity for all recent jobs' : 'Live activity for jobs you created'
+        }
+        bodyClassName="p-0"
+      >
+        {canClearJobs ? (
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-4 py-2">
+            <p className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+              {activeCount} active · {terminalCount} done
+            </p>
+            <ActionButton
+              variant="ghost"
+              size="sm"
+              onClick={handleClearTerminalJobs}
+              disabled={isClearing || terminalCount === 0}
+            >
+              {isClearing ? 'Clearing…' : 'Clear done'}
+            </ActionButton>
           </div>
-      </SheetContent>
-    </Sheet>
+        ) : null}
+
+        {jobs.length === 0 ? (
+          <div className="p-4">
+            <EmptyView
+              icon={Boxes}
+              title="No recent jobs yet"
+              description="Background operations appear here when triggered"
+            />
+          </div>
+        ) : (
+          <ul className="divide-y divide-[var(--ae-border-subtle)]">
+            {jobs.map((job) => (
+              <JobListItem key={job.id} job={job} />
+            ))}
+          </ul>
+        )}
+      </VantageDrawer>
+    </>
   )
 }

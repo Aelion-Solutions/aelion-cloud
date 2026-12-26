@@ -114,6 +114,8 @@ daemon/servers/
 daemon/templates/
 # daemon data
 data/
+!frontend/src/ui/data/
+!frontend/src/ui/data/**
 /logs/
 
 # Local tooling artifacts

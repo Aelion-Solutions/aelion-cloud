@@ -2,17 +2,33 @@
 
 import Link from 'next/link'
 import Image from 'next/image'
-import { AelionLogo } from '@/components/aelion-logo'
+import { useMemo, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { useAuthStore } from '@/stores/auth'
-import { useBrandingStore } from '@/stores/branding'
-import { useUnsavedChangesStore } from '@/stores/unsaved-changes'
-import { useUILayoutStore } from '@/stores/ui-layout'
-import { useRecentServersStore } from '@/stores/recent-servers'
+import {
+  BookOpen,
+  Boxes,
+  LogOut,
+  Server,
+  User,
+  Users,
+  Wrench,
+} from 'lucide-react'
 import { PRODUCT_NAME_SHORT } from '@aelion/shared'
-import { Button } from '@/components/ui/button'
+import { AelionLogo } from '@/components/aelion-logo'
+import { BugReporter } from '@/components/bug-reporter'
+import { ThemeToggle } from '@/components/theme-toggle'
+import { SystemHealthIndicator } from '@/components/layout/system-health-indicator'
+import { GlobalJobsDrawer } from '@/components/layout/global-jobs-drawer'
+import { openCommandPalette } from '@/components/layout/command-palette'
+import {
+  canAccessNavItem,
+  hasAnyAdminPermission,
+  hasPermission,
+  horizonNavigation,
+  mobileDockNavigation,
+  mobileSheetNavigation,
+} from '@/components/layout/navigation-config'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { getAssetUrl } from '@/lib/utils'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -22,42 +38,27 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
-  Settings,
-  LogOut,
-  Menu,
-  X,
-  User,
-  BookOpen,
-  Boxes,
-  ChevronLeft,
-  ChevronRight,
-  Search,
-} from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { cn } from '@/lib/utils'
-import { ThemeToggle } from '@/components/theme-toggle'
-import { Badge } from '@/components/ui/badge'
-import { SystemHealthIndicator } from '@/components/layout/system-health-indicator'
-import { GlobalJobsDrawer } from '@/components/layout/global-jobs-drawer'
-import { BugReporter } from '@/components/bug-reporter'
-import { RecentServersNav } from '@/components/layout/recent-servers-nav'
-import { canReadJobs, openJobsDrawer } from '@/lib/jobs-ui'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
+  ActionButton,
+  HorizonBar,
+  MobileDock,
+  MobileNavSheet,
   TooltipProvider,
-} from '@/components/ui/tooltip'
-import {
-  navigationSections,
-  hasPermission,
-  hasAnyAdminPermission,
-  canAccessNavItem,
-  type NavItem,
-} from '@/components/layout/navigation-config'
-import { openCommandPalette } from '@/components/layout/command-palette'
-import { isServersParentActive } from '@/lib/recent-servers'
+  VantageDeck,
+  type HorizonNavItem,
+  type MobileDockItem,
+  type MobileNavSheetSection,
+} from '@/ui'
+import { canReadJobs, openJobsDrawer } from '@/lib/jobs-ui'
 import { getUserRoleName } from '@/lib/user-role'
+import { getAssetUrl } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth'
+import { useBrandingStore } from '@/stores/branding'
+import { useRecentServersStore } from '@/stores/recent-servers'
+import { useUnsavedChangesStore } from '@/stores/unsaved-changes'
+
+function isRouteActive(pathname: string, href: string): boolean {
+  return pathname === href || pathname.startsWith(`${href}/`)
+}
 
 export function LayoutSidebar({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
@@ -65,346 +66,305 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuthStore()
   const { branding } = useBrandingStore()
   const tryNavigate = useUnsavedChangesStore((state) => state.tryNavigate)
-  const compact = useUILayoutStore((state) => state.compact)
-  const toggleCompact = useUILayoutStore((state) => state.toggleCompact)
   const recentsByUser = useRecentServersStore((state) => state.byUserId)
-  const { siteName, siteDescription, logoUrl } = branding
+  const { siteName, logoUrl } = branding
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
 
   const showAdminAccess = hasAnyAdminPermission(user)
   const canReadServers = hasPermission(user, 'servers.read')
+  const canReadUsers = hasPermission(user, 'users.read')
   const showJobsAccess = canReadJobs(user)
-  const recents = canReadServers && user?.id ? recentsByUser[user.id] ?? [] : []
-  const recentsVisible = !compact
-  const recentIds = recents.map((server) => server.id)
-
-  useEffect(() => {
-    if (!isMobileMenuOpen) return
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsMobileMenuOpen(false)
-      }
-    }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [isMobileMenuOpen])
+  const userId = user?.id
+  const recents = useMemo(
+    () => (canReadServers && userId ? (recentsByUser[userId] ?? []) : []),
+    [canReadServers, userId, recentsByUser],
+  )
 
   const handleLogout = async () => {
     await logout()
     router.push('/login')
   }
 
-  const handleNavClick = (e: React.MouseEvent<HTMLAnchorElement>, href: string) => {
+  const handleNavClick = (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
     if (!tryNavigate(href)) {
-      e.preventDefault()
+      event.preventDefault()
     } else {
       setIsMobileMenuOpen(false)
     }
   }
 
-  const NavLink = ({ item }: { item: NavItem }) => {
-    const isServers = item.href === '/servers'
-    const isActive = isServers
-      ? isServersParentActive(pathname, recentIds, recentsVisible)
-      : pathname === item.href || pathname.startsWith(item.href + '/')
+  const horizonItems = useMemo<HorizonNavItem[]>(
+    () =>
+      horizonNavigation
+        .filter((item) => !item.disabled && canAccessNavItem(user, item))
+        .map((item) => ({
+          id: item.href,
+          label: item.name,
+          href: item.href,
+          active: isRouteActive(pathname, item.href),
+        })),
+    [user, pathname],
+  )
 
-    if (item.disabled) {
-      return (
-        <div
-          className={cn(
-            'ae-chrome-sidebar__nav-item',
-            'text-muted-foreground/50 cursor-not-allowed',
-          )}
-        >
-          <item.icon className="h-4 w-4 shrink-0" />
-          <span className="ae-chrome-sidebar__label">{item.name}</span>
-          <Badge variant="outline" className="ae-chrome-sidebar__label ml-auto text-[10px] px-1.5 py-0 opacity-50">
-            Soon
-          </Badge>
-        </div>
-      )
+  const dockItems = useMemo<MobileDockItem[]>(
+    () =>
+      mobileDockNavigation
+        .filter((item) => !item.disabled && canAccessNavItem(user, item))
+        .map((item) => ({
+          id: item.href,
+          label: item.name,
+          href: item.href,
+          icon: item.icon,
+          active: isRouteActive(pathname, item.href),
+        })),
+    [user, pathname],
+  )
+
+  const sheetSections = useMemo<MobileNavSheetSection[]>(() => {
+    const secondaryItems = mobileSheetNavigation
+      .filter((item) => !item.disabled && canAccessNavItem(user, item))
+      .map((item) => ({
+        id: item.href,
+        label: item.name,
+        href: item.href,
+        icon: item.icon,
+        active: isRouteActive(pathname, item.href),
+      }))
+
+    const sections: MobileNavSheetSection[] = []
+    if (secondaryItems.length > 0) {
+      sections.push({ id: 'domains', title: 'Platform', items: secondaryItems })
     }
 
-    const link = (
-      <Link
-        href={item.href}
-        onClick={(e) => handleNavClick(e, item.href)}
-        className={cn(
-          'ae-chrome-sidebar__nav-item',
-          isActive
-            ? 'bg-primary text-primary-foreground'
-            : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-        )}
+    if (recents.length > 0) {
+      sections.push({
+        id: 'recent-servers',
+        title: 'Recent servers',
+        items: recents.map((srv) => ({
+          id: `recent-${srv.id}`,
+          label: srv.name,
+          href: `/servers/${srv.id}`,
+          icon: Server,
+          active: pathname === `/servers/${srv.id}`,
+        })),
+      })
+    }
+
+    const accountItems: MobileNavSheetSection['items'] = [
+      ...(showJobsAccess
+        ? [
+            {
+              id: 'jobs',
+              label: 'Background jobs',
+              icon: Boxes,
+              onClick: () => openJobsDrawer(),
+            },
+          ]
+        : []),
+      {
+        id: 'account',
+        label: 'Account Settings',
+        href: '/account',
+        icon: User,
+        active: isRouteActive(pathname, '/account'),
+      },
+      {
+        id: 'sign-out',
+        label: 'Sign out',
+        icon: LogOut,
+        tone: 'fault' as const,
+        onClick: () => {
+          void handleLogout()
+        },
+      },
+    ]
+
+    sections.push({ id: 'account', title: 'Account', items: accountItems })
+    return sections
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handleLogout is stable per render
+  }, [user, pathname, recents, showJobsAccess])
+
+  const displayName =
+    user?.firstName && user?.lastName
+      ? `${user.firstName} ${user.lastName}`
+      : user?.firstName || user?.username || 'User'
+
+  const brandNode = (
+    <Link
+      href="/dashboard"
+      onClick={(event) => handleNavClick(event, '/dashboard')}
+      className="inline-flex items-center gap-2 text-[var(--ae-text-primary)]"
+    >
+      {logoUrl ? (
+        <>
+          <Image
+            src={logoUrl}
+            alt={siteName || PRODUCT_NAME_SHORT}
+            width={24}
+            height={24}
+            className="h-6 w-6 shrink-0 rounded-[var(--ae-radius-xs)] object-contain"
+          />
+          <span className="truncate text-[0.875rem] font-semibold tracking-[-0.015em]">
+            {siteName || PRODUCT_NAME_SHORT}
+          </span>
+        </>
+      ) : (
+        <>
+          <AelionLogo size="sm" variant="icon" />
+          <span className="hidden truncate text-[0.875rem] font-semibold tracking-[-0.015em] sm:inline">
+            {siteName || PRODUCT_NAME_SHORT}
+          </span>
+        </>
+      )}
+    </Link>
+  )
+
+  const accountMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Account menu for ${user?.username || displayName}`}
+          className="ae-hit-target inline-flex h-8 items-center gap-2 rounded-[var(--ae-radius-sm)] border border-transparent px-1.5 text-[var(--ae-text-primary)] transition-[background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:border-[var(--ae-border-subtle)] hover:bg-[var(--ae-bg-elevated)]"
+        >
+          <Avatar className="h-7 w-7 border border-[var(--ae-border-control)]">
+            {user?.avatarUrl ? (
+              <AvatarImage src={getAssetUrl(user.avatarUrl)} alt={user?.username || ''} />
+            ) : null}
+            <AvatarFallback className="bg-[var(--ae-bg-elevated)] text-[0.75rem] font-semibold text-[var(--ae-text-primary)]">
+              {user?.username?.[0]?.toUpperCase() || 'U'}
+            </AvatarFallback>
+          </Avatar>
+          <span className="sr-only">{user?.username || displayName}</span>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="w-60 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] text-[var(--ae-text-primary)]"
       >
-        <item.icon className="h-4 w-4 shrink-0" />
-        <span className="ae-chrome-sidebar__label">{item.name}</span>
-      </Link>
-    )
+        <DropdownMenuLabel className="font-normal">
+          <div className="flex flex-col space-y-0.5">
+            <p className="truncate text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+              {displayName}
+            </p>
+            <p className="truncate text-[0.75rem] text-[var(--ae-text-muted)]">
+              {getUserRoleName(user)}
+            </p>
+          </div>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
 
-    if (!compact) return link
+        <div className="px-2 py-1.5">
+          <p className="mb-1.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+            Appearance
+          </p>
+          <ThemeToggle variant="segmented" />
+        </div>
 
-    return (
-      <Tooltip>
-        <TooltipTrigger asChild>{link}</TooltipTrigger>
-        <TooltipContent side="right" sideOffset={8}>
-          {item.name}
-        </TooltipContent>
-      </Tooltip>
-    )
-  }
+        <DropdownMenuSeparator />
+
+        <DropdownMenuItem asChild>
+          <Link href="/account" onClick={(event) => handleNavClick(event, '/account')}>
+            <User size={15} strokeWidth={1.5} className="mr-2" aria-hidden="true" />
+            Account Settings
+          </Link>
+        </DropdownMenuItem>
+        {canReadUsers ? (
+          <DropdownMenuItem asChild>
+            <Link href="/users" onClick={(event) => handleNavClick(event, '/users')}>
+              <Users size={15} strokeWidth={1.5} className="mr-2" aria-hidden="true" />
+              Users
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
+        {showAdminAccess ? (
+          <DropdownMenuItem asChild>
+            <Link href="/admin" onClick={(event) => handleNavClick(event, '/admin')}>
+              <Wrench size={15} strokeWidth={1.5} className="mr-2" aria-hidden="true" />
+              Administration
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem asChild>
+          <Link href="/docs" onClick={(event) => handleNavClick(event, '/docs')}>
+            <BookOpen size={15} strokeWidth={1.5} className="mr-2" aria-hidden="true" />
+            Documentation
+          </Link>
+        </DropdownMenuItem>
+
+        <DropdownMenuSeparator />
+        <div className="flex items-center justify-between px-2 py-1">
+          <span className="text-[0.75rem] text-[var(--ae-text-muted)]">Feedback</span>
+          <BugReporter variant="minimal" />
+        </div>
+        <DropdownMenuSeparator />
+
+        <DropdownMenuItem
+          onClick={() => void handleLogout()}
+          className="text-[var(--ae-status-fault)] focus:text-[var(--ae-status-fault)]"
+        >
+          <LogOut size={15} strokeWidth={1.5} className="mr-2" aria-hidden="true" />
+          Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
 
   return (
     <TooltipProvider>
-    <div className="min-h-screen bg-background">
-      <header className="ae-chrome-mobile-bar lg:hidden sticky top-0 z-30 flex h-12 items-center gap-3 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-8 w-8 shrink-0"
-          aria-label="Toggle navigation menu"
-          aria-expanded={isMobileMenuOpen}
-          aria-controls="ae-chrome-sidebar"
-          onClick={() => setIsMobileMenuOpen((open) => !open)}
-        >
-          {isMobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-        </Button>
-        <div className="flex items-center gap-2 min-w-0">
-          {logoUrl ? (
-            <>
-              <Image
-                src={logoUrl}
-                alt={siteName || 'Logo'}
-                width={24}
-                height={24}
-                className="h-6 w-6 rounded-md object-contain shrink-0"
-              />
-              <span className="text-sm font-semibold truncate">{siteName || PRODUCT_NAME_SHORT}</span>
-            </>
-          ) : (
-            <AelionLogo size="sm" showSlogan={false} />
-          )}
-        </div>
-        {showJobsAccess && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="ml-auto h-8 w-8 shrink-0"
-            aria-label="Open background jobs"
-            onClick={() => openJobsDrawer()}
-          >
-            <Boxes className="h-4 w-4" />
-          </Button>
-        )}
-      </header>
-
-      <aside
-        id="ae-chrome-sidebar"
-        className={cn(
-          'ae-chrome-sidebar fixed inset-y-0 left-0 z-40 bg-card border-r transform lg:translate-x-0',
-          compact && 'ae-chrome-sidebar--compact',
-          isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full',
-        )}
-      >
-        <div className="flex flex-col h-full">
-          <div className="ae-chrome-sidebar__brand">
-            {logoUrl ? (
-              <>
-                <Image
-                  src={logoUrl}
-                  alt={siteName || 'Logo'}
-                  width={32}
-                  height={32}
-                  className="h-8 w-8 rounded-md object-contain shrink-0"
-                />
-                <div className="ae-chrome-sidebar__brand-text flex-1 min-w-0">
-                  <h1 className="ae-chrome-sidebar__brand-title truncate">{siteName || PRODUCT_NAME_SHORT}</h1>
-                  <p className="ae-chrome-sidebar__brand-subtitle truncate">{siteDescription || 'Server Management'}</p>
-                </div>
-              </>
-            ) : (
-              <>
-                <span className="ae-chrome-sidebar__logo-full min-w-0">
-                  <AelionLogo size="md" showSlogan={false} />
-                </span>
-                <span className="ae-chrome-sidebar__logo-icon">
-                  <AelionLogo size="sm" variant="icon" />
-                </span>
-              </>
-            )}
-            <span className="ae-chrome-sidebar__collapse">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
+      <VantageDeck
+        horizonBar={
+          <HorizonBar
+            brand={brandNode}
+            items={horizonItems}
+            onNavigate={handleNavClick}
+            onOpenCommand={() => openCommandPalette()}
+            vigilSlot={<SystemHealthIndicator />}
+            adminHref={showAdminAccess ? '/admin' : null}
+            adminActive={isRouteActive(pathname, '/admin')}
+            jobsSlot={<GlobalJobsDrawer variant="sidebar" />}
+            accountSlot={accountMenu}
+            mobileMenuOpen={isMobileMenuOpen}
+            onMobileMenuToggle={() => setIsMobileMenuOpen((open) => !open)}
+            mobileActionsSlot={
+              showJobsAccess ? (
+                <ActionButton
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8 shrink-0"
-                  onClick={toggleCompact}
-                  aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
+                  className="h-11 w-11"
+                  aria-label="Open background jobs"
+                  onClick={() => openJobsDrawer()}
                 >
-                  {compact ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="right">
-                {compact ? 'Expand sidebar' : 'Collapse sidebar'}
-              </TooltipContent>
-            </Tooltip>
-            </span>
-          </div>
-
-          <div className="ae-chrome-sidebar__search">
-            {compact ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={() => openCommandPalette()}
-                    aria-label="Search (Cmd+K)"
-                    className="ae-chrome-sidebar__search-btn"
-                  >
-                    <Search className="h-4 w-4 shrink-0" />
-                    <span className="ae-chrome-sidebar__label flex-1 text-left truncate">Search</span>
-                    <kbd className="ae-chrome-sidebar__kbd ae-chrome-sidebar__label">⌘K</kbd>
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="right" sideOffset={8}>
-                  Search (Cmd+K)
-                </TooltipContent>
-              </Tooltip>
-            ) : (
-              <button
-                type="button"
-                onClick={() => openCommandPalette()}
-                aria-label="Search (Cmd+K)"
-                className="ae-chrome-sidebar__search-btn"
-              >
-                <Search className="h-4 w-4 shrink-0" />
-                <span className="ae-chrome-sidebar__label flex-1 text-left truncate">Search</span>
-                <kbd className="ae-chrome-sidebar__kbd ae-chrome-sidebar__label">⌘K</kbd>
-              </button>
-            )}
-          </div>
-
-          <nav className="ae-chrome-sidebar__nav">
-            {navigationSections.map((section, idx) => {
-              const visibleItems = section.items.filter((item) =>
-                canAccessNavItem(user, item),
-              )
-              if (visibleItems.length === 0) return null
-
-              return (
-                <div key={section.title || idx} className="space-y-0.5">
-                  {section.title && (
-                    <p className="ae-chrome-sidebar__section-label">
-                      {section.title}
-                    </p>
-                  )}
-                  {visibleItems.map((item) => (
-                    <div key={item.name}>
-                      <NavLink item={item} />
-                      {item.href === '/servers' && (
-                        <RecentServersNav
-                          items={recents}
-                          pathname={pathname}
-                          onNavigate={handleNavClick}
-                        />
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )
-            })}
-          </nav>
-
-          <div className="ae-chrome-sidebar__footer">
-            <div className="ae-chrome-sidebar__footer-tools flex items-center justify-between mb-2 px-2">
-              <SystemHealthIndicator />
-              <div className="ae-chrome-sidebar__footer-actions flex items-center gap-1">
-                  <GlobalJobsDrawer variant="sidebar" />
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
-                        <Link
-                          href="/docs"
-                          aria-label="Documentation"
-                          onClick={(e) => handleNavClick(e, '/docs')}
-                        >
-                          <BookOpen className="h-4 w-4" />
-                        </Link>
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>Documentation</TooltipContent>
-                  </Tooltip>
+                  <Boxes size={18} strokeWidth={1.5} aria-hidden="true" />
+                </ActionButton>
+              ) : undefined
+            }
+          />
+        }
+        mobileDock={<MobileDock items={dockItems} onNavigate={handleNavClick} />}
+        mobileNavSheet={
+          <MobileNavSheet
+            open={isMobileMenuOpen}
+            onClose={() => setIsMobileMenuOpen(false)}
+            title={siteName || PRODUCT_NAME_SHORT}
+            sections={sheetSections}
+            onNavigate={handleNavClick}
+            footer={
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                    Appearance
+                  </span>
                   <BugReporter variant="minimal" />
-                <ThemeToggle />
+                </div>
+                <ThemeToggle variant="segmented" />
               </div>
-            </div>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="ae-chrome-sidebar__user-btn w-full justify-start gap-3 px-3">
-                  <Avatar className="h-8 w-8">
-                    {user?.avatarUrl && <AvatarImage src={getAssetUrl(user.avatarUrl)} alt={user?.username || ''} />}
-                    <AvatarFallback>
-                      {user?.username?.[0]?.toUpperCase() || 'U'}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="ae-chrome-sidebar__label flex-1 text-left">
-                    <p className="text-sm font-medium">
-                      {user?.firstName && user?.lastName
-                        ? `${user.firstName} ${user.lastName}`
-                        : user?.firstName || user?.username || 'User'}
-                    </p>
-                    <p className="text-xs text-muted-foreground">{getUserRoleName(user)}</p>
-                  </div>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
-                <DropdownMenuLabel>My Account</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem asChild>
-                  <Link href="/account" onClick={(e) => handleNavClick(e, '/account')}>
-                    <User className="mr-2 h-4 w-4" />
-                    Account Settings
-                  </Link>
-                </DropdownMenuItem>
-                {showAdminAccess && (
-                  <DropdownMenuItem asChild>
-                    <Link href="/admin" onClick={(e) => handleNavClick(e, '/admin')}>
-                      <Settings className="mr-2 h-4 w-4" />
-                      System Configuration
-                    </Link>
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={handleLogout} className="text-destructive">
-                  <LogOut className="mr-2 h-4 w-4" />
-                  Logout
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </div>
-      </aside>
-
-      {isMobileMenuOpen && (
-        <button
-          type="button"
-          aria-label="Close navigation menu"
-          className="fixed inset-0 bg-black/50 z-30 lg:hidden border-0 p-0 cursor-default"
-          onClick={() => setIsMobileMenuOpen(false)}
-        />
-      )}
-
-      <main
-        className={cn(
-          'ae-chrome-main transition-[padding] duration-200',
-          compact ? 'lg:pl-[var(--chrome-sidebar-collapsed)]' : 'lg:pl-[var(--chrome-sidebar-width)]',
-        )}
+            }
+          />
+        }
       >
-        <div className="ae-chrome-main__content">{children}</div>
-      </main>
-    </div>
+        {children}
+      </VantageDeck>
     </TooltipProvider>
   )
 }

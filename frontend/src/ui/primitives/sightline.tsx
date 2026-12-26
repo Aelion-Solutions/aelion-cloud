@@ -1,8 +1,8 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 
-export type SightlineOrientation = 'horizontal' | 'vertical'
-export type SightlineTone = 'accent' | 'live' | 'warn' | 'fault' | 'active'
+export type SightlineOrientation = 'horizontal' | 'vertical' | 'status-line'
+export type SightlineTone = 'accent' | 'live' | 'warn' | 'fault' | 'active' | 'muted'
 
 export interface SightlineProps extends React.HTMLAttributes<HTMLSpanElement> {
   orientation?: SightlineOrientation
@@ -15,13 +15,20 @@ const TONE_BG: Record<SightlineTone, string> = {
   warn: 'bg-[var(--ae-status-warn)]',
   fault: 'bg-[var(--ae-status-fault)]',
   active: 'bg-[var(--ae-status-active)]',
+  muted: 'bg-[var(--ae-text-muted)]',
+}
+
+const ORIENTATION_CLASS: Record<SightlineOrientation, string> = {
+  horizontal: 'ae-sightline',
+  vertical: 'ae-sightline-vertical',
+  'status-line': 'ae-status-line',
 }
 
 /**
- * Precision inset rounded-cap active indicator for navigation anchors and ContextRail items.
- * - Horizontal: centered 16px x 2px rounded-full capsule inset inside bottom padding
- * - Vertical: centered 2px x 14px rounded-full capsule inset from row edges
- * Never clips against parent border radii.
+ * Hover-expanding rounded-cap Sightline indicator:
+ * - Horizontal: 14px x 2px rounded-full bar expanding via GPU scaleX(1.75) on hover/focus
+ * - Status-line: inset left 2px x 10px bar encoding status hue + hover (1.5x) / active (1.8x) expansion
+ * - Vertical: 2px x 14px vertical accent bar
  */
 export function Sightline({
   orientation = 'horizontal',
@@ -34,11 +41,8 @@ export function Sightline({
       aria-hidden="true"
       data-slot="sightline"
       data-orientation={orientation}
-      className={cn(
-        orientation === 'horizontal' ? 'ae-sightline' : 'ae-sightline-vertical',
-        TONE_BG[tone],
-        className,
-      )}
+      data-tone={tone}
+      className={cn(ORIENTATION_CLASS[orientation], TONE_BG[tone], className)}
       {...props}
     />
   )

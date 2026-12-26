@@ -1,27 +1,69 @@
-/* Aelion Vantage — Precision Indicator, Console Instrument, & Accessibility Guarantees */
+/* Aelion Vantage V2 — Hover-Expanding Sightline, Status-Line Rows, Console Instrument & Accessibility */
 
-/* Precision Sightline indicator: mathematically inset rounded-cap capsule (zero clip-path chamfers) */
+/* Precision Horizontal Sightline: 14px x 2px rounded-full bar expanding via GPU scaleX(1.75) */
 .ae-sightline {
   display: block;
-  width: 16px;
+  width: 14px;
   height: 2px;
   border-radius: var(--ae-radius-full);
   background-color: var(--ae-accent);
+  transform: scaleX(1);
+  transform-origin: center;
+  transition: transform var(--ae-duration-fast) var(--ae-ease), opacity var(--ae-duration-fast) var(--ae-ease);
   pointer-events: none;
   flex-shrink: 0;
+  will-change: transform;
 }
 
+.ae-sightline-host:hover .ae-sightline,
+.ae-sightline-host:focus-visible .ae-sightline {
+  transform: scaleX(1.75);
+}
+
+/* Generic Vertical Sightline */
 .ae-sightline-vertical {
   display: block;
   width: 2px;
   height: 14px;
   border-radius: var(--ae-radius-full);
   background-color: var(--ae-accent);
+  transform: scaleY(1);
+  transform-origin: center;
+  transition: transform var(--ae-duration-fast) var(--ae-ease), opacity var(--ae-duration-fast) var(--ae-ease);
   pointer-events: none;
   flex-shrink: 0;
+  will-change: transform;
 }
 
-/* Live Console Instrument — permanently obsidian (#0D0E12) in both Light & Dark */
+/* Semantic Inset Left Vertical Status-Line (replaces redundant status dots on server/rail rows)
+ * Resting: 10px (1x) -> Hover/Focus: 15px (scaleY 1.5) -> Active/Selected: 18px (scaleY 1.8)
+ */
+.ae-status-line {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  width: 2px;
+  height: 10px;
+  border-radius: var(--ae-radius-full);
+  background-color: var(--ae-text-muted);
+  transform: translateY(-50%) scaleY(1);
+  transform-origin: center;
+  transition: transform var(--ae-duration-fast) var(--ae-ease);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.ae-status-row:hover .ae-status-line,
+.ae-status-row:focus-visible .ae-status-line {
+  transform: translateY(-50%) scaleY(1.5);
+}
+
+.ae-status-row[data-active="true"] .ae-status-line,
+.ae-status-row[aria-current="page"] .ae-status-line {
+  transform: translateY(-50%) scaleY(1.8);
+}
+
+/* Live Console Instrument — Chalk Slate in Light, Obsidian in Dark, or Obsidian via [data-console-theme="dark"] */
 .ae-console-well {
   background-color: var(--ae-bg-console);
   color: var(--ae-console-text);
@@ -29,6 +71,19 @@
   font-size: var(--ae-type-console);
   line-height: var(--ae-leading-console);
   font-variant-numeric: tabular-nums;
+}
+
+/* Neutral Row Actions (preserves <2% Iris quarantine) */
+.ae-row-action {
+  color: var(--ae-text-secondary);
+  font-weight: 500;
+  border-radius: var(--ae-radius-xs);
+  transition: color var(--ae-duration-fast) var(--ae-ease), background-color var(--ae-duration-fast) var(--ae-ease);
+}
+
+.ae-row-action:hover {
+  color: var(--ae-text-primary);
+  background-color: var(--ae-bg-elevated);
 }
 
 /* Crisp pixelated Minecraft voxel player head */
@@ -54,7 +109,7 @@
   }
 }
 
-/* Universal keyboard focus indicator */
+/* Universal keyboard focus indicator — uniform 2px offset preserves borders (including danger-outline crimson) */
 :where(
   a[href],
   button,
@@ -75,8 +130,8 @@
   outline-offset: var(--ae-focus-offset);
 }
 
-/* Coarse pointer (touch) 44x44px minimum hit-target guarantee */
-@media (pointer: coarse) {
+/* Touch / mobile 44x44px minimum hit-target guarantee */
+@media (pointer: coarse), (max-width: 1023px) {
   .ae-hit-target {
     min-height: 44px;
     min-width: 44px;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { LayoutSidebar } from '@/components/layout/layout-sidebar'
 import { ConnectionMonitor } from '@/components/connection-status'
 import { useAuthStore } from '@/stores/auth'
@@ -50,7 +50,8 @@ describe('LayoutSidebar, ConnectionMonitor, and AuthStore uncovered branches', (
     )
 
     // Clicking a nav link while unsaved changes exist prevents navigation
-    const serversLink = screen.getByRole('link', { name: /Servers/i })
+    const primaryNav = screen.getByRole('navigation', { name: 'Primary navigation' })
+    const serversLink = within(primaryNav).getByRole('link', { name: /Servers/i })
     const clickEv = new MouseEvent('click', { bubbles: true, cancelable: true })
     serversLink.dispatchEvent(clickEv)
     expect(clickEv.defaultPrevented).toBe(true)
@@ -59,13 +60,10 @@ describe('LayoutSidebar, ConnectionMonitor, and AuthStore uncovered branches', (
     useUnsavedChangesStore.getState().clearUnsavedChanges()
     fireEvent.click(serversLink)
 
-    // Open user menu and click Logout -> calls logout and pushes /login
-    const userTrigger = screen
-      .getAllByText(testAdmin.username)
-      .map((el) => el.closest('button'))
-      .find((btn): btn is HTMLButtonElement => btn !== null)!
+    // Open account menu and click Sign out -> calls logout and pushes /login
+    const userTrigger = screen.getByRole('button', { name: new RegExp(testAdmin.username, 'i') })
     fireEvent.pointerDown(userTrigger, { button: 0, ctrlKey: false })
-    const logoutItem = await screen.findByRole('menuitem', { name: /Logout/i })
+    const logoutItem = await screen.findByRole('menuitem', { name: /Sign out/i })
     fireEvent.click(logoutItem)
 
     await waitFor(() => {

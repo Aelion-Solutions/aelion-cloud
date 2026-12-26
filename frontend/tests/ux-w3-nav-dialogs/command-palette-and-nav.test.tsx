@@ -3,7 +3,6 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { QueryClient } from '@tanstack/react-query'
 import { CommandPalette, openCommandPalette } from '@/components/layout/command-palette'
 import { LayoutSidebar } from '@/components/layout/layout-sidebar'
-import { useUILayoutStore } from '@/stores/ui-layout'
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes'
 import { renderWithProviders } from '../utils/render'
 import { seedAuthUser } from '../utils/auth'
@@ -25,19 +24,18 @@ vi.mock('next-themes', () => ({
   }),
 }))
 
-describe('Sidebar discoverability, labeled Administration nav, and CommandPalette', () => {
+describe('HorizonBar discoverability, Administration nav, and CommandPalette with PlayerHead', () => {
   const { navigationMocks } = getTestMocks()
 
   beforeEach(() => {
     vi.clearAllMocks()
     ensureRadixDomMocks()
     themeMocks.resolvedTheme = 'dark'
-    useUILayoutStore.setState({ compact: false })
     useUnsavedChangesStore.getState().clearUnsavedChanges()
     seedAuthUser(testAdmin)
   })
 
-  it('shows labeled Administration nav under Management, removes footer icon-only wrench, and opens palette from Search button', async () => {
+  it('shows Administration nav link in HorizonBar and opens CommandPalette from Search button', async () => {
     renderWithProviders(
       <>
         <LayoutSidebar>
@@ -47,18 +45,16 @@ describe('Sidebar discoverability, labeled Administration nav, and CommandPalett
       </>,
     )
 
-    // Labeled Administration link exists once inside nav (not duplicated in footer tools)
     const adminLinks = screen.getAllByRole('link', { name: 'Administration' })
     expect(adminLinks).toHaveLength(1)
     expect(adminLinks[0]).toHaveAttribute('href', '/admin')
 
-    // Search trigger button opens the Command Palette
     const searchBtn = screen.getByRole('button', { name: 'Search (Cmd+K)' })
     expect(searchBtn).toBeInTheDocument()
     fireEvent.click(searchBtn)
 
     expect(
-      await screen.findByPlaceholderText(/Jump to page, server, node, admin tab, or action/i),
+      await screen.findByPlaceholderText(/Search pages, players, servers, nodes, or actions/i),
     ).toBeInTheDocument()
   })
 
@@ -81,7 +77,7 @@ describe('Sidebar discoverability, labeled Administration nav, and CommandPalett
     expect(screen.getByRole('link', { name: 'Administration' })).toHaveAttribute('href', '/admin')
   })
 
-  it('opens with Ctrl+K / Cmd+K, indexes live cached entities & admin tabs, navigates, and toggles theme', async () => {
+  it('opens with Ctrl+K / Cmd+K, indexes live cached entities & players with 20px PlayerHead, navigates, and toggles theme', async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -97,31 +93,45 @@ describe('Sidebar discoverability, labeled Administration nav, and CommandPalett
     queryClient.setQueryData(['templates'], [
       { id: 'tpl-paper', name: 'Paper Base', type: 'java' },
     ])
+    queryClient.setQueryData(['players'], {
+      total: 1,
+      players: [
+        {
+          uuid: '550e8400-e29b-41d4-a716-446655440000',
+          username: 'AlexPvP',
+          serverId: 'srv-lobby',
+          serverName: 'Lobby-01',
+          pingMs: 24,
+        },
+      ],
+    })
 
     renderWithProviders(<CommandPalette />, { queryClient })
 
-    // Open via Ctrl+K
     fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
     expect(await screen.findByText('Lobby-01')).toBeInTheDocument()
     expect(screen.getByText('EU-West-01')).toBeInTheDocument()
     expect(screen.getByText('Skywars Pool')).toBeInTheDocument()
     expect(screen.getByText('Paper Base')).toBeInTheDocument()
+    expect(screen.getByText('AlexPvP')).toBeInTheDocument()
     expect(screen.getByText('Administration: Plugins')).toBeInTheDocument()
 
-    // Navigate to a cached server
+    // Player search result renders crisp 20px PlayerHead voxel avatar
+    const playerHead = document.querySelector('[data-slot="player-head"]')
+    expect(playerHead).not.toBeNull()
+    expect(playerHead).toHaveAttribute('width', '20')
+
     fireEvent.click(screen.getByText('Lobby-01'))
     await waitFor(() => {
       expect(navigationMocks.push).toHaveBeenCalledWith('/servers/srv-lobby')
     })
 
-    // Reopen via Cmd+K and navigate to a cached node
     fireEvent.keyDown(document, { key: 'k', metaKey: true })
     fireEvent.click(await screen.findByText('EU-West-01'))
     await waitFor(() => {
       expect(navigationMocks.push).toHaveBeenCalledWith('/nodes/node-eu')
     })
 
-    // Reopen via helper and navigate to a group
     act(() => {
       openCommandPalette()
     })
@@ -130,7 +140,6 @@ describe('Sidebar discoverability, labeled Administration nav, and CommandPalett
       expect(navigationMocks.push).toHaveBeenCalledWith('/servers?groupId=grp-sky')
     })
 
-    // Reopen and navigate to an Admin tab deep link
     act(() => {
       openCommandPalette()
     })
@@ -139,14 +148,12 @@ describe('Sidebar discoverability, labeled Administration nav, and CommandPalett
       expect(navigationMocks.push).toHaveBeenCalledWith('/admin?tab=plugins')
     })
 
-    // Reopen and toggle theme
     act(() => {
       openCommandPalette()
     })
     fireEvent.click(await screen.findByText('Toggle Theme'))
     expect(themeMocks.setTheme).toHaveBeenCalledWith('light')
 
-    // Exercise navigation item, template item, Documentation, and Account Settings
     act(() => {
       openCommandPalette()
     })
@@ -172,23 +179,6 @@ describe('Sidebar discoverability, labeled Administration nav, and CommandPalett
     expect(navigationMocks.push).toHaveBeenCalledWith('/account')
   })
 
-  it('opens CommandPalette from compact sidebar Search button', async () => {
-    useUILayoutStore.setState({ compact: true })
-    renderWithProviders(
-      <>
-        <LayoutSidebar>
-          <div>Compact body</div>
-        </LayoutSidebar>
-        <CommandPalette />
-      </>,
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Search (Cmd+K)' }))
-    expect(
-      await screen.findByPlaceholderText(/Jump to page, server, node, admin tab, or action/i),
-    ).toBeInTheDocument()
-  })
-
   it('strictly enforces RBAC filtering and unsaved-changes guard in CommandPalette', async () => {
     seedAuthUser({ ...testUser, permissions: ['servers.read'] })
     const queryClient = new QueryClient({
@@ -210,7 +200,6 @@ describe('Sidebar discoverability, labeled Administration nav, and CommandPalett
     expect(screen.queryByText('HiddenTemplate')).not.toBeInTheDocument()
     expect(screen.queryByText('Administration: Plugins')).not.toBeInTheDocument()
 
-    // Unsaved changes guard prevents navigation
     useUnsavedChangesStore.getState().setUnsavedChanges(true, ['Branding'])
     fireEvent.click(screen.getByText('AllowedServer'))
     expect(navigationMocks.push).not.toHaveBeenCalled()

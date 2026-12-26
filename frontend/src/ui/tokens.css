@@ -1,5 +1,6 @@
-/* Aelion Vantage — Canonical Design System Tokens (178/178 WCAG 2.1 Verified)
+/* Aelion Vantage V2 — Canonical Design System Tokens (180+ WCAG 2.1 Verified)
  * Quarantined Aelion Iris accent (<2% viewport budget) + Neutral Obsidian / Chalk-Slate surfaces.
+ * Harmonized Chalk Slate Light Console + optional [data-console-theme="dark"] Obsidian override.
  */
 
 :root {
@@ -8,25 +9,33 @@
   --ae-bg-canvas: #F4F5F8;
   --ae-bg-surface: #FFFFFF;
   --ae-bg-elevated: #ECEEF3;
+  --ae-bg-hover: #F5F6FA;
   --ae-bg-overlay: #FFFFFF;
-  --ae-bg-chrome: rgba(244, 245, 248, 0.86);
-  --ae-bg-console: #0D0E12;
+  --ae-bg-chrome: rgba(244, 245, 248, 0.88);
+  --ae-bg-console: #F6F7FA;
+  --ae-bg-console-header: #ECEEF3;
 
   /* Ink — Light */
   --ae-text-primary: #14161B;
   --ae-text-secondary: #494E5B;
-  --ae-text-muted: #575D6C;
+  --ae-text-muted: #525866;
+  --ae-text-placeholder: #5E6575;
 
   /* Borders — Light */
   --ae-border-subtle: rgba(20, 22, 27, 0.08);
   --ae-border-control: #747B8C;
+  --ae-border-control-hover: #525866;
 
   /* Primary Action (Quiet Neutral Ink) — Light */
   --ae-action-primary-bg: #181A20;
+  --ae-action-primary-hover: #2A2E38;
+  --ae-action-primary-active: #0E1015;
   --ae-action-primary-fg: #FFFFFF;
+  --ae-bar-neutral: #575E6E;
 
   /* Brand Accent — Quarantined Aelion Iris (<2% viewport budget) — Light */
   --ae-accent: #5835C4;
+  --ae-accent-hover: #4728A8;
   --ae-accent-fg: #FFFFFF;
   --ae-accent-soft: #F1EEFC;
   --ae-accent-soft-fg: #4828A8;
@@ -42,6 +51,7 @@
 
   --ae-status-fault: #C22930;
   --ae-status-fault-btn: #C22930;
+  --ae-status-fault-btn-hover: #A81F26;
   --ae-status-fault-btn-fg: #FFFFFF;
   --ae-status-fault-soft: #FDECEC;
   --ae-status-fault-soft-fg: #B02127;
@@ -50,14 +60,18 @@
   --ae-status-active-soft: #EAF2FC;
   --ae-status-active-soft-fg: #16518C;
 
-  /* Console Instrument Well (Always Obsidian #0D0E12 in Light & Dark) */
-  --ae-console-bg: #0D0E12;
-  --ae-console-text: #E6E9F0;
-  --ae-console-ts: #8C93A3;
-  --ae-console-info: #6BB5FF;
-  --ae-console-warn: #E8AE42;
-  --ae-console-err: #F57378;
-  --ae-console-ok: #52CA90;
+  /* Harmonized Chalk Slate Console (Light Mode Default) */
+  --ae-console-bg: #F6F7FA;
+  --ae-console-surface: #ECEEF3;
+  --ae-console-presence: #F1F3F7;
+  --ae-console-chip: #FFFFFF;
+  --ae-console-border: rgba(20, 22, 27, 0.10);
+  --ae-console-text: #181B22;
+  --ae-console-ts: #525866;
+  --ae-console-info: #1B5FA3;
+  --ae-console-warn: #945600;
+  --ae-console-err: #C22930;
+  --ae-console-ok: #157347;
 
   /* Nested Radii (Strict Geometry: 16 -> 12 -> 10 -> 6 -> 4 -> 9999) */
   --ae-radius-lg: 16px;
@@ -115,25 +129,33 @@
   --ae-bg-canvas: #111318;
   --ae-bg-surface: #181B22;
   --ae-bg-elevated: #222630;
+  --ae-bg-hover: #1D212A;
   --ae-bg-overlay: #1C1F27;
-  --ae-bg-chrome: rgba(17, 19, 24, 0.86);
+  --ae-bg-chrome: rgba(17, 19, 24, 0.88);
   --ae-bg-console: #0D0E12;
+  --ae-bg-console-header: #13151B;
 
-  /* Ink — Dark */
+  /* Ink — Dark (brightened AA/AAA timestamps, placeholders, chart axes) */
   --ae-text-primary: #EDEFF4;
-  --ae-text-secondary: #A6ACB9;
-  --ae-text-muted: #8E95A5;
+  --ae-text-secondary: #B0B7C5;
+  --ae-text-muted: #949CAE;
+  --ae-text-placeholder: #9098AA;
 
   /* Borders — Dark */
   --ae-border-subtle: rgba(237, 239, 244, 0.08);
   --ae-border-control: #6D7588;
+  --ae-border-control-hover: #8C95A9;
 
-  /* Primary Action — Dark */
-  --ae-action-primary-bg: #EDEFF4;
+  /* Primary Action — Dark (distinct tonal hover/active delta) */
+  --ae-action-primary-bg: #E4E7EE;
+  --ae-action-primary-hover: #FFFFFF;
+  --ae-action-primary-active: #CFD5E0;
   --ae-action-primary-fg: #111318;
+  --ae-bar-neutral: #8B93A6;
 
   /* Brand Accent — Quarantined Aelion Iris — Dark */
   --ae-accent: #A98FFF;
+  --ae-accent-hover: #BEA9FF;
   --ae-accent-fg: #111318;
   --ae-accent-soft: #25203A;
   --ae-accent-soft-fg: #C4B3FF;
@@ -149,6 +171,7 @@
 
   --ae-status-fault: #F26B70;
   --ae-status-fault-btn: #B8252C;
+  --ae-status-fault-btn-hover: #CF2D35;
   --ae-status-fault-btn-fg: #FFFFFF;
   --ae-status-fault-soft: #2E181A;
   --ae-status-fault-soft-fg: #F9868B;
@@ -156,6 +179,41 @@
   --ae-status-active: #68AFFA;
   --ae-status-active-soft: #162333;
   --ae-status-active-soft-fg: #85C0FF;
+
+  /* Obsidian Console Instrument (Dark Mode Default) */
+  --ae-console-bg: #0D0E12;
+  --ae-console-surface: #13151B;
+  --ae-console-presence: #101217;
+  --ae-console-chip: #181B22;
+  --ae-console-border: rgba(237, 239, 244, 0.10);
+  --ae-console-text: #E8EBF2;
+  --ae-console-ts: #98A0B2;
+  --ae-console-info: #70B8FF;
+  --ae-console-warn: #ECB54C;
+  --ae-console-err: #F67A7F;
+  --ae-console-ok: #58CF96;
+}
+
+/* Optional Obsidian Console override inside Light Mode via data-console-theme="dark" */
+[data-console-theme="dark"] {
+  --ae-bg-console: #0D0E12;
+  --ae-bg-console-header: #13151B;
+  --ae-console-bg: #0D0E12;
+  --ae-console-surface: #13151B;
+  --ae-console-presence: #101217;
+  --ae-console-chip: #181B22;
+  --ae-console-border: rgba(237, 239, 244, 0.10);
+  --ae-console-text: #E8EBF2;
+  --ae-console-ts: #98A0B2;
+  --ae-console-info: #70B8FF;
+  --ae-console-warn: #ECB54C;
+  --ae-console-err: #F67A7F;
+  --ae-console-ok: #58CF96;
+  --ae-text-placeholder: #9098AA;
+  --ae-action-primary-bg: #E4E7EE;
+  --ae-action-primary-hover: #FFFFFF;
+  --ae-action-primary-active: #CFD5E0;
+  --ae-action-primary-fg: #111318;
 }
 
 @media (max-width: 1023px) {
@@ -173,22 +231,39 @@
     --ae-bg-canvas: #F4F5F8;
     --ae-bg-surface: #FFFFFF;
     --ae-bg-elevated: #E6E9EF;
+    --ae-bg-hover: #E2E5EC;
     --ae-bg-overlay: #FFFFFF;
     --ae-bg-chrome: #FFFFFF;
-    --ae-bg-console: #000000;
-    --ae-console-bg: #000000;
+    --ae-bg-console: #FFFFFF;
+    --ae-bg-console-header: #E2E5EC;
+    --ae-console-bg: #FFFFFF;
+    --ae-console-surface: #E2E5EC;
+    --ae-console-presence: #ECEEF3;
+    --ae-console-chip: #FFFFFF;
+    --ae-console-border: #404552;
+    --ae-console-text: #000000;
+    --ae-console-ts: #24272F;
+    --ae-console-info: #11477F;
+    --ae-console-warn: #734200;
+    --ae-console-err: #9E171D;
+    --ae-console-ok: #0D5734;
 
     --ae-text-primary: #000000;
     --ae-text-secondary: #24272F;
     --ae-text-muted: #404552;
+    --ae-text-placeholder: #404552;
 
     --ae-border-subtle: #404552;
     --ae-border-control: #404552;
+    --ae-border-control-hover: #000000;
 
     --ae-action-primary-bg: #000000;
+    --ae-action-primary-hover: #1C1F27;
+    --ae-action-primary-active: #000000;
     --ae-action-primary-fg: #FFFFFF;
 
     --ae-accent: #4120A3;
+    --ae-accent-hover: #321682;
     --ae-accent-fg: #FFFFFF;
     --ae-accent-soft: #E6DFFA;
     --ae-accent-soft-fg: #341787;
@@ -203,6 +278,7 @@
 
     --ae-status-fault: #9E171D;
     --ae-status-fault-btn: #9E171D;
+    --ae-status-fault-btn-hover: #7D1116;
     --ae-status-fault-btn-fg: #FFFFFF;
     --ae-status-fault-soft: #FADADB;
     --ae-status-fault-soft-fg: #871217;
@@ -212,27 +288,48 @@
     --ae-status-active-soft-fg: #0D3A69;
   }
 
+  .dark,
+  [data-console-theme="dark"] {
+    --ae-bg-console: #000000;
+    --ae-bg-console-header: #0A0B0E;
+    --ae-console-bg: #000000;
+    --ae-console-surface: #0A0B0E;
+    --ae-console-presence: #0A0B0E;
+    --ae-console-chip: #16181F;
+    --ae-console-border: #9299AA;
+    --ae-console-text: #FFFFFF;
+    --ae-console-ts: #B6BCCB;
+    --ae-console-info: #8CC4FF;
+    --ae-console-warn: #F4BE58;
+    --ae-console-err: #FF8A8E;
+    --ae-console-ok: #6CD9A4;
+  }
+
   .dark {
     --ae-bg-recessed: #000000;
     --ae-bg-canvas: #050608;
     --ae-bg-surface: #0A0B0E;
     --ae-bg-elevated: #16181F;
+    --ae-bg-hover: #16181F;
     --ae-bg-overlay: #0A0B0E;
     --ae-bg-chrome: #0A0B0E;
-    --ae-bg-console: #000000;
-    --ae-console-bg: #000000;
 
     --ae-text-primary: #FFFFFF;
     --ae-text-secondary: #D8DCE6;
     --ae-text-muted: #B6BCCB;
+    --ae-text-placeholder: #B6BCCB;
 
     --ae-border-subtle: #9299AA;
     --ae-border-control: #9299AA;
+    --ae-border-control-hover: #FFFFFF;
 
     --ae-action-primary-bg: #FFFFFF;
+    --ae-action-primary-hover: #E6E9EF;
+    --ae-action-primary-active: #CFD5E0;
     --ae-action-primary-fg: #000000;
 
     --ae-accent: #C4B3FF;
+    --ae-accent-hover: #DDD2FF;
     --ae-accent-fg: #050608;
     --ae-accent-soft: #2C244A;
     --ae-accent-soft-fg: #D7CBFF;
@@ -247,6 +344,7 @@
 
     --ae-status-fault: #FF8A8E;
     --ae-status-fault-btn: #A81E24;
+    --ae-status-fault-btn-hover: #C22930;
     --ae-status-fault-btn-fg: #FFFFFF;
     --ae-status-fault-soft: #3B181B;
     --ae-status-fault-soft-fg: #FFA8AB;

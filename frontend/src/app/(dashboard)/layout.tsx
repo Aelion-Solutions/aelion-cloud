@@ -12,6 +12,7 @@ import { DashboardShellSkeleton } from '@/components/layout/dashboard-shell-skel
 import { useDashboardPanelSync } from '@/hooks/use-dashboard-panel-sync'
 import { useJobsPanelSync } from '@/hooks/use-jobs-panel-sync'
 import { api } from '@/lib/api'
+import { VantageDeckProvider } from '@/ui'
 
 export default function DashboardLayout({
   children,
@@ -55,31 +56,25 @@ export default function DashboardLayout({
   }, [router])
 
   useEffect(() => {
-    // Only redirect after hydration is complete and auth state is ready
     if (!setupChecked) return
     if (isHydrated && isReady && !isAuthenticated) {
-      // Redirect to login with the current path as redirect destination
       const redirectPath = pathname !== '/dashboard' ? pathname : ''
-      const loginUrl = redirectPath 
+      const loginUrl = redirectPath
         ? `/login?redirect=${encodeURIComponent(redirectPath)}&reason=unauthorized`
         : '/login?reason=unauthorized'
       router.push(loginUrl)
     }
   }, [isAuthenticated, isHydrated, isReady, router, pathname, setupChecked])
 
-  // Enforce 2FA setup if required (admin has enabled enforcement)
-  // Allow access to account page so user can set up 2FA
   useEffect(() => {
     if (!setupChecked) return
     if (isHydrated && isReady && isAuthenticated && requiresTwoFactorSetup) {
-      // Only redirect if not already on account page
       if (!pathname.startsWith('/account')) {
         router.push('/account?tab=security&setup2fa=true')
       }
     }
   }, [isAuthenticated, isHydrated, isReady, requiresTwoFactorSetup, router, pathname, setupChecked])
 
-  // Show loading state while hydrating
   if (!setupChecked || !isHydrated || !isReady || !mounted) {
     return <DashboardShellSkeleton />
   }
@@ -89,11 +84,11 @@ export default function DashboardLayout({
   }
 
   return (
-    <>
+    <VantageDeckProvider>
       <LayoutSidebar>
         <Suspense fallback={null}>{children}</Suspense>
       </LayoutSidebar>
       <CommandPalette />
-    </>
+    </VantageDeckProvider>
   )
 }

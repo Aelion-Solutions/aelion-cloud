@@ -22,7 +22,7 @@ export interface TextAreaFieldProps
     Omit<BaseFieldProps, 'leadingAdornment' | 'trailingAdornment'> {}
 
 const CONTROL_BASE =
-  'w-full rounded-[var(--ae-radius-sm)] border bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] placeholder:text-[var(--ae-text-muted)] ' +
+  'w-full rounded-[var(--ae-radius-sm)] border bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] placeholder:text-[var(--ae-text-placeholder)] ' +
   'transition-[color,background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] ' +
   'disabled:cursor-not-allowed disabled:opacity-50'
 

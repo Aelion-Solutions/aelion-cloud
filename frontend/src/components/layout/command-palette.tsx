@@ -7,7 +7,6 @@ import { useTheme } from 'next-themes'
 import {
   BookOpen,
   FileCode,
-  Gamepad2,
   Layers,
   Moon,
   Network,
@@ -23,9 +22,10 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandPlayerItem,
   CommandSeparator,
   CommandShortcut,
-} from '@/components/ui/command'
+} from '@/ui'
 import {
   canAccessNavItem,
   getAccessibleAdminTabs,
@@ -204,8 +204,7 @@ export function CommandPalette() {
     if (!open || !queryClient || !canReadServers) return
     const existing = queryClient.getQueryState(['players'])
     const isFresh =
-      existing?.data !== undefined &&
-      Date.now() - (existing.dataUpdatedAt ?? 0) < 10_000
+      existing?.data !== undefined && Date.now() - (existing.dataUpdatedAt ?? 0) < 10_000
     if (isFresh || existing?.fetchStatus === 'fetching') return
 
     void queryClient
@@ -257,13 +256,13 @@ export function CommandPalette() {
       open={open}
       onOpenChange={setOpen}
       title="Command Palette"
-      description="Jump to pages, players, servers, nodes, groups, templates, or quick actions."
+      description="Jump to pages, players, servers, nodes, groups, templates, or quick actions"
     >
-      <CommandInput placeholder="Jump to page, server, node, admin tab, or action (or search players)..." />
+      <CommandInput placeholder="Search pages, players, servers, nodes, or actions" />
       <CommandList>
-        <CommandEmpty>No matching results found.</CommandEmpty>
+        <CommandEmpty>No matching results found</CommandEmpty>
 
-        {navItems.length > 0 && (
+        {navItems.length > 0 ? (
           <CommandGroup heading="Navigation">
             {navItems.map((item) => {
               const Icon = item.icon
@@ -273,35 +272,30 @@ export function CommandPalette() {
                   value={`nav ${item.name} ${item.href}`}
                   onSelect={() => navigate(item.href)}
                 >
-                  <Icon className="h-4 w-4" />
+                  <Icon size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
                   <span>{item.name}</span>
                 </CommandItem>
               )
             })}
           </CommandGroup>
-        )}
+        ) : null}
 
-        {cachedEntities.players.length > 0 && (
+        {cachedEntities.players.length > 0 ? (
           <>
             <CommandSeparator />
             <CommandGroup heading="Players">
               {cachedEntities.players.flatMap((player) => {
                 const items = [
-                  <CommandItem
+                  <CommandPlayerItem
                     key={`player-${player.uuid}`}
+                    uuid={player.uuid}
+                    username={player.username}
+                    subtitle={player.subtitle}
                     value={`player ${player.username} ${player.uuid} ${player.subtitle ?? ''}`}
                     onSelect={() =>
                       navigate(`/players?search=${encodeURIComponent(player.username)}`)
                     }
-                  >
-                    <Gamepad2 className="h-4 w-4" />
-                    <span className="truncate">{player.username}</span>
-                    {player.subtitle && (
-                      <span className="ml-auto text-xs text-muted-foreground truncate">
-                        {player.subtitle}
-                      </span>
-                    )}
-                  </CommandItem>,
+                  />,
                 ]
                 if (player.serverId && player.serverName) {
                   items.push(
@@ -310,11 +304,11 @@ export function CommandPalette() {
                       value={`player server ${player.username} ${player.serverName} ${player.serverId}`}
                       onSelect={() => navigate(`/servers/${player.serverId}`)}
                     >
-                      <Server className="h-4 w-4" />
+                      <Server size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
                       <span className="truncate">
                         {player.username} → {player.serverName}
                       </span>
-                      <span className="ml-auto text-xs text-muted-foreground truncate">
+                      <span className="ml-auto truncate text-[0.75rem] text-[var(--ae-text-muted)]">
                         Open server
                       </span>
                     </CommandItem>,
@@ -324,9 +318,9 @@ export function CommandPalette() {
               })}
             </CommandGroup>
           </>
-        )}
+        ) : null}
 
-        {cachedEntities.servers.length > 0 && (
+        {cachedEntities.servers.length > 0 ? (
           <>
             <CommandSeparator />
             <CommandGroup heading="Servers">
@@ -336,20 +330,20 @@ export function CommandPalette() {
                   value={`server ${server.name} ${server.id} ${server.subtitle ?? ''}`}
                   onSelect={() => navigate(`/servers/${server.id}`)}
                 >
-                  <Server className="h-4 w-4" />
+                  <Server size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
                   <span className="truncate">{server.name}</span>
-                  {server.subtitle && (
-                    <span className="ml-auto text-xs text-muted-foreground truncate">
+                  {server.subtitle ? (
+                    <span className="ml-auto truncate font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
                       {server.subtitle}
                     </span>
-                  )}
+                  ) : null}
                 </CommandItem>
               ))}
             </CommandGroup>
           </>
-        )}
+        ) : null}
 
-        {cachedEntities.nodes.length > 0 && (
+        {cachedEntities.nodes.length > 0 ? (
           <>
             <CommandSeparator />
             <CommandGroup heading="Nodes">
@@ -359,20 +353,20 @@ export function CommandPalette() {
                   value={`node ${node.name} ${node.id} ${node.subtitle ?? ''}`}
                   onSelect={() => navigate(`/nodes/${node.id}`)}
                 >
-                  <Network className="h-4 w-4" />
+                  <Network size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
                   <span className="truncate">{node.name}</span>
-                  {node.subtitle && (
-                    <span className="ml-auto text-xs text-muted-foreground truncate">
+                  {node.subtitle ? (
+                    <span className="ml-auto truncate font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
                       {node.subtitle}
                     </span>
-                  )}
+                  ) : null}
                 </CommandItem>
               ))}
             </CommandGroup>
           </>
-        )}
+        ) : null}
 
-        {cachedEntities.groups.length > 0 && (
+        {cachedEntities.groups.length > 0 ? (
           <>
             <CommandSeparator />
             <CommandGroup heading="Game Server Groups">
@@ -382,20 +376,20 @@ export function CommandPalette() {
                   value={`group ${group.name} ${group.id} ${group.subtitle ?? ''}`}
                   onSelect={() => navigate(`/servers?groupId=${encodeURIComponent(group.id)}`)}
                 >
-                  <Layers className="h-4 w-4" />
+                  <Layers size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
                   <span className="truncate">{group.name}</span>
-                  {group.subtitle && (
-                    <span className="ml-auto text-xs text-muted-foreground truncate">
+                  {group.subtitle ? (
+                    <span className="ml-auto truncate text-[0.75rem] text-[var(--ae-text-muted)]">
                       {group.subtitle}
                     </span>
-                  )}
+                  ) : null}
                 </CommandItem>
               ))}
             </CommandGroup>
           </>
-        )}
+        ) : null}
 
-        {cachedEntities.templates.length > 0 && (
+        {cachedEntities.templates.length > 0 ? (
           <>
             <CommandSeparator />
             <CommandGroup heading="Templates">
@@ -405,20 +399,20 @@ export function CommandPalette() {
                   value={`template ${template.name} ${template.id} ${template.subtitle ?? ''}`}
                   onSelect={() => navigate('/templates')}
                 >
-                  <FileCode className="h-4 w-4" />
+                  <FileCode size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
                   <span className="truncate">{template.name}</span>
-                  {template.subtitle && (
-                    <span className="ml-auto text-xs text-muted-foreground truncate">
+                  {template.subtitle ? (
+                    <span className="ml-auto truncate text-[0.75rem] text-[var(--ae-text-muted)]">
                       {template.subtitle}
                     </span>
-                  )}
+                  ) : null}
                 </CommandItem>
               ))}
             </CommandGroup>
           </>
-        )}
+        ) : null}
 
-        {adminTabs.length > 0 && (
+        {adminTabs.length > 0 ? (
           <>
             <CommandSeparator />
             <CommandGroup heading="Administration">
@@ -428,13 +422,13 @@ export function CommandPalette() {
                   value={`admin administration ${tab.label} ${tab.id}`}
                   onSelect={() => navigate(`/admin?tab=${encodeURIComponent(tab.id)}`)}
                 >
-                  <Wrench className="h-4 w-4" />
+                  <Wrench size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
                   <span>Administration: {tab.label}</span>
                 </CommandItem>
               ))}
             </CommandGroup>
           </>
-        )}
+        ) : null}
 
         <CommandSeparator />
         <CommandGroup heading="Quick Actions">
@@ -443,9 +437,9 @@ export function CommandPalette() {
             onSelect={handleToggleTheme}
           >
             {resolvedTheme === 'dark' ? (
-              <Sun className="h-4 w-4" />
+              <Sun size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
             ) : (
-              <Moon className="h-4 w-4" />
+              <Moon size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
             )}
             <span>Toggle Theme</span>
             <CommandShortcut>{nextTheme === 'dark' ? 'Dark' : 'Light'}</CommandShortcut>
@@ -454,14 +448,14 @@ export function CommandPalette() {
             value="action documentation docs help guide"
             onSelect={() => navigate('/docs')}
           >
-            <BookOpen className="h-4 w-4" />
+            <BookOpen size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
             <span>Documentation</span>
           </CommandItem>
           <CommandItem
             value="action account settings profile security 2fa api keys"
             onSelect={() => navigate('/account')}
           >
-            <User className="h-4 w-4" />
+            <User size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
             <span>Account Settings</span>
           </CommandItem>
         </CommandGroup>

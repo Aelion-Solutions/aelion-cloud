@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronsDownUp, ChevronsUpDown, Search } from 'lucide-react'
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '@/components/ui/accordion'
+import { ActionButton, CheckboxControl, Field, Tag } from '@/ui'
 
 export interface PermissionCategory {
   slug: string
@@ -39,7 +40,10 @@ export function PermissionChecklist({
   const [expandedCategories, setExpandedCategories] = useState<string[]>([])
 
   const normalizedSearchQuery = searchQuery.trim().toLowerCase()
-  const totalPermissions = categories.reduce((total, category) => total + category.permissions.length, 0)
+  const totalPermissions = categories.reduce(
+    (total, category) => total + category.permissions.length,
+    0,
+  )
   const filteredCategories = useMemo(
     () =>
       categories
@@ -48,14 +52,16 @@ export function PermissionChecklist({
             return category
           }
 
-          const categoryMatches = [category.name, category.description, category.slug]
-            .some((value) => value.toLowerCase().includes(normalizedSearchQuery))
+          const categoryMatches = [category.name, category.description, category.slug].some(
+            (value) => value.toLowerCase().includes(normalizedSearchQuery),
+          )
 
           const permissions = categoryMatches
             ? category.permissions
             : category.permissions.filter((permission) =>
-                [permission.key, permission.label, permission.description]
-                  .some((value) => value.toLowerCase().includes(normalizedSearchQuery))
+                [permission.key, permission.label, permission.description].some((value) =>
+                  value.toLowerCase().includes(normalizedSearchQuery),
+                ),
               )
 
           return {
@@ -69,7 +75,7 @@ export function PermissionChecklist({
 
   const visiblePermissions = filteredCategories.reduce(
     (total, category) => total + category.permissions.length,
-    0
+    0,
   )
 
   useEffect(() => {
@@ -81,7 +87,9 @@ export function PermissionChecklist({
   }, [filteredCategories, normalizedSearchQuery])
 
   const setAllPermissions = () => {
-    onChange(categories.flatMap((category) => category.permissions.map((permission) => permission.key)))
+    onChange(
+      categories.flatMap((category) => category.permissions.map((permission) => permission.key)),
+    )
   }
 
   const clearPermissions = () => {
@@ -107,7 +115,7 @@ export function PermissionChecklist({
 
   if (categories.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+      <div className="rounded-[var(--ae-radius-md)] border border-dashed border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-4 text-[0.875rem] text-[var(--ae-text-muted)]">
         No grantable permissions are available for this API key.
       </div>
     )
@@ -116,93 +124,126 @@ export function PermissionChecklist({
   return (
     <div className="space-y-3">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="Search permissions or categories..."
-            className="pl-8"
-            disabled={disabled && categories.length === 0}
-          />
-        </div>
+        <Field
+          wrapperClassName="flex-1"
+          leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+          value={searchQuery}
+          onChange={(event) => setSearchQuery(event.target.value)}
+          placeholder="Search permissions or categories..."
+          disabled={disabled && categories.length === 0}
+        />
         <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={expandAllCategories} disabled={filteredCategories.length === 0}>
-            <ChevronsUpDown className="mr-2 h-4 w-4" />
+          <ActionButton
+            type="button"
+            variant="outline"
+            size="sm"
+            leadingIcon={<ChevronsUpDown size={14} strokeWidth={1.5} />}
+            onClick={expandAllCategories}
+            disabled={filteredCategories.length === 0}
+          >
             Expand all
-          </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={collapseAllCategories} disabled={expandedCategories.length === 0}>
-            <ChevronsDownUp className="mr-2 h-4 w-4" />
+          </ActionButton>
+          <ActionButton
+            type="button"
+            variant="ghost"
+            size="sm"
+            leadingIcon={<ChevronsDownUp size={14} strokeWidth={1.5} />}
+            onClick={collapseAllCategories}
+            disabled={expandedCategories.length === 0}
+          >
             Collapse all
-          </Button>
+          </ActionButton>
         </div>
       </div>
 
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <span>{selectedPermissions.length} selected</span>
-          <Badge variant="outline">{totalPermissions} available</Badge>
-          {normalizedSearchQuery ? <Badge variant="secondary">{visiblePermissions} matching</Badge> : null}
+        <div className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+          <span className="tabular-nums">{selectedPermissions.length} selected</span>
+          <Tag tone="neutral">{totalPermissions} available</Tag>
+          {normalizedSearchQuery ? <Tag tone="mono">{visiblePermissions} matching</Tag> : null}
         </div>
         <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={setAllPermissions} disabled={disabled}>
+          <ActionButton
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={setAllPermissions}
+            disabled={disabled}
+          >
             Select all
-          </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={clearPermissions} disabled={disabled}>
+          </ActionButton>
+          <ActionButton
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={clearPermissions}
+            disabled={disabled}
+          >
             Clear
-          </Button>
+          </ActionButton>
         </div>
       </div>
 
       {filteredCategories.length === 0 ? (
-        <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+        <div className="rounded-[var(--ae-radius-md)] border border-dashed border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-4 text-[0.875rem] text-[var(--ae-text-muted)]">
           No permissions match your search.
         </div>
       ) : (
-      <Accordion
-        type="multiple"
-        className="w-full"
-        value={expandedCategories}
-        onValueChange={(value) => setExpandedCategories(value as string[])}
-      >
-        {filteredCategories.map((category) => (
-          <AccordionItem key={category.slug} value={category.slug}>
-            <AccordionTrigger>
-              <div className="text-left">
-                <div className="font-medium">{category.name}</div>
-                <div className="text-xs text-muted-foreground">
-                  {category.description} • {category.permissions.length} permission{category.permissions.length === 1 ? '' : 's'}
+        <Accordion
+          type="multiple"
+          className="w-full"
+          value={expandedCategories}
+          onValueChange={(value) => setExpandedCategories(value as string[])}
+        >
+          {filteredCategories.map((category) => (
+            <AccordionItem key={category.slug} value={category.slug}>
+              <AccordionTrigger>
+                <div className="text-left">
+                  <div className="font-medium text-[var(--ae-text-primary)]">{category.name}</div>
+                  <div className="text-[0.75rem] text-[var(--ae-text-muted)]">
+                    {category.description} · {category.permissions.length} permission
+                    {category.permissions.length === 1 ? '' : 's'}
+                  </div>
                 </div>
-              </div>
-            </AccordionTrigger>
-            <AccordionContent>
-              <div className="space-y-3">
-                {category.permissions.map((permission) => {
-                  const checked = selectedPermissions.includes(permission.key)
+              </AccordionTrigger>
+              <AccordionContent>
+                <div className="space-y-2.5">
+                  {category.permissions.map((permission) => {
+                    const checked = selectedPermissions.includes(permission.key)
 
-                  return (
-                    <div key={permission.key} className="flex items-start gap-3 rounded-md border p-3">
-                      <Checkbox
-                        id={permission.key}
-                        checked={checked}
-                        disabled={disabled}
-                        onCheckedChange={(value) => togglePermission(permission.key, value === true)}
-                      />
-                      <div className="space-y-1">
-                        <Label htmlFor={permission.key} className="cursor-pointer font-medium">
-                          {permission.label}
-                        </Label>
-                        <p className="text-xs text-muted-foreground">{permission.description}</p>
-                        <code className="text-xs text-muted-foreground">{permission.key}</code>
+                    return (
+                      <div
+                        key={permission.key}
+                        className="flex items-start gap-3 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-3"
+                      >
+                        <CheckboxControl
+                          id={permission.key}
+                          checked={checked}
+                          disabled={disabled}
+                          onCheckedChange={(value) => togglePermission(permission.key, value === true)}
+                        />
+                        <div className="space-y-1">
+                          <label
+                            htmlFor={permission.key}
+                            className="cursor-pointer text-[0.875rem] font-medium text-[var(--ae-text-primary)]"
+                          >
+                            {permission.label}
+                          </label>
+                          <p className="text-[0.75rem] text-[var(--ae-text-secondary)]">
+                            {permission.description}
+                          </p>
+                          <code className="font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
+                            {permission.key}
+                          </code>
+                        </div>
                       </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </AccordionContent>
-          </AccordionItem>
-        ))}
-      </Accordion>
+                    )
+                  })}
+                </div>
+              </AccordionContent>
+            </AccordionItem>
+          ))}
+        </Accordion>
       )}
     </div>
   )
