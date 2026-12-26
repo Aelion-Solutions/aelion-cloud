@@ -166,3 +166,98 @@ func TestPerformGracefulActionNotifiesBroadcastsEvacuatesAndStops(t *testing.T) 
 		t.Fatalf("broadcast commands = %v, want %v", commands, wantCmds)
 	}
 }
+
+type stubAeroBroadcastBridge struct {
+	stubGracefulBridge
+	broadcastErr error
+	broadcasts   [][4]string // serverID, type, msg, subtitle
+}
+
+func (b *stubAeroBroadcastBridge) BroadcastCountdown(_ context.Context, serverID, bType, msg, subtitle string) error {
+	b.mu.Lock()
+	b.broadcasts = append(b.broadcasts, [4]string{serverID, bType, msg, subtitle})
+	b.mu.Unlock()
+	return b.broadcastErr
+}
+
+func TestPerformGracefulActionPrefersAeroBroadcastWithConsoleFallback(t *testing.T) {
+	applog.InitTest()
+	ownerID := "owner-1"
+	srv := db.Server{
+		ID:       "srv-1",
+		Name:     "game-1",
+		NodeID:   "node-1",
+		Software: db.ServerSoftwarePAPER,
+		Status:   db.ServerStatusRUNNING,
+		OwnerID:  &ownerID,
+	}
+
+	stubDB := &lifecycleRevertStubDB{
+		servers: map[string]db.Server{"srv-1": srv},
+	}
+	reg := sessionregistry.New()
+	var (
+		cmdMu    sync.Mutex
+		commands []string
+	)
+	reg.Register("node-1", func(ev *servicespb.ControlEvent) error {
+		cmdMu.Lock()
+		if c, ok := ev.Event.(*servicespb.ControlEvent_ConsoleCommand); ok {
+			commands = append(commands, c.ConsoleCommand.GetCommand())
+		}
+		cmdMu.Unlock()
+		resp := sessionregistry.NewControlResponse(ev.GetCorrelationId(), true, "", nil)
+		go reg.HandleDaemonEvent("node-1", &servicespb.DaemonEvent{
+			Event: &servicespb.DaemonEvent_ControlResponse{ControlResponse: resp},
+		})
+		return nil
+	}, func() {})
+
+	nodeMgr := nodes.NewManager(reg, db.New(stubDB), events.Nop{}, 5*time.Second)
+	lifecycle := NewLifecycleService(db.New(stubDB), nodeMgr, NopAeroInjector{}, events.NopPublisher{})
+
+	// 1. Aero broadcast succeeds -> no fallback console commands sent.
+	aeroBridge := &stubAeroBroadcastBridge{}
+	lifecycle.SetGracefulDrainBridge(aeroBridge)
+	countdown := 10
+	_, _, svcErr := lifecycle.PerformGracefulAction(context.Background(), srv, ActionRestart, GracefulDrainOptions{
+		GracefulDrain:    true,
+		CountdownSeconds: &countdown,
+		Message:          "Updating plugins",
+		GraceTimeout:     time.Second,
+		PollInterval:     time.Millisecond,
+		SleepFunc:        func(context.Context, time.Duration) error { return nil },
+	})
+	if svcErr != nil {
+		t.Fatalf("PerformGracefulAction failed: %+v", svcErr)
+	}
+	if len(aeroBridge.broadcasts) != 2 || aeroBridge.broadcasts[0][1] != "title" || aeroBridge.broadcasts[0][3] != "In 10s" {
+		t.Fatalf("unexpected aero broadcasts: %+v", aeroBridge.broadcasts)
+	}
+	cmdMu.Lock()
+	if len(commands) != 0 {
+		cmdMu.Unlock()
+		t.Fatalf("expected 0 console fallback commands when Aero broadcast succeeded, got %v", commands)
+	}
+	cmdMu.Unlock()
+
+	// 2. Aero broadcast returns error -> falls back cleanly to daemon console say.
+	aeroBridge.broadcastErr = context.DeadlineExceeded
+	_, _, svcErr = lifecycle.PerformGracefulAction(context.Background(), srv, ActionStop, GracefulDrainOptions{
+		GracefulDrain:    true,
+		CountdownSeconds: &countdown,
+		Message:          "Nightly stop",
+		GraceTimeout:     time.Second,
+		PollInterval:     time.Millisecond,
+		SleepFunc:        func(context.Context, time.Duration) error { return nil },
+	})
+	if svcErr != nil {
+		t.Fatalf("PerformGracefulAction fallback failed: %+v", svcErr)
+	}
+	cmdMu.Lock()
+	defer cmdMu.Unlock()
+	wantFallback := []string{"say Nightly stop (10s)", "say Nightly stop (5s)"}
+	if !reflect.DeepEqual(commands, wantFallback) {
+		t.Fatalf("fallback commands = %v, want %v", commands, wantFallback)
+	}
+}

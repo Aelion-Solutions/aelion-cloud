@@ -396,6 +396,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 			routeDeps.RegisterSetup(r)
 			routeDeps.RegisterNodes(r)
 			routeDeps.RegisterServers(r)
+			routeDeps.RegisterPlayers(r)
 			routeDeps.RegisterTemplates(r)
 			routeDeps.RegisterGroups(r)
 			routeDeps.RegisterTags(r)
@@ -420,27 +421,33 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 
 	if cfg.MCP.Enabled {
 		var mcpHandler http.Handler = mcp.NewHandler(mcp.Deps{
-			JWTSecret:         cfg.JWT.Secret,
-			StrictAuth:        strictAuth,
-			AllowMutations:    cfg.MCP.AllowMutations,
-			Queries:           st.Queries,
-			Redis:             rdb,
-			Roles:             rolesSvc,
-			Audit:             auditLog,
-			Health:            healthChecker,
-			Nodes:             nodesSvc,
-			Servers:           serversSvc,
-			ServersAccess:     serversAccess,
-			Lifecycle:         lifecycleSvc,
-			Console:           consoleSvc,
-			ConsoleCmdLimiter: consoleCmdLimiter,
-			Bus:               bus,
-			Groups:            groupsSvc,
-			Templates:         templatesSvc,
-			Files:             filesSvc,
-			Plugins:           pluginsSvc,
-			Logs:              logsSvc,
-			Jobs:              dispatcher,
+			JWTSecret:          cfg.JWT.Secret,
+			StrictAuth:         strictAuth,
+			AllowMutations:     cfg.MCP.AllowMutations,
+			Queries:            st.Queries,
+			Redis:              rdb,
+			Roles:              rolesSvc,
+			Audit:              auditLog,
+			Health:             healthChecker,
+			Nodes:              nodesSvc,
+			Servers:            serversSvc,
+			ServersAccess:      serversAccess,
+			Lifecycle:          lifecycleSvc,
+			Console:            consoleSvc,
+			ConsoleCmdLimiter:  consoleCmdLimiter,
+			Bus:                bus,
+			Groups:             groupsSvc,
+			Templates:          templatesSvc,
+			Files:              filesSvc,
+			Plugins:            pluginsSvc,
+			Logs:               logsSvc,
+			Jobs:               dispatcher,
+			Aero:               aeroSvc,
+			Metrics:            metricsSvc,
+			Notifications:      notificationsSvc,
+			Schedules:          schedulesSvc,
+			UpdateChecker:      routeDeps.UpdateChecker,
+			NodeDrainEvacuator: routeDeps.NodeDrainEvacuator(),
 		})
 		if cfg.RateLimit.Enabled {
 			mcpHandler = limiter.API()(mcpHandler)

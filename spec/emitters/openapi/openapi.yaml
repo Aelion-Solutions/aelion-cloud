@@ -20,6 +20,7 @@ tags:
   - name: Nodes
   - name: Servers
   - name: Aero
+  - name: Players
   - name: Groups
   - name: Templates
   - name: Daemon Templates
@@ -3804,6 +3805,145 @@ paths:
         - Notifications
       security:
         - BearerAuth: []
+  /api/players:
+    get:
+      operationId: PlayerRoutes_listPlayers
+      summary: List live online players aggregated across connected Aero proxies and servers
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: serverId
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+        - name: groupId
+          in: query
+          required: false
+          schema:
+            type: string
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    required:
+                      - success
+                      - data
+                    properties:
+                      success:
+                        type: boolean
+                        enum:
+                          - true
+                      data:
+                        $ref: '#/components/schemas/LivePlayersResponse'
+                      message:
+                        type: string
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
+                  - $ref: '#/components/schemas/ApiError'
+      tags:
+        - Players
+      security:
+        - BearerAuth: []
+  /api/players/{uuid}/kick:
+    post:
+      operationId: PlayerRoutes_kickPlayer
+      summary: Kick an online player from the network via Aero
+      parameters:
+        - name: uuid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    required:
+                      - success
+                      - data
+                    properties:
+                      success:
+                        type: boolean
+                        enum:
+                          - true
+                      data:
+                        $ref: '#/components/schemas/PlayerKickResponse'
+                      message:
+                        type: string
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
+                  - $ref: '#/components/schemas/ApiError'
+      tags:
+        - Players
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerKickRequest'
+      security:
+        - BearerAuth: []
+  /api/players/{uuid}/transfer:
+    post:
+      operationId: PlayerRoutes_transferPlayer
+      summary: Transfer an online player to another server or group via Aero
+      parameters:
+        - name: uuid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    required:
+                      - success
+                      - data
+                    properties:
+                      success:
+                        type: boolean
+                        enum:
+                          - true
+                      data:
+                        $ref: '#/components/schemas/PlayerTransferResponse'
+                      message:
+                        type: string
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
+                  - $ref: '#/components/schemas/ApiError'
+      tags:
+        - Players
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerTransferRequest'
+      security:
+        - BearerAuth: []
   /api/plugins/aelion:
     get:
       operationId: PluginRoutes_listPlugins
@@ -5934,6 +6074,50 @@ paths:
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Servers
+      security:
+        - BearerAuth: []
+  /api/servers/{id}/broadcast:
+    post:
+      operationId: ServerRoutes_broadcastServer
+      summary: Broadcast a chat, title, or actionbar message to players on a server (Aero /v1/broadcast with console fallback)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    required:
+                      - success
+                      - data
+                    properties:
+                      success:
+                        type: boolean
+                        enum:
+                          - true
+                      data:
+                        $ref: '#/components/schemas/ServerBroadcastResponse'
+                      message:
+                        type: string
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
+                  - $ref: '#/components/schemas/ApiError'
+      tags:
+        - Servers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServerBroadcastRequest'
       security:
         - BearerAuth: []
   /api/servers/{id}/change-version:
@@ -8447,6 +8631,44 @@ paths:
         - Templates
       security:
         - BearerAuth: []
+  /api/templates/{id}/drift:
+    get:
+      operationId: TemplateRoutes_getTemplateDrift
+      summary: Get fleet drift across all groups and servers using this template
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    required:
+                      - success
+                      - data
+                    properties:
+                      success:
+                        type: boolean
+                        enum:
+                          - true
+                      data:
+                        $ref: '#/components/schemas/TemplateDriftResponse'
+                      message:
+                        type: string
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
+                  - $ref: '#/components/schemas/ApiError'
+      tags:
+        - Templates
+      security:
+        - BearerAuth: []
   /api/templates/{id}/entrypoint:
     put:
       operationId: TemplateRoutes_setEntrypoint
@@ -8967,6 +9189,50 @@ paths:
                   - $ref: '#/components/schemas/ApiError'
       tags:
         - Templates
+      security:
+        - BearerAuth: []
+  /api/templates/{id}/rollout-stale:
+    post:
+      operationId: TemplateRoutes_rolloutStaleTemplateGroups
+      summary: Trigger template rollout across all stale groups not already rolling out
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - type: object
+                    required:
+                      - success
+                      - data
+                    properties:
+                      success:
+                        type: boolean
+                        enum:
+                          - true
+                      data:
+                        $ref: '#/components/schemas/RolloutStaleResponse'
+                      message:
+                        type: string
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                    description: 'Standard success envelope: `{ "success": true, "data": T, "pagination"?: PaginationMeta }`.'
+                  - $ref: '#/components/schemas/ApiError'
+      tags:
+        - Templates
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RolloutStaleRequest'
       security:
         - BearerAuth: []
   /api/templates/{id}/sync:
@@ -10747,6 +11013,51 @@ components:
       properties:
         keyId:
           type: string
+    LivePlayerEntry:
+      type: object
+      required:
+        - uuid
+        - username
+        - serverId
+        - serverName
+      properties:
+        uuid:
+          type: string
+        username:
+          type: string
+        serverId:
+          type: string
+        serverName:
+          type: string
+        groupId:
+          type: string
+        groupName:
+          type: string
+        proxyServerId:
+          type: string
+        proxyServerName:
+          type: string
+        pingMs:
+          type: integer
+          format: int64
+        protocolVersion:
+          type: integer
+          format: int32
+        connectedAt:
+          type: string
+    LivePlayersResponse:
+      type: object
+      required:
+        - total
+        - players
+      properties:
+        total:
+          type: integer
+          format: int32
+        players:
+          type: array
+          items:
+            $ref: '#/components/schemas/LivePlayerEntry'
     LivenessData:
       type: object
       required:
@@ -11131,6 +11442,35 @@ components:
         restartScheduled:
           type: boolean
         status:
+          type: string
+    PlayerKickRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+    PlayerKickResponse:
+      type: object
+      required:
+        - kicked
+      properties:
+        kicked:
+          type: boolean
+    PlayerTransferRequest:
+      type: object
+      properties:
+        targetServerId:
+          type: string
+        targetGroupId:
+          type: string
+    PlayerTransferResponse:
+      type: object
+      required:
+        - transferred
+        - target
+      properties:
+        transferred:
+          type: boolean
+        target:
           type: string
     PluginPinRequest:
       type: object
@@ -11619,6 +11959,50 @@ components:
           type: array
           items:
             type: string
+    RolloutMode:
+      type: string
+      enum:
+        - gradual
+        - full
+    RolloutStaleGroupResult:
+      type: object
+      required:
+        - groupId
+        - groupName
+      properties:
+        groupId:
+          type: string
+        groupName:
+          type: string
+        mode:
+          type: string
+        needsSync:
+          type: boolean
+        syncJobId:
+          type: string
+        jobId:
+          type: string
+        reason:
+          type: string
+    RolloutStaleRequest:
+      type: object
+      properties:
+        mode:
+          $ref: '#/components/schemas/RolloutMode'
+    RolloutStaleResponse:
+      type: object
+      required:
+        - triggeredGroups
+        - skippedGroups
+      properties:
+        triggeredGroups:
+          type: array
+          items:
+            $ref: '#/components/schemas/RolloutStaleGroupResult'
+        skippedGroups:
+          type: array
+          items:
+            $ref: '#/components/schemas/RolloutStaleGroupResult'
     ScheduledTask:
       type: object
       required:
@@ -11714,6 +12098,49 @@ components:
           type: string
     ServerActionRequest:
       type: object
+    ServerBroadcastRequest:
+      type: object
+      required:
+        - message
+      properties:
+        type:
+          $ref: '#/components/schemas/ServerBroadcastType'
+        message:
+          type: string
+        subtitle:
+          type: string
+        fadeInMs:
+          type: integer
+          format: int32
+        stayMs:
+          type: integer
+          format: int32
+        fadeOutMs:
+          type: integer
+          format: int32
+        targetPlayers:
+          type: array
+          items:
+            type: string
+    ServerBroadcastResponse:
+      type: object
+      required:
+        - delivered
+        - method
+        - type
+      properties:
+        delivered:
+          type: boolean
+        method:
+          type: string
+        type:
+          $ref: '#/components/schemas/ServerBroadcastType'
+    ServerBroadcastType:
+      type: string
+      enum:
+        - chat
+        - title
+        - actionbar
     ServerMemberRequest:
       type: object
       required:
@@ -11965,6 +12392,94 @@ components:
             additionalProperties: {}
         ha:
           $ref: '#/components/schemas/HaLeaderStatus'
+    TemplateDriftGroup:
+      type: object
+      required:
+        - groupId
+        - groupName
+        - currentRevision
+        - latestRevision
+        - isStale
+        - rolloutActive
+        - totalServers
+        - staleServerCount
+        - servers
+      properties:
+        groupId:
+          type: string
+        groupName:
+          type: string
+        currentRevision:
+          type: integer
+          format: int32
+        latestRevision:
+          type: integer
+          format: int32
+        isStale:
+          type: boolean
+        rolloutActive:
+          type: boolean
+        totalServers:
+          type: integer
+          format: int32
+        staleServerCount:
+          type: integer
+          format: int32
+        servers:
+          type: array
+          items:
+            $ref: '#/components/schemas/TemplateDriftServer'
+    TemplateDriftResponse:
+      type: object
+      required:
+        - templateId
+        - templateName
+        - latestRevision
+        - totalGroups
+        - staleGroups
+        - staleServers
+        - groups
+      properties:
+        templateId:
+          type: string
+        templateName:
+          type: string
+        latestRevision:
+          type: integer
+          format: int32
+        totalGroups:
+          type: integer
+          format: int32
+        staleGroups:
+          type: integer
+          format: int32
+        staleServers:
+          type: integer
+          format: int32
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/TemplateDriftGroup'
+    TemplateDriftServer:
+      type: object
+      required:
+        - serverId
+        - serverName
+        - revision
+        - isStale
+        - status
+      properties:
+        serverId:
+          type: string
+        serverName:
+          type: string
+        revision:
+          type: integer
+          format: int32
+        isStale:
+          type: boolean
+        status:
+          type: string
     TemplateEntrypointRequest:
       type: object
       required:

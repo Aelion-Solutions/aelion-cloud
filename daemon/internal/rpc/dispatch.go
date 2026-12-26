@@ -354,6 +354,8 @@ func HandleControlEvent(ctx context.Context, event *services.ControlEvent, dc *D
 		handleAeroListPlayers(ev, respond)
 	case *services.ControlEvent_AeroFleetNotify:
 		handleAeroFleetNotify(ev, respond)
+	case *services.ControlEvent_AeroBroadcast:
+		handleAeroBroadcast(ev, respond)
 	case *services.ControlEvent_TriggerDaemonUpdate:
 		handleTriggerDaemonUpdate(ctx, ev, respond)
 	case *services.ControlEvent_ScanServerPlugins:

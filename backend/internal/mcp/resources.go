@@ -15,6 +15,7 @@ var staticResources = []resourceDefinition{
 	{URI: "aelion://groups", Name: "Server Groups", Description: "ACL-scoped auto-scaling server groups", MimeType: "application/json"},
 	{URI: "aelion://templates", Name: "Templates", Description: "Server templates catalog", MimeType: "application/json"},
 	{URI: "aelion://plugins", Name: "Plugins", Description: "Built-in plugin packages and redacted custom plugin sources", MimeType: "application/json"},
+	{URI: "aelion://audit/recent", Name: "Recent Audit Logs", Description: "Recent panel security and operations audit log entries", MimeType: "application/json"},
 }
 
 func (h *Handler) handleResourcesList(req rpcRequest) rpcResponse {
@@ -51,6 +52,8 @@ func (h *Handler) handleResourcesRead(ctx context.Context, p *auth.Principal, re
 		toolRes = h.toolListTemplates(ctx, p, map[string]any{})
 	case "aelion://plugins":
 		toolRes = h.toolListPlugins(ctx, p, map[string]any{})
+	case "aelion://audit/recent":
+		toolRes = h.toolListAuditLogs(ctx, p, map[string]any{"limit": 50})
 	default:
 		return rpcResponse{
 			JSONRPC: "2.0",

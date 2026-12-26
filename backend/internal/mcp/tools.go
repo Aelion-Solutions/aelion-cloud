@@ -8,12 +8,16 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/project"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/aero"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/files"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/logs"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers/livestatus"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/updater"
 )
 
 func (h *Handler) addTool(def toolDefinition, mutating bool, run func(context.Context, *auth.Principal, map[string]any) toolCallResult) {
@@ -177,6 +181,79 @@ func (h *Handler) registerReadOnlyTools() {
 			"type":   map[string]any{"type": "string"},
 		}),
 	}, false, h.toolListJobs)
+
+	h.addTool(toolDefinition{
+		Name:        "get_node_inventory",
+		Description: "Get heartbeat-backed running server inventory and allocated resources for a node",
+		InputSchema: schemaObj(map[string]any{"nodeId": map[string]any{"type": "string"}}, "nodeId"),
+	}, false, h.toolGetNodeInventory)
+
+	h.addTool(toolDefinition{
+		Name:        "list_aero_players",
+		Description: "List live online players aggregated across accessible connected Aero proxies and servers",
+		InputSchema: schemaObj(map[string]any{
+			"search":   map[string]any{"type": "string"},
+			"serverId": map[string]any{"type": "string"},
+			"groupId":  map[string]any{"type": "string"},
+		}),
+	}, false, h.toolListAeroPlayers)
+
+	h.addTool(toolDefinition{
+		Name:        "list_template_files",
+		Description: "List stored files and sizes inside a server template",
+		InputSchema: schemaObj(map[string]any{"templateId": map[string]any{"type": "string"}}, "templateId"),
+	}, false, h.toolListTemplateFiles)
+
+	h.addTool(toolDefinition{
+		Name:        "read_template_file",
+		Description: "Read editable text content of a template file (blocks .aelion-* secret files)",
+		InputSchema: schemaObj(map[string]any{
+			"templateId": map[string]any{"type": "string"},
+			"path":       map[string]any{"type": "string"},
+		}, "templateId", "path"),
+	}, false, h.toolReadTemplateFile)
+
+	h.addTool(toolDefinition{
+		Name:        "get_server_metrics",
+		Description: "Get historical CPU, memory, player count, and TPS/MSPT metrics for a server",
+		InputSchema: schemaObj(map[string]any{
+			"serverId": map[string]any{"type": "string"},
+			"range":    map[string]any{"type": "string", "enum": []string{"1h", "24h", "7d", "30d"}},
+		}, "serverId"),
+	}, false, h.toolGetServerMetrics)
+
+	h.addTool(toolDefinition{
+		Name:        "get_fleet_metrics",
+		Description: "Get aggregated fleet-wide historical player, CPU, memory, and TPS/MSPT metrics",
+		InputSchema: schemaObj(map[string]any{
+			"range": map[string]any{"type": "string", "enum": []string{"1h", "24h", "7d", "30d"}},
+		}),
+	}, false, h.toolGetFleetMetrics)
+
+	h.addTool(toolDefinition{
+		Name:        "get_update_status",
+		Description: "Check panel and connected daemon fleet update status for a release channel",
+		InputSchema: schemaObj(map[string]any{
+			"channel": map[string]any{"type": "string", "enum": []string{"stable", "rc", "nightly"}},
+		}),
+	}, false, h.toolGetUpdateStatus)
+
+	h.addTool(toolDefinition{
+		Name:        "list_alerts",
+		Description: "List configured alert notification channels (redacted) and recent delivery history",
+		InputSchema: schemaObj(map[string]any{
+			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 500},
+		}),
+	}, false, h.toolListAlerts)
+
+	h.addTool(toolDefinition{
+		Name:        "list_schedules",
+		Description: "List configured scheduled tasks and cron automation runs",
+		InputSchema: schemaObj(map[string]any{
+			"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 500},
+			"offset": map[string]any{"type": "integer", "minimum": 0},
+		}),
+	}, false, h.toolListSchedules)
 }
 
 func (h *Handler) requirePerm(ctx context.Context, p *auth.Principal, perms ...string) (bool, toolCallResult) {
@@ -605,4 +682,289 @@ func (h *Handler) toolListJobs(ctx context.Context, p *auth.Principal, args map[
 		return errorToolResult("failed to list jobs")
 	}
 	return jsonTextResult(map[string]any{"jobs": rows})
+}
+
+func (h *Handler) toolGetNodeInventory(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	if ok, res := h.requirePerm(ctx, p, "nodes.read"); !ok {
+		return res
+	}
+	nodeID := argString(args, "nodeId")
+	if nodeID == "" {
+		return errorToolResult("nodeId is required")
+	}
+	if h.deps.Queries == nil || h.deps.Nodes == nil {
+		return errorToolResult("nodes service unavailable")
+	}
+	node, err := h.deps.Queries.GetNodeByID(ctx, nodeID)
+	if err != nil {
+		return errorToolResult("node not found")
+	}
+	hb := h.deps.Nodes.Manager().LastHeartbeat(nodeID)
+	if hb == nil {
+		return jsonTextResult(map[string]any{
+			"nodeId":         nodeID,
+			"nodeName":       node.Name,
+			"runningServers": []any{},
+			"timestamp":      nil,
+			"message":        "No heartbeat data available (node may be offline)",
+		})
+	}
+	serverIDs := hb.RunningServers
+	inventory := make([]map[string]any, 0, len(serverIDs))
+	if len(serverIDs) > 0 {
+		srvRows, listErr := h.deps.Queries.ListServersBasicByIDs(ctx, serverIDs)
+		if listErr != nil {
+			return errorToolResult("failed to fetch node inventory")
+		}
+		byID := make(map[string]db.ListServersBasicByIDsRow, len(srvRows))
+		for _, srv := range srvRows {
+			byID[srv.ID] = srv
+		}
+		for _, sid := range serverIDs {
+			entry := map[string]any{"serverId": sid, "serverName": "unknown", "port": nil}
+			if srv, ok := byID[sid]; ok {
+				if srv.Name != "" {
+					entry["serverName"] = srv.Name
+				}
+				if srv.Port != 0 {
+					entry["port"] = srv.Port
+				}
+			}
+			inventory = append(inventory, entry)
+		}
+	}
+	return jsonTextResult(map[string]any{
+		"nodeId":         nodeID,
+		"nodeName":       node.Name,
+		"runningServers": inventory,
+		"timestamp":      common.ISO(hb.Timestamp),
+		"allocated": map[string]any{
+			"memory": hb.Allocated.Memory,
+			"cpu":    hb.Allocated.Cpu,
+			"disk":   hb.Allocated.Disk,
+		},
+		"total": map[string]any{
+			"memory": hb.Total.Memory,
+			"cpu":    hb.Total.Cpu,
+			"disk":   hb.Total.Disk,
+		},
+	})
+}
+
+func (h *Handler) accessibleLiveAeroTargets(ctx context.Context, p *auth.Principal, level db.ServerAccessLevel) ([]aero.LivePlayerServer, toolCallResult, bool) {
+	if h.deps.Servers == nil || h.deps.ServersAccess == nil {
+		return nil, errorToolResult("servers service unavailable"), false
+	}
+	accessLevel := servers.AccessViewer
+	if level == db.ServerAccessLevelOPERATOR {
+		accessLevel = servers.AccessOperator
+	}
+	all, ids, err := h.deps.ServersAccess.AccessibleServerIDs(ctx, p.UserID, accessLevel)
+	if err != nil {
+		return nil, errorToolResult("failed to resolve server access"), false
+	}
+	if !all && len(ids) == 0 {
+		return []aero.LivePlayerServer{}, toolCallResult{}, true
+	}
+	rows, err := h.deps.Servers.List(ctx, servers.ListFilter{}, ids, all)
+	if err != nil {
+		return nil, errorToolResult("failed to list servers"), false
+	}
+	groupNames := make(map[string]string)
+	if h.deps.Queries != nil {
+		if grps, gErr := h.deps.Queries.ListServerGroups(ctx, nil); gErr == nil {
+			for _, g := range grps {
+				groupNames[g.ID] = g.Name
+			}
+		}
+	}
+	var runtimeMap livestatus.RuntimeMap
+	if h.deps.Nodes != nil {
+		runtimeMap = servers.BuildRuntimeMap(h.deps.Nodes.Manager())
+	}
+	targets := make([]aero.LivePlayerServer, 0, len(rows))
+	for _, row := range rows {
+		if !aero.SoftwareSupportsAero(row.Software) {
+			continue
+		}
+		mapped := servers.ToResponse(row, nil, servers.RuntimeFor(runtimeMap, row.NodeID))
+		if !strings.EqualFold(mapped.LiveStatus, "running") {
+			continue
+		}
+		var groupName *string
+		if row.GroupID != nil {
+			if gn, ok := groupNames[*row.GroupID]; ok && gn != "" {
+				nameCopy := gn
+				groupName = &nameCopy
+			}
+		}
+		targets = append(targets, aero.LivePlayerServer{
+			ID:        row.ID,
+			Name:      row.Name,
+			NodeID:    row.NodeID,
+			Software:  row.Software,
+			GroupID:   row.GroupID,
+			GroupName: groupName,
+		})
+	}
+	return targets, toolCallResult{}, true
+}
+
+func (h *Handler) toolListAeroPlayers(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	if ok, res := h.requirePerm(ctx, p, "servers.read"); !ok {
+		return res
+	}
+	if h.deps.Aero == nil {
+		return errorToolResult("aero service unavailable")
+	}
+	targets, errRes, ok := h.accessibleLiveAeroTargets(ctx, p, db.ServerAccessLevelVIEWER)
+	if !ok {
+		return errRes
+	}
+	res := h.deps.Aero.ListLiveNetworkPlayers(ctx, targets, aero.LivePlayersFilter{
+		Search:   argString(args, "search"),
+		ServerID: argString(args, "serverId"),
+		GroupID:  argString(args, "groupId"),
+	})
+	return jsonTextResult(res)
+}
+
+func (h *Handler) toolListTemplateFiles(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	if ok, res := h.requirePerm(ctx, p, "templates.read"); !ok {
+		return res
+	}
+	templateID := argString(args, "templateId")
+	if templateID == "" {
+		return errorToolResult("templateId is required")
+	}
+	if h.deps.Templates == nil {
+		return errorToolResult("templates service unavailable")
+	}
+	data, svcErr := h.deps.Templates.GetFiles(ctx, templateID)
+	if svcErr != nil {
+		return errorToolResult(svcErr.Message)
+	}
+	return jsonTextResult(data)
+}
+
+func (h *Handler) toolReadTemplateFile(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	if ok, res := h.requirePerm(ctx, p, "templates.read"); !ok {
+		return res
+	}
+	templateID := argString(args, "templateId")
+	if templateID == "" {
+		return errorToolResult("templateId is required")
+	}
+	relPath := argString(args, "path")
+	if relPath == "" {
+		return errorToolResult("path is required")
+	}
+	if files.PathUnsafe(relPath) || isBlockedAelionFilePath(relPath) {
+		return errorToolResult("reading this file path is not allowed")
+	}
+	if h.deps.Templates == nil {
+		return errorToolResult("templates service unavailable")
+	}
+	data, svcErr := h.deps.Templates.ReadFileContent(ctx, templateID, relPath)
+	if svcErr != nil {
+		return errorToolResult(svcErr.Message)
+	}
+	return jsonTextResult(data)
+}
+
+func (h *Handler) toolGetServerMetrics(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	srv, errRes, ok := h.loadServerWithACL(ctx, p, argString(args, "serverId"), "servers.read", db.ServerAccessLevelVIEWER)
+	if !ok {
+		return errRes
+	}
+	if h.deps.Metrics == nil {
+		return errorToolResult("metrics service unavailable")
+	}
+	data, svcErr := h.deps.Metrics.GetServerMetrics(ctx, srv.ID, argString(args, "range"))
+	if svcErr != nil {
+		return errorToolResult(svcErr.Message)
+	}
+	return jsonTextResult(data)
+}
+
+func (h *Handler) toolGetFleetMetrics(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	if ok, res := h.requirePerm(ctx, p, "servers.read"); !ok {
+		return res
+	}
+	if h.deps.Metrics == nil {
+		return errorToolResult("metrics service unavailable")
+	}
+	data, svcErr := h.deps.Metrics.GetFleetMetrics(ctx, argString(args, "range"))
+	if svcErr != nil {
+		return errorToolResult(svcErr.Message)
+	}
+	return jsonTextResult(data)
+}
+
+func (h *Handler) toolGetUpdateStatus(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	if ok, res := h.requirePerm(ctx, p, "settings.read"); !ok {
+		return res
+	}
+	checker := h.deps.UpdateChecker
+	if checker == nil {
+		checker = updater.NewStatusChecker(updater.StatusCheckerConfig{
+			CurrentVersion: project.Version,
+		})
+	}
+	ch := checker.DefaultChannel()
+	if raw := argString(args, "channel"); raw != "" {
+		parsed, err := updater.ParseChannel(raw)
+		if err != nil {
+			return errorToolResult("channel must be stable, rc, or nightly")
+		}
+		ch = parsed
+	}
+	status := checker.Check(ctx, ch)
+	status.Nodes = []updater.NodeUpdateStatus{}
+	if h.deps.Nodes != nil {
+		if nodeStatuses, err := h.deps.Nodes.FleetUpdateStatuses(ctx, status.LatestVersion); err == nil {
+			status.Nodes = nodeStatuses
+		}
+	}
+	return jsonTextResult(status)
+}
+
+func (h *Handler) toolListAlerts(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	if ok, res := h.requirePerm(ctx, p, "settings.read"); !ok {
+		return res
+	}
+	if h.deps.Notifications == nil {
+		return errorToolResult("notifications service unavailable")
+	}
+	channels, err := h.deps.Notifications.ListChannels(ctx)
+	if err != nil {
+		return errorToolResult("failed to list alert channels")
+	}
+	limit := argInt(args, "limit", 50, 1, 500)
+	deliveries, err := h.deps.Notifications.ListDeliveries(ctx, int32(limit))
+	if err != nil {
+		return errorToolResult("failed to list alert deliveries")
+	}
+	return jsonTextResult(map[string]any{
+		"channels":   channels,
+		"deliveries": deliveries,
+	})
+}
+
+func (h *Handler) toolListSchedules(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	if ok, res := h.requirePerm(ctx, p, "settings.read"); !ok {
+		return res
+	}
+	if h.deps.Schedules == nil {
+		return errorToolResult("schedules service unavailable")
+	}
+	rows, err := h.deps.Schedules.List(ctx)
+	if err != nil {
+		return errorToolResult("failed to list schedules")
+	}
+	page, pagination := sliceRange(rows, args)
+	return jsonTextResult(map[string]any{
+		"schedules":  page,
+		"pagination": pagination,
+	})
 }

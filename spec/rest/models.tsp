@@ -1122,3 +1122,120 @@ model TriggerNodeUpdateResult {
   autoUndrainPending: boolean;
   status: string;
 }
+
+// ---- Live Players Directory & Server Broadcast ----
+
+model LivePlayerEntry {
+  uuid: string;
+  username: string;
+  serverId: string;
+  serverName: string;
+  groupId?: string;
+  groupName?: string;
+  proxyServerId?: string;
+  proxyServerName?: string;
+  pingMs?: int64;
+  protocolVersion?: int32;
+  connectedAt?: string;
+}
+
+model LivePlayersResponse {
+  total: int32;
+  players: LivePlayerEntry[];
+}
+
+model PlayerTransferRequest {
+  targetServerId?: string;
+  targetGroupId?: string;
+}
+
+model PlayerTransferResponse {
+  transferred: boolean;
+  target: string;
+}
+
+model PlayerKickRequest {
+  reason?: string;
+}
+
+model PlayerKickResponse {
+  kicked: boolean;
+}
+
+union ServerBroadcastType {
+  "chat",
+  "title",
+  "actionbar",
+}
+
+model ServerBroadcastRequest {
+  type?: ServerBroadcastType;
+  message: string;
+  subtitle?: string;
+  fadeInMs?: int32;
+  stayMs?: int32;
+  fadeOutMs?: int32;
+  targetPlayers?: string[];
+}
+
+model ServerBroadcastResponse {
+  delivered: boolean;
+  method: string;
+  type: ServerBroadcastType;
+}
+
+// ---- Template Fleet Drift & 1-Click Stale Rollout ----
+
+model TemplateDriftServer {
+  serverId: string;
+  serverName: string;
+  revision: int32;
+  isStale: boolean;
+  status: string;
+}
+
+model TemplateDriftGroup {
+  groupId: string;
+  groupName: string;
+  currentRevision: int32;
+  latestRevision: int32;
+  isStale: boolean;
+  rolloutActive: boolean;
+  totalServers: int32;
+  staleServerCount: int32;
+  servers: TemplateDriftServer[];
+}
+
+model TemplateDriftResponse {
+  templateId: string;
+  templateName: string;
+  latestRevision: int32;
+  totalGroups: int32;
+  staleGroups: int32;
+  staleServers: int32;
+  groups: TemplateDriftGroup[];
+}
+
+union RolloutMode {
+  "gradual",
+  "full",
+}
+
+model RolloutStaleRequest {
+  mode?: RolloutMode;
+}
+
+model RolloutStaleGroupResult {
+  groupId: string;
+  groupName: string;
+  mode?: string;
+  needsSync?: boolean;
+  syncJobId?: string;
+  jobId?: string;
+  reason?: string;
+}
+
+model RolloutStaleResponse {
+  triggeredGroups: RolloutStaleGroupResult[];
+  skippedGroups: RolloutStaleGroupResult[];
+}

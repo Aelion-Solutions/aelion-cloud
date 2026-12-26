@@ -32,6 +32,17 @@ var staticPrompts = []promptDefinition{
 			{Name: "serverId", Description: "Target server ID", Required: true},
 		},
 	},
+	{
+		Name:        "triage-fleet",
+		Description: "Triage fleet-wide incidents, offline nodes, crashed servers, active alerts, and failing jobs",
+	},
+	{
+		Name:        "capacity-review",
+		Description: "Review fleet or group capacity, live player distribution, scaling bounds, and node headroom",
+		Arguments: []promptArgument{
+			{Name: "groupId", Description: "Optional server group ID to focus the capacity review", Required: false},
+		},
+	},
 }
 
 func (h *Handler) handlePromptsList(req rpcRequest) rpcResponse {
@@ -83,6 +94,19 @@ func (h *Handler) handlePromptsGet(req rpcRequest) rpcResponse {
 		}
 		description = "Backup readiness check for " + sanitizeLogValue(serverID)
 		promptText = fmt.Sprintf("Call get_server and list_server_backups for server %q. Report latest backup age, size, and whether a fresh backup is recommended before maintenance.", sanitizeLogValue(serverID))
+	case "triage-fleet":
+		description = "Fleet-wide incident triage"
+		promptText = "Call health_check, list_nodes, list_servers, get_fleet_metrics, list_alerts, and list_jobs. Identify offline or draining nodes, crashed or erroring servers, failed jobs, and alert spikes, then recommend prioritized remediation steps."
+	case "capacity-review":
+		groupID := strings.TrimSpace(params.Arguments["groupId"])
+		description = "Fleet and group capacity review"
+		if groupID != "" {
+			safeGroupID := sanitizeLogValue(groupID)
+			description = "Capacity review for group " + safeGroupID
+			promptText = fmt.Sprintf("Call get_group for %q, list_nodes, list_aero_players (filtered to groupId=%q), and get_fleet_metrics. Evaluate scaling headroom, player density, and whether scaling bounds or node capacity need adjustment.", safeGroupID, safeGroupID)
+		} else {
+			promptText = "Call list_nodes, list_groups, list_aero_players, and get_fleet_metrics. Summarize RAM/CPU headroom per node, active player distribution across groups, and scaling recommendations."
+		}
 	default:
 		return rpcResponse{
 			JSONRPC: "2.0",

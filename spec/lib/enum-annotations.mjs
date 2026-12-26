@@ -301,6 +301,7 @@ export const ONEOF_PATCHES = {
         "sync_sftp_accounts",
         "trigger_daemon_update",
         "scan_server_plugins",
+        "aero_broadcast",
       ],
     },
   ],

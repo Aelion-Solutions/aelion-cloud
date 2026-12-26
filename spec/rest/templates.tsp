@@ -132,6 +132,21 @@ interface TemplateRoutes {
   @useAuth(BearerAuth)
   @summary("Queue template sync job")
   syncTemplate(@path id: string): ApiSuccess<RestJob> | ApiError;
+
+  @get
+  @route("/{id}/drift")
+  @useAuth(BearerAuth)
+  @summary("Get fleet drift across all groups and servers using this template")
+  getTemplateDrift(@path id: string): ApiSuccess<TemplateDriftResponse> | ApiError;
+
+  @post
+  @route("/{id}/rollout-stale")
+  @useAuth(BearerAuth)
+  @summary("Trigger template rollout across all stale groups not already rolling out")
+  rolloutStaleTemplateGroups(
+    @path id: string,
+    @body body?: RolloutStaleRequest,
+  ): ApiSuccess<RolloutStaleResponse> | ApiError;
 }
 
 @tag("Daemon Templates")

@@ -164,3 +164,45 @@ func TestHandleEnsureAeroConfig_WritesAndNoops(t *testing.T) {
 		t.Fatalf("second ensure should not write, payload=%#v", second.payload)
 	}
 }
+
+func TestHandleAeroBroadcast_ValidationAndMissingSidecar(t *testing.T) {
+	setupServersRoot(t)
+
+	// Missing server_id fails cleanly.
+	var missingID captureRespond
+	handleAeroBroadcast(&services.ControlEvent_AeroBroadcast{
+		AeroBroadcast: &cloudv2.AeroBroadcastRequest{Message: "hello"},
+	}, missingID.fn)
+	if !missingID.called || missingID.ok || !strings.Contains(missingID.errMsg, "server_id") {
+		t.Fatalf("expected server_id validation failure, got ok=%v err=%q", missingID.ok, missingID.errMsg)
+	}
+
+	// Missing sidecar fails cleanly.
+	var missingSidecar captureRespond
+	handleAeroBroadcast(&services.ControlEvent_AeroBroadcast{
+		AeroBroadcast: &cloudv2.AeroBroadcastRequest{ServerId: "srv-no-sidecar", Type: "chat", Message: "hello"},
+	}, missingSidecar.fn)
+	if !missingSidecar.called || missingSidecar.ok || !strings.Contains(missingSidecar.errMsg, "aero sidecar missing") {
+		t.Fatalf("expected missing sidecar failure, got ok=%v err=%q", missingSidecar.ok, missingSidecar.errMsg)
+	}
+
+	// Valid sidecar with empty message fails validation before any network dial.
+	const id = "srv-bcast-empty"
+	writeServerMeta(t, id, cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER, 25565)
+	cfg := aero.Config{
+		PanelURL: "https://panel.example",
+		ServerID: id,
+		Token:    "tok",
+		Control:  aero.Control{Enabled: true, Bind: "127.0.0.1", Port: 25580, Token: "ctrl"},
+	}
+	if _, err := aero.EnsureConfig(filepath.Join(config.C.Paths.Servers, id), cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER, cfg, ""); err != nil {
+		t.Fatal(err)
+	}
+	var emptyMsg captureRespond
+	handleAeroBroadcast(&services.ControlEvent_AeroBroadcast{
+		AeroBroadcast: &cloudv2.AeroBroadcastRequest{ServerId: id, Type: "title", Message: "   "},
+	}, emptyMsg.fn)
+	if !emptyMsg.called || emptyMsg.ok || !strings.Contains(emptyMsg.errMsg, "message is required") {
+		t.Fatalf("expected message required failure, got ok=%v err=%q", emptyMsg.ok, emptyMsg.errMsg)
+	}
+}

@@ -325,6 +325,12 @@ func AeroFleetNotify(req *types.AeroFleetNotifyRequest) Builder {
 	}
 }
 
+func AeroBroadcast(req *types.AeroBroadcastRequest) Builder {
+	return func(cid string) *services.ControlEvent {
+		return &services.ControlEvent{CorrelationId: &cid, Event: &services.ControlEvent_AeroBroadcast{AeroBroadcast: req}}
+	}
+}
+
 func TriggerDaemonUpdate(req *services.TriggerDaemonUpdateRequest) Builder {
 	return func(cid string) *services.ControlEvent {
 		return &services.ControlEvent{CorrelationId: &cid, Event: &services.ControlEvent_TriggerDaemonUpdate{TriggerDaemonUpdate: req}}

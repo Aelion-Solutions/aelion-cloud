@@ -166,12 +166,22 @@ func handleAeroListPlayers(ev *services.ControlEvent_AeroListPlayers, respond re
 		respond(false, err.Error(), nil)
 		return
 	}
-	out := make([]map[string]string, 0, len(players))
+	out := make([]map[string]any, 0, len(players))
 	for _, p := range players {
-		out = append(out, map[string]string{
+		row := map[string]any{
 			"uuid": p.UUID,
 			"name": p.Name,
-		})
+		}
+		if p.PingMs != nil {
+			row["pingMs"] = *p.PingMs
+		}
+		if p.ProtocolVersion != nil {
+			row["protocolVersion"] = *p.ProtocolVersion
+		}
+		if p.ConnectedAtEpochMs != nil {
+			row["connectedAtEpochMs"] = *p.ConnectedAtEpochMs
+		}
+		out = append(out, row)
 	}
 	respond(true, "", map[string]any{"players": out})
 }
@@ -196,6 +206,46 @@ func handleAeroFleetNotify(ev *services.ControlEvent_AeroFleetNotify, respond re
 		})
 	}
 	if err := aero.NotifyFleetNotify(cfg, events); err != nil {
+		respond(false, err.Error(), nil)
+		return
+	}
+	respond(true, "", map[string]any{"ok": true})
+}
+
+func handleAeroBroadcast(ev *services.ControlEvent_AeroBroadcast, respond respondFn) {
+	req := ev.AeroBroadcast
+	cfg, ok := loadAeroSidecar(req.GetServerId(), respond)
+	if !ok {
+		return
+	}
+	msg := strings.TrimSpace(req.GetMessage())
+	if msg == "" {
+		respond(false, "message is required", nil)
+		return
+	}
+	bType := strings.TrimSpace(req.GetType())
+	if bType == "" {
+		bType = "chat"
+	}
+	payload := aero.BroadcastPayload{
+		Type:          bType,
+		Message:       msg,
+		Subtitle:      strings.TrimSpace(req.GetSubtitle()),
+		TargetPlayers: req.GetTargetPlayers(),
+	}
+	if req.FadeInMs != nil {
+		v := req.GetFadeInMs()
+		payload.FadeInMs = &v
+	}
+	if req.StayMs != nil {
+		v := req.GetStayMs()
+		payload.StayMs = &v
+	}
+	if req.FadeOutMs != nil {
+		v := req.GetFadeOutMs()
+		payload.FadeOutMs = &v
+	}
+	if err := aero.NotifyBroadcast(cfg, payload); err != nil {
 		respond(false, err.Error(), nil)
 		return
 	}
