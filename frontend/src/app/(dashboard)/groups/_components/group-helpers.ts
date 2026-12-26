@@ -88,6 +88,11 @@ export function isGroupCapacityDraining(group: GroupListItem): boolean {
   return /Capacity drain/i.test(msg)
 }
 
+export function isGroupHealCircuitOpen(group: GroupListItem): boolean {
+  const scaling = group.scaling as { healCircuitOpen?: boolean } | undefined
+  return scaling?.healCircuitOpen === true
+}
+
 export function groupStatusBadgeVariant(
   status: string,
 ): 'default' | 'secondary' | 'destructive' | 'outline' {

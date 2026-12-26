@@ -23,6 +23,7 @@ const apiMocks = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),
+  patch: vi.fn(),
   delete: vi.fn(),
 }))
 
@@ -40,6 +41,7 @@ vi.mock('@/lib/api', () => ({
     get: apiMocks.get,
     post: apiMocks.post,
     put: apiMocks.put,
+    patch: apiMocks.patch,
     delete: apiMocks.delete,
     interceptors: {
       request: { use: vi.fn() },

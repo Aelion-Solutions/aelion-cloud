@@ -19,7 +19,23 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Puzzle, RefreshCw, Package, Loader2 } from 'lucide-react'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Puzzle, RefreshCw, Package, Loader2, Pin, RotateCcw, SlidersHorizontal, SearchCheck } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog } from '@/components/dialogs/confirm-dialog'
 import { useJob } from '@/hooks/use-job'
@@ -27,7 +43,10 @@ import { api, getApiErrorMessage } from '@/lib/api'
 import { toast } from 'sonner'
 import { BackendOfflineNotice } from './backend-offline-notice'
 import { CustomSourcesSection } from './custom-sources-section'
+import { PluginScopeDialog, formatPluginScopeSummary } from './plugin-scope-dialog'
+import { PluginInventorySection } from './plugin-inventory-section'
 import { cn } from '@/lib/utils'
+import type { PluginRollbackResult, PluginScope, PluginUpdateCheckResult } from '@/types/api-responses'
 
 interface PluginsTabProps {
   enabled: boolean
@@ -71,6 +90,7 @@ interface CatalogPackage {
   defaultGithubRepo: string
   softwares: string[]
   artifacts: Array<{ kind: string; prefix?: string }>
+  scope?: PluginScope | null
   status: PluginStatus | null
 }
 
@@ -146,6 +166,12 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
   const [activePrefetchJobId, setActivePrefetchJobId] = useState<string | null>(null)
   const [prefetchPackageId, setPrefetchPackageId] = useState<string | null>(null)
   const [cacheConfirm, setCacheConfirm] = useState<CacheConfirm | null>(null)
+  const [pinTarget, setPinTarget] = useState<CatalogPackage | null>(null)
+  const [pinVersionInput, setPinVersionInput] = useState('')
+  const [rollbackTarget, setRollbackTarget] = useState<CatalogPackage | null>(null)
+  const [rollbackVersion, setRollbackVersion] = useState('')
+  const [rollbackRolloutGroups, setRollbackRolloutGroups] = useState(true)
+  const [scopeTarget, setScopeTarget] = useState<CatalogPackage | null>(null)
 
   const catalogQuery = useQuery({
     queryKey: ['plugins', 'aelion'],
@@ -282,6 +308,72 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
     onError: (error) => toast.error(getApiErrorMessage(error, 'Failed to clear plugin cache')),
   })
 
+  const checkUpdatesMutation = useMutation({
+    mutationFn: async () => {
+      const response = await api.post('/api/plugins/check-updates')
+      return (response.data?.data ?? {}) as PluginUpdateCheckResult
+    },
+    onSuccess: (data) => {
+      const updates = data.updatesAvailable ?? 0
+      toast.success(
+        updates > 0
+          ? `Update check complete: ${updates} update(s) available`
+          : 'Plugin update check complete — all up to date',
+      )
+      void queryClient.invalidateQueries({ queryKey: ['plugins', 'aelion'] })
+      void queryClient.invalidateQueries({ queryKey: ['plugins', 'custom'] })
+      void queryClient.invalidateQueries({ queryKey: ['plugins', 'inventory'] })
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, 'Failed to check for plugin updates')),
+  })
+
+  const pinVersionMutation = useMutation({
+    mutationFn: async ({ packageId, version }: { packageId: string; version: string }) => {
+      const normalized = version.trim().replace(/^v/, '')
+      await api.put(`/api/plugins/aelion/${encodeURIComponent(packageId)}/pin`, {
+        version: normalized,
+      })
+      return { packageId, version: normalized }
+    },
+    onSuccess: ({ version }) => {
+      toast.success(version ? `Pinned version to v${version}` : 'Unpinned — tracking latest release')
+      setPinTarget(null)
+      void queryClient.invalidateQueries({ queryKey: ['plugins', 'aelion'] })
+      void queryClient.invalidateQueries({ queryKey: ['settings', 'aero'] })
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, 'Failed to update pinned version')),
+  })
+
+  const rollbackMutation = useMutation({
+    mutationFn: async ({
+      packageId,
+      targetVersion,
+      rolloutAffectedGroups,
+    }: {
+      packageId: string
+      targetVersion?: string
+      rolloutAffectedGroups: boolean
+    }) => {
+      const body: Record<string, unknown> = { rolloutAffectedGroups }
+      if (targetVersion && targetVersion !== '__previous__') {
+        body.targetVersion = targetVersion
+      }
+      const response = await api.post(`/api/plugins/${encodeURIComponent(packageId)}/rollback`, body)
+      return (response.data?.data ?? {}) as PluginRollbackResult
+    },
+    onSuccess: (data) => {
+      const ver = data.rolledBackTo || data.targetVersion
+      toast.success(
+        data.message || (ver ? `Rolled back plugin to v${ver}` : 'Plugin rollback initiated'),
+      )
+      setRollbackTarget(null)
+      void queryClient.invalidateQueries({ queryKey: ['plugins', 'aelion'] })
+      void queryClient.invalidateQueries({ queryKey: ['plugins', 'inventory'] })
+      void queryClient.invalidateQueries({ queryKey: ['groups'] })
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error, 'Failed to roll back plugin')),
+  })
+
   const packages = catalogQuery.data?.packages ?? []
   const availablePackages = useMemo(
     () => packages.filter((pkg) => pkg.availability === 'available'),
@@ -360,21 +452,37 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
       )}
 
       <PanelShell>
-        <PanelToolbar>
+        <PanelToolbar className="flex-wrap gap-2">
           <p className="flex items-center gap-2 text-sm font-medium">
             <Puzzle className="h-4 w-4" />
             Catalog
           </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={catalogQuery.isFetching}
-            onClick={() => void catalogQuery.refetch()}
-          >
-            <RefreshCw className={cn('mr-2 h-3.5 w-3.5', catalogQuery.isFetching && 'animate-spin')} />
-            Refresh
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={checkUpdatesMutation.isPending}
+              onClick={() => checkUpdatesMutation.mutate()}
+            >
+              {checkUpdatesMutation.isPending ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <SearchCheck className="mr-1.5 h-3.5 w-3.5" />
+              )}
+              Check for Updates
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={catalogQuery.isFetching}
+              onClick={() => void catalogQuery.refetch()}
+            >
+              <RefreshCw className={cn('mr-2 h-3.5 w-3.5', catalogQuery.isFetching && 'animate-spin')} />
+              Refresh
+            </Button>
+          </div>
         </PanelToolbar>
         <PanelBody className="space-y-0 p-0">
           {packages.length === 0 ? (
@@ -388,7 +496,7 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Plugin</TableHead>
-                  <TableHead>Role</TableHead>
+                  <TableHead>Role &amp; Scope</TableHead>
                   <TableHead>Version</TableHead>
                   <TableHead>Cache</TableHead>
                   <TableHead className="w-[1%] text-right"> </TableHead>
@@ -413,6 +521,8 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
                       : 'empty'
                   const isPrefetchingThis =
                     prefetchBusy && (prefetchPackageId === pkg.id || prefetchMutation.isPending)
+                  const canRollback =
+                    pkg.availability === 'available' && (status?.cachedVersions?.length ?? 0) > 0
 
                   return (
                     <TableRow key={pkg.id}>
@@ -430,7 +540,14 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
                         )}
                       </TableCell>
                       <TableCell className="h-auto whitespace-normal align-middle text-sm text-muted-foreground">
-                        {roleLabel(pkg.role)}
+                        <div className="space-y-1">
+                          <p>{roleLabel(pkg.role)}</p>
+                          {pkg.availability === 'available' && (
+                            <Badge variant="outline" className="text-[11px] font-normal">
+                              {formatPluginScopeSummary(pkg.scope)}
+                            </Badge>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell className="h-auto whitespace-normal align-middle text-sm text-muted-foreground">
                         {versionText}
@@ -440,22 +557,62 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
                       </TableCell>
                       <TableCell className="h-auto align-middle text-right">
                         {pkg.availability === 'available' && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={prefetchBusy}
-                            onClick={() => prefetchMutation.mutate(pkg.id)}
-                          >
-                            {isPrefetchingThis ? (
-                              <>
-                                <RefreshCw className="mr-2 h-3.5 w-3.5 animate-spin" />
-                                Prefetching
-                              </>
-                            ) : (
-                              'Prefetch'
-                            )}
-                          </Button>
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              aria-label={`Pin ${pkg.displayName}`}
+                              onClick={() => {
+                                setPinTarget(pkg)
+                                setPinVersionInput(status?.pinnedVersion ?? '')
+                              }}
+                            >
+                              <Pin className="mr-1 h-3.5 w-3.5" />
+                              Pin
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              aria-label={`Scope ${pkg.displayName}`}
+                              onClick={() => setScopeTarget(pkg)}
+                            >
+                              <SlidersHorizontal className="mr-1 h-3.5 w-3.5" />
+                              Scope
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={!canRollback}
+                              aria-label={`Rollback ${pkg.displayName}`}
+                              onClick={() => {
+                                setRollbackTarget(pkg)
+                                setRollbackVersion('__previous__')
+                                setRollbackRolloutGroups(true)
+                              }}
+                            >
+                              <RotateCcw className="mr-1 h-3.5 w-3.5" />
+                              Rollback
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={prefetchBusy}
+                              onClick={() => prefetchMutation.mutate(pkg.id)}
+                            >
+                              {isPrefetchingThis ? (
+                                <>
+                                  <RefreshCw className="mr-2 h-3.5 w-3.5 animate-spin" />
+                                  Prefetching
+                                </>
+                              ) : (
+                                'Prefetch'
+                              )}
+                            </Button>
+                          </div>
                         )}
                       </TableCell>
                     </TableRow>
@@ -611,6 +768,8 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
 
       <CustomSourcesSection enabled={enabled} />
 
+      <PluginInventorySection enabled={enabled} />
+
       <PanelShell>
         <PanelToolbar>
           <p className="text-sm font-medium">
@@ -723,6 +882,167 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
             mode: cacheConfirm.mode,
           })
         }}
+      />
+
+      {/* Per-Package Pin Version Dialog */}
+      <Dialog
+        open={Boolean(pinTarget)}
+        onOpenChange={(open) => {
+          if (!open) setPinTarget(null)
+        }}
+      >
+        <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-[460px]">
+          <DialogHeader className="shrink-0">
+            <DialogTitle>Pin Version: {pinTarget?.displayName}</DialogTitle>
+            <DialogDescription>
+              Pin a specific release version or clear the pin to automatically track the latest
+              release.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex-1 space-y-3 overflow-y-auto py-2">
+            <div className="grid gap-1.5">
+              <Label htmlFor="pin-package-version">Target Version</Label>
+              <Input
+                id="pin-package-version"
+                value={pinVersionInput}
+                placeholder="Blank = track latest (e.g. 0.7.2)"
+                onChange={(e) => setPinVersionInput(e.target.value)}
+              />
+            </div>
+            {(pinTarget?.status?.cachedVersions?.length ?? 0) > 0 && (
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Cached versions</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {pinTarget?.status?.cachedVersions.map((ver) => (
+                    <Button
+                      key={ver}
+                      type="button"
+                      size="sm"
+                      variant={pinVersionInput === ver ? 'default' : 'outline'}
+                      className="h-7 px-2 text-xs font-mono"
+                      onClick={() => setPinVersionInput(ver)}
+                    >
+                      v{ver}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <DialogFooter className="shrink-0 flex-wrap gap-2 border-t pt-3">
+            <Button type="button" variant="outline" onClick={() => setPinTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!pinTarget || pinVersionMutation.isPending}
+              onClick={() => {
+                if (!pinTarget) return
+                pinVersionMutation.mutate({ packageId: pinTarget.id, version: '' })
+              }}
+            >
+              Unpin (Latest)
+            </Button>
+            <Button
+              type="button"
+              disabled={!pinTarget || pinVersionMutation.isPending}
+              onClick={() => {
+                if (!pinTarget) return
+                pinVersionMutation.mutate({ packageId: pinTarget.id, version: pinVersionInput })
+              }}
+            >
+              {pinVersionMutation.isPending ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : null}
+              Save Pin
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 1-Click Rollback Dialog */}
+      <Dialog
+        open={Boolean(rollbackTarget)}
+        onOpenChange={(open) => {
+          if (!open) setRollbackTarget(null)
+        }}
+      >
+        <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-[480px]">
+          <DialogHeader className="shrink-0">
+            <DialogTitle>Rollback {rollbackTarget?.displayName}</DialogTitle>
+            <DialogDescription>
+              Re-pin this plugin to a previous cached version on disk and optionally trigger a
+              gradual rollout across affected server groups.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex-1 space-y-4 overflow-y-auto py-2">
+            <div className="grid gap-1.5">
+              <Label htmlFor="rollback-target-version">Target Version</Label>
+              <Select value={rollbackVersion} onValueChange={setRollbackVersion}>
+                <SelectTrigger id="rollback-target-version" className="w-full">
+                  <SelectValue placeholder="Previous cached version" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__previous__">Previous cached version (Automatic)</SelectItem>
+                  {(rollbackTarget?.status?.cachedVersions ?? []).map((ver) => (
+                    <SelectItem key={ver} value={ver}>
+                      v{ver}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-xs">
+              <Checkbox
+                checked={rollbackRolloutGroups}
+                onCheckedChange={(checked) => setRollbackRolloutGroups(checked === true)}
+              />
+              <span className="leading-snug">
+                <span className="block font-medium text-foreground">
+                  Rollout affected groups automatically
+                </span>
+                <span className="text-muted-foreground">
+                  Triggers a gradual template rollout on server groups using this plugin.
+                </span>
+              </span>
+            </label>
+          </div>
+          <DialogFooter className="shrink-0 border-t pt-3">
+            <Button type="button" variant="outline" onClick={() => setRollbackTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={!rollbackTarget || rollbackMutation.isPending}
+              onClick={() => {
+                if (!rollbackTarget) return
+                rollbackMutation.mutate({
+                  packageId: rollbackTarget.id,
+                  targetVersion: rollbackVersion,
+                  rolloutAffectedGroups: rollbackRolloutGroups,
+                })
+              }}
+            >
+              {rollbackMutation.isPending ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : null}
+              Confirm Rollback
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <PluginScopeDialog
+        open={Boolean(scopeTarget)}
+        onOpenChange={(open) => {
+          if (!open) setScopeTarget(null)
+        }}
+        packageId={scopeTarget?.id ?? null}
+        packageName={scopeTarget?.displayName ?? ''}
+        initialScope={scopeTarget?.scope}
       />
     </div>
   )

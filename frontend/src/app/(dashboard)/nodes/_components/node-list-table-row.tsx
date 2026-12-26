@@ -30,6 +30,9 @@ import {
   Settings2,
   Boxes,
   Cpu,
+  Ban,
+  Droplets,
+  Undo2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatMemory, ServerStatus } from '@aelion/shared'
@@ -44,6 +47,9 @@ export interface NodeListTableActions {
   onAuth: (node: NodeData) => void
   onRemoteConfig: (node: NodeData) => void
   onResources: (node: NodeData) => void
+  onCordon?: (node: NodeData) => void
+  onDrain?: (node: NodeData) => void
+  onUndrain?: (node: NodeData) => void
 }
 
 export interface NodeListTableOptions {
@@ -146,9 +152,19 @@ export function NodeListTableRow({ node, options }: NodeListTableRowProps) {
         </div>
       </TableCell>
       <TableCell>
-        <Badge variant={node.isConnected ? 'default' : 'secondary'} className="text-[10px] capitalize">
-          {displayStatus}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-1">
+          <Badge variant={node.isConnected ? 'default' : 'secondary'} className="text-[10px] capitalize">
+            {displayStatus}
+          </Badge>
+          {(node.isDraining || displayStatus === 'maintenance') && (
+            <Badge
+              variant="outline"
+              className="border-amber-500/40 bg-amber-500/15 text-[10px] text-amber-800 dark:text-amber-300"
+            >
+              Draining
+            </Badge>
+          )}
+        </div>
       </TableCell>
       <TableCell className="hidden sm:table-cell">
         <span className="tabular-nums">
@@ -202,6 +218,24 @@ export function NodeListTableRow({ node, options }: NodeListTableRowProps) {
               <Cpu className="mr-2 h-4 w-4" />
               Resource Limits
             </DropdownMenuItem>
+            {actions.onCordon && (
+              <DropdownMenuItem onClick={() => actions.onCordon?.(node)} disabled={!canUpdate}>
+                <Ban className="mr-2 h-4 w-4" />
+                Cordon Node
+              </DropdownMenuItem>
+            )}
+            {actions.onDrain && (
+              <DropdownMenuItem onClick={() => actions.onDrain?.(node)} disabled={!canUpdate}>
+                <Droplets className="mr-2 h-4 w-4" />
+                Drain (Evacuate)
+              </DropdownMenuItem>
+            )}
+            {actions.onUndrain && (node.isDraining || displayStatus === 'maintenance') && (
+              <DropdownMenuItem onClick={() => actions.onUndrain?.(node)} disabled={!canUpdate}>
+                <Undo2 className="mr-2 h-4 w-4" />
+                Undrain Node
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => actions.onRemoteConfig(node)} disabled={!canUpdate}>
               <Settings2 className="mr-2 h-4 w-4" />

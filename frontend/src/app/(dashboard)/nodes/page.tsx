@@ -1,8 +1,9 @@
 'use client'
 
 import { useState, useMemo, useCallback } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { api } from '@/lib/api'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, getApiErrorMessage } from '@/lib/api'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -22,6 +23,7 @@ import { DeleteNodeDialog } from '@/components/dialogs/delete-node-dialog'
 import { NodeAuthDialog } from '@/components/dialogs/node-auth-dialog'
 import { NodeRemoteConfigDialog } from '@/components/dialogs/node-remote-config-dialog'
 import { NodeResourcesDialog } from '@/components/dialogs/node-resources-dialog'
+import { NodeDrainDialog, type NodeMaintenanceMode } from '@/components/dialogs/node-drain-dialog'
 import { usePermission } from '@/hooks/use-permission'
 import { createDebugHeaders } from '@/lib/debug-request-source'
 import { normalizeServersFromApi } from '@/lib/server-normalize'
@@ -48,6 +50,7 @@ import {
 } from './_components'
 
 export default function NodesPage() {
+  const queryClient = useQueryClient()
   const [createOpen, setCreateOpen] = useState(false)
   const [editNode, setEditNode] = useState<NodeData | null>(null)
   const [deleteNode, setDeleteNode] = useState<NodeData | null>(null)
@@ -55,7 +58,24 @@ export default function NodesPage() {
   const [remoteConfigNode, setRemoteConfigNode] = useState<NodeData | null>(null)
   const [inventoryNode, setInventoryNode] = useState<NodeData | null>(null)
   const [resourcesNode, setResourcesNode] = useState<NodeData | null>(null)
+  const [maintenanceTarget, setMaintenanceTarget] = useState<{
+    node: NodeData
+    mode: NodeMaintenanceMode
+  } | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+
+  const undrainMutation = useMutation({
+    mutationFn: async (nodeId: string) => {
+      await api.post(`/api/nodes/${encodeURIComponent(nodeId)}/drain/stop`)
+    },
+    onSuccess: () => {
+      toast.success('Node undrained — accepting new server placements')
+      void queryClient.invalidateQueries({ queryKey: ['nodes'] })
+    },
+    onError: (err) => {
+      toast.error(getApiErrorMessage(err, 'Failed to undrain node'))
+    },
+  })
   const viewMode = useUIPreferencesStore((s) => s.nodesViewMode)
   const setViewMode = useUIPreferencesStore((s) => s.setNodesViewMode)
   const filterStatus = useUIPreferencesStore((s) => s.nodesStatusFilter)
@@ -305,6 +325,9 @@ export default function NodesPage() {
               onAuth: setAuthNode,
               onRemoteConfig: setRemoteConfigNode,
               onResources: setResourcesNode,
+              onCordon: (node) => setMaintenanceTarget({ node, mode: 'cordon' }),
+              onDrain: (node) => setMaintenanceTarget({ node, mode: 'drain' }),
+              onUndrain: (node) => undrainMutation.mutate(node.id),
             },
           }}
         />
@@ -323,6 +346,9 @@ export default function NodesPage() {
               onAuth={() => setAuthNode(node)}
               onRemoteConfig={() => setRemoteConfigNode(node)}
               onResources={() => setResourcesNode(node)}
+              onCordon={() => setMaintenanceTarget({ node, mode: 'cordon' })}
+              onDrain={() => setMaintenanceTarget({ node, mode: 'drain' })}
+              onUndrain={() => undrainMutation.mutate(node.id)}
             />
           ))}
         </div>
@@ -372,6 +398,14 @@ export default function NodesPage() {
           onOpenChange={(open: boolean) => !open && setRemoteConfigNode(null)} 
         />
       )}
+      <NodeDrainDialog
+        node={maintenanceTarget ? { id: maintenanceTarget.node.id, name: maintenanceTarget.node.name } : null}
+        mode={maintenanceTarget?.mode ?? 'cordon'}
+        open={Boolean(maintenanceTarget)}
+        onOpenChange={(open) => {
+          if (!open) setMaintenanceTarget(null)
+        }}
+      />
     </div>
   )
 }

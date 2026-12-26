@@ -19,11 +19,15 @@ import {
   Pause,
   Play,
   Droplets,
+  RotateCcw,
+  ShieldAlert,
+  XCircle,
 } from 'lucide-react'
 import {
   normalizeGroupStatus,
   isGroupAutoscaled,
   isGroupCapacityDraining,
+  isGroupHealCircuitOpen,
   groupStatusBadgeVariant,
   unhealthyMembersLabel,
   type GroupListItem,
@@ -37,6 +41,8 @@ export interface GroupListTableActions {
   onToggleScaling: (group: GroupListItem, resume: boolean) => void
   onDrainCapacity: (group: GroupListItem) => void
   onCancelDrain: (group: GroupListItem) => void
+  onCancelRollout?: (group: GroupListItem) => void
+  onResetHealCircuit?: (group: GroupListItem) => void
 }
 
 export interface GroupListTableOptions {
@@ -46,6 +52,8 @@ export interface GroupListTableOptions {
   canDelete: boolean
   isToggleScalingPending: boolean
   isDrainPending: boolean
+  isCancelRolloutPending?: boolean
+  isResetHealCircuitPending?: boolean
   actions: GroupListTableActions
 }
 
@@ -62,11 +70,15 @@ export function GroupListTableRow({ group, options }: GroupListTableRowProps) {
     canDelete,
     isToggleScalingPending,
     isDrainPending,
+    isCancelRolloutPending = false,
+    isResetHealCircuitPending = false,
     actions,
   } = options
   const status = normalizeGroupStatus(group.status)
   const autoscaled = isGroupAutoscaled(group)
   const draining = isGroupCapacityDraining(group)
+  const healCircuitOpen = isGroupHealCircuitOpen(group)
+  const rolloutActive = Boolean(group.templateDrift?.rolloutActive)
   const serverCount = getServerCount(group.id)
   const unhealthyCount = getUnhealthyCount(group.id)
   const unhealthyLabel = unhealthyMembersLabel(unhealthyCount)
@@ -102,6 +114,15 @@ export function GroupListTableRow({ group, options }: GroupListTableRowProps) {
           {draining && (
             <Badge variant="secondary" className="bg-warning/10 text-warning text-xs">
               Draining
+            </Badge>
+          )}
+          {healCircuitOpen && (
+            <Badge
+              variant="outline"
+              className="border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300 text-xs"
+            >
+              <ShieldAlert className="h-3 w-3 mr-1" />
+              Heal circuit open
             </Badge>
           )}
           {unhealthyLabel && (
@@ -193,6 +214,25 @@ export function GroupListTableRow({ group, options }: GroupListTableRowProps) {
               >
                 <Droplets className="h-4 w-4 mr-2" />
                 Cancel drain
+              </DropdownMenuItem>
+            )}
+            {rolloutActive && canUpdate && actions.onCancelRollout && (
+              <DropdownMenuItem
+                disabled={isCancelRolloutPending}
+                className="text-destructive focus:text-destructive"
+                onClick={() => actions.onCancelRollout?.(group)}
+              >
+                <XCircle className="h-4 w-4 mr-2" />
+                Cancel Rollout
+              </DropdownMenuItem>
+            )}
+            {healCircuitOpen && canUpdate && actions.onResetHealCircuit && (
+              <DropdownMenuItem
+                disabled={isResetHealCircuitPending}
+                onClick={() => actions.onResetHealCircuit?.(group)}
+              >
+                <RotateCcw className="h-4 w-4 mr-2" />
+                Reset Heal Circuit
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />

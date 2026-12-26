@@ -31,6 +31,9 @@ import {
   CheckCircle,
   Loader2,
   Droplets,
+  RotateCcw,
+  ShieldAlert,
+  XCircle,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -53,6 +56,7 @@ import {
   groupStatusBadgeVariant,
   unhealthyMembersLabel,
   isGroupCapacityDraining,
+  isGroupHealCircuitOpen,
   type GroupListItem,
 } from './group-helpers'
 
@@ -79,6 +83,8 @@ export interface GroupCardActions {
   onToggleScaling: (resume: boolean) => void
   onSyncTemplate: () => void
   onRollout: (mode: 'gradual' | 'full') => void
+  onCancelRollout?: () => void
+  onResetHealCircuit?: () => void
   onDrainCapacity: () => void
   onCancelDrain: () => void
 }
@@ -91,6 +97,8 @@ export interface GroupCardOptions {
   isToggleScalingPending: boolean
   isSyncTemplatePending: boolean
   isDrainPending: boolean
+  isCancelRolloutPending?: boolean
+  isResetHealCircuitPending?: boolean
   actions: GroupCardActions
 }
 
@@ -110,6 +118,8 @@ export function GroupCard({ group, options }: GroupCardProps) {
     isToggleScalingPending,
     isSyncTemplatePending,
     isDrainPending,
+    isCancelRolloutPending = false,
+    isResetHealCircuitPending = false,
     actions: {
       onAccess,
       onEdit,
@@ -118,6 +128,8 @@ export function GroupCard({ group, options }: GroupCardProps) {
       onToggleScaling,
       onSyncTemplate,
       onRollout,
+      onCancelRollout,
+      onResetHealCircuit,
       onDrainCapacity,
       onCancelDrain,
     },
@@ -125,6 +137,7 @@ export function GroupCard({ group, options }: GroupCardProps) {
   const status = normalizeGroupStatus(group.status)
   const autoscaled = isGroupAutoscaled(group)
   const draining = isGroupCapacityDraining(group)
+  const healCircuitOpen = isGroupHealCircuitOpen(group)
   const lastScaleEvent = getLastScaleEvent(group)
   const unhealthyLabel = unhealthyMembersLabel(unhealthyCount)
   const canDrain = canUpdate && status === 'paused' && !draining && serverCount > 0
@@ -159,6 +172,15 @@ export function GroupCard({ group, options }: GroupCardProps) {
               <Badge variant="secondary" className="bg-warning/10 text-warning text-xs">
                 <Droplets className="h-3 w-3 mr-1" />
                 Draining capacity
+              </Badge>
+            )}
+            {healCircuitOpen && (
+              <Badge
+                variant="outline"
+                className="border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300 text-xs"
+              >
+                <ShieldAlert className="h-3 w-3 mr-1" />
+                Heal circuit open
               </Badge>
             )}
             {unhealthyLabel && (
@@ -295,17 +317,62 @@ export function GroupCard({ group, options }: GroupCardProps) {
             </AlertDescription>
           </Alert>
         )}
+        {healCircuitOpen && (
+          <Alert className="mt-2 border-amber-500/40 bg-amber-500/10 py-2">
+            <ShieldAlert className="h-4 w-4 text-amber-700 dark:text-amber-300" />
+            <AlertDescription className="text-xs space-y-2">
+              <p>
+                Auto-heal circuit breaker tripped after repeated post-boot crashes. Inspect your
+                template or plugins, then reset to resume auto-healing.
+              </p>
+              {canUpdate && onResetHealCircuit && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs"
+                  disabled={isResetHealCircuitPending}
+                  onClick={onResetHealCircuit}
+                >
+                  {isResetHealCircuitPending ? (
+                    <Loader2 className="h-3 w-3 mr-1.5 animate-spin" />
+                  ) : (
+                    <RotateCcw className="h-3 w-3 mr-1.5" />
+                  )}
+                  Reset Heal Circuit
+                </Button>
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
         {group.templateDrift?.rolloutActive && (
           <Alert className="mt-2 py-2">
             <Info className="h-4 w-4" />
-            <AlertDescription className="text-xs space-y-1">
+            <AlertDescription className="text-xs space-y-1.5">
               <p className="font-medium capitalize">
                 Template rollout in progress ({group.templateDrift.rolloutMode})
               </p>
               <p>{group.templateDrift.staleServerCount} stale server(s) remaining.</p>
-              <Button variant="link" className="h-auto p-0 text-xs" onClick={onViewServers}>
-                View servers
-              </Button>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <Button variant="link" className="h-auto p-0 text-xs" onClick={onViewServers}>
+                  View servers
+                </Button>
+                {canUpdate && onCancelRollout && (
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    className="h-7 text-xs"
+                    disabled={isCancelRolloutPending}
+                    onClick={onCancelRollout}
+                  >
+                    {isCancelRolloutPending ? (
+                      <Loader2 className="h-3 w-3 mr-1.5 animate-spin" />
+                    ) : (
+                      <XCircle className="h-3 w-3 mr-1.5" />
+                    )}
+                    Cancel Rollout
+                  </Button>
+                )}
+              </div>
             </AlertDescription>
           </Alert>
         )}
