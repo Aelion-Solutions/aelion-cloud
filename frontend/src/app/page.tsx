@@ -42,14 +42,14 @@ export default function HomePage() {
 
   if (!checked) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--ae-bg-canvas)]">
         <AppLoader size="md" />
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center">
+    <div className="flex min-h-screen items-center justify-center bg-[var(--ae-bg-canvas)]">
       <AppLoader size="md" />
     </div>
   )

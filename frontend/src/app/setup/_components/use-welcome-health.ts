@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '@/lib/api'
+import { formatError } from '@/lib/format-error'
 import {
   areHealthChecksReady,
   buildHealthMessage,
@@ -34,9 +35,10 @@ function resolveHealthFromError(err: unknown): {
     }
   }
 
+  const reason = formatError(err, 'Unknown error')
   const fallbackError = axiosErr.response?.status
-    ? `Health check failed (${axiosErr.response.status}): ${axiosErr.message ?? 'Request error'}`
-    : `Health check failed: ${axiosErr.message ?? axiosErr.code ?? 'Unknown error'}`
+    ? `Health check failed (${axiosErr.response.status}): ${reason}`
+    : `Health check failed: ${reason}`
 
   return { checks: null, error: fallbackError, ready: false }
 }
@@ -54,7 +56,7 @@ export function useWelcomeHealth({ onHealthCheck, onHealthLoading }: UseWelcomeH
 
         const checkObj = extractHealthChecks(res.data)
         if (!checkObj) {
-          setHealthError('Health endpoint response missing checks payload.')
+          setHealthError('Health endpoint response missing checks payload')
           setChecks(null)
           onHealthCheck(false)
         } else {

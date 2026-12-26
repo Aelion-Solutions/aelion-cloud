@@ -33,13 +33,13 @@ export function SetupDocsLink({ step, compact = true, className }: SetupDocsLink
         target="_blank"
         rel="noopener noreferrer"
         className={cn(
-          'inline-flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground',
+          'inline-flex items-center gap-1 text-[0.75rem] text-[var(--ae-text-muted)] transition-colors duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]',
           className,
         )}
       >
-        <BookOpen className="h-3 w-3" />
-        Docs
-        <ExternalLink className="h-3 w-3" />
+        <BookOpen size={13} strokeWidth={1.5} aria-hidden="true" />
+        <span>Docs</span>
+        <ExternalLink size={12} strokeWidth={1.5} aria-hidden="true" />
       </Link>
     )
   }
@@ -50,13 +50,18 @@ export function SetupDocsLink({ step, compact = true, className }: SetupDocsLink
       target="_blank"
       rel="noopener noreferrer"
       className={cn(
-        'inline-flex items-center gap-1.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground',
+        'inline-flex items-center gap-1.5 text-[0.75rem] text-[var(--ae-text-muted)] transition-colors duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]',
         className,
       )}
     >
-      <BookOpen className="h-3.5 w-3.5 shrink-0" />
+      <BookOpen size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
       <span className="min-w-0 truncate">{doc.label}</span>
-      <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
+      <ExternalLink
+        size={12}
+        strokeWidth={1.5}
+        className="shrink-0 opacity-75"
+        aria-hidden="true"
+      />
     </Link>
   )
 }

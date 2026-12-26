@@ -136,10 +136,10 @@ describe('SetupPage connection error and retry branches', () => {
     await waitFor(() => expect(navigationMocks.push).toHaveBeenCalledWith('/login'))
     v1.unmount()
 
-    // 2. Initial 500 error falls through to welcome step
+    // 2. Initial 500 error falls through to environment check step
     apiMocks.get.mockRejectedValueOnce({ response: { status: 500 } })
     const v2 = renderWithProviders(<SetupPage />, { queryClient: createFastQueryClient() })
-    await waitFor(() => expect(screen.getAllByText(/Welcome/i).length).toBeGreaterThan(0))
+    await waitFor(() => expect(screen.getAllByText(/Environment/i).length).toBeGreaterThan(0))
     v2.unmount()
   })
 })

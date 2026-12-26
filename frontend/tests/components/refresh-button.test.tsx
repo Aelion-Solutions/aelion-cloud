@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen } from '@testing-library/react'
 import { RefreshButton } from '@/components/refresh-button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { ThemeToggle } from '@/components/theme-toggle'
+import { ForbiddenState } from '@/components/forbidden-state'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui'
 import { renderWithProviders } from '../utils/render'
+import { getTestMocks } from '../vitest.mocks'
 
 function svgClass(): string {
   return screen.getByRole('button', { name: 'Refresh' }).querySelector('svg')?.getAttribute('class') ?? ''
@@ -34,5 +37,42 @@ describe('RefreshButton', () => {
 
     expect(onRefresh).toHaveBeenCalledTimes(1)
     expect(svgClass()).toContain('animate-spin')
+  })
+})
+
+describe('ThemeToggle and ForbiddenState Vantage controls', () => {
+  const { navigationMocks } = getTestMocks()
+
+  it('switches themes in segmented and dropdown variants', async () => {
+    const seg = renderWithProviders(<ThemeToggle variant="segmented" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Light' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Dark' }))
+    fireEvent.click(screen.getByRole('button', { name: 'System' }))
+    expect(screen.getByRole('group', { name: 'Appearance theme' })).toBeInTheDocument()
+    seg.unmount()
+
+    renderWithProviders(<ThemeToggle />)
+    const trigger = screen.getByRole('button', { name: /Toggle theme/i })
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
+    const lightItem = await screen.findByRole('menuitem', { name: 'Light' })
+    fireEvent.click(lightItem)
+  })
+
+  it('renders ForbiddenState default and compact actions cleanly', () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: vi.fn().mockResolvedValue(undefined) },
+      configurable: true,
+    })
+
+    const full = renderWithProviders(<ForbiddenState resource="Nodes" />)
+    expect(screen.getByText('Access denied')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy reference code' }))
+    fireEvent.click(screen.getByRole('button', { name: /Go back/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Dashboard/i }))
+    expect(navigationMocks.push).toHaveBeenCalledWith('/dashboard')
+    full.unmount()
+
+    renderWithProviders(<ForbiddenState compact />)
+    fireEvent.click(screen.getByRole('button', { name: /Back/i }))
   })
 })

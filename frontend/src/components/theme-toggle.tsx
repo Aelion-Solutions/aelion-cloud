@@ -1,14 +1,9 @@
 'use client'
 
 import * as React from 'react'
-import { Moon, Sun, Monitor } from 'lucide-react'
+import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
+import { Moon, Sun, Monitor, Check } from 'lucide-react'
 import { useTheme } from 'next-themes'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { ActionButton } from '@/ui'
 import { useMounted } from '@/hooks'
 import { cn } from '@/lib/utils'
@@ -27,9 +22,9 @@ const THEME_OPTIONS = [
 export function ThemeToggle({ variant = 'dropdown', className }: ThemeToggleProps = {}) {
   const { theme, setTheme } = useTheme()
   const mounted = useMounted()
+  const activeTheme = mounted ? (theme ?? 'system') : 'system'
 
   if (variant === 'segmented') {
-    const activeTheme = mounted ? (theme ?? 'system') : 'system'
     return (
       <div
         role="group"
@@ -76,8 +71,8 @@ export function ThemeToggle({ variant = 'dropdown', className }: ThemeToggleProp
   }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <DropdownMenuPrimitive.Root>
+      <DropdownMenuPrimitive.Trigger asChild>
         <ActionButton variant="ghost" size="icon" className={cn('relative', className)}>
           <Sun
             size={16}
@@ -93,21 +88,48 @@ export function ThemeToggle({ variant = 'dropdown', className }: ThemeToggleProp
           />
           <span className="sr-only">Toggle theme</span>
         </ActionButton>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => setTheme('light')}>
-          <Sun size={15} strokeWidth={1.5} className="mr-2" aria-hidden="true" />
-          Light
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme('dark')}>
-          <Moon size={15} strokeWidth={1.5} className="mr-2" aria-hidden="true" />
-          Dark
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme('system')}>
-          <Monitor size={15} strokeWidth={1.5} className="mr-2" aria-hidden="true" />
-          System
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </DropdownMenuPrimitive.Trigger>
+      <DropdownMenuPrimitive.Portal>
+        <DropdownMenuPrimitive.Content
+          align="end"
+          sideOffset={6}
+          className="z-50 min-w-[140px] rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-1 text-[var(--ae-text-primary)] shadow-md"
+        >
+          {THEME_OPTIONS.map((opt) => {
+            const Icon = opt.icon
+            const active = activeTheme === opt.id
+            return (
+              <DropdownMenuPrimitive.Item
+                key={opt.id}
+                onSelect={() => setTheme(opt.id)}
+                className={cn(
+                  'flex cursor-pointer items-center justify-between gap-2 rounded-[var(--ae-radius-sm)] px-2.5 py-1.5 text-[0.8125rem] font-medium outline-none',
+                  'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                  'focus:bg-[var(--ae-bg-elevated)] hover:bg-[var(--ae-bg-elevated)]',
+                )}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Icon
+                    size={15}
+                    strokeWidth={1.5}
+                    className="text-[var(--ae-text-secondary)]"
+                    aria-hidden="true"
+                  />
+                  <span>{opt.label}</span>
+                </span>
+                {active ? (
+                  <Check
+                    size={14}
+                    strokeWidth={1.5}
+                    className="text-[var(--ae-accent)]"
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </DropdownMenuPrimitive.Item>
+            )
+          })}
+        </DropdownMenuPrimitive.Content>
+      </DropdownMenuPrimitive.Portal>
+    </DropdownMenuPrimitive.Root>
   )
 }

@@ -72,7 +72,7 @@ describe('LoginPage', () => {
 
     renderWithProviders(<LoginPage />)
 
-    expect(await screen.findByText('Session Expired')).toBeInTheDocument()
+    expect(await screen.findByText('Session expired')).toBeInTheDocument()
     expect(screen.getByText('Servers')).toBeInTheDocument()
 
     const userInput = screen.getByLabelText(/Username or email/i)
@@ -104,7 +104,7 @@ describe('LoginPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Sign In/i }))
 
     await waitFor(() => {
-      expect(toastMocks.success).toHaveBeenCalledWith('Welcome back!')
+      expect(toastMocks.success).toHaveBeenCalledWith('Signed in')
       expect(navigationMocks.push).toHaveBeenCalledWith('/servers')
     })
   })
@@ -112,7 +112,7 @@ describe('LoginPage', () => {
   it('handles offline state, unauthorized/forbidden banners, recovery key dialog, and 2FA setup redirect', async () => {
     useConnectionStore.setState({ status: 'disconnected' })
     const { unmount } = renderWithProviders(<LoginPage />)
-    expect(await screen.findByText('Server Unavailable')).toBeInTheDocument()
+    expect(await screen.findByText('Server unavailable')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Offline/i })).toBeDisabled()
     unmount()
 
@@ -130,15 +130,13 @@ describe('LoginPage', () => {
     })
 
     const { unmount: unmount2 } = renderWithProviders(<LoginPage />)
-    expect(await screen.findByText('Authentication Required')).toBeInTheDocument()
+    expect(await screen.findByText('Authentication required')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText(/Username or email/i), { target: { value: 'admin' } })
     fireEvent.change(screen.getByLabelText(/^Password$/i), { target: { value: 'Pass123!' } })
-    fireEvent.click(screen.getByRole('button', { name: /Sign In/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Sign in/i }))
 
     await waitFor(() => {
-      expect(toastMocks.warning).toHaveBeenCalledWith(
-        'Two-factor authentication is required. Please set it up now.',
-      )
+      expect(toastMocks.warning).toHaveBeenCalledWith('Two-factor authentication is required')
       expect(navigationMocks.push).toHaveBeenCalledWith('/account?tab=security&setup2fa=true')
     })
     unmount2()
@@ -157,10 +155,10 @@ describe('LoginPage', () => {
     })
 
     renderWithProviders(<LoginPage />)
-    expect(await screen.findByText('Access Denied')).toBeInTheDocument()
+    expect(await screen.findByText('Access denied')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText(/Username or email/i), { target: { value: 'admin' } })
     fireEvent.change(screen.getByLabelText(/^Password$/i), { target: { value: 'Pass123!' } })
-    fireEvent.click(screen.getByRole('button', { name: /Sign In/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Sign in/i }))
 
     expect(await screen.findByText('Save Your Recovery Key')).toBeInTheDocument()
   })

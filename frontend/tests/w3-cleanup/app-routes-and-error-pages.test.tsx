@@ -139,7 +139,7 @@ describe('Error pages (/error/*)', () => {
 
     navState.searchParams = new URLSearchParams()
     const v3 = renderWithProviders(<UnauthorizedPage />)
-    expect(screen.getByText(/need to be signed in/i)).toBeInTheDocument()
+    expect(screen.getByText(/Sign in to access this page/i)).toBeInTheDocument()
     expect(screen.getByText('/dashboard')).toBeInTheDocument()
     v3.unmount()
   })
@@ -147,12 +147,12 @@ describe('Error pages (/error/*)', () => {
   it('renders ForbiddenPage for both unauthenticated and authenticated users', () => {
     navState.searchParams = new URLSearchParams('path=/admin&role=admin&permission=admin.read')
     const v1 = renderWithProviders(<ForbiddenPage />)
-    expect(screen.getByText('Access Denied')).toBeInTheDocument()
+    expect(screen.getByText('Access denied')).toBeInTheDocument()
     expect(screen.getByText('/admin')).toBeInTheDocument()
     expect(screen.getByText('admin')).toBeInTheDocument()
     expect(screen.getByText('admin.read')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /Go Back/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Go back/i }))
     expect(navState.back).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: /Dashboard/i }))
     expect(navState.push).toHaveBeenCalledWith('/dashboard')
@@ -163,7 +163,7 @@ describe('Error pages (/error/*)', () => {
     useAuthStore.setState({ user: testUser, isAuthenticated: true, isHydrated: true })
     navState.searchParams = new URLSearchParams()
     const v2 = renderWithProviders(<ForbiddenPage />)
-    expect(screen.getByText(/Your role:/i)).toBeInTheDocument()
+    expect(screen.getByText('Your role')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Sign in with different account/i })).not.toBeInTheDocument()
     v2.unmount()
   })
@@ -177,15 +177,15 @@ describe('Error pages (/error/*)', () => {
 
     navState.searchParams = new URLSearchParams('code=503&id=req-9981')
     renderWithProviders(<ServerErrorPage />)
-    expect(screen.getByText('Server Error')).toBeInTheDocument()
-    expect(screen.getByText('503')).toBeInTheDocument()
+    expect(screen.getByText('Server error')).toBeInTheDocument()
+    expect(screen.getAllByText('503').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('req-9981')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /Try Again/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Try again/i }))
     expect(reloadSpy).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: /Dashboard/i }))
     expect(navState.push).toHaveBeenCalledWith('/dashboard')
-    fireEvent.click(screen.getByRole('button', { name: /Go Back/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Go back/i }))
     expect(navState.back).toHaveBeenCalledTimes(1)
   })
 
@@ -201,7 +201,7 @@ describe('Error pages (/error/*)', () => {
     expect(screen.getByText('Invalid payload')).toBeInTheDocument()
     expect(screen.getByText('missing field')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /Go Back/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Go back/i }))
     expect(navState.back).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: /Retry/i }))
     expect(reloadSpy).toHaveBeenCalledTimes(1)
@@ -218,10 +218,10 @@ describe('Error pages (/error/*)', () => {
   it('renders NotFoundErrorPage with custom resource type and buttons', () => {
     navState.searchParams = new URLSearchParams('path=/servers/ghost&type=server')
     renderWithProviders(<NotFoundErrorPage />)
-    expect(screen.getByText(/The server you're looking for/i)).toBeInTheDocument()
+    expect(screen.getByText(/The server you requested does not exist or was moved/i)).toBeInTheDocument()
     expect(screen.getByText('/servers/ghost')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /Go Back/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Go back/i }))
     expect(navState.back).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: /Dashboard/i }))
     expect(navState.push).toHaveBeenCalledWith('/dashboard')
@@ -266,17 +266,17 @@ describe('Root routes, NotFound, RootLayout, LegacyNodeDetailRedirect, and Dashb
 
     authReadyState.isReady = false
     const v1 = render(<NotFound />)
-    expect(screen.queryByText('Page Not Found')).not.toBeInTheDocument()
+    expect(screen.queryByText('Page not found')).not.toBeInTheDocument()
     v1.unmount()
 
     authReadyState.isReady = true
     useAuthStore.setState({ user: null, isAuthenticated: false, isHydrated: true })
     const v2 = render(<NotFound />)
-    expect(screen.getByText('Page Not Found')).toBeInTheDocument()
+    expect(screen.getByText('Page not found')).toBeInTheDocument()
     expect(screen.getByText('/missing/route')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Go Back/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Go back/i }))
     expect(navState.back).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole('button', { name: /Sign In/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Sign in/i }))
     expect(navState.push).toHaveBeenCalledWith('/login?redirect=%2Fmissing%2Froute')
     v2.unmount()
 
