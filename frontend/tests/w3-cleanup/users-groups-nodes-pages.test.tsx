@@ -342,7 +342,7 @@ describe('NodesPage and NodeListTableRow uncovered branches', () => {
     expect(await screen.findByText('Edge-EU')).toBeInTheDocument()
 
     // Non-matching search -> Clear filters
-    fireEvent.change(screen.getByPlaceholderText('Search nodes...'), { target: { value: 'nomatch' } })
+    fireEvent.change(screen.getByPlaceholderText('Filter nodes'), { target: { value: 'nomatch' } })
     expect(screen.getByText('No nodes match your filters')).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: /Clear filters/i })[0])
     expect(screen.getByText('Edge-EU')).toBeInTheDocument()

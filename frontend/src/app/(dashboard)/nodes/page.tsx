@@ -1,53 +1,54 @@
 'use client'
 
-import { useState, useMemo, useCallback } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, getApiErrorMessage } from '@/lib/api'
+import { LayoutGrid, List, Plus, Search } from 'lucide-react'
 import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { api } from '@/lib/api'
+import { createDebugHeaders } from '@/lib/debug-request-source'
+import { formatError } from '@/lib/format-error'
+import { normalizeServersFromApi } from '@/lib/server-normalize'
+import { cn } from '@/lib/utils'
+import { usePermission } from '@/hooks/use-permission'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { ForbiddenState, isForbiddenError, getRequestIdFromError } from '@/components/forbidden-state'
-import { PageHeader, PanelEmpty } from '@/components/shell'
-import { Plus, Search, LayoutGrid, List } from 'lucide-react'
-import { CreateNodeDialog } from '@/components/dialogs/create-node-dialog'
+  useUIPreferencesStore,
+  type NodesStatusFilter,
+} from '@/stores/ui-preferences'
+import { ForbiddenState, getRequestIdFromError, isForbiddenError } from '@/components/forbidden-state'
 import { RefreshButton } from '@/components/refresh-button'
+import { CreateNodeDialog } from '@/components/dialogs/create-node-dialog'
 import { EditNodeDialog } from '@/components/dialogs/edit-node-dialog'
 import { DeleteNodeDialog } from '@/components/dialogs/delete-node-dialog'
 import { NodeAuthDialog } from '@/components/dialogs/node-auth-dialog'
 import { NodeRemoteConfigDialog } from '@/components/dialogs/node-remote-config-dialog'
 import { NodeResourcesDialog } from '@/components/dialogs/node-resources-dialog'
 import { NodeDrainDialog, type NodeMaintenanceMode } from '@/components/dialogs/node-drain-dialog'
-import { usePermission } from '@/hooks/use-permission'
-import { createDebugHeaders } from '@/lib/debug-request-source'
-import { normalizeServersFromApi } from '@/lib/server-normalize'
 import {
-  useUIPreferencesStore,
-  type NodesStatusFilter,
-} from '@/stores/ui-preferences'
+  ActionButton,
+  EmptyView,
+  Field,
+  PageBand,
+  SelectField,
+  VantageTooltip,
+} from '@/ui'
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
-import {
-  NodeStatsCards,
   NodeCard,
-  NodeListTable,
   NodeInventoryDialog,
+  NodeListTable,
+  NodeStatsCards,
   NodesContentSkeleton,
   NodesEmptyState,
   NodesErrorState,
   type NodeData,
   type ServerData,
 } from './_components'
+
+const STATUS_FILTER_OPTIONS = [
+  { value: 'all', label: 'All nodes' },
+  { value: 'connected', label: 'Connected' },
+  { value: 'disconnected', label: 'Disconnected' },
+  { value: 'locked', label: 'Locked' },
+] as const
 
 export default function NodesPage() {
   const queryClient = useQueryClient()
@@ -73,9 +74,10 @@ export default function NodesPage() {
       void queryClient.invalidateQueries({ queryKey: ['nodes'] })
     },
     onError: (err) => {
-      toast.error(getApiErrorMessage(err, 'Failed to undrain node'))
+      toast.error(formatError(err, 'Failed to undrain node'))
     },
   })
+
   const viewMode = useUIPreferencesStore((s) => s.nodesViewMode)
   const setViewMode = useUIPreferencesStore((s) => s.setNodesViewMode)
   const filterStatus = useUIPreferencesStore((s) => s.nodesStatusFilter)
@@ -89,7 +91,6 @@ export default function NodesPage() {
 
   const hasActiveFilters = filterStatus !== 'all' || searchQuery.length > 0
 
-  // Permission checks
   const { checkPermission } = usePermission()
   const canCreate = checkPermission('nodes.create')
   const canUpdate = checkPermission('nodes.update')
@@ -117,20 +118,18 @@ export default function NodesPage() {
     staleTime: Infinity,
   })
 
-  // Filter and search nodes
   const filteredNodes = useMemo(() => {
     if (!nodes) return []
-    
+
+    const query = searchQuery.toLowerCase()
     return nodes.filter((node) => {
-      // Search filter
-      const matchesSearch = 
-        node.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        node.hostname.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        node.location?.toLowerCase().includes(searchQuery.toLowerCase())
-      
+      const matchesSearch =
+        node.name.toLowerCase().includes(query) ||
+        node.hostname.toLowerCase().includes(query) ||
+        node.location?.toLowerCase().includes(query)
+
       if (!matchesSearch) return false
-      
-      // Status filter
+
       switch (filterStatus) {
         case 'connected':
           return node.isConnected
@@ -144,31 +143,29 @@ export default function NodesPage() {
     })
   }, [nodes, searchQuery, filterStatus])
 
-  const getNodeServers = useCallback((nodeId: string) => {
-    if (!servers) return []
-    return servers.filter((server) => server.nodeId === nodeId)
-  }, [servers])
+  const getNodeServers = useCallback(
+    (nodeId: string) => {
+      if (!servers) return []
+      return servers.filter((server) => server.nodeId === nodeId)
+    },
+    [servers],
+  )
 
-  // Stats
   const stats = useMemo(() => {
     if (!nodes) return { total: 0, connected: 0, registered: 0, locked: 0 }
     return {
       total: nodes.length,
-      connected: nodes.filter(n => n.isConnected).length,
-      registered: nodes.filter(n => n.isRegistered).length,
-      locked: nodes.filter(n => n.isLocked).length,
+      connected: nodes.filter((n) => n.isConnected).length,
+      registered: nodes.filter((n) => n.isRegistered).length,
+      locked: nodes.filter((n) => n.isLocked).length,
     }
   }, [nodes])
 
-  // Error state
   if (isError) {
     if (isForbiddenError(error)) {
       return (
         <div className="space-y-4">
-          <PageHeader
-            title="Nodes"
-            description="Manage your server infrastructure"
-          />
+          <PageBand title="Nodes" description="Manage your server infrastructure" />
           <ForbiddenState
             resource="Nodes"
             requestId={getRequestIdFromError(error)}
@@ -180,44 +177,44 @@ export default function NodesPage() {
 
     return (
       <div className="space-y-4">
-        <PageHeader
-          title="Nodes"
-          description="Manage your server infrastructure"
-        />
+        <PageBand title="Nodes" description="Manage your server infrastructure" />
         <NodesErrorState error={error as Error} onRetry={() => refetch()} isRetrying={isFetching} />
       </div>
     )
   }
 
   return (
-    <div className="space-y-4 page-enter">
-      <PageHeader
+    <div className="space-y-4">
+      <PageBand
         title="Nodes"
         description={`${stats.connected} of ${stats.total} nodes connected`}
         actions={
           <div className="flex items-center gap-2">
-            <RefreshButton
-              iconOnly
-              onRefresh={() => refetch()}
-            />
-            
+            <RefreshButton iconOnly onRefresh={() => refetch()} isRefreshing={isFetching} />
+
             {canCreate ? (
-              <Button onClick={() => setCreateOpen(true)} size="sm">
-                <Plus className="mr-1.5 h-3.5 w-3.5" />
-                Add Node
-              </Button>
+              <ActionButton
+                variant="primary"
+                size="sm"
+                onClick={() => setCreateOpen(true)}
+                leadingIcon={<Plus size={14} strokeWidth={1.5} />}
+              >
+                Add node
+              </ActionButton>
             ) : (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="inline-flex cursor-not-allowed">
-                    <Button disabled className="pointer-events-none" size="sm">
-                      <Plus className="mr-1.5 h-3.5 w-3.5" />
-                      Add Node
-                    </Button>
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent>You don&apos;t have permission to create nodes</TooltipContent>
-              </Tooltip>
+              <VantageTooltip content="You don't have permission to create nodes">
+                <span className="inline-flex cursor-not-allowed">
+                  <ActionButton
+                    variant="primary"
+                    size="sm"
+                    disabled
+                    className="pointer-events-none"
+                    leadingIcon={<Plus size={14} strokeWidth={1.5} />}
+                  >
+                    Add node
+                  </ActionButton>
+                </span>
+              </VantageTooltip>
             )}
           </div>
         }
@@ -227,132 +224,138 @@ export default function NodesPage() {
         <NodesContentSkeleton />
       ) : (
         <>
-      {/* Stats Cards */}
-      <NodeStatsCards
-        total={stats.total}
-        connected={stats.connected}
-        registered={stats.registered}
-        locked={stats.locked}
-      />
-
-      {/* Filters & Search */}
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <div className="relative max-w-md flex-1">
-          <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Search nodes..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9"
+          <NodeStatsCards
+            total={stats.total}
+            connected={stats.connected}
+            registered={stats.registered}
+            locked={stats.locked}
           />
-        </div>
-        
-        <div className="flex items-center gap-2">
-          <Select value={filterStatus} onValueChange={(v) => setFilterStatus(v as NodesStatusFilter)}>
-            <SelectTrigger className="w-[140px]">
-              <SelectValue placeholder="Filter" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Nodes</SelectItem>
-              <SelectItem value="connected">Connected</SelectItem>
-              <SelectItem value="disconnected">Disconnected</SelectItem>
-              <SelectItem value="locked">Locked</SelectItem>
-            </SelectContent>
-          </Select>
 
-          {hasActiveFilters && (
-            <Button variant="ghost" size="sm" onClick={clearFilters}>
-              Clear filters
-            </Button>
-          )}
+          {/* Filters & search */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="max-w-md flex-1">
+              <Field
+                placeholder="Filter nodes"
+                aria-label="Filter nodes"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                leadingAdornment={<Search size={16} strokeWidth={1.5} aria-hidden="true" />}
+              />
+            </div>
 
-          <div className="flex items-center rounded-md border border-border/70">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className={cn('h-8 w-8 rounded-r-none', viewMode === 'grid' && 'bg-muted')}
-                  onClick={() => setViewMode('grid')}
-                  aria-label="Grid view"
-                >
-                  <LayoutGrid className="h-3.5 w-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Card grid</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className={cn('h-8 w-8 rounded-l-none', viewMode === 'list' && 'bg-muted')}
-                  onClick={() => setViewMode('list')}
-                  aria-label="List view"
-                >
-                  <List className="h-3.5 w-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Compact list</TooltipContent>
-            </Tooltip>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="w-[150px]">
+                <SelectField
+                  aria-label="Filter by status"
+                  value={filterStatus}
+                  onValueChange={(v) => setFilterStatus(v as NodesStatusFilter)}
+                  placeholder="All nodes"
+                  options={STATUS_FILTER_OPTIONS}
+                />
+              </div>
+
+              {hasActiveFilters ? (
+                <ActionButton variant="ghost" size="sm" onClick={clearFilters}>
+                  Clear filters
+                </ActionButton>
+              ) : null}
+
+              <div
+                role="group"
+                aria-label="View mode"
+                className="inline-flex items-center gap-0.5 rounded-[var(--ae-radius-seg)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-1"
+              >
+                <VantageTooltip content="Card grid">
+                  <button
+                    type="button"
+                    aria-label="Grid view"
+                    aria-pressed={viewMode === 'grid'}
+                    onClick={() => setViewMode('grid')}
+                    className={cn(
+                      'ae-hit-target inline-flex h-7 w-7 items-center justify-center rounded-[var(--ae-radius-sm)]',
+                      'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                      viewMode === 'grid'
+                        ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
+                        : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
+                    )}
+                  >
+                    <LayoutGrid size={15} strokeWidth={1.5} aria-hidden="true" />
+                  </button>
+                </VantageTooltip>
+                <VantageTooltip content="Compact list">
+                  <button
+                    type="button"
+                    aria-label="List view"
+                    aria-pressed={viewMode === 'list'}
+                    onClick={() => setViewMode('list')}
+                    className={cn(
+                      'ae-hit-target inline-flex h-7 w-7 items-center justify-center rounded-[var(--ae-radius-sm)]',
+                      'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                      viewMode === 'list'
+                        ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
+                        : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
+                    )}
+                  >
+                    <List size={15} strokeWidth={1.5} aria-hidden="true" />
+                  </button>
+                </VantageTooltip>
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
 
-      {/* Empty State */}
-      {!nodes?.length ? (
-        <NodesEmptyState canCreate={canCreate} onCreateClick={() => setCreateOpen(true)} />
-      ) : filteredNodes.length === 0 ? (
-        <PanelEmpty
-          title="No nodes match your filters"
-          action={
-            <Button variant="link" onClick={clearFilters}>
-              Clear filters
-            </Button>
-          }
-        />
-      ) : viewMode === 'list' ? (
-        <NodeListTable
-          nodes={filteredNodes}
-          options={{
-            getServers: getNodeServers,
-            canUpdate,
-            canDelete,
-            actions: {
-              onInventory: setInventoryNode,
-              onEdit: setEditNode,
-              onDelete: setDeleteNode,
-              onAuth: setAuthNode,
-              onRemoteConfig: setRemoteConfigNode,
-              onResources: setResourcesNode,
-              onCordon: (node) => setMaintenanceTarget({ node, mode: 'cordon' }),
-              onDrain: (node) => setMaintenanceTarget({ node, mode: 'drain' }),
-              onUndrain: (node) => undrainMutation.mutate(node.id),
-            },
-          }}
-        />
-      ) : (
-        <div className="grid gap-3 animate-stagger md:grid-cols-2 xl:grid-cols-3">
-          {filteredNodes.map((node) => (
-            <NodeCard
-              key={node.id}
-              node={node}
-              servers={getNodeServers(node.id)}
-              canUpdate={canUpdate}
-              canDelete={canDelete}
-              onInventory={() => setInventoryNode(node)}
-              onEdit={() => setEditNode(node)}
-              onDelete={() => setDeleteNode(node)}
-              onAuth={() => setAuthNode(node)}
-              onRemoteConfig={() => setRemoteConfigNode(node)}
-              onResources={() => setResourcesNode(node)}
-              onCordon={() => setMaintenanceTarget({ node, mode: 'cordon' })}
-              onDrain={() => setMaintenanceTarget({ node, mode: 'drain' })}
-              onUndrain={() => undrainMutation.mutate(node.id)}
+          {!nodes?.length ? (
+            <NodesEmptyState canCreate={canCreate} onCreateClick={() => setCreateOpen(true)} />
+          ) : filteredNodes.length === 0 ? (
+            <EmptyView
+              title="No nodes match your filters"
+              action={
+                <ActionButton variant="outline" size="sm" onClick={clearFilters}>
+                  Clear filters
+                </ActionButton>
+              }
             />
-          ))}
-        </div>
-      )}
+          ) : viewMode === 'list' ? (
+            <NodeListTable
+              nodes={filteredNodes}
+              options={{
+                getServers: getNodeServers,
+                canUpdate,
+                canDelete,
+                actions: {
+                  onInventory: setInventoryNode,
+                  onEdit: setEditNode,
+                  onDelete: setDeleteNode,
+                  onAuth: setAuthNode,
+                  onRemoteConfig: setRemoteConfigNode,
+                  onResources: setResourcesNode,
+                  onCordon: (node) => setMaintenanceTarget({ node, mode: 'cordon' }),
+                  onDrain: (node) => setMaintenanceTarget({ node, mode: 'drain' }),
+                  onUndrain: (node) => undrainMutation.mutate(node.id),
+                },
+              }}
+            />
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {filteredNodes.map((node) => (
+                <NodeCard
+                  key={node.id}
+                  node={node}
+                  servers={getNodeServers(node.id)}
+                  canUpdate={canUpdate}
+                  canDelete={canDelete}
+                  onInventory={() => setInventoryNode(node)}
+                  onEdit={() => setEditNode(node)}
+                  onDelete={() => setDeleteNode(node)}
+                  onAuth={() => setAuthNode(node)}
+                  onRemoteConfig={() => setRemoteConfigNode(node)}
+                  onResources={() => setResourcesNode(node)}
+                  onCordon={() => setMaintenanceTarget({ node, mode: 'cordon' })}
+                  onDrain={() => setMaintenanceTarget({ node, mode: 'drain' })}
+                  onUndrain={() => undrainMutation.mutate(node.id)}
+                />
+              ))}
+            </div>
+          )}
         </>
       )}
 
@@ -360,46 +363,50 @@ export default function NodesPage() {
       <CreateNodeDialog open={createOpen} onOpenChange={setCreateOpen} />
       <NodeInventoryDialog
         node={inventoryNode}
-        open={!!inventoryNode}
+        open={Boolean(inventoryNode)}
         onOpenChange={(open) => !open && setInventoryNode(null)}
       />
-      {resourcesNode && (
+      {resourcesNode ? (
         <NodeResourcesDialog
           node={resourcesNode}
-          open={!!resourcesNode}
+          open={Boolean(resourcesNode)}
           onOpenChange={(open) => !open && setResourcesNode(null)}
         />
-      )}
-      {editNode && (
-        <EditNodeDialog 
-          node={editNode} 
-          open={!!editNode} 
-          onOpenChange={(open) => !open && setEditNode(null)} 
+      ) : null}
+      {editNode ? (
+        <EditNodeDialog
+          node={editNode}
+          open={Boolean(editNode)}
+          onOpenChange={(open) => !open && setEditNode(null)}
         />
-      )}
-      {deleteNode && (
-        <DeleteNodeDialog 
-          node={deleteNode} 
-          open={!!deleteNode} 
-          onOpenChange={(open) => !open && setDeleteNode(null)} 
+      ) : null}
+      {deleteNode ? (
+        <DeleteNodeDialog
+          node={deleteNode}
+          open={Boolean(deleteNode)}
+          onOpenChange={(open) => !open && setDeleteNode(null)}
         />
-      )}
-      {authNode && (
-        <NodeAuthDialog 
-          node={authNode} 
-          open={!!authNode} 
-          onOpenChange={(open: boolean) => !open && setAuthNode(null)} 
+      ) : null}
+      {authNode ? (
+        <NodeAuthDialog
+          node={authNode}
+          open={Boolean(authNode)}
+          onOpenChange={(open: boolean) => !open && setAuthNode(null)}
         />
-      )}
-      {remoteConfigNode && (
-        <NodeRemoteConfigDialog 
-          node={remoteConfigNode} 
-          open={!!remoteConfigNode} 
-          onOpenChange={(open: boolean) => !open && setRemoteConfigNode(null)} 
+      ) : null}
+      {remoteConfigNode ? (
+        <NodeRemoteConfigDialog
+          node={remoteConfigNode}
+          open={Boolean(remoteConfigNode)}
+          onOpenChange={(open: boolean) => !open && setRemoteConfigNode(null)}
         />
-      )}
+      ) : null}
       <NodeDrainDialog
-        node={maintenanceTarget ? { id: maintenanceTarget.node.id, name: maintenanceTarget.node.name } : null}
+        node={
+          maintenanceTarget
+            ? { id: maintenanceTarget.node.id, name: maintenanceTarget.node.name }
+            : null
+        }
         mode={maintenanceTarget?.mode ?? 'cordon'}
         open={Boolean(maintenanceTarget)}
         onOpenChange={(open) => {

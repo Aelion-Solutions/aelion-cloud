@@ -2,13 +2,17 @@
 
 import Link from 'next/link'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, Droplets, Loader2, ShieldAlert, Undo2 } from 'lucide-react'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { api, getApiErrorMessage } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { Droplets, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { api } from '@/lib/api'
+import { formatError } from '@/lib/format-error'
+import {
+  ActionButton,
+  InlineNotice,
+  StatusMark,
+  type InlineNoticeTone,
+  type StatusTone,
+} from '@/ui'
 import type { NodeDrainPhase, NodeDrainStatus } from '@/types/api-responses'
 
 interface NodeDrainStatusBannerProps {
@@ -17,17 +21,23 @@ interface NodeDrainStatusBannerProps {
   onOpenDrainDialog: () => void
 }
 
-function getPhaseBadgeClass(phase: NodeDrainPhase): string {
-  if (phase === 'drained') {
-    return 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+function getPhaseTone(phase: NodeDrainPhase): StatusTone {
+  switch (phase) {
+    case 'drained':
+      return 'live'
+    case 'blocked':
+      return 'fault'
+    case 'draining':
+      return 'active'
+    default:
+      return 'warn'
   }
-  if (phase === 'blocked') {
-    return 'border-destructive/40 bg-destructive/15 text-destructive'
-  }
-  if (phase === 'draining') {
-    return 'border-primary/35 bg-primary/15 text-primary'
-  }
-  return 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+}
+
+function getNoticeTone(phase: NodeDrainPhase): InlineNoticeTone {
+  if (phase === 'blocked') return 'fault'
+  if (phase === 'draining') return 'active'
+  return 'warn'
 }
 
 function formatPhaseLabel(phase: NodeDrainPhase): string {
@@ -81,7 +91,7 @@ export function NodeDrainStatusBanner({
       void queryClient.invalidateQueries({ queryKey: ['nodes'] })
     },
     onError: (error) => {
-      toast.error(getApiErrorMessage(error, 'Failed to undrain node'))
+      toast.error(formatError(error, 'Failed to undrain node'))
     },
   })
 
@@ -91,101 +101,105 @@ export function NodeDrainStatusBanner({
   }
 
   const blocking = status.blockingStandalone ?? []
+  const phaseTone = getPhaseTone(status.phase)
+
+  const actionControls = canUpdate ? (
+    <div className="flex flex-wrap items-center gap-2">
+      {status.phase === 'cordoned' ? (
+        <ActionButton
+          variant="outline"
+          size="sm"
+          onClick={onOpenDrainDialog}
+          leadingIcon={<Droplets size={14} strokeWidth={1.5} />}
+        >
+          Drain (Evacuate)
+        </ActionButton>
+      ) : null}
+      <ActionButton
+        variant="secondary"
+        size="sm"
+        loading={undrainMutation.isPending}
+        disabled={undrainMutation.isPending}
+        onClick={() => undrainMutation.mutate()}
+        leadingIcon={<Undo2 size={14} strokeWidth={1.5} />}
+      >
+        Undrain
+      </ActionButton>
+    </div>
+  ) : null
+
+  const detailContent = (
+    <span className="block space-y-1.5">
+      <span className="block font-mono text-[0.75rem] tabular-nums">
+        Remaining servers:{' '}
+        <span className="font-medium text-[var(--ae-text-primary)]">{status.remainingServers}</span>
+        {' · '}
+        Remaining players:{' '}
+        <span className="font-medium text-[var(--ae-text-primary)]">{status.remainingPlayers}</span>
+        {status.drainReason ? ` · Reason: ${status.drainReason}` : ''}
+      </span>
+      {status.error ? (
+        <span className="block text-[0.75rem] text-[var(--ae-status-fault)]">
+          Drain warning: {status.error}
+        </span>
+      ) : null}
+      {blocking.length > 0 ? (
+        <span className="block space-y-1 pt-0.5">
+          <span className="block text-[0.75rem] font-medium text-[var(--ae-text-primary)]">
+            Blocking standalone servers ({blocking.length})
+          </span>
+          <span className="flex flex-wrap gap-1.5">
+            {blocking.map((srv) => (
+              <Link
+                key={srv.id}
+                href={`/servers/${srv.id}`}
+                className="inline-flex items-center gap-1 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-surface)] px-2 py-0.5 text-[0.75rem] text-[var(--ae-text-primary)] hover:border-[var(--ae-border-control-hover)] hover:underline underline-offset-2"
+              >
+                <span className="font-medium">{srv.name}</span>
+                <span className="font-mono text-[var(--ae-text-muted)]">
+                  ({srv.status}
+                  {srv.currentPlayers > 0 ? ` · ${srv.currentPlayers} online` : ''})
+                </span>
+              </Link>
+            ))}
+          </span>
+        </span>
+      ) : null}
+    </span>
+  )
+
+  const titleNode = (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <span>Node Maintenance Active</span>
+      <StatusMark variant="tag" tone={phaseTone} label={formatPhaseLabel(status.phase)} />
+    </span>
+  )
+
+  if (status.phase === 'drained') {
+    return (
+      <div
+        role="status"
+        data-slot="node-drain-banner"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ae-radius-md)] border border-[var(--ae-status-live)] bg-[var(--ae-status-live-soft)] px-4 py-3 text-[var(--ae-status-live-soft-fg)]"
+      >
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2 text-[0.875rem] font-medium">
+            <StatusMark tone="live" />
+            {titleNode}
+          </div>
+          {detailContent}
+        </div>
+        {actionControls ? <div className="shrink-0">{actionControls}</div> : null}
+      </div>
+    )
+  }
 
   return (
-    <Alert
-      className={cn(
-        status.phase === 'drained'
-          ? 'border-emerald-500/35 bg-emerald-500/10'
-          : status.phase === 'blocked'
-            ? 'border-destructive/40 bg-destructive/10'
-            : 'border-amber-500/40 bg-amber-500/10',
-      )}
-    >
-      {status.phase === 'drained' ? (
-        <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-300" />
-      ) : status.phase === 'draining' ? (
-        <Loader2 className="h-4 w-4 animate-spin text-primary" />
-      ) : status.phase === 'blocked' ? (
-        <ShieldAlert className="h-4 w-4 text-destructive" />
-      ) : (
-        <AlertTriangle className="h-4 w-4 text-amber-700 dark:text-amber-300" />
-      )}
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1.5">
-          <AlertTitle className="flex flex-wrap items-center gap-2">
-            <span>Node Maintenance Active</span>
-            <Badge
-              variant="outline"
-              className={cn('text-xs font-medium', getPhaseBadgeClass(status.phase))}
-            >
-              {formatPhaseLabel(status.phase)}
-            </Badge>
-          </AlertTitle>
-          <AlertDescription className="space-y-1.5 text-xs">
-            <p className="tabular-nums">
-              Remaining servers: <strong className="text-foreground">{status.remainingServers}</strong>{' '}
-              · Remaining players:{' '}
-              <strong className="text-foreground">{status.remainingPlayers}</strong>
-              {status.drainReason ? ` · Reason: ${status.drainReason}` : ''}
-            </p>
-            {status.error && <p className="text-destructive">Drain warning: {status.error}</p>}
-            {blocking.length > 0 && (
-              <div className="space-y-1 pt-1">
-                <p className="font-medium text-foreground">
-                  Blocking standalone servers ({blocking.length}):
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {blocking.map((srv) => (
-                    <Link
-                      key={srv.id}
-                      href={`/servers/${srv.id}`}
-                      className="inline-flex items-center gap-1 rounded border border-border bg-background/80 px-2 py-0.5 text-xs hover:underline"
-                    >
-                      <span className="font-medium">{srv.name}</span>
-                      <span className="text-muted-foreground">
-                        ({srv.status}
-                        {srv.currentPlayers > 0 ? ` · ${srv.currentPlayers} online` : ''})
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            )}
-          </AlertDescription>
-        </div>
-
-        {canUpdate && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {status.phase === 'cordoned' && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={onOpenDrainDialog}
-              >
-                <Droplets className="mr-1.5 h-3.5 w-3.5" />
-                Drain (Evacuate)
-              </Button>
-            )}
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              disabled={undrainMutation.isPending}
-              onClick={() => undrainMutation.mutate()}
-            >
-              {undrainMutation.isPending ? (
-                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Undo2 className="mr-1.5 h-3.5 w-3.5" />
-              )}
-              Undrain
-            </Button>
-          </div>
-        )}
-      </div>
-    </Alert>
+    <InlineNotice
+      tone={getNoticeTone(status.phase)}
+      title={titleNode}
+      description={detailContent}
+      action={actionControls}
+    />
   )
 }

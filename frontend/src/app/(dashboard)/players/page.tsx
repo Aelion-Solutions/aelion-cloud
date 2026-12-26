@@ -9,7 +9,9 @@ import {
   Activity,
   AlertCircle,
   ArrowRightLeft,
+  Check,
   Clock,
+  Copy,
   Gamepad2,
   Layers,
   Network,
@@ -18,18 +20,9 @@ import {
   UserX,
   X,
 } from 'lucide-react'
-import { api, getApiErrorMessage } from '@/lib/api'
+import { api } from '@/lib/api'
+import { formatError } from '@/lib/format-error'
 import { usePermission } from '@/hooks/use-permission'
-import {
-  DataTableFrame,
-  MetricStrip,
-  PageHeader,
-  PanelBody,
-  PanelEmpty,
-  PanelShell,
-  type MetricStripItem,
-} from '@/components/shell'
-import { CopyButton } from '@/components/overview'
 import {
   ForbiddenState,
   getRequestIdFromError,
@@ -37,33 +30,24 @@ import {
   isNotFoundError,
 } from '@/components/forbidden-state'
 import { RefreshButton } from '@/components/refresh-button'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
-import { ListSkeleton } from '@/components/ui/table-skeleton'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+  ActionButton,
+  EmptyView,
+  Field,
+  LedgerTable,
+  PageBand,
+  PlayerHead,
+  SelectField,
+  SkeletonBlock,
+  StatusMark,
+  Tag,
+  type LedgerColumn,
+} from '@/ui'
 import type { LivePlayer, LivePlayersResponse } from '@/types/api-responses'
 import {
   computePlayerStats,
   formatConnectedDuration,
   getPingPresentation,
-  getPlayerInitials,
   shortUuid,
 } from './_components/player-helpers'
 import { TransferPlayerDialog } from './_components/transfer-player-dialog'
@@ -71,17 +55,56 @@ import { KickPlayerDialog } from './_components/kick-player-dialog'
 
 const ALL_FILTER = '__all__'
 
+function CopyUuidButton({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false)
+
+  const handleCopy = async () => {
+    if (typeof navigator === 'undefined' || !navigator.clipboard) return
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch {
+      // Clipboard unavailable in restricted contexts
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => void handleCopy()}
+      aria-label={label}
+      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--ae-radius-xs)] text-[var(--ae-text-muted)] transition-[color,background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-elevated)] hover:text-[var(--ae-text-primary)]"
+    >
+      {copied ? (
+        <Check size={12} strokeWidth={1.5} aria-hidden="true" />
+      ) : (
+        <Copy size={12} strokeWidth={1.5} aria-hidden="true" />
+      )}
+    </button>
+  )
+}
+
 function PlayersPageSkeleton() {
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
         <div className="space-y-2">
-          <Skeleton className="h-7 w-32" />
-          <Skeleton className="h-4 w-64" />
+          <SkeletonBlock className="h-7 w-32" />
+          <SkeletonBlock className="h-4 w-64" />
         </div>
-        <Skeleton className="h-9 w-9" />
+        <SkeletonBlock className="h-9 w-9" />
       </div>
-      <ListSkeleton items={5} showAvatar showBadge />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[1, 2, 3, 4].map((i) => (
+          <SkeletonBlock key={i} radius="md" className="h-16 w-full" />
+        ))}
+      </div>
+      <div className="space-y-2">
+        {[1, 2, 3, 4, 5].map((i) => (
+          <SkeletonBlock key={i} radius="md" className="h-14 w-full" />
+        ))}
+      </div>
     </div>
   )
 }
@@ -190,45 +213,158 @@ function PlayersPageContent() {
     [players, playersData?.total],
   )
 
-  const metricItems = useMemo<MetricStripItem[]>(
+  const avgPing = useMemo(
+    () => getPingPresentation(stats.averagePingMs),
+    [stats.averagePingMs],
+  )
+
+  const serverOptions = useMemo(
+    () => [
+      { value: ALL_FILTER, label: 'All servers' },
+      ...servers.map((srv) => ({ value: srv.id, label: srv.name })),
+    ],
+    [servers],
+  )
+
+  const groupOptions = useMemo(
+    () => [
+      { value: ALL_FILTER, label: 'All groups' },
+      ...groups.map((grp) => ({ value: grp.id, label: grp.name })),
+    ],
+    [groups],
+  )
+
+  const columns = useMemo<LedgerColumn<LivePlayer>[]>(
     () => [
       {
-        key: 'online',
-        label: hasActiveFilters ? 'matching' : 'online',
-        value: stats.totalOnline,
-        icon: Gamepad2,
-        tone: stats.totalOnline > 0 ? 'success' : 'default',
+        id: 'player',
+        header: 'Player',
+        render: (player) => (
+          <div className="flex min-w-0 items-center gap-2.5">
+            <PlayerHead uuid={player.uuid} username={player.username} size="md" />
+            <div className="min-w-0">
+              <p className="truncate text-[0.875rem] font-medium leading-5 text-[var(--ae-text-primary)]">
+                {player.username}
+              </p>
+              <div className="flex items-center gap-1 text-[0.75rem] text-[var(--ae-text-muted)]">
+                <code className="font-mono text-[0.75rem]">{shortUuid(player.uuid)}</code>
+                <CopyUuidButton
+                  value={player.uuid}
+                  label={`Copy UUID for ${player.username}`}
+                />
+              </div>
+            </div>
+          </div>
+        ),
       },
       {
-        key: 'servers',
-        label: 'active servers',
-        value: stats.activeServers,
-        icon: Server,
-        tone: 'default',
+        id: 'server',
+        header: 'Server & group',
+        render: (player) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {player.serverId ? (
+              <Link
+                href={`/servers/${player.serverId}`}
+                className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-[var(--ae-text-primary)] transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-accent)] hover:underline underline-offset-2"
+              >
+                <Server size={14} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
+                <span className="max-w-[180px] truncate">
+                  {player.serverName || player.serverId}
+                </span>
+              </Link>
+            ) : (
+              <span className="text-[0.8125rem] text-[var(--ae-text-muted)]">
+                {player.serverName || '—'}
+              </span>
+            )}
+            {player.groupName ? (
+              <Tag tone="neutral">
+                <Layers size={12} strokeWidth={1.5} aria-hidden="true" />
+                {player.groupName}
+              </Tag>
+            ) : null}
+          </div>
+        ),
       },
       {
-        key: 'groups',
-        label: 'active groups',
-        value: stats.activeGroups,
-        icon: Layers,
-        tone: 'default',
+        id: 'proxy',
+        header: 'Proxy',
+        render: (player) =>
+          player.proxyServerName ? (
+            player.proxyServerId ? (
+              <Link href={`/servers/${player.proxyServerId}`} className="inline-flex">
+                <Tag tone="neutral" className="hover:border-[var(--ae-border-control)]">
+                  <Network size={12} strokeWidth={1.5} aria-hidden="true" />
+                  {player.proxyServerName}
+                </Tag>
+              </Link>
+            ) : (
+              <Tag tone="neutral">
+                <Network size={12} strokeWidth={1.5} aria-hidden="true" />
+                {player.proxyServerName}
+              </Tag>
+            )
+          ) : (
+            <span className="text-[0.8125rem] text-[var(--ae-text-muted)]">—</span>
+          ),
       },
       {
-        key: 'ping',
-        label: 'avg ping',
-        value: stats.averagePingMs != null ? `${stats.averagePingMs}ms` : '—',
-        icon: Activity,
-        tone:
-          stats.averagePingMs == null
-            ? 'default'
-            : stats.averagePingMs < 60
-              ? 'success'
-              : stats.averagePingMs <= 150
-                ? 'warning'
-                : 'destructive',
+        id: 'ping',
+        header: 'Latency',
+        numeric: true,
+        render: (player) => {
+          const ping = getPingPresentation(player.pingMs)
+          return ping.available ? (
+            <StatusMark
+              tone={ping.tone}
+              label={ping.label}
+              className="font-mono text-[0.75rem] tabular-nums"
+            />
+          ) : (
+            <span className="text-[0.8125rem] text-[var(--ae-text-muted)]">—</span>
+          )
+        },
+      },
+      {
+        id: 'connected',
+        header: 'Connected',
+        numeric: true,
+        render: (player) => (
+          <span className="inline-flex items-center gap-1.5 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-secondary)]">
+            <Clock size={12} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
+            {formatConnectedDuration(player.connectedAt)}
+          </span>
+        ),
+      },
+      {
+        id: 'actions',
+        header: 'Actions',
+        align: 'right',
+        render: (player) => (
+          <div className="inline-flex items-center justify-end gap-1.5">
+            <ActionButton
+              variant="outline"
+              size="sm"
+              disabled={!canControlPlayers}
+              onClick={() => setTransferPlayer(player)}
+              leadingIcon={<ArrowRightLeft size={14} strokeWidth={1.5} />}
+            >
+              Transfer
+            </ActionButton>
+            <ActionButton
+              variant="outline"
+              size="sm"
+              disabled={!canControlPlayers}
+              onClick={() => setKickPlayer(player)}
+              leadingIcon={<UserX size={14} strokeWidth={1.5} />}
+            >
+              Kick
+            </ActionButton>
+          </div>
+        ),
       },
     ],
-    [stats, hasActiveFilters],
+    [canControlPlayers],
   )
 
   const clearFilters = () => {
@@ -244,7 +380,7 @@ function PlayersPageContent() {
   if (!hasAccess || (isError && isForbiddenError(error))) {
     return (
       <div className="space-y-4">
-        <PageHeader
+        <PageBand
           title="Players"
           description="Live player directory across connected Aero proxies and servers"
         />
@@ -258,377 +394,270 @@ function PlayersPageContent() {
   }
 
   return (
-    <div className="space-y-4 page-enter">
-      <PageHeader
+    <div className="space-y-4">
+      <PageBand
         title="Players"
         description="Live player directory across connected Aero proxies and servers"
+        meta={
+          <StatusMark
+            variant="tag"
+            tone={stats.totalOnline > 0 ? 'live' : 'neutral'}
+            label={`${stats.totalOnline} online`}
+          />
+        }
         actions={
-          <div className="flex items-center gap-2">
-            <Badge
-              variant="outline"
-              className={
-                stats.totalOnline > 0
-                  ? 'gap-1.5 border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/40 dark:text-emerald-400'
-                  : 'gap-1.5 border-border bg-muted/40 text-muted-foreground'
-              }
-            >
-              <Activity className="h-3 w-3" />
-              {stats.totalOnline} online
-            </Badge>
-            <RefreshButton
-              iconOnly
-              onRefresh={() => refetch()}
-              isRefreshing={isFetching}
-            />
-          </div>
+          <RefreshButton
+            iconOnly
+            onRefresh={() => refetch()}
+            isRefreshing={isFetching}
+          />
         }
       />
 
-      <MetricStrip items={metricItems} />
+      {/* Tabular summary strip */}
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-border-subtle)] lg:grid-cols-4">
+        <div className="flex items-center justify-between gap-2 bg-[var(--ae-bg-surface)] px-4 py-3">
+          <div>
+            <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">
+              {hasActiveFilters ? 'Matching' : 'Online'}
+            </dt>
+            <dd className="mt-0.5 font-mono text-[1.125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
+              {stats.totalOnline}
+            </dd>
+          </div>
+          <Gamepad2 size={16} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
+        </div>
+
+        <div className="flex items-center justify-between gap-2 bg-[var(--ae-bg-surface)] px-4 py-3">
+          <div>
+            <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">Active servers</dt>
+            <dd className="mt-0.5 font-mono text-[1.125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
+              {stats.activeServers}
+            </dd>
+          </div>
+          <Server size={16} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
+        </div>
+
+        <div className="flex items-center justify-between gap-2 bg-[var(--ae-bg-surface)] px-4 py-3">
+          <div>
+            <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">Active groups</dt>
+            <dd className="mt-0.5 font-mono text-[1.125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
+              {stats.activeGroups}
+            </dd>
+          </div>
+          <Layers size={16} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
+        </div>
+
+        <div className="flex items-center justify-between gap-2 bg-[var(--ae-bg-surface)] px-4 py-3">
+          <div>
+            <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">Avg latency</dt>
+            <dd className="mt-0.5 font-mono text-[1.125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
+              {avgPing.available ? (
+                <StatusMark tone={avgPing.tone} label={avgPing.label} className="font-mono text-[0.9375rem] tabular-nums" />
+              ) : (
+                '—'
+              )}
+            </dd>
+          </div>
+          <Activity size={16} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
+        </div>
+      </dl>
 
       {/* Filters toolbar */}
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <div className="relative flex-1 min-w-0 sm:min-w-[220px] sm:max-w-xs">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
+        <div className="min-w-0 flex-1 sm:min-w-[220px] sm:max-w-xs">
+          <Field
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by username or UUID…"
+            placeholder="Filter players"
             aria-label="Search players"
-            className="pl-8 pr-8"
+            leadingAdornment={<Search size={16} strokeWidth={1.5} aria-hidden="true" />}
+            trailingAdornment={
+              searchQuery ? (
+                <button
+                  type="button"
+                  aria-label="Clear player search"
+                  onClick={() => setSearchQuery('')}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--ae-radius-xs)] text-[var(--ae-text-muted)] hover:bg-[var(--ae-bg-surface)] hover:text-[var(--ae-text-primary)]"
+                >
+                  <X size={14} strokeWidth={1.5} aria-hidden="true" />
+                </button>
+              ) : undefined
+            }
           />
-          {searchQuery && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Clear player search"
-              className="absolute right-1 top-1/2 -translate-y-1/2 h-6 w-6"
-              onClick={() => setSearchQuery('')}
-            >
-              <X className="h-3.5 w-3.5" />
-            </Button>
-          )}
         </div>
 
         <div className="grid grid-cols-1 gap-2 sm:flex sm:items-center">
-          <Select value={serverFilter} onValueChange={setServerFilter}>
-            <SelectTrigger aria-label="Filter by server" className="w-full sm:w-[190px]">
-              <SelectValue placeholder="All servers" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_FILTER}>All servers</SelectItem>
-              {servers.map((srv) => (
-                <SelectItem key={srv.id} value={srv.id}>
-                  {srv.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="w-full sm:w-[190px]">
+            <SelectField
+              aria-label="Filter by server"
+              value={serverFilter}
+              onValueChange={setServerFilter}
+              placeholder="All servers"
+              options={serverOptions}
+            />
+          </div>
 
-          <Select value={groupFilter} onValueChange={setGroupFilter}>
-            <SelectTrigger aria-label="Filter by group" className="w-full sm:w-[190px]">
-              <SelectValue placeholder="All groups" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_FILTER}>All groups</SelectItem>
-              {groups.map((grp) => (
-                <SelectItem key={grp.id} value={grp.id}>
-                  {grp.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="w-full sm:w-[190px]">
+            <SelectField
+              aria-label="Filter by group"
+              value={groupFilter}
+              onValueChange={setGroupFilter}
+              placeholder="All groups"
+              options={groupOptions}
+            />
+          </div>
 
-          {hasActiveFilters && (
-            <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+          {hasActiveFilters ? (
+            <ActionButton type="button" variant="ghost" size="sm" onClick={clearFilters}>
               Clear filters
-            </Button>
-          )}
+            </ActionButton>
+          ) : null}
         </div>
       </div>
 
       {isLoading ? (
-        <PanelShell>
-          <PanelBody>
-            <ListSkeleton items={5} showAvatar showBadge />
-          </PanelBody>
-        </PanelShell>
+        <div className="space-y-2">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <SkeletonBlock key={i} radius="md" className="h-14 w-full" />
+          ))}
+        </div>
       ) : isError ? (
-        <PanelShell>
-          <PanelBody>
-            <PanelEmpty
-              icon={AlertCircle}
-              title="Failed to load players"
-              description={getApiErrorMessage(error, 'Unable to fetch online players right now.')}
-              action={
-                <RefreshButton
-                  onRefresh={() => refetch()}
-                  isRefreshing={isFetching}
-                  variant="outline"
-                  label="Retry"
-                />
-              }
+        <EmptyView
+          icon={AlertCircle}
+          title="Failed to load players"
+          description={formatError(error, 'Unable to fetch online players right now')}
+          action={
+            <RefreshButton
+              onRefresh={() => refetch()}
+              isRefreshing={isFetching}
+              variant="outline"
+              label="Retry"
             />
-          </PanelBody>
-        </PanelShell>
+          }
+        />
       ) : players.length === 0 ? (
-        <PanelShell>
-          <PanelBody>
-            <PanelEmpty
-              icon={Gamepad2}
-              title={hasActiveFilters ? 'No matching players' : 'No players online'}
-              description={
-                hasActiveFilters
-                  ? 'No online players match your active search or filters.'
-                  : 'Players connected through Aero proxies or backends will appear here automatically.'
-              }
-              action={
-                hasActiveFilters ? (
-                  <Button type="button" variant="outline" onClick={clearFilters}>
-                    Clear filters
-                  </Button>
-                ) : undefined
-              }
-            />
-          </PanelBody>
-        </PanelShell>
+        <EmptyView
+          icon={Gamepad2}
+          title={hasActiveFilters ? 'No matching players' : 'No players online'}
+          description={
+            hasActiveFilters
+              ? 'No online players match your active search or filters'
+              : 'Players connected through Aero proxies or backends will appear here automatically'
+          }
+          action={
+            hasActiveFilters ? (
+              <ActionButton type="button" variant="outline" size="sm" onClick={clearFilters}>
+                Clear filters
+              </ActionButton>
+            ) : undefined
+          }
+        />
       ) : (
-        <>
-          {/* Desktop / Tablet Table (0px overflow at 1440x900) */}
-          <div className="hidden md:block">
-            <DataTableFrame>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Player</TableHead>
-                    <TableHead>Server &amp; Group</TableHead>
-                    <TableHead>Proxy</TableHead>
-                    <TableHead>Ping</TableHead>
-                    <TableHead>Connected</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {players.map((player) => {
-                    const ping = getPingPresentation(player.pingMs)
-                    const duration = formatConnectedDuration(player.connectedAt)
-                    return (
-                      <TableRow key={player.uuid}>
-                        <TableCell className="min-w-0">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <Avatar className="h-8 w-8 shrink-0">
-                              <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
-                                {getPlayerInitials(player.username)}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div className="min-w-0">
-                              <p className="font-medium text-sm truncate">{player.username}</p>
-                              <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                                <code className="font-mono text-[11px]">{shortUuid(player.uuid)}</code>
-                                <CopyButton
-                                  value={player.uuid}
-                                  label={`Copy UUID for ${player.username}`}
-                                  className="h-5 w-5"
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        </TableCell>
-
-                        <TableCell>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {player.serverId ? (
-                              <Link
-                                href={`/servers/${player.serverId}`}
-                                className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-                              >
-                                <Server className="h-3.5 w-3.5 shrink-0" />
-                                <span className="truncate max-w-[180px]">
-                                  {player.serverName || player.serverId}
-                                </span>
-                              </Link>
-                            ) : (
-                              <span className="text-sm text-muted-foreground">
-                                {player.serverName || '—'}
-                              </span>
-                            )}
-                            {player.groupName && (
-                              <Badge variant="secondary" className="gap-1 text-xs font-normal">
-                                <Layers className="h-3 w-3" />
-                                {player.groupName}
-                              </Badge>
-                            )}
-                          </div>
-                        </TableCell>
-
-                        <TableCell>
-                          {player.proxyServerName ? (
-                            player.proxyServerId ? (
-                              <Link href={`/servers/${player.proxyServerId}`}>
-                                <Badge variant="outline" className="gap-1 text-xs font-normal hover:bg-muted">
-                                  <Network className="h-3 w-3" />
-                                  {player.proxyServerName}
-                                </Badge>
-                              </Link>
-                            ) : (
-                              <Badge variant="outline" className="gap-1 text-xs font-normal">
-                                <Network className="h-3 w-3" />
-                                {player.proxyServerName}
-                              </Badge>
-                            )
-                          ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
-                          )}
-                        </TableCell>
-
-                        <TableCell>
-                          {ping.available ? (
-                            <Badge variant="outline" className={`tabular-nums text-xs ${ping.className}`}>
-                              {ping.label}
-                            </Badge>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
-                          )}
-                        </TableCell>
-
-                        <TableCell>
-                          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
-                            <Clock className="h-3 w-3 shrink-0" />
-                            {duration}
+        <LedgerTable
+          rows={players}
+          columns={columns}
+          getRowKey={(player) => player.uuid}
+          caption="Online players across the fleet"
+          renderMobileCard={(player) => {
+            const ping = getPingPresentation(player.pingMs)
+            const duration = formatConnectedDuration(player.connectedAt)
+            return (
+              <div className="-ml-2 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <PlayerHead
+                      uuid={player.uuid}
+                      username={player.username}
+                      size="lg"
+                      className="shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-[0.9375rem] font-medium leading-5 text-[var(--ae-text-primary)]">
+                          {player.username}
+                        </p>
+                        {ping.available ? (
+                          <StatusMark
+                            tone={ping.tone}
+                            label={ping.label}
+                            className="shrink-0 font-mono text-[0.75rem] tabular-nums"
+                          />
+                        ) : (
+                          <span className="shrink-0 font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
+                            —
                           </span>
-                        </TableCell>
-
-                        <TableCell className="text-right">
-                          <div className="inline-flex items-center justify-end gap-1.5">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="h-7 px-2.5 text-xs"
-                              disabled={!canControlPlayers}
-                              onClick={() => setTransferPlayer(player)}
-                            >
-                              <ArrowRightLeft className="h-3.5 w-3.5 mr-1" />
-                              Transfer
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="h-7 px-2.5 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
-                              disabled={!canControlPlayers}
-                              onClick={() => setKickPlayer(player)}
-                            >
-                              <UserX className="h-3.5 w-3.5 mr-1" />
-                              Kick
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </DataTableFrame>
-          </div>
-
-          {/* Mobile Card Stack (clean 390x844 layout) */}
-          <div className="space-y-3 md:hidden">
-            {players.map((player) => {
-              const ping = getPingPresentation(player.pingMs)
-              const duration = formatConnectedDuration(player.connectedAt)
-              return (
-                <PanelShell key={player.uuid}>
-                  <PanelBody className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Avatar className="h-9 w-9 shrink-0">
-                          <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
-                            {getPlayerInitials(player.username)}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div className="min-w-0">
-                          <p className="font-medium text-sm truncate">{player.username}</p>
-                          <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                            <code className="font-mono text-[11px]">{shortUuid(player.uuid)}</code>
-                            <CopyButton
-                              value={player.uuid}
-                              label={`Copy UUID for ${player.username}`}
-                              className="h-5 w-5"
-                            />
-                          </div>
-                        </div>
+                        )}
                       </div>
-                      {ping.available ? (
-                        <Badge variant="outline" className={`shrink-0 tabular-nums text-xs ${ping.className}`}>
-                          {ping.label}
-                        </Badge>
-                      ) : (
-                        <span className="text-xs text-muted-foreground shrink-0">—</span>
-                      )}
+                      <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
+                        <span>{shortUuid(player.uuid)}</span>
+                        <CopyUuidButton
+                          value={player.uuid}
+                          label={`Copy UUID for ${player.username}`}
+                        />
+                      </div>
                     </div>
+                  </div>
+                </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                      {player.serverId ? (
-                        <Link
-                          href={`/servers/${player.serverId}`}
-                          className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                        >
-                          <Server className="h-3.5 w-3.5 shrink-0" />
-                          {player.serverName || player.serverId}
-                        </Link>
-                      ) : (
-                        <span className="text-muted-foreground">{player.serverName || '—'}</span>
-                      )}
-                      {player.groupName && (
-                        <Badge variant="secondary" className="gap-1 text-xs font-normal">
-                          <Layers className="h-3 w-3" />
-                          {player.groupName}
-                        </Badge>
-                      )}
-                      {player.proxyServerName && (
-                        <Badge variant="outline" className="gap-1 text-xs font-normal">
-                          <Network className="h-3 w-3" />
-                          {player.proxyServerName}
-                        </Badge>
-                      )}
-                      <span className="ml-auto inline-flex items-center gap-1 text-muted-foreground tabular-nums">
-                        <Clock className="h-3 w-3" />
-                        {duration}
-                      </span>
-                    </div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[0.8125rem]">
+                  {player.serverId ? (
+                    <Link
+                      href={`/servers/${player.serverId}`}
+                      className="inline-flex items-center gap-1 font-mono text-[0.75rem] text-[var(--ae-text-secondary)] hover:text-[var(--ae-accent)] hover:underline underline-offset-2"
+                    >
+                      <Server size={12} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+                      {player.serverName || player.serverId}
+                    </Link>
+                  ) : (
+                    <span className="font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
+                      {player.serverName || '—'}
+                    </span>
+                  )}
+                  {player.groupName ? (
+                    <Tag tone="neutral">
+                      <Layers size={12} strokeWidth={1.5} aria-hidden="true" />
+                      {player.groupName}
+                    </Tag>
+                  ) : null}
+                  {player.proxyServerName ? (
+                    <Tag tone="neutral">
+                      <Network size={12} strokeWidth={1.5} aria-hidden="true" />
+                      {player.proxyServerName}
+                    </Tag>
+                  ) : null}
+                  <span className="ml-auto inline-flex items-center gap-1 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                    <Clock size={12} strokeWidth={1.5} aria-hidden="true" />
+                    {duration}
+                  </span>
+                </div>
 
-                    <div className="grid grid-cols-2 gap-2 pt-1 border-t border-border/60">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-8 text-xs"
-                        disabled={!canControlPlayers}
-                        onClick={() => setTransferPlayer(player)}
-                      >
-                        <ArrowRightLeft className="h-3.5 w-3.5 mr-1.5" />
-                        Transfer
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-8 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
-                        disabled={!canControlPlayers}
-                        onClick={() => setKickPlayer(player)}
-                      >
-                        <UserX className="h-3.5 w-3.5 mr-1.5" />
-                        Kick
-                      </Button>
-                    </div>
-                  </PanelBody>
-                </PanelShell>
-              )
-            })}
-          </div>
-        </>
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <ActionButton
+                    variant="outline"
+                    size="md"
+                    className="min-h-11 w-full"
+                    disabled={!canControlPlayers}
+                    onClick={() => setTransferPlayer(player)}
+                    leadingIcon={<ArrowRightLeft size={14} strokeWidth={1.5} />}
+                  >
+                    Transfer
+                  </ActionButton>
+                  <ActionButton
+                    variant="outline"
+                    size="md"
+                    className="min-h-11 w-full"
+                    disabled={!canControlPlayers}
+                    onClick={() => setKickPlayer(player)}
+                    leadingIcon={<UserX size={14} strokeWidth={1.5} />}
+                  >
+                    Kick
+                  </ActionButton>
+                </div>
+              </div>
+            )
+          }}
+        />
       )}
 
       <TransferPlayerDialog

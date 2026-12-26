@@ -2,28 +2,19 @@
 
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
+import { Boxes, ExternalLink, RefreshCw } from 'lucide-react'
 import { api } from '@/lib/api'
-import { formatMemory } from '@aelion/shared'
+import { formatTime } from '@/lib/format-date'
+import { formatError } from '@/lib/format-error'
+import { formatMemoryRatio } from '@/lib/format-memory'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
-import { AlertCircle, Boxes, ExternalLink, RefreshCw } from 'lucide-react'
+  ActionButton,
+  EmptyView,
+  InlineNotice,
+  SkeletonBlock,
+  Tag,
+  VantageModal,
+} from '@/ui'
 import type { NodeData } from './node-card'
 import type { NodeInventoryApiResponse } from '@/types'
 
@@ -40,113 +31,131 @@ export function NodeInventoryDialog({ node, open, onOpenChange }: NodeInventoryD
       const response = await api.get(`/api/nodes/${node?.id}/inventory`)
       return response.data.data as NodeInventoryApiResponse
     },
-    enabled: open && !!node?.id,
+    enabled: open && Boolean(node?.id),
     refetchInterval: open ? 10000 : false,
   })
 
+  const runningServers = data?.runningServers ?? []
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Boxes className="h-4 w-4" />
-            Node Inventory
-          </DialogTitle>
-          <DialogDescription>
-            {node ? `Live running-server snapshot for ${node.name}` : 'Live running-server snapshot'}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">Node: {node?.name || 'Unknown'}</Badge>
-              <Badge variant="secondary">Running: {data?.runningServers.length ?? 0}</Badge>
-              {data?.timestamp && (
-                <Badge variant="outline">Updated: {new Date(data.timestamp).toLocaleTimeString()}</Badge>
-              )}
-              {typeof data?.allocated?.memory === 'number' && typeof data?.total?.memory === 'number' && (
-                <Badge variant="outline">
-                  RAM: {formatMemory(data.allocated.memory)} / {formatMemory(data.total.memory)}
-                </Badge>
-              )}
-            </div>
-            <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
-              <RefreshCw className="mr-2 h-3.5 w-3.5" />
-              Refresh
-            </Button>
+    <VantageModal
+      open={open}
+      onOpenChange={onOpenChange}
+      size="lg"
+      title="Node inventory"
+      description={
+        node ? `Live running-server snapshot for ${node.name}` : 'Live running-server snapshot'
+      }
+      icon={<Boxes size={18} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />}
+      footer={
+        <ActionButton variant="secondary" size="sm" onClick={() => onOpenChange(false)}>
+          Close
+        </ActionButton>
+      }
+    >
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3 py-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Tag tone="neutral">Node: {node?.name || 'Unknown'}</Tag>
+            <Tag tone="mono">Running: {runningServers.length}</Tag>
+            {data?.timestamp ? (
+              <Tag tone="mono">Updated: {formatTime(data.timestamp, { includeSeconds: true })}</Tag>
+            ) : null}
+            {typeof data?.allocated?.memory === 'number' && typeof data?.total?.memory === 'number' ? (
+              <Tag tone="mono">
+                RAM: {formatMemoryRatio(data.allocated.memory, data.total.memory)}
+              </Tag>
+            ) : null}
           </div>
-
-          {isLoading && (
-            <div className="space-y-2">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-            </div>
-          )}
-
-          {isError && (
-            <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-              <AlertCircle className="mt-0.5 h-4 w-4" />
-              <div>
-                <p className="font-medium">Failed to load inventory</p>
-                <p className="text-xs opacity-90">{(error as Error)?.message || 'Unknown error'}</p>
-              </div>
-            </div>
-          )}
-
-          {!isLoading && !isError && data?.message && (
-            <div className="rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-sm text-warning">
-              {data.message}
-            </div>
-          )}
-
-          {!isLoading && !isError && (
-            <div className="ae-panel overflow-hidden">
-              <ScrollArea className="h-80">
-                <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Server</TableHead>
-                    <TableHead>Port</TableHead>
-                    <TableHead className="text-right">Open</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(data?.runningServers.length ?? 0) === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={3} className="text-center text-muted-foreground">
-                        No running servers reported by heartbeat.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    data?.runningServers.map((server) => (
-                      <TableRow key={server.serverId}>
-                        <TableCell>
-                          <div className="flex flex-col">
-                            <span className="font-medium">{server.serverName}</span>
-                            <span className="text-xs text-muted-foreground">{server.serverId}</span>
-                          </div>
-                        </TableCell>
-                        <TableCell>{server.port ?? 'N/A'}</TableCell>
-                        <TableCell className="text-right">
-                          <Button asChild variant="ghost" size="sm">
-                            <Link href={`/servers/${server.serverId}`}>
-                              View
-                              <ExternalLink className="ml-1 h-3 w-3" />
-                            </Link>
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-              </ScrollArea>
-            </div>
-          )}
+          <ActionButton
+            variant="outline"
+            size="sm"
+            onClick={() => void refetch()}
+            loading={isFetching}
+            leadingIcon={<RefreshCw size={14} strokeWidth={1.5} />}
+          >
+            Refresh
+          </ActionButton>
         </div>
-      </DialogContent>
-    </Dialog>
+
+        {isLoading ? (
+          <div className="space-y-2">
+            <SkeletonBlock className="h-10 w-full" />
+            <SkeletonBlock className="h-10 w-full" />
+            <SkeletonBlock className="h-10 w-full" />
+          </div>
+        ) : null}
+
+        {isError ? (
+          <InlineNotice
+            tone="fault"
+            title="Failed to load inventory"
+            description={formatError(error, 'Unable to load node inventory')}
+          />
+        ) : null}
+
+        {!isLoading && !isError && data?.message ? (
+          <InlineNotice tone="warn" title={data.message} />
+        ) : null}
+
+        {!isLoading && !isError ? (
+          runningServers.length === 0 ? (
+            <EmptyView
+              icon={Boxes}
+              title="No running servers reported"
+              description="Running server instances reported by the node heartbeat will appear here"
+            />
+          ) : (
+            <div className="max-h-80 overflow-auto rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]">
+                    <th scope="col" className="px-4 py-2.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                      Server
+                    </th>
+                    <th scope="col" className="px-3 py-2.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                      Port
+                    </th>
+                    <th scope="col" className="px-4 py-2.5 text-right text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                      Open
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--ae-border-subtle)]">
+                  {runningServers.map((server) => (
+                    <tr
+                      key={server.serverId}
+                      className="transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]"
+                    >
+                      <td className="px-4 py-2.5">
+                        <div className="flex flex-col">
+                          <span className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                            {server.serverName}
+                          </span>
+                          <span className="font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
+                            {server.serverId}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-[0.8125rem] tabular-nums text-[var(--ae-text-secondary)]">
+                        {server.port ?? '—'}
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        <ActionButton asChild variant="outline" size="sm">
+                          <Link href={`/servers/${server.serverId}`}>
+                            View
+                            <ExternalLink size={12} strokeWidth={1.5} aria-hidden="true" />
+                          </Link>
+                        </ActionButton>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : null}
+      </div>
+    </VantageModal>
   )
 }

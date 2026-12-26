@@ -1,8 +1,15 @@
 import type { LivePlayer } from '@/types/api-responses'
+import type { StatusTone } from '@/ui'
+
+export type PingQuality = 'Good' | 'Fair' | 'High'
 
 export interface PingPresentation {
+  /** Explicit non-color latency readout, e.g. `Good · 24ms`, `Fair · 95ms`, `High · 210ms`, or `—`. */
   label: string
-  className: string
+  /** Numeric latency readout without quality prefix, e.g. `24ms` or `—`. */
+  msLabel: string
+  quality: PingQuality | null
+  tone: StatusTone
   available: boolean
 }
 
@@ -10,34 +17,41 @@ export function getPingPresentation(pingMs?: number | null): PingPresentation {
   if (pingMs == null || !Number.isFinite(pingMs) || pingMs < 0) {
     return {
       label: '—',
-      className: 'text-muted-foreground',
+      msLabel: '—',
+      quality: null,
+      tone: 'neutral',
       available: false,
     }
   }
 
   const rounded = Math.round(pingMs)
+  const msLabel = `${rounded}ms`
+
   if (rounded < 60) {
     return {
-      label: `${rounded}ms`,
-      className:
-        'border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/40 dark:text-emerald-400',
+      label: `Good · ${msLabel}`,
+      msLabel,
+      quality: 'Good',
+      tone: 'live',
       available: true,
     }
   }
 
   if (rounded <= 150) {
     return {
-      label: `${rounded}ms`,
-      className:
-        'border-amber-600/40 bg-amber-500/15 text-amber-800 dark:border-amber-400/40 dark:text-amber-300',
+      label: `Fair · ${msLabel}`,
+      msLabel,
+      quality: 'Fair',
+      tone: 'warn',
       available: true,
     }
   }
 
   return {
-    label: `${rounded}ms`,
-    className:
-      'border-red-500/40 bg-red-500/10 text-red-700 dark:border-red-400/40 dark:text-red-400',
+    label: `High · ${msLabel}`,
+    msLabel,
+    quality: 'High',
+    tone: 'fault',
     available: true,
   }
 }
@@ -104,7 +118,10 @@ export function computePlayerStats(
   }
 
   return {
-    totalOnline: typeof reportedTotal === 'number' && reportedTotal >= players.length ? reportedTotal : players.length,
+    totalOnline:
+      typeof reportedTotal === 'number' && reportedTotal >= players.length
+        ? reportedTotal
+        : players.length,
     activeServers: serverIds.size,
     activeGroups: groupIds.size,
     averagePingMs: pingCount > 0 ? Math.round(pingSum / pingCount) : null,
