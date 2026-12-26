@@ -25,7 +25,7 @@ import (
 // which server-status transitions the Aero plugin registry receives.
 func TestNotifyStatuses_MatchesTSSet(t *testing.T) {
 	want := []string{
-		"starting", "running", "stopping", "stopped", "restarting",
+		"starting", "running", "stopping", "stopped", "restarting", "draining",
 		"crashed", "error", "provisioning", "removed",
 	}
 	if len(notifyStatuses) != len(want) {
