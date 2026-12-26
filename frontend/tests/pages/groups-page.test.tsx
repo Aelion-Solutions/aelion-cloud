@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { ServerStatus } from '@aelion/shared'
 import GroupsPage from '@/app/(dashboard)/groups/page'
+import {
+  formatGroupMemory,
+  groupRowStatus,
+  groupStatusToTone,
+} from '@/app/(dashboard)/groups/_components/group-helpers'
 import { useAuthStore } from '@/stores/auth'
 import { useUIPreferencesStore } from '@/stores/ui-preferences'
 import { renderWithProviders } from '../utils/render'
@@ -77,20 +82,21 @@ describe('GroupsPage', () => {
 
     // Switch to List view
     fireEvent.click(screen.getByRole('button', { name: 'List view' }))
-    expect(screen.getByRole('table')).toBeInTheDocument()
-    expect(screen.getByText('Lobby Pool')).toBeInTheDocument()
+    const table = screen.getByRole('table')
+    expect(table).toBeInTheDocument()
+    expect(within(table).getByText('Lobby Pool')).toBeInTheDocument()
 
     // Filter with search
-    const search = screen.getByPlaceholderText('Search groups...')
+    const search = screen.getByPlaceholderText('Filter groups')
     fireEvent.change(search, { target: { value: 'Static' } })
-    expect(screen.queryByText('Lobby Pool')).not.toBeInTheDocument()
-    expect(screen.getByText('Static Event')).toBeInTheDocument()
+    expect(within(screen.getByRole('table')).queryByText('Lobby Pool')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('table')).getByText('Static Event')).toBeInTheDocument()
 
     // No matches + Clear filters
     fireEvent.change(search, { target: { value: 'nomatch' } })
     expect(screen.getByText('No groups match your filters')).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: /Clear filters/i })[0]!)
-    expect(screen.getByText('Lobby Pool')).toBeInTheDocument()
+    expect(within(screen.getByRole('table')).getByText('Lobby Pool')).toBeInTheDocument()
 
     // Switch back to Grid view
     fireEvent.click(screen.getByRole('button', { name: 'Grid view' }))
@@ -114,5 +120,21 @@ describe('GroupsPage', () => {
     })
     renderWithProviders(<GroupsPage />)
     expect(await screen.findByText('Failed to load groups')).toBeInTheDocument()
+  })
+
+  it('computes Vantage status tones, row statuses, and binary IEC memory labels cleanly', () => {
+    expect(groupStatusToTone('active')).toBe('live')
+    expect(groupStatusToTone('scaling')).toBe('active')
+    expect(groupStatusToTone('error')).toBe('fault')
+    expect(groupStatusToTone('paused')).toBe('neutral')
+
+    expect(groupRowStatus({ status: 'scaling' } as never, 0)).toBe('active')
+    expect(groupRowStatus({ status: 'paused' } as never, 0)).toBe('muted')
+    expect(groupRowStatus({ status: 'active' } as never, 0)).toBe('live')
+    expect(groupRowStatus({ status: 'active' } as never, 1)).toBe('fault')
+
+    expect(formatGroupMemory({ serverConfig: { memory: 2048 } } as never)).toBe('2.0 GiB')
+    expect(formatGroupMemory({ serverConfig: { memory: 512 } } as never)).toBe('512 MiB')
+    expect(formatGroupMemory({} as never)).toBe('—')
   })
 })

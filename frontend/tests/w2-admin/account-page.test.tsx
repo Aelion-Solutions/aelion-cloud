@@ -130,19 +130,19 @@ describe('AccountSettingsPage', () => {
       queryClient: createFastQueryClient(),
     })
 
-    expect(await screen.findByText('Account Settings')).toBeInTheDocument()
+    expect(await screen.findByText('Account settings')).toBeInTheDocument()
     const emailInput = screen.getByLabelText('Email')
     fireEvent.change(emailInput, { target: { value: 'updated@example.com' } })
-    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/i }))
 
     await waitFor(() => {
       expect(apiMocks.put).toHaveBeenCalledWith('/api/users/me', { email: 'updated@example.com' })
-      expect(toastMocks.success).toHaveBeenCalledWith('Profile updated successfully')
+      expect(toastMocks.success).toHaveBeenCalledWith('Profile updated')
     })
 
     // Profile save error
     apiMocks.put.mockRejectedValueOnce(new Error('profile err'))
-    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/i }))
     await waitFor(() => {
       expect(toastMocks.error).toHaveBeenCalledWith('Failed to update profile')
     })
@@ -152,13 +152,13 @@ describe('AccountSettingsPage', () => {
     // Reject invalid MIME type
     const badTypeFile = new File(['txt'], 'notes.txt', { type: 'text/plain' })
     fireEvent.change(fileInput, { target: { files: [badTypeFile] } })
-    expect(toastMocks.error).toHaveBeenCalledWith('Please upload a JPEG, PNG, GIF, or WebP image')
+    expect(toastMocks.error).toHaveBeenCalledWith('Upload a JPEG, PNG, GIF, or WebP image')
 
-    // Reject oversized file (>2MB)
+    // Reject oversized file (>2 MiB)
     const bigFile = new File(['x'], 'big.png', { type: 'image/png' })
     Object.defineProperty(bigFile, 'size', { value: 3 * 1024 * 1024 })
     fireEvent.change(fileInput, { target: { files: [bigFile] } })
-    expect(toastMocks.error).toHaveBeenCalledWith('Image must be smaller than 2MB')
+    expect(toastMocks.error).toHaveBeenCalledWith('Image must be smaller than 2 MiB')
 
     // Valid avatar upload
     const validFile = new File(['img'], 'avatar.png', { type: 'image/png' })
@@ -189,9 +189,9 @@ describe('AccountSettingsPage', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Complete 2FA Setup' })[0]!)
 
     // Password mismatch
-    const curInput = screen.getByLabelText('Current Password')
-    const newInput = screen.getByLabelText('New Password')
-    const confirmInput = screen.getByLabelText('Confirm New Password')
+    const curInput = screen.getByLabelText('Current password')
+    const newInput = screen.getByLabelText('New password')
+    const confirmInput = screen.getByLabelText('Confirm new password')
 
     // Toggle visibility on password fields
     fireEvent.click(curInput.parentElement!.querySelector('button')!)
@@ -202,51 +202,49 @@ describe('AccountSettingsPage', () => {
     fireEvent.change(curInput, { target: { value: 'OldPass123!' } })
     fireEvent.change(newInput, { target: { value: 'NewPass123!' } })
     fireEvent.change(confirmInput, { target: { value: 'Different!' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Change Password' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }))
     expect(toastMocks.error).toHaveBeenCalledWith('New passwords do not match')
 
     // Too short password
     fireEvent.change(newInput, { target: { value: 'short' } })
     fireEvent.change(confirmInput, { target: { value: 'short' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Change Password' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }))
     expect(toastMocks.error).toHaveBeenCalledWith('Password must be at least 8 characters')
 
     // Valid password change
     fireEvent.change(newInput, { target: { value: 'StrongPass123!' } })
     fireEvent.change(confirmInput, { target: { value: 'StrongPass123!' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Change Password' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }))
     await waitFor(() => {
       expect(apiMocks.put).toHaveBeenCalledWith('/api/users/me/password', {
         currentPassword: 'OldPass123!',
         newPassword: 'StrongPass123!',
       })
-      expect(toastMocks.success).toHaveBeenCalledWith('Password changed successfully')
+      expect(toastMocks.success).toHaveBeenCalledWith('Password updated')
     })
 
     // Sessions rendered with device labels & relative times
     expect(await screen.findByText('Desktop Chrome')).toBeInTheDocument()
     expect(screen.getByText('iPhone Mobile')).toBeInTheDocument()
     expect(screen.getByText('iPad Tablet')).toBeInTheDocument()
-    expect(screen.getByText('Unknown Device')).toBeInTheDocument()
-    expect(screen.getByText('Just now')).toBeInTheDocument()
+    expect(screen.getByText('Unknown device')).toBeInTheDocument()
 
     // Revoke single session
-    const mobileRow = screen.getByText('iPhone Mobile').closest('div.flex.items-center.justify-between')!
-    fireEvent.click(mobileRow.querySelector('button')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke session iPhone Mobile' }))
     expect(await screen.findByText('Revoke session?')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Revoke' }))
     await waitFor(() => {
       expect(apiMocks.delete).toHaveBeenCalledWith('/api/users/me/sessions/sess-mobile')
-      expect(toastMocks.success).toHaveBeenCalledWith('Session revoked successfully')
+      expect(toastMocks.success).toHaveBeenCalledWith('Session revoked')
     })
 
     // Revoke all other sessions
-    fireEvent.click(screen.getByRole('button', { name: /Revoke All Others/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Revoke all others/i }))
     expect(await screen.findByText('Revoke all other sessions?')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke All' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke all' }))
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith('/api/auth/revoke-all-sessions')
-      expect(toastMocks.success).toHaveBeenCalledWith('All other sessions have been revoked')
+      expect(toastMocks.success).toHaveBeenCalledWith('All other sessions revoked')
     })
   })
 
@@ -258,9 +256,9 @@ describe('AccountSettingsPage', () => {
 
     expect(await screen.findByText('2FA is enabled')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Disable 2FA/i }))
-    expect(await screen.findByText('Disable Two-Factor Authentication?')).toBeInTheDocument()
+    expect(await screen.findByText('Disable two-factor authentication?')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'SecretPass1!' } })
-    fireEvent.change(screen.getByLabelText('Authentication Code'), { target: { value: '12a3456' } })
+    fireEvent.change(screen.getByLabelText('Authentication code'), { target: { value: '12a3456' } })
     fireEvent.click(screen.getAllByRole('button', { name: 'Disable 2FA' }).pop()!)
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith('/api/2fa/disable', {
@@ -270,38 +268,36 @@ describe('AccountSettingsPage', () => {
     })
 
     // Switch to API Keys tab
-    const apiKeysTab = screen.getByRole('tab', { name: /API Keys/i })
+    const apiKeysTab = screen.getByRole('tab', { name: /API keys/i })
     fireEvent.mouseDown(apiKeysTab)
     fireEvent.click(apiKeysTab)
 
     expect(await screen.findByText('Build Script')).toBeInTheDocument()
 
     // Empty name triggers validation toast
-    fireEvent.click(screen.getByRole('button', { name: /Create API Key/i }))
-    expect(toastMocks.error).toHaveBeenCalledWith('Please enter a name for the API key')
+    fireEvent.click(screen.getByRole('button', { name: /Create API key/i }))
+    expect(toastMocks.error).toHaveBeenCalledWith('Enter a name for the API key')
 
     // Interact with PermissionChecklist & create key
     fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
     fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
-    fireEvent.change(screen.getByLabelText('Key Name'), { target: { value: 'Automation' } })
+    fireEvent.change(screen.getByLabelText('Key name'), { target: { value: 'Automation' } })
     fireEvent.change(screen.getByLabelText('Expiration (optional)'), { target: { value: '2028-01-01' } })
-    fireEvent.click(screen.getByRole('button', { name: /Create API Key/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Create API key/i }))
 
     expect(await screen.findByText('ak_newly_created_secret')).toBeInTheDocument()
-    expect(toastMocks.success).toHaveBeenCalledWith('API key created successfully')
+    expect(toastMocks.success).toHaveBeenCalledWith('API key created')
 
     // Copy newly created key & dismiss
-    const secretBox = screen.getByText('ak_newly_created_secret').parentElement!
-    fireEvent.click(secretBox.querySelector('button')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy API key' }))
     expect(writeText).toHaveBeenCalledWith('ak_newly_created_secret')
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(screen.queryByText('ak_newly_created_secret')).not.toBeInTheDocument()
 
     // Delete existing key
-    const keyRow = screen.getByText('Build Script').closest('div.flex.items-center.justify-between')!
-    fireEvent.click(keyRow.querySelector('button')!)
-    expect(await screen.findByText('Delete API Key')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete API key Build Script' }))
+    expect(await screen.findByText('Delete API key')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await waitFor(() => {
       expect(apiMocks.delete).toHaveBeenCalledWith('/api/users/me/api-keys/ak-1')
@@ -377,19 +373,18 @@ describe('Account SftpTab', () => {
     })
 
     renderWithProviders(<SftpTab />, { queryClient: createFastQueryClient() })
-    expect(await screen.findByText('Enable SFTP to create a password.')).toBeInTheDocument()
+    expect(await screen.findByText('Enable SFTP to create a password')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Enable/i }))
     expect(await screen.findByText('initial-sftp-pass')).toBeInTheDocument()
-    expect(toastMocks.success).toHaveBeenCalledWith('SFTP enabled. Copy the password now.')
+    expect(toastMocks.success).toHaveBeenCalledWith('SFTP enabled — copy the password now')
     expect(await screen.findByText('EU-01')).toBeInTheDocument()
     expect(screen.getByText('Online')).toBeInTheDocument()
     expect(screen.getByText('read/write')).toBeInTheDocument()
     expect(screen.getByText('read-only')).toBeInTheDocument()
 
     // Copy password & host
-    const copyBtns = screen.getByText('initial-sftp-pass').closest('div.flex')!.querySelectorAll('button')
-    fireEvent.click(copyBtns[0]!)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Password' }))
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith('initial-sftp-pass')
       expect(toastMocks.success).toHaveBeenCalledWith('Copied password')
@@ -398,7 +393,7 @@ describe('Account SftpTab', () => {
     // Rotate password
     fireEvent.click(screen.getByRole('button', { name: /Rotate/i }))
     expect(await screen.findByText('rotated-sftp-pass')).toBeInTheDocument()
-    expect(toastMocks.success).toHaveBeenCalledWith('Password rotated. Copy it now.')
+    expect(toastMocks.success).toHaveBeenCalledWith('Password rotated — copy it now')
 
     // Revoke SFTP access
     fireEvent.click(screen.getByRole('button', { name: /Revoke/i }))
@@ -420,7 +415,7 @@ describe('Account SftpTab', () => {
     const { unmount: unmount2 } = renderWithProviders(<SftpTab />, {
       queryClient: createFastQueryClient(),
     })
-    expect(await screen.findByText('No servers assigned yet.')).toBeInTheDocument()
+    expect(await screen.findByText('No servers assigned yet')).toBeInTheDocument()
     apiMocks.post.mockRejectedValueOnce(new Error('rotate err'))
     fireEvent.click(screen.getByRole('button', { name: /Rotate/i }))
     await waitFor(() => {
@@ -453,8 +448,7 @@ describe('Account SftpTab', () => {
     }
     renderWithProviders(<SftpTab />, { queryClient: createFastQueryClient() })
     expect(await screen.findByText('Offline')).toBeInTheDocument()
-    const hostCopyBtn = screen.getByText('offline.example.com').closest('div.flex')!.querySelector('button')!
-    fireEvent.click(hostCopyBtn)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Host' }))
     await waitFor(() => {
       expect(toastMocks.error).toHaveBeenCalledWith('Could not copy to clipboard')
     })

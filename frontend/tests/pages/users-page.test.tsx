@@ -59,17 +59,18 @@ describe('UsersPage', () => {
   it('renders user table, filters via search, and opens user detail sidebar on row click', async () => {
     renderWithProviders(<UsersPage />)
 
-    expect(await screen.findByText('Alice Wonder')).toBeInTheDocument()
-    expect(screen.getByText('@bob')).toBeInTheDocument()
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('Alice Wonder')).toBeInTheDocument()
+    expect(within(table).getByText('@bob')).toBeInTheDocument()
     expect(screen.getByText('Select a user to view details')).toBeInTheDocument()
 
     // Click row to inspect details sidebar
-    fireEvent.click(screen.getByText('Alice Wonder'))
-    expect(screen.getByText('User Details')).toBeInTheDocument()
+    fireEvent.click(within(table).getByText('Alice Wonder'))
+    expect(screen.getByText('User details')).toBeInTheDocument()
     expect(screen.getByText('alice@example.com')).toBeInTheDocument()
 
     // Filter with search
-    const search = screen.getByPlaceholderText('Search users...')
+    const search = screen.getByPlaceholderText('Filter users')
     fireEvent.change(search, { target: { value: 'bob' } })
     expect(within(screen.getByRole('table')).queryByText('@alice')).not.toBeInTheDocument()
     expect(within(screen.getByRole('table')).getByText('@bob')).toBeInTheDocument()

@@ -1,15 +1,7 @@
 'use client'
 
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { TableCell, TableRow } from '@/components/ui/table'
+import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
+import { ActionButton } from '@/ui'
 import {
   MoreHorizontal,
   Users,
@@ -20,7 +12,6 @@ import {
   Play,
   Droplets,
   RotateCcw,
-  ShieldAlert,
   XCircle,
 } from 'lucide-react'
 import {
@@ -28,8 +19,6 @@ import {
   isGroupAutoscaled,
   isGroupCapacityDraining,
   isGroupHealCircuitOpen,
-  groupStatusBadgeVariant,
-  unhealthyMembersLabel,
   type GroupListItem,
 } from './group-helpers'
 
@@ -57,15 +46,21 @@ export interface GroupListTableOptions {
   actions: GroupListTableActions
 }
 
-interface GroupListTableRowProps {
+const MENU_ITEM_CLASS =
+  'relative flex cursor-pointer select-none items-center gap-2 rounded-[var(--ae-radius-sm)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--ae-text-primary)] outline-none transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] data-[highlighted]:bg-[var(--ae-bg-elevated)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45'
+
+const MENU_DANGER_CLASS =
+  'relative flex cursor-pointer select-none items-center gap-2 rounded-[var(--ae-radius-sm)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--ae-status-fault)] outline-none transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] data-[highlighted]:bg-[var(--ae-status-fault-soft)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45'
+
+export function GroupRowActionsMenu({
+  group,
+  options,
+}: {
   group: GroupListItem
   options: GroupListTableOptions
-}
-
-export function GroupListTableRow({ group, options }: GroupListTableRowProps) {
+}) {
   const {
     getServerCount,
-    getUnhealthyCount,
     canUpdate,
     canDelete,
     isToggleScalingPending,
@@ -74,192 +69,140 @@ export function GroupListTableRow({ group, options }: GroupListTableRowProps) {
     isResetHealCircuitPending = false,
     actions,
   } = options
+
   const status = normalizeGroupStatus(group.status)
   const autoscaled = isGroupAutoscaled(group)
   const draining = isGroupCapacityDraining(group)
   const healCircuitOpen = isGroupHealCircuitOpen(group)
   const rolloutActive = Boolean(group.templateDrift?.rolloutActive)
   const serverCount = getServerCount(group.id)
-  const unhealthyCount = getUnhealthyCount(group.id)
-  const unhealthyLabel = unhealthyMembersLabel(unhealthyCount)
   const canPauseResume = autoscaled && canUpdate
   const showResume = status === 'paused' || group.scaling?.enabled === false
   const canDrain = canUpdate && status === 'paused' && !draining && serverCount > 0
 
   return (
-    <TableRow className="hover-subtle">
-      <TableCell>
-        <div className="min-w-0">
-          <p className="font-medium truncate">{group.name}</p>
-          {group.description && (
-            <p className="text-xs text-muted-foreground truncate max-w-[220px]">
-              {group.description}
-            </p>
-          )}
-        </div>
-      </TableCell>
-      <TableCell>
-        <div className="flex flex-wrap items-center gap-1">
-          <Badge
-            variant={groupStatusBadgeVariant(status)}
-            className="text-xs capitalize"
-            title={
-              status === 'error' && group.scaling?.lastScaleEvent?.message
-                ? group.scaling.lastScaleEvent.message
-                : undefined
-            }
+    <DropdownMenuPrimitive.Root>
+      <DropdownMenuPrimitive.Trigger asChild>
+        <ActionButton
+          variant="ghost"
+          size="icon"
+          aria-label="Actions"
+          className="h-8 w-8"
+        >
+          <MoreHorizontal size={15} strokeWidth={1.5} aria-hidden="true" />
+        </ActionButton>
+      </DropdownMenuPrimitive.Trigger>
+      <DropdownMenuPrimitive.Portal>
+        <DropdownMenuPrimitive.Content
+          align="end"
+          sideOffset={4}
+          className="z-50 min-w-[180px] rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-1 text-[var(--ae-text-primary)] shadow-lg outline-none"
+        >
+          <DropdownMenuPrimitive.Item
+            className={MENU_ITEM_CLASS}
+            onSelect={() => actions.onAccess(group)}
           >
-            {status}
-          </Badge>
-          {draining && (
-            <Badge variant="secondary" className="bg-warning/10 text-warning text-xs">
-              Draining
-            </Badge>
-          )}
-          {healCircuitOpen && (
-            <Badge
-              variant="outline"
-              className="border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300 text-xs"
-            >
-              <ShieldAlert className="h-3 w-3 mr-1" />
-              Heal circuit open
-            </Badge>
-          )}
-          {unhealthyLabel && (
-            <Badge variant="destructive" className="text-xs">
-              {unhealthyLabel}
-            </Badge>
-          )}
-        </div>
-        {status === 'error' && group.scaling?.lastScaleEvent?.message && (
-          <p
-            className="mt-1 text-xs text-destructive line-clamp-2 max-w-[240px]"
-            title={group.scaling.lastScaleEvent.message}
+            <Users size={14} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <span>Members</span>
+          </DropdownMenuPrimitive.Item>
+          <DropdownMenuPrimitive.Item
+            className={MENU_ITEM_CLASS}
+            onSelect={() => actions.onViewServers(group)}
           >
-            {group.scaling.lastScaleEvent.message}
-          </p>
-        )}
-      </TableCell>
-      <TableCell className="hidden sm:table-cell">
-        <Badge variant="outline" className="text-xs text-muted-foreground">
-          {autoscaled ? 'Autoscaled' : 'Manual'}
-        </Badge>
-      </TableCell>
-      <TableCell className="hidden md:table-cell">
-        <span className="truncate block max-w-[160px]" title={group.template?.name}>
-          {group.template?.name || (
-            <span className="italic text-muted-foreground">No template</span>
-          )}
-        </span>
-      </TableCell>
-      <TableCell>
-        <span className="font-medium">{serverCount}</span>
-        {unhealthyCount > 0 && (
-          <span className="text-xs text-destructive ml-1">({unhealthyLabel})</span>
-        )}
-      </TableCell>
-      <TableCell className="hidden lg:table-cell text-muted-foreground">
-        {group.scaling?.enabled
-          ? typeof group.scaling.minInstances === 'number' ||
-            typeof group.scaling.maxInstances === 'number'
-            ? `${group.scaling.minInstances ?? '—'} – ${group.scaling.maxInstances ?? '—'}`
-            : '—'
-          : 'Off'}
-      </TableCell>
-      <TableCell className="text-right">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8">
-              <MoreHorizontal className="h-4 w-4" />
-              <span className="sr-only">Actions</span>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => actions.onAccess(group)}>
-              <Users className="h-4 w-4 mr-2" />
-              Members
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => actions.onViewServers(group)}>
-              <Server className="h-4 w-4 mr-2" />
-              View Servers
-            </DropdownMenuItem>
-            {canPauseResume && (
-              <DropdownMenuItem
-                disabled={isToggleScalingPending || (showResume && draining)}
-                onClick={() => actions.onToggleScaling(group, showResume)}
-              >
-                {showResume ? (
-                  <>
-                    <Play className="h-4 w-4 mr-2" />
-                    Resume scaling
-                  </>
-                ) : (
-                  <>
-                    <Pause className="h-4 w-4 mr-2" />
-                    Pause scaling
-                  </>
-                )}
-              </DropdownMenuItem>
-            )}
-            {canDrain && (
-              <DropdownMenuItem
-                disabled={isDrainPending}
-                onClick={() => actions.onDrainCapacity(group)}
-              >
-                <Droplets className="h-4 w-4 mr-2" />
-                Drain capacity
-              </DropdownMenuItem>
-            )}
-            {draining && canUpdate && (
-              <DropdownMenuItem
-                disabled={isDrainPending}
-                onClick={() => actions.onCancelDrain(group)}
-              >
-                <Droplets className="h-4 w-4 mr-2" />
-                Cancel drain
-              </DropdownMenuItem>
-            )}
-            {rolloutActive && canUpdate && actions.onCancelRollout && (
-              <DropdownMenuItem
-                disabled={isCancelRolloutPending}
-                className="text-destructive focus:text-destructive"
-                onClick={() => actions.onCancelRollout?.(group)}
-              >
-                <XCircle className="h-4 w-4 mr-2" />
-                Cancel Rollout
-              </DropdownMenuItem>
-            )}
-            {healCircuitOpen && canUpdate && actions.onResetHealCircuit && (
-              <DropdownMenuItem
-                disabled={isResetHealCircuitPending}
-                onClick={() => actions.onResetHealCircuit?.(group)}
-              >
-                <RotateCcw className="h-4 w-4 mr-2" />
-                Reset Heal Circuit
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => actions.onEdit(group)} disabled={!canUpdate}>
-              <Pencil className="h-4 w-4 mr-2" />
-              Edit
-              {!canUpdate && (
-                <span className="ml-auto text-xs text-muted-foreground">No access</span>
-              )}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              className="text-destructive"
-              onClick={() => actions.onDelete(group)}
-              disabled={!canDelete}
+            <Server size={14} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <span>View servers</span>
+          </DropdownMenuPrimitive.Item>
+
+          {canPauseResume ? (
+            <DropdownMenuPrimitive.Item
+              className={MENU_ITEM_CLASS}
+              disabled={isToggleScalingPending || (showResume && draining)}
+              onSelect={() => actions.onToggleScaling(group, showResume)}
             >
-              <Trash2 className="h-4 w-4 mr-2" />
-              Delete
-              {!canDelete && (
-                <span className="ml-auto text-xs text-muted-foreground">No access</span>
+              {showResume ? (
+                <>
+                  <Play size={14} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
+                  <span>Resume scaling</span>
+                </>
+              ) : (
+                <>
+                  <Pause size={14} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
+                  <span>Pause scaling</span>
+                </>
               )}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </TableCell>
-    </TableRow>
+            </DropdownMenuPrimitive.Item>
+          ) : null}
+
+          {canDrain ? (
+            <DropdownMenuPrimitive.Item
+              className={MENU_ITEM_CLASS}
+              disabled={isDrainPending}
+              onSelect={() => actions.onDrainCapacity(group)}
+            >
+              <Droplets size={14} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
+              <span>Drain capacity</span>
+            </DropdownMenuPrimitive.Item>
+          ) : null}
+
+          {draining && canUpdate ? (
+            <DropdownMenuPrimitive.Item
+              className={MENU_ITEM_CLASS}
+              disabled={isDrainPending}
+              onSelect={() => actions.onCancelDrain(group)}
+            >
+              <Droplets size={14} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
+              <span>Cancel drain</span>
+            </DropdownMenuPrimitive.Item>
+          ) : null}
+
+          {rolloutActive && canUpdate && actions.onCancelRollout ? (
+            <DropdownMenuPrimitive.Item
+              className={MENU_DANGER_CLASS}
+              disabled={isCancelRolloutPending}
+              onSelect={() => actions.onCancelRollout?.(group)}
+            >
+              <XCircle size={14} strokeWidth={1.5} aria-hidden="true" />
+              <span>Cancel rollout</span>
+            </DropdownMenuPrimitive.Item>
+          ) : null}
+
+          {healCircuitOpen && canUpdate && actions.onResetHealCircuit ? (
+            <DropdownMenuPrimitive.Item
+              className={MENU_ITEM_CLASS}
+              disabled={isResetHealCircuitPending}
+              onSelect={() => actions.onResetHealCircuit?.(group)}
+            >
+              <RotateCcw size={14} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
+              <span>Reset heal circuit</span>
+            </DropdownMenuPrimitive.Item>
+          ) : null}
+
+          <DropdownMenuPrimitive.Separator className="my-1 h-px bg-[var(--ae-border-subtle)]" />
+
+          <DropdownMenuPrimitive.Item
+            className={MENU_ITEM_CLASS}
+            disabled={!canUpdate}
+            onSelect={() => actions.onEdit(group)}
+          >
+            <Pencil size={14} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <span>Edit</span>
+            {!canUpdate ? (
+              <span className="ml-auto text-[0.75rem] text-[var(--ae-text-muted)]">No access</span>
+            ) : null}
+          </DropdownMenuPrimitive.Item>
+          <DropdownMenuPrimitive.Item
+            className={MENU_DANGER_CLASS}
+            disabled={!canDelete}
+            onSelect={() => actions.onDelete(group)}
+          >
+            <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
+            <span>Delete</span>
+            {!canDelete ? (
+              <span className="ml-auto text-[0.75rem] text-[var(--ae-text-muted)]">No access</span>
+            ) : null}
+          </DropdownMenuPrimitive.Item>
+        </DropdownMenuPrimitive.Content>
+      </DropdownMenuPrimitive.Portal>
+    </DropdownMenuPrimitive.Root>
   )
 }

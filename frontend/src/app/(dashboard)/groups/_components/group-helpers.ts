@@ -6,6 +6,9 @@ import {
   serverStatusToJSON,
 } from '@aelion/shared'
 import { getServerDisplayStatus } from '@/lib/server-normalize'
+import { formatDateTime } from '@/lib/format-date'
+import { formatMemoryMiB } from '@/lib/format-memory'
+import type { LedgerRowStatus, StatusTone } from '@/ui'
 
 export type GroupListItem = RestServerGroup
 
@@ -15,7 +18,7 @@ const UNHEALTHY_MEMBER_STATUSES = new Set<ServerStatus>([
   ServerStatus.STOPPED,
 ])
 
-/** Desired lifecycle transitions - match backend isGroupMemberUnhealthy. */
+/** Desired lifecycle transitions — match backend isGroupMemberUnhealthy. */
 const TRANSITIONAL_DESIRED = new Set([
   'provisioning',
   'starting',
@@ -61,9 +64,8 @@ export function normalizeGroupStatus(status: GroupListItem['status']): string {
 }
 
 export function formatScaleEventTime(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toLocaleString()
+  const formatted = formatDateTime(iso)
+  return formatted === '—' ? iso : formatted
 }
 
 export function scaleActionLabel(action: string): string {
@@ -102,6 +104,52 @@ export function groupStatusBadgeVariant(
   return 'outline'
 }
 
+export function groupStatusToTone(status: string): StatusTone {
+  if (status === 'active') return 'live'
+  if (status === 'scaling') return 'active'
+  if (status === 'error') return 'fault'
+  return 'neutral'
+}
+
+export function groupRowStatus(group: GroupListItem, unhealthyCount: number): LedgerRowStatus {
+  const status = normalizeGroupStatus(group.status)
+  if (status === 'error' || unhealthyCount > 0 || group.templateDrift?.templateEmpty) {
+    return 'fault'
+  }
+  if (
+    isGroupCapacityDraining(group) ||
+    isGroupHealCircuitOpen(group) ||
+    group.templateDrift?.detected ||
+    (group.templateSync != null && !group.templateSync.ready)
+  ) {
+    return 'warn'
+  }
+  if (status === 'scaling' || group.templateDrift?.rolloutActive) {
+    return 'active'
+  }
+  if (status === 'active') {
+    return 'live'
+  }
+  return 'muted'
+}
+
+export function formatGroupMemory(group: GroupListItem): string {
+  const mem = (group.serverConfig as { memory?: number } | undefined)?.memory
+  if (typeof mem !== 'number' || !Number.isFinite(mem) || mem <= 0) return '—'
+  return formatMemoryMiB(mem)
+}
+
+export function formatGroupScalingBounds(group: GroupListItem): string {
+  if (!group.scaling?.enabled) return 'Off'
+  if (
+    typeof group.scaling.minInstances === 'number' ||
+    typeof group.scaling.maxInstances === 'number'
+  ) {
+    return `${group.scaling.minInstances ?? '—'} – ${group.scaling.maxInstances ?? '—'}`
+  }
+  return '—'
+}
+
 export function isGroupMemberDisplayUnhealthy(server: {
   status?: unknown
   statusRaw?: string
@@ -137,4 +185,21 @@ export function unhealthyMembersLabel(count: number): string {
   if (count <= 0) return ''
   if (count === 1) return '1 unhealthy'
   return `${count} unhealthy`
+}
+
+export function isForbiddenHttpError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  if ('response' in error) {
+    return (error as { response?: { status?: number } }).response?.status === 403
+  }
+  if ('status' in error) {
+    return (error as { status?: number }).status === 403
+  }
+  return false
+}
+
+export function extractErrorRequestId(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object') return undefined
+  return (error as { response?: { data?: { error?: { requestId?: string } } } }).response?.data
+    ?.error?.requestId
 }

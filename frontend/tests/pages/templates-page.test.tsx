@@ -4,6 +4,7 @@ import { TemplateCategory } from '@aelion/shared'
 import TemplatesPage from '@/app/(dashboard)/templates/page'
 import { renderWithProviders } from '../utils/render'
 import { getTestMocks } from '../vitest.mocks'
+import { ensureRadixDomMocks } from '../w2-admin/helpers'
 
 vi.mock('@/hooks/use-job', () => ({
   useJob: () => ({ data: null }),
@@ -51,6 +52,7 @@ describe('TemplatesPage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    ensureRadixDomMocks()
     apiMocks.get.mockImplementation(async (url: string) => {
       if (url === '/api/templates') return { data: { data: sampleTemplates } }
       return { data: { data: [] } }
@@ -68,6 +70,30 @@ describe('TemplatesPage', () => {
     expect(screen.getByText('1/3 nodes')).toBeInTheDocument()
     expect(screen.getByText('Used by 2 groups')).toBeInTheDocument()
     expect(screen.getByText(/No files uploaded/i)).toBeInTheDocument()
+
+    // Filter by search & clear
+    const search = screen.getByPlaceholderText('Filter templates')
+    fireEvent.change(search, { target: { value: 'Lobby' } })
+    expect(screen.getByText('Lobby Paper')).toBeInTheDocument()
+    expect(screen.queryByText('Empty Game')).not.toBeInTheDocument()
+
+    // Non-matching search -> clear filter
+    fireEvent.change(search, { target: { value: 'does-not-exist' } })
+    expect(screen.getByText('No templates found')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Clear filter/i }))
+    expect(screen.getByText('Empty Game')).toBeInTheDocument()
+
+    // Filter by category via SelectField & clear
+    const categoryTrigger = screen.getByLabelText('Filter by category')
+    fireEvent.click(categoryTrigger)
+    fireEvent.click(await screen.findByRole('option', { name: 'Lobby' }))
+    expect(screen.getByText('Lobby Paper')).toBeInTheDocument()
+    expect(screen.queryByText('Empty Game')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^Clear$/i }))
+    expect(screen.getByText('Empty Game')).toBeInTheDocument()
+
+    // Refresh button
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
 
     // Trigger Sync now
     fireEvent.click(screen.getByRole('button', { name: /Sync now/i }))

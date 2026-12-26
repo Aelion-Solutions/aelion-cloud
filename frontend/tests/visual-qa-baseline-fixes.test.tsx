@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient } from '@tanstack/react-query'
 import {
   JobStatus,
@@ -282,12 +282,12 @@ describe('Visual QA baseline & Wave 3 frontend fixes', () => {
 
     renderWithProviders(<UsersPage />, { queryClient: createFastQueryClient() })
 
-    const operatorBadge = (await screen.findByText('operator')).closest('[data-slot="badge"]')!
-    expect(operatorBadge.className).toContain('text-amber-800')
-    expect(operatorBadge.className).toContain('dark:text-amber-300')
+    const table = await screen.findByRole('table')
+    const operatorBadge = within(table).getByText('operator').closest('[data-slot="tag"]')!
+    expect(operatorBadge).toHaveAttribute('data-tone', 'warn')
 
-    const customBadge = screen.getByText('helper').closest('[data-slot="badge"]')!
-    expect(customBadge.className).toContain('text-foreground')
+    const customBadge = within(table).getByText('helper').closest('[data-slot="tag"]')!
+    expect(customBadge).toHaveAttribute('data-tone', 'neutral')
   })
 
   it('P2-5: Admin NodesTab safely handles connectionInfo with missing connectedNodeIds/connections arrays', async () => {

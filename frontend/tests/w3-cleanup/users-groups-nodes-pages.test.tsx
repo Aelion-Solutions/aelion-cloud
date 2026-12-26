@@ -72,18 +72,19 @@ describe('UsersPage uncovered branches', () => {
     })
 
     renderWithProviders(<UsersPage />, { queryClient: createFastQueryClient() })
-    expect(await screen.findByText('Solo')).toBeInTheDocument()
+    const userTable = await screen.findByRole('table')
+    expect(within(userTable).getByText('Solo')).toBeInTheDocument()
 
-    // Click row to open sidebar, test Edit User and Delete User buttons, then close sidebar
-    fireEvent.click(screen.getByText('Solo'))
-    expect(screen.getByText('User Details')).toBeInTheDocument()
+    // Click row to open sidebar, test Edit user and Delete user buttons, then close sidebar
+    fireEvent.click(within(userTable).getByText('Solo'))
+    expect(screen.getByText('User details')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /Edit User/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Edit user/i }))
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
-    fireEvent.click(screen.getByRole('button', { name: /Delete User/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Delete user/i }))
     expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
     fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
@@ -106,7 +107,7 @@ describe('UsersPage uncovered branches', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
 
     // Close sidebar via X button in toolbar
-    const detailsHeading = screen.getByText('User Details')
+    const detailsHeading = screen.getByText('User details')
     const closeBtn = within(detailsHeading.parentElement!).getByRole('button')
     fireEvent.click(closeBtn)
     expect(screen.getByText('Select a user to view details')).toBeInTheDocument()
@@ -237,19 +238,20 @@ describe('GroupsPage and GroupListTableRow uncovered branches', () => {
     apiMocks.delete.mockResolvedValue({ data: { success: true } })
 
     renderWithProviders(<GroupsPage />, { queryClient: createFastQueryClient() })
-    expect(await screen.findByText('Lobby Pool')).toBeInTheDocument()
-    expect(screen.getByText('Draining')).toBeInTheDocument()
-    expect(screen.getByText('Insufficient capacity on node-1')).toBeInTheDocument()
+    const groupTable = await screen.findByRole('table')
+    expect(within(groupTable).getByText('Lobby Pool')).toBeInTheDocument()
+    expect(within(groupTable).getByText('Draining')).toBeInTheDocument()
+    expect(within(groupTable).getByText('Insufficient capacity on node-1')).toBeInTheDocument()
 
     // Filter with non-matching query then clear filters
-    fireEvent.change(screen.getByPlaceholderText('Search groups...'), { target: { value: 'zzzz' } })
+    fireEvent.change(screen.getByPlaceholderText('Filter groups'), { target: { value: 'zzzz' } })
     expect(screen.getByText('No groups match your filters')).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: /Clear filters/i })[0])
-    expect(screen.getByText('Lobby Pool')).toBeInTheDocument()
+    expect(within(screen.getByRole('table')).getByText('Lobby Pool')).toBeInTheDocument()
 
     // Trigger list row dropdown actions on draining group (row 0) and active group (row 1)
     const openMenu = (rowIdx = 0) => {
-      const btns = screen.getAllByRole('button', { name: 'Actions' })
+      const btns = within(screen.getByRole('table')).getAllByRole('button', { name: 'Actions' })
       fireEvent.pointerDown(btns[rowIdx], { button: 0, ctrlKey: false })
     }
 

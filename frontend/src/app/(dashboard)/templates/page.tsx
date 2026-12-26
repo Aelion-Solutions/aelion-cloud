@@ -1,49 +1,56 @@
 'use client'
 
-import { useState, useMemo, useEffect } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ApiResponse, ServerTemplate, TemplateSyncStatus } from '@aelion/shared'
-import { JobStatus } from '@aelion/shared'
-import { TemplateCategory, templateCategoryToJSON } from '@aelion/shared'
+import { JobStatus, TemplateCategory, templateCategoryToJSON } from '@aelion/shared'
+import { timestampDate, type Timestamp } from '@bufbuild/protobuf/wkt'
+import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { formatRelativeTime } from '@/lib/format-date'
+import { formatError } from '@/lib/format-error'
+import { formatBytes, formatMemoryMiB } from '@/lib/format-memory'
 import { useJob } from '@/hooks/use-job'
 import { toast } from 'sonner'
-import { PageHeader, PanelShell, PanelToolbar, PanelBody, PanelEmpty } from '@/components/shell'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { ForbiddenState, isForbiddenError, getRequestIdFromError } from '@/components/forbidden-state'
-import { Plus, FileCode, MoreVertical, MemoryStick, AlertCircle, HardDrive, FolderOpen, CloudUpload, Files, Clock, Play, Filter, Server, AlertTriangle, GitCompareArrows } from 'lucide-react'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+  ActionButton,
+  EmptyView,
+  Field,
+  InlineNotice,
+  PageBand,
+  SelectField,
+  Sightline,
+  SkeletonBlock,
+  Tag,
+  VantageTooltip,
+  type SightlineTone,
+} from '@/ui'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+  Plus,
+  FileCode,
+  MoreVertical,
+  MemoryStick,
+  AlertCircle,
+  HardDrive,
+  FolderOpen,
+  CloudUpload,
+  Files,
+  Clock,
+  Play,
+  Filter,
+  Server,
+  GitCompareArrows,
+  RefreshCw,
+  Search,
+  ShieldX,
+} from 'lucide-react'
 import { CreateTemplateDialog } from '@/components/dialogs/create-template-dialog'
 import { EditTemplateDialog } from '@/components/dialogs/edit-template-dialog'
 import { DeleteTemplateDialog } from '@/components/dialogs/delete-template-dialog'
 import { TemplateFileManagerDialog } from '@/components/dialogs/template-file-manager-dialog'
 import { TemplateSyncStatusDialog } from '@/components/dialogs/template-sync-status-dialog'
 import { TemplateDriftDialog } from '@/components/dialogs/template-drift-dialog'
-import { RefreshButton } from '@/components/refresh-button'
-import { ResourceCardGridSkeleton } from '@/components/ui/table-skeleton'
-import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
 import { TEMPLATE_CATEGORY_OPTIONS, getTemplateCategoryLabel } from '@/lib/runtime-options'
-import { formatBytes, formatRelativeTime } from '@aelion/shared'
 
 interface EditableTemplate extends ServerTemplate {
   allowedNodeIds: string[]
@@ -62,24 +69,69 @@ interface SyncSummary {
   status: 'synced' | 'partial' | 'none'
 }
 
-/**
- * Get sync status summary
- */
+const MENU_ITEM_CLASS =
+  'relative flex cursor-pointer select-none items-center gap-2 rounded-[var(--ae-radius-sm)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--ae-text-primary)] outline-none transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] data-[highlighted]:bg-[var(--ae-bg-elevated)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45'
+
+const MENU_DANGER_CLASS =
+  'relative flex cursor-pointer select-none items-center gap-2 rounded-[var(--ae-radius-sm)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--ae-status-fault)] outline-none transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] data-[highlighted]:bg-[var(--ae-status-fault-soft)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45'
+
 function getSyncSummary(nodeSync?: TemplateSyncStatus[]): SyncSummary {
   if (!nodeSync || nodeSync.length === 0) {
-    return { synced: 0, total: 0, outdated: 0, errors: 0, status: 'none' };
+    return { synced: 0, total: 0, outdated: 0, errors: 0, status: 'none' }
   }
-  const synced = nodeSync.filter(ns => (ns.status as unknown as string) === 'synced').length;
-  const outdated = nodeSync.filter(ns => (ns.status as unknown as string) === 'outdated').length;
-  const errors = nodeSync.filter(ns => (ns.status as unknown as string) === 'error').length;
-  const total = nodeSync.length;
+  const synced = nodeSync.filter((ns) => (ns.status as unknown as string) === 'synced').length
+  const outdated = nodeSync.filter((ns) => (ns.status as unknown as string) === 'outdated').length
+  const errors = nodeSync.filter((ns) => (ns.status as unknown as string) === 'error').length
+  const total = nodeSync.length
   return {
     synced,
     total,
     outdated,
     errors,
-    status: synced === total ? 'synced' : synced > 0 ? 'partial' : 'none'
-  };
+    status: synced === total ? 'synced' : synced > 0 ? 'partial' : 'none',
+  }
+}
+
+function getTemplateStatusTone(isEmpty: boolean, sync: SyncSummary): SightlineTone {
+  if (isEmpty || sync.errors > 0) return 'fault'
+  if (sync.outdated > 0 || sync.status === 'partial') return 'warn'
+  if (sync.status === 'synced') return 'live'
+  return 'muted'
+}
+
+function isForbiddenHttpError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  if ('response' in error) {
+    return (error as { response?: { status?: number } }).response?.status === 403
+  }
+  if ('status' in error) {
+    return (error as { status?: number }).status === 403
+  }
+  return false
+}
+
+function extractRequestId(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object') return undefined
+  return (error as { response?: { data?: { error?: { requestId?: string } } } }).response?.data
+    ?.error?.requestId
+}
+
+function normalizeUpdatedAt(
+  value: string | Date | Timestamp | null | undefined,
+): string | Date | null | undefined {
+  if (value == null) return value
+  if (value instanceof Date || typeof value === 'string') return value
+  if (typeof value === 'object' && 'seconds' in value) {
+    return timestampDate(value as Timestamp)
+  }
+  return undefined
+}
+
+function formatSoftwareLabel(value: string | number | undefined): string {
+  if (value == null) return 'Unknown'
+  const text = String(value).replace(/_/g, ' ').trim()
+  if (!text) return 'Unknown'
+  return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
 export default function TemplatesPage() {
@@ -89,13 +141,16 @@ export default function TemplatesPage() {
   const [deleteTemplate, setDeleteTemplate] = useState<EditableTemplate | null>(null)
   const [fileManagerTemplateId, setFileManagerTemplateId] = useState<string | null>(null)
   const [categoryFilter, setCategoryFilter] = useState<string>('all')
+  const [searchQuery, setSearchQuery] = useState<string>('')
   const [syncingTemplate, setSyncingTemplate] = useState<string | null>(null)
   const [activeSyncJobId, setActiveSyncJobId] = useState<string | null>(null)
   const [syncStatusDialogOpen, setSyncStatusDialogOpen] = useState(false)
   const [selectedTemplateForSync, setSelectedTemplateForSync] = useState<EditableTemplate | null>(null)
   const [selectedTemplateForDrift, setSelectedTemplateForDrift] = useState<EditableTemplate | null>(null)
 
-  const { data: templates, isLoading, isError, error, refetch, isFetching } = useQuery<EditableTemplate[]>({
+  const { data: templates, isLoading, isError, error, refetch, isFetching } = useQuery<
+    EditableTemplate[]
+  >({
     queryKey: ['templates'],
     queryFn: async () => {
       const response = await api.get<ApiResponse<EditableTemplate[]>>('/api/templates')
@@ -114,7 +169,7 @@ export default function TemplatesPage() {
       setSyncingTemplate(null)
       setActiveSyncJobId(null)
     } else if (syncJob.status === JobStatus.FAILED) {
-      toast.error(syncJob.error || 'Template sync failed')
+      toast.error(formatError(syncJob.error, 'Template sync failed'))
       setSyncingTemplate(null)
       setActiveSyncJobId(null)
     }
@@ -122,21 +177,29 @@ export default function TemplatesPage() {
 
   const syncMutation = useMutation({
     mutationFn: async (templateId: string) => {
-      const response = await api.post<ApiResponse<TemplateSyncJobResponse>>(`/api/templates/${templateId}/sync`, { syncAll: true })
+      const response = await api.post<ApiResponse<TemplateSyncJobResponse>>(
+        `/api/templates/${templateId}/sync`,
+        { syncAll: true },
+      )
       return response.data.data
     },
     onSuccess: (data) => {
       if (data?.jobId) {
         setActiveSyncJobId(data.jobId)
-        toast.info('Template sync started', { description: 'This may take a second.' })
+        toast.info('Template sync started', { description: 'Syncing template archive to nodes' })
       } else {
         toast.error('Failed to queue template sync')
         setSyncingTemplate(null)
       }
       void queryClient.invalidateQueries({ queryKey: ['templates'] })
     },
-    onError: (error: unknown) => {
-      toast.error(getApiErrorMessage(error, 'Failed to sync template'))
+    onError: (mutationError: unknown) => {
+      toast.error(
+        formatError(
+          getApiErrorMessage(mutationError, 'Failed to sync template'),
+          'Failed to sync template',
+        ),
+      )
       setSyncingTemplate(null)
     },
   })
@@ -146,29 +209,62 @@ export default function TemplatesPage() {
     syncMutation.mutate(templateId)
   }
 
-  // Filter templates by category
+  const categoryOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All categories' },
+      ...TEMPLATE_CATEGORY_OPTIONS.map((category) => ({
+        value: templateCategoryToJSON(category),
+        label: getTemplateCategoryLabel(category),
+      })),
+    ],
+    [],
+  )
+
   const filteredTemplates = useMemo(() => {
     if (!templates) return []
-    if (categoryFilter === 'all') return templates
-    return templates.filter((template) => (template.category as unknown as string) === categoryFilter)
-  }, [templates, categoryFilter])
-  
-  const fileManagerTemplate = fileManagerTemplateId 
-    ? templates?.find((template) => template.id === fileManagerTemplateId) 
+    const query = searchQuery.trim().toLowerCase()
+    return templates.filter((template) => {
+      if (categoryFilter !== 'all') {
+        const rawCat = template.category as unknown
+        const normalizedCat =
+          typeof rawCat === 'number'
+            ? templateCategoryToJSON(rawCat as TemplateCategory)
+            : String(rawCat ?? '').toLowerCase()
+        if (normalizedCat !== categoryFilter) {
+          return false
+        }
+      }
+      if (!query) return true
+      const haystack = [
+        template.name,
+        template.description,
+        template.serverSoftware,
+        template.minecraftVersion,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      return haystack.includes(query)
+    })
+  }, [templates, categoryFilter, searchQuery])
+
+  const fileManagerTemplate = fileManagerTemplateId
+    ? templates?.find((template) => template.id === fileManagerTemplateId)
     : null
 
+  const hasFilters = categoryFilter !== 'all' || searchQuery.trim().length > 0
+
   if (isError) {
-    if (isForbiddenError(error)) {
+    if (isForbiddenHttpError(error)) {
+      const requestId = extractRequestId(error)
       return (
         <div className="space-y-4">
-          <PageHeader
-            title="Templates"
-            description="Server templates for quick deployment"
-          />
-          <ForbiddenState
-            resource="Templates"
-            requestId={getRequestIdFromError(error)}
-            description="You don't have permission to view server templates."
+          <PageBand title="Templates" description="Server templates for quick deployment" />
+          <EmptyView
+            icon={ShieldX}
+            title="Access denied"
+            description="You don't have permission to view server templates"
+            action={requestId ? <Tag tone="mono">Ref {requestId}</Tag> : undefined}
           />
         </div>
       )
@@ -176,386 +272,462 @@ export default function TemplatesPage() {
 
     return (
       <div className="space-y-4">
-        <PageHeader
-          title="Templates"
-          description="Server templates for quick deployment"
+        <PageBand title="Templates" description="Server templates for quick deployment" />
+        <EmptyView
+          icon={AlertCircle}
+          title="Failed to load templates"
+          description={formatError(error, 'Unable to load templates')}
+          action={
+            <ActionButton
+              variant="secondary"
+              loading={isFetching}
+              leadingIcon={<RefreshCw size={15} strokeWidth={1.5} />}
+              onClick={() => void refetch()}
+            >
+              Retry
+            </ActionButton>
+          }
         />
-        <PanelShell>
-          <PanelBody>
-            <PanelEmpty
-              icon={AlertCircle}
-              title="Failed to load templates"
-              description={error instanceof Error ? error.message : 'An unexpected error occurred'}
-              action={
-                <RefreshButton onRefresh={() => refetch()} isRefreshing={isFetching} variant="outline" label="Retry" />
-              }
-            />
-          </PanelBody>
-        </PanelShell>
       </div>
     )
   }
 
   return (
-    <div className="space-y-4 page-enter">
-      <PageHeader
+    <div className="space-y-4">
+      <PageBand
         title="Templates"
         description="Server templates for quick deployment"
+        meta={templates ? <Tag tone="mono">{templates.length} templates</Tag> : undefined}
         actions={
           <>
-            <RefreshButton
-              iconOnly
-              onRefresh={() => refetch()}
-            />
-            <Button onClick={() => setCreateOpen(true)}>
-              <Plus className="h-4 w-4 mr-2" />
-              Create Template
-            </Button>
+            <ActionButton
+              variant="secondary"
+              aria-label="Refresh"
+              onClick={() => void refetch()}
+              leadingIcon={
+                <RefreshCw
+                  size={15}
+                  strokeWidth={1.5}
+                  className={isFetching ? 'animate-spin' : undefined}
+                />
+              }
+            >
+              Refresh
+            </ActionButton>
+            <ActionButton
+              variant="primary"
+              leadingIcon={<Plus size={15} strokeWidth={1.5} />}
+              onClick={() => setCreateOpen(true)}
+            >
+              Create template
+            </ActionButton>
           </>
         }
       />
 
-      {/* Category Filter */}
+      {/* Filter Bar */}
       {isLoading ? (
-        <div className="flex items-center gap-2">
-          <Filter className="h-4 w-4 text-muted-foreground" />
-          <Skeleton className="h-10 w-[200px]" />
+        <div className="flex flex-wrap items-center gap-3">
+          <SkeletonBlock className="h-9 w-64" />
+          <SkeletonBlock className="h-9 w-48" />
         </div>
       ) : (
-        <div className="flex items-center gap-2">
-          <Filter className="h-4 w-4 text-muted-foreground" />
-          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-            <SelectTrigger className="w-[200px]">
-              <SelectValue placeholder="Filter by category" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Categories</SelectItem>
-              {TEMPLATE_CATEGORY_OPTIONS.map((category) => (
-                <SelectItem key={category} value={templateCategoryToJSON(category)}>
-                  {getTemplateCategoryLabel(category)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {categoryFilter !== 'all' && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setCategoryFilter('all')}
-            >
-              Clear
-            </Button>
-          )}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <Field
+            wrapperClassName="max-w-md flex-1"
+            leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+            placeholder="Filter templates"
+            aria-label="Filter templates"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <SelectField
+              aria-label="Filter by category"
+              className="w-[180px]"
+              value={categoryFilter}
+              onValueChange={setCategoryFilter}
+              options={categoryOptions}
+              placeholder="Filter by category"
+            />
+            {hasFilters ? (
+              <ActionButton
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setCategoryFilter('all')
+                  setSearchQuery('')
+                }}
+              >
+                Clear
+              </ActionButton>
+            ) : null}
+          </div>
         </div>
       )}
 
       {isLoading ? (
-        <ResourceCardGridSkeleton cards={6} variant="template" />
+        <div className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] divide-y divide-[var(--ae-border-subtle)]">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <div key={idx} className="space-y-3 p-4 pl-6">
+              <div className="flex items-center justify-between gap-4">
+                <SkeletonBlock className="h-5 w-48" />
+                <SkeletonBlock className="h-8 w-28" />
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <SkeletonBlock className="h-10 w-full" />
+                <SkeletonBlock className="h-10 w-full" />
+                <SkeletonBlock className="h-10 w-full" />
+                <SkeletonBlock className="h-10 w-full" />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : !templates?.length ? (
-        <PanelShell>
-          <PanelBody>
-            <PanelEmpty
-              icon={FileCode}
-              title="No templates created"
-              action={
-                <Button onClick={() => setCreateOpen(true)}>
-                  <Plus className="h-4 w-4 mr-2" />
-                  Create your first template
-                </Button>
-              }
-            />
-          </PanelBody>
-        </PanelShell>
-      ) : !filteredTemplates?.length ? (
-        <PanelShell>
-          <PanelBody>
-            <PanelEmpty
-              icon={Filter}
-              title="No templates found"
-              description="No templates match the selected category"
-              action={
-                <Button onClick={() => setCategoryFilter('all')} variant="outline">
-                  Clear Filter
-                </Button>
-              }
-            />
-          </PanelBody>
-        </PanelShell>
+        <EmptyView
+          icon={FileCode}
+          title="No templates created"
+          description="Create a template to package server files and default settings"
+          action={
+            <ActionButton
+              variant="primary"
+              leadingIcon={<Plus size={15} strokeWidth={1.5} />}
+              onClick={() => setCreateOpen(true)}
+            >
+              Create your first template
+            </ActionButton>
+          }
+        />
+      ) : !filteredTemplates.length ? (
+        <EmptyView
+          icon={Filter}
+          title="No templates found"
+          description="No templates match the selected filters"
+          action={
+            <ActionButton
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setCategoryFilter('all')
+                setSearchQuery('')
+              }}
+            >
+              Clear filter
+            </ActionButton>
+          }
+        />
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 animate-stagger">
-          {filteredTemplates?.map((template) => {
-            const syncSummary = getSyncSummary(template.nodeSync);
-            const needsSync = syncSummary.total > 0 && syncSummary.status !== 'synced';
-            const isEmpty = (template.fileCount ?? 0) === 0;
+        <div
+          data-slot="templates-ledger"
+          className="divide-y divide-[var(--ae-border-subtle)] overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]"
+        >
+          {filteredTemplates.map((template) => {
+            const syncSummary = getSyncSummary(template.nodeSync)
+            const needsSync = syncSummary.total > 0 && syncSummary.status !== 'synced'
+            const isEmpty = (template.fileCount ?? 0) === 0
+            const rowTone = getTemplateStatusTone(isEmpty, syncSummary)
+            const allowedNodeIds = template.allowedNodeIds ?? []
+            const memoryMiB = template.defaultConfig?.memory || 1024
+
             return (
-              <PanelShell key={template.id} className="hover-subtle">
-                <PanelToolbar>
-                  <div className="flex items-center justify-between w-full gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <p className="text-sm font-medium truncate">{template.name}</p>
-                      {template.revision != null && (
-                        <Badge variant="outline" className="text-xs shrink-0">
-                          rev {template.revision}
-                        </Badge>
-                      )}
+              <section
+                key={template.id}
+                aria-label={template.name}
+                className="ae-status-row relative space-y-3 py-4 pl-6 pr-4 transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]"
+              >
+                <Sightline orientation="status-line" tone={rowTone} />
+
+                {/* Row Header */}
+                <div className="space-y-1.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                      <p className="truncate text-[0.9375rem] font-medium text-[var(--ae-text-primary)]">
+                        {template.name}
+                      </p>
+                      {template.revision != null ? (
+                        <Tag tone="mono">rev {template.revision}</Tag>
+                      ) : null}
+                      {syncSummary.outdated > 0 ? (
+                        <Tag tone="warn">{syncSummary.outdated} outdated</Tag>
+                      ) : null}
+                      {syncSummary.errors > 0 ? (
+                        <Tag tone="fault">
+                          {syncSummary.errors} error{syncSummary.errors > 1 ? 's' : ''}
+                        </Tag>
+                      ) : null}
                     </div>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon">
-                          <MoreVertical className="h-4 w-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => setEditTemplate(template)}>
-                          Edit
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => setFileManagerTemplateId(template.id)}>
-                          <FolderOpen className="h-4 w-4 mr-2" />
-                          Manage Files
-                        </DropdownMenuItem>
-                        <DropdownMenuItem 
-                          onClick={() => handleSync(template.id)}
-                          disabled={syncingTemplate === template.id}
+
+                    <DropdownMenuPrimitive.Root>
+                      <DropdownMenuPrimitive.Trigger asChild>
+                        <ActionButton
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Actions for ${template.name}`}
+                          className="h-8 w-8 shrink-0"
                         >
-                          <CloudUpload className="h-4 w-4 mr-2" />
-                          {syncingTemplate === template.id ? 'Syncing...' : 'Sync to Nodes'}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => setSelectedTemplateForDrift(template)}>
-                          <GitCompareArrows className="h-4 w-4 mr-2" />
-                          Check Drift
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem 
-                          className="text-destructive"
-                          onClick={() => setDeleteTemplate(template)}
+                          <MoreVertical size={15} strokeWidth={1.5} aria-hidden="true" />
+                        </ActionButton>
+                      </DropdownMenuPrimitive.Trigger>
+                      <DropdownMenuPrimitive.Portal>
+                        <DropdownMenuPrimitive.Content
+                          align="end"
+                          sideOffset={4}
+                          className="z-50 min-w-[172px] rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-1 text-[var(--ae-text-primary)] shadow-lg outline-none"
                         >
-                          Delete
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </PanelToolbar>
-                <PanelBody className="space-y-3">
-                  {isEmpty && (
-                    <Alert variant="destructive" className="py-2">
-                      <AlertTriangle className="h-4 w-4" />
-                      <AlertDescription className="text-xs">
-                        No files uploaded - add files before deploying or rolling out.
-                      </AlertDescription>
-                    </Alert>
-                  )}
-                  {template.description && (
-                    <p className="text-sm text-muted-foreground line-clamp-2">{template.description}</p>
-                  )}
-                  
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">Software</span>
-                    <Badge variant="outline" className="capitalize">
-                      {template.serverSoftware || template.type}
-                    </Badge>
-                  </div>
-
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">Minecraft</span>
-                    <span>{template.minecraftVersion || template.version}</span>
-                  </div>
-
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">Category</span>
-                    <Badge variant="secondary" className="capitalize">
-                      {getTemplateCategoryLabel(template.category || TemplateCategory.GAME)}
-                    </Badge>
-                  </div>
-
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground flex items-center gap-1">
-                      <Server className="h-3.5 w-3.5" /> Nodes
-                    </span>
-                    <span>
-                      {(() => {
-                        const allowedNodeIds = template.allowedNodeIds ?? []
-                        return allowedNodeIds.length > 0 
-                          ? `${allowedNodeIds.length} allowed` 
-                          : 'All nodes'
-                      })()}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground flex items-center gap-1">
-                      <Files className="h-3.5 w-3.5" /> Files
-                    </span>
-                    <span>
-                      {template.fileCount || 0} files
-                      {template.totalSize > 0 && (
-                        <span className="text-muted-foreground ml-1">
-                          ({formatBytes(template.totalSize)})
-                        </span>
-                      )}
-                    </span>
+                          <DropdownMenuPrimitive.Item
+                            className={MENU_ITEM_CLASS}
+                            onSelect={() => setEditTemplate(template)}
+                          >
+                            <span>Edit</span>
+                          </DropdownMenuPrimitive.Item>
+                          <DropdownMenuPrimitive.Item
+                            className={MENU_ITEM_CLASS}
+                            onSelect={() => setFileManagerTemplateId(template.id)}
+                          >
+                            <FolderOpen
+                              size={14}
+                              strokeWidth={1.5}
+                              className="text-[var(--ae-text-secondary)]"
+                              aria-hidden="true"
+                            />
+                            <span>Manage files</span>
+                          </DropdownMenuPrimitive.Item>
+                          <DropdownMenuPrimitive.Item
+                            className={MENU_ITEM_CLASS}
+                            disabled={syncingTemplate === template.id}
+                            onSelect={() => handleSync(template.id)}
+                          >
+                            <CloudUpload
+                              size={14}
+                              strokeWidth={1.5}
+                              className="text-[var(--ae-text-secondary)]"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {syncingTemplate === template.id ? 'Syncing' : 'Sync to nodes'}
+                            </span>
+                          </DropdownMenuPrimitive.Item>
+                          <DropdownMenuPrimitive.Item
+                            className={MENU_ITEM_CLASS}
+                            onSelect={() => setSelectedTemplateForDrift(template)}
+                          >
+                            <GitCompareArrows
+                              size={14}
+                              strokeWidth={1.5}
+                              className="text-[var(--ae-text-secondary)]"
+                              aria-hidden="true"
+                            />
+                            <span>Check Drift</span>
+                          </DropdownMenuPrimitive.Item>
+                          <DropdownMenuPrimitive.Separator className="my-1 h-px bg-[var(--ae-border-subtle)]" />
+                          <DropdownMenuPrimitive.Item
+                            className={MENU_DANGER_CLASS}
+                            onSelect={() => setDeleteTemplate(template)}
+                          >
+                            <span>Delete</span>
+                          </DropdownMenuPrimitive.Item>
+                        </DropdownMenuPrimitive.Content>
+                      </DropdownMenuPrimitive.Portal>
+                    </DropdownMenuPrimitive.Root>
                   </div>
 
-                  {template.entryPointJar && (
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground flex items-center gap-1">
-                        <Play className="h-3.5 w-3.5" /> Entry Point
+                  {template.description ? (
+                    <p className="line-clamp-2 text-[0.8125rem] leading-5 text-[var(--ae-text-secondary)]">
+                      {template.description}
+                    </p>
+                  ) : null}
+                </div>
+
+                {isEmpty ? (
+                  <InlineNotice
+                    tone="fault"
+                    title="No files uploaded"
+                    description="Add files before deploying or rolling out"
+                  />
+                ) : null}
+
+                {/* Tabular Metadata Strip */}
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-[0.8125rem] sm:grid-cols-3 lg:grid-cols-6">
+                  <div className="min-w-0">
+                    <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">Software</dt>
+                    <dd className="mt-0.5 truncate font-medium text-[var(--ae-text-primary)]">
+                      {formatSoftwareLabel(template.serverSoftware || template.type)}{' '}
+                      <span className="font-mono tabular-nums text-[var(--ae-text-secondary)]">
+                        {template.minecraftVersion || template.version || '—'}
                       </span>
-                      <Tooltip>
-                        <TooltipTrigger>
-                          <span className="max-w-32 truncate font-mono text-xs text-success">
+                    </dd>
+                  </div>
+
+                  <div className="min-w-0">
+                    <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">Category</dt>
+                    <dd className="mt-0.5 truncate text-[var(--ae-text-primary)]">
+                      {getTemplateCategoryLabel(template.category || TemplateCategory.GAME)}
+                    </dd>
+                  </div>
+
+                  <div className="min-w-0">
+                    <dt className="flex items-center gap-1 text-[0.75rem] text-[var(--ae-text-muted)]">
+                      <Files size={12} strokeWidth={1.5} aria-hidden="true" />
+                      <span>Files</span>
+                    </dt>
+                    <dd className="mt-0.5 font-mono tabular-nums text-[var(--ae-text-primary)]">
+                      {template.fileCount || 0} files
+                      {Number(template.totalSize ?? 0) > 0 ? (
+                        <span className="ml-1 text-[var(--ae-text-muted)]">
+                          ({formatBytes(Number(template.totalSize))})
+                        </span>
+                      ) : null}
+                    </dd>
+                  </div>
+
+                  <div className="min-w-0">
+                    <dt className="flex items-center gap-1 text-[0.75rem] text-[var(--ae-text-muted)]">
+                      <MemoryStick size={12} strokeWidth={1.5} aria-hidden="true" />
+                      <span>Memory</span>
+                    </dt>
+                    <dd className="mt-0.5 font-mono tabular-nums text-[var(--ae-text-primary)]">
+                      {formatMemoryMiB(memoryMiB)}
+                    </dd>
+                  </div>
+
+                  <div className="min-w-0">
+                    <dt className="flex items-center gap-1 text-[0.75rem] text-[var(--ae-text-muted)]">
+                      <Server size={12} strokeWidth={1.5} aria-hidden="true" />
+                      <span>Allowed nodes</span>
+                    </dt>
+                    <dd className="mt-0.5 font-mono tabular-nums text-[var(--ae-text-primary)]">
+                      {allowedNodeIds.length > 0 ? `${allowedNodeIds.length} allowed` : 'All nodes'}
+                    </dd>
+                  </div>
+
+                  <div className="min-w-0">
+                    <dt className="flex items-center gap-1 text-[0.75rem] text-[var(--ae-text-muted)]">
+                      <HardDrive size={12} strokeWidth={1.5} aria-hidden="true" />
+                      <span>Sync status</span>
+                    </dt>
+                    <dd className="mt-0.5">
+                      <VantageTooltip
+                        content={
+                          syncSummary.total > 0
+                            ? `Synced to ${syncSummary.synced} of ${syncSummary.total} nodes — click for details`
+                            : 'No nodes registered yet'
+                        }
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedTemplateForSync(template)
+                            setSyncStatusDialogOpen(true)
+                          }}
+                          className="ae-row-action inline-flex items-center rounded-[var(--ae-radius-xs)] px-1.5 py-0.5 font-mono text-[0.75rem] tabular-nums"
+                        >
+                          {syncSummary.total > 0
+                            ? `${syncSummary.synced}/${syncSummary.total} nodes`
+                            : 'No nodes'}
+                        </button>
+                      </VantageTooltip>
+                    </dd>
+                  </div>
+                </dl>
+
+                {/* Subtle Footer Metadata & Row Actions */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-[var(--ae-text-muted)]">
+                    {template.entryPointJar ? (
+                      <VantageTooltip content={template.entryPointJar}>
+                        <span className="inline-flex items-center gap-1 font-mono text-[var(--ae-text-secondary)]">
+                          <Play size={12} strokeWidth={1.5} aria-hidden="true" />
+                          <span className="max-w-[200px] truncate">
                             {template.entryPointJar.split('/').pop()}
                           </span>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {template.entryPointJar}
-                        </TooltipContent>
-                      </Tooltip>
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground flex items-center gap-1">
-                      <HardDrive className="h-3.5 w-3.5" /> Synced
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      {(syncSummary.outdated > 0 || syncSummary.errors > 0) && (
-                        <span className="text-xs">
-                          {syncSummary.outdated > 0 && (
-                            <Badge variant="secondary" className="bg-warning/10 text-warning text-xs">
-                              {syncSummary.outdated} outdated
-                            </Badge>
-                          )}
-                          {syncSummary.errors > 0 && (
-                            <Badge variant="destructive" className="text-xs ml-1">
-                              {syncSummary.errors} error{syncSummary.errors > 1 ? 's' : ''}
-                            </Badge>
-                          )}
                         </span>
-                      )}
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-auto p-0 text-xs"
-                            onClick={() => {
-                              setSelectedTemplateForSync(template)
-                              setSyncStatusDialogOpen(true)
-                            }}
-                          >
-                            <Badge 
-                              variant={
-                                syncSummary.status === 'synced' ? 'default' :
-                                syncSummary.status === 'partial' ? 'secondary' : 'outline'
-                              }
-                              className="cursor-pointer hover:opacity-80"
-                            >
-                              {syncSummary.total > 0 
-                                ? `${syncSummary.synced}/${syncSummary.total} nodes`
-                                : 'No nodes'
-                              }
-                            </Badge>
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {syncSummary.total > 0 
-                            ? `Template synced to ${syncSummary.synced} of ${syncSummary.total} nodes. Click for details.`
-                            : 'No nodes registered yet'
-                          }
-                        </TooltipContent>
-                      </Tooltip>
-                    </div>
+                      </VantageTooltip>
+                    ) : null}
+
+                    <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                      <Clock size={12} strokeWidth={1.5} aria-hidden="true" />
+                      <span>Updated {formatRelativeTime(normalizeUpdatedAt(template.updatedAt))}</span>
+                    </span>
+
+                    {template.usageCount &&
+                    template.usageCount.groups != null &&
+                    template.usageCount.groups > 0 ? (
+                      <span className="font-mono tabular-nums text-[var(--ae-text-secondary)]">
+                        Used by {template.usageCount.groups} group
+                        {template.usageCount.groups > 1 ? 's' : ''}
+                      </span>
+                    ) : null}
                   </div>
 
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground flex items-center gap-1">
-                      <GitCompareArrows className="h-3.5 w-3.5" /> Fleet Drift
-                    </span>
-                    <Button
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <ActionButton
                       type="button"
-                      variant="outline"
+                      variant="secondary"
                       size="sm"
-                      className="h-6 px-2 text-xs"
+                      leadingIcon={<GitCompareArrows size={13} strokeWidth={1.5} />}
                       onClick={() => setSelectedTemplateForDrift(template)}
                     >
-                      <GitCompareArrows className="h-3 w-3 mr-1" />
                       Check Drift
-                    </Button>
-                  </div>
+                    </ActionButton>
 
-                  {needsSync && (
-                    <Button
-                      size="sm"
-                      className="w-full"
-                      disabled={syncingTemplate === template.id}
-                      onClick={() => handleSync(template.id)}
-                    >
-                      <CloudUpload className="h-4 w-4 mr-2" />
-                      {syncingTemplate === template.id ? 'Syncing…' : 'Sync now'}
-                    </Button>
-                  )}
-
-                  <div className="flex items-center gap-4 pt-2 text-sm text-muted-foreground border-t">
-                    <span className="flex items-center gap-1">
-                      <MemoryStick className="h-4 w-4" />
-                      {template.defaultConfig?.memory || 1024} MB
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5" />
-                      {formatRelativeTime(template.updatedAt ?? '')}
-                    </span>
-                    {template.usageCount && template.usageCount.groups != null && template.usageCount.groups > 0 && (
-                      <span className="ml-auto text-xs">
-                        Used by {template.usageCount.groups} group{template.usageCount.groups > 1 ? 's' : ''}
-                      </span>
-                    )}
+                    {needsSync ? (
+                      <ActionButton
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        loading={syncingTemplate === template.id}
+                        leadingIcon={<CloudUpload size={13} strokeWidth={1.5} />}
+                        onClick={() => handleSync(template.id)}
+                      >
+                        {syncingTemplate === template.id ? 'Syncing' : 'Sync now'}
+                      </ActionButton>
+                    ) : null}
                   </div>
-                </PanelBody>
-              </PanelShell>
-            );
+                </div>
+              </section>
+            )
           })}
         </div>
       )}
 
       <CreateTemplateDialog open={createOpen} onOpenChange={setCreateOpen} />
-      {editTemplate && (
-        <EditTemplateDialog 
-          template={editTemplate} 
-          open={!!editTemplate} 
-          onOpenChange={(open) => !open && setEditTemplate(null)} 
+      {editTemplate ? (
+        <EditTemplateDialog
+          template={editTemplate}
+          open={!!editTemplate}
+          onOpenChange={(open) => !open && setEditTemplate(null)}
         />
-      )}
-      {deleteTemplate && (
-        <DeleteTemplateDialog 
-          template={deleteTemplate} 
-          open={!!deleteTemplate} 
-          onOpenChange={(open) => !open && setDeleteTemplate(null)} 
+      ) : null}
+      {deleteTemplate ? (
+        <DeleteTemplateDialog
+          template={deleteTemplate}
+          open={!!deleteTemplate}
+          onOpenChange={(open) => !open && setDeleteTemplate(null)}
         />
-      )}
-      {fileManagerTemplate && (
+      ) : null}
+      {fileManagerTemplate ? (
         <TemplateFileManagerDialog
           template={fileManagerTemplate}
           open={!!fileManagerTemplateId}
           onOpenChange={(open) => !open && setFileManagerTemplateId(null)}
         />
-      )}
-      {selectedTemplateForSync && (
+      ) : null}
+      {selectedTemplateForSync ? (
         <TemplateSyncStatusDialog
           open={syncStatusDialogOpen}
           onOpenChange={setSyncStatusDialogOpen}
           templateId={selectedTemplateForSync.id}
           templateName={selectedTemplateForSync.name}
         />
-      )}
-      {selectedTemplateForDrift && (
+      ) : null}
+      {selectedTemplateForDrift ? (
         <TemplateDriftDialog
           open={!!selectedTemplateForDrift}
           onOpenChange={(open) => !open && setSelectedTemplateForDrift(null)}
           templateId={selectedTemplateForDrift.id}
           templateName={selectedTemplateForDrift.name}
         />
-      )}
+      ) : null}
     </div>
   )
 }
-

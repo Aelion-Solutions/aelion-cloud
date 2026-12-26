@@ -5,33 +5,35 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
 import type { ApiResponse, RestServerGroup, Server as CloudServer } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { formatError } from '@/lib/format-error'
 import { normalizeServersFromApi, type NormalizedServer } from '@/lib/server-normalize'
-import { PageHeader, PanelShell, PanelBody, PanelEmpty } from '@/components/shell'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { ForbiddenState, isForbiddenError, getRequestIdFromError } from '@/components/forbidden-state'
-import { Plus, Layers, AlertCircle, Search, LayoutGrid, List } from 'lucide-react'
+  ActionButton,
+  EmptyView,
+  Field,
+  PageBand,
+  SelectField,
+  SkeletonBlock,
+  Tag,
+  VantageTooltip,
+} from '@/ui'
+import {
+  Plus,
+  Layers,
+  AlertCircle,
+  Search,
+  LayoutGrid,
+  List,
+  RefreshCw,
+  ShieldX,
+} from 'lucide-react'
 import { CreateGroupDialog } from '@/components/dialogs/create-group-dialog'
 import { EditGroupDialog } from '@/components/dialogs/edit-group-dialog'
 import { DeleteGroupDialog } from '@/components/dialogs/delete-group-dialog'
 import { GroupAccessDialog } from '@/components/dialogs/group-access-dialog'
 import { TemplateRolloutDialog } from '@/components/dialogs/template-rollout-dialog'
 import { CapacityDrainDialog } from '@/components/dialogs/capacity-drain-dialog'
-import { RefreshButton } from '@/components/refresh-button'
-import { ResourceCardGridSkeleton } from '@/components/ui/table-skeleton'
 import { usePermission } from '@/hooks/use-permission'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import {
@@ -42,11 +44,27 @@ import {
 import {
   GroupCard,
   GroupListTable,
+  extractErrorRequestId,
+  isForbiddenHttpError,
   normalizeGroupStatus,
   isGroupAutoscaled,
   isGroupMemberDisplayUnhealthy,
   type GroupListItem,
 } from './_components'
+
+const STATUS_OPTIONS = [
+  { value: 'all', label: 'All statuses' },
+  { value: 'active', label: 'Active' },
+  { value: 'paused', label: 'Paused' },
+  { value: 'scaling', label: 'Scaling' },
+  { value: 'error', label: 'Error' },
+] as const
+
+const MODE_OPTIONS = [
+  { value: 'all', label: 'All modes' },
+  { value: 'autoscaled', label: 'Autoscaled' },
+  { value: 'static', label: 'Manual' },
+] as const
 
 export default function GroupsPage() {
   const router = useRouter()
@@ -102,10 +120,7 @@ export default function GroupsPage() {
   })
 
   const groupLiveStats = useMemo(() => {
-    const stats = new Map<
-      string,
-      { serverCount: number; unhealthyCount: number }
-    >()
+    const stats = new Map<string, { serverCount: number; unhealthyCount: number }>()
     for (const server of servers ?? []) {
       if (!server.groupId) continue
       const entry = stats.get(server.groupId) ?? {
@@ -166,7 +181,12 @@ export default function GroupsPage() {
       toast.success(variables.resume ? 'Scaling resumed' : 'Scaling paused')
     },
     onError: (mutationError: unknown) => {
-      toast.error(getApiErrorMessage(mutationError, 'Failed to update scaling status'))
+      toast.error(
+        formatError(
+          getApiErrorMessage(mutationError, 'Failed to update scaling status'),
+          'Failed to update scaling status',
+        ),
+      )
     },
   })
 
@@ -189,7 +209,12 @@ export default function GroupsPage() {
       toast.success('Capacity drain cancelled')
     },
     onError: (mutationError: unknown) => {
-      toast.error(getApiErrorMessage(mutationError, 'Failed to cancel capacity drain'))
+      toast.error(
+        formatError(
+          getApiErrorMessage(mutationError, 'Failed to cancel capacity drain'),
+          'Failed to cancel capacity drain',
+        ),
+      )
     },
   })
 
@@ -211,7 +236,12 @@ export default function GroupsPage() {
       toast.success('Template rollout cancelled')
     },
     onError: (mutationError: unknown) => {
-      toast.error(getApiErrorMessage(mutationError, 'Failed to cancel template rollout'))
+      toast.error(
+        formatError(
+          getApiErrorMessage(mutationError, 'Failed to cancel template rollout'),
+          'Failed to cancel template rollout',
+        ),
+      )
     },
   })
 
@@ -233,7 +263,12 @@ export default function GroupsPage() {
       toast.success('Heal circuit breaker reset')
     },
     onError: (mutationError: unknown) => {
-      toast.error(getApiErrorMessage(mutationError, 'Failed to reset heal circuit breaker'))
+      toast.error(
+        formatError(
+          getApiErrorMessage(mutationError, 'Failed to reset heal circuit breaker'),
+          'Failed to reset heal circuit breaker',
+        ),
+      )
     },
   })
 
@@ -249,28 +284,37 @@ export default function GroupsPage() {
       void queryClient.invalidateQueries({ queryKey: ['groups'] })
       void queryClient.invalidateQueries({ queryKey: ['templates'] })
       if (data?.jobId) {
-        toast.info('Template sync started', { description: 'This may take a second.' })
+        toast.info('Template sync started', { description: 'Syncing template archive to nodes' })
       } else {
         toast.success('Template sync queued')
       }
     },
     onError: (mutationError: unknown) => {
-      toast.error(getApiErrorMessage(mutationError, 'Failed to sync template'))
+      toast.error(
+        formatError(
+          getApiErrorMessage(mutationError, 'Failed to sync template'),
+          'Failed to sync template',
+        ),
+      )
     },
   })
 
   if (isError) {
-    if (isForbiddenError(error)) {
+    if (isForbiddenHttpError(error)) {
+      const requestId = extractErrorRequestId(error)
       return (
         <div className="space-y-4">
-          <PageHeader
-            title="Game Server Groups"
+          <PageBand
+            title="Game server groups"
             description="Organize and manage server groups with auto-scaling"
           />
-          <ForbiddenState
-            resource="Game Server Groups"
-            requestId={getRequestIdFromError(error)}
-            description="You don't have permission to view server groups."
+          <EmptyView
+            icon={ShieldX}
+            title="Access denied"
+            description="You don't have permission to view server groups"
+            action={
+              requestId ? <Tag tone="mono">Ref {requestId}</Tag> : undefined
+            }
           />
         </div>
       )
@@ -278,177 +322,204 @@ export default function GroupsPage() {
 
     return (
       <div className="space-y-4">
-        <PageHeader
-          title="Game Server Groups"
+        <PageBand
+          title="Game server groups"
           description="Organize and manage server groups with auto-scaling"
         />
-        <PanelShell>
-          <PanelBody>
-            <PanelEmpty
-              icon={AlertCircle}
-              title="Failed to load groups"
-              description={error instanceof Error ? error.message : 'An unexpected error occurred'}
-              action={
-                <RefreshButton
-                  onRefresh={() => refetch()}
-                  isRefreshing={isFetching}
-                  variant="outline"
-                  label="Retry"
-                />
-              }
-            />
-          </PanelBody>
-        </PanelShell>
+        <EmptyView
+          icon={AlertCircle}
+          title="Failed to load groups"
+          description={formatError(error, 'Unable to load server groups')}
+          action={
+            <ActionButton
+              variant="secondary"
+              loading={isFetching}
+              leadingIcon={<RefreshCw size={15} strokeWidth={1.5} />}
+              onClick={() => void refetch()}
+            >
+              Retry
+            </ActionButton>
+          }
+        />
       </div>
     )
   }
 
   return (
-    <div className="space-y-4 page-enter">
-      <PageHeader
-        title="Game Server Groups"
+    <div className="space-y-4">
+      <PageBand
+        title="Game server groups"
         description="Organize and manage server groups with auto-scaling"
+        meta={
+          groups ? (
+            <Tag tone="mono">{groups.length} groups</Tag>
+          ) : undefined
+        }
         actions={
           <>
-            <RefreshButton iconOnly onRefresh={() => refetch()} />
+            <ActionButton
+              variant="secondary"
+              aria-label="Refresh"
+              onClick={() => void refetch()}
+              leadingIcon={
+                <RefreshCw
+                  size={15}
+                  strokeWidth={1.5}
+                  className={isFetching ? 'animate-spin' : undefined}
+                />
+              }
+            >
+              Refresh
+            </ActionButton>
             {canCreate ? (
-              <Button onClick={() => setCreateOpen(true)}>
-                <Plus className="h-4 w-4 mr-2" />
-                Create Group
-              </Button>
+              <ActionButton
+                variant="primary"
+                leadingIcon={<Plus size={15} strokeWidth={1.5} />}
+                onClick={() => setCreateOpen(true)}
+              >
+                Create group
+              </ActionButton>
             ) : (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="inline-flex cursor-not-allowed">
-                    <Button disabled className="pointer-events-none">
-                      <Plus className="h-4 w-4 mr-2" />
-                      Create Group
-                    </Button>
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p>You don&apos;t have permission to create groups</p>
-                </TooltipContent>
-              </Tooltip>
+              <VantageTooltip content="You don't have permission to create groups">
+                <span className="inline-flex cursor-not-allowed">
+                  <ActionButton
+                    variant="primary"
+                    disabled
+                    className="pointer-events-none"
+                    leadingIcon={<Plus size={15} strokeWidth={1.5} />}
+                  >
+                    Create group
+                  </ActionButton>
+                </span>
+              </VantageTooltip>
             )}
           </>
         }
       />
 
       {isLoading ? (
-        <ResourceCardGridSkeleton cards={6} variant="group" />
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="space-y-3 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-4"
+            >
+              <SkeletonBlock className="h-5 w-40" />
+              <SkeletonBlock className="h-4 w-56" />
+              <div className="grid grid-cols-3 gap-2 pt-2">
+                <SkeletonBlock className="h-12 w-full" />
+                <SkeletonBlock className="h-12 w-full" />
+                <SkeletonBlock className="h-12 w-full" />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : (
         <>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative max-w-md flex-1">
-              <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search groups..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9"
-              />
-            </div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <Field
+              wrapperClassName="max-w-md flex-1"
+              leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+              placeholder="Filter groups"
+              aria-label="Filter groups"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
 
             <div className="flex flex-wrap items-center gap-2">
-              <Select
+              <SelectField
+                aria-label="Filter by status"
+                className="w-[148px]"
                 value={filterStatus}
                 onValueChange={(v) => setFilterStatus(v as GroupsStatusFilter)}
-              >
-                <SelectTrigger className="w-[140px]">
-                  <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All statuses</SelectItem>
-                  <SelectItem value="active">Active</SelectItem>
-                  <SelectItem value="paused">Paused</SelectItem>
-                  <SelectItem value="scaling">Scaling</SelectItem>
-                  <SelectItem value="error">Error</SelectItem>
-                </SelectContent>
-              </Select>
+                options={STATUS_OPTIONS}
+                placeholder="Status"
+              />
 
-              <Select
+              <SelectField
+                aria-label="Filter by mode"
+                className="w-[148px]"
                 value={filterMode}
                 onValueChange={(v) => setFilterMode(v as GroupsModeFilter)}
-              >
-                <SelectTrigger className="w-[140px]">
-                  <SelectValue placeholder="Mode" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All modes</SelectItem>
-                  <SelectItem value="autoscaled">Autoscaled</SelectItem>
-                  <SelectItem value="static">Manual</SelectItem>
-                </SelectContent>
-              </Select>
+                options={MODE_OPTIONS}
+                placeholder="Mode"
+              />
 
-              {hasActiveFilters && (
-                <Button variant="ghost" size="sm" onClick={clearFilters}>
+              {hasActiveFilters ? (
+                <ActionButton variant="ghost" size="sm" onClick={clearFilters}>
                   Clear filters
-                </Button>
-              )}
+                </ActionButton>
+              ) : null}
 
-              <div className="flex items-center rounded-md border border-border/70">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className={cn('h-8 w-8 rounded-r-none', viewMode === 'grid' && 'bg-muted')}
-                      onClick={() => setViewMode('grid')}
-                      aria-label="Grid view"
-                    >
-                      <LayoutGrid className="h-3.5 w-3.5" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Card grid</TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className={cn('h-8 w-8 rounded-l-none', viewMode === 'list' && 'bg-muted')}
-                      onClick={() => setViewMode('list')}
-                      aria-label="List view"
-                    >
-                      <List className="h-3.5 w-3.5" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Compact list</TooltipContent>
-                </Tooltip>
+              <div
+                role="group"
+                aria-label="View layout"
+                className="inline-flex items-center gap-0.5 rounded-[var(--ae-radius-seg)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-1"
+              >
+                <VantageTooltip content="Card grid">
+                  <button
+                    type="button"
+                    aria-label="Grid view"
+                    aria-pressed={viewMode === 'grid'}
+                    onClick={() => setViewMode('grid')}
+                    className={cn(
+                      'ae-hit-target inline-flex h-7 w-8 items-center justify-center rounded-[var(--ae-radius-sm)] transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                      viewMode === 'grid'
+                        ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
+                        : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
+                    )}
+                  >
+                    <LayoutGrid size={14} strokeWidth={1.5} aria-hidden="true" />
+                  </button>
+                </VantageTooltip>
+                <VantageTooltip content="Compact ledger">
+                  <button
+                    type="button"
+                    aria-label="List view"
+                    aria-pressed={viewMode === 'list'}
+                    onClick={() => setViewMode('list')}
+                    className={cn(
+                      'ae-hit-target inline-flex h-7 w-8 items-center justify-center rounded-[var(--ae-radius-sm)] transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                      viewMode === 'list'
+                        ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
+                        : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
+                    )}
+                  >
+                    <List size={14} strokeWidth={1.5} aria-hidden="true" />
+                  </button>
+                </VantageTooltip>
               </div>
             </div>
           </div>
 
           {!groups?.length ? (
-            <PanelShell>
-              <PanelBody>
-                <PanelEmpty
-                  icon={Layers}
-                  title="No server groups created"
-                  action={
-                    <>
-                      <Button onClick={() => setCreateOpen(true)} disabled={!canCreate}>
-                        <Plus className="h-4 w-4 mr-2" />
-                        Create your first group
-                      </Button>
-                      {!canCreate && (
-                        <p className="text-xs text-muted-foreground mt-2">
-                          Contact an Administrator to create groups
-                        </p>
-                      )}
-                    </>
-                  }
-                />
-              </PanelBody>
-            </PanelShell>
+            <EmptyView
+              icon={Layers}
+              title="No server groups created"
+              description={
+                canCreate
+                  ? 'Create a group to manage server fleets and auto-scaling'
+                  : 'Contact an Administrator to create groups'
+              }
+              action={
+                <ActionButton
+                  variant="primary"
+                  leadingIcon={<Plus size={15} strokeWidth={1.5} />}
+                  onClick={() => setCreateOpen(true)}
+                  disabled={!canCreate}
+                >
+                  Create your first group
+                </ActionButton>
+              }
+            />
           ) : filteredGroups.length === 0 ? (
-            <PanelEmpty
+            <EmptyView
+              icon={Search}
               title="No groups match your filters"
               action={
-                <Button variant="link" onClick={clearFilters}>
+                <ActionButton variant="secondary" size="sm" onClick={clearFilters}>
                   Clear filters
-                </Button>
+                </ActionButton>
               }
             />
           ) : viewMode === 'list' ? (
@@ -478,7 +549,7 @@ export default function GroupsPage() {
               }}
             />
           ) : (
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 animate-stagger">
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
               {filteredGroups.map((group) => (
                 <GroupCard
                   key={group.id}
@@ -525,21 +596,21 @@ export default function GroupsPage() {
       )}
 
       <CreateGroupDialog open={createOpen} onOpenChange={setCreateOpen} />
-      {editGroup && (
+      {editGroup ? (
         <EditGroupDialog
           group={editGroup}
           open={!!editGroup}
           onOpenChange={(open) => !open && setEditGroup(null)}
         />
-      )}
-      {deleteGroup && (
+      ) : null}
+      {deleteGroup ? (
         <DeleteGroupDialog
           group={deleteGroup}
           serverCount={getServerCount(deleteGroup.id)}
           open={!!deleteGroup}
           onOpenChange={(open) => !open && setDeleteGroup(null)}
         />
-      )}
+      ) : null}
       <TemplateRolloutDialog
         group={rolloutGroup}
         mode={rolloutMode}

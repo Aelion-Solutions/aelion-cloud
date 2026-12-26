@@ -1,23 +1,35 @@
-import { useState } from 'react'
+'use client'
+
+import { useRef, useState } from 'react'
+import * as AlertDialogPrimitive from '@radix-ui/react-alert-dialog'
 import { getApiErrorMessage } from '@/lib/api'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { PanelShell, PanelToolbar, PanelBody, PanelFooter, PanelEmpty } from '@/components/shell'
-import { Badge } from '@/components/ui/badge'
+import { formatRelativeTime } from '@/lib/format-date'
+import { formatError } from '@/lib/format-error'
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@/components/ui/alert-dialog'
-import { Shield, Eye, EyeOff, Trash2, Monitor, Smartphone, Tablet, Globe, Clock, LogOut, ShieldCheck, ShieldOff } from 'lucide-react'
-import { AppLoader } from '@/components/app-loader'
+  ActionButton,
+  EmptyView,
+  Field,
+  InlineNotice,
+  Keycap,
+  Sightline,
+  SkeletonBlock,
+  StatusMark,
+  Tag,
+} from '@/ui'
+import {
+  AlertTriangle,
+  Eye,
+  EyeOff,
+  Trash2,
+  Monitor,
+  Smartphone,
+  Tablet,
+  Globe,
+  Clock,
+  LogOut,
+  ShieldCheck,
+  ShieldOff,
+} from 'lucide-react'
 
 interface User {
   id: string
@@ -46,11 +58,31 @@ export interface SecurityTabProps {
   onRevokeSession: (sessionId: string) => Promise<void>
   onRevokeAllOtherSessions: () => Promise<void>
   passwordData: { currentPassword: string; newPassword: string; confirmPassword: string }
-  setPasswordData: (data: { currentPassword: string; newPassword: string; confirmPassword: string }) => void
+  setPasswordData: (data: {
+    currentPassword: string
+    newPassword: string
+    confirmPassword: string
+  }) => void
   passwordLoading: boolean
   onPasswordChange: () => Promise<void>
   setShow2FASetup: (show: boolean) => void
   on2FASetupComplete: () => void
+}
+
+function getDeviceIcon(deviceName: string | null) {
+  if (!deviceName) return <Globe size={16} strokeWidth={1.5} aria-hidden="true" />
+  const lowerDevice = deviceName.toLowerCase()
+  if (
+    lowerDevice.includes('mobile') ||
+    lowerDevice.includes('iphone') ||
+    lowerDevice.includes('android')
+  ) {
+    return <Smartphone size={16} strokeWidth={1.5} aria-hidden="true" />
+  }
+  if (lowerDevice.includes('tablet') || lowerDevice.includes('ipad')) {
+    return <Tablet size={16} strokeWidth={1.5} aria-hidden="true" />
+  }
+  return <Monitor size={16} strokeWidth={1.5} aria-hidden="true" />
 }
 
 export function SecurityTab({
@@ -77,33 +109,8 @@ export function SecurityTab({
   const [disable2FAPassword, setDisable2FAPassword] = useState('')
   const [disable2FACode, setDisable2FACode] = useState('')
   const [disabling2FA, setDisabling2FA] = useState(false)
-
-  const getDeviceIcon = (deviceName: string | null) => {
-    if (!deviceName) return <Globe className="h-5 w-5" />
-    const lowerDevice = deviceName.toLowerCase()
-    if (lowerDevice.includes('mobile') || lowerDevice.includes('iphone') || lowerDevice.includes('android')) {
-      return <Smartphone className="h-5 w-5" />
-    }
-    if (lowerDevice.includes('tablet') || lowerDevice.includes('ipad')) {
-      return <Tablet className="h-5 w-5" />
-    }
-    return <Monitor className="h-5 w-5" />
-  }
-
-  const formatRelativeTime = (dateStr: string) => {
-    const date = new Date(dateStr)
-    const now = new Date()
-    const diffMs = now.getTime() - date.getTime()
-    const diffMins = Math.floor(diffMs / (1000 * 60))
-    const diffHours = Math.floor(diffMs / (1000 * 60 * 60))
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
-    
-    if (diffMins < 1) return 'Just now'
-    if (diffMins < 60) return `${diffMins} minute${diffMins === 1 ? '' : 's'} ago`
-    if (diffHours < 24) return `${diffHours} hour${diffHours === 1 ? '' : 's'} ago`
-    if (diffDays < 7) return `${diffDays} day${diffDays === 1 ? '' : 's'} ago`
-    return date.toLocaleDateString()
-  }
+  const [revokeAllConfirmOpen, setRevokeAllConfirmOpen] = useState(false)
+  const [sessionToRevoke, setSessionToRevoke] = useState<Session | null>(null)
 
   const handleDisable2FA = async () => {
     setDisabling2FA(true)
@@ -119,342 +126,438 @@ export function SecurityTab({
       on2FASetupComplete()
     } catch (error: unknown) {
       const { toast } = await import('sonner')
-      toast.error(getApiErrorMessage(error, 'Failed to disable 2FA'))
+      toast.error(
+        formatError(getApiErrorMessage(error, 'Failed to disable 2FA'), 'Failed to disable 2FA'),
+      )
     } finally {
       setDisabling2FA(false)
     }
   }
 
   return (
-    <>
+    <div className="space-y-4">
       {/* Two-Factor Authentication */}
-      <PanelShell>
-        <PanelToolbar>
+      <section
+        aria-label="Two-factor authentication"
+        className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ae-border-subtle)] px-5 py-3.5">
           <div>
-            <p className="flex items-center gap-2 text-sm font-medium">
-              {user?.twoFactorEnabled ? (
-                <ShieldCheck className="h-4 w-4 text-success" />
-              ) : (
-                <ShieldOff className="h-4 w-4 text-muted-foreground" />
-              )}
-              Two-Factor Authentication
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Add an extra layer of security to your account using an authenticator app
+            <h2 className="text-[0.9375rem] font-medium text-[var(--ae-text-primary)]">
+              Two-factor authentication
+            </h2>
+            <p className="mt-0.5 text-[0.75rem] text-[var(--ae-text-muted)]">
+              Add an extra layer of security using an authenticator app
             </p>
           </div>
-        </PanelToolbar>
-        <PanelBody>
+          <StatusMark
+            tone={user?.twoFactorEnabled ? 'live' : 'warn'}
+            variant="tag"
+            label={user?.twoFactorEnabled ? '2FA is enabled' : '2FA is not enabled'}
+          />
+        </div>
+
+        <div className="space-y-4 p-5">
           {user?.twoFactorEnabled ? (
-            <div className="space-y-4">
-              <div className="flex items-center gap-3 p-4 bg-success/10 rounded-lg border border-success/30">
-                <ShieldCheck className="h-8 w-8 text-success" />
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-status-live-soft)] px-4 py-3 text-[var(--ae-status-live-soft-fg)]">
+              <div className="flex items-center gap-3">
+                <ShieldCheck size={18} strokeWidth={1.5} aria-hidden="true" />
                 <div>
-                  <p className="font-medium text-success">2FA is enabled</p>
-                  <p className="text-sm text-success/80">
-                    Your account is protected with two-factor authentication
+                  <p className="text-[0.875rem] font-medium">Authenticator app active</p>
+                  <p className="text-[0.75rem] opacity-90">
+                    Your account requires a verification code at sign-in
                   </p>
                 </div>
               </div>
-              <AlertDialog open={showDisable2FADialog} onOpenChange={setShowDisable2FADialog}>
-                <AlertDialogTrigger asChild>
-                  <Button variant="outline" className="text-destructive hover:text-destructive">
-                    <ShieldOff className="h-4 w-4 mr-2" />
-                    Disable 2FA
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Disable Two-Factor Authentication?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      This will remove the extra security from your account. You&apos;ll only need your password to sign in.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <div className="space-y-4 py-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="disable2FAPassword">Password</Label>
-                      <Input
-                        id="disable2FAPassword"
-                        type="password"
-                        value={disable2FAPassword}
-                        onChange={(e) => setDisable2FAPassword(e.target.value)}
-                        placeholder="Enter your password"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="disable2FACode">Authentication Code</Label>
-                      <Input
-                        id="disable2FACode"
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        maxLength={6}
-                        value={disable2FACode}
-                        onChange={(e) => setDisable2FACode(e.target.value.replace(/\D/g, ''))}
-                        placeholder="Enter 6-digit code"
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        Enter a code from your authenticator app
-                      </p>
-                    </div>
-                  </div>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel onClick={() => {
-                      setDisable2FAPassword('')
-                      setDisable2FACode('')
-                    }}>
-                      Cancel
-                    </AlertDialogCancel>
-                    <AlertDialogAction
-                      onClick={handleDisable2FA}
-                      disabled={disabling2FA || !disable2FAPassword || disable2FACode.length < 6}
-                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                    >
-                      {disabling2FA ? (
-                        <>
-                          <AppLoader size="sm" className="mr-2" />
-                          Disabling...
-                        </>
-                      ) : (
-                        'Disable 2FA'
-                      )}
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
+              <ActionButton
+                variant="danger-outline"
+                size="sm"
+                leadingIcon={<ShieldOff size={14} strokeWidth={1.5} />}
+                onClick={() => setShowDisable2FADialog(true)}
+              >
+                Disable 2FA
+              </ActionButton>
             </div>
           ) : (
-            <div className="space-y-4">
-              <div className="flex items-center gap-3 p-4 bg-warning/10 rounded-lg border border-warning/30">
-                <Shield className="h-8 w-8 text-warning" />
-                <div>
-                  <p className="font-medium text-warning">2FA is not enabled</p>
-                  <p className="text-sm text-warning/80">
-                    Enable two-factor authentication for additional security
-                  </p>
-                </div>
-              </div>
-              <Button onClick={() => setShow2FASetup(true)}>
-                <ShieldCheck className="h-4 w-4 mr-2" />
-                Enable 2FA
-              </Button>
-            </div>
+            <InlineNotice
+              tone="warn"
+              title="Two-factor authentication is off"
+              description="Enable an authenticator app to protect your account"
+              action={
+                <ActionButton
+                  variant="primary"
+                  size="sm"
+                  leadingIcon={<ShieldCheck size={14} strokeWidth={1.5} />}
+                  onClick={() => setShow2FASetup(true)}
+                >
+                  Enable 2FA
+                </ActionButton>
+              }
+            />
           )}
-        </PanelBody>
-      </PanelShell>
+        </div>
+      </section>
 
       {/* Change Password */}
-      <PanelShell>
-        <PanelToolbar>
-          <div>
-            <p className="text-sm font-medium">Change Password</p>
-            <p className="text-xs text-muted-foreground">Update your password to keep your account secure</p>
-          </div>
-        </PanelToolbar>
-        <PanelBody className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="currentPassword">Current Password</Label>
-            <div className="relative">
-              <Input
-                id="currentPassword"
-                type={showPasswords.current ? 'text' : 'password'}
-                value={passwordData.currentPassword}
-                onChange={(e) => setPasswordData({ ...passwordData, currentPassword: e.target.value })}
-                placeholder="Enter current password"
-              />
-              <Button
+      <section
+        aria-label="Change password"
+        className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]"
+      >
+        <div className="border-b border-[var(--ae-border-subtle)] px-5 py-3.5">
+          <h2 className="text-[0.9375rem] font-medium text-[var(--ae-text-primary)]">
+            Change password
+          </h2>
+          <p className="mt-0.5 text-[0.75rem] text-[var(--ae-text-muted)]">
+            Update your password to keep your account secure
+          </p>
+        </div>
+
+        <div className="max-w-xl space-y-4 p-5">
+          <Field
+            id="currentPassword"
+            label="Current password"
+            type={showPasswords.current ? 'text' : 'password'}
+            value={passwordData.currentPassword}
+            onChange={(e) =>
+              setPasswordData({ ...passwordData, currentPassword: e.target.value })
+            }
+            placeholder="Enter current password"
+            trailingAdornment={
+              <button
                 type="button"
-                variant="ghost"
-                size="icon"
                 aria-label={showPasswords.current ? 'Hide secret' : 'Reveal secret'}
-                className="absolute right-0 top-0 h-full"
-                onClick={() => setShowPasswords({ ...showPasswords, current: !showPasswords.current })}
+                onClick={() =>
+                  setShowPasswords({ ...showPasswords, current: !showPasswords.current })
+                }
+                className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--ae-radius-xs)] text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]"
               >
-                {showPasswords.current ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </Button>
-            </div>
-          </div>
+                {showPasswords.current ? (
+                  <EyeOff size={15} strokeWidth={1.5} aria-hidden="true" />
+                ) : (
+                  <Eye size={15} strokeWidth={1.5} aria-hidden="true" />
+                )}
+              </button>
+            }
+          />
 
-          <div className="space-y-2">
-            <Label htmlFor="newPassword">New Password</Label>
-            <div className="relative">
-              <Input
-                id="newPassword"
-                type={showPasswords.new ? 'text' : 'password'}
-                value={passwordData.newPassword}
-                onChange={(e) => setPasswordData({ ...passwordData, newPassword: e.target.value })}
-                placeholder="Enter new password"
-              />
-              <Button
+          <Field
+            id="newPassword"
+            label="New password"
+            type={showPasswords.new ? 'text' : 'password'}
+            value={passwordData.newPassword}
+            onChange={(e) => setPasswordData({ ...passwordData, newPassword: e.target.value })}
+            placeholder="Enter new password"
+            trailingAdornment={
+              <button
                 type="button"
-                variant="ghost"
-                size="icon"
                 aria-label={showPasswords.new ? 'Hide secret' : 'Reveal secret'}
-                className="absolute right-0 top-0 h-full"
                 onClick={() => setShowPasswords({ ...showPasswords, new: !showPasswords.new })}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--ae-radius-xs)] text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]"
               >
-                {showPasswords.new ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </Button>
-            </div>
-          </div>
+                {showPasswords.new ? (
+                  <EyeOff size={15} strokeWidth={1.5} aria-hidden="true" />
+                ) : (
+                  <Eye size={15} strokeWidth={1.5} aria-hidden="true" />
+                )}
+              </button>
+            }
+          />
 
-          <div className="space-y-2">
-            <Label htmlFor="confirmPassword">Confirm New Password</Label>
-            <div className="relative">
-              <Input
-                id="confirmPassword"
-                type={showPasswords.confirm ? 'text' : 'password'}
-                value={passwordData.confirmPassword}
-                onChange={(e) => setPasswordData({ ...passwordData, confirmPassword: e.target.value })}
-                placeholder="Confirm new password"
-              />
-              <Button
+          <Field
+            id="confirmPassword"
+            label="Confirm new password"
+            type={showPasswords.confirm ? 'text' : 'password'}
+            value={passwordData.confirmPassword}
+            onChange={(e) =>
+              setPasswordData({ ...passwordData, confirmPassword: e.target.value })
+            }
+            placeholder="Confirm new password"
+            trailingAdornment={
+              <button
                 type="button"
-                variant="ghost"
-                size="icon"
                 aria-label={showPasswords.confirm ? 'Hide secret' : 'Reveal secret'}
-                className="absolute right-0 top-0 h-full"
-                onClick={() => setShowPasswords({ ...showPasswords, confirm: !showPasswords.confirm })}
+                onClick={() =>
+                  setShowPasswords({ ...showPasswords, confirm: !showPasswords.confirm })
+                }
+                className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--ae-radius-xs)] text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]"
               >
-                {showPasswords.confirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </Button>
-            </div>
-          </div>
+                {showPasswords.confirm ? (
+                  <EyeOff size={15} strokeWidth={1.5} aria-hidden="true" />
+                ) : (
+                  <Eye size={15} strokeWidth={1.5} aria-hidden="true" />
+                )}
+              </button>
+            }
+          />
+        </div>
 
-        </PanelBody>
-        <PanelFooter>
-          <Button 
-            onClick={onPasswordChange} 
-            disabled={passwordLoading || !passwordData.currentPassword || !passwordData.newPassword}
+        <div className="flex items-center justify-end border-t border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 px-5 py-3">
+          <ActionButton
+            variant="primary"
+            loading={passwordLoading}
+            disabled={
+              passwordLoading || !passwordData.currentPassword || !passwordData.newPassword
+            }
+            onClick={() => void onPasswordChange()}
           >
-            {passwordLoading ? (
-              <>
-                <AppLoader size="sm" className="mr-2" />
-                Changing...
-              </>
-            ) : (
-              'Change Password'
-            )}
-          </Button>
-        </PanelFooter>
-      </PanelShell>
+            {passwordLoading ? 'Updating' : 'Change password'}
+          </ActionButton>
+        </div>
+      </section>
 
       {/* Active Sessions */}
-      <PanelShell>
-        <PanelToolbar>
+      <section
+        aria-label="Active sessions"
+        className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ae-border-subtle)] px-5 py-3.5">
           <div>
-            <p className="text-sm font-medium">Active Sessions</p>
-            <p className="text-xs text-muted-foreground">Manage your active login sessions across devices</p>
+            <h2 className="text-[0.9375rem] font-medium text-[var(--ae-text-primary)]">
+              Active sessions
+            </h2>
+            <p className="mt-0.5 text-[0.75rem] text-[var(--ae-text-muted)]">
+              Manage active login sessions across your devices
+            </p>
           </div>
-          {sessions.length > 1 && (
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button variant="destructive" size="sm" disabled={revokingAllSessions}>
-                  {revokingAllSessions ? (
-                    <AppLoader size="sm" className="mr-2" />
-                  ) : (
-                    <LogOut className="h-4 w-4 mr-2" />
-                  )}
-                  Revoke All Others
-                </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Revoke all other sessions?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    This will log you out of all other devices. You&apos;ll only remain logged in on this device.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={onRevokeAllOtherSessions}>
-                    Revoke All
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          )}
-        </PanelToolbar>
-        <PanelBody className="space-y-3">
+          {sessions.length > 1 ? (
+            <ActionButton
+              variant="danger-outline"
+              size="sm"
+              loading={revokingAllSessions}
+              leadingIcon={<LogOut size={14} strokeWidth={1.5} />}
+              onClick={() => setRevokeAllConfirmOpen(true)}
+            >
+              Revoke all others
+            </ActionButton>
+          ) : null}
+        </div>
+
+        <div className="divide-y divide-[var(--ae-border-subtle)]">
           {sessionsLoading ? (
-            <div className="flex items-center justify-center py-8">
-              <AppLoader size="md" />
+            <div className="space-y-2.5 p-5">
+              <SkeletonBlock className="h-14 w-full" />
+              <SkeletonBlock className="h-14 w-full" />
             </div>
           ) : sessions.length === 0 ? (
-            <PanelEmpty title="No active sessions found" />
+            <div className="p-5">
+              <EmptyView title="No active sessions found" className="border-0 bg-transparent py-6" />
+            </div>
           ) : (
-            sessions.map((session) => (
-              <div
-                key={session.id}
-                className={`flex items-center justify-between p-4 border rounded-lg ${
-                  session.isCurrent ? 'bg-primary/5 border-primary/20' : ''
-                }`}
-              >
-                <div className="flex items-center gap-4">
-                  <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
-                    {getDeviceIcon(session.deviceName)}
-                  </div>
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <p className="font-medium">
-                        {session.deviceName || 'Unknown Device'}
-                      </p>
-                      {session.isCurrent && (
-                        <Badge variant="default" className="text-xs">Current</Badge>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                      {session.ipAddress && (
-                        <span className="flex items-center gap-1">
-                          <Globe className="h-3 w-3" />
-                          {session.ipAddress}
+            sessions.map((session) => {
+              const deviceLabel = session.deviceName || 'Unknown device'
+              return (
+                <div
+                  key={session.id}
+                  data-active={session.isCurrent ? 'true' : undefined}
+                  className="ae-status-row relative flex items-center justify-between gap-4 py-3.5 pl-6 pr-5 transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]"
+                >
+                  <Sightline
+                    orientation="status-line"
+                    tone={session.isCurrent ? 'live' : 'muted'}
+                  />
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)]">
+                      {getDeviceIcon(session.deviceName)}
+                    </span>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                          {deviceLabel}
+                        </p>
+                        {session.isCurrent ? <Tag tone="live">Current</Tag> : null}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                        {session.ipAddress ? (
+                          <span className="inline-flex items-center gap-1">
+                            <Globe size={12} strokeWidth={1.5} aria-hidden="true" />
+                            <span>{session.ipAddress}</span>
+                          </span>
+                        ) : null}
+                        <span className="inline-flex items-center gap-1">
+                          <Clock size={12} strokeWidth={1.5} aria-hidden="true" />
+                          <span>{formatRelativeTime(session.lastUsedAt)}</span>
                         </span>
-                      )}
-                      <span className="flex items-center gap-1">
-                        <Clock className="h-3 w-3" />
-                        {formatRelativeTime(session.lastUsedAt)}
-                      </span>
+                      </div>
                     </div>
                   </div>
+
+                  {!session.isCurrent ? (
+                    <ActionButton
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Revoke session ${deviceLabel}`}
+                      loading={revokingSessionId === session.id}
+                      onClick={() => setSessionToRevoke(session)}
+                      className="text-[var(--ae-status-fault)] hover:bg-[var(--ae-status-fault-soft)] hover:text-[var(--ae-status-fault)]"
+                    >
+                      <Trash2 size={15} strokeWidth={1.5} aria-hidden="true" />
+                    </ActionButton>
+                  ) : null}
                 </div>
-                {!session.isCurrent && (
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-destructive hover:text-destructive"
-                        disabled={revokingSessionId === session.id}
-                      >
-                        {revokingSessionId === session.id ? (
-                          <AppLoader size="sm" />
-                        ) : (
-                          <Trash2 className="h-4 w-4" />
-                        )}
-                      </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Revoke session?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          This will log out the device &quot;{session.deviceName || 'Unknown Device'}&quot;.
-                          They will need to sign in again to access the account.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={() => onRevokeSession(session.id)}>
-                          Revoke
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                )}
-              </div>
-            ))
+              )
+            })
           )}
-        </PanelBody>
-      </PanelShell>
-    </>
+        </div>
+      </section>
+
+      {/* Disable 2FA AlertDialog */}
+      <SecurityConfirmDialog
+        open={showDisable2FADialog}
+        onOpenChange={(open) => {
+          setShowDisable2FADialog(open)
+          if (!open) {
+            setDisable2FAPassword('')
+            setDisable2FACode('')
+          }
+        }}
+        title="Disable two-factor authentication?"
+        description="This removes two-factor verification from your account. Sign-in will only require your password."
+        confirmLabel={disabling2FA ? 'Disabling' : 'Disable 2FA'}
+        loading={disabling2FA}
+        disabled={disabling2FA || !disable2FAPassword || disable2FACode.length < 6}
+        onConfirm={handleDisable2FA}
+      >
+        <div className="space-y-3 pt-1">
+          <Field
+            id="disable2FAPassword"
+            label="Password"
+            type="password"
+            value={disable2FAPassword}
+            onChange={(e) => setDisable2FAPassword(e.target.value)}
+            placeholder="Enter your password"
+          />
+          <Field
+            id="disable2FACode"
+            label="Authentication code"
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={6}
+            value={disable2FACode}
+            onChange={(e) => setDisable2FACode(e.target.value.replace(/\D/g, ''))}
+            placeholder="Enter 6-digit code"
+            hint="Enter the current code from your authenticator app"
+          />
+        </div>
+      </SecurityConfirmDialog>
+
+      {/* Revoke Single Session AlertDialog */}
+      <SecurityConfirmDialog
+        open={!!sessionToRevoke}
+        onOpenChange={(open) => !open && setSessionToRevoke(null)}
+        title="Revoke session?"
+        description={`This signs out "${sessionToRevoke?.deviceName || 'Unknown device'}". They will need to sign in again to access the account.`}
+        confirmLabel="Revoke"
+        loading={!!sessionToRevoke && revokingSessionId === sessionToRevoke.id}
+        onConfirm={async () => {
+          if (!sessionToRevoke) return
+          const id = sessionToRevoke.id
+          setSessionToRevoke(null)
+          await onRevokeSession(id)
+        }}
+      />
+
+      {/* Revoke All Other Sessions AlertDialog */}
+      <SecurityConfirmDialog
+        open={revokeAllConfirmOpen}
+        onOpenChange={setRevokeAllConfirmOpen}
+        title="Revoke all other sessions?"
+        description="This signs you out on all other devices while keeping your current session active."
+        confirmLabel="Revoke all"
+        loading={revokingAllSessions}
+        onConfirm={async () => {
+          setRevokeAllConfirmOpen(false)
+          await onRevokeAllOtherSessions()
+        }}
+      />
+    </div>
+  )
+}
+
+function SecurityConfirmDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  confirmLabel,
+  loading = false,
+  disabled = false,
+  onConfirm,
+  children,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  title: string
+  description: string
+  confirmLabel: string
+  loading?: boolean
+  disabled?: boolean
+  onConfirm: () => void | Promise<void>
+  children?: React.ReactNode
+}) {
+  const cancelRef = useRef<HTMLButtonElement>(null)
+
+  return (
+    <AlertDialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <AlertDialogPrimitive.Portal>
+        <AlertDialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px]" />
+        <AlertDialogPrimitive.Content
+          onOpenAutoFocus={(event) => {
+            event.preventDefault()
+            cancelRef.current?.focus()
+          }}
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--ae-radius-lg)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] text-[var(--ae-text-primary)] shadow-xl sm:max-w-md"
+        >
+          <div className="flex shrink-0 items-start gap-2.5 border-b border-[var(--ae-border-subtle)] px-6 py-4">
+            <span
+              aria-hidden="true"
+              className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--ae-radius-sm)] bg-[var(--ae-status-fault-soft)] text-[var(--ae-status-fault)]"
+            >
+              <AlertTriangle size={14} strokeWidth={1.5} />
+            </span>
+            <div className="min-w-0">
+              <AlertDialogPrimitive.Title className="text-[1rem] font-medium leading-6 text-[var(--ae-text-primary)]">
+                {title}
+              </AlertDialogPrimitive.Title>
+            </div>
+          </div>
+
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-5">
+            <AlertDialogPrimitive.Description className="text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
+              {description}
+            </AlertDialogPrimitive.Description>
+            {children}
+          </div>
+
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] px-6 py-3.5">
+            <span className="hidden items-center gap-1.5 text-[0.75rem] text-[var(--ae-text-muted)] sm:inline-flex">
+              <Keycap>Esc</Keycap>
+              <span>Dismiss</span>
+            </span>
+            <div className="ml-auto flex items-center gap-2">
+              <AlertDialogPrimitive.Cancel asChild>
+                <ActionButton
+                  ref={cancelRef}
+                  variant="secondary"
+                  size="sm"
+                  disabled={loading}
+                >
+                  Cancel
+                </ActionButton>
+              </AlertDialogPrimitive.Cancel>
+              <ActionButton
+                variant="danger"
+                size="sm"
+                loading={loading}
+                disabled={disabled || loading}
+                onClick={() => void onConfirm()}
+              >
+                {confirmLabel}
+              </ActionButton>
+            </div>
+          </div>
+        </AlertDialogPrimitive.Content>
+      </AlertDialogPrimitive.Portal>
+    </AlertDialogPrimitive.Root>
   )
 }
