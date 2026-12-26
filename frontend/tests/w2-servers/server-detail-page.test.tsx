@@ -219,8 +219,8 @@ describe('ServerDetailPage, layout, loading, ConsoleTab, AdvancedTab, ConfigTab'
 
     expect(await screen.findByRole('heading', { name: 'Lobby-01' })).toBeInTheDocument()
     expect(screen.getByText(`${TEST_PUBLIC_HOST}:25565`)).toBeInTheDocument()
-    expect(screen.getByText('1500 / 4096 MB')).toBeInTheDocument()
-    expect(screen.getByText('7/40 players')).toBeInTheDocument()
+    expect(screen.getByText(/1\.5 \/ 4\.0 GiB/)).toBeInTheDocument()
+    expect(screen.getByText(/7 \/ 40/)).toBeInTheDocument()
     expect(screen.getByText('Paper Base')).toBeInTheDocument()
 
     // Live RPC stats + status + node events
@@ -251,8 +251,8 @@ describe('ServerDetailPage, layout, loading, ConsoleTab, AdvancedTab, ConfigTab'
       rpcHooksMocks.panelCallbacks?.onNodeDisconnected?.('node-1')
       rpcHooksMocks.panelCallbacks?.onNodeConnected?.('node-1')
     })
-    expect(await screen.findByText('11/40 players')).toBeInTheDocument()
-    expect(screen.getByText('2100 / 4096 MB')).toBeInTheDocument()
+    expect(await screen.findByText(/11 \/ 40/)).toBeInTheDocument()
+    expect(screen.getByText(/2\.1 \/ 4\.0 GiB/)).toBeInTheDocument()
 
     // Console stream history & output of all message types
     act(() => {
@@ -297,7 +297,7 @@ describe('ServerDetailPage, layout, loading, ConsoleTab, AdvancedTab, ConfigTab'
     fireEvent.change(cmdInput, { target: { value: 'say err2' } })
     fireEvent.submit(cmdInput.closest('form')!)
     await waitFor(() => {
-      expect(toastMocks.error).toHaveBeenCalledWith('Timeout error')
+      expect(toastMocks.error).toHaveBeenCalledWith('Request timed out before the server responded')
     })
 
     // Clear console (error then success)
@@ -459,9 +459,9 @@ describe('ServerDetailPage, layout, loading, ConsoleTab, AdvancedTab, ConfigTab'
     expect(await screen.findByTestId('edit-server-dialog')).toBeInTheDocument()
 
     openMenu()
-    fireEvent.click(await screen.findByText('Force kill'))
-    expect(await screen.findByText('Force kill server?')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Force Kill/i }))
+    fireEvent.click(await screen.findByText('Force stop'))
+    expect(await screen.findByText('Force stop server?')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Force stop/i }))
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith(
         '/api/servers/srv-menu/kill',

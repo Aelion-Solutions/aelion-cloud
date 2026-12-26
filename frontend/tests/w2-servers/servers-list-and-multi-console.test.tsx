@@ -160,7 +160,7 @@ describe('ServersPage deep coverage', () => {
     expect(screen.getAllByText('Survival Net').length).toBeGreaterThanOrEqual(1)
 
     // Search no-match state + Clear filters button
-    fireEvent.change(screen.getByPlaceholderText('Search servers...'), {
+    fireEvent.change(screen.getByPlaceholderText('Filter servers'), {
       target: { value: 'does-not-exist' },
     })
     expect(screen.getByText('No servers match your filters')).toBeInTheDocument()

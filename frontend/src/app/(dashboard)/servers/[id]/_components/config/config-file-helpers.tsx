@@ -2,14 +2,13 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { getApiErrorMessage } from '@/lib/api'
+import { formatError } from '@/lib/format-error'
 import { validateConfigFile } from '@/lib/config-validation'
 import { loadServerFileContent, saveServerFileContent } from './load-server-file'
 
 export { loadServerFileContent, saveServerFileContent } from './load-server-file'
-import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
+import { ActionButton, InlineNotice, TextAreaField } from '@/ui'
 import { toast } from 'sonner'
-import { AlertTriangle, Info } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface UseServerConfigFileOptions {
@@ -18,7 +17,11 @@ interface UseServerConfigFileOptions {
   enabled?: boolean
 }
 
-export function useServerConfigFile({ serverId, path, enabled = true }: UseServerConfigFileOptions) {
+export function useServerConfigFile({
+  serverId,
+  path,
+  enabled = true,
+}: UseServerConfigFileOptions) {
   const [rawContent, setRawContent] = useState('')
   const [existed, setExisted] = useState(true)
   const [loading, setLoading] = useState(false)
@@ -41,7 +44,12 @@ export function useServerConfigFile({ serverId, path, enabled = true }: UseServe
         setExisted(result.existed)
       } catch (err: unknown) {
         if (cancelled) return
-        setError(getApiErrorMessage(err, 'Failed to load config file'))
+        setError(
+          formatError(
+            getApiErrorMessage(err, 'Failed to load config file'),
+            'Failed to load config file',
+          ),
+        )
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -71,7 +79,12 @@ export function useServerConfigFile({ serverId, path, enabled = true }: UseServe
         }
         return true
       } catch (err: unknown) {
-        toast.error(getApiErrorMessage(err, 'Failed to save config file'))
+        toast.error(
+          formatError(
+            getApiErrorMessage(err, 'Failed to save config file'),
+            'Failed to save config file',
+          ),
+        )
         return false
       } finally {
         setSaving(false)
@@ -107,11 +120,14 @@ export function RawEditorPanel({
 }: RawEditorPanelProps) {
   return (
     <div className={cn('space-y-2', className)}>
-      <p className="text-xs text-muted-foreground">Editing {filename} as plain text.</p>
-      <Textarea
+      <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
+        {`Editing ${filename} as plain text`}
+      </p>
+      <TextAreaField
+        aria-label={`Raw ${filename} editor`}
         value={content}
         onChange={(e) => onContentChange(e.target.value)}
-        className="min-h-80 font-mono text-sm"
+        className="min-h-80 font-mono text-[0.8125rem]"
       />
     </div>
   )
@@ -123,20 +139,7 @@ interface ConfigNoticeProps {
 }
 
 export function ConfigNotice({ variant = 'info', children }: ConfigNoticeProps) {
-  const Icon = variant === 'warning' ? AlertTriangle : Info
-  return (
-    <div
-      className={cn(
-        'flex items-start gap-2 rounded-md border px-3 py-2 text-xs leading-relaxed',
-        variant === 'warning'
-          ? 'border-warning/35 bg-warning/10 text-warning'
-          : 'border-border/70 bg-muted/40 text-muted-foreground',
-      )}
-    >
-      <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-      <div className="min-w-0">{children}</div>
-    </div>
-  )
+  return <InlineNotice tone={variant === 'warning' ? 'warn' : 'active'} title={children} />
 }
 
 interface ConfigFileNoticesProps {
@@ -152,13 +155,13 @@ export function ConfigFileNotices({ existed, filename, isRunning, extra }: Confi
     <div className="space-y-2">
       {!existed && (
         <ConfigNotice>
-          <span className="font-medium text-foreground">{filename}</span> was not found on disk.
-          Saving will create it.
+          <span className="font-mono font-medium">{filename}</span> was not found on disk. Saving
+          will create it
         </ConfigNotice>
       )}
       {isRunning && (
         <ConfigNotice variant="warning">
-          Server is running - some software rewrites config on stop. Prefer editing while stopped.
+          Server is running - some software rewrites config on stop. Prefer editing while stopped
         </ConfigNotice>
       )}
       {extra && <ConfigNotice>{extra}</ConfigNotice>}
@@ -187,17 +190,29 @@ export function ConfigActionBar({
   saveLabel = 'Save Changes',
 }: ConfigActionBarProps) {
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-3">
-      <p className="text-xs text-muted-foreground">
+    <div className="flex items-center justify-between gap-3 border-t border-[var(--ae-border-subtle)] pt-3">
+      <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
         {dirty ? 'Unsaved changes' : 'No changes'}
       </p>
       <div className="flex items-center gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={onReset} disabled={!dirty || saving}>
+        <ActionButton
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={onReset}
+          disabled={!dirty || saving}
+        >
           Reset
-        </Button>
-        <Button type="button" size="sm" onClick={onSave} disabled={!dirty || saving}>
-          {saving ? 'Saving…' : saveLabel}
-        </Button>
+        </ActionButton>
+        <ActionButton
+          type="button"
+          variant="primary"
+          size="sm"
+          onClick={onSave}
+          disabled={!dirty || saving}
+        >
+          {saving ? 'Saving' : saveLabel}
+        </ActionButton>
       </div>
     </div>
   )

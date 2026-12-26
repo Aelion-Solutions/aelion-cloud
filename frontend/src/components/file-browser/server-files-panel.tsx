@@ -11,7 +11,7 @@ import {
 } from '@/components/file-browser'
 import { FileEditorDialog } from '@/components/dialogs/file-editor-dialog'
 import { PromptDialog } from '@/components/dialogs/prompt-dialog'
-import { Button } from '@/components/ui/button'
+import { ActionButton, InlineNotice } from '@/ui'
 import { toast } from 'sonner'
 import { getFileBrowserErrorMessage } from './errors'
 
@@ -45,20 +45,22 @@ export function ServerFilesPanel({ serverId, canMutate, isGroupManaged }: Server
   )
 
   return (
-    <div className="flex flex-col rounded-lg border border-border/70 bg-card/30 p-4 space-y-3 min-h-[480px]">
+    <div className="flex min-h-[480px] flex-col space-y-3 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-4">
       {isGroupManaged && (
-        <div className="flex items-start gap-2 rounded-md border border-warning/35 bg-warning/10 px-3 py-2 text-xs text-warning">
-          Files on group-managed servers are temporary and may be lost when recycled. Mutations are disabled.
-        </div>
+        <InlineNotice
+          tone="warn"
+          title="Temporary group-managed files"
+          description="Files on group-managed servers are temporary and may be lost when recycled. Mutations are disabled"
+        />
       )}
       <FileBrowser
         adapter={adapter}
         queryKey={['server-files', serverId]}
         headerExtra={
           isGroupManaged ? undefined : (
-            <Button size="sm" variant="outline" className="h-8" asChild>
+            <ActionButton size="sm" variant="secondary" asChild>
               <Link href="/account?tab=sftp">SFTP</Link>
-            </Button>
+            </ActionButton>
           )
         }
         features={{

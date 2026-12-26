@@ -1,17 +1,8 @@
 'use client'
 
+import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
+import { CheckboxControl, Tag } from '@/ui'
 import { cn } from '@/lib/utils'
-import { Checkbox } from '@/components/ui/checkbox'
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
-  ContextMenuTrigger,
-} from '@/components/ui/context-menu'
 import { isFileEditable } from '@aelion/shared'
 import {
   Folder,
@@ -33,6 +24,16 @@ import {
 } from 'lucide-react'
 import { FileTreeNode, formatBytes, getFileIconClass } from './utils'
 import type { FileBrowserFeatures } from './types'
+
+const MENU_CONTENT_CLASS =
+  'z-50 min-w-[11rem] overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-1 text-[var(--ae-text-primary)] shadow-md'
+
+const MENU_ITEM_CLASS =
+  'relative flex cursor-pointer select-none items-center gap-2 rounded-[var(--ae-radius-sm)] px-2.5 py-1.5 text-[0.8125rem] outline-none ' +
+  'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] ' +
+  'data-[highlighted]:bg-[var(--ae-bg-elevated)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45'
+
+const MENU_SEPARATOR_CLASS = 'my-1 h-px bg-[var(--ae-border-subtle)]'
 
 export interface FileTreeItemProps {
   node: FileTreeNode
@@ -106,7 +107,10 @@ export function FileTreeItem({
   const isDragging = draggedPath === node.path
   const isDropTarget = dropTargetPath === node.path && node.isDirectory
   const isValidDropTarget =
-    node.isDirectory && draggedPath && draggedPath !== node.path && !node.path.startsWith(draggedPath + '/')
+    node.isDirectory &&
+    draggedPath &&
+    draggedPath !== node.path &&
+    !node.path.startsWith(draggedPath + '/')
 
   const moveTargets = directories.filter(
     (dir) =>
@@ -124,7 +128,12 @@ export function FileTreeItem({
 
   const handleDrop = (e: React.DragEvent) => {
     const types = e.dataTransfer.types
-    if (!types.includes('application/x-file-browser') && !types.includes('application/x-template-file')) return
+    if (
+      !types.includes('application/x-file-browser') &&
+      !types.includes('application/x-template-file')
+    ) {
+      return
+    }
     if (!isValidDropTarget) return
     e.preventDefault()
     e.stopPropagation()
@@ -139,8 +148,8 @@ export function FileTreeItem({
 
   return (
     <div>
-      <ContextMenu>
-        <ContextMenuTrigger>
+      <ContextMenuPrimitive.Root>
+        <ContextMenuPrimitive.Trigger asChild>
           <div
             role="button"
             tabIndex={0}
@@ -155,12 +164,14 @@ export function FileTreeItem({
             }}
             onDrop={handleDrop}
             className={cn(
-              'flex items-center gap-1 py-1 px-2 rounded cursor-pointer hover:bg-muted/70',
-              isSelected && !isMultiSelectMode && 'bg-secondary text-secondary-foreground font-medium',
-              isMultiSelected && 'bg-primary/20',
-              isEntryPoint && 'bg-success/10 hover:bg-success/20',
+              'flex cursor-pointer items-center gap-1.5 rounded-[var(--ae-radius-sm)] px-2 py-1.5 text-[0.8125rem] text-[var(--ae-text-primary)]',
+              'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+              'hover:bg-[var(--ae-bg-hover)]',
+              isSelected && !isMultiSelectMode && 'bg-[var(--ae-bg-elevated)] font-medium',
+              isMultiSelected && 'bg-[var(--ae-accent-soft)]',
+              isEntryPoint && 'bg-[var(--ae-status-live-soft)]',
               isDragging && 'opacity-50',
-              isDropTarget && 'bg-primary/20 ring-2 ring-primary ring-inset',
+              isDropTarget && 'bg-[var(--ae-accent-soft)] ring-2 ring-[var(--ae-accent)] ring-inset',
             )}
             style={{ paddingLeft: `${level * 16 + 8}px` }}
             onClick={(e) => {
@@ -187,7 +198,7 @@ export function FileTreeItem({
             }}
           >
             {isMultiSelectMode && !node.isDirectory && (
-              <Checkbox
+              <CheckboxControl
                 checked={isMultiSelected}
                 onCheckedChange={() => onToggleMultiSelect?.(node.path)}
                 onClick={(e) => e.stopPropagation()}
@@ -197,135 +208,216 @@ export function FileTreeItem({
             {node.isDirectory ? (
               <>
                 {isExpanded ? (
-                  <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
+                  <ChevronDown
+                    size={14}
+                    strokeWidth={1.5}
+                    className="shrink-0 text-[var(--ae-text-muted)]"
+                    aria-hidden="true"
+                  />
                 ) : (
-                  <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                  <ChevronRight
+                    size={14}
+                    strokeWidth={1.5}
+                    className="shrink-0 text-[var(--ae-text-muted)]"
+                    aria-hidden="true"
+                  />
                 )}
                 {isExpanded ? (
-                  <FolderOpen className="h-4 w-4 text-warning shrink-0" />
+                  <FolderOpen
+                    size={16}
+                    strokeWidth={1.5}
+                    className="shrink-0 text-[var(--ae-status-warn)]"
+                    aria-hidden="true"
+                  />
                 ) : (
-                  <Folder className="h-4 w-4 text-warning shrink-0" />
+                  <Folder
+                    size={16}
+                    strokeWidth={1.5}
+                    className="shrink-0 text-[var(--ae-status-warn)]"
+                    aria-hidden="true"
+                  />
                 )}
               </>
             ) : (
               <>
-                {!isMultiSelectMode && <span className="w-4" />}
-                <FileIcon className={cn('h-4 w-4 shrink-0', colorClass)} />
+                {!isMultiSelectMode && <span className="w-3.5 shrink-0" />}
+                <FileIcon
+                  size={16}
+                  strokeWidth={1.5}
+                  className={cn('shrink-0', colorClass)}
+                  aria-hidden="true"
+                />
               </>
             )}
-            <span className="truncate text-sm">{node.name}</span>
+            <span className="truncate">{node.name}</span>
             {isEntryPoint && (
-              <span className="ml-1 rounded bg-success/20 px-1.5 py-0.5 text-[10px] font-medium text-success">
+              <Tag tone="live" className="ml-1">
                 Entry Point
-              </span>
+              </Tag>
             )}
             {node.isDirectory && node.dirSize !== undefined && node.dirSize > 0 && (
-              <span className="ml-auto text-xs text-muted-foreground shrink-0">{formatBytes(node.dirSize)}</span>
+              <span className="ml-auto shrink-0 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                {formatBytes(node.dirSize)}
+              </span>
             )}
             {node.file && (
-              <span className="ml-auto text-xs text-muted-foreground shrink-0">{formatBytes(node.file.size)}</span>
+              <span className="ml-auto shrink-0 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                {formatBytes(node.file.size)}
+              </span>
             )}
           </div>
-        </ContextMenuTrigger>
-        <ContextMenuContent>
-          {node.isDirectory && canMutate && (
-            <>
-              {onNewFolder && (
-                <ContextMenuItem onClick={() => onNewFolder(node.path)}>
-                  <FolderPlus className="h-4 w-4 mr-2" />
-                  New Folder Here
-                </ContextMenuItem>
-              )}
-              {onNewFile && (
-                <ContextMenuItem onClick={() => onNewFile(node.path)}>
-                  <FilePlus className="h-4 w-4 mr-2" />
-                  New File Here
-                </ContextMenuItem>
-              )}
-              {features.upload && onUploadHere && (
-                <ContextMenuItem onClick={() => onUploadHere(node.path)}>
-                  <Upload className="h-4 w-4 mr-2" />
-                  Upload Here
-                </ContextMenuItem>
-              )}
-              {features.downloadZip && onDownloadZip && (
-                <ContextMenuItem onClick={() => onDownloadZip(node.path)}>
-                  <Archive className="h-4 w-4 mr-2" />
-                  Download as ZIP
-                </ContextMenuItem>
-              )}
-              <ContextMenuSeparator />
-            </>
-          )}
-          {!node.isDirectory && features.download && (
-            <ContextMenuItem onClick={() => onDownload(node.path)}>
-              <Download className="h-4 w-4 mr-2" />
-              Download
-            </ContextMenuItem>
-          )}
-          {isEditable && onEdit && (
-            <ContextMenuItem onClick={() => onEdit(node.path, node.name)}>
-              <Pencil className="h-4 w-4 mr-2" />
-              Edit
-            </ContextMenuItem>
-          )}
-          {features.rename && canMutate && onRename && (
-            <ContextMenuItem onClick={() => onRename(node.path, node.name)}>
-              <TextCursorInput className="h-4 w-4 mr-2" />
-              Rename
-            </ContextMenuItem>
-          )}
-          {features.copy && canMutate && onCopy && (
-            <ContextMenuItem onClick={() => onCopy(node.path)}>
-              <Copy className="h-4 w-4 mr-2" />
-              Copy
-            </ContextMenuItem>
-          )}
-          {features.entryPoint && isJarFile && onSetEntryPoint && (
-            <>
-              <ContextMenuSeparator />
-              <ContextMenuItem onClick={() => onSetEntryPoint(node.path)} disabled={isEntryPoint}>
-                <Play className="h-4 w-4 mr-2" />
-                {isEntryPoint ? 'Current Entry Point' : 'Set as Entry Point'}
-              </ContextMenuItem>
-            </>
-          )}
-          {canMutate && onMove && (moveTargets.length > 0 || level > 0) && (
-            <>
-              <ContextMenuSeparator />
-              <ContextMenuSub>
-                <ContextMenuSubTrigger>
-                  <FolderInput className="h-4 w-4 mr-2" />
-                  Move to...
-                </ContextMenuSubTrigger>
-                <ContextMenuSubContent className="max-h-64 overflow-y-auto">
-                  {level > 0 && (
-                    <ContextMenuItem onClick={() => onMove(node.path, '')}>
-                      <ArrowRight className="h-4 w-4 mr-2" />
-                      Root
-                    </ContextMenuItem>
-                  )}
-                  {moveTargets.map((dir) => (
-                    <ContextMenuItem key={dir} onClick={() => onMove(node.path, dir)}>
-                      <Folder className="h-4 w-4 mr-2 text-warning" />
-                      {dir}
-                    </ContextMenuItem>
-                  ))}
-                </ContextMenuSubContent>
-              </ContextMenuSub>
-            </>
-          )}
-          {canMutate && (
-            <>
-              <ContextMenuSeparator />
-              <ContextMenuItem className="text-destructive" onClick={() => onDelete(node.path)}>
-                <Trash2 className="h-4 w-4 mr-2" />
-                Delete
-              </ContextMenuItem>
-            </>
-          )}
-        </ContextMenuContent>
-      </ContextMenu>
+        </ContextMenuPrimitive.Trigger>
+
+        <ContextMenuPrimitive.Portal>
+          <ContextMenuPrimitive.Content className={MENU_CONTENT_CLASS}>
+            {node.isDirectory && canMutate && (
+              <>
+                {onNewFolder && (
+                  <ContextMenuPrimitive.Item
+                    className={MENU_ITEM_CLASS}
+                    onSelect={() => onNewFolder(node.path)}
+                  >
+                    <FolderPlus size={14} strokeWidth={1.5} aria-hidden="true" />
+                    New Folder Here
+                  </ContextMenuPrimitive.Item>
+                )}
+                {onNewFile && (
+                  <ContextMenuPrimitive.Item
+                    className={MENU_ITEM_CLASS}
+                    onSelect={() => onNewFile(node.path)}
+                  >
+                    <FilePlus size={14} strokeWidth={1.5} aria-hidden="true" />
+                    New File Here
+                  </ContextMenuPrimitive.Item>
+                )}
+                {features.upload && onUploadHere && (
+                  <ContextMenuPrimitive.Item
+                    className={MENU_ITEM_CLASS}
+                    onSelect={() => onUploadHere(node.path)}
+                  >
+                    <Upload size={14} strokeWidth={1.5} aria-hidden="true" />
+                    Upload Here
+                  </ContextMenuPrimitive.Item>
+                )}
+                {features.downloadZip && onDownloadZip && (
+                  <ContextMenuPrimitive.Item
+                    className={MENU_ITEM_CLASS}
+                    onSelect={() => onDownloadZip(node.path)}
+                  >
+                    <Archive size={14} strokeWidth={1.5} aria-hidden="true" />
+                    Download as ZIP
+                  </ContextMenuPrimitive.Item>
+                )}
+                <ContextMenuPrimitive.Separator className={MENU_SEPARATOR_CLASS} />
+              </>
+            )}
+            {!node.isDirectory && features.download && (
+              <ContextMenuPrimitive.Item
+                className={MENU_ITEM_CLASS}
+                onSelect={() => onDownload(node.path)}
+              >
+                <Download size={14} strokeWidth={1.5} aria-hidden="true" />
+                Download
+              </ContextMenuPrimitive.Item>
+            )}
+            {isEditable && onEdit && (
+              <ContextMenuPrimitive.Item
+                className={MENU_ITEM_CLASS}
+                onSelect={() => onEdit(node.path, node.name)}
+              >
+                <Pencil size={14} strokeWidth={1.5} aria-hidden="true" />
+                Edit
+              </ContextMenuPrimitive.Item>
+            )}
+            {features.rename && canMutate && onRename && (
+              <ContextMenuPrimitive.Item
+                className={MENU_ITEM_CLASS}
+                onSelect={() => onRename(node.path, node.name)}
+              >
+                <TextCursorInput size={14} strokeWidth={1.5} aria-hidden="true" />
+                Rename
+              </ContextMenuPrimitive.Item>
+            )}
+            {features.copy && canMutate && onCopy && (
+              <ContextMenuPrimitive.Item
+                className={MENU_ITEM_CLASS}
+                onSelect={() => onCopy(node.path)}
+              >
+                <Copy size={14} strokeWidth={1.5} aria-hidden="true" />
+                Copy
+              </ContextMenuPrimitive.Item>
+            )}
+            {features.entryPoint && isJarFile && onSetEntryPoint && (
+              <>
+                <ContextMenuPrimitive.Separator className={MENU_SEPARATOR_CLASS} />
+                <ContextMenuPrimitive.Item
+                  className={MENU_ITEM_CLASS}
+                  disabled={isEntryPoint}
+                  onSelect={() => onSetEntryPoint(node.path)}
+                >
+                  <Play size={14} strokeWidth={1.5} aria-hidden="true" />
+                  {isEntryPoint ? 'Current Entry Point' : 'Set as Entry Point'}
+                </ContextMenuPrimitive.Item>
+              </>
+            )}
+            {canMutate && onMove && (moveTargets.length > 0 || level > 0) && (
+              <>
+                <ContextMenuPrimitive.Separator className={MENU_SEPARATOR_CLASS} />
+                <ContextMenuPrimitive.Sub>
+                  <ContextMenuPrimitive.SubTrigger className={MENU_ITEM_CLASS}>
+                    <FolderInput size={14} strokeWidth={1.5} aria-hidden="true" />
+                    <span className="flex-1">Move to</span>
+                    <ChevronRight size={14} strokeWidth={1.5} aria-hidden="true" />
+                  </ContextMenuPrimitive.SubTrigger>
+                  <ContextMenuPrimitive.Portal>
+                    <ContextMenuPrimitive.SubContent
+                      className={cn(MENU_CONTENT_CLASS, 'max-h-64 overflow-y-auto')}
+                    >
+                      {level > 0 && (
+                        <ContextMenuPrimitive.Item
+                          className={MENU_ITEM_CLASS}
+                          onSelect={() => onMove(node.path, '')}
+                        >
+                          <ArrowRight size={14} strokeWidth={1.5} aria-hidden="true" />
+                          Root
+                        </ContextMenuPrimitive.Item>
+                      )}
+                      {moveTargets.map((dir) => (
+                        <ContextMenuPrimitive.Item
+                          key={dir}
+                          className={MENU_ITEM_CLASS}
+                          onSelect={() => onMove(node.path, dir)}
+                        >
+                          <Folder
+                            size={14}
+                            strokeWidth={1.5}
+                            className="text-[var(--ae-status-warn)]"
+                            aria-hidden="true"
+                          />
+                          {dir}
+                        </ContextMenuPrimitive.Item>
+                      ))}
+                    </ContextMenuPrimitive.SubContent>
+                  </ContextMenuPrimitive.Portal>
+                </ContextMenuPrimitive.Sub>
+              </>
+            )}
+            {canMutate && (
+              <>
+                <ContextMenuPrimitive.Separator className={MENU_SEPARATOR_CLASS} />
+                <ContextMenuPrimitive.Item
+                  className={cn(MENU_ITEM_CLASS, 'text-[var(--ae-status-fault)]')}
+                  onSelect={() => onDelete(node.path)}
+                >
+                  <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
+                  Delete
+                </ContextMenuPrimitive.Item>
+              </>
+            )}
+          </ContextMenuPrimitive.Content>
+        </ContextMenuPrimitive.Portal>
+      </ContextMenuPrimitive.Root>
+
       {node.isDirectory && isExpanded && node.children && (
         <div>
           {node.children.map((child) => (

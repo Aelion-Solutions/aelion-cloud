@@ -1,14 +1,6 @@
 'use client'
 
-import { Button } from '@/components/ui/button'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { ActionButton, PlayerHead } from '@/ui'
 import { Trash2, UserPlus } from 'lucide-react'
 import type { PlayerListEntry, PlayerListKind } from '@/lib/server-config'
 
@@ -38,64 +30,104 @@ export function PlayerListTable({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          {TITLES[kind]} in <code className="text-xs">{filename}</code>
+        <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+          {TITLES[kind]} in <code className="font-mono text-[0.75rem]">{filename}</code>
         </p>
-        <Button type="button" size="sm" variant="outline" onClick={onAddClick}>
-          <UserPlus className="h-4 w-4 mr-1.5" />
+        <ActionButton
+          type="button"
+          size="sm"
+          variant="secondary"
+          leadingIcon={<UserPlus size={14} strokeWidth={1.5} />}
+          onClick={onAddClick}
+        >
           Add
-        </Button>
+        </ActionButton>
       </div>
-      <div className="ae-panel overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>UUID</TableHead>
-              {kind === 'ops' && <TableHead className="w-20">Level</TableHead>}
-              {kind === 'banned-players' && <TableHead>Reason</TableHead>}
-              <TableHead className="w-12" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {entries.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={kind === 'ops' || kind === 'banned-players' ? 4 : 3}
-                  className="text-center text-muted-foreground h-16"
-                >
-                  No entries
-                </TableCell>
-              </TableRow>
-            ) : (
-              entries.map((entry, index) => (
-                <TableRow key={`${entry.uuid ?? ''}-${entry.name ?? ''}-${index}`}>
-                  <TableCell className="font-medium">{entry.name || '-'}</TableCell>
-                  <TableCell className="font-mono text-xs text-muted-foreground">
-                    {entry.uuid || '-'}
-                  </TableCell>
-                  {kind === 'ops' && <TableCell>{entry.level ?? 4}</TableCell>}
-                  {kind === 'banned-players' && (
-                    <TableCell className="max-w-48 truncate">{entry.reason || '-'}</TableCell>
-                  )}
-                  <TableCell>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7"
-                      onClick={() => onRemove(index)}
-                      disabled={saving}
-                      aria-label="Remove entry"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+
+      <div className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]">
+                <th className="px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                  Name
+                </th>
+                <th className="px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                  UUID
+                </th>
+                {kind === 'ops' && (
+                  <th className="w-20 px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                    Level
+                  </th>
+                )}
+                {kind === 'banned-players' && (
+                  <th className="px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                    Reason
+                  </th>
+                )}
+                <th className="w-12 px-4 py-2" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--ae-border-subtle)]">
+              {entries.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={kind === 'ops' || kind === 'banned-players' ? 4 : 3}
+                    className="h-16 px-4 text-center text-[0.8125rem] text-[var(--ae-text-muted)]"
+                  >
+                    No entries
+                  </td>
+                </tr>
+              ) : (
+                entries.map((entry, index) => (
+                  <tr
+                    key={`${entry.uuid ?? ''}-${entry.name ?? ''}-${index}`}
+                    className="transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]"
+                  >
+                    <td className="px-4 py-2.5 text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                      <span className="inline-flex items-center gap-2">
+                        {(entry.uuid || entry.name) && (
+                          <PlayerHead
+                            uuid={entry.uuid}
+                            username={entry.name ?? entry.uuid}
+                            size="sm"
+                          />
+                        )}
+                        <span>{entry.name || '—'}</span>
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
+                      {entry.uuid || '—'}
+                    </td>
+                    {kind === 'ops' && (
+                      <td className="px-4 py-2.5 font-mono text-[0.8125rem] tabular-nums text-[var(--ae-text-primary)]">
+                        {entry.level ?? 4}
+                      </td>
+                    )}
+                    {kind === 'banned-players' && (
+                      <td className="max-w-48 truncate px-4 py-2.5 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                        {entry.reason || '—'}
+                      </td>
+                    )}
+                    <td className="px-4 py-2.5 text-right">
+                      <ActionButton
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 w-7 p-0"
+                        onClick={() => onRemove(index)}
+                        disabled={saving}
+                        aria-label="Remove entry"
+                      >
+                        <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
+                      </ActionButton>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   )

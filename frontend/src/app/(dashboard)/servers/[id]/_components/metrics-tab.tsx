@@ -5,8 +5,18 @@ import { useQuery } from '@tanstack/react-query'
 import { ServerStatus, formatDuration } from '@aelion/shared'
 import { usePanelSubscription, type ServerStatsPoint } from '@/lib/rpc'
 import { api } from '@/lib/api'
-import { Button } from '@/components/ui/button'
-import { Cpu, Gauge, MemoryStick, Users, Clock, Timer, Activity, type LucideIcon } from 'lucide-react'
+import { formatChartAxisTime } from '@/lib/format-date'
+import { formatMemoryRatio } from '@/lib/format-memory'
+import {
+  EmptyView,
+  InlineNotice,
+  Tag,
+  TelemetryStage,
+  type TelemetryMetricTab,
+  type TelemetryPoint,
+  type TelemetryStatItem,
+} from '@/ui'
+import { Gauge } from 'lucide-react'
 import {
   Area,
   AreaChart,
@@ -22,13 +32,20 @@ import type { MetricsRange, ServerMetricsResponse } from '@/types/api-responses'
 const MAX_POINTS = 120
 const METRICS_RANGES: readonly MetricsRange[] = ['1h', '24h', '7d', '30d']
 
+type MetricTabId = 'cpu' | 'memory' | 'players' | 'tick'
+
+const METRIC_TABS: readonly TelemetryMetricTab[] = [
+  { id: 'cpu', label: 'CPU' },
+  { id: 'memory', label: 'Memory' },
+  { id: 'players', label: 'Players' },
+  { id: 'tick', label: 'TPS & MSPT' },
+]
+
 interface MetricsTabProps {
   serverId: string
   serverStatus: ServerStatus
   allocatedMemoryMb: number
-  /** Last spawn→ready duration from daemon, persisted on the server row. */
   lastBootDurationMs?: number | null
-  /** Last daemon stats snapshot from API cache (seeds UI before next live push). */
   initialStats?: ServerStatsPoint | null
 }
 
@@ -40,21 +57,6 @@ interface ChartPoint {
   players: number
   tps: number | null
   mspt: number | null
-}
-
-interface SpikeAreaChartProps {
-  data: ChartPoint[]
-  dataKey: 'cpu' | 'memory' | 'players'
-  color: string
-  gradientId: string
-  unit: string
-  yDomain: [number, number | 'auto']
-}
-
-interface MetricsStatusItem {
-  icon: LucideIcon
-  label: string
-  value: ReactNode
 }
 
 function pushPoint(buffer: ChartPoint[], point: ChartPoint): ChartPoint[] {
@@ -69,48 +71,44 @@ function formatBootDuration(ms: number): string {
   return formatDuration(Math.round(seconds))
 }
 
-function formatPointTime(isoOrDate: string, range: MetricsRange): string {
-  const date = new Date(isoOrDate)
-  if (Number.isNaN(date.getTime())) return isoOrDate
-  if (range === '7d' || range === '30d') {
-    return date.toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit' })
-  }
-  return date.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    ...(range === '1h' ? { second: '2-digit' } : {}),
-  })
-}
-
 function toChartPoint(stats: ServerStatsPoint, range: MetricsRange = '1h'): ChartPoint {
   const tsMs = new Date(stats.timestamp).getTime()
   return {
     timestampMs: Number.isFinite(tsMs) ? tsMs : Date.now(),
-    time: formatPointTime(stats.timestamp, range),
+    time: formatChartAxisTime(stats.timestamp, range),
     cpu: Math.round(stats.cpu * 10) / 10,
     memory: stats.memory,
     players: stats.players,
-    tps: typeof stats.tps === 'number' && Number.isFinite(stats.tps) ? Math.round(stats.tps * 10) / 10 : null,
-    mspt: typeof stats.mspt === 'number' && Number.isFinite(stats.mspt) ? Math.round(stats.mspt * 10) / 10 : null,
+    tps:
+      typeof stats.tps === 'number' && Number.isFinite(stats.tps)
+        ? Math.round(stats.tps * 10) / 10
+        : null,
+    mspt:
+      typeof stats.mspt === 'number' && Number.isFinite(stats.mspt)
+        ? Math.round(stats.mspt * 10) / 10
+        : null,
   }
 }
 
-interface SpikeTooltipProps {
+function RazorTooltip({
+  active,
+  payload,
+  label,
+  unit,
+}: {
   active?: boolean
   label?: string | number
-  payload?: ReadonlyArray<{ value?: number | string | null; name?: string; dataKey?: string }>
+  payload?: ReadonlyArray<{ value?: number | string | null; dataKey?: string }>
   unit: string
-}
-
-function SpikeTooltip({ active, payload, label, unit }: SpikeTooltipProps) {
+}) {
   if (!active || !payload?.length) return null
   const value = payload[0]?.value
   if (typeof value !== 'number') return null
 
   return (
-    <div className="rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md">
-      <p className="text-muted-foreground">{label}</p>
-      <p className="mt-0.5 font-medium tabular-nums text-foreground">
+    <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] px-3 py-2 text-[0.75rem] shadow-md">
+      <p className="font-mono text-[var(--ae-text-muted)]">{label}</p>
+      <p className="mt-0.5 font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
         {unit === '%' ? value.toFixed(1) : value}
         {unit === '%' ? '%' : unit ? ` ${unit}` : ''}
       </p>
@@ -132,15 +130,15 @@ function TickTooltip({
   const msptEntry = payload.find((p) => p.dataKey === 'mspt')
 
   return (
-    <div className="rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md">
-      <p className="text-muted-foreground">{label}</p>
+    <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] px-3 py-2 text-[0.75rem] shadow-md">
+      <p className="font-mono text-[var(--ae-text-muted)]">{label}</p>
       {typeof tpsEntry?.value === 'number' && (
-        <p className="mt-0.5 font-medium tabular-nums text-foreground">
+        <p className="mt-0.5 font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
           TPS: {tpsEntry.value.toFixed(1)}
         </p>
       )}
       {typeof msptEntry?.value === 'number' && (
-        <p className="mt-0.5 font-medium tabular-nums text-foreground">
+        <p className="mt-0.5 font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
           MSPT: {msptEntry.value.toFixed(1)} ms
         </p>
       )}
@@ -148,55 +146,56 @@ function TickTooltip({
   )
 }
 
-function SpikeAreaChart({
+function RazorSeriesChart({
   data,
   dataKey,
-  color,
-  gradientId,
+  stroke,
   unit,
   yDomain,
-}: SpikeAreaChartProps) {
+  height = 240,
+}: {
+  data: ChartPoint[]
+  dataKey: 'cpu' | 'memory' | 'players'
+  stroke: string
+  unit: string
+  yDomain: [number, number | 'auto']
+  height?: number
+}) {
   return (
-    <ResponsiveContainer width="100%" height={130}>
+    <ResponsiveContainer width="100%" height={height}>
       <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity={0.45} />
-            <stop offset="100%" stopColor={color} stopOpacity={0.02} />
-          </linearGradient>
-        </defs>
-        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+        <CartesianGrid stroke="var(--ae-border-subtle)" vertical={false} />
         <XAxis
           dataKey="time"
-          tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+          tick={{ fontSize: 11, fill: 'var(--ae-text-muted)' }}
           tickLine={false}
-          axisLine={{ stroke: 'var(--border)' }}
+          axisLine={{ stroke: 'var(--ae-border-subtle)' }}
           minTickGap={48}
           interval="preserveStartEnd"
         />
         <YAxis
           domain={yDomain}
-          tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+          tick={{ fontSize: 11, fill: 'var(--ae-text-muted)' }}
           tickLine={false}
           axisLine={false}
           width={44}
         />
         <Tooltip
           content={({ active, payload, label }) => (
-            <SpikeTooltip active={active} payload={payload} label={label} unit={unit} />
+            <RazorTooltip active={active} payload={payload} label={label} unit={unit} />
           )}
-          cursor={{ stroke: 'var(--muted-foreground)', strokeDasharray: '4 4', strokeOpacity: 0.5 }}
+          cursor={{ stroke: 'var(--ae-border-control)', strokeWidth: 1 }}
         />
         <Area
           type="linear"
           dataKey={dataKey}
-          stroke={color}
+          stroke={stroke}
           strokeWidth={2}
-          fill={`url(#${gradientId})`}
-          fillOpacity={1}
+          fill="none"
+          fillOpacity={0}
           baseValue={0}
           dot={false}
-          activeDot={{ r: 3, strokeWidth: 0, fill: color }}
+          activeDot={{ r: 3, strokeWidth: 0, fill: stroke }}
           isAnimationActive={false}
         />
       </AreaChart>
@@ -204,32 +203,28 @@ function SpikeAreaChart({
   )
 }
 
-function TpsMsptAreaChart({ data }: { data: ChartPoint[] }) {
+function RazorTickChart({
+  data,
+  height = 140,
+}: {
+  data: ChartPoint[]
+  height?: number
+}) {
   return (
-    <ResponsiveContainer width="100%" height={130}>
+    <ResponsiveContainer width="100%" height={height}>
       <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-        <defs>
-          <linearGradient id="metrics-tps-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--chart-4)" stopOpacity={0.35} />
-            <stop offset="100%" stopColor="var(--chart-4)" stopOpacity={0.02} />
-          </linearGradient>
-          <linearGradient id="metrics-mspt-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--chart-5)" stopOpacity={0.3} />
-            <stop offset="100%" stopColor="var(--chart-5)" stopOpacity={0.02} />
-          </linearGradient>
-        </defs>
-        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+        <CartesianGrid stroke="var(--ae-border-subtle)" vertical={false} />
         <XAxis
           dataKey="time"
-          tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+          tick={{ fontSize: 11, fill: 'var(--ae-text-muted)' }}
           tickLine={false}
-          axisLine={{ stroke: 'var(--border)' }}
+          axisLine={{ stroke: 'var(--ae-border-subtle)' }}
           minTickGap={48}
           interval="preserveStartEnd"
         />
         <YAxis
           domain={[0, 'auto']}
-          tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+          tick={{ fontSize: 11, fill: 'var(--ae-text-muted)' }}
           tickLine={false}
           axisLine={false}
           width={44}
@@ -238,73 +233,34 @@ function TpsMsptAreaChart({ data }: { data: ChartPoint[] }) {
           content={({ active, payload, label }) => (
             <TickTooltip active={active} payload={payload} label={label} />
           )}
-          cursor={{ stroke: 'var(--muted-foreground)', strokeDasharray: '4 4', strokeOpacity: 0.5 }}
+          cursor={{ stroke: 'var(--ae-border-control)', strokeWidth: 1 }}
         />
         <Area
           type="linear"
           dataKey="tps"
-          stroke="var(--chart-4)"
+          stroke="var(--ae-accent)"
           strokeWidth={2}
-          fill="url(#metrics-tps-fill)"
-          fillOpacity={1}
+          fill="none"
+          fillOpacity={0}
           connectNulls
           dot={false}
-          activeDot={{ r: 3, strokeWidth: 0, fill: 'var(--chart-4)' }}
+          activeDot={{ r: 3, strokeWidth: 0, fill: 'var(--ae-accent)' }}
           isAnimationActive={false}
         />
         <Area
           type="linear"
           dataKey="mspt"
-          stroke="var(--chart-5)"
+          stroke="var(--ae-text-secondary)"
           strokeWidth={2}
-          fill="url(#metrics-mspt-fill)"
-          fillOpacity={1}
+          fill="none"
+          fillOpacity={0}
           connectNulls
           dot={false}
-          activeDot={{ r: 3, strokeWidth: 0, fill: 'var(--chart-5)' }}
+          activeDot={{ r: 3, strokeWidth: 0, fill: 'var(--ae-text-secondary)' }}
           isAnimationActive={false}
         />
       </AreaChart>
     </ResponsiveContainer>
-  )
-}
-
-function MetricsStatusBar({ items }: { items: MetricsStatusItem[] }) {
-  return (
-    <div className="flex flex-wrap items-stretch divide-x divide-border/70 rounded-md border border-border/70 bg-muted/20">
-      {items.map(({ icon: Icon, label, value }) => (
-        <div key={label} className="min-w-[7.5rem] flex-1 px-3 py-2">
-          <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
-            <Icon className="h-3.5 w-3.5 shrink-0" />
-            <span>{label}</span>
-          </div>
-          <div className="mt-0.5 text-sm font-medium tabular-nums text-foreground">{value}</div>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function MetricsNotice({
-  icon: Icon,
-  title,
-  description,
-  footer,
-  pulse,
-}: {
-  icon: LucideIcon
-  title: string
-  description: string
-  footer?: ReactNode
-  pulse?: boolean
-}) {
-  return (
-    <div className="rounded-md border border-border/70 px-3 py-3 text-center text-xs text-muted-foreground">
-      <Icon className={`mx-auto mb-1.5 h-5 w-5 ${pulse ? 'animate-pulse' : ''}`} />
-      <p className="text-sm font-medium text-foreground">{title}</p>
-      <p className="mt-1">{description}</p>
-      {footer}
-    </div>
   )
 }
 
@@ -316,6 +272,7 @@ export function MetricsTab({
   initialStats = null,
 }: MetricsTabProps) {
   const [range, setRange] = useState<MetricsRange>('1h')
+  const [activeMetric, setActiveMetric] = useState<MetricTabId>('cpu')
   const [latest, setLatest] = useState<ServerStatsPoint | null>(() =>
     initialStats && initialStats.serverId === serverId ? initialStats : null,
   )
@@ -331,7 +288,9 @@ export function MetricsTab({
     refetchInterval: range === '1h' ? 60000 : false,
     queryFn: async (): Promise<ServerMetricsResponse | null> => {
       try {
-        const response = await api.get(`/api/servers/${encodeURIComponent(serverId)}/metrics?range=${range}`)
+        const response = await api.get(
+          `/api/servers/${encodeURIComponent(serverId)}/metrics?range=${range}`,
+        )
         const payload = response.data?.data as ServerMetricsResponse | undefined
         if (!payload || !Array.isArray(payload.points)) return null
         return payload
@@ -341,7 +300,6 @@ export function MetricsTab({
     },
   })
 
-  // Keep seeded when REST cache arrives after mount / tab remount.
   useEffect(() => {
     if (!initialStats || initialStats.serverId !== serverId) return
     setLatest((prev) => {
@@ -361,16 +319,16 @@ export function MetricsTab({
     return 0
   }, [allocatedMemoryMb, latest?.memoryMax])
 
-  const onServerStats = useCallback((stats: ServerStatsPoint) => {
-    if (stats.serverId !== serverId) return
-    setLatest(stats)
-    setLiveHistory((prev) => pushPoint(prev, toChartPoint(stats, '1h')))
-  }, [serverId])
-
-  usePanelSubscription(
-    { serverIds: [serverId] },
-    { onServerStats },
+  const onServerStats = useCallback(
+    (stats: ServerStatsPoint) => {
+      if (stats.serverId !== serverId) return
+      setLatest(stats)
+      setLiveHistory((prev) => pushPoint(prev, toChartPoint(stats, '1h')))
+    },
+    [serverId],
   )
+
+  usePanelSubscription({ serverIds: [serverId] }, { onServerStats })
 
   const historicalPoints = useMemo<ChartPoint[]>(() => {
     const raw = historicalQuery.data?.points
@@ -380,12 +338,18 @@ export function MetricsTab({
       const memoryMb = Math.round((point.memoryBytes ?? 0) / (1024 * 1024))
       return {
         timestampMs: Number.isFinite(tsMs) ? tsMs : 0,
-        time: formatPointTime(point.timestamp, range),
+        time: formatChartAxisTime(point.timestamp, range),
         cpu: Math.round((point.cpuPercent ?? 0) * 10) / 10,
         memory: memoryMb,
         players: point.players ?? 0,
-        tps: typeof point.tps === 'number' && Number.isFinite(point.tps) ? Math.round(point.tps * 10) / 10 : null,
-        mspt: typeof point.mspt === 'number' && Number.isFinite(point.mspt) ? Math.round(point.mspt * 10) / 10 : null,
+        tps:
+          typeof point.tps === 'number' && Number.isFinite(point.tps)
+            ? Math.round(point.tps * 10) / 10
+            : null,
+        mspt:
+          typeof point.mspt === 'number' && Number.isFinite(point.mspt)
+            ? Math.round(point.mspt * 10) / 10
+            : null,
       }
     })
   }, [historicalQuery.data?.points, range])
@@ -433,48 +397,125 @@ export function MetricsTab({
     Number.isFinite(lastBootDurationMs) &&
     lastBootDurationMs >= 0
 
-  const rangeControls = (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <span>Time range</span>
-        {historicalQuery.data?.resolution && (
-          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
-            {historicalQuery.data.resolution} buckets
-          </span>
-        )}
-      </div>
-      <div className="flex items-center gap-1" role="group" aria-label="Metrics time range">
-        {METRICS_RANGES.map((option) => (
-          <Button
-            key={option}
-            type="button"
-            size="sm"
-            variant={range === option ? 'default' : 'outline'}
-            aria-pressed={range === option}
-            className="h-7 px-2.5 text-xs"
-            onClick={() => setRange(option)}
-          >
-            {option}
-          </Button>
-        ))}
-      </div>
-    </div>
-  )
+  const stagePoints = useMemo<TelemetryPoint[]>(() => {
+    return blendedHistory.map((pt) => {
+      if (activeMetric === 'memory') return { timestamp: pt.time, value: pt.memory }
+      if (activeMetric === 'players') return { timestamp: pt.time, value: pt.players }
+      if (activeMetric === 'tick') return { timestamp: pt.time, value: pt.tps ?? 0 }
+      return { timestamp: pt.time, value: pt.cpu }
+    })
+  }, [blendedHistory, activeMetric])
+
+  const stageUnit =
+    activeMetric === 'cpu'
+      ? ' %'
+      : activeMetric === 'memory'
+        ? ' MiB'
+        : activeMetric === 'tick'
+          ? ' TPS'
+          : ''
+
+  const stageValueLabel =
+    activeMetric === 'cpu'
+      ? 'CPU'
+      : activeMetric === 'memory'
+        ? 'Memory'
+        : activeMetric === 'players'
+          ? 'Players'
+          : 'TPS'
+
+  const statsItems = useMemo<TelemetryStatItem[]>(() => {
+    const items: TelemetryStatItem[] = [
+      {
+        id: 'cpu',
+        label: 'CPU',
+        value: displayCpu !== null ? `${displayCpu.toFixed(1)}%` : '—',
+      },
+      {
+        id: 'memory',
+        label: displayMemory !== null && memoryMax > 0 ? `Memory (${memoryPercent}%)` : 'Memory',
+        value: displayMemory !== null ? `${displayMemory} / ${memoryMax || '—'} MB` : '—',
+        delta:
+          displayMemory !== null && memoryMax > 0
+            ? formatMemoryRatio(displayMemory, memoryMax)
+            : undefined,
+      },
+      {
+        id: 'players',
+        label: 'Players',
+        value: displayPlayers !== null ? String(displayPlayers) : '—',
+      },
+      {
+        id: 'tick',
+        label: 'TPS / MSPT',
+        value:
+          latestTick.tps !== null || latestTick.mspt !== null
+            ? `${latestTick.tps !== null ? latestTick.tps.toFixed(1) : '—'} / ${latestTick.mspt !== null ? `${latestTick.mspt.toFixed(1)}ms` : '—'}`
+            : '—',
+      },
+      {
+        id: 'uptime',
+        label: 'Uptime',
+        value: latest ? formatDuration(latest.uptime) : '—',
+      },
+      {
+        id: 'boot',
+        label: 'Boot',
+        value: hasBoot ? formatBootDuration(lastBootDurationMs) : '—',
+      },
+    ]
+    return items
+  }, [
+    displayCpu,
+    displayMemory,
+    memoryMax,
+    memoryPercent,
+    displayPlayers,
+    latestTick.tps,
+    latestTick.mspt,
+    latest,
+    hasBoot,
+    lastBootDurationMs,
+  ])
 
   if (!isRunning && historicalPoints.length === 0) {
     return (
       <TabShell>
-        <TabBody className="space-y-3">
-          {rangeControls}
-          <MetricsNotice
+        <TabBody className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[0.8125rem] font-medium text-[var(--ae-text-secondary)]">
+              Server telemetry
+            </span>
+            <div
+              role="group"
+              aria-label="Metrics time range"
+              className="inline-flex items-center gap-0.5 rounded-[var(--ae-radius-seg)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-1"
+            >
+              {METRICS_RANGES.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={range === option}
+                  onClick={() => setRange(option)}
+                  className={
+                    range === option
+                      ? 'h-7 rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-surface)] px-2.5 font-mono text-[0.75rem] font-medium text-[var(--ae-text-primary)] shadow-xs'
+                      : 'h-7 rounded-[var(--ae-radius-sm)] px-2.5 font-mono text-[0.75rem] font-medium text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]'
+                  }
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <EmptyView
             icon={Gauge}
             title="Server is not running"
-            description="Start the server to view live performance metrics."
-            footer={
+            description="Start the server to view live performance metrics"
+            action={
               hasBoot ? (
-                <p className="mt-2 text-foreground">
-                  Last boot: {formatBootDuration(lastBootDurationMs)}
-                </p>
+                <Tag tone="mono">Last boot: {formatBootDuration(lastBootDurationMs)}</Tag>
               ) : undefined
             }
           />
@@ -483,141 +524,164 @@ export function MetricsTab({
     )
   }
 
-  const statusItems: MetricsStatusItem[] = [
-    {
-      icon: Cpu,
-      label: 'CPU',
-      value: displayCpu !== null ? `${displayCpu.toFixed(1)}%` : '-',
-    },
-    {
-      icon: MemoryStick,
-      label: displayMemory !== null && memoryMax > 0 ? `Memory (${memoryPercent}%)` : 'Memory',
-      value: displayMemory !== null ? `${displayMemory} / ${memoryMax || '-'} MB` : '-',
-    },
-    {
-      icon: Users,
-      label: 'Players',
-      value: displayPlayers !== null ? displayPlayers : '-',
-    },
-    {
-      icon: Activity,
-      label: 'TPS / MSPT',
-      value:
-        latestTick.tps !== null || latestTick.mspt !== null
-          ? `${latestTick.tps !== null ? latestTick.tps.toFixed(1) : '-'} / ${latestTick.mspt !== null ? `${latestTick.mspt.toFixed(1)}ms` : '-'}`
-          : '-',
-    },
-    {
-      icon: Clock,
-      label: 'Uptime',
-      value: latest ? formatDuration(latest.uptime) : '-',
-    },
-    {
-      icon: Timer,
-      label: 'Boot',
-      value: hasBoot ? formatBootDuration(lastBootDurationMs) : '-',
-    },
-  ]
+  const renderFocalChart = (): ReactNode => {
+    if (activeMetric === 'tick') {
+      if (!hasTickData) {
+        return (
+          <div className="flex h-[240px] items-center justify-center rounded-[var(--ae-radius-sm)] border border-dashed border-[var(--ae-border-subtle)] text-[0.8125rem] text-[var(--ae-text-muted)]">
+            TPS &amp; MSPT telemetry appears once reported by Aero
+          </div>
+        )
+      }
+      return <RazorTickChart data={blendedHistory} height={240} />
+    }
+    if (activeMetric === 'memory') {
+      return (
+        <RazorSeriesChart
+          data={blendedHistory}
+          dataKey="memory"
+          stroke="var(--ae-accent)"
+          unit="MiB"
+          yDomain={[0, memoryMax || 'auto']}
+          height={240}
+        />
+      )
+    }
+    if (activeMetric === 'players') {
+      return (
+        <RazorSeriesChart
+          data={blendedHistory}
+          dataKey="players"
+          stroke="var(--ae-accent)"
+          unit="players"
+          yDomain={[0, 'auto']}
+          height={240}
+        />
+      )
+    }
+    return (
+      <RazorSeriesChart
+        data={blendedHistory}
+        dataKey="cpu"
+        stroke="var(--ae-accent)"
+        unit="%"
+        yDomain={[0, 'auto']}
+        height={240}
+      />
+    )
+  }
+
+  const companionSeries = METRIC_TABS.filter((tab) => tab.id !== activeMetric)
 
   return (
-    <TabShell>
-      <TabBody className="space-y-3">
-        {rangeControls}
-        {isRunning && <MetricsStatusBar items={statusItems} />}
-        {!isRunning && historicalPoints.length > 0 && (
-          <div className="rounded-md border border-border/70 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-            Server is not running. Displaying stored historical metrics for the last {range}.
-          </div>
-        )}
+    <div className="space-y-4">
+      {!isRunning && historicalPoints.length > 0 && (
+        <InlineNotice
+          tone="active"
+          title={`Server is not running. Displaying stored historical metrics for the last ${range}`}
+        />
+      )}
 
-        {blendedHistory.length === 0 ? (
-          <MetricsNotice
-            icon={Gauge}
-            title={range === '1h' ? 'Waiting for metrics' : `No metrics for ${range}`}
-            description={
-              range === '1h'
-                ? 'Live stats appear once the daemon reports server metrics.'
-                : 'No historical samples have been recorded for this range yet.'
+      {blendedHistory.length === 0 ? (
+        <TabShell>
+          <TabBody className="space-y-3">
+            <TelemetryStage
+              title="Server telemetry"
+              ranges={METRICS_RANGES}
+              activeRange={range}
+              onRangeChange={setRange}
+              metrics={METRIC_TABS}
+              activeMetric={activeMetric}
+              onMetricChange={(id) => setActiveMetric(id as MetricTabId)}
+              stats={isRunning ? statsItems : undefined}
+              peakLabel={
+                historicalQuery.data?.resolution
+                  ? `${historicalQuery.data.resolution} buckets`
+                  : undefined
+              }
+              points={[]}
+              emptyMessage={
+                range === '1h'
+                  ? 'Waiting for metrics'
+                  : `No metrics for ${range}`
+              }
+              className="border-0"
+            />
+          </TabBody>
+        </TabShell>
+      ) : (
+        <>
+          <TelemetryStage
+            title="Server telemetry"
+            ranges={METRICS_RANGES}
+            activeRange={range}
+            onRangeChange={setRange}
+            metrics={METRIC_TABS}
+            activeMetric={activeMetric}
+            onMetricChange={(id) => setActiveMetric(id as MetricTabId)}
+            stats={isRunning ? statsItems : undefined}
+            peakLabel={
+              historicalQuery.data?.resolution
+                ? `${historicalQuery.data.resolution} buckets`
+                : undefined
             }
-            pulse={range === '1h'}
+            points={stagePoints}
+            valueUnit={stageUnit}
+            valueLabel={stageValueLabel}
+            renderChart={renderFocalChart}
           />
-        ) : (
-          <div className="grid gap-3 lg:grid-cols-2">
-            <div className="rounded-md border border-border/70 bg-transparent">
-              <div className="px-3 pt-2.5 pb-1 text-xs font-medium text-muted-foreground">CPU %</div>
-              <div className="px-1 pb-2">
-                <SpikeAreaChart
-                  data={blendedHistory}
-                  dataKey="cpu"
-                  color="var(--chart-1)"
-                  gradientId="metrics-cpu-fill"
-                  unit="%"
-                  yDomain={[0, 'auto']}
-                />
-              </div>
-            </div>
 
-            <div className="rounded-md border border-border/70 bg-transparent">
-              <div className="px-3 pt-2.5 pb-1 text-xs font-medium text-muted-foreground">
-                Memory (MB)
-              </div>
-              <div className="px-1 pb-2">
-                <SpikeAreaChart
-                  data={blendedHistory}
-                  dataKey="memory"
-                  color="var(--chart-2)"
-                  gradientId="metrics-memory-fill"
-                  unit="MB"
-                  yDomain={[0, memoryMax || 'auto']}
-                />
-              </div>
-            </div>
-
-            <div className="rounded-md border border-border/70 bg-transparent">
-              <div className="px-3 pt-2.5 pb-1 text-xs font-medium text-muted-foreground">
-                Players
-              </div>
-              <div className="px-1 pb-2">
-                <SpikeAreaChart
-                  data={blendedHistory}
-                  dataKey="players"
-                  color="var(--chart-3)"
-                  gradientId="metrics-players-fill"
-                  unit="players"
-                  yDomain={[0, 'auto']}
-                />
-              </div>
-            </div>
-
-            <div className="rounded-md border border-border/70 bg-transparent">
-              <div className="flex items-center justify-between px-3 pt-2.5 pb-1 text-xs font-medium text-muted-foreground">
-                <span>TPS / MSPT</span>
-                {hasTickData && (
-                  <span className="flex items-center gap-3 text-[11px]">
-                    <span className="inline-flex items-center gap-1">
-                      <span className="h-2 w-2 rounded-full bg-[var(--chart-4)]" />
-                      TPS
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <span className="h-2 w-2 rounded-full bg-[var(--chart-5)]" />
-                      MSPT (ms)
-                    </span>
-                  </span>
-                )}
-              </div>
-              <div className="px-1 pb-2">
-                {hasTickData ? (
-                  <TpsMsptAreaChart data={blendedHistory} />
+          {/* Compact companion traces (strictly neutral graphite razor 2px lines, zero rainbow fills) */}
+          <div className="grid gap-3 lg:grid-cols-3">
+            {companionSeries.map((series) => (
+              <div
+                key={series.id}
+                className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-3"
+              >
+                <div className="mb-2 flex items-center justify-between text-[0.75rem] font-medium text-[var(--ae-text-secondary)]">
+                  <span>{series.label}</span>
+                </div>
+                {series.id === 'tick' ? (
+                  hasTickData ? (
+                    <RazorTickChart data={blendedHistory} height={120} />
+                  ) : (
+                    <div className="flex h-[120px] items-center justify-center text-center text-[0.75rem] text-[var(--ae-text-muted)]">
+                      TPS &amp; MSPT telemetry appears once reported by Aero
+                    </div>
+                  )
+                ) : series.id === 'memory' ? (
+                  <RazorSeriesChart
+                    data={blendedHistory}
+                    dataKey="memory"
+                    stroke="var(--ae-text-secondary)"
+                    unit="MiB"
+                    yDomain={[0, memoryMax || 'auto']}
+                    height={120}
+                  />
+                ) : series.id === 'players' ? (
+                  <RazorSeriesChart
+                    data={blendedHistory}
+                    dataKey="players"
+                    stroke="var(--ae-text-secondary)"
+                    unit="players"
+                    yDomain={[0, 'auto']}
+                    height={120}
+                  />
                 ) : (
-                  <div className="flex h-[130px] items-center justify-center px-3 text-center text-xs text-muted-foreground">
-                    TPS &amp; MSPT telemetry appears once reported by Aero.
-                  </div>
+                  <RazorSeriesChart
+                    data={blendedHistory}
+                    dataKey="cpu"
+                    stroke="var(--ae-text-secondary)"
+                    unit="%"
+                    yDomain={[0, 'auto']}
+                    height={120}
+                  />
                 )}
               </div>
-            </div>
+            ))}
           </div>
-        )}
-      </TabBody>
-    </TabShell>
+        </>
+      )}
+    </div>
   )
 }

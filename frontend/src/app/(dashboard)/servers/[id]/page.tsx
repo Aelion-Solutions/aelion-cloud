@@ -1,9 +1,9 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams, usePathname, useRouter } from 'next/navigation'
 import { Suspense, useState, useEffect, useRef } from 'react'
+import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
 import { useSessionTab } from '@/hooks/use-session-tab'
 import { useConsoleCommandHistory } from '@/hooks/use-console-command-history'
 import type { ApiResponse, Server } from '@aelion/shared'
@@ -19,6 +19,8 @@ import {
 } from '@aelion/shared'
 import { ConnectError } from '@connectrpc/connect'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { formatError } from '@/lib/format-error'
+import { formatMemoryMiB, formatMemoryRatio } from '@/lib/format-memory'
 import { getIdempotencyKey } from '@/lib/idempotency'
 import { resolveDynamicRouteParam } from '@/lib/route-param'
 import {
@@ -28,30 +30,32 @@ import {
   type ConsoleMessage,
   type ServerStatsPoint,
 } from '@/lib/rpc'
-import { normalizeServerFromApi, getServerDisplayStatus, getServerDisplayStatusRaw, patchServerDesiredStatus, type NormalizedServer } from '@/lib/server-normalize'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import {
+  normalizeServerFromApi,
+  getServerDisplayStatus,
+  getServerDisplayStatusRaw,
+  patchServerDesiredStatus,
+  type NormalizedServer,
+} from '@/lib/server-normalize'
+import {
+  ActionButton,
+  ConfirmModal,
+  EmptyView,
+  InlineNotice,
+  Sightline,
+  StatusMark,
+  Tag,
+} from '@/ui'
+import { cn } from '@/lib/utils'
 import { ResourceTagEditor } from '@/components/tags/resource-tag-editor'
 import { usePermission } from '@/hooks/use-permission'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { RefreshButton } from '@/components/refresh-button'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { ForbiddenState, isForbiddenError, isNotFoundError, getRequestIdFromError } from '@/components/forbidden-state'
+  ForbiddenState,
+  isForbiddenError,
+  isNotFoundError,
+  getRequestIdFromError,
+} from '@/components/forbidden-state'
 import { EditServerDialog } from '@/components/dialogs/edit-server-dialog'
 import { DeleteServerDialog } from '@/components/dialogs/delete-server-dialog'
 import { GracefulServerActionDialog } from '@/components/dialogs/graceful-server-action-dialog'
@@ -62,13 +66,26 @@ import {
   withBootDurationFromStatus,
 } from './_lib/live-stats-seed'
 import {
-  Play, Square, RotateCcw, Terminal, Settings2, FileCode, SlidersHorizontal,
-  Layers, Lock, Archive, Gauge, ActivitySquare, Shield,
-  MoreHorizontal, Pencil, Skull, ChevronRight, Network, Trash2, AlertTriangle, RefreshCw, Droplets,
+  Play,
+  Square,
+  RotateCcw,
+  Layers,
+  Lock,
+  MoreHorizontal,
+  Pencil,
+  ChevronRight,
+  Trash2,
+  AlertTriangle,
+  RefreshCw,
+  LogOut,
+  Copy,
+  Check,
+  OctagonX,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import Link from 'next/link'
 import ServerDetailLoading from './loading'
+import { ServerContextRail, type ServerContextRailProxyInfo } from './_components/server-context-rail'
 import { SnapshotsTab } from './_components/snapshots-tab'
 import { MetricsTab } from './_components/metrics-tab'
 import { ActivityTab } from './_components/activity-tab'
@@ -78,20 +95,20 @@ import { ServerFilesPanel } from '@/components/file-browser/server-files-panel'
 import { AdvancedTab } from './_components/advanced-tab'
 import { ConfigTab } from './_components/config-tab'
 import { ProxyTab } from './_components/proxy-tab'
-import { CopyButton } from '@/components/overview'
+import { getServerStatusVisual } from '../_components/server-status-helpers'
 import { getServerSoftwareLabel, getServerTypeLabel } from '@/lib/runtime-options'
 import { useAuthStore } from '@/stores/auth'
 import { useRecentServersStore } from '@/stores/recent-servers'
 
-const statusBadgeVariants: Record<number, 'default' | 'secondary' | 'destructive' | 'outline'> = {
-  [ServerStatus.RUNNING]: 'default',
-  [ServerStatus.STOPPED]: 'secondary',
-  [ServerStatus.STARTING]: 'outline',
-  [ServerStatus.STOPPING]: 'outline',
-  [ServerStatus.CRASHED]: 'destructive',
-  [ServerStatus.ERROR]: 'destructive',
-  [ServerStatus.RESTARTING]: 'outline',
-}
+const DROPDOWN_CONTENT_CLASS =
+  'z-50 w-56 overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-1 text-[var(--ae-text-primary)] shadow-md'
+
+const DROPDOWN_ITEM_CLASS =
+  'relative flex cursor-pointer select-none items-center gap-2 rounded-[var(--ae-radius-sm)] px-2.5 py-1.5 text-[0.8125rem] outline-none ' +
+  'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] ' +
+  'data-[highlighted]:bg-[var(--ae-bg-elevated)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45'
+
+const DROPDOWN_SEPARATOR_CLASS = 'my-1 h-px bg-[var(--ae-border-subtle)]'
 
 function softwareIsProxy(software: ServerSoftware | string | number | undefined | null): boolean {
   if (software == null) return false
@@ -105,12 +122,34 @@ function softwareIsProxy(software: ServerSoftware | string | number | undefined 
   }
 }
 
-function serverStatusBadgeVariant(
-  status: ServerStatus,
-  statusRaw?: string,
-): 'default' | 'secondary' | 'destructive' | 'outline' {
-  if (statusRaw === 'provisioning') return 'outline'
-  return statusBadgeVariants[status] || 'secondary'
+function InlineCopyButton({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false)
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1500)
+    } catch {
+      toast.error('Failed to copy to clipboard')
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => void handleCopy()}
+      aria-label={label}
+      title={label}
+      className="inline-flex h-5 w-5 items-center justify-center rounded-[var(--ae-radius-xs)] text-[var(--ae-text-muted)] transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-elevated)] hover:text-[var(--ae-text-primary)]"
+    >
+      {copied ? (
+        <Check size={12} strokeWidth={1.75} aria-hidden="true" />
+      ) : (
+        <Copy size={12} strokeWidth={1.5} aria-hidden="true" />
+      )}
+    </button>
+  )
 }
 
 function renderLifecycleControls(params: {
@@ -126,52 +165,81 @@ function renderLifecycleControls(params: {
   if (isGroupManaged) {
     if (displayStatus === ServerStatus.RUNNING) {
       return (
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => onAction('restart')}>
-          <RotateCcw className="h-4 w-4 mr-1.5" />
+        <ActionButton
+          variant="secondary"
+          size="sm"
+          disabled={busy}
+          leadingIcon={<RotateCcw size={14} strokeWidth={1.5} />}
+          onClick={() => onAction('restart')}
+        >
           {pendingAction === 'restart' ? 'Restarting…' : 'Restart'}
-        </Button>
+        </ActionButton>
       )
     }
     if (displayStatus === ServerStatus.CRASHED || displayStatus === ServerStatus.ERROR) {
       return (
-        <Button size="sm" disabled={busy} onClick={() => onAction('start')}>
-          <Play className="h-4 w-4 mr-1.5" />
+        <ActionButton
+          variant="primary"
+          size="sm"
+          disabled={busy}
+          leadingIcon={<Play size={14} strokeWidth={1.5} />}
+          onClick={() => onAction('start')}
+        >
           {pendingAction === 'start' ? 'Starting…' : 'Start'}
-        </Button>
+        </ActionButton>
       )
     }
     return (
-      <Button disabled variant="secondary" size="sm">
-        <Lock className="h-4 w-4 mr-1.5" />
+      <ActionButton
+        disabled
+        variant="secondary"
+        size="sm"
+        leadingIcon={<Lock size={14} strokeWidth={1.5} />}
+      >
         Managed
-      </Button>
+      </ActionButton>
     )
   }
 
   if (
-    displayStatus === ServerStatus.STOPPED
-    || displayStatus === ServerStatus.CRASHED
-    || displayStatus === ServerStatus.ERROR
+    displayStatus === ServerStatus.STOPPED ||
+    displayStatus === ServerStatus.CRASHED ||
+    displayStatus === ServerStatus.ERROR
   ) {
     return (
-      <Button size="sm" disabled={busy} onClick={() => onAction('start')}>
-        <Play className="h-4 w-4 mr-1.5" />
-        {pendingAction === 'start' ? 'Starting…' : 'Start'}
-      </Button>
+      <ActionButton
+        variant="primary"
+        size="sm"
+        disabled={busy}
+        leadingIcon={<Play size={14} strokeWidth={1.5} />}
+        onClick={() => onAction('start')}
+      >
+        {pendingAction === 'start' ? 'Starting' : 'Start'}
+      </ActionButton>
     )
   }
 
   if (displayStatus === ServerStatus.RUNNING) {
     return (
       <>
-        <Button variant="secondary" size="sm" disabled={busy} onClick={() => onAction('stop')}>
-          <Square className="h-4 w-4 mr-1.5" />
-          {pendingAction === 'stop' ? 'Stopping…' : 'Stop'}
-        </Button>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => onAction('restart')}>
-          <RotateCcw className="h-4 w-4 mr-1.5" />
+        <ActionButton
+          variant="secondary"
+          size="sm"
+          disabled={busy}
+          leadingIcon={<RotateCcw size={14} strokeWidth={1.5} />}
+          onClick={() => onAction('restart')}
+        >
           {pendingAction === 'restart' ? 'Restarting…' : 'Restart'}
-        </Button>
+        </ActionButton>
+        <ActionButton
+          variant="secondary"
+          size="sm"
+          disabled={busy}
+          leadingIcon={<Square size={14} strokeWidth={1.5} />}
+          onClick={() => onAction('stop')}
+        >
+          {pendingAction === 'stop' ? 'Stopping…' : 'Stop'}
+        </ActionButton>
       </>
     )
   }
@@ -181,13 +249,17 @@ function renderLifecycleControls(params: {
   }
 
   return (
-    <Button disabled size="sm">
+    <ActionButton disabled variant="secondary" size="sm">
       {formatServerStatusLabel(displayRaw ?? displayStatus)}…
-    </Button>
+    </ActionButton>
   )
 }
 
-interface ServerDetailResponse extends Omit<Server, 'createdAt' | 'updatedAt' | 'startedAt' | 'stoppedAt' | 'jvmArgs' | 'currentPlayers'> {
+interface ServerDetailResponse
+  extends Omit<
+    Server,
+    'createdAt' | 'updatedAt' | 'startedAt' | 'stoppedAt' | 'jvmArgs' | 'currentPlayers'
+  > {
   createdAt: string
   updatedAt: string
   startedAt?: string
@@ -201,9 +273,11 @@ interface ServerDetailResponse extends Omit<Server, 'createdAt' | 'updatedAt' | 
     players: number
     uptime: number
     tps?: number | null
+    mspt?: number | null
     timestamp: string
   } | null
   hostname?: string
+  nodeName?: string
   currentPlayers: number
   jvmArgs?: string[]
   template?: {
@@ -216,18 +290,31 @@ interface ServerDetailResponse extends Omit<Server, 'createdAt' | 'updatedAt' | 
   } | null
 }
 
-
 const SERVER_DETAIL_TABS = [
   'console',
   'files',
   'config',
-  'advanced',
-  'backups',
   'metrics',
+  'proxy',
+  'backups',
   'activity',
   'access',
-  'proxy',
+  'advanced',
 ] as const
+
+type ServerDetailTabId = (typeof SERVER_DETAIL_TABS)[number]
+
+const TAB_LABELS: Record<ServerDetailTabId, string> = {
+  console: 'Console',
+  files: 'Files',
+  config: 'Config',
+  metrics: 'Metrics',
+  proxy: 'Proxy',
+  backups: 'Snapshots',
+  activity: 'Activity',
+  access: 'Access',
+  advanced: 'Advanced',
+}
 
 function ServerDetailContent() {
   const queryClient = useQueryClient()
@@ -287,12 +374,15 @@ function ServerDetailContent() {
 
   const isProxyServer = softwareIsProxy(server?.software)
 
-  // Non-proxy servers only show the Proxy tab when registered under a proxy.
-  const { data: proxyParents = [], isLoading: proxyParentsLoading } = useQuery({
+  const { data: proxyParents = [], isLoading: proxyParentsLoading } = useQuery<
+    ServerContextRailProxyInfo[]
+  >({
     queryKey: ['proxy-parents', serverId],
     enabled: hasServerId && Boolean(server) && !isProxyServer,
     queryFn: async () => {
-      const response = await api.get<ApiResponse<unknown[]>>(`/api/servers/${serverId}/proxy-parents`)
+      const response = await api.get<ApiResponse<ServerContextRailProxyInfo[]>>(
+        `/api/servers/${serverId}/proxy-parents`,
+      )
       return response.data.data ?? []
     },
   })
@@ -306,7 +396,6 @@ function ServerDetailContent() {
     }
   }, [server, proxyParentsLoading, showProxyTab, activeTab, setActiveTab])
 
-  // Seed header/metrics from REST last-stats cache so the UI is not blank until the next daemon push.
   useEffect(() => {
     const seed = server?.liveStats
     if (!seed || seed.serverId !== serverId) return
@@ -314,42 +403,49 @@ function ServerDetailContent() {
     setLiveStats((prev) => preferNewerLiveStats(prev, point))
   }, [server?.liveStats, serverId])
 
-  const consoleStream = useConsoleStream(serverId, {
-    onConnect: () => {
-      setConsoleError(null)
-      consoleErrorNotifiedRef.current = false
+  const consoleStream = useConsoleStream(
+    serverId,
+    {
+      onConnect: () => {
+        setConsoleError(null)
+        consoleErrorNotifiedRef.current = false
+      },
+      onOutput: (message) => {
+        setConsoleError(null)
+        setConsoleMessages((prev) => [...prev.slice(-500), message])
+      },
+      onHistory: (messages) => {
+        setConsoleError(null)
+        setConsoleMessages(messages)
+      },
+      onError: (streamErr) => {
+        const detail =
+          streamErr instanceof Error && streamErr.message
+            ? formatError(streamErr, 'Console stream disconnected — reconnecting')
+            : 'Console stream disconnected — reconnecting'
+        setConsoleError(detail)
+        if (!consoleErrorNotifiedRef.current) {
+          consoleErrorNotifiedRef.current = true
+          toast.error('Console stream disconnected — reconnecting automatically')
+        }
+      },
     },
-    onOutput: (message) => {
-      setConsoleError(null)
-      setConsoleMessages((prev) => [...prev.slice(-500), message])
-    },
-    onHistory: (messages) => {
-      setConsoleError(null)
-      setConsoleMessages(messages)
-    },
-    onError: (streamErr) => {
-      const detail =
-        streamErr instanceof Error && streamErr.message
-          ? streamErr.message
-          : 'Console stream disconnected. Reconnecting…'
-      setConsoleError(detail)
-      if (!consoleErrorNotifiedRef.current) {
-        consoleErrorNotifiedRef.current = true
-        toast.error('Console stream disconnected. Reconnecting automatically…')
-      }
-    },
-  }, hasServerId)
+    hasServerId,
+  )
 
   usePanelSubscription(
     { serverIds: hasServerId ? [serverId] : [], enabled: hasServerId },
     {
       onServerStatus: (data) => {
         if (data.serverId !== serverId) return
-        queryClient.setQueryData<NormalizedServer<ServerDetailResponse> | undefined>(['server', serverId], (current) => {
-          if (!current) return current
-          const patched = patchServerDesiredStatus(current, data.status)
-          return withBootDurationFromStatus(patched, data.bootDurationMs)
-        })
+        queryClient.setQueryData<NormalizedServer<ServerDetailResponse> | undefined>(
+          ['server', serverId],
+          (current) => {
+            if (!current) return current
+            const patched = patchServerDesiredStatus(current, data.status)
+            return withBootDurationFromStatus(patched, data.bootDurationMs)
+          },
+        )
       },
       onNodeDisconnected: () => {
         void queryClient.invalidateQueries({ queryKey: ['server', serverId] })
@@ -362,14 +458,17 @@ function ServerDetailContent() {
       onServerStats: (stats) => {
         if (stats.serverId !== serverId) return
         setLiveStats(stats)
-        queryClient.setQueryData<NormalizedServer<ServerDetailResponse> | undefined>(['server', serverId], (current) => {
-          if (!current) return current
-          return {
-            ...current,
-            currentPlayers: stats.players,
-            liveStats: stats,
-          }
-        })
+        queryClient.setQueryData<NormalizedServer<ServerDetailResponse> | undefined>(
+          ['server', serverId],
+          (current) => {
+            if (!current) return current
+            return {
+              ...current,
+              currentPlayers: stats.players,
+              liveStats: stats,
+            }
+          },
+        )
       },
     },
   )
@@ -383,10 +482,7 @@ function ServerDetailContent() {
   }, [server, router])
 
   useEffect(() => {
-    if (!server) {
-      return
-    }
-
+    if (!server) return
     const serverJvmArgs = Array.isArray(server.jvmArgs) ? server.jvmArgs : []
     setAdvancedSettings({
       autoStart: Boolean(server.autoStart),
@@ -413,8 +509,10 @@ function ServerDetailContent() {
       )
       setGracefulDialogAction(null)
       void refetch()
-    } catch (error: unknown) {
-      toast.error(`Failed to ${action} server: ${getApiErrorMessage(error, `Failed to ${action} server`)}`)
+    } catch (err: unknown) {
+      toast.error(
+        `Failed to ${action} server: ${formatError(getApiErrorMessage(err, `Failed to ${action} server`))}`,
+      )
     } finally {
       setPendingAction(null)
     }
@@ -427,12 +525,13 @@ function ServerDetailContent() {
     commandHistory.push(commandText)
     try {
       await sendConsoleCommand(serverId, commandText)
-    } catch (error: unknown) {
-      const message = error instanceof ConnectError
-        ? error.message
-        : error instanceof Error
-          ? error.message
-          : 'Failed to send command'
+    } catch (err: unknown) {
+      const message =
+        err instanceof ConnectError
+          ? formatError(err, 'Failed to send command')
+          : err instanceof Error
+            ? formatError(err, 'Failed to send command')
+            : 'Failed to send command'
       toast.error(message)
     }
   }
@@ -451,8 +550,10 @@ function ServerDetailContent() {
       await api.delete(`/api/servers/${serverId}/console`)
       setConsoleMessages([])
       toast.success('Console cleared')
-    } catch (error: unknown) {
-      toast.error(`Failed to clear console: ${getApiErrorMessage(error, 'Failed to clear console')}`)
+    } catch (err: unknown) {
+      toast.error(
+        `Failed to clear console: ${formatError(getApiErrorMessage(err, 'Failed to clear console'))}`,
+      )
     }
   }
 
@@ -474,8 +575,10 @@ function ServerDetailContent() {
       })
       toast.success('Advanced settings updated')
       void refetch()
-    } catch (error: unknown) {
-      toast.error(`Failed to update advanced settings: ${getApiErrorMessage(error, 'Failed to update advanced settings')}`)
+    } catch (err: unknown) {
+      toast.error(
+        `Failed to update advanced settings: ${formatError(getApiErrorMessage(err, 'Failed to update advanced settings'))}`,
+      )
     } finally {
       setIsSavingAdvanced(false)
     }
@@ -497,136 +600,242 @@ function ServerDetailContent() {
 
   if (isError && !isNotFoundError(error)) {
     return (
-      <div className="flex flex-col items-center justify-center gap-4 h-64 text-center px-4">
-        <AlertTriangle className="h-8 w-8 text-destructive" />
-        <div className="space-y-1">
-          <p className="text-base font-medium">Failed to load server</p>
-          <p className="text-sm text-muted-foreground">
-            {getApiErrorMessage(error, 'Unable to load server details. Please try again.')}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void refetch()}>
-            <RefreshCw className="h-4 w-4 mr-1.5" />
-            Retry
-          </Button>
-          <Button variant="ghost" size="sm" asChild>
-            <Link href="/servers">Back to Servers</Link>
-          </Button>
-        </div>
-      </div>
+      <EmptyView
+        icon={AlertTriangle}
+        title="Failed to load server"
+        description={formatError(
+          getApiErrorMessage(error, 'Unable to load server details'),
+          'Unable to load server details',
+        )}
+        action={
+          <div className="flex items-center gap-2">
+            <ActionButton
+              variant="secondary"
+              size="sm"
+              leadingIcon={<RefreshCw size={14} strokeWidth={1.5} />}
+              onClick={() => void refetch()}
+            >
+              Retry
+            </ActionButton>
+            <ActionButton variant="ghost" size="sm" asChild>
+              <Link href="/servers">Back to Servers</Link>
+            </ActionButton>
+          </div>
+        }
+      />
     )
   }
 
   if (!server) {
     return (
-      <div className="flex flex-col items-center justify-center gap-3 h-64 text-center">
-        <p className="text-muted-foreground">Server not found</p>
-        <Button variant="outline" size="sm" asChild>
-          <Link href="/servers">Back to Servers</Link>
-        </Button>
-      </div>
+      <EmptyView
+        title="Server not found"
+        action={
+          <ActionButton variant="secondary" size="sm" asChild>
+            <Link href="/servers">Back to Servers</Link>
+          </ActionButton>
+        }
+      />
     )
   }
 
   const displayStatus = getServerDisplayStatus(server)
   const displayRaw = getServerDisplayStatusRaw(server)
   const statusLabel = formatServerStatusLabel(displayRaw ?? displayStatus)
+  const statusVisual = getServerStatusVisual(displayStatus, displayRaw)
   const connectionAddress = `${server.hostname ?? 'localhost'}:${server.port}`
   const isGroupManaged = server.managementType === ServerManagementType.GROUP
   const canMutateFiles = !isGroupManaged && checkPermission('servers.update')
   const playerCount = liveStats?.players ?? server.currentPlayers ?? 0
-  const memoryDisplay = liveStats && displayStatus === ServerStatus.RUNNING
-    ? `${liveStats.memory} / ${server.memory || 1024} MB`
-    : `${server.memory || 1024} MB`
+  const allocatedMiB = server.memory || 1024
+  const memoryDisplay =
+    liveStats && displayStatus === ServerStatus.RUNNING
+      ? formatMemoryRatio(liveStats.memory, allocatedMiB)
+      : formatMemoryMiB(allocatedMiB)
+  const softwareLabel =
+    server.software != null ? getServerSoftwareLabel(server.software) : undefined
+  const runtimeLabel = [softwareLabel, server.version].filter(Boolean).join(' ')
+  const tpsValue =
+    typeof liveStats?.tps === 'number' && Number.isFinite(liveStats.tps)
+      ? `${liveStats.tps.toFixed(1)} TPS`
+      : null
+  const msptValue =
+    typeof liveStats?.mspt === 'number' && Number.isFinite(liveStats.mspt)
+      ? `${liveStats.mspt.toFixed(1)} ms MSPT`
+      : null
+
+  const visibleTabs = SERVER_DETAIL_TABS.filter((tabId) => tabId !== 'proxy' || showProxyTab)
 
   return (
     <div className="space-y-4">
-      {/* Group-managed server notice */}
+      <ServerContextRail
+        serverId={serverId}
+        enabled={hasServerId && Boolean(server)}
+        hostname={server.hostname}
+        port={server.port}
+        nodeId={server.nodeId}
+        nodeName={server.nodeName}
+        runtimeLabel={runtimeLabel || undefined}
+        uptimeSeconds={displayStatus === ServerStatus.RUNNING ? liveStats?.uptime : null}
+        templateName={server.template?.name}
+        groupName={server.group?.name}
+        proxyInfo={proxyParents[0] ?? null}
+      />
+
       {isGroupManaged && (
-        <Alert>
-          <Lock className="h-4 w-4" />
-          <AlertTitle className="flex items-center gap-2">
-            Group-Managed Server
-            {server.group && (
-              <Badge variant="secondary" className="font-normal">
-                <Layers className="h-3 w-3 mr-1" />
-                {server.group.name}
-              </Badge>
-            )}
-          </AlertTitle>
-          <AlertDescription>
-            <p>
-              This server is managed by an auto-scaling group. You can use the console, view files, and restart the
-              server, but configuration changes must be made through the{' '}
+        <InlineNotice
+          tone="active"
+          title={
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <span>Group-Managed Server</span>
+              {server.group && (
+                <Tag tone="neutral">
+                  <Layers size={12} strokeWidth={1.5} aria-hidden="true" />
+                  {server.group.name}
+                </Tag>
+              )}
+            </span>
+          }
+          description={
+            <>
+              This server is managed by an auto-scaling group. Configuration changes must be made
+              through{' '}
               {server.groupId ? (
-                <Link href={`/servers?groupId=${server.groupId}`} className="text-primary underline underline-offset-2">
+                <Link
+                  href={`/servers?groupId=${server.groupId}`}
+                  className="text-[var(--ae-accent)] underline underline-offset-2"
+                >
                   group settings
                 </Link>
               ) : (
                 'group settings'
               )}
-              . Files are temporary and will be reset when the server is destroyed.
-            </p>
-          </AlertDescription>
-        </Alert>
+              . Files are temporary and reset when recycled
+            </>
+          }
+        />
       )}
 
-      {/* Header */}
-      <div className="space-y-3">
-        <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-          <Link href="/servers" className="hover:text-foreground">Servers</Link>
-          <ChevronRight className="h-3.5 w-3.5 shrink-0" />
-          <span className="text-foreground font-medium truncate">{server.name}</span>
-        </div>
+      {/* Server Detail Header */}
+      <div className="space-y-2.5">
+        <nav
+          aria-label="Breadcrumb"
+          className="flex items-center gap-1.5 text-[0.75rem] text-[var(--ae-text-muted)]"
+        >
+          <Link
+            href="/servers"
+            className="transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
+          >
+            Servers
+          </Link>
+          <ChevronRight size={12} strokeWidth={1.5} aria-hidden="true" />
+          <span className="truncate font-mono font-medium text-[var(--ae-text-primary)]">
+            {server.name}
+          </span>
+        </nav>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-2xl font-semibold tracking-tight truncate">{server.name}</h1>
-              <Badge variant={serverStatusBadgeVariant(displayStatus, displayRaw)}>
-                {statusLabel}
-              </Badge>
-              {server.software != null && (
-                <Badge variant="outline">{getServerSoftwareLabel(server.software)}</Badge>
-              )}
-              {server.version ? (
-                <Badge variant="secondary">{server.version}</Badge>
+          <div className="min-w-0 space-y-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="truncate font-mono text-[var(--ae-type-title)] font-medium leading-tight tracking-[-0.015em] text-[var(--ae-text-primary)]">
+                {server.name}
+              </h1>
+              <StatusMark variant="tag" tone={statusVisual.markTone} label={statusLabel} />
+              {runtimeLabel ? (
+                <span className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                  {runtimeLabel}
+                </span>
               ) : null}
             </div>
-            <ResourceTagEditor
-              resourceType="servers"
-              resourceId={serverId}
-              canEdit={canEditTags}
-            />
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-              <span className="inline-flex items-center gap-1 text-[13px] tabular-nums text-foreground/90">
+
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+              <span className="font-mono tabular-nums text-[var(--ae-text-primary)]">
+                {playerCount} / {server.maxPlayers || 20}{' '}
+                <span className="font-sans text-[var(--ae-text-muted)]">players</span>
+              </span>
+              <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
+                ·
+              </span>
+              <span className="font-mono tabular-nums text-[var(--ae-text-primary)]">
+                {memoryDisplay}{' '}
+                <span className="font-sans text-[var(--ae-text-muted)]">memory</span>
+              </span>
+              {tpsValue && (
+                <>
+                  <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
+                    ·
+                  </span>
+                  <span className="font-mono tabular-nums text-[var(--ae-text-primary)]">
+                    {tpsValue}
+                  </span>
+                </>
+              )}
+              {msptValue && (
+                <>
+                  <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
+                    ·
+                  </span>
+                  <span className="font-mono tabular-nums text-[var(--ae-text-primary)]">
+                    {msptValue}
+                  </span>
+                </>
+              )}
+              <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
+                ·
+              </span>
+              <span className="inline-flex items-center gap-1 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-primary)]">
                 {connectionAddress}
-                <CopyButton value={connectionAddress} label="Copy address" />
+                <InlineCopyButton value={connectionAddress} label="Copy address" />
               </span>
-              <span className="hidden sm:inline text-border" aria-hidden>
-                |
-              </span>
-              <span>
-                {server.type != null ? getServerTypeLabel(server.type) : '-'}
-              </span>
-              <span>
-                {playerCount}/{server.maxPlayers || 20} players
-              </span>
-              <span>{memoryDisplay}</span>
-              {server.template?.name ? <span>{server.template.name}</span> : null}
               {server.nodeId ? (
-                <Link href={`/nodes/${server.nodeId}`} className="hover:text-foreground underline-offset-2 hover:underline">
-                  Node
-                </Link>
+                <>
+                  <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
+                    ·
+                  </span>
+                  <Link
+                    href={`/nodes/${server.nodeId}`}
+                    className="font-mono text-[0.75rem] text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] hover:underline"
+                  >
+                    {server.nodeName || 'Node'}
+                  </Link>
+                </>
+              ) : null}
+              {server.type != null ? (
+                <>
+                  <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
+                    ·
+                  </span>
+                  <span className="text-[0.75rem] text-[var(--ae-text-muted)]">
+                    {getServerTypeLabel(server.type)}
+                  </span>
+                </>
+              ) : null}
+              {server.template?.name ? (
+                <>
+                  <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
+                    ·
+                  </span>
+                  <span className="text-[0.75rem] text-[var(--ae-text-muted)]">
+                    {server.template.name}
+                  </span>
+                </>
               ) : null}
               {displayStatus === ServerStatus.RUNNING && liveStats ? (
-                <span>Up {formatDuration(liveStats.uptime)}</span>
+                <>
+                  <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
+                    ·
+                  </span>
+                  <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                    Up {formatDuration(liveStats.uptime)}
+                  </span>
+                </>
               ) : null}
             </div>
+
+            <ResourceTagEditor resourceType="servers" resourceId={serverId} canEdit={canEditTags} />
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 flex-wrap sm:justify-end">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
             <RefreshButton iconOnly onRefresh={() => refetch()} />
             {renderLifecycleControls({
               isGroupManaged,
@@ -636,122 +845,139 @@ function ServerDetailContent() {
               onAction: (action) => void handleAction(action),
             })}
             {displayStatus === ServerStatus.RUNNING && (
-              <Button
-                variant="outline"
+              <ActionButton
+                variant="secondary"
                 size="sm"
                 disabled={pendingAction !== null}
+                leadingIcon={<LogOut size={14} strokeWidth={1.5} />}
                 onClick={() => setGracefulDialogAction('restart')}
               >
-                <Droplets className="h-4 w-4 mr-1.5" />
-                Graceful Drain
-              </Button>
+                Graceful drain
+              </ActionButton>
             )}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="h-8 w-8"
+
+            <DropdownMenuPrimitive.Root>
+              <DropdownMenuPrimitive.Trigger asChild>
+                <ActionButton
+                  variant="secondary"
+                  size="sm"
+                  className="h-7 w-7 p-0"
                   aria-label="More server actions"
                 >
-                  <MoreHorizontal className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-52">
-                {!isGroupManaged && (
-                  <>
-                    <DropdownMenuItem onClick={() => setEditOpen(true)}>
-                      <Pencil className="h-4 w-4 mr-2" />
-                      Edit server
-                    </DropdownMenuItem>
-                  </>
-                )}
-                {displayStatus === ServerStatus.RUNNING && (
-                  <>
-                    {!isGroupManaged && <DropdownMenuSeparator />}
-                    <DropdownMenuItem onClick={() => setGracefulDialogAction('restart')}>
-                      <Droplets className="h-4 w-4 mr-2" />
-                      Graceful Restart (Drain)
-                    </DropdownMenuItem>
-                    {!isGroupManaged && (
-                      <DropdownMenuItem onClick={() => setGracefulDialogAction('stop')}>
-                        <Droplets className="h-4 w-4 mr-2" />
-                        Graceful Stop (Drain)
-                      </DropdownMenuItem>
-                    )}
-                  </>
-                )}
-                {(displayStatus === ServerStatus.RUNNING || displayStatus === ServerStatus.STOPPING) && (
-                  <>
-                    {(!isGroupManaged || displayStatus === ServerStatus.RUNNING) && <DropdownMenuSeparator />}
-                    <DropdownMenuItem
-                      className="text-destructive focus:text-destructive"
-                      onClick={() => setKillConfirmOpen(true)}
+                  <MoreHorizontal size={15} strokeWidth={1.5} aria-hidden="true" />
+                </ActionButton>
+              </DropdownMenuPrimitive.Trigger>
+              <DropdownMenuPrimitive.Portal>
+                <DropdownMenuPrimitive.Content
+                  align="end"
+                  sideOffset={4}
+                  className={DROPDOWN_CONTENT_CLASS}
+                >
+                  {!isGroupManaged && (
+                    <DropdownMenuPrimitive.Item
+                      className={DROPDOWN_ITEM_CLASS}
+                      onSelect={() => setEditOpen(true)}
                     >
-                      <Skull className="h-4 w-4 mr-2" />
-                      Force kill
-                    </DropdownMenuItem>
-                  </>
-                )}
-                {!isGroupManaged && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => setDeleteOpen(true)}>
-                      <Trash2 className="h-4 w-4 mr-2" />
-                      Delete server
-                    </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
+                      <Pencil size={14} strokeWidth={1.5} aria-hidden="true" />
+                      Edit server
+                    </DropdownMenuPrimitive.Item>
+                  )}
+                  {displayStatus === ServerStatus.RUNNING && (
+                    <>
+                      {!isGroupManaged && (
+                        <DropdownMenuPrimitive.Separator className={DROPDOWN_SEPARATOR_CLASS} />
+                      )}
+                      <DropdownMenuPrimitive.Item
+                        className={DROPDOWN_ITEM_CLASS}
+                        onSelect={() => setGracefulDialogAction('restart')}
+                      >
+                        <LogOut size={14} strokeWidth={1.5} aria-hidden="true" />
+                        Graceful restart (drain)
+                      </DropdownMenuPrimitive.Item>
+                      {!isGroupManaged && (
+                        <DropdownMenuPrimitive.Item
+                          className={DROPDOWN_ITEM_CLASS}
+                          onSelect={() => setGracefulDialogAction('stop')}
+                        >
+                          <LogOut size={14} strokeWidth={1.5} aria-hidden="true" />
+                          Graceful stop (drain)
+                        </DropdownMenuPrimitive.Item>
+                      )}
+                    </>
+                  )}
+                  {(displayStatus === ServerStatus.RUNNING ||
+                    displayStatus === ServerStatus.STOPPING) && (
+                    <>
+                      {(!isGroupManaged || displayStatus === ServerStatus.RUNNING) && (
+                        <DropdownMenuPrimitive.Separator className={DROPDOWN_SEPARATOR_CLASS} />
+                      )}
+                      <DropdownMenuPrimitive.Item
+                        className={cn(
+                          DROPDOWN_ITEM_CLASS,
+                          'border border-[var(--ae-status-fault)]/40 text-[var(--ae-status-fault)]',
+                        )}
+                        onSelect={() => setKillConfirmOpen(true)}
+                      >
+                        <OctagonX size={14} strokeWidth={1.5} aria-hidden="true" />
+                        Force stop
+                      </DropdownMenuPrimitive.Item>
+                    </>
+                  )}
+                  {!isGroupManaged && (
+                    <>
+                      <DropdownMenuPrimitive.Separator className={DROPDOWN_SEPARATOR_CLASS} />
+                      <DropdownMenuPrimitive.Item
+                        className={cn(DROPDOWN_ITEM_CLASS, 'text-[var(--ae-status-fault)]')}
+                        onSelect={() => setDeleteOpen(true)}
+                      >
+                        <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
+                        Delete server
+                      </DropdownMenuPrimitive.Item>
+                    </>
+                  )}
+                </DropdownMenuPrimitive.Content>
+              </DropdownMenuPrimitive.Portal>
+            </DropdownMenuPrimitive.Root>
           </div>
         </div>
       </div>
 
-      {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-3">
-        <TabsList className="h-10 w-full max-w-full justify-start overflow-x-auto sm:w-fit">
-          <TabsTrigger value="console" className="px-3">
-            <Terminal className="h-4 w-4 mr-1.5" />
-            Console
-          </TabsTrigger>
-          <TabsTrigger value="files" className="px-3">
-            <FileCode className="h-4 w-4 mr-1.5" />
-            Files
-          </TabsTrigger>
-          <TabsTrigger value="config" className="px-3">
-            <SlidersHorizontal className="h-4 w-4 mr-1.5" />
-            Config
-          </TabsTrigger>
-          <TabsTrigger value="advanced" className="px-3">
-            <Settings2 className="h-4 w-4 mr-1.5" />
-            Advanced
-          </TabsTrigger>
-          <TabsTrigger value="backups" className="px-3">
-            <Archive className="h-4 w-4 mr-1.5" />
-            Snapshots
-          </TabsTrigger>
-          <TabsTrigger value="metrics" className="px-3">
-            <Gauge className="h-4 w-4 mr-1.5" />
-            Metrics
-          </TabsTrigger>
-          <TabsTrigger value="activity" className="px-3">
-            <ActivitySquare className="h-4 w-4 mr-1.5" />
-            Activity
-          </TabsTrigger>
-          <TabsTrigger value="access" className="px-3">
-            <Shield className="h-4 w-4 mr-1.5" />
-            Access
-          </TabsTrigger>
-          {showProxyTab && (
-            <TabsTrigger value="proxy" className="px-3">
-              <Network className="h-4 w-4 mr-1.5" />
-              Proxy
-            </TabsTrigger>
-          )}
-        </TabsList>
+      {/* Horizontal Tabs with 1px hairline + flush hover-expanding Sightline */}
+      <div className="space-y-4">
+        <div
+          role="tablist"
+          aria-label="Server sections"
+          className="flex items-center gap-5 overflow-x-auto border-b border-[var(--ae-border-subtle)]"
+        >
+          {visibleTabs.map((tabId) => {
+            const active = activeTab === tabId
+            return (
+              <button
+                key={tabId}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(tabId)}
+                className={cn(
+                  'ae-sightline-host relative pb-2.5 pt-1 text-[0.8125rem] font-medium whitespace-nowrap',
+                  'transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                  active
+                    ? 'text-[var(--ae-text-primary)]'
+                    : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
+                )}
+              >
+                {TAB_LABELS[tabId]}
+                {active ? (
+                  <span className="pointer-events-none absolute inset-x-0 bottom-[-1px] flex justify-center">
+                    <Sightline orientation="horizontal" tone="accent" />
+                  </span>
+                ) : null}
+              </button>
+            )
+          })}
+        </div>
 
-        <TabsContent value="console" forceMount className="mt-4 data-[state=inactive]:hidden">
+        <div role="tabpanel" hidden={activeTab !== 'console'}>
           <ConsoleTab
             serverId={serverId}
             serverName={server.name}
@@ -777,76 +1003,98 @@ function ServerDetailContent() {
                 : undefined
             }
           />
-        </TabsContent>
+        </div>
 
-        <TabsContent value="files" className="mt-4">
-          <ServerFilesPanel
-            serverId={serverId}
-            canMutate={canMutateFiles}
-            isGroupManaged={isGroupManaged}
-          />
-        </TabsContent>
+        {activeTab === 'files' && (
+          <div role="tabpanel">
+            <ServerFilesPanel
+              serverId={serverId}
+              canMutate={canMutateFiles}
+              isGroupManaged={isGroupManaged}
+            />
+          </div>
+        )}
 
-        <TabsContent value="config" className="mt-4">
-          <ConfigTab
-            serverId={serverId}
-            software={server.software}
-            isRunning={displayStatus === ServerStatus.RUNNING || displayStatus === ServerStatus.STARTING}
-            behindProxy={behindProxy}
-          />
-        </TabsContent>
+        {activeTab === 'config' && (
+          <div role="tabpanel">
+            <ConfigTab
+              serverId={serverId}
+              software={server.software}
+              isRunning={
+                displayStatus === ServerStatus.RUNNING || displayStatus === ServerStatus.STARTING
+              }
+              behindProxy={behindProxy}
+            />
+          </div>
+        )}
 
-        <TabsContent value="advanced" className="mt-4">
-          <AdvancedTab
-            isGroupManaged={isGroupManaged}
-            groupId={server.groupId}
-            settings={advancedSettings}
-            onSettingsChange={setAdvancedSettings}
-            onSubmit={handleSaveAdvanced}
-            isSaving={isSavingAdvanced}
-          />
-        </TabsContent>
+        {activeTab === 'advanced' && (
+          <div role="tabpanel">
+            <AdvancedTab
+              isGroupManaged={isGroupManaged}
+              groupId={server.groupId}
+              settings={advancedSettings}
+              onSettingsChange={setAdvancedSettings}
+              onSubmit={handleSaveAdvanced}
+              isSaving={isSavingAdvanced}
+            />
+          </div>
+        )}
 
-        <TabsContent value="backups" className="mt-4">
-          <SnapshotsTab serverId={serverId} />
-        </TabsContent>
+        {activeTab === 'backups' && (
+          <div role="tabpanel">
+            <SnapshotsTab serverId={serverId} />
+          </div>
+        )}
 
-        <TabsContent value="metrics" className="mt-4">
-          <MetricsTab
-            serverId={serverId}
-            serverStatus={displayStatus}
-            allocatedMemoryMb={server.memory || 1024}
-            lastBootDurationMs={server.lastBootDurationMs}
-            initialStats={liveStats ?? (server.liveStats ? liveStatsToPoint(server.liveStats) : null)}
-          />
-        </TabsContent>
+        {activeTab === 'metrics' && (
+          <div role="tabpanel">
+            <MetricsTab
+              serverId={serverId}
+              serverStatus={displayStatus}
+              allocatedMemoryMb={server.memory || 1024}
+              lastBootDurationMs={server.lastBootDurationMs}
+              initialStats={
+                liveStats ?? (server.liveStats ? liveStatsToPoint(server.liveStats) : null)
+              }
+            />
+          </div>
+        )}
 
-        <TabsContent value="activity" className="mt-4">
-          <ActivityTab serverId={serverId} />
-        </TabsContent>
+        {activeTab === 'activity' && (
+          <div role="tabpanel">
+            <ActivityTab serverId={serverId} />
+          </div>
+        )}
 
-        <TabsContent value="access" className="mt-4">
-          <AccessTab
-            serverId={serverId}
-            inheritedFromGroup={
-              server.groupId && server.group
-                ? { id: server.groupId, name: server.group.name }
-                : server.groupId
-                  ? { id: server.groupId, name: 'Group' }
-                  : null
-            }
-            isAutoscaledManaged={isGroupManaged}
-          />
-        </TabsContent>
+        {activeTab === 'access' && (
+          <div role="tabpanel">
+            <AccessTab
+              serverId={serverId}
+              inheritedFromGroup={
+                server.groupId && server.group
+                  ? { id: server.groupId, name: server.group.name }
+                  : server.groupId
+                    ? { id: server.groupId, name: 'Group' }
+                    : null
+              }
+              isAutoscaledManaged={isGroupManaged}
+            />
+          </div>
+        )}
 
         {showProxyTab && (
-          <TabsContent value="proxy" forceMount className="mt-4 data-[state=inactive]:hidden">
+          <div role="tabpanel" hidden={activeTab !== 'proxy'}>
             <ProxyTab serverId={serverId} software={server.software} />
-          </TabsContent>
+          </div>
         )}
-      </Tabs>
+      </div>
 
-      <EditServerDialog server={server as unknown as Server} open={editOpen} onOpenChange={setEditOpen} />
+      <EditServerDialog
+        server={server as unknown as Server}
+        open={editOpen}
+        onOpenChange={setEditOpen}
+      />
       <DeleteServerDialog
         server={server as unknown as Server}
         open={deleteOpen}
@@ -867,27 +1115,21 @@ function ServerDetailContent() {
         }}
       />
 
-      <AlertDialog open={killConfirmOpen} onOpenChange={setKillConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogTitle>Force kill server?</AlertDialogTitle>
-          <AlertDialogDescription>
-            This immediately terminates the server process without a graceful shutdown. Use only when stop is stuck.
-          </AlertDialogDescription>
-          <div className="flex gap-3 justify-end pt-4">
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={() => {
-                setKillConfirmOpen(false)
-                void handleAction('kill')
-              }}
-            >
-              Force Kill
-            </AlertDialogAction>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
-
+      <ConfirmModal
+        open={killConfirmOpen}
+        onOpenChange={setKillConfirmOpen}
+        title="Force stop server?"
+        description="This immediately terminates the server process without a graceful shutdown. Use only when stop is stuck"
+        confirmLabel="Force stop"
+        metadata={[
+          { label: 'Server', value: server.name },
+          { label: 'Players', value: `${playerCount}/${server.maxPlayers || 20}` },
+        ]}
+        onConfirm={() => {
+          setKillConfirmOpen(false)
+          void handleAction('kill')
+        }}
+      />
     </div>
   )
 }

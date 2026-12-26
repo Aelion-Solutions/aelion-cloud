@@ -1,15 +1,6 @@
 'use client'
 
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Field, SelectField, SwitchControl } from '@/ui'
 import { cn } from '@/lib/utils'
 import type { ImportantServerPropertyKey } from '@/lib/server-config'
 
@@ -107,30 +98,14 @@ export function PropertyField({ fieldKey, value, behindProxy, onChange }: Proper
 
   if (BOOLEAN_KEYS.has(fieldKey)) {
     return (
-      <div className="flex items-center justify-between gap-4 py-1.5">
-        <div className="min-w-0">
-          <Label
-            htmlFor={`prop-${fieldKey}`}
-            className={cn(
-              'text-sm font-medium',
-              lockedOnlineMode ? 'text-muted-foreground' : 'cursor-pointer',
-            )}
-          >
-            {label}
-          </Label>
-          {(hint || lockedOnlineMode) && (
-            <p className="text-xs text-muted-foreground">
-              {lockedOnlineMode ? 'Locked while behind a proxy' : hint}
-            </p>
-          )}
-        </div>
-        <Switch
-          id={`prop-${fieldKey}`}
-          checked={lockedOnlineMode ? false : value === 'true'}
-          disabled={lockedOnlineMode}
-          onCheckedChange={(checked) => onChange(fieldKey, checked ? 'true' : 'false')}
-        />
-      </div>
+      <SwitchControl
+        id={`prop-${fieldKey}`}
+        label={label}
+        description={lockedOnlineMode ? 'Locked while behind a proxy' : hint}
+        checked={lockedOnlineMode ? false : value === 'true'}
+        disabled={lockedOnlineMode}
+        onCheckedChange={(checked) => onChange(fieldKey, checked ? 'true' : 'false')}
+      />
     )
   }
 
@@ -140,32 +115,31 @@ export function PropertyField({ fieldKey, value, behindProxy, onChange }: Proper
   return (
     <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <div className="min-w-0 sm:max-w-[14rem]">
-        <Label htmlFor={`prop-${fieldKey}`} className="text-sm font-medium">
+        <label
+          htmlFor={`prop-${fieldKey}`}
+          className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]"
+        >
           {label}
-        </Label>
-        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+        </label>
+        {hint && <p className="text-[0.75rem] text-[var(--ae-text-muted)]">{hint}</p>}
       </div>
       <div className={cn('shrink-0', width)}>
         {enums ? (
-          <Select value={value || enums[0]} onValueChange={(v) => onChange(fieldKey, v)}>
-            <SelectTrigger id={`prop-${fieldKey}`} className="h-8 w-full">
-              <SelectValue placeholder={label} />
-            </SelectTrigger>
-            <SelectContent>
-              {enums.map((opt) => (
-                <SelectItem key={opt} value={opt}>
-                  {opt}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <SelectField
+            id={`prop-${fieldKey}`}
+            placeholder={label}
+            value={value || enums[0]}
+            onValueChange={(v) => onChange(fieldKey, v)}
+            options={enums.map((opt) => ({ value: opt, label: opt }))}
+            triggerClassName="h-8 text-[0.8125rem]"
+          />
         ) : (
-          <Input
+          <Field
             id={`prop-${fieldKey}`}
             type={NUMERIC_KEYS.has(fieldKey) ? 'number' : 'text'}
             value={value}
             onChange={(e) => onChange(fieldKey, e.target.value)}
-            className="h-8"
+            className="h-8 text-[0.8125rem]"
           />
         )}
       </div>

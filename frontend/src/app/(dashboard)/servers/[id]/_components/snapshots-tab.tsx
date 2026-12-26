@@ -4,6 +4,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { SnapshotApiItem } from '@/types/api-responses'
 import { snapshotApi, getApiErrorMessage } from '@/lib/api'
+import { formatDateTime } from '@/lib/format-date'
+import { formatError } from '@/lib/format-error'
 import {
   flatToSnapshotForms,
   scheduleFormToFlatPayload,
@@ -11,51 +13,24 @@ import {
   formatOffsiteTargetLabel,
   type SnapshotSettingsRestResponse,
 } from '@/lib/snapshot-settings'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Badge } from '@/components/ui/badge'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+  ActionButton,
+  CheckboxControl,
+  ConfirmModal,
+  Field,
+  SelectField,
+  Sightline,
+  StatusMark,
+  Tag,
+  VantageModal,
+  type StatusTone,
+} from '@/ui'
+import { cn } from '@/lib/utils'
 import {
   Archive,
   RotateCcw,
   Trash2,
   Plus,
-  Clock,
-  Upload,
-  AlertCircle,
-  CheckCircle,
   RefreshCw,
   Settings as SettingsIcon,
 } from 'lucide-react'
@@ -85,19 +60,15 @@ interface SnapshotStatsResponse {
   lastBackup?: string | Date | null
 }
 
+const OFFSITE_PROVIDER_OPTIONS = [
+  { value: 'S3', label: 'Amazon S3' },
+  { value: 'MinIO', label: 'MinIO' },
+] as const
+
 function getSnapshotSizeBytes(snapshot: SnapshotApiItem): number {
-  if (typeof snapshot.size === 'number') {
-    return snapshot.size
-  }
-
-  if (typeof snapshot.sizeBytes === 'bigint') {
-    return Number(snapshot.sizeBytes)
-  }
-
-  if (typeof snapshot.sizeBytes === 'number') {
-    return snapshot.sizeBytes
-  }
-
+  if (typeof snapshot.size === 'number') return snapshot.size
+  if (typeof snapshot.sizeBytes === 'bigint') return Number(snapshot.sizeBytes)
+  if (typeof snapshot.sizeBytes === 'number') return snapshot.sizeBytes
   return 0
 }
 
@@ -113,24 +84,38 @@ function formatSnapshotStatusLabel(status?: string): string {
 
 function canRestoreSnapshotStatus(status?: string): boolean {
   const normalized = (status ?? '').trim().toLowerCase()
-  return normalized !== 'failed' && normalized !== 'corrupted' && normalized !== 'pending' && normalized !== 'in_progress'
+  return (
+    normalized !== 'failed' &&
+    normalized !== 'corrupted' &&
+    normalized !== 'pending' &&
+    normalized !== 'in_progress'
+  )
 }
 
-function getSnapshotStatusVariant(status?: string): 'default' | 'destructive' | 'secondary' {
-  const normalizedStatus = (status ?? '').toLowerCase()
-  if (normalizedStatus === 'failed' || normalizedStatus === 'corrupted') {
-    return 'destructive'
+function getSnapshotStatusTone(status?: string): StatusTone {
+  const normalized = (status ?? '').toLowerCase()
+  if (normalized === 'failed' || normalized === 'corrupted') return 'fault'
+  if (normalized === 'available' || normalized === 'restored' || normalized === 'completed') {
+    return 'live'
   }
-
-  if (
-    normalizedStatus === 'available' ||
-    normalizedStatus === 'restored' ||
-    normalizedStatus === 'completed'
-  ) {
-    return 'default'
+  if (normalized === 'creating' || normalized === 'pending' || normalized === 'in_progress') {
+    return 'active'
   }
+  return 'neutral'
+}
 
-  return 'secondary'
+function formatSnapshotBytes(bytes: number | bigint): string {
+  const value = typeof bytes === 'bigint' ? Number(bytes) : bytes
+  if (value < 1024) return `${value} B`
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
+  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`
+  return `${(value / (1024 * 1024 * 1024)).toFixed(1)} GB`
+}
+
+function formatSnapshotDate(date: string | Date | undefined): string {
+  if (!date) return 'Unknown'
+  const formatted = formatDateTime(date)
+  return formatted === '—' ? 'Unknown' : formatted
 }
 
 export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
@@ -215,7 +200,7 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
     },
     onError: (error: unknown) => {
       toast.error(
-        `Failed to create snapshot: ${getApiErrorMessage(error, 'Failed to create snapshot')}`,
+        `Failed to create snapshot: ${formatError(getApiErrorMessage(error, 'Failed to create snapshot'))}`,
       )
     },
   })
@@ -236,7 +221,7 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
     },
     onError: (error: unknown) => {
       toast.error(
-        `Failed to update settings: ${getApiErrorMessage(error, 'Failed to update settings')}`,
+        `Failed to update settings: ${formatError(getApiErrorMessage(error, 'Failed to update settings'))}`,
       )
     },
   })
@@ -253,68 +238,49 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
     },
     onError: (error: unknown) => {
       toast.error(
-        `Failed to delete snapshot: ${getApiErrorMessage(error, 'Failed to delete snapshot')}`,
+        `Failed to delete snapshot: ${formatError(getApiErrorMessage(error, 'Failed to delete snapshot'))}`,
       )
     },
   })
 
-  const formatBytes = (bytes: number | bigint) => {
-    const value = typeof bytes === 'bigint' ? Number(bytes) : bytes
-    if (value < 1024) return `${value} B`
-    if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
-    if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`
-    return `${(value / (1024 * 1024 * 1024)).toFixed(1)} GB`
-  }
-
-  const formatDate = (date: string | Date | undefined) => {
-    if (!date) return 'Unknown'
-    const parsed = new Date(date)
-    if (Number.isNaN(parsed.getTime())) return 'Unknown'
-    return parsed.toLocaleString()
-  }
-
-  const getOffsiteStatusBadge = (status?: string) => {
+  const getOffsiteStatusMark = (status?: string) => {
     switch ((status ?? '').toLowerCase()) {
       case 'uploaded':
-        return (
-          <Badge className="bg-success/10 text-success border-success/20">
-            <CheckCircle className="h-3 w-3 mr-1" />
-            Uploaded
-          </Badge>
-        )
+        return <StatusMark variant="tag" tone="live" label="Uploaded" />
       case 'pending':
-        return (
-          <Badge className="bg-warning/10 text-warning border-warning/20">
-            <Clock className="h-3 w-3 mr-1" />
-            Pending
-          </Badge>
-        )
+        return <StatusMark variant="tag" tone="warn" label="Pending" />
       case 'failed':
-        return (
-          <Badge className="bg-destructive/10 text-destructive border-destructive/20">
-            <AlertCircle className="h-3 w-3 mr-1" />
-            Failed
-          </Badge>
-        )
+        return <StatusMark variant="tag" tone="fault" label="Failed" />
       default:
-        return <Badge variant="secondary">Not configured</Badge>
+        return <Tag tone="neutral">Not configured</Tag>
     }
   }
 
   const renderSnapshotsList = () => {
     if (snapshotsLoading) {
-      return <p className="py-8 text-center text-sm text-muted-foreground">Loading snapshots…</p>
+      return (
+        <p className="py-8 text-center text-[0.8125rem] text-[var(--ae-text-muted)]">
+          Loading snapshots
+        </p>
+      )
     }
     if (snapshotsError) {
       return (
-        <div className="py-8 text-center space-y-3">
-          <p className="text-sm text-destructive">
-            {getApiErrorMessage(snapshotsErrorObj, 'Failed to load snapshots')}
+        <div className="space-y-3 py-8 text-center">
+          <p className="text-[0.8125rem] text-[var(--ae-status-fault)]">
+            {formatError(
+              getApiErrorMessage(snapshotsErrorObj, 'Failed to load snapshots'),
+              'Failed to load snapshots',
+            )}
           </p>
-          <Button variant="outline" size="sm" onClick={() => void refetchSnapshots()}>
-            <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+          <ActionButton
+            variant="secondary"
+            size="sm"
+            leadingIcon={<RefreshCw size={14} strokeWidth={1.5} />}
+            onClick={() => void refetchSnapshots()}
+          >
             Retry
-          </Button>
+          </ActionButton>
         </div>
       )
     }
@@ -323,500 +289,471 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
         <TabEmpty
           icon={Archive}
           title="No snapshots yet"
-          description="Create your first snapshot or enable scheduled snapshots to get started."
+          description="Create your first snapshot or enable scheduled snapshots to get started"
           action={
-            <Button size="sm" onClick={() => setCreateDialogOpen(true)}>
-              <Plus className="h-3.5 w-3.5 mr-1.5" />
+            <ActionButton
+              variant="primary"
+              size="sm"
+              leadingIcon={<Plus size={14} strokeWidth={1.5} />}
+              onClick={() => setCreateDialogOpen(true)}
+            >
               Create Snapshot
-            </Button>
+            </ActionButton>
           }
         />
       )
     }
     return (
-      <div className="ae-panel overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Created</TableHead>
-              <TableHead>Size</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Offsite</TableHead>
-              <TableHead>Inclusions</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {snapshots.map((snapshot) => {
-              const restorable = canRestoreSnapshotStatus(snapshot.status)
-              return (
-              <TableRow key={snapshot.id}>
-                <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
-                  {formatDate(snapshot.timestamp ?? snapshot.createdAt ?? '')}
-                </TableCell>
-                <TableCell className="text-sm tabular-nums">
-                  {formatBytes(getSnapshotSizeBytes(snapshot))}
-                </TableCell>
-                <TableCell>
-                  <Badge variant={getSnapshotStatusVariant(snapshot.status)}>
-                    {formatSnapshotStatusLabel(snapshot.status)}
-                  </Badge>
-                </TableCell>
-                <TableCell>{getOffsiteStatusBadge(snapshot.offsiteStatus)}</TableCell>
-                <TableCell className="text-sm">
-                  <div className="flex gap-1">
-                    {snapshot.includeWorlds && (
-                      <Badge variant="outline" className="text-xs">
-                        Worlds
-                      </Badge>
-                    )}
-                    {snapshot.includeLogs && (
-                      <Badge variant="outline" className="text-xs">
-                        Logs
-                      </Badge>
-                    )}
-                    {snapshot.includeCache && (
-                      <Badge variant="outline" className="text-xs">
-                        Cache
-                      </Badge>
-                    )}
-                  </div>
-                </TableCell>
-                <TableCell className="text-right">
-                  <div className="flex justify-end gap-1">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-7 w-7 px-0"
-                      aria-label="Restore snapshot"
-                      title={restorable ? 'Restore snapshot' : 'Cannot restore an unavailable or failed snapshot'}
-                      disabled={!restorable}
-                      onClick={() => {
-                        setSelectedSnapshotId(snapshot.id)
-                        setRestoreDialogOpen(true)
-                      }}
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 w-7 px-0"
-                      aria-label="Delete snapshot"
-                      title="Delete snapshot"
-                      onClick={() => setDeleteConfirmId(snapshot.id)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-              )
-            })}
-          </TableBody>
-        </Table>
+      <div className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]">
+                <th className="px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                  Created
+                </th>
+                <th className="px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                  Size
+                </th>
+                <th className="px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                  Status
+                </th>
+                <th className="px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                  Offsite
+                </th>
+                <th className="px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                  Inclusions
+                </th>
+                <th className="px-4 py-2 text-right text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--ae-border-subtle)]">
+              {snapshots.map((snapshot) => {
+                const restorable = canRestoreSnapshotStatus(snapshot.status)
+                return (
+                  <tr
+                    key={snapshot.id}
+                    className="transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]"
+                  >
+                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                      {formatSnapshotDate(snapshot.timestamp ?? snapshot.createdAt ?? '')}
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-[0.8125rem] tabular-nums text-[var(--ae-text-primary)]">
+                      {formatSnapshotBytes(getSnapshotSizeBytes(snapshot))}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <StatusMark
+                        variant="tag"
+                        tone={getSnapshotStatusTone(snapshot.status)}
+                        label={formatSnapshotStatusLabel(snapshot.status)}
+                      />
+                    </td>
+                    <td className="px-4 py-2.5">{getOffsiteStatusMark(snapshot.offsiteStatus)}</td>
+                    <td className="px-4 py-2.5">
+                      <div className="flex flex-wrap gap-1">
+                        {snapshot.includeWorlds && <Tag tone="neutral">Worlds</Tag>}
+                        {snapshot.includeLogs && <Tag tone="neutral">Logs</Tag>}
+                        {snapshot.includeCache && <Tag tone="neutral">Cache</Tag>}
+                      </div>
+                    </td>
+                    <td className="px-4 py-2.5 text-right">
+                      <div className="inline-flex justify-end gap-1">
+                        <ActionButton
+                          variant="secondary"
+                          size="sm"
+                          className="h-7 w-7 p-0"
+                          aria-label="Restore snapshot"
+                          title={
+                            restorable
+                              ? 'Restore snapshot'
+                              : 'Cannot restore an unavailable or failed snapshot'
+                          }
+                          disabled={!restorable}
+                          onClick={() => {
+                            setSelectedSnapshotId(snapshot.id)
+                            setRestoreDialogOpen(true)
+                          }}
+                        >
+                          <RotateCcw size={14} strokeWidth={1.5} aria-hidden="true" />
+                        </ActionButton>
+                        <ActionButton
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 w-7 p-0"
+                          aria-label="Delete snapshot"
+                          title="Delete snapshot"
+                          onClick={() => setDeleteConfirmId(snapshot.id)}
+                        >
+                          <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
+                        </ActionButton>
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
     )
   }
 
   return (
     <TabShell>
-      <Tabs
-        value={activeTab}
-        onValueChange={(v) => setActiveTab(v as typeof activeTab)}
-        className="gap-0"
-      >
-        <TabToolbar>
-          <TabsList className="h-8">
-            <TabsTrigger value="backups" className="h-7 px-2.5 text-xs">
-              <Archive className="h-3.5 w-3.5 mr-1.5" />
-              Snapshots ({snapshots?.length || 0})
-            </TabsTrigger>
-            <TabsTrigger value="schedule" className="h-7 px-2.5 text-xs">
-              <Clock className="h-3.5 w-3.5 mr-1.5" />
-              Schedule
-            </TabsTrigger>
-            <TabsTrigger value="offsite" className="h-7 px-2.5 text-xs">
-              <Upload className="h-3.5 w-3.5 mr-1.5" />
-              Offsite
-            </TabsTrigger>
-          </TabsList>
-          {activeTab === 'backups' && (
-            <Button
-              size="sm"
-              className="h-7"
-              onClick={() => setCreateDialogOpen(true)}
-              disabled={createSnapshotMutation.isPending}
-            >
-              <Plus className="h-3.5 w-3.5 mr-1.5" />
-              {createSnapshotMutation.isPending ? 'Creating…' : 'Create'}
-            </Button>
-          )}
-        </TabToolbar>
-
-        <TabsContent value="backups" className="mt-0">
-          <TabBody className="space-y-3 pt-3">
-            <div className="flex divide-x divide-border/60 rounded-md border border-border/70 text-sm">
-              <div className="flex-1 px-3 py-2">
-                <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                  Snapshots
-                </p>
-                <p className="font-semibold tabular-nums">{snapshots?.length || 0}</p>
-              </div>
-              <div className="flex-1 px-3 py-2">
-                <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                  Total size
-                </p>
-                <p className="font-semibold tabular-nums">{formatBytes(stats?.totalSize || 0)}</p>
-              </div>
-              <div className="flex-1 px-3 py-2">
-                <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                  Last snapshot
-                </p>
-                <p className="truncate font-semibold text-xs sm:text-sm">
-                  {stats?.lastBackup ? formatDate(stats.lastBackup) : 'Never'}
-                </p>
-              </div>
-            </div>
-
-            {renderSnapshotsList()}
-          </TabBody>
-        </TabsContent>
-
-        <TabsContent value="schedule" className="mt-0">
-          {!scheduleEditing ? (
-            <TabBody className="space-y-4 pt-3">
-              <section className="space-y-2.5">
-                <TabSectionTitle>Snapshot schedule</TabSectionTitle>
-                <p className="text-sm text-muted-foreground">
-                  {settings?.scheduleEnabled ? (
-                    <span className="text-success">
-                      Enabled - every {settings.intervalMinutes} minutes
-                    </span>
-                  ) : (
-                    <span className="text-warning">Disabled</span>
-                  )}
-                </p>
-              </section>
-              <Button
-                size="sm"
-                className="h-8"
-                variant="outline"
-                onClick={() => setScheduleEditing(true)}
+      <TabToolbar>
+        <div role="tablist" aria-label="Snapshot sections" className="flex items-center gap-4">
+          {(
+            [
+              { id: 'backups', label: `Snapshots (${snapshots?.length || 0})` },
+              { id: 'schedule', label: 'Schedule' },
+              { id: 'offsite', label: 'Offsite' },
+            ] as const
+          ).map((tab) => {
+            const active = activeTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(tab.id)}
+                className={cn(
+                  'ae-sightline-host relative py-1 text-[0.8125rem] font-medium',
+                  active
+                    ? 'text-[var(--ae-text-primary)]'
+                    : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
+                )}
               >
-                <SettingsIcon className="h-3.5 w-3.5 mr-1.5" />
-                Edit schedule
-              </Button>
-            </TabBody>
-          ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                updateSettingsMutation.mutate()
-              }}
-            >
-              <TabBody className="space-y-4 pt-3">
-                <section className="space-y-2.5">
-                  <TabSectionTitle>Schedule</TabSectionTitle>
-                  <label className="flex items-center gap-2">
-                    <Checkbox
-                      checked={scheduleForm.enabled}
-                      onCheckedChange={(checked) =>
-                        setScheduleForm((prev) => ({ ...prev, enabled: checked as boolean }))
-                      }
-                    />
-                    <span className="text-sm font-medium">Enable scheduled snapshots</span>
-                  </label>
+                {tab.label}
+                {active && (
+                  <span className="pointer-events-none absolute inset-x-0 -bottom-2.5 flex justify-center">
+                    <Sightline orientation="horizontal" tone="accent" />
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </div>
 
-                  {scheduleForm.enabled && (
-                    <div className="space-y-1">
-                      <Label htmlFor="interval" className="text-xs text-muted-foreground">
-                        Interval (minutes)
-                      </Label>
-                      <Input
-                        id="interval"
-                        type="number"
-                        min={SNAPSHOT_INTERVAL_MIN}
-                        max={SNAPSHOT_INTERVAL_MAX}
-                        className="h-8 w-36"
-                        value={scheduleForm.intervalMinutes}
-                        onChange={(e) =>
-                          setScheduleForm((prev) => ({
-                            ...prev,
-                            intervalMinutes: Math.max(
-                              SNAPSHOT_INTERVAL_MIN,
-                              Number.parseInt(e.target.value, 10) || SNAPSHOT_INTERVAL_MIN,
-                            ),
-                          }))
-                        }
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        {SNAPSHOT_INTERVAL_MIN}–{SNAPSHOT_INTERVAL_MAX} min (5 min to 7 days)
-                      </p>
-                    </div>
-                  )}
-                </section>
+        {activeTab === 'backups' && (
+          <ActionButton
+            variant="primary"
+            size="sm"
+            leadingIcon={<Plus size={14} strokeWidth={1.5} />}
+            onClick={() => setCreateDialogOpen(true)}
+            disabled={createSnapshotMutation.isPending}
+          >
+            {createSnapshotMutation.isPending ? 'Creating' : 'Create'}
+          </ActionButton>
+        )}
+      </TabToolbar>
+
+      {activeTab === 'backups' && (
+        <TabBody className="space-y-4 pt-4">
+          <div className="grid grid-cols-3 divide-x divide-[var(--ae-border-subtle)] rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]">
+            <div className="px-3.5 py-2.5">
+              <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Snapshots</p>
+              <p className="mt-0.5 font-mono text-[0.9375rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
+                {snapshots?.length || 0}
+              </p>
+            </div>
+            <div className="px-3.5 py-2.5">
+              <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Total size</p>
+              <p className="mt-0.5 font-mono text-[0.9375rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
+                {formatSnapshotBytes(stats?.totalSize || 0)}
+              </p>
+            </div>
+            <div className="px-3.5 py-2.5">
+              <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Last snapshot</p>
+              <p className="mt-0.5 truncate font-mono text-[0.8125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
+                {stats?.lastBackup ? formatSnapshotDate(stats.lastBackup) : 'Never'}
+              </p>
+            </div>
+          </div>
+
+          {renderSnapshotsList()}
+        </TabBody>
+      )}
+
+      {activeTab === 'schedule' &&
+        (!scheduleEditing ? (
+          <TabBody className="space-y-4 pt-4">
+            <section className="space-y-2">
+              <TabSectionTitle>Snapshot schedule</TabSectionTitle>
+              <p className="text-[0.875rem] text-[var(--ae-text-secondary)]">
+                {settings?.scheduleEnabled ? (
+                  <span className="text-[var(--ae-status-live)]">
+                    Enabled - every {settings.intervalMinutes} minutes
+                  </span>
+                ) : (
+                  <span className="text-[var(--ae-status-warn)]">Disabled</span>
+                )}
+              </p>
+            </section>
+            <ActionButton
+              variant="secondary"
+              size="sm"
+              leadingIcon={<SettingsIcon size={14} strokeWidth={1.5} />}
+              onClick={() => setScheduleEditing(true)}
+            >
+              Edit schedule
+            </ActionButton>
+          </TabBody>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              updateSettingsMutation.mutate()
+            }}
+          >
+            <TabBody className="space-y-4 pt-4">
+              <section className="space-y-3">
+                <TabSectionTitle>Schedule</TabSectionTitle>
+                <CheckboxControl
+                  label="Enable scheduled snapshots"
+                  checked={scheduleForm.enabled}
+                  onCheckedChange={(checked) =>
+                    setScheduleForm((prev) => ({ ...prev, enabled: checked === true }))
+                  }
+                />
 
                 {scheduleForm.enabled && (
-                  <section className="space-y-2.5">
-                    <TabSectionTitle>Include in snapshot</TabSectionTitle>
-                    <div className="flex flex-wrap gap-4">
-                      <label className="flex items-center gap-2">
-                        <Checkbox
-                          checked={scheduleForm.includeWorlds}
-                          onCheckedChange={(checked) =>
-                            setScheduleForm((prev) => ({
-                              ...prev,
-                              includeWorlds: checked as boolean,
-                            }))
-                          }
-                        />
-                        <span className="text-sm">Worlds</span>
-                      </label>
-                      <label className="flex items-center gap-2">
-                        <Checkbox
-                          checked={scheduleForm.includeLogs}
-                          onCheckedChange={(checked) =>
-                            setScheduleForm((prev) => ({
-                              ...prev,
-                              includeLogs: checked as boolean,
-                            }))
-                          }
-                        />
-                        <span className="text-sm">Logs</span>
-                      </label>
-                      <label className="flex items-center gap-2">
-                        <Checkbox
-                          checked={scheduleForm.includeCache}
-                          onCheckedChange={(checked) =>
-                            setScheduleForm((prev) => ({
-                              ...prev,
-                              includeCache: checked as boolean,
-                            }))
-                          }
-                        />
-                        <span className="text-sm">Cache</span>
-                      </label>
-                    </div>
-                  </section>
+                  <Field
+                    id="interval"
+                    label="Interval (minutes)"
+                    hint={`${SNAPSHOT_INTERVAL_MIN}–${SNAPSHOT_INTERVAL_MAX} min (5 min to 7 days)`}
+                    type="number"
+                    min={SNAPSHOT_INTERVAL_MIN}
+                    max={SNAPSHOT_INTERVAL_MAX}
+                    wrapperClassName="max-w-xs"
+                    value={scheduleForm.intervalMinutes}
+                    onChange={(e) =>
+                      setScheduleForm((prev) => ({
+                        ...prev,
+                        intervalMinutes: Math.max(
+                          SNAPSHOT_INTERVAL_MIN,
+                          Number.parseInt(e.target.value, 10) || SNAPSHOT_INTERVAL_MIN,
+                        ),
+                      }))
+                    }
+                  />
                 )}
-              </TabBody>
-              <TabFooter>
-                <div className="flex gap-2">
-                  <Button
-                    type="submit"
-                    size="sm"
-                    className="h-8"
-                    disabled={updateSettingsMutation.isPending}
-                  >
-                    {updateSettingsMutation.isPending ? 'Saving…' : 'Save'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8"
-                    onClick={() => setScheduleEditing(false)}
-                    disabled={updateSettingsMutation.isPending}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </TabFooter>
-            </form>
-          )}
-        </TabsContent>
-
-        <TabsContent value="offsite" className="mt-0">
-          {!offsiteEditing ? (
-            <TabBody className="space-y-4 pt-3">
-              <section className="space-y-2.5">
-                <TabSectionTitle>Offsite storage</TabSectionTitle>
-                <p className="text-sm text-muted-foreground">
-                  {settings?.offsiteEnabled ? (
-                    <span className="text-success">
-                      Enabled -{' '}
-                      {formatOffsiteTargetLabel(
-                        true,
-                        settings.offsiteTarget,
-                        typeof settings.offsiteConfig?.bucket === 'string'
-                          ? settings.offsiteConfig.bucket
-                          : undefined,
-                      )}
-                    </span>
-                  ) : (
-                    <span className="text-warning">Disabled</span>
-                  )}
-                </p>
               </section>
-              <Button
-                size="sm"
-                className="h-8"
-                variant="outline"
-                onClick={() => setOffsiteEditing(true)}
-              >
-                <SettingsIcon className="h-3.5 w-3.5 mr-1.5" />
-                Configure
-              </Button>
-            </TabBody>
-          ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                updateSettingsMutation.mutate()
-              }}
-            >
-              <TabBody className="space-y-4 pt-3">
+
+              {scheduleForm.enabled && (
                 <section className="space-y-2.5">
-                  <TabSectionTitle>Offsite uploads</TabSectionTitle>
-                  <label className="flex items-center gap-2">
-                    <Checkbox
-                      checked={offsiteForm.enabled}
+                  <TabSectionTitle>Include in snapshot</TabSectionTitle>
+                  <div className="flex flex-wrap gap-5">
+                    <CheckboxControl
+                      label="Worlds"
+                      checked={scheduleForm.includeWorlds}
                       onCheckedChange={(checked) =>
-                        setOffsiteForm((prev) => ({ ...prev, enabled: checked as boolean }))
+                        setScheduleForm((prev) => ({ ...prev, includeWorlds: checked === true }))
                       }
                     />
-                    <span className="text-sm font-medium">Enable offsite backup uploads</span>
-                  </label>
+                    <CheckboxControl
+                      label="Logs"
+                      checked={scheduleForm.includeLogs}
+                      onCheckedChange={(checked) =>
+                        setScheduleForm((prev) => ({ ...prev, includeLogs: checked === true }))
+                      }
+                    />
+                    <CheckboxControl
+                      label="Cache"
+                      checked={scheduleForm.includeCache}
+                      onCheckedChange={(checked) =>
+                        setScheduleForm((prev) => ({ ...prev, includeCache: checked === true }))
+                      }
+                    />
+                  </div>
                 </section>
+              )}
+            </TabBody>
+            <TabFooter>
+              <div className="flex gap-2">
+                <ActionButton
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  disabled={updateSettingsMutation.isPending}
+                >
+                  {updateSettingsMutation.isPending ? 'Saving' : 'Save'}
+                </ActionButton>
+                <ActionButton
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setScheduleEditing(false)}
+                  disabled={updateSettingsMutation.isPending}
+                >
+                  Cancel
+                </ActionButton>
+              </div>
+            </TabFooter>
+          </form>
+        ))}
 
-                {offsiteForm.enabled && (
-                  <section className="space-y-3">
-                    <TabSectionTitle>Provider</TabSectionTitle>
-                    <div className="flex flex-wrap gap-3">
-                      <div className="space-y-1">
-                        <Label htmlFor="provider" className="text-xs text-muted-foreground">
-                          Provider
-                        </Label>
-                        <Select
-                          value={offsiteForm.provider}
-                          onValueChange={(value: SnapshotOffsiteFormData['provider']) =>
-                            setOffsiteForm((prev) => ({ ...prev, provider: value }))
-                          }
-                        >
-                          <SelectTrigger id="provider" className="h-8 w-40">
-                            <SelectValue placeholder="Select provider" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="S3">Amazon S3</SelectItem>
-                            <SelectItem value="MinIO">MinIO</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-
-                      {offsiteForm.provider === 'MinIO' && (
-                        <div className="space-y-1">
-                          <Label htmlFor="endpoint" className="text-xs text-muted-foreground">
-                            Endpoint
-                          </Label>
-                          <Input
-                            id="endpoint"
-                            className="h-8 w-56"
-                            placeholder="minio.example.com:9000"
-                            value={offsiteForm.endpoint}
-                            onChange={(e) =>
-                              setOffsiteForm((prev) => ({ ...prev, endpoint: e.target.value }))
-                            }
-                          />
-                        </div>
-                      )}
-
-                      <div className="space-y-1">
-                        <Label htmlFor="bucket" className="text-xs text-muted-foreground">
-                          Bucket
-                        </Label>
-                        <Input
-                          id="bucket"
-                          className="h-8 w-44"
-                          placeholder="my-backups"
-                          value={offsiteForm.bucket}
-                          onChange={(e) =>
-                            setOffsiteForm((prev) => ({ ...prev, bucket: e.target.value }))
-                          }
-                        />
-                      </div>
-
-                      {offsiteForm.provider === 'S3' && (
-                        <div className="space-y-1">
-                          <Label htmlFor="region" className="text-xs text-muted-foreground">
-                            Region
-                          </Label>
-                          <Input
-                            id="region"
-                            className="h-8 w-36"
-                            placeholder="us-east-1"
-                            value={offsiteForm.region}
-                            onChange={(e) =>
-                              setOffsiteForm((prev) => ({ ...prev, region: e.target.value }))
-                            }
-                          />
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap gap-3">
-                      <div className="space-y-1">
-                        <Label htmlFor="accessKey" className="text-xs text-muted-foreground">
-                          Access key ID
-                        </Label>
-                        <Input
-                          id="accessKey"
-                          className="h-8 w-52"
-                          placeholder="AKIA..."
-                          value={offsiteForm.accessKeyId}
-                          onChange={(e) =>
-                            setOffsiteForm((prev) => ({ ...prev, accessKeyId: e.target.value }))
-                          }
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label htmlFor="secretKey" className="text-xs text-muted-foreground">
-                          Secret access key
-                        </Label>
-                        <Input
-                          id="secretKey"
-                          type="password"
-                          className="h-8 w-52"
-                          placeholder="••••••••"
-                          value={offsiteForm.secretAccessKey}
-                          onChange={(e) =>
-                            setOffsiteForm((prev) => ({
-                              ...prev,
-                              secretAccessKey: e.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                    </div>
-                  </section>
+      {activeTab === 'offsite' &&
+        (!offsiteEditing ? (
+          <TabBody className="space-y-4 pt-4">
+            <section className="space-y-2">
+              <TabSectionTitle>Offsite storage</TabSectionTitle>
+              <p className="text-[0.875rem] text-[var(--ae-text-secondary)]">
+                {settings?.offsiteEnabled ? (
+                  <span className="text-[var(--ae-status-live)]">
+                    Enabled -{' '}
+                    {formatOffsiteTargetLabel(
+                      true,
+                      settings.offsiteTarget,
+                      typeof settings.offsiteConfig?.bucket === 'string'
+                        ? settings.offsiteConfig.bucket
+                        : undefined,
+                    )}
+                  </span>
+                ) : (
+                  <span className="text-[var(--ae-status-warn)]">Disabled</span>
                 )}
-              </TabBody>
-              <TabFooter>
-                <div className="flex gap-2">
-                  <Button
-                    type="submit"
-                    size="sm"
-                    className="h-8"
-                    disabled={updateSettingsMutation.isPending}
-                  >
-                    {updateSettingsMutation.isPending ? 'Saving…' : 'Save'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8"
-                    onClick={() => setOffsiteEditing(false)}
-                    disabled={updateSettingsMutation.isPending}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </TabFooter>
-            </form>
-          )}
-        </TabsContent>
-      </Tabs>
+              </p>
+            </section>
+            <ActionButton
+              variant="secondary"
+              size="sm"
+              leadingIcon={<SettingsIcon size={14} strokeWidth={1.5} />}
+              onClick={() => setOffsiteEditing(true)}
+            >
+              Configure
+            </ActionButton>
+          </TabBody>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              updateSettingsMutation.mutate()
+            }}
+          >
+            <TabBody className="space-y-4 pt-4">
+              <section className="space-y-2.5">
+                <TabSectionTitle>Offsite uploads</TabSectionTitle>
+                <CheckboxControl
+                  label="Enable offsite backup uploads"
+                  checked={offsiteForm.enabled}
+                  onCheckedChange={(checked) =>
+                    setOffsiteForm((prev) => ({ ...prev, enabled: checked === true }))
+                  }
+                />
+              </section>
+
+              {offsiteForm.enabled && (
+                <section className="space-y-3">
+                  <TabSectionTitle>Provider</TabSectionTitle>
+                  <div className="flex flex-wrap gap-3">
+                    <SelectField
+                      id="provider"
+                      label="Provider"
+                      placeholder="Select provider"
+                      value={offsiteForm.provider || undefined}
+                      onValueChange={(value) =>
+                        setOffsiteForm((prev) => ({
+                          ...prev,
+                          provider: value as SnapshotOffsiteFormData['provider'],
+                        }))
+                      }
+                      options={OFFSITE_PROVIDER_OPTIONS}
+                      className="w-44"
+                    />
+
+                    {offsiteForm.provider === 'MinIO' && (
+                      <Field
+                        id="endpoint"
+                        label="Endpoint"
+                        wrapperClassName="w-56"
+                        placeholder="minio.example.com:9000"
+                        value={offsiteForm.endpoint}
+                        onChange={(e) =>
+                          setOffsiteForm((prev) => ({ ...prev, endpoint: e.target.value }))
+                        }
+                      />
+                    )}
+
+                    <Field
+                      id="bucket"
+                      label="Bucket"
+                      wrapperClassName="w-48"
+                      placeholder="my-backups"
+                      value={offsiteForm.bucket}
+                      onChange={(e) =>
+                        setOffsiteForm((prev) => ({ ...prev, bucket: e.target.value }))
+                      }
+                    />
+
+                    {offsiteForm.provider === 'S3' && (
+                      <Field
+                        id="region"
+                        label="Region"
+                        wrapperClassName="w-40"
+                        placeholder="us-east-1"
+                        value={offsiteForm.region}
+                        onChange={(e) =>
+                          setOffsiteForm((prev) => ({ ...prev, region: e.target.value }))
+                        }
+                      />
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-3">
+                    <Field
+                      id="accessKey"
+                      label="Access key ID"
+                      wrapperClassName="w-56"
+                      placeholder="AKIAEXAMPLE"
+                      value={offsiteForm.accessKeyId}
+                      onChange={(e) =>
+                        setOffsiteForm((prev) => ({ ...prev, accessKeyId: e.target.value }))
+                      }
+                    />
+                    <Field
+                      id="secretKey"
+                      label="Secret access key"
+                      type="password"
+                      wrapperClassName="w-56"
+                      placeholder="Secret key"
+                      value={offsiteForm.secretAccessKey}
+                      onChange={(e) =>
+                        setOffsiteForm((prev) => ({
+                          ...prev,
+                          secretAccessKey: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                </section>
+              )}
+            </TabBody>
+            <TabFooter>
+              <div className="flex gap-2">
+                <ActionButton
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  disabled={updateSettingsMutation.isPending}
+                >
+                  {updateSettingsMutation.isPending ? 'Saving' : 'Save'}
+                </ActionButton>
+                <ActionButton
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setOffsiteEditing(false)}
+                  disabled={updateSettingsMutation.isPending}
+                >
+                  Cancel
+                </ActionButton>
+              </div>
+            </TabFooter>
+          </form>
+        ))}
 
       {selectedSnapshotId && (
         <RestoreSnapshotDialog
@@ -830,84 +767,76 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
         />
       )}
 
-      <AlertDialog
+      <ConfirmModal
         open={deleteConfirmId !== null}
         onOpenChange={(open) => !open && setDeleteConfirmId(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogTitle>Delete Snapshot?</AlertDialogTitle>
-          <AlertDialogDescription>
-            This action cannot be undone. The snapshot will be permanently deleted.
-          </AlertDialogDescription>
-          <div className="flex gap-3 justify-end pt-4">
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => deleteConfirmId && deleteSnapshotMutation.mutate(deleteConfirmId)}
-              disabled={deleteSnapshotMutation.isPending}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deleteSnapshotMutation.isPending ? 'Deleting...' : 'Delete'}
-            </AlertDialogAction>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
+        title="Delete Snapshot?"
+        description="This action cannot be undone. The snapshot will be permanently deleted"
+        confirmLabel={deleteSnapshotMutation.isPending ? 'Deleting' : 'Delete'}
+        loading={deleteSnapshotMutation.isPending}
+        onConfirm={() => {
+          const targetId = deleteConfirmId
+          setDeleteConfirmId(null)
+          if (targetId) deleteSnapshotMutation.mutate(targetId)
+        }}
+      />
 
-      <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Create Snapshot</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 py-2">
-            <label className="flex items-center gap-3">
-              <Checkbox
-                checked={createOptions.compress}
-                onCheckedChange={(checked) =>
-                  setCreateOptions((p) => ({ ...p, compress: checked === true }))
-                }
-              />
-              <span className="text-sm">Compress archive</span>
-            </label>
-            <label className="flex items-center gap-3">
-              <Checkbox
-                checked={createOptions.includeWorlds}
-                onCheckedChange={(checked) =>
-                  setCreateOptions((p) => ({ ...p, includeWorlds: checked === true }))
-                }
-              />
-              <span className="text-sm">Include worlds</span>
-            </label>
-            <label className="flex items-center gap-3">
-              <Checkbox
-                checked={createOptions.includeLogs}
-                onCheckedChange={(checked) =>
-                  setCreateOptions((p) => ({ ...p, includeLogs: checked === true }))
-                }
-              />
-              <span className="text-sm">Include logs</span>
-            </label>
-            <label className="flex items-center gap-3">
-              <Checkbox
-                checked={createOptions.includeCache}
-                onCheckedChange={(checked) =>
-                  setCreateOptions((p) => ({ ...p, includeCache: checked === true }))
-                }
-              />
-              <span className="text-sm">Include cache</span>
-            </label>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => createSnapshotMutation.mutate()}
-              disabled={createSnapshotMutation.isPending}
+      <VantageModal
+        open={createDialogOpen}
+        onOpenChange={setCreateDialogOpen}
+        size="sm"
+        title="Create Snapshot"
+        footer={
+          <>
+            <ActionButton
+              variant="secondary"
+              size="sm"
+              onClick={() => setCreateDialogOpen(false)}
             >
-              {createSnapshotMutation.isPending ? 'Creating...' : 'Create'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+              Cancel
+            </ActionButton>
+            <ActionButton
+              variant="primary"
+              size="sm"
+              loading={createSnapshotMutation.isPending}
+              onClick={() => createSnapshotMutation.mutate()}
+            >
+              {createSnapshotMutation.isPending ? 'Creating' : 'Create'}
+            </ActionButton>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <CheckboxControl
+            label="Compress archive"
+            checked={createOptions.compress}
+            onCheckedChange={(checked) =>
+              setCreateOptions((p) => ({ ...p, compress: checked === true }))
+            }
+          />
+          <CheckboxControl
+            label="Include worlds"
+            checked={createOptions.includeWorlds}
+            onCheckedChange={(checked) =>
+              setCreateOptions((p) => ({ ...p, includeWorlds: checked === true }))
+            }
+          />
+          <CheckboxControl
+            label="Include logs"
+            checked={createOptions.includeLogs}
+            onCheckedChange={(checked) =>
+              setCreateOptions((p) => ({ ...p, includeLogs: checked === true }))
+            }
+          />
+          <CheckboxControl
+            label="Include cache"
+            checked={createOptions.includeCache}
+            onCheckedChange={(checked) =>
+              setCreateOptions((p) => ({ ...p, includeCache: checked === true }))
+            }
+          />
+        </div>
+      </VantageModal>
     </TabShell>
   )
 }

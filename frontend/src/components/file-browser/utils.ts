@@ -22,17 +22,17 @@ export function getFileIconClass(filename: string): { icon: typeof File; colorCl
   const category = getFileCategory(filename)
   switch (category) {
     case FileCategory.JAR:
-      return { icon: FileCode, colorClass: 'text-orange-500' }
+      return { icon: FileCode, colorClass: 'text-[var(--ae-status-warn)]' }
     case FileCategory.CONFIG:
-      return { icon: FileText, colorClass: 'text-blue-500' }
+      return { icon: FileText, colorClass: 'text-[var(--ae-status-active)]' }
     case FileCategory.ARCHIVE:
-      return { icon: FileArchive, colorClass: 'text-purple-500' }
+      return { icon: FileArchive, colorClass: 'text-[var(--ae-accent)]' }
     case FileCategory.IMAGE:
-      return { icon: FileImage, colorClass: 'text-green-500' }
+      return { icon: FileImage, colorClass: 'text-[var(--ae-status-live)]' }
     case FileCategory.SCRIPT:
-      return { icon: FileCode, colorClass: 'text-yellow-500' }
+      return { icon: FileCode, colorClass: 'text-[var(--ae-text-secondary)]' }
     default:
-      return { icon: File, colorClass: 'text-muted-foreground' }
+      return { icon: File, colorClass: 'text-[var(--ae-text-muted)]' }
   }
 }
 

@@ -7,7 +7,8 @@ import {
   serverSoftwareToJSON,
   type ServerSoftware,
 } from '@aelion/shared'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Sightline } from '@/ui'
+import { cn } from '@/lib/utils'
 import { PropertiesEditor } from './config/properties-editor'
 import { PlayerListEditor } from './config/player-list-editor'
 import { ProxyConfigEditor } from './config/proxy-config-editor'
@@ -66,76 +67,107 @@ export function ConfigTab({ serverId, software, isRunning, behindProxy = false }
 
   return (
     <TabShell>
-      <Tabs value={activePanel} onValueChange={setPanel} className="gap-0">
-        <TabToolbar>
-          <TabsList className="h-8">
-            {panels.map((p) => (
-              <TabsTrigger key={p.value} value={p.value} className="h-7 px-2.5 text-xs">
+      <TabToolbar>
+        <div role="tablist" aria-label="Configuration sections" className="flex items-center gap-4">
+          {panels.map((p) => {
+            const active = activePanel === p.value
+            return (
+              <button
+                key={p.value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setPanel(p.value)}
+                className={cn(
+                  'ae-sightline-host relative py-1 text-[0.8125rem] font-medium',
+                  active
+                    ? 'text-[var(--ae-text-primary)]'
+                    : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
+                )}
+              >
                 {p.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
+                {active && (
+                  <span className="pointer-events-none absolute inset-x-0 -bottom-2.5 flex justify-center">
+                    <Sightline orientation="horizontal" tone="accent" />
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </div>
 
-          <Tabs value={editMode} onValueChange={(value) => setEditMode(value as 'form' | 'raw')}>
-            <TabsList className="h-8">
-              <TabsTrigger value="form" className="h-7 px-2.5 text-xs">
-                Form
-              </TabsTrigger>
-              <TabsTrigger value="raw" className="h-7 px-2.5 text-xs">
-                Raw Editor
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-        </TabToolbar>
+        <div
+          role="tablist"
+          aria-label="Editor mode"
+          className="inline-flex items-center gap-0.5 rounded-[var(--ae-radius-seg)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-0.5"
+        >
+          {(
+            [
+              { value: 'form', label: 'Form' },
+              { value: 'raw', label: 'Raw Editor' },
+            ] as const
+          ).map((mode) => {
+            const active = editMode === mode.value
+            return (
+              <button
+                key={mode.value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setEditMode(mode.value)}
+                className={cn(
+                  'h-6 rounded-[var(--ae-radius-sm)] px-2.5 text-[0.75rem] font-medium',
+                  'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                  active
+                    ? 'bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] shadow-xs'
+                    : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
+                )}
+              >
+                {mode.label}
+              </button>
+            )
+          })}
+        </div>
+      </TabToolbar>
 
-        <TabBody>
-          {isProxy ? (
-            <TabsContent value="proxy" className="mt-0">
-              <ProxyConfigEditor
-                serverId={serverId}
-                software={soft}
-                isRunning={isRunning}
-                editMode={editMode}
-              />
-            </TabsContent>
-          ) : (
-            <>
-              <TabsContent value="properties" className="mt-0">
-                <PropertiesEditor
-                  serverId={serverId}
-                  isRunning={isRunning}
-                  behindProxy={behindProxy}
-                  editMode={editMode}
-                />
-              </TabsContent>
-              <TabsContent value="ops" className="mt-0">
-                <PlayerListEditor
-                  serverId={serverId}
-                  kind="ops"
-                  isRunning={isRunning}
-                  editMode={editMode}
-                />
-              </TabsContent>
-              <TabsContent value="whitelist" className="mt-0">
-                <PlayerListEditor
-                  serverId={serverId}
-                  kind="whitelist"
-                  isRunning={isRunning}
-                  editMode={editMode}
-                />
-              </TabsContent>
-              <TabsContent value="bans" className="mt-0">
-                <PlayerListEditor
-                  serverId={serverId}
-                  kind="banned-players"
-                  isRunning={isRunning}
-                  editMode={editMode}
-                />
-              </TabsContent>
-            </>
-          )}
-        </TabBody>
-      </Tabs>
+      <TabBody>
+        {isProxy ? (
+          <ProxyConfigEditor
+            serverId={serverId}
+            software={soft}
+            isRunning={isRunning}
+            editMode={editMode}
+          />
+        ) : activePanel === 'properties' ? (
+          <PropertiesEditor
+            serverId={serverId}
+            isRunning={isRunning}
+            behindProxy={behindProxy}
+            editMode={editMode}
+          />
+        ) : activePanel === 'ops' ? (
+          <PlayerListEditor
+            serverId={serverId}
+            kind="ops"
+            isRunning={isRunning}
+            editMode={editMode}
+          />
+        ) : activePanel === 'whitelist' ? (
+          <PlayerListEditor
+            serverId={serverId}
+            kind="whitelist"
+            isRunning={isRunning}
+            editMode={editMode}
+          />
+        ) : (
+          <PlayerListEditor
+            serverId={serverId}
+            kind="banned-players"
+            isRunning={isRunning}
+            editMode={editMode}
+          />
+        )}
+      </TabBody>
     </TabShell>
   )
 }

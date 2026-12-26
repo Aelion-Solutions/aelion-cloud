@@ -72,7 +72,7 @@ describe('ServersPage', () => {
 
     await screen.findByText('Lobby')
 
-    fireEvent.change(screen.getByPlaceholderText('Search servers...'), {
+    fireEvent.change(screen.getByPlaceholderText('Filter servers'), {
       target: { value: 'survival' },
     })
 

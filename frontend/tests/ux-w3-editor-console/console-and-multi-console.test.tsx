@@ -99,8 +99,7 @@ describe('Operator-grade ANSI ConsoleTab', () => {
       />,
     )
 
-    // Wave 1 status pill + reconnect banner preserved
-    expect(screen.getByText('Reconnecting…')).toBeInTheDocument()
+    // Degraded stream InlineNotice + Reconnect action (zero redundant Live pill)
     expect(screen.getByText('Stream interrupted')).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: /Reconnect/i })[0]!)
     expect(onReconnect).toHaveBeenCalledTimes(1)

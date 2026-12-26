@@ -1,18 +1,16 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ApiResponse, Server as CloudServer } from '@aelion/shared'
 import { ServerStatus } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { formatError } from '@/lib/format-error'
+import { formatTime } from '@/lib/format-date'
 import { getAnsiSegmentClassName, parseAnsiSegments, stripAnsi } from '@/lib/ansi'
-import {
-  sendConsoleCommand,
-  usePanelSubscription,
-  type ConsoleMessage,
-} from '@/lib/rpc'
+import { sendConsoleCommand, usePanelSubscription, type ConsoleMessage } from '@/lib/rpc'
 import { config } from '@/config'
 import {
   appendTaggedConsoleLine,
@@ -31,15 +29,15 @@ import {
   normalizeServersFromApi,
   type NormalizedServer,
 } from '@/lib/server-normalize'
+import { patchDashboardServerStatus, removeServerFromList } from '@/lib/dashboard-panel-cache'
 import {
-  patchDashboardServerStatus,
-  removeServerFromList,
-} from '@/lib/dashboard-panel-cache'
-import { PageHeader, PanelShell, PanelBody, PanelEmpty } from '@/components/shell'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { ScrollArea } from '@/components/ui/scroll-area'
+  ActionButton,
+  EmptyView,
+  InlineNotice,
+  PageBand,
+  SwitchControl,
+  Tag,
+} from '@/ui'
 import { ForbiddenState, getRequestIdFromError, isForbiddenError } from '@/components/forbidden-state'
 import { cn } from '@/lib/utils'
 import { createDebugHeaders } from '@/lib/debug-request-source'
@@ -48,12 +46,10 @@ import { toast } from 'sonner'
 import {
   ArrowDown,
   ArrowLeft,
+  Check,
   Copy,
   Eraser,
-  Pin,
-  PinOff,
   Search,
-  Send,
   Terminal,
   WrapText,
   X,
@@ -64,14 +60,11 @@ const MAX_MERGED_LINES = 2000
 const SCROLL_BOTTOM_THRESHOLD_PX = 24
 
 const SERVER_PREFIX_COLORS = [
-  'text-sky-400',
-  'text-emerald-400',
-  'text-amber-400',
-  'text-fuchsia-400',
-  'text-cyan-400',
-  'text-rose-400',
-  'text-lime-400',
-  'text-orange-400',
+  'text-[var(--ae-console-info)]',
+  'text-[var(--ae-console-ok)]',
+  'text-[var(--ae-console-warn)]',
+  'text-[var(--ae-accent)]',
+  'text-[var(--ae-console-err)]',
 ]
 
 type StreamState = 'connecting' | 'live' | 'error' | 'missing'
@@ -79,15 +72,15 @@ type StreamState = 'connecting' | 'live' | 'error' | 'missing'
 function getBaseLineColorClass(type: ConsoleMessage['type']): string {
   switch (type) {
     case 'error':
-      return 'text-red-400'
+      return 'text-[var(--ae-console-err)]'
     case 'warn':
-      return 'text-amber-300'
+      return 'text-[var(--ae-console-warn)]'
     case 'command':
-      return 'text-sky-400'
+      return 'text-[var(--ae-console-info)]'
     case 'system':
-      return 'text-emerald-400'
+      return 'text-[var(--ae-console-ok)]'
     default:
-      return 'text-zinc-200'
+      return 'text-[var(--ae-console-text)]'
   }
 }
 
@@ -150,13 +143,14 @@ export function MultiConsoleContent() {
   const [command, setCommand] = useState('')
   const [autoScroll, setAutoScroll] = useState(true)
   const [wrapLines, setWrapLines] = useState(true)
+  const [darkConsole, setDarkConsole] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [focusedServerId, setFocusedServerId] = useState<string | null>(null)
   const [broadcastWhileFocused, setBroadcastWhileFocused] = useState(false)
   const [sending, setSending] = useState(false)
   const [streamStates, setStreamStates] = useState<Record<string, StreamState>>({})
   const seqRef = useRef(0)
-  const consoleAreaRef = useRef<HTMLDivElement>(null)
+  const viewportRef = useRef<HTMLDivElement>(null)
   const programmaticScrollRef = useRef(false)
   const autoScrollRef = useRef(true)
   const truncatedToastShown = useRef(false)
@@ -304,16 +298,13 @@ export function MultiConsoleContent() {
     return focusedMessages.filter((msg) => {
       const clean = stripAnsi(msg.content).toLowerCase()
       return (
-        clean.includes(normalizedQuery) ||
-        msg.serverName.toLowerCase().includes(normalizedQuery)
+        clean.includes(normalizedQuery) || msg.serverName.toLowerCase().includes(normalizedQuery)
       )
     })
   }, [focusedMessages, normalizedQuery])
 
   const scrollToBottom = useCallback(() => {
-    const viewport = consoleAreaRef.current?.querySelector(
-      '[data-slot="scroll-area-viewport"]',
-    ) as HTMLDivElement | null
+    const viewport = viewportRef.current
     if (!viewport) return
     programmaticScrollRef.current = true
     viewport.scrollTop = viewport.scrollHeight
@@ -326,15 +317,12 @@ export function MultiConsoleContent() {
   }, [visibleMessages, autoScroll, focusedServerId, scrollToBottom])
 
   useEffect(() => {
-    const viewport = consoleAreaRef.current?.querySelector(
-      '[data-slot="scroll-area-viewport"]',
-    ) as HTMLDivElement | null
+    const viewport = viewportRef.current
     if (!viewport) return
 
     const handleScroll = () => {
       if (programmaticScrollRef.current) return
-      const distanceFromBottom =
-        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
+      const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
       const atBottom = distanceFromBottom <= SCROLL_BOTTOM_THRESHOLD_PX
       if (!atBottom && autoScrollRef.current) {
         setAutoScroll(false)
@@ -358,7 +346,7 @@ export function MultiConsoleContent() {
     if (visibleMessages.length === 0) return
     const text = visibleMessages
       .map((msg) => {
-        const time = new Date(msg.timestamp).toLocaleTimeString()
+        const time = formatTime(msg.timestamp, { includeSeconds: true })
         const prefix = focusedServerId === null ? ` [${msg.serverName}]` : ''
         return `[${time}]${prefix} ${stripAnsi(msg.content)}`
       })
@@ -373,28 +361,31 @@ export function MultiConsoleContent() {
     }
   }, [visibleMessages, focusedServerId])
 
-  const handleHistory = useCallback((serverId: string, lines: ConsoleMessage[]) => {
-    const serverName = serverNameById.get(serverId) || serverId
-    const startSeq = seqRef.current
-    seqRef.current += lines.length
-    setMessages((prev) => replaceServerConsoleHistory(prev, serverId, serverName, lines, startSeq))
-    setStreamStates((prev) => ({ ...prev, [serverId]: 'live' }))
-  }, [serverNameById])
+  const handleHistory = useCallback(
+    (serverId: string, lines: ConsoleMessage[]) => {
+      const serverName = serverNameById.get(serverId) || serverId
+      const startSeq = seqRef.current
+      seqRef.current += lines.length
+      setMessages((prev) =>
+        replaceServerConsoleHistory(prev, serverId, serverName, lines, startSeq),
+      )
+      setStreamStates((prev) => ({ ...prev, [serverId]: 'live' }))
+    },
+    [serverNameById],
+  )
 
-  const handleOutput = useCallback((serverId: string, line: ConsoleMessage) => {
-    const serverName = serverNameById.get(serverId) || serverId
-    const seq = seqRef.current
-    seqRef.current += 1
-    setMessages((prev) => appendTaggedConsoleLine(
-      prev,
-      serverId,
-      serverName,
-      line,
-      seq,
-      MAX_MERGED_LINES,
-    ))
-    setStreamStates((prev) => ({ ...prev, [serverId]: 'live' }))
-  }, [serverNameById])
+  const handleOutput = useCallback(
+    (serverId: string, line: ConsoleMessage) => {
+      const serverName = serverNameById.get(serverId) || serverId
+      const seq = seqRef.current
+      seqRef.current += 1
+      setMessages((prev) =>
+        appendTaggedConsoleLine(prev, serverId, serverName, line, seq, MAX_MERGED_LINES),
+      )
+      setStreamStates((prev) => ({ ...prev, [serverId]: 'live' }))
+    },
+    [serverNameById],
+  )
 
   const handleStreamError = useCallback((serverId: string, streamError: unknown) => {
     setStreamStates((prev) => ({ ...prev, [serverId]: 'error' }))
@@ -409,9 +400,8 @@ export function MultiConsoleContent() {
     (server) => getServerDisplayStatus(server) !== ServerStatus.RUNNING,
   ).length
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault()
-    const commandText = command.trim()
+  const dispatchCommand = async (raw: string) => {
+    const commandText = raw.trim()
     if (!commandText || sending) return
     if (commandTargets.length === 0) {
       toast.error(
@@ -443,7 +433,7 @@ export function MultiConsoleContent() {
     if (isForbiddenError(error)) {
       return (
         <div className="space-y-4">
-          <PageHeader title="Multi Console" description="Run one command on multiple servers" />
+          <PageBand title="Multi Console" description="Run one command on multiple servers" />
           <ForbiddenState
             resource="Servers"
             requestId={getRequestIdFromError(error)}
@@ -454,21 +444,20 @@ export function MultiConsoleContent() {
     }
     return (
       <div className="space-y-4">
-        <PageHeader title="Multi Console" description="Run one command on multiple servers" />
-        <PanelShell>
-          <PanelBody>
-            <PanelEmpty
-              icon={Terminal}
-              title="Failed to load servers"
-              description={getApiErrorMessage(error, 'Unable to load servers')}
-              action={
-                <Button type="button" variant="outline" onClick={() => router.push('/servers')}>
-                  Back to servers
-                </Button>
-              }
-            />
-          </PanelBody>
-        </PanelShell>
+        <PageBand title="Multi Console" description="Run one command on multiple servers" />
+        <EmptyView
+          icon={Terminal}
+          title="Failed to load servers"
+          description={formatError(
+            getApiErrorMessage(error, 'Unable to load servers'),
+            'Unable to load servers',
+          )}
+          action={
+            <ActionButton type="button" variant="secondary" onClick={() => router.push('/servers')}>
+              Back to servers
+            </ActionButton>
+          }
+        />
       </div>
     )
   }
@@ -476,21 +465,17 @@ export function MultiConsoleContent() {
   if (!isLoading && requestedIds.length === 0) {
     return (
       <div className="space-y-4">
-        <PageHeader title="Multi Console" description="Run one command on multiple servers" />
-        <PanelShell>
-          <PanelBody>
-            <PanelEmpty
-              icon={Terminal}
-              title="No servers selected"
-              description="Select one or more running servers on the Servers page, then open Multi Console."
-              action={
-                <Button asChild>
-                  <Link href="/servers">Go to servers</Link>
-                </Button>
-              }
-            />
-          </PanelBody>
-        </PanelShell>
+        <PageBand title="Multi Console" description="Run one command on multiple servers" />
+        <EmptyView
+          icon={Terminal}
+          title="No servers selected"
+          description="Select one or more running servers on the Servers page, then open Multi Console"
+          action={
+            <ActionButton variant="primary" asChild>
+              <Link href="/servers">Go to servers</Link>
+            </ActionButton>
+          }
+        />
       </div>
     )
   }
@@ -502,16 +487,16 @@ export function MultiConsoleContent() {
   let commandPlaceholder = 'No running servers selected'
   if (commandTargets.length > 0) {
     if (isFocusedSingleTarget) {
-      commandPlaceholder = `Enter command… (send to ${focusedServerName} only)`
+      commandPlaceholder = `Send command to ${focusedServerName}`
     } else {
-      commandPlaceholder = `Enter command… (broadcast to ${commandTargets.length} server${commandTargets.length === 1 ? '' : 's'})`
+      commandPlaceholder = `Broadcast command to ${commandTargets.length} server${commandTargets.length === 1 ? '' : 's'}`
     }
   } else if (isFocusedSingleTarget) {
     commandPlaceholder = `${focusedServerName} is not running`
   }
 
   return (
-    <div className="space-y-4 page-enter">
+    <div className="space-y-4">
       {selectedServers.map((server) => (
         <ConsoleStreamBridge
           key={server.id}
@@ -522,43 +507,44 @@ export function MultiConsoleContent() {
         />
       ))}
 
-      <PageHeader
+      <PageBand
+        breadcrumbs={[{ label: 'Servers', href: '/servers' }, { label: 'Multi Console' }]}
         title="Multi Console"
         description={`${selectedServers.length} server${selectedServers.length === 1 ? '' : 's'} · ${liveCount} streaming${errorCount ? ` · ${errorCount} errors` : ''}${notRunningCount ? ` · ${notRunningCount} not running` : ''}`}
         actions={
-          <Button variant="outline" asChild>
-            <Link href="/servers">
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              Back to servers
-            </Link>
-          </Button>
+          <ActionButton
+            variant="secondary"
+            size="sm"
+            leadingIcon={<ArrowLeft size={14} strokeWidth={1.5} />}
+            asChild
+          >
+            <Link href="/servers">Back to servers</Link>
+          </ActionButton>
         }
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
+      <div className="flex flex-wrap items-center gap-1.5">
+        <ActionButton
           type="button"
           size="sm"
-          variant={focusedServerId === null ? 'secondary' : 'outline'}
-          className="h-7"
+          variant={focusedServerId === null ? 'primary' : 'secondary'}
           onClick={() => {
             setFocusedServerId(null)
             setBroadcastWhileFocused(false)
           }}
         >
           Merged
-        </Button>
+        </ActionButton>
         {requestedIds.map((id) => {
           const name = serverNameById.get(id) || id
           const state = streamStates[id] || 'connecting'
           const missing = state === 'missing'
           return (
-            <Button
+            <ActionButton
               key={id}
               type="button"
               size="sm"
-              variant={focusedServerId === id ? 'secondary' : 'outline'}
-              className="h-7 gap-1.5"
+              variant={focusedServerId === id ? 'primary' : 'secondary'}
               disabled={missing}
               onClick={() => {
                 setFocusedServerId(id)
@@ -566,132 +552,173 @@ export function MultiConsoleContent() {
               }}
               title={missing ? 'Server no longer available' : name}
             >
-              <span className={cn('font-medium', colorByServerId.get(id))}>{name}</span>
-              <Badge variant="outline" className="text-[10px] px-1 py-0">
+              <span className="font-mono">{name}</span>
+              <Tag tone={missing || state === 'error' ? 'fault' : 'neutral'} className="ml-1">
                 {missing ? 'gone' : state}
-              </Badge>
-            </Button>
+              </Tag>
+            </ActionButton>
           )
         })}
       </div>
 
-      <PanelShell>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
-          <p className="text-sm font-medium">
+      <section
+        aria-label="Multi-server live console"
+        data-slot="console-viewport"
+        data-console-theme={darkConsole ? 'dark' : undefined}
+        className="flex flex-col overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-console)]"
+      >
+        {/* Single 36px ConsoleToolbar */}
+        <div
+          data-slot="console-toolbar"
+          className="flex min-h-9 flex-wrap items-center justify-between gap-2 border-b border-[var(--ae-console-border)] bg-[var(--ae-bg-console-header)] px-3 py-1.5"
+        >
+          <p className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
             {focusedServerId
               ? `Focused: ${serverNameById.get(focusedServerId) || focusedServerId}`
               : 'Merged console feed'}
           </p>
-          <div className="flex items-center gap-1.5 flex-wrap">
+
+          <div className="flex flex-wrap items-center gap-1.5">
             {normalizedQuery && (
-              <span className="text-xs text-muted-foreground tabular-nums">
+              <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
                 {visibleMessages.length} / {focusedMessages.length}
               </span>
             )}
             <div className="relative w-44">
-              <Search className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-              <Input
+              <Search
+                size={13}
+                strokeWidth={1.5}
+                aria-hidden="true"
+                className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--ae-text-muted)]"
+              />
+              <input
+                type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search logs…"
+                placeholder="Filter logs"
                 aria-label="Search console logs"
-                className="h-7 pl-7 pr-7 text-xs font-mono"
+                className="h-7 w-full rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-surface)] pl-7 pr-7 font-mono text-[0.75rem] text-[var(--ae-text-primary)] placeholder:text-[var(--ae-text-placeholder)]"
               />
               {searchQuery && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Clear log search"
-                  className="absolute right-0.5 top-1/2 -translate-y-1/2 h-6 w-6"
-                  onClick={() => setSearchQuery('')}
-                >
-                  <X className="h-3 w-3" />
-                </Button>
-              )}
-            </div>
-            <Button
-              type="button"
-              variant={wrapLines ? 'secondary' : 'outline'}
-              size="sm"
-              className="h-7"
-              aria-pressed={wrapLines}
-              aria-label={wrapLines ? 'Disable line wrap' : 'Enable line wrap'}
-              onClick={() => setWrapLines((prev) => !prev)}
-            >
-              <WrapText className="h-3.5 w-3.5 mr-1.5" />
-              Wrap
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7"
-              aria-label="Copy logs"
-              onClick={() => void handleCopyVisible()}
-              disabled={visibleMessages.length === 0}
-            >
-              <Copy className="h-3.5 w-3.5 mr-1.5" />
-              Copy
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7"
-              onClick={() => setMessages([])}
-              disabled={messages.length === 0}
-            >
-              <Eraser className="h-3.5 w-3.5 mr-1.5" />
-              Clear
-            </Button>
-            <Button
-              type="button"
-              variant={autoScroll ? 'secondary' : 'outline'}
-              size="sm"
-              className="h-7"
-              onClick={() => setAutoScroll((value) => !value)}
-            >
-              {autoScroll ? (
-                <>
-                  <Pin className="h-3.5 w-3.5 mr-1.5" />
-                  Auto-scroll
-                </>
-              ) : (
-                <>
-                  <PinOff className="h-3.5 w-3.5 mr-1.5" />
-                  Manual
-                </>
-              )}
-            </Button>
-          </div>
-        </div>
-
-        <div className="relative">
-          <ScrollArea
-            ref={consoleAreaRef}
-            className="h-[min(32rem,60vh)] w-full border-b border-border/60 bg-zinc-950 text-zinc-100 px-3 py-2 font-mono text-sm"
-          >
-            {isLoading ? (
-              <p className="text-zinc-400 py-2">Loading servers…</p>
-            ) : focusedMessages.length === 0 ? (
-              <p className="text-zinc-400 py-2">
-                {runningTargets.length > 0
-                  ? 'Console is empty. New output will appear here.'
-                  : 'No running servers in this selection. Start servers to stream console output.'}
-              </p>
-            ) : visibleMessages.length === 0 ? (
-              <div className="flex items-center gap-2 py-2 text-zinc-400">
-                <span>No log lines match &ldquo;{searchQuery.trim()}&rdquo;.</span>
-                <Button
+                <ActionButton
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-6 px-2 text-xs text-zinc-200 hover:bg-zinc-800 hover:text-white"
+                  aria-label="Clear log search"
+                  className="absolute right-0.5 top-1/2 h-6 w-6 -translate-y-1/2 p-0"
+                  onClick={() => setSearchQuery('')}
+                >
+                  <X size={12} strokeWidth={1.5} aria-hidden="true" />
+                </ActionButton>
+              )}
+            </div>
+
+            <button
+              type="button"
+              aria-pressed={wrapLines}
+              aria-label={wrapLines ? 'Disable line wrap' : 'Enable line wrap'}
+              onClick={() => setWrapLines((prev) => !prev)}
+              className={cn(
+                'inline-flex h-7 items-center gap-1 rounded-[var(--ae-radius-sm)] border px-2 text-[0.75rem] font-medium',
+                'transition-[background-color,border-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                wrapLines
+                  ? 'border-[var(--ae-border-control)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)]'
+                  : 'border-[var(--ae-border-subtle)] bg-transparent text-[var(--ae-text-secondary)] hover:border-[var(--ae-border-control)]',
+              )}
+            >
+              <WrapText size={13} strokeWidth={1.5} aria-hidden="true" />
+              <span>Wrap</span>
+            </button>
+
+            <ActionButton
+              type="button"
+              variant="secondary"
+              size="sm"
+              aria-label="Copy logs"
+              leadingIcon={<Copy size={13} strokeWidth={1.5} />}
+              onClick={() => void handleCopyVisible()}
+              disabled={visibleMessages.length === 0}
+            >
+              Copy
+            </ActionButton>
+
+            <ActionButton
+              type="button"
+              variant="secondary"
+              size="sm"
+              leadingIcon={<Eraser size={13} strokeWidth={1.5} />}
+              onClick={() => setMessages([])}
+              disabled={messages.length === 0}
+            >
+              Clear
+            </ActionButton>
+
+            <button
+              type="button"
+              aria-pressed={autoScroll}
+              onClick={() => setAutoScroll((value) => !value)}
+              className={cn(
+                'inline-flex h-7 items-center gap-1 rounded-[var(--ae-radius-sm)] border px-2 text-[0.75rem] font-medium',
+                'transition-[background-color,border-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                autoScroll
+                  ? 'border-[var(--ae-border-control)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)]'
+                  : 'border-[var(--ae-border-subtle)] bg-transparent text-[var(--ae-text-secondary)] hover:border-[var(--ae-border-control)]',
+              )}
+            >
+              {autoScroll ? <Check size={12} strokeWidth={1.75} aria-hidden="true" /> : null}
+              <span>{autoScroll ? 'Auto-scroll' : 'Manual'}</span>
+            </button>
+
+            <div className="hidden items-center gap-2 border-l border-[var(--ae-border-subtle)] pl-2 lg:flex">
+              <SwitchControl
+                aria-label="Dark console"
+                checked={darkConsole}
+                onCheckedChange={setDarkConsole}
+              />
+              <span className="text-[0.75rem] text-[var(--ae-text-secondary)]">Dark console</span>
+            </div>
+          </div>
+        </div>
+
+        {errorCount > 0 && (
+          <div className="border-b border-[var(--ae-console-border)] bg-[var(--ae-bg-console-header)] px-3 py-2">
+            <InlineNotice
+              tone="warn"
+              title={`${errorCount} console stream${errorCount === 1 ? '' : 's'} experiencing errors`}
+            />
+          </div>
+        )}
+
+        <div className="relative">
+          <div
+            ref={viewportRef}
+            data-slot="scroll-area-viewport"
+            role="log"
+            aria-live="polite"
+            className={cn(
+              'ae-console-well h-[min(32rem,60vh)] w-full overflow-y-auto px-4 py-3',
+              wrapLines ? 'overflow-x-hidden' : 'overflow-x-auto',
+            )}
+          >
+            {isLoading ? (
+              <p className="py-2 text-[var(--ae-console-ts)]">Loading servers</p>
+            ) : focusedMessages.length === 0 ? (
+              <p className="py-2 text-[var(--ae-console-ts)]">
+                {runningTargets.length > 0
+                  ? 'Console is empty. New output will appear here'
+                  : 'No running servers in this selection. Start servers to stream console output'}
+              </p>
+            ) : visibleMessages.length === 0 ? (
+              <div className="flex items-center gap-2 py-2 text-[var(--ae-console-ts)]">
+                <span>No log lines match &ldquo;{searchQuery.trim()}&rdquo;</span>
+                <ActionButton
+                  type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => setSearchQuery('')}
                 >
                   Clear search
-                </Button>
+                </ActionButton>
               </div>
             ) : (
               visibleMessages.map((msg) => (
@@ -702,11 +729,11 @@ export function MultiConsoleContent() {
                     wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
                   )}
                 >
-                  <span className="text-zinc-500 select-none mr-2">
-                    [{new Date(msg.timestamp).toLocaleTimeString()}]
+                  <span className="mr-2 select-none text-[var(--ae-console-ts)]">
+                    {formatTime(msg.timestamp, { includeSeconds: true })}
                   </span>
                   {focusedServerId === null && (
-                    <span className={cn('mr-2 font-semibold', colorByServerId.get(msg.serverId))}>
+                    <span className={cn('mr-2 font-medium', colorByServerId.get(msg.serverId))}>
                       [{msg.serverName}]
                     </span>
                   )}
@@ -716,78 +743,94 @@ export function MultiConsoleContent() {
                 </div>
               ))
             )}
-          </ScrollArea>
+          </div>
 
           {!autoScroll && visibleMessages.length > 0 && (
-            <Button
+            <ActionButton
               type="button"
               size="sm"
               variant="secondary"
-              className="absolute bottom-3 right-4 z-10 h-7 gap-1.5 shadow-md"
+              leadingIcon={<ArrowDown size={13} strokeWidth={1.5} />}
+              className="absolute bottom-3 right-4 z-10 shadow-md"
               onClick={handleJumpToLatest}
             >
-              <ArrowDown className="h-3.5 w-3.5" />
               Jump to latest
-            </Button>
+            </ActionButton>
           )}
         </div>
 
         {focusedServerId !== null && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-3 py-1.5 text-xs">
-            <span className="text-muted-foreground">Command target:</span>
-            <div className="flex items-center gap-1">
-              <Button
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--ae-console-border)] bg-[var(--ae-bg-console-header)] px-3 py-1.5 text-[0.75rem]">
+            <span className="text-[var(--ae-text-muted)]">Command target</span>
+            <div className="flex items-center gap-1.5">
+              <ActionButton
                 type="button"
                 size="sm"
-                variant={broadcastWhileFocused ? 'outline' : 'secondary'}
-                className="h-6 px-2 text-xs"
+                variant={broadcastWhileFocused ? 'secondary' : 'primary'}
                 onClick={() => setBroadcastWhileFocused(false)}
               >
                 Focused ({focusedServerName})
-              </Button>
-              <Button
+              </ActionButton>
+              <ActionButton
                 type="button"
                 size="sm"
-                variant={broadcastWhileFocused ? 'destructive' : 'outline'}
-                className="h-6 px-2 text-xs"
+                variant={broadcastWhileFocused ? 'danger-outline' : 'secondary'}
                 onClick={() => setBroadcastWhileFocused(true)}
               >
                 Broadcast all ({runningTargets.length})
-              </Button>
+              </ActionButton>
             </div>
           </div>
         )}
 
-        <form onSubmit={(event) => void handleSubmit(event)} className="flex items-center gap-2 px-3 py-2">
-          <Input
-            placeholder={commandPlaceholder}
-            value={command}
-            onChange={(event) => setCommand(event.target.value)}
-            onKeyDown={(event) => {
-              commandHistory.handleKeyDown(event, command, setCommand)
-            }}
-            disabled={commandTargets.length === 0 || sending}
-            className="h-8 font-mono text-sm"
-            autoComplete="off"
-            aria-label="Console command"
-          />
-          <Button
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            void dispatchCommand(command)
+          }}
+          data-slot="console-prompt"
+          className="flex flex-wrap items-center gap-2 border-t border-[var(--ae-console-border)] bg-[var(--ae-bg-console-header)] px-3 py-2"
+        >
+          <div className="flex min-w-[200px] flex-1 items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="select-none font-mono text-[0.875rem] font-medium text-[var(--ae-accent)]"
+            >
+              &gt;
+            </span>
+            <input
+              type="text"
+              placeholder={commandPlaceholder}
+              value={command}
+              onChange={(event) => setCommand(event.target.value)}
+              onKeyDown={(event) => {
+                commandHistory.handleKeyDown(event, command, setCommand)
+              }}
+              disabled={commandTargets.length === 0 || sending}
+              autoComplete="off"
+              aria-label="Console command"
+              className="h-8 w-full bg-transparent font-mono text-[var(--ae-type-console)] text-[var(--ae-console-text)] placeholder:text-[var(--ae-text-placeholder)] focus:outline-none disabled:opacity-50"
+            />
+          </div>
+
+          <ActionButton
             type="submit"
+            variant="primary"
             size="sm"
-            className="h-8 w-8 px-0"
             disabled={commandTargets.length === 0 || sending || !command.trim()}
             aria-label="Send command"
           >
-            <Send className="h-4 w-4" />
-          </Button>
+            Send
+          </ActionButton>
         </form>
-        <p className="px-3 pb-2 text-xs text-muted-foreground">
+
+        <p className="border-t border-[var(--ae-console-border)] bg-[var(--ae-bg-console-header)] px-3 py-1.5 text-[0.75rem] text-[var(--ae-text-muted)]">
           {isFocusedSingleTarget
             ? `Commands send only to ${focusedServerName}. Switch to Broadcast all to send to every running server.`
             : `Broadcast mode: commands fan out to all ${runningTargets.length} running server${runningTargets.length === 1 ? '' : 's'} in this selection.`}
-          {' '}Clear only resets this local view.
+          {' '}Clear only resets this local view
         </p>
-      </PanelShell>
+      </section>
     </div>
   )
 }

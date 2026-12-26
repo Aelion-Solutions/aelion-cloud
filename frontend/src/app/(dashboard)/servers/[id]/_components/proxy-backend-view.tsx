@@ -1,50 +1,28 @@
 'use client'
 
 import { useState } from 'react'
-import Link from 'next/link'
-import { useMutation } from '@tanstack/react-query'
-import type { ApiResponse } from '@aelion/shared'
 import {
   PROXY_RELATION_ROLE_OPTIONS_STRINGS,
   proxyRelationRoleToJSON,
   ProxyRelationRole,
 } from '@aelion/shared'
-import { api, getApiErrorMessage } from '@/lib/api'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { ActionButton, ConfirmModal, Field, SelectField } from '@/ui'
 import { Link2, RefreshCw } from 'lucide-react'
-import { toast } from 'sonner'
 import { TabBody, TabEmpty, TabFooter, TabNotice, TabShell, TabToolbar } from './tab-shell'
 import { RelationEditRow } from './proxy-relation-edit-row'
-import { isRunningOrStarting } from './proxy-tab-helpers'
-import type { ProxyChildrenPayload, ProxyRole, ProxySyncResult, ServerListItem } from './proxy-tab-types'
+import type {
+  ProxyChildrenPayload,
+  ProxyRole,
+  ProxySyncResult,
+  ServerListItem,
+} from './proxy-tab-types'
 
 const DEFAULT_PROXY_ROLE = proxyRelationRoleToJSON(ProxyRelationRole.BACKEND) as ProxyRole
+
+const PROXY_ROLE_OPTIONS = PROXY_RELATION_ROLE_OPTIONS_STRINGS.map((option) => ({
+  value: option,
+  label: option,
+}))
 
 interface ProxyBackendViewProps {
   serverId: string
@@ -92,21 +70,26 @@ export function ProxyBackendView({
     <TabShell>
       <TabToolbar>
         <div>
-          <p className="text-sm font-medium">Backends</p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">Backends</p>
+          <p className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
             {backends.length} registered · {runningEligible} running/starting
           </p>
         </div>
-        <Button
-          variant="destructive"
+        <ActionButton
+          variant="danger-outline"
           size="sm"
-          className="h-7"
+          leadingIcon={
+            <RefreshCw
+              size={14}
+              strokeWidth={1.5}
+              className={resyncPending ? 'animate-spin' : undefined}
+            />
+          }
           onClick={() => setResyncConfirmOpen(true)}
           disabled={resyncPending}
         >
-          <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${resyncPending ? 'animate-spin' : ''}`} />
           Force resync
-        </Button>
+        </ActionButton>
       </TabToolbar>
 
       <TabBody className="space-y-3 pt-3">
@@ -114,133 +97,119 @@ export function ProxyBackendView({
           <TabNotice variant="warning">
             Live backend registry was not applied - Aelion Aero is missing or unreachable. Panel
             relations are saved, but players will not see backends until Aero loads and you Force
-            resync.
+            resync
           </TabNotice>
         )}
 
         <TabNotice>
           Attached backends are pushed to Aelion Aero in memory (including stopped). Only
           running/starting lobby/try roles auto-join. A backend belongs to one proxy. Force resync
-          re-applies the live registry from panel relations.
+          re-applies the live registry from panel relations
         </TabNotice>
 
         {isLoading ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">Loading backends…</p>
+          <p className="py-6 text-center text-[0.8125rem] text-[var(--ae-text-muted)]">
+            Loading backends
+          </p>
         ) : backends.length === 0 ? (
           <TabEmpty
             title="No backends attached"
-            description="Attach a standalone server below, or set proxyServerId on a scale group."
+            description="Attach a standalone server below, or set proxyServerId on a scale group"
           />
         ) : (
-          <div className="ae-panel overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Server</TableHead>
-                  <TableHead>Config name</TableHead>
-                  <TableHead>Role</TableHead>
-                  <TableHead>Address</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {backends.map((row) => (
-                  <RelationEditRow
-                    key={row.id}
-                    row={row}
-                    proxyId={serverId}
-                    onSaved={onRelationSaved}
-                    detachPending={detachPending}
-                    onDetach={() => onDetach(row.childId)}
-                  />
-                ))}
-              </TableBody>
-            </Table>
+          <div className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]">
+                    <th className="px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                      Server
+                    </th>
+                    <th className="px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                      Config name
+                    </th>
+                    <th className="px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                      Role
+                    </th>
+                    <th className="px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                      Address
+                    </th>
+                    <th className="px-4 py-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                      Status
+                    </th>
+                    <th className="px-4 py-2 text-right text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--ae-border-subtle)]">
+                  {backends.map((row) => (
+                    <RelationEditRow
+                      key={row.id}
+                      row={row}
+                      proxyId={serverId}
+                      onSaved={onRelationSaved}
+                      detachPending={detachPending}
+                      onDetach={() => onDetach(row.childId)}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </TabBody>
 
       <TabFooter className="items-end">
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="space-y-1">
-            <p className="text-xs text-muted-foreground">Attach server</p>
-            <Select value={attachChildId || undefined} onValueChange={setAttachChildId}>
-              <SelectTrigger className="h-8 w-56" disabled={attachCandidates.length === 0}>
-                <SelectValue placeholder="Select a non-proxy server" />
-              </SelectTrigger>
-              <SelectContent>
-                {attachCandidates.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <p className="text-xs text-muted-foreground">Config name</p>
-            <Input
-              value={attachConfigName}
-              placeholder="optional"
-              className="h-8 w-36 font-mono text-xs"
-              onChange={(e) => setAttachConfigName(e.target.value)}
-            />
-          </div>
-          <div className="space-y-1">
-            <p className="text-xs text-muted-foreground">Role</p>
-            <Select value={attachRole} onValueChange={(v) => setAttachRole(v as ProxyRole)}>
-              <SelectTrigger className="h-8 w-[110px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {PROXY_RELATION_ROLE_OPTIONS_STRINGS.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {option}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <Button
-            size="sm"
-            className="h-8"
+        <div className="flex flex-wrap items-end gap-2.5">
+          <SelectField
+            label="Attach server"
+            placeholder="Select a non-proxy server"
+            value={attachChildId || undefined}
+            onValueChange={setAttachChildId}
+            disabled={attachCandidates.length === 0}
+            options={attachCandidates.map((s) => ({ value: s.id, label: s.name }))}
+            className="w-56"
+          />
+          <Field
+            label="Config name"
+            value={attachConfigName}
+            placeholder="optional"
+            wrapperClassName="w-36"
+            className="font-mono text-[0.8125rem]"
+            onChange={(e) => setAttachConfigName(e.target.value)}
+          />
+          <SelectField
+            label="Role"
+            value={attachRole}
+            onValueChange={(v) => setAttachRole(v as ProxyRole)}
+            options={PROXY_ROLE_OPTIONS}
+            className="w-32"
+          />
+          <ActionButton
+            variant="primary"
+            size="md"
+            leadingIcon={<Link2 size={14} strokeWidth={1.5} />}
             onClick={handleAttach}
             disabled={!attachChildId || attachPending}
           >
-            <Link2 className="h-3.5 w-3.5 mr-1.5" />
             Attach
-          </Button>
+          </ActionButton>
         </div>
       </TabFooter>
 
-      <AlertDialog open={resyncConfirmOpen} onOpenChange={setResyncConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Force-resync proxy registry?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This re-applies all {backends.length} attached backend
-              {backends.length === 1 ? '' : 's'} to the live in-memory registry via Aelion Aero (
-              {runningEligible} currently running/starting for auto-join). If none are attached, the
-              registry is cleared.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={resyncPending}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              disabled={resyncPending}
-              onClick={(e) => {
-                e.preventDefault()
-                onResync()
-                setResyncConfirmOpen(false)
-              }}
-            >
-              {resyncPending ? 'Resyncing…' : 'Force resync'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmModal
+        open={resyncConfirmOpen}
+        onOpenChange={setResyncConfirmOpen}
+        title="Force-resync proxy registry?"
+        description={`This re-applies all ${backends.length} attached backend${backends.length === 1 ? '' : 's'} to the live in-memory registry via Aelion Aero (${runningEligible} currently running/starting for auto-join). If none are attached, the registry is cleared`}
+        confirmLabel={resyncPending ? 'Resyncing' : 'Force resync'}
+        loading={resyncPending}
+        onConfirm={() => {
+          onResync()
+          setResyncConfirmOpen(false)
+        }}
+      />
     </TabShell>
   )
 }

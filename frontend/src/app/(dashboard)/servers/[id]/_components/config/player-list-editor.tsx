@@ -1,8 +1,6 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { toast } from 'sonner'
 import {
   parsePlayerList,
   playerListFileName,
@@ -90,11 +88,13 @@ export function PlayerListEditor({
   }
 
   if (file.loading) {
-    return <p className="text-sm text-muted-foreground py-8">Loading {filename}…</p>
+    return (
+      <p className="py-8 text-[0.8125rem] text-[var(--ae-text-muted)]">Loading {filename}</p>
+    )
   }
 
   if (file.error) {
-    return <p className="text-sm text-destructive py-8">{file.error}</p>
+    return <p className="py-8 text-[0.8125rem] text-[var(--ae-status-fault)]">{file.error}</p>
   }
 
   return (
