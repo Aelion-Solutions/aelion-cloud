@@ -27,18 +27,20 @@ vi.mock('recharts', () => ({
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="recharts-container">{children}</div>
   ),
-  AreaChart: ({
+  LineChart: ({
     children,
     data,
   }: {
     children: React.ReactNode
     data?: Array<Record<string, unknown>>
   }) => (
-    <div data-testid="recharts-area-chart" data-points={data?.length ?? 0}>
+    <div data-testid="recharts-line-chart" data-points={data?.length ?? 0}>
       {children}
     </div>
   ),
-  Area: () => null,
+  Line: ({ stroke, strokeWidth }: { stroke?: string; strokeWidth?: number }) => (
+    <div data-testid="recharts-line" data-stroke={stroke} data-stroke-width={strokeWidth} />
+  ),
   CartesianGrid: () => null,
   XAxis: () => null,
   YAxis: () => null,
@@ -72,8 +74,9 @@ vi.mock('recharts', () => ({
                 avgCpuPercent: 31.5,
                 totalCpuPercent: 189.0,
                 memoryPercent: 50.0,
-                memoryUsedGb: 16,
-                memoryCapacityGb: 32,
+                memoryUsedBytes: 16 * 1024 * 1024 * 1024,
+                memoryCapacityBytes: 32 * 1024 * 1024 * 1024,
+                memoryUsedGib: 16,
                 avgTps: 19.9,
                 avgMspt: 18.2,
               },
@@ -120,7 +123,7 @@ describe('FleetMetricsPanel', () => {
     ],
   }
 
-  it('fetches fleet metrics, switches metric tabs and time ranges, and renders tooltips', async () => {
+  it('fetches fleet metrics, switches metric tabs and time ranges, and renders tooltips + sr-only table', async () => {
     apiMocks.get.mockImplementation(async (url: string) => {
       if (url.startsWith('/api/metrics/fleet')) {
         return {
@@ -136,21 +139,28 @@ describe('FleetMetricsPanel', () => {
       return { data: { data: null } }
     })
 
-    renderWithProviders(<FleetMetricsPanel />, { queryClient: createFastQueryClient() })
+    const { container } = renderWithProviders(<FleetMetricsPanel />, {
+      queryClient: createFastQueryClient(),
+    })
 
-    expect(await screen.findByText('1m buckets')).toBeInTheDocument()
-    expect(screen.getByTestId('recharts-container')).toBeInTheDocument()
-    expect(screen.getByText(/Peak players:/i)).toBeInTheDocument()
+    expect(await screen.findByTestId('recharts-container')).toBeInTheDocument()
+    expect(screen.getByText(/Peak 42/i)).toBeInTheDocument()
+    expect(screen.getByText(/\+20\.0% vs 24h avg/i)).toBeInTheDocument()
     expect(screen.getByText('Players: 42')).toBeInTheDocument()
+    // Accessible sr-only companion data table is rendered by TelemetryStage
+    expect(container.querySelector('table.sr-only')).not.toBeNull()
+    // Razor 2px Iris trace with zero gradient defs
+    expect(container.querySelector('linearGradient')).toBeNull()
 
     // Switch to Memory & CPU tab
     fireEvent.click(screen.getByRole('tab', { name: /Memory & CPU/i }))
-    expect(screen.getByText(/Latest memory:/i)).toBeInTheDocument()
+    expect(screen.getByText('Latest memory')).toBeInTheDocument()
+    expect(screen.getAllByText(/16\.0 \/ 32\.0 GiB \(50\.0%\)/i).length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText(/Avg CPU: 31\.5%/i)).toBeInTheDocument()
 
-    // Switch to Fleet TPS / MSPT tab
-    fireEvent.click(screen.getByRole('tab', { name: /Fleet TPS \/ MSPT/i }))
-    expect(screen.getByText(/Latest avg TPS:/i)).toBeInTheDocument()
+    // Switch to TPS & MSPT tab
+    fireEvent.click(screen.getByRole('tab', { name: /TPS & MSPT/i }))
+    expect(screen.getByText('Latest avg TPS')).toBeInTheDocument()
     expect(screen.getByText(/Avg TPS: 19\.9/i)).toBeInTheDocument()
 
     // Switch time range to 7d
@@ -158,7 +168,7 @@ describe('FleetMetricsPanel', () => {
     await waitFor(() => {
       expect(apiMocks.get).toHaveBeenCalledWith('/api/metrics/fleet?range=7d')
     })
-    expect(await screen.findByText('1h buckets')).toBeInTheDocument()
+    expect(await screen.findByText(/Min 19\.9 TPS · 1h/i)).toBeInTheDocument()
   })
 
   it('shows clean empty states for <2 samples, missing tick data, 404 errors, and disabled prop', async () => {
@@ -175,7 +185,9 @@ describe('FleetMetricsPanel', () => {
     const { unmount } = renderWithProviders(<FleetMetricsPanel />, {
       queryClient: createFastQueryClient(),
     })
-    expect(await screen.findByText('Not enough fleet metrics yet')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Not enough fleet metrics yet for the last 24h'),
+    ).toBeInTheDocument()
     unmount()
 
     // 404 response -> degrades cleanly
@@ -183,7 +195,9 @@ describe('FleetMetricsPanel', () => {
     const second = renderWithProviders(<FleetMetricsPanel />, {
       queryClient: createFastQueryClient(),
     })
-    expect(await screen.findByText('Not enough fleet metrics yet')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Not enough fleet metrics yet for the last 24h'),
+    ).toBeInTheDocument()
     second.unmount()
 
     // 2 samples without TPS/MSPT -> tick empty notice
@@ -206,16 +220,16 @@ describe('FleetMetricsPanel', () => {
     })
     expect(await screen.findByTestId('recharts-container')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: /Memory & CPU/i }))
-    expect(screen.getByText('Memory (GiB)')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('tab', { name: /Fleet TPS \/ MSPT/i }))
-    expect(screen.getByText('No fleet TPS / MSPT telemetry yet')).toBeInTheDocument()
+    expect(screen.getAllByText('Memory (GiB)').length).toBeGreaterThanOrEqual(1)
+    fireEvent.click(screen.getByRole('tab', { name: /TPS & MSPT/i }))
+    expect(screen.getByText('No fleet TPS or MSPT telemetry yet')).toBeInTheDocument()
     third.unmount()
 
     // Disabled -> renders nothing
     renderWithProviders(<FleetMetricsPanel enabled={false} />, {
       queryClient: createFastQueryClient(),
     })
-    expect(screen.queryByText('Fleet historical trends')).not.toBeInTheDocument()
+    expect(screen.queryByText('Fleet telemetry')).not.toBeInTheDocument()
   })
 })
 
@@ -277,7 +291,7 @@ describe('IncidentStrip', () => {
     await waitFor(() => {
       expect(apiMocks.get).toHaveBeenCalledWith('/api/plugins/inventory')
     })
-    expect(container.querySelector('[role="region"]')).toBeNull()
+    expect(container.querySelector('[data-slot="vigil-strip"]')).toBeNull()
   })
 
   it('renders offline/draining nodes, open heal circuits with inline reset, active rollouts, crashed servers, and plugin drift', async () => {
@@ -357,7 +371,7 @@ describe('IncidentStrip', () => {
       { queryClient },
     )
 
-    expect(await screen.findByRole('region', { name: /Live operational incidents/i })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: /Fleet status triage/i })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /EU-Offline/i })).toHaveAttribute('href', '/nodes/node-off')
     expect(screen.getByRole('link', { name: /US-Draining/i })).toHaveAttribute('href', '/nodes/node-drain')
     expect(screen.getByRole('link', { name: /AP-Maint/i })).toHaveAttribute('href', '/nodes/node-maint')
@@ -370,18 +384,18 @@ describe('IncidentStrip', () => {
     fireEvent.click(driftLink)
     expect(sessionStorage.getItem('settings-tab')).toBe('plugins')
 
-    // Inline Reset Circuit succeeds
-    const resetBtn = screen.getByRole('button', { name: /Reset Circuit/i })
+    // Inline Reset circuit succeeds
+    const resetBtn = screen.getByRole('button', { name: /Reset circuit/i })
     fireEvent.click(resetBtn)
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith('/api/groups/grp-circuit/heal-circuit/reset')
       expect(toastMocks.success).toHaveBeenCalledWith('Heal circuit breaker reset')
     })
 
-    // Second click triggers error toast
+    // Second click triggers formatted error toast
     fireEvent.click(resetBtn)
     await waitFor(() => {
-      expect(toastMocks.error).toHaveBeenCalledWith('Failed to reset heal circuit breaker')
+      expect(toastMocks.error).toHaveBeenCalledWith('Reset failed')
     })
   })
 })

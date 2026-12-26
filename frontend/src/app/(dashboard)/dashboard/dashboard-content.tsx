@@ -2,57 +2,19 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Button } from '@/components/ui/button'
-import { formatRelativeTime } from '@aelion/shared'
-import { api, getApiErrorMessage } from '@/lib/api'
+import { Plus, RefreshCw } from 'lucide-react'
+import { toast } from 'sonner'
+import { ActionButton, InlineNotice, PageBand, SkeletonBlock } from '@/ui'
+import { api } from '@/lib/api'
+import { formatError } from '@/lib/format-error'
 import { getIdempotencyKey } from '@/lib/idempotency'
 import { useAuthStore } from '@/stores/auth'
 import { useConnectionStore } from '@/stores/connection'
 import { hasPermission } from '@/components/layout/navigation-config'
-import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
-import { RefreshButton } from '@/components/refresh-button'
-import { StatusPanel, StatusStrip } from '@/components/overview'
-import {
-  NeedsAttentionList,
-  PageHeader,
-  QuickNav,
-  SectionShell,
-  type AttentionItem,
-} from '@/components/shell'
-import {
-  Table,
-  TableBody,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import {
-  Server,
-  Network,
-  Layers,
-  ArrowRight,
-  Zap,
-  WifiOff,
-  Plus,
-  Activity,
-  Boxes,
-  CheckCircle2,
-} from 'lucide-react'
-import Link from 'next/link'
-import { toast } from 'sonner'
-import {
-  buildAttentionHealthyDetail,
-  buildAttentionItems,
-  buildServersPerNode,
-  buildSoftwareBreakdown,
-  buildStateBreakdown,
-  formatAuditMessage,
-  openAdminTab,
-  rankServerForOverview,
-} from './dashboard-helpers'
-import { DashboardServerRow } from './dashboard-server-row'
-import { DashboardSecondaryColumn } from './dashboard-secondary-column'
+import { CreateServerDialog } from '@/components/dialogs/create-server-dialog'
+import { DashboardActivityPanel } from './dashboard-activity-panel'
+import { DashboardCapacityLedger } from './dashboard-secondary-column'
+import { DashboardServersLedger } from './dashboard-servers-ledger'
 import { FleetMetricsPanel } from './fleet-metrics-panel'
 import { IncidentStrip } from './incident-strip'
 import { useDashboardData } from './use-dashboard-data'
@@ -81,12 +43,8 @@ export default function DashboardContent() {
     canReadServers,
     canCreateServers,
     canReadNodes,
-    canCreateNodes,
     canReadGroups,
     canUpdateGroups,
-    canReadTemplates,
-    canCreateTemplates,
-    canReadUsers,
     canReadJobs,
     canReadAudit,
     canReadPlugins,
@@ -101,7 +59,6 @@ export default function DashboardContent() {
     servers,
     nodes,
     groups,
-    users,
     metrics,
     activeJobs,
     recentFailedJobs,
@@ -111,44 +68,9 @@ export default function DashboardContent() {
     refreshAll,
   } = useDashboardData(permissions)
 
-  const { platformStatus } = metrics
-
-  const attentionItems: AttentionItem[] = useMemo(
-    () =>
-      buildAttentionItems({
-        servers,
-        groups,
-        nodes,
-        jobs: jobsQuery.data,
-        onlineNodes: metrics.onlineNodes,
-        lockedNodes: metrics.lockedNodes,
-        memoryPercent: metrics.memoryPercent,
-        memoryWarningAt: metrics.memoryWarningAt,
-        memoryCriticalAt: metrics.memoryCriticalAt,
-        hostMemory: metrics.hostMemory,
-        diskPercent: metrics.diskPercent,
-        canReadNodes,
-        canReadJobs,
-        canReadGroups,
-      }),
-    [servers, groups, nodes, jobsQuery.data, metrics, canReadNodes, canReadJobs, canReadGroups],
-  )
-
-  const attentionHealthyDetail = useMemo(
-    () =>
-      buildAttentionHealthyDetail(
-        canReadNodes,
-        canReadServers,
-        nodes,
-        servers,
-        canReadGroups,
-        groups,
-      ),
-    [canReadNodes, canReadServers, canReadGroups, nodes, servers, groups],
-  )
-
   const queryClient = useQueryClient()
   const [actionBusyId, setActionBusyId] = useState<string | null>(null)
+  const [createServerOpen, setCreateServerOpen] = useState(false)
 
   const handleServerAction = useCallback(
     async (serverId: string, action: 'start' | 'stop' | 'restart') => {
@@ -161,7 +83,7 @@ export default function DashboardContent() {
         toast.success(`Server ${action} requested`)
         await queryClient.invalidateQueries({ queryKey: ['servers'] })
       } catch (error) {
-        toast.error(getApiErrorMessage(error, `Failed to ${action} server`))
+        toast.error(formatError(error, `Failed to ${action} server`))
       } finally {
         setActionBusyId(null)
       }
@@ -169,280 +91,142 @@ export default function DashboardContent() {
     [queryClient],
   )
 
-  const overviewServers = useMemo(() => {
-    if (!servers?.length) return []
-    return [...servers].sort((a, b) => {
-      const rd = rankServerForOverview(a) - rankServerForOverview(b)
-      if (rd !== 0) return rd
-      return (b.currentPlayers || 0) - (a.currentPlayers || 0)
-    }).slice(0, 10)
-  }, [servers])
-
   const nodeNameById = useMemo(() => {
     const map = new Map<string, string>()
     nodes?.forEach((n) => map.set(n.id, n.name))
     return map
   }, [nodes])
 
-  const softwareBreakdown = useMemo(() => buildSoftwareBreakdown(servers), [servers])
-  const stateBreakdown = useMemo(() => buildStateBreakdown(metrics), [metrics])
-  const serversPerNode = useMemo(
-    () => buildServersPerNode(servers, nodeNameById),
-    [servers, nodeNameById],
-  )
-
-  const quickNavItems = [
-    canReadServers && { href: '/servers', label: 'Servers', icon: Server },
-    canReadNodes && { href: '/nodes', label: 'Nodes', icon: Network },
-    canReadGroups && { href: '/groups', label: 'Game Server Groups', icon: Layers },
-    canReadTemplates && { href: '/templates', label: 'Templates', icon: Zap },
-  ].filter(Boolean) as { href: string; label: string; icon: typeof Server }[]
-
-  const quickActions = [
-    canCreateServers && { href: '/servers', label: 'Create server', icon: Plus },
-    canCreateNodes && { href: '/nodes', label: 'Add node', icon: Network },
-    canCreateTemplates && { href: '/templates', label: 'Create template', icon: Zap },
-    canReadAudit && { href: '/admin', label: 'View activity', icon: Activity, tab: 'logs' },
-    canReadJobs && { href: '/admin', label: 'View jobs', icon: Boxes, tab: 'jobs' },
-  ].filter(Boolean) as {
-    href: string
-    label: string
-    icon: typeof Plus
-    tab?: string
-  }[]
-
-  const stripMetrics = (
-    <>
-      {canReadNodes && nodes?.length ? (
-        <span>
-          {metrics.onlineNodes}/{nodes.length} nodes
-        </span>
-      ) : null}
-      {canReadNodes && metrics.allocatableMemory > 0 ? (
-        <span>{metrics.memoryPercent.toFixed(1)}% allocated</span>
-      ) : null}
-      {canReadNodes && metrics.hostMemory?.usedPercent != null ? (
-        <span>{metrics.hostMemory.usedPercent.toFixed(1)}% host RAM</span>
-      ) : canReadNodes && metrics.hostMemory ? (
-        <span>{metrics.hostMemory.total.toLocaleString()} MB host RAM</span>
-      ) : null}
-      {canReadServers ? <span>{metrics.totalPlayers} players online</span> : null}
-      {canReadServers && metrics.stoppedServers > 0 ? (
-        <span className="text-foreground/45">{metrics.stoppedServers} stopped</span>
-      ) : null}
-    </>
-  )
+  const hasSecondaryActivity = canReadAudit || canReadJobs
+  const showTelemetryStage = canReadServers || canReadNodes
 
   return (
-    <div className="space-y-4">
-      <PageHeader
+    <div className="space-y-5">
+      <PageBand
         title="Dashboard"
-        description="Infrastructure overview and operational signals"
-        actions={<RefreshButton onRefresh={refreshAll} isRefreshing={isRefreshing} />}
+        description="Fleet health, capacity, and live telemetry"
+        actions={
+          <>
+            <ActionButton
+              variant="secondary"
+              size="md"
+              onClick={refreshAll}
+              disabled={isRefreshing}
+              leadingIcon={
+                <RefreshCw
+                  size={16}
+                  strokeWidth={1.5}
+                  className={isRefreshing ? 'animate-spin' : undefined}
+                  aria-hidden="true"
+                />
+              }
+            >
+              Refresh
+            </ActionButton>
+            {canCreateServers ? (
+              <ActionButton
+                variant="primary"
+                size="md"
+                onClick={() => setCreateServerOpen(true)}
+                leadingIcon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
+              >
+                Deploy server
+              </ActionButton>
+            ) : null}
+          </>
+        }
       />
 
-      {quickNavItems.length > 0 ? (
-        <QuickNav items={quickNavItems} className="border-b border-border/60 pb-1" />
-      ) : null}
-
       {isApiOffline ? (
-        <StatusPanel
-          status="offline"
-          size="compact"
+        <InlineNotice
+          tone="fault"
           title="Backend unavailable"
-          description="Cannot reach the API. Statistics may be stale until connection is restored."
-          badge={
-            <Badge variant="secondary" className="shrink-0 gap-1.5">
-              <WifiOff className="h-3.5 w-3.5" />
-              Offline
-            </Badge>
-          }
+          description="Cannot reach the control plane API — statistics may be stale until connection recovers"
         />
       ) : platformLoading ? (
-        <Skeleton className="h-11 w-full rounded-md" />
-      ) : attentionItems.some((i) => i.severity === 'critical') ||
-        platformStatus.stripStatus === 'unhealthy' ? (
-        <StatusPanel
-          status={platformStatus.stripStatus === 'unhealthy' ? 'unhealthy' : 'degraded'}
-          size="compact"
-          title={`Platform - ${platformStatus.label}`}
-          description={platformStatus.issues[0]}
-        />
+        <SkeletonBlock className="h-11 w-full" radius="md" />
       ) : (
-        <StatusStrip
-          status={platformStatus.stripStatus}
-          title={`Platform ${platformStatus.label.toLowerCase()}`}
-          metrics={stripMetrics}
+        <IncidentStrip
+          nodes={nodes}
+          groups={groups}
+          servers={servers}
+          recentFailedJobs={recentFailedJobs}
+          memoryPercent={metrics.memoryPercent}
+          memoryWarningAt={metrics.memoryWarningAt}
+          memoryCriticalAt={metrics.memoryCriticalAt}
+          hostMemory={metrics.hostMemory}
+          diskPercent={metrics.diskPercent}
+          canReadNodes={canReadNodes}
+          canReadGroups={canReadGroups}
+          canUpdateGroups={canUpdateGroups}
+          canReadServers={canReadServers}
+          canReadPlugins={canReadPlugins}
+          canReadJobs={canReadJobs}
         />
       )}
 
-      <IncidentStrip
-        nodes={nodes}
-        groups={groups}
-        servers={servers}
-        canReadNodes={canReadNodes}
-        canReadGroups={canReadGroups}
-        canUpdateGroups={canUpdateGroups}
-        canReadServers={canReadServers}
-        canReadPlugins={canReadPlugins}
-      />
+      {/* 8/4 Focal Telemetry Stage + AllocationLedger */}
+      <div className="grid items-stretch gap-5 lg:grid-cols-12">
+        {showTelemetryStage ? (
+          <div className="flex flex-col lg:col-span-8">
+            <FleetMetricsPanel enabled={showTelemetryStage} className="flex-1" />
+          </div>
+        ) : null}
 
-      <div className="grid items-start gap-4 lg:grid-cols-12">
-        {/* Main column */}
-        <div className="space-y-4 lg:col-span-8">
-          <SectionShell
-            title="Needs attention"
-            contentClassName={attentionItems.length === 0 ? 'px-3 py-2' : undefined}
-          >
-            {attentionItems.length === 0 ? (
-              <div className="flex items-start gap-2 text-sm">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-                <div className="min-w-0">
-                  <p className="font-medium text-foreground">No active issues</p>
-                  <p className="text-xs text-muted-foreground">{attentionHealthyDetail}</p>
-                </div>
-              </div>
-            ) : (
-              <NeedsAttentionList items={attentionItems} />
-            )}
-          </SectionShell>
-
-          <FleetMetricsPanel enabled={canReadServers || canReadNodes} />
-
-          {canReadServers && (
-            <SectionShell
-              title="Server overview"
-              action={
-                <Button variant="ghost" size="sm" className="h-7 text-xs" asChild>
-                  <Link href="/servers" className="gap-1">
-                    View all <ArrowRight className="h-3 w-3" />
-                  </Link>
-                </Button>
-              }
-              contentClassName="p-0"
-            >
-              {serversQuery.isLoading ? (
-                <div className="space-y-2 px-3 py-3">
-                  <Skeleton className="h-8 w-full" />
-                  <Skeleton className="h-8 w-full" />
-                  <Skeleton className="h-8 w-full" />
-                </div>
-              ) : serversQuery.isError ? (
-                <div className="px-3 py-3">
-                  <p className="mb-2 text-sm text-destructive">Failed to load servers</p>
-                  <RefreshButton
-                    onRefresh={() => void serversQuery.refetch()}
-                    isRefreshing={serversQuery.isFetching}
-                    variant="outline"
-                    label="Retry"
-                    size="sm"
-                  />
-                </div>
-              ) : !servers?.length ? (
-                <div className="px-3 py-4 text-center text-sm text-muted-foreground">
-                  <p>No servers yet</p>
-                  {canCreateServers ? (
-                    <Button variant="outline" size="sm" className="mt-2 h-7" asChild>
-                      <Link href="/servers">Create server</Link>
-                    </Button>
-                  ) : null}
-                </div>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-8"></TableHead>
-                      <TableHead>Server</TableHead>
-                      <TableHead>State</TableHead>
-                      <TableHead className="hidden sm:table-cell">Players</TableHead>
-                      <TableHead className="hidden md:table-cell">Memory</TableHead>
-                      <TableHead className="hidden lg:table-cell">Node</TableHead>
-                      <TableHead className="hidden xl:table-cell">Address</TableHead>
-                      <TableHead className="w-24 text-right">
-                        <span className="sr-only">Actions</span>
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {overviewServers.map((server) => (
-                      <DashboardServerRow
-                        key={server.id}
-                        server={server}
-                        nodeNameById={nodeNameById}
-                        actionBusyId={actionBusyId}
-                        onServerAction={handleServerAction}
-                      />
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </SectionShell>
-          )}
-
-          {canReadAudit && (
-            <SectionShell
-              title="Recent activity"
-              action={
-                <Button variant="ghost" size="sm" className="h-7 text-xs" asChild>
-                  <Link
-                    href="/admin"
-                    className="gap-1"
-                    onClick={() => openAdminTab('logs')}
-                  >
-                    View all <ArrowRight className="h-3 w-3" />
-                  </Link>
-                </Button>
-              }
-            >
-              {activityQuery.isLoading ? (
-                <div className="space-y-2">
-                  <Skeleton className="h-5 w-full" />
-                  <Skeleton className="h-5 w-3/4" />
-                  <Skeleton className="h-5 w-5/6" />
-                </div>
-              ) : activityQuery.isError ? (
-                <p className="text-sm text-destructive">Failed to load activity</p>
-              ) : !activityQuery.data?.length ? (
-                <p className="py-1 text-sm text-muted-foreground">No recent audit events</p>
-              ) : (
-                <ul className="divide-y divide-border/60">
-                  {activityQuery.data.slice(0, 10).map((log) => (
-                    <li
-                      key={log.id}
-                      className="flex items-baseline justify-between gap-3 py-1.5 text-sm first:pt-0 last:pb-0"
-                    >
-                      <span className="min-w-0 truncate">{formatAuditMessage(log)}</span>
-                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                        {formatRelativeTime(log.createdAt ?? log.timestamp ?? '')}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </SectionShell>
-          )}
+        <div className={`flex flex-col ${showTelemetryStage ? 'lg:col-span-4' : 'lg:col-span-12'}`}>
+          <DashboardCapacityLedger
+            permissions={permissions}
+            nodesQuery={nodesQuery}
+            nodes={nodes}
+            servers={servers}
+            metrics={metrics}
+            className="flex-1"
+          />
         </div>
-
-        {/* Secondary column */}
-        <DashboardSecondaryColumn
-          permissions={permissions}
-          nodesQuery={nodesQuery}
-          jobsQuery={jobsQuery}
-          jobStatsQuery={jobStatsQuery}
-          nodes={nodes}
-          servers={servers}
-          groups={groups}
-          users={users}
-          metrics={metrics}
-          activeJobs={activeJobs}
-          recentFailedJobs={recentFailedJobs}
-          lastCompletedJob={lastCompletedJob}
-          quickActions={quickActions}
-          stateBreakdown={stateBreakdown}
-          softwareBreakdown={softwareBreakdown}
-          serversPerNode={serversPerNode}
-        />
       </div>
+
+      {/* Active Servers LedgerTable + Recent Activity */}
+      {canReadServers || hasSecondaryActivity ? (
+        <div className="grid items-start gap-5 lg:grid-cols-12">
+          {canReadServers ? (
+            <div className={hasSecondaryActivity ? 'lg:col-span-8' : 'lg:col-span-12'}>
+              <DashboardServersLedger
+                servers={servers}
+                runningCount={metrics.runningServers}
+                nodeNameById={nodeNameById}
+                isLoading={serversQuery.isLoading}
+                isError={serversQuery.isError}
+                error={serversQuery.error}
+                isFetching={serversQuery.isFetching}
+                canCreateServers={canCreateServers}
+                actionBusyId={actionBusyId}
+                onServerAction={(id, action) => void handleServerAction(id, action)}
+                onRetry={() => void serversQuery.refetch()}
+                onDeployServer={() => setCreateServerOpen(true)}
+              />
+            </div>
+          ) : null}
+
+          {hasSecondaryActivity ? (
+            <div className={canReadServers ? 'lg:col-span-4' : 'lg:col-span-12'}>
+              <DashboardActivityPanel
+                canReadAudit={canReadAudit}
+                canReadJobs={canReadJobs}
+                activityQuery={activityQuery}
+                jobsQuery={jobsQuery}
+                jobStats={jobStatsQuery.data}
+                activeJobs={activeJobs}
+                recentFailedJobs={recentFailedJobs}
+                lastCompletedJob={lastCompletedJob}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {createServerOpen ? (
+        <CreateServerDialog open={createServerOpen} onOpenChange={setCreateServerOpen} />
+      ) : null}
     </div>
   )
 }

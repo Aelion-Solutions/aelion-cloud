@@ -1,39 +1,38 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import Link from 'next/link'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ApiResponse, RestServerGroup, Server as CloudServer } from '@aelion/shared'
-import { ServerStatus } from '@aelion/shared'
-import {
-  AlertOctagon,
-  AlertTriangle,
-  ArrowRight,
-  Layers,
-  Network,
-  PackageCheck,
-  RefreshCw,
-  RotateCcw,
-  ServerCrash,
-} from 'lucide-react'
+import type { ApiResponse, JobData, RestServerGroup, Server as CloudServer } from '@aelion/shared'
 import { toast } from 'sonner'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { api, getApiErrorMessage } from '@/lib/api'
+import { VigilStrip, type VigilActionChip, type VigilPassiveNote } from '@/ui'
+import { api } from '@/lib/api'
+import { formatError } from '@/lib/format-error'
 import { getServerDisplayStatus, type NormalizedServer } from '@/lib/server-normalize'
+import { isGroupErrorStatus } from '@/lib/workload-health'
 import { isGroupHealCircuitOpen } from '@/app/(dashboard)/groups/_components/group-helpers'
 import type { NodeApiResponse, PluginInventoryResponse } from '@/types/api-responses'
-import { openAdminTab, PROBLEM_SERVER_STATUSES } from './dashboard-helpers'
+import {
+  openAdminTab,
+  PROBLEM_SERVER_STATUSES,
+  type HostMemorySummary,
+} from './dashboard-helpers'
 
 export interface IncidentStripProps {
   nodes?: NodeApiResponse[]
   groups?: RestServerGroup[]
   servers?: NormalizedServer<CloudServer>[]
+  recentFailedJobs?: JobData[]
+  memoryPercent?: number
+  memoryWarningAt?: number
+  memoryCriticalAt?: number
+  hostMemory?: HostMemorySummary | null
+  diskPercent?: number
   canReadNodes: boolean
   canReadGroups: boolean
   canUpdateGroups: boolean
   canReadServers: boolean
   canReadPlugins: boolean
+  canReadJobs?: boolean
 }
 
 function getNodeIncidentKind(node: NodeApiResponse): 'draining' | 'maintenance' | 'offline' | null {
@@ -68,11 +67,18 @@ export function IncidentStrip({
   nodes,
   groups,
   servers,
+  recentFailedJobs,
+  memoryPercent = 0,
+  memoryWarningAt = 85,
+  memoryCriticalAt = 95,
+  hostMemory = null,
+  diskPercent = 0,
   canReadNodes,
   canReadGroups,
   canUpdateGroups,
   canReadServers,
   canReadPlugins,
+  canReadJobs = false,
 }: IncidentStripProps) {
   const queryClient = useQueryClient()
   const [resettingGroupId, setResettingGroupId] = useState<string | null>(null)
@@ -113,204 +119,258 @@ export function IncidentStrip({
       toast.success('Heal circuit breaker reset')
     },
     onError: (error: unknown) => {
-      toast.error(getApiErrorMessage(error, 'Failed to reset heal circuit breaker'))
+      toast.error(formatError(error, 'Failed to reset heal circuit breaker'))
     },
     onSettled: () => {
       setResettingGroupId(null)
     },
   })
 
-  const nodeIncidents = useMemo(() => {
-    if (!canReadNodes || !nodes?.length) return []
-    const items: Array<{ id: string; name: string; kind: 'draining' | 'maintenance' | 'offline' }> =
-      []
-    for (const node of nodes) {
-      const kind = getNodeIncidentKind(node)
-      if (kind) {
-        items.push({ id: node.id, name: node.name, kind })
+  const pluginServers = pluginInventoryQuery.data?.servers
+  const isResetPending = resetCircuitMutation.isPending
+  const resetCircuit = resetCircuitMutation.mutate
+
+  const { faultCount, warnCount, summaryLabel, actions, passiveNotes } = useMemo(() => {
+    const nextActions: VigilActionChip[] = []
+    const nextNotes: VigilPassiveNote[] = []
+    let faults = 0
+    let draining = 0
+    let otherWarnings = 0
+
+    if (canReadServers && servers?.length) {
+      for (const server of servers) {
+        if (PROBLEM_SERVER_STATUSES.has(getServerDisplayStatus(server))) {
+          faults += 1
+          nextActions.push({
+            id: `server-${server.id}`,
+            target: server.name,
+            actionLabel: 'Inspect',
+            href: `/servers/${server.id}`,
+            mono: true,
+          })
+        }
       }
     }
-    return items
-  }, [canReadNodes, nodes])
 
-  const openCircuitGroups = useMemo(() => {
-    if (!canReadGroups || !groups?.length) return []
-    return groups.filter((group) => isGroupHealCircuitOpen(group))
-  }, [canReadGroups, groups])
+    const openCircuitIds = new Set<string>()
+    if (canReadGroups && groups?.length) {
+      for (const group of groups) {
+        if (isGroupHealCircuitOpen(group)) {
+          openCircuitIds.add(group.id)
+          faults += 1
+          const isResetting = isResetPending && resettingGroupId === group.id
+          if (canUpdateGroups) {
+            nextActions.push({
+              id: `circuit-${group.id}`,
+              target: group.name,
+              actionLabel: isResetting ? 'Resetting' : 'Reset circuit',
+              onAction: () => {
+                if (!isResetting) {
+                  resetCircuit(group.id)
+                }
+              },
+            })
+          } else {
+            nextActions.push({
+              id: `circuit-${group.id}`,
+              target: group.name,
+              actionLabel: 'Inspect circuit',
+              href: '/groups',
+            })
+          }
+        } else if (isGroupErrorStatus(group.status)) {
+          faults += 1
+          nextActions.push({
+            id: `group-error-${group.id}`,
+            target: group.name,
+            actionLabel: 'Inspect',
+            href: '/groups',
+          })
+        }
 
-  const activeRolloutGroups = useMemo(() => {
-    if (!canReadGroups || !groups?.length) return []
-    return groups.filter((group) => isGroupRolloutActive(group))
-  }, [canReadGroups, groups])
-
-  const crashedServers = useMemo(() => {
-    if (!canReadServers || !servers?.length) return []
-    return servers.filter((server) => PROBLEM_SERVER_STATUSES.has(getServerDisplayStatus(server)))
-  }, [canReadServers, servers])
-
-  const pluginDrift = useMemo(() => {
-    if (!canReadPlugins) return { driftedServers: 0, driftedJars: 0 }
-    const serverEntries = pluginInventoryQuery.data?.servers ?? []
-    let driftedServers = 0
-    let driftedJars = 0
-    for (const srv of serverEntries) {
-      const count = (srv.plugins ?? []).filter((plugin) => plugin.drifted).length
-      if (count > 0) {
-        driftedServers += 1
-        driftedJars += count
+        if (isGroupRolloutActive(group)) {
+          otherWarnings += 1
+          nextActions.push({
+            id: `rollout-${group.id}`,
+            target: group.name,
+            actionLabel: getGroupRolloutLabel(group),
+            href: '/groups',
+          })
+        }
       }
     }
-    return { driftedServers, driftedJars }
-  }, [canReadPlugins, pluginInventoryQuery.data?.servers])
 
-  const totalIncidentCount =
-    nodeIncidents.length +
-    openCircuitGroups.length +
-    activeRolloutGroups.length +
-    crashedServers.length +
-    (pluginDrift.driftedServers > 0 ? 1 : 0)
+    if (canReadNodes && nodes?.length) {
+      for (const node of nodes) {
+        const kind = getNodeIncidentKind(node)
+        if (kind === 'offline') {
+          faults += 1
+          nextActions.push({
+            id: `node-${node.id}`,
+            target: node.name,
+            actionLabel: 'Offline',
+            href: `/nodes/${node.id}`,
+            mono: true,
+          })
+        } else if (kind === 'draining') {
+          draining += 1
+          nextActions.push({
+            id: `node-${node.id}`,
+            target: node.name,
+            actionLabel: 'Draining',
+            href: `/nodes/${node.id}`,
+            mono: true,
+          })
+        } else if (kind === 'maintenance') {
+          otherWarnings += 1
+          nextActions.push({
+            id: `node-${node.id}`,
+            target: node.name,
+            actionLabel: 'Maintenance',
+            href: `/nodes/${node.id}`,
+            mono: true,
+          })
+        }
 
-  if (totalIncidentCount === 0) {
-    return null
-  }
+        if (node.isLocked && kind !== 'offline') {
+          faults += 1
+          nextActions.push({
+            id: `node-locked-${node.id}`,
+            target: node.name,
+            actionLabel: 'Locked',
+            href: `/nodes/${node.id}`,
+            mono: true,
+          })
+        }
+      }
+    }
+
+    if (canReadPlugins) {
+      const serverEntries = pluginServers ?? []
+      let driftedServers = 0
+      let driftedJars = 0
+      for (const srv of serverEntries) {
+        const count = (srv.plugins ?? []).filter((plugin) => plugin.drifted).length
+        if (count > 0) {
+          driftedServers += 1
+          driftedJars += count
+        }
+      }
+      if (driftedServers > 0) {
+        otherWarnings += 1
+        nextActions.push({
+          id: 'plugin-drift',
+          target: `Plugin JAR drift on ${driftedServers} ${driftedServers === 1 ? 'server' : 'servers'}`,
+          actionLabel: `Review (${driftedJars})`,
+          href: '/admin?tab=plugins',
+          onAction: () => openAdminTab('plugins'),
+        })
+      }
+    }
+
+    if (canReadNodes) {
+      if (memoryPercent >= memoryCriticalAt) {
+        faults += 1
+        nextNotes.push({
+          id: 'memory-critical',
+          target: 'Memory allocation',
+          detail: `Critical (${memoryPercent.toFixed(0)}%)`,
+        })
+      } else if (memoryPercent >= memoryWarningAt) {
+        otherWarnings += 1
+        nextNotes.push({
+          id: 'memory-elevated',
+          target: 'Memory allocation',
+          detail: `Elevated (${memoryPercent.toFixed(0)}%)`,
+        })
+      }
+
+      const hostPercent = hostMemory?.usedPercent
+      if (hostPercent != null && hostPercent >= memoryCriticalAt) {
+        faults += 1
+        nextNotes.push({
+          id: 'host-memory-critical',
+          target: 'Host memory',
+          detail: `Critical (${hostPercent.toFixed(0)}%)`,
+        })
+      } else if (hostPercent != null && hostPercent >= memoryWarningAt) {
+        otherWarnings += 1
+        nextNotes.push({
+          id: 'host-memory-elevated',
+          target: 'Host memory',
+          detail: `Elevated (${hostPercent.toFixed(0)}%)`,
+        })
+      }
+
+      if (diskPercent >= 90) {
+        otherWarnings += 1
+        nextNotes.push({
+          id: 'disk-high',
+          target: 'Disk allocation',
+          detail: `High (${diskPercent.toFixed(0)}%)`,
+        })
+      }
+    }
+
+    if (canReadJobs && recentFailedJobs && recentFailedJobs.length > 0) {
+      otherWarnings += 1
+      const count = recentFailedJobs.length
+      nextActions.push({
+        id: 'jobs-failed',
+        target: `${count} failed ${count === 1 ? 'job' : 'jobs'}`,
+        actionLabel: 'View jobs',
+        href: '/admin',
+        onAction: () => openAdminTab('jobs'),
+      })
+    }
+
+    // Build an explicit summary label when non-draining warnings are present
+    // so VigilStrip's default "N draining" wording never mislabels drift/maintenance/jobs.
+    let computedSummary: string | undefined
+    if (otherWarnings > 0) {
+      const parts: string[] = []
+      if (faults > 0) parts.push(`${faults} ${faults === 1 ? 'fault' : 'faults'}`)
+      if (draining > 0) parts.push(`${draining} draining`)
+      parts.push(`${otherWarnings} ${otherWarnings === 1 ? 'warning' : 'warnings'}`)
+      computedSummary = parts.join(' · ')
+    }
+
+    return {
+      faultCount: faults,
+      warnCount: draining + otherWarnings,
+      summaryLabel: computedSummary,
+      actions: nextActions,
+      passiveNotes: nextNotes,
+    }
+  }, [
+    canReadServers,
+    servers,
+    canReadGroups,
+    groups,
+    canUpdateGroups,
+    canReadNodes,
+    nodes,
+    canReadPlugins,
+    pluginServers,
+    memoryPercent,
+    memoryWarningAt,
+    memoryCriticalAt,
+    hostMemory,
+    diskPercent,
+    canReadJobs,
+    recentFailedJobs,
+    isResetPending,
+    resetCircuit,
+    resettingGroupId,
+  ])
 
   return (
-    <section
-      role="region"
-      aria-label="Live operational incidents"
-      className="rounded-lg border border-amber-500/35 bg-amber-500/[0.06] px-3 py-2.5 dark:border-amber-400/30 dark:bg-amber-500/[0.08]"
-    >
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-amber-900 dark:text-amber-200">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Active operational signals</span>
-        </div>
-        <Badge
-          variant="outline"
-          className="border-amber-600/35 bg-amber-500/15 text-xs font-medium tabular-nums text-amber-900 dark:border-amber-400/35 dark:text-amber-200"
-        >
-          {totalIncidentCount} {totalIncidentCount === 1 ? 'signal' : 'signals'}
-        </Badge>
-      </div>
-
-      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        {nodeIncidents.map((node) => {
-          const isOffline = node.kind === 'offline'
-          return (
-            <Link
-              key={`node-${node.id}`}
-              href={`/nodes/${node.id}`}
-              className={
-                isOffline
-                  ? 'inline-flex min-w-0 items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/15 dark:text-red-200'
-                  : 'inline-flex min-w-0 items-center justify-between gap-2 rounded-md border border-amber-600/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-medium text-amber-950 transition-colors hover:bg-amber-500/20 dark:border-amber-400/40 dark:text-amber-200'
-              }
-            >
-              <span className="inline-flex min-w-0 items-center gap-1.5">
-                <Network className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{node.name}</span>
-              </span>
-              <span className="inline-flex shrink-0 items-center gap-1 capitalize">
-                <span>{node.kind}</span>
-                <ArrowRight className="h-3 w-3" aria-hidden="true" />
-              </span>
-            </Link>
-          )
-        })}
-
-        {openCircuitGroups.map((group) => {
-          const isResetting =
-            resetCircuitMutation.isPending && resettingGroupId === group.id
-          return (
-            <div
-              key={`circuit-${group.id}`}
-              className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive dark:text-red-200"
-            >
-              <Link
-                href="/groups"
-                className="inline-flex min-w-0 items-center gap-1.5 font-medium hover:underline"
-              >
-                <AlertOctagon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{group.name}</span>
-                <span className="shrink-0 opacity-90">· Heal circuit open</span>
-              </Link>
-              {canUpdateGroups ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={isResetting}
-                  className="h-6 border-destructive/40 bg-background/80 px-2 text-[11px] text-destructive hover:bg-destructive/15 dark:text-red-200"
-                  onClick={() => resetCircuitMutation.mutate(group.id)}
-                >
-                  <RotateCcw
-                    className={`mr-1 h-3 w-3 ${isResetting ? 'animate-spin' : ''}`}
-                    aria-hidden="true"
-                  />
-                  Reset Circuit
-                </Button>
-              ) : null}
-            </div>
-          )
-        })}
-
-        {activeRolloutGroups.map((group) => (
-          <Link
-            key={`rollout-${group.id}`}
-            href="/groups"
-            className="inline-flex min-w-0 items-center justify-between gap-2 rounded-md border border-primary/35 bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15 dark:text-sky-200"
-          >
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">{group.name}</span>
-            </span>
-            <span className="inline-flex shrink-0 items-center gap-1">
-              <RefreshCw className="h-3 w-3" aria-hidden="true" />
-              <span>{getGroupRolloutLabel(group)}</span>
-            </span>
-          </Link>
-        ))}
-
-        {crashedServers.map((server) => {
-          const isCrashed = getServerDisplayStatus(server) === ServerStatus.CRASHED
-          return (
-            <Link
-              key={`server-${server.id}`}
-              href={`/servers/${server.id}`}
-              className="inline-flex min-w-0 items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/15 dark:text-red-200"
-            >
-              <span className="inline-flex min-w-0 items-center gap-1.5">
-                <ServerCrash className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{server.name}</span>
-              </span>
-              <span className="inline-flex shrink-0 items-center gap-1">
-                <span>{isCrashed ? 'Crashed' : 'Error'}</span>
-                <ArrowRight className="h-3 w-3" aria-hidden="true" />
-              </span>
-            </Link>
-          )
-        })}
-
-        {pluginDrift.driftedServers > 0 ? (
-          <Link
-            href="/admin?tab=plugins"
-            onClick={() => openAdminTab('plugins')}
-            className="inline-flex min-w-0 items-center justify-between gap-2 rounded-md border border-amber-600/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-medium text-amber-950 transition-colors hover:bg-amber-500/20 dark:border-amber-400/40 dark:text-amber-200"
-          >
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <PackageCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">
-                Plugin JAR drift on {pluginDrift.driftedServers}{' '}
-                {pluginDrift.driftedServers === 1 ? 'server' : 'servers'}
-              </span>
-            </span>
-            <span className="inline-flex shrink-0 items-center gap-1">
-              <span className="tabular-nums">({pluginDrift.driftedJars})</span>
-              <ArrowRight className="h-3 w-3" aria-hidden="true" />
-            </span>
-          </Link>
-        ) : null}
-      </div>
-    </section>
+    <VigilStrip
+      faultCount={faultCount}
+      warnCount={warnCount}
+      summaryLabel={summaryLabel}
+      actions={actions}
+      passiveNotes={passiveNotes}
+    />
   )
 }
