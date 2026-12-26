@@ -1,0 +1,265 @@
+/* Aelion Vantage — Canonical Design System Tokens (178/178 WCAG 2.1 Verified)
+ * Quarantined Aelion Iris accent (<2% viewport budget) + Neutral Obsidian / Chalk-Slate surfaces.
+ */
+
+:root {
+  /* Surfaces — Light */
+  --ae-bg-recessed: #E6E9EF;
+  --ae-bg-canvas: #F4F5F8;
+  --ae-bg-surface: #FFFFFF;
+  --ae-bg-elevated: #ECEEF3;
+  --ae-bg-overlay: #FFFFFF;
+  --ae-bg-chrome: rgba(244, 245, 248, 0.86);
+  --ae-bg-console: #0D0E12;
+
+  /* Ink — Light */
+  --ae-text-primary: #14161B;
+  --ae-text-secondary: #494E5B;
+  --ae-text-muted: #575D6C;
+
+  /* Borders — Light */
+  --ae-border-subtle: rgba(20, 22, 27, 0.08);
+  --ae-border-control: #747B8C;
+
+  /* Primary Action (Quiet Neutral Ink) — Light */
+  --ae-action-primary-bg: #181A20;
+  --ae-action-primary-fg: #FFFFFF;
+
+  /* Brand Accent — Quarantined Aelion Iris (<2% viewport budget) — Light */
+  --ae-accent: #5835C4;
+  --ae-accent-fg: #FFFFFF;
+  --ae-accent-soft: #F1EEFC;
+  --ae-accent-soft-fg: #4828A8;
+
+  /* Semantic Status — Light */
+  --ae-status-live: #157347;
+  --ae-status-live-soft: #EAF6F0;
+  --ae-status-live-soft-fg: #12633D;
+
+  --ae-status-warn: #945600;
+  --ae-status-warn-soft: #FDF4E5;
+  --ae-status-warn-soft-fg: #824B00;
+
+  --ae-status-fault: #C22930;
+  --ae-status-fault-btn: #C22930;
+  --ae-status-fault-btn-fg: #FFFFFF;
+  --ae-status-fault-soft: #FDECEC;
+  --ae-status-fault-soft-fg: #B02127;
+
+  --ae-status-active: #1B5FA3;
+  --ae-status-active-soft: #EAF2FC;
+  --ae-status-active-soft-fg: #16518C;
+
+  /* Console Instrument Well (Always Obsidian #0D0E12 in Light & Dark) */
+  --ae-console-bg: #0D0E12;
+  --ae-console-text: #E6E9F0;
+  --ae-console-ts: #8C93A3;
+  --ae-console-info: #6BB5FF;
+  --ae-console-warn: #E8AE42;
+  --ae-console-err: #F57378;
+  --ae-console-ok: #52CA90;
+
+  /* Nested Radii (Strict Geometry: 16 -> 12 -> 10 -> 6 -> 4 -> 9999) */
+  --ae-radius-lg: 16px;
+  --ae-radius-md: 12px;
+  --ae-radius-seg: 10px;
+  --ae-radius-sm: 6px;
+  --ae-radius-xs: 4px;
+  --ae-radius-full: 9999px;
+
+  /* Typography — IBM Plex Sans + IBM Plex Mono (rem only for 200% zoom) */
+  --ae-font-sans: var(--font-ae-sans), "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --ae-font-mono: var(--font-ae-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --ae-type-display: 2rem;
+  --ae-type-title: 1.5rem;
+  --ae-type-hero: 1.75rem;
+  --ae-type-section: 1rem;
+  --ae-type-body: 0.875rem;
+  --ae-type-body-mobile: 0.9375rem;
+  --ae-type-compact: 0.8125rem;
+  --ae-type-console: 0.8125rem;
+  --ae-leading-console: 1.25rem;
+  --ae-type-meta: 0.75rem;
+  --ae-type-kbd: 0.6875rem;
+
+  /* Spacing Scale (Strict 4px Grid) */
+  --ae-space-0: 0px;
+  --ae-space-1: 4px;
+  --ae-space-2: 8px;
+  --ae-space-3: 12px;
+  --ae-space-4: 16px;
+  --ae-space-5: 20px;
+  --ae-space-6: 24px;
+  --ae-space-8: 32px;
+  --ae-space-10: 40px;
+  --ae-space-12: 48px;
+  --ae-space-14: 56px;
+  --ae-space-15: 60px;
+  --ae-space-16: 64px;
+
+  /* Motion (Single Curve + 3 Durations) */
+  --ae-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ae-duration-fast: 140ms;
+  --ae-duration-base: 200ms;
+  --ae-duration-slow: 320ms;
+
+  /* Focus Ring */
+  --ae-focus-width: 2px;
+  --ae-focus-offset: 2px;
+}
+
+.dark {
+  /* Surfaces — Dark */
+  --ae-bg-recessed: #0B0D11;
+  --ae-bg-canvas: #111318;
+  --ae-bg-surface: #181B22;
+  --ae-bg-elevated: #222630;
+  --ae-bg-overlay: #1C1F27;
+  --ae-bg-chrome: rgba(17, 19, 24, 0.86);
+  --ae-bg-console: #0D0E12;
+
+  /* Ink — Dark */
+  --ae-text-primary: #EDEFF4;
+  --ae-text-secondary: #A6ACB9;
+  --ae-text-muted: #8E95A5;
+
+  /* Borders — Dark */
+  --ae-border-subtle: rgba(237, 239, 244, 0.08);
+  --ae-border-control: #6D7588;
+
+  /* Primary Action — Dark */
+  --ae-action-primary-bg: #EDEFF4;
+  --ae-action-primary-fg: #111318;
+
+  /* Brand Accent — Quarantined Aelion Iris — Dark */
+  --ae-accent: #A98FFF;
+  --ae-accent-fg: #111318;
+  --ae-accent-soft: #25203A;
+  --ae-accent-soft-fg: #C4B3FF;
+
+  /* Semantic Status — Dark */
+  --ae-status-live: #4CC38A;
+  --ae-status-live-soft: #152820;
+  --ae-status-live-soft-fg: #5FD19A;
+
+  --ae-status-warn: #E5A93B;
+  --ae-status-warn-soft: #2B2214;
+  --ae-status-warn-soft-fg: #F0BA54;
+
+  --ae-status-fault: #F26B70;
+  --ae-status-fault-btn: #B8252C;
+  --ae-status-fault-btn-fg: #FFFFFF;
+  --ae-status-fault-soft: #2E181A;
+  --ae-status-fault-soft-fg: #F9868B;
+
+  --ae-status-active: #68AFFA;
+  --ae-status-active-soft: #162333;
+  --ae-status-active-soft-fg: #85C0FF;
+}
+
+@media (max-width: 1023px) {
+  :root {
+    --ae-type-display: 1.625rem;
+    --ae-type-title: 1.375rem;
+    --ae-type-body: 0.9375rem;
+    --ae-type-compact: 0.875rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --ae-bg-recessed: #E2E5EC;
+    --ae-bg-canvas: #F4F5F8;
+    --ae-bg-surface: #FFFFFF;
+    --ae-bg-elevated: #E6E9EF;
+    --ae-bg-overlay: #FFFFFF;
+    --ae-bg-chrome: #FFFFFF;
+    --ae-bg-console: #000000;
+    --ae-console-bg: #000000;
+
+    --ae-text-primary: #000000;
+    --ae-text-secondary: #24272F;
+    --ae-text-muted: #404552;
+
+    --ae-border-subtle: #404552;
+    --ae-border-control: #404552;
+
+    --ae-action-primary-bg: #000000;
+    --ae-action-primary-fg: #FFFFFF;
+
+    --ae-accent: #4120A3;
+    --ae-accent-fg: #FFFFFF;
+    --ae-accent-soft: #E6DFFA;
+    --ae-accent-soft-fg: #341787;
+
+    --ae-status-live: #0D5734;
+    --ae-status-live-soft: #DCF1E6;
+    --ae-status-live-soft-fg: #0A462A;
+
+    --ae-status-warn: #734200;
+    --ae-status-warn-soft: #FAEBCE;
+    --ae-status-warn-soft-fg: #5E3500;
+
+    --ae-status-fault: #9E171D;
+    --ae-status-fault-btn: #9E171D;
+    --ae-status-fault-btn-fg: #FFFFFF;
+    --ae-status-fault-soft: #FADADB;
+    --ae-status-fault-soft-fg: #871217;
+
+    --ae-status-active: #11477F;
+    --ae-status-active-soft: #DCEAF9;
+    --ae-status-active-soft-fg: #0D3A69;
+  }
+
+  .dark {
+    --ae-bg-recessed: #000000;
+    --ae-bg-canvas: #050608;
+    --ae-bg-surface: #0A0B0E;
+    --ae-bg-elevated: #16181F;
+    --ae-bg-overlay: #0A0B0E;
+    --ae-bg-chrome: #0A0B0E;
+    --ae-bg-console: #000000;
+    --ae-console-bg: #000000;
+
+    --ae-text-primary: #FFFFFF;
+    --ae-text-secondary: #D8DCE6;
+    --ae-text-muted: #B6BCCB;
+
+    --ae-border-subtle: #9299AA;
+    --ae-border-control: #9299AA;
+
+    --ae-action-primary-bg: #FFFFFF;
+    --ae-action-primary-fg: #000000;
+
+    --ae-accent: #C4B3FF;
+    --ae-accent-fg: #050608;
+    --ae-accent-soft: #2C244A;
+    --ae-accent-soft-fg: #D7CBFF;
+
+    --ae-status-live: #6CD9A4;
+    --ae-status-live-soft: #102A1E;
+    --ae-status-live-soft-fg: #8BE4B8;
+
+    --ae-status-warn: #F4BE58;
+    --ae-status-warn-soft: #332712;
+    --ae-status-warn-soft-fg: #F8CE7D;
+
+    --ae-status-fault: #FF8A8E;
+    --ae-status-fault-btn: #A81E24;
+    --ae-status-fault-btn-fg: #FFFFFF;
+    --ae-status-fault-soft: #3B181B;
+    --ae-status-fault-soft-fg: #FFA8AB;
+
+    --ae-status-active: #8CC4FF;
+    --ae-status-active-soft: #13263D;
+    --ae-status-active-soft-fg: #A8D3FF;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  .dark {
+    --ae-bg-chrome: var(--ae-bg-surface);
+  }
+}

@@ -6,6 +6,7 @@ export default {
     '**/.next/**',
     '**/dist/**',
     '**/coverage/**',
+    '**/out/**',
   ],
   rules: {
     // Prefer SCSS-aware at-rule checks; allow Tailwind v4 / Sass modules.
@@ -59,7 +60,31 @@ export default {
     'lightness-notation': null,
     'declaration-block-no-redundant-longhand-properties': null,
     'color-function-alias-notation': null,
+    'color-hex-length': null,
+    'custom-property-empty-line-before': null,
     'function-no-unknown': null,
     'scss/function-no-unknown': null,
   },
+  overrides: [
+    {
+      files: ['**/src/ui/**/*.css'],
+      rules: {
+        // Aelion Vantage CSS guardrails: canonical --ae-* tokens, zero transition: all,
+        // zero bold weights (700-900), zero uppercase text transforms.
+        'custom-property-pattern': [
+          '^(?:ae|font-ae)-[a-z0-9-]+$',
+          {
+            message: 'Custom properties in src/ui/ must use the canonical --ae-* (or --font-ae-*) prefix.',
+          },
+        ],
+        'declaration-property-value-disallowed-list': {
+          '/^transition/': ['/^all\\b/i'],
+          'font-weight': ['/^(?:700|800|900|bold|bolder)$/i'],
+          'text-transform': ['uppercase'],
+        },
+        'color-hex-length': null,
+        'color-no-hex': null,
+      },
+    },
+  ],
 };

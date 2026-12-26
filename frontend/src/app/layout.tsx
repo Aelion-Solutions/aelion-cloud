@@ -1,14 +1,25 @@
 import type { Metadata } from 'next'
-import { Inter } from 'next/font/google'
+import { IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google'
 import '@/styles/index.scss'
+import '@/ui/tokens.css'
+import '@/ui/vantage.css'
 import './globals.css'
 import { Providers } from '@/components/providers'
 import { UIErrorBoundary } from '@/components/ui-error-boundary'
 import { PRODUCT_NAME_SHORT, PRODUCT_DESCRIPTION } from '@aelion/shared'
 
-const inter = Inter({ 
+const ibmPlexSans = IBM_Plex_Sans({
   subsets: ['latin'],
-  variable: '--font-inter',
+  weight: ['400', '500', '600'],
+  variable: '--font-ae-sans',
+  display: 'swap',
+})
+
+const ibmPlexMono = IBM_Plex_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500', '600'],
+  variable: '--font-ae-mono',
+  display: 'swap',
 })
 
 export const metadata: Metadata = {
@@ -19,7 +30,7 @@ export const metadata: Metadata = {
   description: PRODUCT_DESCRIPTION,
   icons: {
     icon: [
-      { url: '/logo.svg', type: 'image/svg+xml' }
+      { url: '/logo.svg', type: 'image/svg+xml' },
     ],
     shortcut: '/logo.svg',
     apple: '/logo.svg',
@@ -40,7 +51,11 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en" className={inter.variable} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${ibmPlexSans.variable} ${ibmPlexMono.variable}`}
+      suppressHydrationWarning
+    >
       <body className="font-sans antialiased">
         <UIErrorBoundary>
           <Providers>

@@ -167,6 +167,22 @@ var DaemonVersions = SupportedDaemonVersions{
 \tMax:    ${JSON.stringify(globals.supportedDaemonVersions.max)},
 \tPinned: ${JSON.stringify(globals.supportedDaemonVersions.pinned)},
 }
+
+type DefaultColorPalette struct {
+\tPrimary string
+\tAccent  string
+\tSuccess string
+\tWarning string
+\tDanger  string
+}
+
+var DefaultColors = DefaultColorPalette{
+\tPrimary: ${JSON.stringify(globals.defaultColors.primary)},
+\tAccent:  ${JSON.stringify(globals.defaultColors.accent)},
+\tSuccess: ${JSON.stringify(globals.defaultColors.success)},
+\tWarning: ${JSON.stringify(globals.defaultColors.warning)},
+\tDanger:  ${JSON.stringify(globals.defaultColors.danger)},
+}
 `;
 }
 

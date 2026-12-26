@@ -16,6 +16,7 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/project"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
@@ -52,14 +53,14 @@ func IsSensitiveKey(key string) bool {
 	return false
 }
 
-// Defaults mirrored from spec/project.tsp.
+// Defaults sourced from spec/project.tsp via generated project.DefaultColors.
 var (
 	defaultColors = map[string]string{
-		"primary": "#3b82f6",
-		"accent":  "#8b5cf6",
-		"success": "#22c55e",
-		"warning": "#f59e0b",
-		"danger":  "#ef4444",
+		"primary": project.DefaultColors.Primary,
+		"accent":  project.DefaultColors.Accent,
+		"success": project.DefaultColors.Success,
+		"warning": project.DefaultColors.Warning,
+		"danger":  project.DefaultColors.Danger,
 	}
 )
 
