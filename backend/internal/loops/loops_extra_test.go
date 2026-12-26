@@ -19,6 +19,7 @@ import (
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/sessionregistry"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/console"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/groups"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
@@ -354,7 +355,30 @@ func TestBackupSchedulerTickAndRunScheduledSnapshot(t *testing.T) {
 func TestReconciliationTickAndStartLoop(t *testing.T) {
 	applog.InitTest()
 
-	t.Run("group purge error and partial failures", func(t *testing.T) {
+	t.Run("skips offline ephemeral purge during startup reconnect grace period", func(t *testing.T) {
+		stub := &loopsStubDB{
+			offlineNodes: []string{"offline-node"},
+			nodeServers:  map[string][]string{"offline-node": {"live-srv"}},
+		}
+		q := db.New(stub)
+		reg := sessionregistry.New()
+		mgr := nodes.NewManager(reg, q, nil, time.Second)
+		st := &store.Store{Queries: q}
+		srvSvc := servers.NewService(st, mgr, nil, nil, nil, nil)
+		grpSvc := groups.NewService(q, mgr, srvSvc, nil, nil, nil, nil, nil, nil, nil)
+		grpLife := groups.NewNodeLifecycle(grpSvc)
+
+		now := time.Now()
+		rec := NewReconciliation(mgr, nil, grpSvc, grpLife)
+		rec.startedAt = now
+		rec.now = func() time.Time { return now.Add(10 * time.Second) }
+		rec.tick(context.Background())
+		if stub.hasExec("DELETE") {
+			t.Fatal("reconciliation must not purge offline ephemeral servers during startup grace")
+		}
+	})
+
+	t.Run("group purge error and partial failures after startup grace", func(t *testing.T) {
 		stub := &loopsStubDB{offlineErr: errors.New("offline query failed")}
 		q := db.New(stub)
 		reg := sessionregistry.New()
@@ -365,6 +389,7 @@ func TestReconciliationTickAndStartLoop(t *testing.T) {
 		grpLife := groups.NewNodeLifecycle(grpSvc)
 
 		rec := NewReconciliation(mgr, nil, grpSvc, grpLife)
+		rec.SetStartupGrace(0)
 		rec.tick(context.Background())
 
 		// Now return an offline node with an ephemeral server whose Delete fails (not found).
@@ -521,4 +546,25 @@ func TestTrackingRecoveryAllBranches(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	tr.StartLoop(ctx)
+}
+
+func TestConsoleLogPrunerLoop(t *testing.T) {
+	applog.InitTest()
+	stub := &loopsStubDB{}
+	conSvc := console.New(db.New(stub))
+	pruner := NewConsoleLogPruner(conSvc, 0, 0)
+	pruner.tick(context.Background())
+	if !stub.hasExec("DELETE FROM console_logs") {
+		t.Fatal("expected DeleteConsoleLogsBefore exec")
+	}
+
+	stub.execErrBySQL = map[string]error{"DELETE FROM console_logs": errors.New("prune err")}
+	pruner.tick(context.Background())
+
+	var nilPruner *ConsoleLogPruner
+	nilPruner.StartLoop(context.Background())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	pruner.StartLoop(ctx)
 }

@@ -47,6 +47,11 @@ func (s *Service) PushFleetNotify(ctx context.Context, event servers.FleetNotify
 	if s == nil {
 		return
 	}
+	if event.OwnerID != nil && strings.TrimSpace(*event.OwnerID) != "" {
+		s.InvalidateFleetCache(strings.TrimSpace(*event.OwnerID))
+	} else {
+		s.InvalidateAllFleetCache()
+	}
 	select {
 	case fleetNotifySem <- struct{}{}:
 	default:

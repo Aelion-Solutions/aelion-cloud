@@ -5,6 +5,7 @@ package rpc
 // Testable after extracting TemplateManager and HTTPClient interfaces.
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -228,12 +229,54 @@ func runTemplateSyncBackground(dc *DispatchContext, data *cloudv2.SyncTemplateRe
 		}
 	}
 
-	fileData, err := downloadTemplateFiles(dc.BackendURL, dc.NodeID, dc.PrivateKey, templateID, manifest)
-	if err != nil {
+	if err := syncTemplateFilesStreaming(dc.BackendURL, dc.NodeID, dc.PrivateKey, templateID, manifest); err != nil {
 		template.Default.FailSync(templateID, err.Error())
 		return
 	}
-	template.Default.SyncTemplate(manifest, fileData)
+}
+
+func syncTemplateFilesStreaming(backendURL, nodeID, privateKey, templateID string, manifest template.CachedTemplateManifest) error {
+	client, err := newTemplateHTTPClient(120 * time.Second)
+	if err != nil {
+		return err
+	}
+	res := template.Default.SyncTemplateStream(manifest, func(relPath string, dst io.Writer) error {
+		return downloadTemplateFileToWriter(client, backendURL, nodeID, privateKey, templateID, relPath, dst)
+	})
+	if !res.Success {
+		// SyncTemplateStream already emitted the failure progress event.
+		return nil
+	}
+	return nil
+}
+
+func downloadTemplateFileToWriter(client *http.Client, backendURL, nodeID, privateKey, templateID, relPath string, dst io.Writer) error {
+	if err := validateTemplatePath(relPath); err != nil {
+		return err
+	}
+	headers, err := buildAuthHeaders(nodeID, privateKey)
+	if err != nil {
+		return err
+	}
+	downloadURL := fmt.Sprintf("%s/api/daemon/templates/%s/files?path=%s",
+		strings.TrimRight(backendURL, "/"), templateID, url.QueryEscape(relPath))
+	req, err := http.NewRequest(http.MethodGet, downloadURL, nil)
+	if err != nil {
+		return err
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("download failed for %s: %s", relPath, resp.Status)
+	}
+	_, err = io.Copy(dst, resp.Body)
+	return err
 }
 
 func downloadTemplateArchive(backendURL, nodeID, privateKey, templateID string) (io.ReadCloser, int, error) {
@@ -270,35 +313,11 @@ func downloadTemplateFiles(backendURL, nodeID, privateKey, templateID string, ma
 		if f.IsDirectory {
 			continue
 		}
-		if err := validateTemplatePath(f.Path); err != nil {
+		var buf bytes.Buffer
+		if err := downloadTemplateFileToWriter(client, backendURL, nodeID, privateKey, templateID, f.Path, &buf); err != nil {
 			return nil, err
 		}
-		headers, err := buildAuthHeaders(nodeID, privateKey)
-		if err != nil {
-			return nil, err
-		}
-		downloadURL := fmt.Sprintf("%s/api/daemon/templates/%s/files?path=%s",
-			strings.TrimRight(backendURL, "/"), templateID, url.QueryEscape(f.Path))
-		req, err := http.NewRequest(http.MethodGet, downloadURL, nil)
-		if err != nil {
-			return nil, err
-		}
-		for k, v := range headers {
-			req.Header.Set(k, v)
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		data, err := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		if err != nil {
-			return nil, err
-		}
-		if resp.StatusCode >= 400 {
-			return nil, fmt.Errorf("download failed for %s: %s", f.Path, resp.Status)
-		}
-		out[f.Path] = data
+		out[f.Path] = buf.Bytes()
 	}
 	return out, nil
 }

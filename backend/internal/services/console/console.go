@@ -9,6 +9,7 @@ package console
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -19,6 +20,10 @@ import (
 
 // HistoryLimit ports CONSOLE_HISTORY_LIMIT (max messages per server / page).
 const HistoryLimit = 1000
+
+// DefaultRetention is the default age after which persisted console_logs rows
+// are pruned by the background cleanup loop.
+const DefaultRetention = 7 * 24 * time.Hour
 
 // Message mirrors StoredConsoleMessage.
 type Message struct {
@@ -117,11 +122,18 @@ func (s *Service) GetLatestMessages(ctx context.Context, serverID string, limit 
 }
 
 // DeleteServerHistory ports deleteServerConsoleHistory.
-//
-// TODO(debt): TS also archives a short sample of the deleted tail
-// to the system log store via createSystemLog before pruning by count/age
-// (cleanupOldMessages); that periodic pruning job and its archival are not
-// ported here - only the explicit "clear" action (DELETE /:id/console) is.
 func (s *Service) DeleteServerHistory(ctx context.Context, serverID string) error {
 	return s.q.DeleteServerConsoleHistory(ctx, serverID)
+}
+
+// PruneOldMessages deletes persisted console_logs rows older than maxAge.
+// Falls back to DefaultRetention when maxAge <= 0.
+func (s *Service) PruneOldMessages(ctx context.Context, maxAge time.Duration) (int64, error) {
+	if s == nil || s.q == nil {
+		return 0, nil
+	}
+	if maxAge <= 0 {
+		maxAge = DefaultRetention
+	}
+	return s.q.DeleteConsoleLogsBefore(ctx, time.Now().Add(-maxAge))
 }

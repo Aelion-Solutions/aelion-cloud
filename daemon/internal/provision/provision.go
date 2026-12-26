@@ -286,66 +286,70 @@ func (m *Manager) writeEnvironmentAndAero(req SetupRequest, serverPath string) {
 }
 
 func (m *Manager) restoreTemplateWorldDirs(templateID, serverPath string) error {
-	templatePath := filepath.Join(config.C.Paths.Templates, templateID)
-	entries, err := os.ReadDir(templatePath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	for _, entry := range entries {
-		if !shouldSkipWorldDir(entry.Name(), entry.IsDir()) {
-			continue
-		}
-		src := filepath.Join(templatePath, entry.Name())
-		dst := filepath.Join(serverPath, entry.Name())
-		if err := fsperm.MkdirAll(dst); err != nil {
+	return template.Default.WithTemplateReadLock(templateID, func() error {
+		templatePath := filepath.Join(config.C.Paths.Templates, templateID)
+		entries, err := os.ReadDir(templatePath)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
 			return err
 		}
-		if err := copyDirectory(src, dst, false, func() {}); err != nil {
-			return err
+		for _, entry := range entries {
+			if !shouldSkipWorldDir(entry.Name(), entry.IsDir()) {
+				continue
+			}
+			src := filepath.Join(templatePath, entry.Name())
+			dst := filepath.Join(serverPath, entry.Name())
+			if err := fsperm.MkdirAll(dst); err != nil {
+				return err
+			}
+			if err := copyDirectory(src, dst, false, func() {}); err != nil {
+				return err
+			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 func (m *Manager) ApplyTemplateToServer(templateID, serverPath string, overwrite, strict bool, onProgress func(TemplateApplyProgress)) error {
-	templatePath := filepath.Join(config.C.Paths.Templates, templateID)
-	if _, err := os.Stat(templatePath); err != nil {
-		if strict {
-			return fmt.Errorf("template not found: %s", templateID)
-		}
-		log.Warn("template not found", "templateId", templateID)
-		return nil
-	}
-	if onProgress != nil {
-		onProgress(TemplateApplyProgress{Stage: "preparing", Progress: 0, Message: "Scanning template files..."})
-	}
-	total, _ := countFiles(templatePath)
-	processed := 0
-	err := copyDirectory(templatePath, serverPath, !overwrite, func() {
-		processed++
-		pct := 100
-		if total > 0 {
-			pct = (processed * 100) / total
+	return template.Default.WithTemplateReadLock(templateID, func() error {
+		templatePath := filepath.Join(config.C.Paths.Templates, templateID)
+		if _, err := os.Stat(templatePath); err != nil {
+			if strict {
+				return fmt.Errorf("template not found: %s", templateID)
+			}
+			log.Warn("template not found", "templateId", templateID)
+			return nil
 		}
 		if onProgress != nil {
-			onProgress(TemplateApplyProgress{
-				Stage: "applying_files", Progress: pct,
-				Message:        fmt.Sprintf("Applying template files... %d/%d", processed, total),
-				FilesProcessed: processed, TotalFiles: total,
-			})
+			onProgress(TemplateApplyProgress{Stage: "preparing", Progress: 0, Message: "Scanning template files..."})
 		}
+		total, _ := countFiles(templatePath)
+		processed := 0
+		err := copyDirectory(templatePath, serverPath, !overwrite, func() {
+			processed++
+			pct := 100
+			if total > 0 {
+				pct = (processed * 100) / total
+			}
+			if onProgress != nil {
+				onProgress(TemplateApplyProgress{
+					Stage: "applying_files", Progress: pct,
+					Message:        fmt.Sprintf("Applying template files... %d/%d", processed, total),
+					FilesProcessed: processed, TotalFiles: total,
+				})
+			}
+		})
+		if err != nil {
+			return err
+		}
+		if onProgress != nil {
+			onProgress(TemplateApplyProgress{Stage: "complete", Progress: 100, Message: "Template apply completed"})
+		}
+		log.Info("applied template", "templateId", templateID, "serverPath", serverPath)
+		return nil
 	})
-	if err != nil {
-		return err
-	}
-	if onProgress != nil {
-		onProgress(TemplateApplyProgress{Stage: "complete", Progress: 100, Message: "Template apply completed"})
-	}
-	log.Info("applied template", "templateId", templateID, "serverPath", serverPath)
-	return nil
 }
 
 func (m *Manager) createEula(serverPath string) error {

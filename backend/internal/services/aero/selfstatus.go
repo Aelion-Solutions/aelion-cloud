@@ -73,6 +73,7 @@ func (s *Service) RememberAeroSelfStatus(ctx context.Context, patch AeroSelfStat
 		return
 	}
 	s.redis.Set(ctx, selfStatusKey(patch.ServerID), data, AeroSelfStatusTTL)
+	s.InvalidateAllFleetCache()
 }
 
 // GetAeroSelfStatus ports getAeroSelfStatus.
@@ -97,6 +98,56 @@ func (s *Service) ClearAeroSelfStatus(ctx context.Context, serverID string) {
 		return
 	}
 	s.redis.Del(ctx, selfStatusKey(serverID))
+	s.InvalidateAllFleetCache()
+}
+
+// GetAeroSelfStatuses batch-loads cached self-status entries for multiple
+// servers in a single Redis MGET round-trip instead of N+1 GET calls.
+func (s *Service) GetAeroSelfStatuses(ctx context.Context, serverIDs []string) map[string]aeroSelfStatus {
+	out := make(map[string]aeroSelfStatus)
+	if s.redis == nil || len(serverIDs) == 0 {
+		return out
+	}
+	keys := make([]string, len(serverIDs))
+	for i, id := range serverIDs {
+		keys[i] = selfStatusKey(id)
+	}
+	vals, err := s.redis.MGet(ctx, keys...).Result()
+	if err != nil {
+		return out
+	}
+	for i, raw := range vals {
+		if raw == nil || i >= len(serverIDs) {
+			continue
+		}
+		var str string
+		switch v := raw.(type) {
+		case string:
+			str = v
+		case []byte:
+			str = string(v)
+		default:
+			continue
+		}
+		var entry aeroSelfStatus
+		if json.Unmarshal([]byte(str), &entry) == nil {
+			out[serverIDs[i]] = entry
+		}
+	}
+	return out
+}
+
+// GetAeroSelfMotds batch-loads non-empty cached MOTDs for multiple servers in
+// one Redis MGET call.
+func (s *Service) GetAeroSelfMotds(ctx context.Context, serverIDs []string) map[string]string {
+	statuses := s.GetAeroSelfStatuses(ctx, serverIDs)
+	out := make(map[string]string, len(statuses))
+	for id, entry := range statuses {
+		if entry.Motd != "" {
+			out[id] = entry.Motd
+		}
+	}
+	return out
 }
 
 // GetAeroSelfMotd ports getAeroSelfMotd: (motd, true) only when a non-empty

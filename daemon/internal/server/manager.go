@@ -120,6 +120,7 @@ type runningServer struct {
 	status       cloudv2.ServerStatus
 	restartCount int
 	startedAt    time.Time
+	runningAt    time.Time
 	players      *PlayerCount
 	stdin        io.WriteCloser
 	stopping     bool
@@ -131,6 +132,9 @@ type Manager struct {
 	mu           sync.RWMutex
 	cbMu         sync.RWMutex
 	servers      map[string]*runningServer
+	starting     map[string]struct{}
+	crashTracker map[string]*crashState
+	crashPolicy  crashPolicy
 	statsTicker  *time.Ticker
 	statsStop    chan struct{}
 	startQueue   startQueue
@@ -141,7 +145,11 @@ type Manager struct {
 	OnStats   func(Stats)
 }
 
-var Default = &Manager{servers: make(map[string]*runningServer)}
+var Default = &Manager{
+	servers:      make(map[string]*runningServer),
+	starting:     make(map[string]struct{}),
+	crashTracker: make(map[string]*crashState),
+}
 
 // SetEventHandlers atomically updates the event callbacks and returns the previous handlers.
 func (m *Manager) SetEventHandlers(
@@ -156,9 +164,13 @@ func (m *Manager) SetEventHandlers(
 	return prevConsole, prevStatus, prevStats
 }
 
-// BeginShutdown suppresses ERROR status from late queued starts during ephemeral wipe.
+// BeginShutdown suppresses ERROR status from late queued starts during ephemeral wipe
+// and cancels any pending crash-restart backoff timers.
 func (m *Manager) BeginShutdown() {
 	m.shuttingDown.Store(true)
+	m.mu.Lock()
+	m.cancelAllCrashBackoffsLocked()
+	m.mu.Unlock()
 }
 
 // CheckLiveness verifies that the server manager's internal state and callback
@@ -773,7 +785,23 @@ func (m *Manager) KillStaleRuntimeServers() (int, error) {
 }
 
 func (m *Manager) StartServer(info Info) (bool, error) {
+	return m.startServerInternal(info, false)
+}
+
+func (m *Manager) startServerInternal(info Info, fromAutoRestart bool) (bool, error) {
 	m.mu.Lock()
+	if m.shuttingDown.Load() {
+		m.mu.Unlock()
+		return false, nil
+	}
+	if m.starting == nil {
+		m.starting = make(map[string]struct{})
+	}
+	if _, inFlight := m.starting[info.ID]; inFlight {
+		m.mu.Unlock()
+		log.Warn("server start already in progress", "serverId", info.ID)
+		return false, nil
+	}
 	if existing, ok := m.servers[info.ID]; ok {
 		pid := existing.pid
 		if pid > 0 && processAlive(pid) {
@@ -784,7 +812,22 @@ func (m *Manager) StartServer(info Info) (bool, error) {
 		delete(m.servers, info.ID)
 		m.removeRuntimeRecord(info.ID)
 	}
+	if !fromAutoRestart {
+		// Manual start clears any open crash-loop circuit and pending backoff.
+		m.clearCrashStateLocked(info.ID)
+	}
+	m.starting[info.ID] = struct{}{}
+	restartCount := m.currentRestartCountLocked(info.ID)
 	m.mu.Unlock()
+
+	reserved := true
+	defer func() {
+		if reserved {
+			m.mu.Lock()
+			delete(m.starting, info.ID)
+			m.mu.Unlock()
+		}
+	}()
 
 	serverPath := filepath.Join(config.C.Paths.Servers, info.ID)
 	if _, err := os.Stat(serverPath); err != nil {
@@ -846,12 +889,18 @@ func (m *Manager) StartServer(info Info) (bool, error) {
 	var ioWG sync.WaitGroup
 	rs := &runningServer{
 		info: info, cmd: cmd, pid: cmd.Process.Pid, stdin: stdin,
-		status:    cloudv2.ServerStatus_SERVER_STATUS_STARTING,
-		startedAt: time.Now(),
-		ioWG:      &ioWG,
+		status:       cloudv2.ServerStatus_SERVER_STATUS_STARTING,
+		restartCount: restartCount,
+		startedAt:    time.Now(),
+		ioWG:         &ioWG,
 	}
 	m.mu.Lock()
+	if m.servers == nil {
+		m.servers = make(map[string]*runningServer)
+	}
 	m.servers[info.ID] = rs
+	delete(m.starting, info.ID)
+	reserved = false
 	m.mu.Unlock()
 	_ = m.writeRuntimeRecord(rs)
 	m.emitStatus(StatusEvent{ServerID: info.ID, Status: cloudv2.ServerStatus_SERVER_STATUS_STARTING})
@@ -903,6 +952,7 @@ func (m *Manager) readOutput(serverID string, r io.Reader, lineType cloudv2.Cons
 			m.mu.Lock()
 			if rs.status != cloudv2.ServerStatus_SERVER_STATUS_RUNNING {
 				rs.status = cloudv2.ServerStatus_SERVER_STATUS_RUNNING
+				rs.runningAt = m.effectiveCrashPolicy().now()
 				bootMs := time.Since(rs.startedAt).Milliseconds()
 				if parsed, ok := profile.ParseReadyBootMs(content); ok {
 					bootMs = parsed
@@ -910,6 +960,7 @@ func (m *Manager) readOutput(serverID string, r io.Reader, lineType cloudv2.Cons
 				if bootMs < 0 {
 					bootMs = 0
 				}
+				m.scheduleHealthyResetLocked(serverID, rs)
 				m.mu.Unlock()
 				_ = m.writeRuntimeRecord(rs)
 				log.Info("server ready", "serverId", serverID, "bootDurationMs", bootMs)
@@ -969,46 +1020,78 @@ func (m *Manager) waitProcess(info Info, rs *runningServer) {
 	// StopServer owns the final STOPPED event for intentional stops.
 	if s.stopping || s.status == cloudv2.ServerStatus_SERVER_STATUS_STOPPING {
 		delete(m.servers, info.ID)
+		m.clearCrashStateLocked(info.ID)
 		m.mu.Unlock()
 		m.removeRuntimeRecord(info.ID)
 		return
 	}
 	wasRunning := s.status == cloudv2.ServerStatus_SERVER_STATUS_RUNNING
+	startedAt := s.startedAt
+	runningAt := s.runningAt
+	delete(m.servers, info.ID)
+	decision := m.evaluateCrashExitLocked(info.ID, info, wasRunning, startedAt, runningAt, exitCode)
 	m.mu.Unlock()
 
 	m.removeRuntimeRecord(info.ID)
 
-	if wasRunning && info.RestartOnCrash && rs.restartCount < info.MaxRestarts {
-		rs.restartCount++
+	if decision.shouldRestart {
+		log.Warn("scheduling crash auto-restart with backoff",
+			"serverId", info.ID,
+			"attempt", decision.restartCount,
+			"backoff", decision.backoff.String(),
+		)
+		m.emitStatus(StatusEvent{ServerID: info.ID, Status: cloudv2.ServerStatus_SERVER_STATUS_RESTARTING})
+		timer := time.NewTimer(decision.backoff)
+		select {
+		case <-decision.cancelCh:
+			timer.Stop()
+			log.Info("cancelled pending crash auto-restart", "serverId", info.ID)
+			return
+		case <-timer.C:
+		}
 		m.mu.Lock()
-		if cur, ok := m.servers[info.ID]; ok && cur.pid == rs.pid {
-			delete(m.servers, info.ID)
+		if st := m.crashTracker[info.ID]; st != nil && st.backoffCancel == decision.cancelCh {
+			st.backoffCancel = nil
 		}
 		m.mu.Unlock()
-		m.emitStatus(StatusEvent{ServerID: info.ID, Status: cloudv2.ServerStatus_SERVER_STATUS_RESTARTING})
-		time.Sleep(5 * time.Second)
-		_, _ = m.StartServerQueued(info)
+		if m.shuttingDown.Load() {
+			return
+		}
+		_, _ = m.startServerQueuedInternal(info, true)
 		return
 	}
 
-	m.mu.Lock()
-	if cur, ok := m.servers[info.ID]; ok && cur.pid == rs.pid {
-		delete(m.servers, info.ID)
-	}
-	m.mu.Unlock()
 	status := cloudv2.ServerStatus_SERVER_STATUS_STOPPED
-	if exitCode != 0 {
+	if exitCode != 0 || decision.circuitOpened || decision.reason != "" {
 		status = cloudv2.ServerStatus_SERVER_STATUS_CRASHED
 	}
+	if decision.circuitOpened {
+		log.Error("crash-loop circuit breaker opened; refusing auto-restart until manual start",
+			"serverId", info.ID,
+			"reason", decision.reason,
+		)
+	}
 	code := int32(exitCode)
-	m.emitStatus(StatusEvent{ServerID: info.ID, Status: status, ExitCode: &code})
+	m.emitStatus(StatusEvent{
+		ServerID: info.ID,
+		Status:   status,
+		Reason:   decision.reason,
+		ExitCode: &code,
+	})
 }
 
 func (m *Manager) StopServer(serverID string, graceful bool) (bool, error) {
 	m.mu.Lock()
+	hadPendingRestart := m.crashTracker != nil && m.crashTracker[serverID] != nil && m.crashTracker[serverID].backoffCancel != nil
+	m.clearCrashStateLocked(serverID)
 	s, ok := m.servers[serverID]
 	if !ok {
 		m.mu.Unlock()
+		if hadPendingRestart {
+			log.Info("cancelled pending crash-restart via StopServer", "serverId", serverID)
+			m.emitStatus(StatusEvent{ServerID: serverID, Status: cloudv2.ServerStatus_SERVER_STATUS_STOPPED})
+			return true, nil
+		}
 		log.Warn("stop ignored: server not running on daemon", "serverId", serverID)
 		return false, nil
 	}

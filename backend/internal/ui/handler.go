@@ -93,6 +93,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.serveDynamicRSC(w, r, p) {
+		return
+	}
+
 	if shell := dynamicShell(p); shell != "" && h.serveNamed(w, r, shell) {
 		return
 	}
@@ -128,6 +132,42 @@ func dynamicShell(p string) string {
 		return strings.TrimPrefix(prefix, "/") + dummyID + "/index.html"
 	}
 	return ""
+}
+
+// dynamicRSCPath maps Next.js 16 static-export RSC prefetch & tab-switch URLs
+// under dynamic routes (/servers/<id>/__next.*.txt, /servers/<id>/index.txt,
+// /nodes/<id>/__next.*.txt, /nodes/<id>/index.txt) onto the __dynamic__ shell.
+func dynamicRSCPath(p string) string {
+	trimmed := strings.TrimSuffix(p, "/")
+	for _, prefix := range []string{"/servers/", "/nodes/"} {
+		rest, ok := strings.CutPrefix(trimmed, prefix)
+		if !ok || rest == "" {
+			continue
+		}
+		id, sub, hasSlash := strings.Cut(rest, "/")
+		if !hasSlash || id == "" || id == dummyID || sub == "" || strings.Contains(sub, "/") {
+			continue
+		}
+		if sub != "index.txt" && !(strings.HasPrefix(sub, "__next.") && strings.HasSuffix(sub, ".txt")) {
+			continue
+		}
+		return strings.TrimPrefix(prefix, "/") + dummyID + "/" + sub
+	}
+	return ""
+}
+
+func (h *Handler) serveDynamicRSC(w http.ResponseWriter, r *http.Request, p string) bool {
+	candidate := dynamicRSCPath(p)
+	if candidate == "" {
+		return false
+	}
+	if h.serveNamed(w, r, candidate) {
+		return true
+	}
+	if rewritten := nextExportRSCName(candidate); rewritten != "" {
+		return h.serveNamed(w, r, rewritten)
+	}
+	return false
 }
 
 // nextExportRSCName maps Next.js 16 static-export prefetch URLs onto the nested

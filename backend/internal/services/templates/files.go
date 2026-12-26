@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -193,6 +194,7 @@ func (s *Service) finalizeFileMutation(ctx context.Context, id string) (UploadFi
 		return UploadFilesResult{}, common.Err("Failed to upload files", "UPLOAD_ERROR")
 	}
 	_ = s.q.MarkSyncedTemplateNodeSyncOutdated(ctx, id)
+	PruneTemplateArchives(id, scan.Checksum, maxRetainedPreviousArchives)
 	return UploadFilesResult{
 		UploadedCount: len(scan.Files),
 		Files:         scan.Files,
@@ -393,11 +395,22 @@ func (s *Service) CopyFile(ctx context.Context, id, sourcePath, destPath string)
 }
 
 func copyTemplateFile(src, dst string) error {
-	data, err := os.ReadFile(src)
+	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dst, data, 0o644)
+	defer func() { _ = in.Close() }()
+
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	return out.Close()
 }
 
 func copyTemplateDir(src, dst string) error {

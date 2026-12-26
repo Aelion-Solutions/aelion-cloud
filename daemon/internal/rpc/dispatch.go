@@ -86,6 +86,15 @@ func clearServerTelemetry(serverID string) {
 	}
 }
 
+func unsuppressServerTelemetry(serverID string) {
+	activeTelemetryMu.Lock()
+	tb := activeTelemetry
+	activeTelemetryMu.Unlock()
+	if tb != nil {
+		tb.unsuppressServer(serverID)
+	}
+}
+
 // UNTESTED: mutates global singletons (server.Default, provision.Default, template.Default).
 func bindServiceEvents(nodeID string, push func(*services.DaemonEvent)) func() {
 	sm := server.Default

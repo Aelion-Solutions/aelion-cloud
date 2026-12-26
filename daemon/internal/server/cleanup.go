@@ -115,9 +115,10 @@ func (m *Manager) DeleteServer(serverID string, force bool) (bool, error) {
 			return false, err
 		}
 	}
-	m.mu.RLock()
+	m.mu.Lock()
+	m.clearCrashStateLocked(serverID)
 	_, running := m.servers[serverID]
-	m.mu.RUnlock()
+	m.mu.Unlock()
 	if running {
 		_, _ = m.StopServer(serverID, !force)
 	}
@@ -126,6 +127,7 @@ func (m *Manager) DeleteServer(serverID string, force bool) (bool, error) {
 	}
 	m.mu.Lock()
 	delete(m.servers, serverID)
+	m.clearCrashStateLocked(serverID)
 	m.mu.Unlock()
 	m.removeRuntimeRecord(serverID)
 	m.emitStatus(StatusEvent{ServerID: serverID, Status: cloudv2.ServerStatus_SERVER_STATUS_STOPPED})

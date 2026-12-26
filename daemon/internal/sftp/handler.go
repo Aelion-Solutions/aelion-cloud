@@ -80,15 +80,30 @@ func (h *sftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 	if loc.root || loc.jail == nil || !loc.jail.Writable {
 		return nil, fmt.Errorf("permission denied")
 	}
-	abs, err := resolveAbs(loc.jail.ServerID, loc.rel)
+	if loc.rel == "" {
+		return nil, fmt.Errorf("is a directory")
+	}
+	if _, err := resolveAbs(loc.jail.ServerID, loc.rel); err != nil {
+		return nil, err
+	}
+	serverRootAbs, err := resolveAbs(loc.jail.ServerID, "")
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+	root, err := os.OpenRoot(serverRootAbs)
+	if err != nil {
 		return nil, err
 	}
+	defer func() { _ = root.Close() }()
+
+	nativeRel := filepath.FromSlash(loc.rel)
+	if parent := filepath.Dir(nativeRel); parent != "." && parent != "" {
+		if err := mkdirAllInRoot(root, parent); err != nil {
+			return nil, err
+		}
+	}
 	flags := openFlags(r.Pflags())
-	f, err := os.OpenFile(abs, flags, 0o644)
+	f, err := root.OpenFile(nativeRel, flags, 0o644)
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +112,38 @@ func (h *sftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 		maxSize:    maxSFTPFileSize,
 		appendMode: flags&os.O_APPEND != 0,
 	}, nil
+}
+
+func mkdirAllInRoot(root *os.Root, rel string) error {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	cur := ""
+	for _, p := range parts {
+		if p == "" || p == "." {
+			continue
+		}
+		if cur == "" {
+			cur = p
+		} else {
+			cur = filepath.Join(cur, p)
+		}
+		info, err := root.Lstat(cur)
+		if err == nil {
+			if info.Mode()&os.ModeSymlink != 0 {
+				return fmt.Errorf("symlinks are not allowed")
+			}
+			if !info.IsDir() {
+				return fmt.Errorf("path component is not a directory")
+			}
+			continue
+		}
+		if !os.IsNotExist(err) {
+			return err
+		}
+		if err := root.Mkdir(cur, 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type boundedFileWriter struct {
@@ -226,7 +273,10 @@ func (h *sftpHandler) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 }
 
 func applySetstat(serverID, rel string, r *sftp.Request) error {
-	abs, err := resolveAbs(serverID, rel)
+	if _, err := resolveAbs(serverID, rel); err != nil {
+		return err
+	}
+	serverRootAbs, err := resolveAbs(serverID, "")
 	if err != nil {
 		return err
 	}
@@ -235,15 +285,51 @@ func applySetstat(serverID, rel string, r *sftp.Request) error {
 	if attrs == nil {
 		return nil
 	}
+	root, err := os.OpenRoot(serverRootAbs)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+
+	if rel == "" {
+		// Root jail directory itself: reject symlink if swapped.
+		st, err := os.Lstat(serverRootAbs)
+		if err != nil {
+			return err
+		}
+		if st.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("symlinks are not allowed")
+		}
+		if flags.Permissions {
+			if err := os.Chmod(serverRootAbs, attrs.FileMode().Perm()); err != nil {
+				return err
+			}
+		}
+		if flags.Acmodtime {
+			if err := os.Chtimes(serverRootAbs, time.Unix(int64(attrs.Atime), 0), attrs.ModTime()); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	nativeRel := filepath.FromSlash(rel)
+	st, err := root.Lstat(nativeRel)
+	if err != nil {
+		return err
+	}
+	if st.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("symlinks are not allowed")
+	}
 	if flags.Permissions {
-		if err := os.Chmod(abs, attrs.FileMode().Perm()); err != nil {
+		if err := root.Chmod(nativeRel, attrs.FileMode().Perm()); err != nil {
 			return err
 		}
 	}
 	if flags.Acmodtime {
 		mtime := attrs.ModTime()
 		atime := time.Unix(int64(attrs.Atime), 0)
-		if err := os.Chtimes(abs, atime, mtime); err != nil {
+		if err := root.Chtimes(nativeRel, atime, mtime); err != nil {
 			return err
 		}
 	}
@@ -251,8 +337,17 @@ func applySetstat(serverID, rel string, r *sftp.Request) error {
 		if maxSFTPFileSize > 0 && attrs.Size > uint64(maxSFTPFileSize) {
 			return fmt.Errorf("file size exceeds maximum limit (%d bytes)", maxSFTPFileSize)
 		}
-		if err := os.Truncate(abs, int64(attrs.Size)); err != nil {
+		f, err := root.OpenFile(nativeRel, os.O_WRONLY, 0)
+		if err != nil {
 			return err
+		}
+		truncErr := f.Truncate(int64(attrs.Size))
+		closeErr := f.Close()
+		if truncErr != nil {
+			return truncErr
+		}
+		if closeErr != nil {
+			return closeErr
 		}
 	}
 	return nil

@@ -178,6 +178,61 @@ func TestHandlerNextExportRSCPrefetch(t *testing.T) {
 	}
 }
 
+func TestHandlerDynamicRouteRSCPrefetchAndTabSwitch(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "index.html"), "<html>home</html>")
+	writeFile(t, filepath.Join(dir, "servers", "__dynamic__", "index.html"), "<html>server-shell</html>")
+	writeFile(t, filepath.Join(dir, "servers", "__dynamic__", "index.txt"), "server-rsc-index")
+	writeFile(t, filepath.Join(dir, "servers", "__dynamic__", "__next._tree.txt"), "server-tree")
+	writeFile(t, filepath.Join(dir, "servers", "__dynamic__", "__next.!KGRhc2hib2FyZCk", "servers", "__PAGE__.txt"), "server-page-rsc")
+	writeFile(t, filepath.Join(dir, "nodes", "__dynamic__", "index.html"), "<html>node-shell</html>")
+	writeFile(t, filepath.Join(dir, "nodes", "__dynamic__", "index.txt"), "node-rsc-index")
+	writeFile(t, filepath.Join(dir, "nodes", "__dynamic__", "__next._tree.txt"), "node-tree")
+	writeFile(t, filepath.Join(dir, "nodes", "__dynamic__", "__next.!KGRhc2hib2FyZCk", "nodes", "__PAGE__.txt"), "node-page-rsc")
+
+	h, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	okCases := []struct {
+		path string
+		want string
+	}{
+		{"/servers/srv-123/index.txt?tab=files&_rsc=abc", "server-rsc-index"},
+		{"/servers/srv-123/__next._tree.txt?_rsc=abc", "server-tree"},
+		{"/servers/srv-123/__next.!KGRhc2hib2FyZCk.servers.__PAGE__.txt?_rsc=abc", "server-page-rsc"},
+		{"/nodes/node-9/index.txt?tab=hardware&_rsc=xyz", "node-rsc-index"},
+		{"/nodes/node-9/__next._tree.txt?_rsc=xyz", "node-tree"},
+		{"/nodes/node-9/__next.!KGRhc2hib2FyZCk.nodes.__PAGE__.txt?_rsc=xyz", "node-page-rsc"},
+	}
+	for _, tc := range okCases {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: status %d, want 200", tc.path, rec.Code)
+			continue
+		}
+		if rec.Body.String() != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.path, rec.Body.String(), tc.want)
+		}
+	}
+
+	notFoundCases := []string{
+		"/servers/srv-123/secret.txt",
+		"/servers/srv-123/sub/index.txt",
+		"/nodes/node-9/other.json",
+		"/servers/srv-123/__next.missing.txt",
+	}
+	for _, p := range notFoundCases {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status %d, want 404", p, rec.Code)
+		}
+	}
+}
+
 func TestNextExportRSCName(t *testing.T) {
 	got := nextExportRSCName("users/__next.!KGRhc2hib2FyZCk.users.__PAGE__.txt")
 	want := "users/__next.!KGRhc2hib2FyZCk/users/__PAGE__.txt"
