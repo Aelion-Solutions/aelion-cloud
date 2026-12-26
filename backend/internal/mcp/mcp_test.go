@@ -218,7 +218,8 @@ func (d *mcpStubDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row
 			})
 		}
 	case strings.Contains(sql, "UpdateServerGroupFields"):
-		if g, ok := d.groups[arg0]; ok {
+		idArg, _ := args[len(args)-1].(string)
+		if g, ok := d.groups[idArg]; ok {
 			return scanStructRow(g)
 		}
 	case strings.Contains(sql, "GetTemplateByID"):
@@ -337,6 +338,7 @@ func newTestMCPHandler(t *testing.T, allowMutations bool) (*Handler, string, str
 		return nil
 	}, func() {})
 	nodeMgr := nodes.NewManager(reg, q, events.Nop{}, 2*time.Second)
+	nodeMgr.RegisterNode("n1")
 	nodesSvc := nodes.NewService(st, nodeMgr, settingsSvc, nil, cfg, events.Nop{}, nil)
 	serversAccess := servers.NewAccessService(st, rolesSvc)
 	serversSvc := servers.NewService(st, nodeMgr, settingsSvc, nil, nil, events.NopPublisher{})
@@ -605,7 +607,8 @@ func TestMCPMutatingToolsAndSecretRedaction(t *testing.T) {
 	assert.False(t, callTool(admHdr, "group_scale", map[string]any{"groupId": "grp-1", "minServers": 1, "maxServers": 5}).IsError)
 	assert.False(t, callTool(admHdr, "create_server_backup", map[string]any{"serverId": "srv-1", "compress": true}).IsError)
 	assert.True(t, callTool(admHdr, "server_power", map[string]any{"serverId": "srv-1", "action": "explode"}).IsError)
-	assert.False(t, callTool(admHdr, "server_power", map[string]any{"serverId": "srv-1", "action": "start"}).IsError)
+	resPower := callTool(admHdr, "server_power", map[string]any{"serverId": "srv-1", "action": "start"})
+	assert.False(t, resPower.IsError, "%+v", resPower.Content)
 
 	// Secret redaction & log-injection sanitization.
 	redacted := redactSecrets("failed with Bearer abcdefgh12345678 and aelion_secret999999 and https://user:pass@host/db")
@@ -613,4 +616,141 @@ func TestMCPMutatingToolsAndSecretRedaction(t *testing.T) {
 	assert.NotContains(t, redacted, "secret999999")
 	assert.NotContains(t, redacted, "user:pass")
 	assert.Equal(t, "cleanline", sanitizeLogValue("clean\r\nline"))
+}
+
+func TestMCPEdgeCasesJWTRolesAndValidationBranches(t *testing.T) {
+	h, adminKey, _, _, _ := newTestMCPHandler(t, true)
+	const secret = "mcp-test-jwt-secret-32-chars-min!"
+	admHdr := http.Header{"X-Api-Key": []string{adminKey}}
+
+	// Viewer JWT (non-admin): allowed servers.read, denied nodes.read, scoped jobs.
+	viewerTok, err := auth.SignAccessToken(secret, auth.Claims{
+		UserID: "u-viewer", Username: "viewer", Role: "viewer", RoleID: "r-viewer",
+	}, time.Hour)
+	require.NoError(t, err)
+	viewerHdr := http.Header{"Authorization": []string{"Bearer " + viewerTok}}
+
+	callTool := func(hdr http.Header, name string, args map[string]any) toolCallResult {
+		rec := postMCP(t, h, hdr, map[string]any{
+			"jsonrpc": "2.0", "id": 99, "method": "tools/call",
+			"params": map[string]any{"name": name, "arguments": args},
+		})
+		require.Equal(t, http.StatusOK, rec.Code)
+		var out struct {
+			Result toolCallResult `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out.Result
+	}
+
+	assert.False(t, callTool(viewerHdr, "list_servers", map[string]any{"groupId": "grp-1", "status": "STOPPED", "limit": 1, "offset": 0}).IsError)
+	assert.True(t, callTool(viewerHdr, "list_nodes", nil).IsError)
+	assert.True(t, callTool(viewerHdr, "list_jobs", map[string]any{"status": "completed", "type": "server.start"}).IsError)
+
+	// Expired JWT, blank bearer, and revoked JWT rejected with 401.
+	expiredTok, err := auth.SignAccessToken(secret, auth.Claims{
+		UserID: "u-viewer", Username: "viewer", Role: "viewer",
+	}, -time.Minute)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusUnauthorized, postMCP(t, h, http.Header{"Authorization": []string{"Bearer " + expiredTok}}, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"}).Code)
+	assert.Equal(t, http.StatusUnauthorized, postMCP(t, h, http.Header{"Authorization": []string{"Bearer   "}}, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"}).Code)
+
+	auth.RevokeUserAuth(context.Background(), nil, "u-viewer")
+	t.Cleanup(func() { auth.ResetUserAuthVersionForTest("u-viewer") })
+	assert.Equal(t, http.StatusUnauthorized, postMCP(t, h, viewerHdr, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"}).Code)
+
+	// Missing required arguments and invalid inputs return clean tool errors.
+	assert.True(t, callTool(admHdr, "get_node", nil).IsError)
+	assert.True(t, callTool(admHdr, "get_server", nil).IsError)
+	assert.True(t, callTool(admHdr, "get_group", nil).IsError)
+	assert.True(t, callTool(admHdr, "get_template", nil).IsError)
+	assert.True(t, callTool(admHdr, "read_server_file", map[string]any{"serverId": "srv-1"}).IsError)
+	assert.True(t, callTool(admHdr, "server_command", map[string]any{"serverId": "srv-1", "command": "   "}).IsError)
+	assert.True(t, callTool(admHdr, "group_scale", nil).IsError)
+	assert.True(t, callTool(admHdr, "group_scale", map[string]any{"groupId": "grp-1"}).IsError)
+	resScale := callTool(admHdr, "group_scale", map[string]any{"groupId": "grp-1", "minInstances": 1, "maxInstances": 3, "enabled": true})
+	assert.False(t, resScale.IsError, "%+v", resScale.Content)
+	assert.False(t, callTool(admHdr, "list_audit_logs", map[string]any{"action": "login"}).IsError)
+	assert.False(t, callTool(admHdr, "list_jobs", map[string]any{"status": "completed", "type": "server.start"}).IsError)
+
+	// Protocol error branches for tools/call, resources/read, prompts/get.
+	assert.Contains(t, postMCP(t, h, admHdr, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{}}).Body.String(), "-32602")
+	assert.Contains(t, postMCP(t, h, admHdr, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": map[string]any{}}).Body.String(), "-32602")
+	assert.Contains(t, postMCP(t, h, admHdr, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": map[string]any{"uri": "aelion://health"}}).Body.String(), "-32603")
+	assert.Contains(t, postMCP(t, h, admHdr, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "prompts/get", "params": map[string]any{}}).Body.String(), "-32602")
+	assert.Contains(t, postMCP(t, h, admHdr, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "prompts/get", "params": map[string]any{"name": "unknown"}}).Body.String(), "-32602")
+	assert.Contains(t, postMCP(t, h, admHdr, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "prompts/get", "params": map[string]any{"name": "backup-readiness"}}).Body.String(), "-32602")
+	assert.NotContains(t, postMCP(t, h, admHdr, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "prompts/get", "params": map[string]any{"name": "audit-review"}}).Body.String(), `"error"`)
+
+	// Helper clamping & edge cases.
+	assert.Equal(t, 1, argInt(map[string]any{"x": -5}, "x", 10, 1, 50))
+	assert.Equal(t, 50, argInt(map[string]any{"x": 999}, "x", 10, 1, 50))
+	assert.Equal(t, 10, argInt(map[string]any{"x": "bad"}, "x", 10, 1, 50))
+	assert.Equal(t, ProtocolVersionLatest, negotiateProtocolVersion("2099-01-01"))
+	emptySlice, meta := sliceRange([]string{"a"}, map[string]any{"offset": 99, "limit": 5})
+	assert.Empty(t, emptySlice)
+	assert.Equal(t, false, meta["hasMore"])
+
+	// hasPermission edge cases: nil principal, empty required, JWT admin, JWT wildcard role, JWT by slug.
+	ok, err := h.hasPermission(context.Background(), nil, "servers.read")
+	assert.NoError(t, err)
+	assert.False(t, ok)
+	ok, err = h.hasPermission(context.Background(), &auth.Principal{UserID: "u-admin", Role: "admin", Method: auth.MethodJWT})
+	assert.NoError(t, err)
+	assert.True(t, ok)
+	ok, err = h.hasPermission(context.Background(), &auth.Principal{UserID: "u-admin", Role: "admin", Method: auth.MethodJWT}, "nodes.read")
+	assert.NoError(t, err)
+	assert.True(t, ok)
+	ok, err = h.hasPermission(context.Background(), &auth.Principal{UserID: "u-viewer", Role: "viewer", Method: auth.MethodJWT}, "servers.read")
+	assert.NoError(t, err)
+	assert.True(t, ok)
+
+	// Nil-service guards never panic and return clean error tool results.
+	bare := NewHandler(Deps{JWTSecret: secret, AllowMutations: true})
+	admPrincipal := &auth.Principal{UserID: "u-admin", Username: "admin", Role: "admin", Permissions: []string{"*"}, Method: auth.MethodAPIKey}
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"list_nodes", nil},
+		{"get_node", map[string]any{"nodeId": "n1"}},
+		{"list_servers", nil},
+		{"get_server", map[string]any{"serverId": "s1"}},
+		{"list_groups", nil},
+		{"get_group", map[string]any{"groupId": "g1"}},
+		{"list_templates", nil},
+		{"get_template", map[string]any{"templateId": "t1"}},
+		{"list_audit_logs", nil},
+		{"list_jobs", nil},
+		{"group_scale", map[string]any{"groupId": "g1", "minInstances": 1}},
+	} {
+		entry := bare.byID[tc.name]
+		res := entry.run(context.Background(), admPrincipal, tc.args)
+		assert.True(t, res.IsError, "expected unavailable error for %s", tc.name)
+	}
+	assert.False(t, bare.byID["list_plugins"].run(context.Background(), admPrincipal, nil).IsError)
+	assert.True(t, jsonTextResult(make(chan int)).IsError)
+
+	// Server-ACL tools with nil downstream services return clean unavailable errors.
+	srvOnly := NewHandler(Deps{
+		JWTSecret:      secret,
+		AllowMutations: true,
+		Queries:        h.deps.Queries,
+		ServersAccess:  h.deps.ServersAccess,
+	})
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"get_server_logs", map[string]any{"serverId": "srv-1"}},
+		{"list_server_files", map[string]any{"serverId": "srv-1"}},
+		{"read_server_file", map[string]any{"serverId": "srv-1", "path": "server.properties"}},
+		{"server_power", map[string]any{"serverId": "srv-1", "action": "start"}},
+		{"server_command", map[string]any{"serverId": "srv-1", "command": "list"}},
+		{"create_server_backup", map[string]any{"serverId": "srv-1"}},
+		{"get_server", map[string]any{"serverId": "missing-srv"}},
+	} {
+		res := srvOnly.byID[tc.name].run(context.Background(), admPrincipal, tc.args)
+		assert.True(t, res.IsError, "expected error for %s", tc.name)
+	}
 }
