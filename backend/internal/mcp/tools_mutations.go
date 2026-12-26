@@ -10,7 +10,12 @@ import (
 
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/aero"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/groups"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
@@ -59,6 +64,79 @@ func (h *Handler) registerMutatingTools() {
 			"compress":      map[string]any{"type": "boolean"},
 		}, "serverId"),
 	}, true, h.toolCreateServerBackup)
+
+	h.addTool(toolDefinition{
+		Name:        "trigger_template_rollout",
+		Description: "Trigger a gradual or full template rollout on a server group",
+		InputSchema: schemaObj(map[string]any{
+			"groupId":             map[string]any{"type": "string"},
+			"mode":                map[string]any{"type": "string", "enum": []string{"gradual", "full"}},
+			"maxSurge":            map[string]any{"type": "integer", "minimum": 1},
+			"drainStrategy":       map[string]any{"type": "string", "enum": []string{"passive", "transfer"}},
+			"drainTimeoutSeconds": map[string]any{"type": "integer", "minimum": 5},
+			"drainPlayers":        map[string]any{"type": "boolean"},
+		}, "groupId"),
+	}, true, h.toolTriggerTemplateRollout)
+
+	h.addTool(toolDefinition{
+		Name:        "drain_node",
+		Description: "Cordon a daemon node and evacuate ephemeral group servers onto healthy nodes",
+		InputSchema: schemaObj(map[string]any{
+			"nodeId":              map[string]any{"type": "string"},
+			"reason":              map[string]any{"type": "string"},
+			"stopStandalone":      map[string]any{"type": "boolean"},
+			"graceTimeoutSeconds": map[string]any{"type": "integer", "minimum": 1},
+		}, "nodeId"),
+	}, true, h.toolDrainNode)
+
+	h.addTool(toolDefinition{
+		Name:        "undrain_node",
+		Description: "Remove maintenance drain/cordon state from a daemon node",
+		InputSchema: schemaObj(map[string]any{
+			"nodeId": map[string]any{"type": "string"},
+		}, "nodeId"),
+	}, true, h.toolUndrainNode)
+
+	h.addTool(toolDefinition{
+		Name:        "drain_group_capacity",
+		Description: "Start a capacity drain on a server group",
+		InputSchema: schemaObj(map[string]any{
+			"groupId":     map[string]any{"type": "string"},
+			"kickMessage": map[string]any{"type": "string"},
+		}, "groupId"),
+	}, true, h.toolDrainGroupCapacity)
+
+	h.addTool(toolDefinition{
+		Name:        "transfer_aero_player",
+		Description: "Transfer an online player to another server or group via Aero",
+		InputSchema: schemaObj(map[string]any{
+			"uuid":           map[string]any{"type": "string"},
+			"serverId":       map[string]any{"type": "string"},
+			"targetServerId": map[string]any{"type": "string"},
+			"targetGroupId":  map[string]any{"type": "string"},
+		}, "uuid"),
+	}, true, h.toolTransferAeroPlayer)
+
+	h.addTool(toolDefinition{
+		Name:        "prefetch_plugin",
+		Description: "Prefetch a built-in plugin package (packageId) or custom plugin source (sourceId) into cache",
+		InputSchema: schemaObj(map[string]any{
+			"packageId": map[string]any{"type": "string"},
+			"sourceId":  map[string]any{"type": "string"},
+		}),
+	}, true, h.toolPrefetchPlugin)
+
+	h.addTool(toolDefinition{
+		Name:        "restore_server_backup",
+		Description: "Destructively restore a server from a backup snapshot (requires explicit confirm: true)",
+		InputSchema: schemaObj(map[string]any{
+			"serverId":       map[string]any{"type": "string"},
+			"snapshotId":     map[string]any{"type": "string"},
+			"confirm":        map[string]any{"type": "boolean"},
+			"createSnapshot": map[string]any{"type": "boolean"},
+			"autoStart":      map[string]any{"type": "boolean"},
+		}, "serverId", "snapshotId", "confirm"),
+	}, true, h.toolRestoreServerBackup)
 }
 
 var mcpPowerActions = map[string]servers.LifecycleAction{
@@ -231,4 +309,340 @@ func (h *Handler) toolCreateServerBackup(ctx context.Context, p *auth.Principal,
 		return jsonTextResult(decoded)
 	}
 	return jsonTextResult(map[string]any{"serverId": srv.ID, "created": true})
+}
+
+func (h *Handler) toolTriggerTemplateRollout(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	if ok, res := h.requirePerm(ctx, p, "server_groups.update"); !ok {
+		return res
+	}
+	groupID := argString(args, "groupId")
+	if groupID == "" {
+		return errorToolResult("groupId is required")
+	}
+	if h.deps.Groups == nil || h.deps.ServersAccess == nil {
+		return errorToolResult("groups service unavailable")
+	}
+	allowed, err := h.deps.ServersAccess.CanAccessGroup(ctx, p.UserID, groupID, servers.AccessOperator)
+	if err != nil || !allowed {
+		return errorToolResult("permission denied for group")
+	}
+	mode := strings.ToLower(argString(args, "mode"))
+	if mode == "" {
+		mode = "gradual"
+	}
+	if mode != "gradual" && mode != "full" {
+		return errorToolResult("mode must be gradual or full")
+	}
+	drainStrategy := strings.ToLower(argString(args, "drainStrategy"))
+	if drainStrategy != "" && drainStrategy != "passive" && drainStrategy != "transfer" {
+		return errorToolResult("drainStrategy must be passive or transfer")
+	}
+	opts := groups.RolloutOptions{
+		MaxSurge:            argInt(args, "maxSurge", 0, 0, 100),
+		DrainStrategy:       drainStrategy,
+		DrainTimeoutSeconds: argInt(args, "drainTimeoutSeconds", 0, 0, 3600),
+	}
+	if v, exists := args["drainPlayers"].(bool); exists {
+		opts.DrainPlayers = &v
+	}
+	if mode == "full" {
+		res, svcErr := h.deps.Groups.StartFullRolloutWithOptions(ctx, groupID, p.UserID, opts)
+		if svcErr != nil {
+			return errorToolResult(svcErr.Message)
+		}
+		return jsonTextResult(res)
+	}
+	res, svcErr := h.deps.Groups.StartGradualRolloutWithOptions(ctx, groupID, opts)
+	if svcErr != nil {
+		return errorToolResult(svcErr.Message)
+	}
+	return jsonTextResult(res)
+}
+
+func (h *Handler) toolDrainNode(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	if ok, res := h.requirePerm(ctx, p, "nodes.update"); !ok {
+		return res
+	}
+	nodeID := argString(args, "nodeId")
+	if nodeID == "" {
+		return errorToolResult("nodeId is required")
+	}
+	if h.deps.Nodes == nil {
+		return errorToolResult("nodes service unavailable")
+	}
+	reason := sanitizeLogValue(argString(args, "reason"))
+	stopStandalone, _ := args["stopStandalone"].(bool)
+	graceSec := argInt(args, "graceTimeoutSeconds", 0, 0, 3600)
+	if h.deps.NodeDrainEvacuator != nil {
+		status, svcErr := h.deps.Nodes.Drain(ctx, nodeID, nodes.DrainOptions{
+			Reason:              reason,
+			StopStandalone:      stopStandalone,
+			GraceTimeoutSeconds: graceSec,
+		}, h.deps.NodeDrainEvacuator)
+		if svcErr != nil {
+			return errorToolResult(svcErr.Message)
+		}
+		return jsonTextResult(status)
+	}
+	res, svcErr := h.deps.Nodes.StartDrain(ctx, nodeID, reason)
+	if svcErr != nil {
+		return errorToolResult(svcErr.Message)
+	}
+	return jsonTextResult(res)
+}
+
+func (h *Handler) toolUndrainNode(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	if ok, res := h.requirePerm(ctx, p, "nodes.update"); !ok {
+		return res
+	}
+	nodeID := argString(args, "nodeId")
+	if nodeID == "" {
+		return errorToolResult("nodeId is required")
+	}
+	if h.deps.Nodes == nil {
+		return errorToolResult("nodes service unavailable")
+	}
+	res, svcErr := h.deps.Nodes.StopDrain(ctx, nodeID)
+	if svcErr != nil {
+		return errorToolResult(svcErr.Message)
+	}
+	return jsonTextResult(res)
+}
+
+func (h *Handler) toolDrainGroupCapacity(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	if ok, res := h.requirePerm(ctx, p, "server_groups.update"); !ok {
+		return res
+	}
+	groupID := argString(args, "groupId")
+	if groupID == "" {
+		return errorToolResult("groupId is required")
+	}
+	if h.deps.Groups == nil || h.deps.ServersAccess == nil {
+		return errorToolResult("groups service unavailable")
+	}
+	allowed, err := h.deps.ServersAccess.CanAccessGroup(ctx, p.UserID, groupID, servers.AccessOperator)
+	if err != nil || !allowed {
+		return errorToolResult("permission denied for group")
+	}
+	var kickMsg *string
+	if raw := sanitizeLogValue(argString(args, "kickMessage")); raw != "" {
+		kickMsg = &raw
+	}
+	data, svcErr := h.deps.Groups.StartCapacityDrain(ctx, groupID, kickMsg)
+	if svcErr != nil {
+		return errorToolResult(svcErr.Message)
+	}
+	return jsonTextResult(groups.DataToRestGroup(data))
+}
+
+func (h *Handler) toolTransferAeroPlayer(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	if ok, res := h.requirePerm(ctx, p, "servers.execute"); !ok {
+		return res
+	}
+	playerUUID := argString(args, "uuid")
+	if playerUUID == "" {
+		return errorToolResult("uuid is required")
+	}
+	targetServerID := argString(args, "targetServerId")
+	targetGroupID := argString(args, "targetGroupId")
+	if targetServerID == "" && targetGroupID == "" {
+		return errorToolResult("targetServerId or targetGroupId is required")
+	}
+	if h.deps.Aero == nil {
+		return errorToolResult("aero service unavailable")
+	}
+
+	sourceServerID := argString(args, "serverId")
+	if sourceServerID == "" {
+		targets, errRes, ok := h.accessibleLiveAeroTargets(ctx, p, db.ServerAccessLevelOPERATOR)
+		if !ok {
+			return errRes
+		}
+		found := h.deps.Aero.LocateLivePlayer(ctx, targets, playerUUID)
+		if found == nil {
+			return errorToolResult("player not found online on any accessible server")
+		}
+		sourceServerID = found.PreferredControlServerID()
+		playerUUID = found.UUID
+	}
+
+	srv, errRes, ok := h.loadServerWithACL(ctx, p, sourceServerID, "servers.execute", db.ServerAccessLevelOPERATOR)
+	if !ok {
+		return errRes
+	}
+	res, svcErr := h.deps.Aero.TransferAeroPlayer(ctx, aero.AeroTransferPlayerInput{
+		ServerID:       srv.ID,
+		UUID:           playerUUID,
+		ServerIDTarget: targetServerID,
+		GroupID:        targetGroupID,
+	})
+	if svcErr != nil {
+		return errorToolResult(svcErr.Message)
+	}
+	targetLabel := res.ProxyServerName
+	if targetLabel == "" {
+		if targetServerID != "" {
+			targetLabel = targetServerID
+		} else {
+			targetLabel = targetGroupID
+		}
+	}
+	return jsonTextResult(map[string]any{
+		"transferred":    true,
+		"uuid":           playerUUID,
+		"sourceServerId": srv.ID,
+		"target":         targetLabel,
+	})
+}
+
+func (h *Handler) toolPrefetchPlugin(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	if ok, res := h.requirePerm(ctx, p, "settings.update"); !ok {
+		return res
+	}
+	packageID := argString(args, "packageId")
+	sourceID := argString(args, "sourceId")
+	if packageID == "" && sourceID == "" {
+		return errorToolResult("packageId or sourceId is required")
+	}
+	if packageID != "" {
+		if plugins.GetPackage(packageID) == nil {
+			return errorToolResult("unknown or unavailable plugin package")
+		}
+		if h.deps.Jobs != nil {
+			resType := "plugin"
+			resID := packageID
+			var createdBy *string
+			if p != nil && p.UserID != "" {
+				uid := p.UserID
+				createdBy = &uid
+			}
+			row, err := jobs.Enqueue(ctx, h.deps.Jobs, db.JobTypePLUGINPREFETCH, jobs.PluginPrefetchArgs{
+				PackageID: packageID,
+			}, jobs.DispatchOptions{
+				ResourceType: &resType,
+				ResourceID:   &resID,
+				CreatedBy:    createdBy,
+			})
+			if err != nil {
+				return errorToolResult("failed to queue plugin prefetch job")
+			}
+			return jsonTextResult(map[string]any{"packageId": packageID, "jobId": row.ID})
+		}
+		if h.deps.Plugins == nil {
+			return errorToolResult("plugins service unavailable")
+		}
+		rows, svcErr := h.deps.Plugins.PrefetchPackage(ctx, packageID, nil)
+		if svcErr != nil {
+			return errorToolResult(svcErr.Message)
+		}
+		return jsonTextResult(map[string]any{"packageId": packageID, "results": rows})
+	}
+	if h.deps.Plugins == nil {
+		return errorToolResult("plugins service unavailable")
+	}
+	rows, svcErr := h.deps.Plugins.PrefetchCustomSource(ctx, sourceID)
+	if svcErr != nil {
+		return errorToolResult(svcErr.Message)
+	}
+	return jsonTextResult(map[string]any{"sourceId": sourceID, "results": rows})
+}
+
+func (h *Handler) toolRestoreServerBackup(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
+	confirmed, _ := args["confirm"].(bool)
+	if !confirmed {
+		return errorToolResult("restore_server_backup is destructive and requires explicit confirm: true")
+	}
+	snapshotID := argString(args, "snapshotId")
+	if snapshotID == "" {
+		return errorToolResult("snapshotId is required")
+	}
+	srv, errRes, ok := h.loadServerWithACL(ctx, p, argString(args, "serverId"), "servers.execute", db.ServerAccessLevelOPERATOR)
+	if !ok {
+		return errRes
+	}
+	if h.deps.Nodes == nil {
+		return errorToolResult("nodes service unavailable")
+	}
+
+	createSnapshot := true
+	if v, exists := args["createSnapshot"].(bool); exists {
+		createSnapshot = v
+	}
+	autoStart := true
+	if v, exists := args["autoStart"].(bool); exists {
+		autoStart = v
+	}
+
+	wasRunning := srv.Status == db.ServerStatusRUNNING || srv.Status == db.ServerStatusSTARTING || srv.Status == db.ServerStatusRESTARTING
+	_ = h.deps.Queries.SetSnapshotPending(ctx, db.SetSnapshotPendingParams{ServerID: srv.ID, SnapshotID: snapshotID})
+
+	if wasRunning {
+		stopRes := h.deps.Nodes.Manager().RequestNodeControl(ctx, srv.NodeID, controls.StopServer(srv.ID), 90*time.Second, false)
+		if stopRes == nil || !stopRes.Success {
+			errMsg := "failed to stop server before restore"
+			if stopRes != nil && stopRes.Error != "" {
+				errMsg = stopRes.Error
+			}
+			_ = h.deps.Queries.SetSnapshotFailed(ctx, db.SetSnapshotFailedParams{ServerID: srv.ID, SnapshotID: snapshotID, LastError: &errMsg})
+			return errorToolResult(errMsg)
+		}
+		_ = h.deps.Queries.UpdateServerStatusOnly(ctx, db.UpdateServerStatusOnlyParams{ID: srv.ID, Status: db.ServerStatusSTOPPING})
+	}
+
+	if createSnapshot {
+		tTrue, tFalse := true, false
+		_ = h.deps.Nodes.Manager().RequestNodeControl(ctx, srv.NodeID, controls.CreateSnapshot(&types.CreateSnapshotRequest{
+			ServerId:      srv.ID,
+			IncludeWorlds: &tTrue,
+			IncludeLogs:   &tFalse,
+			IncludeCache:  &tFalse,
+			Compressed:    &tTrue,
+		}), 120*time.Second, false)
+	}
+
+	restoreRes := h.deps.Nodes.Manager().RequestNodeControl(ctx, srv.NodeID, controls.RestoreSnapshot(&types.RestoreSnapshotRequest{
+		ServerId:   srv.ID,
+		SnapshotId: snapshotID,
+	}), 0, false)
+	if restoreRes == nil {
+		return errorToolResult("node unavailable for backup restore")
+	}
+	if !restoreRes.Success {
+		errMsg := restoreRes.Error
+		if errMsg == "" {
+			errMsg = "failed to restore snapshot"
+		}
+		_ = h.deps.Queries.SetSnapshotFailedIfNotDeleted(ctx, db.SetSnapshotFailedIfNotDeletedParams{ServerID: srv.ID, SnapshotID: snapshotID, LastError: &errMsg})
+		return errorToolResult(errMsg)
+	}
+
+	restarted := false
+	if wasRunning && autoStart {
+		startRes := h.deps.Nodes.Manager().RequestNodeControl(ctx, srv.NodeID,
+			controls.StartServerFromConfig(servers.BuildStartConfig(srv)), 90*time.Second, false)
+		if startRes != nil && startRes.Success {
+			_ = h.deps.Queries.UpdateServerStatusStarting(ctx, srv.ID)
+			restarted = true
+		}
+	}
+
+	now := time.Now()
+	meta, _ := json.Marshal(map[string]any{
+		"source":     "mcp:restore",
+		"wasRunning": wasRunning,
+		"autoStart":  autoStart,
+		"restarted":  restarted,
+	})
+	_ = h.deps.Queries.SetSnapshotRestored(ctx, db.SetSnapshotRestoredParams{
+		ServerID:   srv.ID,
+		SnapshotID: snapshotID,
+		RestoredAt: &now,
+		Metadata:   meta,
+	})
+	return jsonTextResult(map[string]any{
+		"serverId":   srv.ID,
+		"snapshotId": snapshotID,
+		"restored":   true,
+		"restarted":  restarted,
+	})
 }

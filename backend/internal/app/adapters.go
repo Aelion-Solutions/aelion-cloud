@@ -80,3 +80,20 @@ func (a gracefulDrainBridgeAdapter) FindFallbackLobbyGroup(ctx context.Context, 
 	}
 	return lobby.GroupID, nil
 }
+
+func (a gracefulDrainBridgeAdapter) BroadcastCountdown(ctx context.Context, serverID, broadcastType, message, subtitle string) error {
+	if a.aero == nil {
+		return errors.New("aero service unavailable")
+	}
+	fadeIn := int32(250)
+	stay := int32(2500)
+	fadeOut := int32(500)
+	return a.aero.BroadcastViaAeroOnly(ctx, serverID, aero.BroadcastInput{
+		Type:      broadcastType,
+		Message:   message,
+		Subtitle:  subtitle,
+		FadeInMs:  &fadeIn,
+		StayMs:    &stay,
+		FadeOutMs: &fadeOut,
+	})
+}

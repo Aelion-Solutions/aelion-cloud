@@ -49,6 +49,13 @@ type GracefulDrainBridge interface {
 	FindFallbackLobbyGroup(ctx context.Context, ownerID, excludeGroupID string) (string, error)
 }
 
+// GracefulDrainBroadcaster is optionally implemented by a GracefulDrainBridge
+// to deliver rich Aero /v1/broadcast countdown notices (title/actionbar/chat)
+// before falling back to raw daemon console commands.
+type GracefulDrainBroadcaster interface {
+	BroadcastCountdown(ctx context.Context, serverID, broadcastType, message, subtitle string) error
+}
+
 var drainLogSanitizer = strings.NewReplacer("\r", "", "\n", "")
 
 func sanitizeDrainText(s string) string {
@@ -246,12 +253,26 @@ func (s *LifecycleService) executeGracefulDrainBody(
 	}
 
 	// 1. Broadcast countdown warnings at clamped milestones (e.g., 30s, 10s, 5s).
+	// Prefer Aero /v1/broadcast (rich title/actionbar/chat) when supported by
+	// the bridge, cleanly falling back to daemon console commands otherwise.
+	broadcaster, _ := bridge.(GracefulDrainBroadcaster)
 	milestones := computeCountdownMilestones(countdown)
 	for i, remaining := range milestones {
 		if ctx.Err() != nil {
 			break
 		}
-		if s.nodes != nil && server.NodeID != "" {
+		deliveredViaAero := false
+		if broadcaster != nil {
+			subtitle := fmt.Sprintf("In %ds", remaining)
+			bType := "title"
+			if remaining > 10 && i > 0 {
+				bType = "actionbar"
+			}
+			if err := broadcaster.BroadcastCountdown(ctx, server.ID, bType, msg, subtitle); err == nil {
+				deliveredViaAero = true
+			}
+		}
+		if !deliveredViaAero && s.nodes != nil && server.NodeID != "" {
 			cmd := formatDrainBroadcastCommand(server.Software, msg, remaining)
 			s.nodes.SendConsoleCommand(ctx, server.NodeID, server.ID, cmd)
 		}

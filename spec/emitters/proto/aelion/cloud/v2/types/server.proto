@@ -263,11 +263,26 @@ message AeroPlayerEntry {
 
   string uuid = 1;
   string name = 2;
+  optional int64 ping_ms = 3;
+  optional int32 protocol_version = 4;
+  optional int64 connected_at_epoch_ms = 5;
 }
 
 message AeroListPlayersResponse {
 
   repeated AeroPlayerEntry players = 1;
+}
+
+// Broadcast a chat, title, or actionbar message via localhost Aero control API (POST /v1/broadcast).
+message AeroBroadcastRequest {
+  string server_id = 1;
+  string type = 2;
+  string message = 3;
+  optional string subtitle = 4;
+  optional int32 fade_in_ms = 5;
+  optional int32 stay_ms = 6;
+  optional int32 fade_out_ms = 7;
+  repeated string target_players = 8;
 }
 
 // Push fleet lifecycle chat to a proxy Aero (POST /v1/fleet-notify).

@@ -17,17 +17,22 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/project"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/eventbus"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/aero"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/console"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/files"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/groups"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/health"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/logs"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/metrics"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/notifications"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/roles"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/schedules"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/templates"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/updater"
 )
 
 // Deps supplies the backend services invoked by MCP tools and resources.
@@ -36,26 +41,32 @@ type Deps struct {
 	StrictAuth     bool
 	AllowMutations bool
 
-	Queries           *db.Queries
-	Redis             *redis.Client
-	Roles             *roles.Service
-	Audit             *audit.Logger
-	Health            *health.Checker
-	Nodes             *nodes.Service
-	Servers           *servers.Service
-	ServersAccess     *servers.AccessService
-	Lifecycle         *servers.LifecycleService
-	ActionThrottle    *servers.ActionThrottler
-	Idempotency       *servers.IdempotencyCache
-	Console           *console.Service
-	ConsoleCmdLimiter *servers.ConsoleCommandLimiter
-	Bus               *eventbus.Bus
-	Groups            *groups.Service
-	Templates         *templates.Service
-	Files             *files.Service
-	Plugins           *plugins.Service
-	Logs              *logs.Service
-	Jobs              *jobs.Dispatcher
+	Queries            *db.Queries
+	Redis              *redis.Client
+	Roles              *roles.Service
+	Audit              *audit.Logger
+	Health             *health.Checker
+	Nodes              *nodes.Service
+	Servers            *servers.Service
+	ServersAccess      *servers.AccessService
+	Lifecycle          *servers.LifecycleService
+	ActionThrottle     *servers.ActionThrottler
+	Idempotency        *servers.IdempotencyCache
+	Console            *console.Service
+	ConsoleCmdLimiter  *servers.ConsoleCommandLimiter
+	Bus                *eventbus.Bus
+	Groups             *groups.Service
+	Templates          *templates.Service
+	Files              *files.Service
+	Plugins            *plugins.Service
+	Logs               *logs.Service
+	Jobs               *jobs.Dispatcher
+	Aero               *aero.Service
+	Metrics            *metrics.Service
+	Notifications      *notifications.Service
+	Schedules          *schedules.Service
+	UpdateChecker      *updater.StatusChecker
+	NodeDrainEvacuator nodes.DrainEvacuator
 }
 
 type toolEntry struct {

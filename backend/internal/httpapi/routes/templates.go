@@ -15,6 +15,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
+	serverssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	templatessvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/templates"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
@@ -306,6 +307,123 @@ func (d *Deps) RegisterTemplates(r chi.Router) {
 				return
 			}
 			respond.Success(w, data)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.read")).Get("/{id}/drift", func(w http.ResponseWriter, r *http.Request) {
+			data, err := svc.GetDrift(r.Context(), chi.URLParam(r, "id"))
+			if err != nil {
+				handleTemplateServiceErr(w, err)
+				return
+			}
+			respond.Success(w, data)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.update")).Post("/{id}/rollout-stale", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			var body struct {
+				Mode string `json:"mode"`
+			}
+			if r.Body != nil {
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+					validationFailed(w)
+					return
+				}
+			}
+			mode := strings.ToLower(strings.TrimSpace(body.Mode))
+			if mode == "" {
+				mode = "gradual"
+			}
+			if mode != "gradual" && mode != "full" {
+				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "mode must be gradual or full")
+				return
+			}
+			if d.Groups == nil {
+				respond.Error(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Groups service unavailable")
+				return
+			}
+			drift, svcErr := svc.GetDrift(r.Context(), id)
+			if svcErr != nil {
+				handleTemplateServiceErr(w, svcErr)
+				return
+			}
+
+			p := principal(r)
+			userID := ""
+			if p != nil {
+				userID = p.UserID
+			}
+
+			result := templatessvc.RolloutStaleResult{
+				TriggeredGroups: make([]templatessvc.RolloutStaleGroupResult, 0),
+				SkippedGroups:   make([]templatessvc.RolloutStaleGroupResult, 0),
+			}
+			for _, g := range drift.Groups {
+				if !g.IsStale {
+					continue
+				}
+				if g.RolloutActive {
+					result.SkippedGroups = append(result.SkippedGroups, templatessvc.RolloutStaleGroupResult{
+						GroupID:   g.GroupID,
+						GroupName: g.GroupName,
+						Reason:    "rollout_active",
+					})
+					continue
+				}
+				if d.ServersAccess != nil && userID != "" {
+					allowed, accessErr := d.ServersAccess.CanAccessGroup(r.Context(), userID, g.GroupID, serverssvc.AccessOperator)
+					if accessErr != nil || !allowed {
+						result.SkippedGroups = append(result.SkippedGroups, templatessvc.RolloutStaleGroupResult{
+							GroupID:   g.GroupID,
+							GroupName: g.GroupName,
+							Reason:    "permission_denied",
+						})
+						continue
+					}
+				}
+				var (
+					startResMode = mode
+					rErr         *common.ServiceError
+					needsSync    bool
+					syncJobID    string
+					jobID        string
+				)
+				if mode == "full" {
+					res, err := d.Groups.StartFullRollout(r.Context(), g.GroupID, userID)
+					rErr = err
+					needsSync = res.NeedsSync
+					syncJobID = res.SyncJobID
+					jobID = res.JobID
+				} else {
+					res, err := d.Groups.StartGradualRollout(r.Context(), g.GroupID)
+					rErr = err
+					needsSync = res.NeedsSync
+					syncJobID = res.SyncJobID
+					jobID = res.JobID
+				}
+				if rErr != nil {
+					result.SkippedGroups = append(result.SkippedGroups, templatessvc.RolloutStaleGroupResult{
+						GroupID:   g.GroupID,
+						GroupName: g.GroupName,
+						Reason:    rErr.Message,
+					})
+					continue
+				}
+				result.TriggeredGroups = append(result.TriggeredGroups, templatessvc.RolloutStaleGroupResult{
+					GroupID:   g.GroupID,
+					GroupName: g.GroupName,
+					Mode:      startResMode,
+					NeedsSync: needsSync,
+					SyncJobID: syncJobID,
+					JobID:     jobID,
+				})
+			}
+
+			templateAudit(r, "rollout_stale", id, map[string]any{
+				"mode":           mode,
+				"triggeredCount": len(result.TriggeredGroups),
+				"skippedCount":   len(result.SkippedGroups),
+			})
+			respond.Success(w, result)
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.update")).Post("/{id}/sync", func(w http.ResponseWriter, r *http.Request) {

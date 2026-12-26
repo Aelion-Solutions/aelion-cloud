@@ -6,13 +6,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/domain/serverguards"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
 // AeroKickPlayerInput ports AeroKickPlayerInput.
@@ -33,10 +39,57 @@ type AeroTransferPlayerInput struct {
 	GroupName       string
 }
 
-// AeroPlayerEntry ports AeroPlayerEntry.
+// AeroPlayerEntry ports AeroPlayerEntry and carries optional Wave E telemetry.
 type AeroPlayerEntry struct {
-	UUID string `json:"uuid"`
-	Name string `json:"name"`
+	UUID               string `json:"uuid"`
+	Name               string `json:"name"`
+	PingMs             *int64 `json:"pingMs,omitempty"`
+	ProtocolVersion    *int32 `json:"protocolVersion,omitempty"`
+	ConnectedAtEpochMs *int64 `json:"connectedAtEpochMs,omitempty"`
+}
+
+// LivePlayerEntry is one deduplicated network player returned by GET /api/players.
+type LivePlayerEntry struct {
+	UUID            string  `json:"uuid"`
+	Username        string  `json:"username"`
+	ServerID        string  `json:"serverId"`
+	ServerName      string  `json:"serverName"`
+	GroupID         *string `json:"groupId,omitempty"`
+	GroupName       *string `json:"groupName,omitempty"`
+	ProxyServerID   *string `json:"proxyServerId,omitempty"`
+	ProxyServerName *string `json:"proxyServerName,omitempty"`
+	PingMs          *int64  `json:"pingMs,omitempty"`
+	ProtocolVersion *int32  `json:"protocolVersion,omitempty"`
+	ConnectedAt     *string `json:"connectedAt,omitempty"`
+}
+
+// LivePlayersFilter narrows GET /api/players results after proxy/backend deduplication.
+type LivePlayersFilter struct {
+	Search   string
+	ServerID string
+	GroupID  string
+}
+
+// LivePlayersResult is the data envelope for GET /api/players.
+type LivePlayersResult struct {
+	Total   int               `json:"total"`
+	Players []LivePlayerEntry `json:"players"`
+}
+
+// LivePlayerServer describes one accessible running Aero-capable server to query.
+type LivePlayerServer struct {
+	ID        string
+	Name      string
+	NodeID    string
+	Software  db.ServerSoftware
+	GroupID   *string
+	GroupName *string
+}
+
+// ServerPlayerSnapshot pairs one queried server with its reported Aero players.
+type ServerPlayerSnapshot struct {
+	Server  LivePlayerServer
+	Players []AeroPlayerEntry
 }
 
 // findServerByIDOrName ports findServer.
@@ -145,9 +198,250 @@ func (s *Service) ListAeroPlayers(ctx context.Context, serverID string) ([]AeroP
 		if uuid == "" {
 			continue
 		}
-		players = append(players, AeroPlayerEntry{UUID: uuid, Name: p.Name})
+		entry := AeroPlayerEntry{
+			UUID: uuid,
+			Name: strings.TrimSpace(p.Name),
+		}
+		if p.PingMs != nil && *p.PingMs >= 0 {
+			v := *p.PingMs
+			entry.PingMs = &v
+		}
+		if p.ProtocolVersion != nil && *p.ProtocolVersion > 0 {
+			v := *p.ProtocolVersion
+			entry.ProtocolVersion = &v
+		}
+		if p.ConnectedAtEpochMs != nil && *p.ConnectedAtEpochMs > 0 {
+			v := *p.ConnectedAtEpochMs
+			entry.ConnectedAtEpochMs = &v
+		}
+		players = append(players, entry)
 	}
 	return players, nil
+}
+
+const (
+	livePlayersMaxConcurrency = 8
+	livePlayersServerTimeout  = 4 * time.Second
+)
+
+func isProxyServerSoftware(sw db.ServerSoftware) bool {
+	return serverguards.IsProxySoftware(mappers.ServerSoftwareFromDb(string(sw)))
+}
+
+// AggregateLivePlayers deduplicates players seen on both Aero proxies and
+// backend servers by UUID while preserving BOTH proxyServerId/proxyServerName
+// and backend serverId/serverName/groupId/groupName, then applies filters and
+// deterministic sorting.
+func AggregateLivePlayers(snapshots []ServerPlayerSnapshot, filter LivePlayersFilter) LivePlayersResult {
+	type mergedPlayer struct {
+		entry       LivePlayerEntry
+		hasBackend  bool
+		connectedMs int64
+	}
+
+	byUUID := make(map[string]*mergedPlayer)
+	for _, snap := range snapshots {
+		isProxy := isProxyServerSoftware(snap.Server.Software)
+		for _, p := range snap.Players {
+			uuid := strings.TrimSpace(p.UUID)
+			if uuid == "" {
+				continue
+			}
+			key := strings.ToLower(uuid)
+			m, exists := byUUID[key]
+			if !exists {
+				m = &mergedPlayer{
+					entry: LivePlayerEntry{
+						UUID:     uuid,
+						Username: strings.TrimSpace(p.Name),
+					},
+				}
+				byUUID[key] = m
+			} else if m.entry.Username == "" && strings.TrimSpace(p.Name) != "" {
+				m.entry.Username = strings.TrimSpace(p.Name)
+			}
+
+			if isProxy {
+				pid := snap.Server.ID
+				pname := snap.Server.Name
+				m.entry.ProxyServerID = &pid
+				m.entry.ProxyServerName = &pname
+				if !m.hasBackend && m.entry.ServerID == "" {
+					m.entry.ServerID = snap.Server.ID
+					m.entry.ServerName = snap.Server.Name
+					m.entry.GroupID = snap.Server.GroupID
+					m.entry.GroupName = snap.Server.GroupName
+				}
+			} else {
+				m.hasBackend = true
+				m.entry.ServerID = snap.Server.ID
+				m.entry.ServerName = snap.Server.Name
+				m.entry.GroupID = snap.Server.GroupID
+				m.entry.GroupName = snap.Server.GroupName
+			}
+
+			if p.PingMs != nil && *p.PingMs >= 0 {
+				if m.entry.PingMs == nil || !isProxy {
+					v := *p.PingMs
+					m.entry.PingMs = &v
+				}
+			}
+			if p.ProtocolVersion != nil && *p.ProtocolVersion > 0 {
+				if m.entry.ProtocolVersion == nil || isProxy {
+					v := *p.ProtocolVersion
+					m.entry.ProtocolVersion = &v
+				}
+			}
+			if p.ConnectedAtEpochMs != nil && *p.ConnectedAtEpochMs > 0 {
+				if m.connectedMs == 0 || *p.ConnectedAtEpochMs < m.connectedMs {
+					m.connectedMs = *p.ConnectedAtEpochMs
+					iso := time.UnixMilli(m.connectedMs).UTC().Format(time.RFC3339)
+					m.entry.ConnectedAt = &iso
+				}
+			}
+		}
+	}
+
+	search := strings.ToLower(strings.TrimSpace(filter.Search))
+	serverFilter := strings.TrimSpace(filter.ServerID)
+	groupFilter := strings.TrimSpace(filter.GroupID)
+
+	players := make([]LivePlayerEntry, 0, len(byUUID))
+	for _, m := range byUUID {
+		e := m.entry
+		if serverFilter != "" {
+			matchesServer := e.ServerID == serverFilter || (e.ProxyServerID != nil && *e.ProxyServerID == serverFilter)
+			if !matchesServer {
+				continue
+			}
+		}
+		if groupFilter != "" {
+			if e.GroupID == nil || *e.GroupID != groupFilter {
+				continue
+			}
+		}
+		if search != "" {
+			if !matchesPlayerSearch(e, search) {
+				continue
+			}
+		}
+		players = append(players, e)
+	}
+
+	sort.Slice(players, func(i, j int) bool {
+		li := strings.ToLower(players[i].Username)
+		lj := strings.ToLower(players[j].Username)
+		if li != lj {
+			return li < lj
+		}
+		return players[i].UUID < players[j].UUID
+	})
+
+	return LivePlayersResult{
+		Total:   len(players),
+		Players: players,
+	}
+}
+
+func matchesPlayerSearch(e LivePlayerEntry, lowerSearch string) bool {
+	if strings.Contains(strings.ToLower(e.Username), lowerSearch) ||
+		strings.Contains(strings.ToLower(e.UUID), lowerSearch) ||
+		strings.Contains(strings.ToLower(e.ServerName), lowerSearch) {
+		return true
+	}
+	if e.GroupName != nil && strings.Contains(strings.ToLower(*e.GroupName), lowerSearch) {
+		return true
+	}
+	if e.ProxyServerName != nil && strings.Contains(strings.ToLower(*e.ProxyServerName), lowerSearch) {
+		return true
+	}
+	return false
+}
+
+// ListLiveNetworkPlayers queries connected Aero servers in parallel with bounded
+// concurrency and returns deduplicated live network players.
+func (s *Service) ListLiveNetworkPlayers(ctx context.Context, targets []LivePlayerServer, filter LivePlayersFilter) LivePlayersResult {
+	if s == nil || s.nodes == nil || len(targets) == 0 {
+		return LivePlayersResult{Total: 0, Players: []LivePlayerEntry{}}
+	}
+
+	var (
+		mu        sync.Mutex
+		wg        sync.WaitGroup
+		sem       = make(chan struct{}, livePlayersMaxConcurrency)
+		snapshots = make([]ServerPlayerSnapshot, 0, len(targets))
+	)
+
+targetLoop:
+	for _, target := range targets {
+		if target.ID == "" || target.NodeID == "" || !SoftwareSupportsAero(target.Software) {
+			continue
+		}
+		if !s.nodes.IsNodeConnected(target.NodeID) {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			break targetLoop
+		case sem <- struct{}{}:
+		}
+		if ctx.Err() != nil {
+			<-sem
+			break targetLoop
+		}
+		wg.Add(1)
+		go func(srv LivePlayerServer) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			reqCtx, cancel := context.WithTimeout(ctx, livePlayersServerTimeout)
+			defer cancel()
+			res := s.nodes.RequestNodeControl(reqCtx, srv.NodeID, controls.AeroListPlayers(srv.ID), livePlayersServerTimeout, true)
+			if res == nil || !res.Success {
+				return
+			}
+			var parsed struct {
+				Players []AeroPlayerEntry `json:"players"`
+			}
+			if json.Unmarshal(res.Data, &parsed) != nil || len(parsed.Players) == 0 {
+				return
+			}
+			mu.Lock()
+			snapshots = append(snapshots, ServerPlayerSnapshot{
+				Server:  srv,
+				Players: parsed.Players,
+			})
+			mu.Unlock()
+		}(target)
+	}
+	wg.Wait()
+
+	return AggregateLivePlayers(snapshots, filter)
+}
+
+// LocateLivePlayer finds one online player by UUID (case-insensitive) across
+// the provided accessible running servers and returns their deduplicated entry.
+func (s *Service) LocateLivePlayer(ctx context.Context, targets []LivePlayerServer, playerUUID string) *LivePlayerEntry {
+	want := strings.ToLower(strings.TrimSpace(playerUUID))
+	if want == "" {
+		return nil
+	}
+	all := s.ListLiveNetworkPlayers(ctx, targets, LivePlayersFilter{})
+	for i := range all.Players {
+		if strings.ToLower(all.Players[i].UUID) == want {
+			found := all.Players[i]
+			return &found
+		}
+	}
+	return nil
+}
+
+// PreferredControlServerID picks the proxy server ID when known (so proxy-level
+// transfer/kick works across the network), falling back to the backend server ID.
+func (p LivePlayerEntry) PreferredControlServerID() string {
+	if p.ProxyServerID != nil && strings.TrimSpace(*p.ProxyServerID) != "" {
+		return strings.TrimSpace(*p.ProxyServerID)
+	}
+	return strings.TrimSpace(p.ServerID)
 }
 
 // KickAeroPlayer ports kickAeroPlayer.

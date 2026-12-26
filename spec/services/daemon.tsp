@@ -48,6 +48,7 @@ alias Extern_AeroKickPlayerRequest = Extern<"aelion/cloud/v2/types/server.proto"
 alias Extern_AeroTransferPlayerRequest = Extern<"aelion/cloud/v2/types/server.proto", "aelion.cloud.v2.AeroTransferPlayerRequest">;
 alias Extern_AeroListPlayersRequest = Extern<"aelion/cloud/v2/types/server.proto", "aelion.cloud.v2.AeroListPlayersRequest">;
 alias Extern_AeroFleetNotifyRequest = Extern<"aelion/cloud/v2/types/server.proto", "aelion.cloud.v2.AeroFleetNotifyRequest">;
+alias Extern_AeroBroadcastRequest = Extern<"aelion/cloud/v2/types/server.proto", "aelion.cloud.v2.AeroBroadcastRequest">;
 alias Extern_ApplyTemplateRequest = Extern<"aelion/cloud/v2/types/template.proto", "aelion.cloud.v2.ApplyTemplateRequest">;
 alias Extern_SyncTemplateRequest = Extern<"aelion/cloud/v2/types/template.proto", "aelion.cloud.v2.SyncTemplateRequest">;
 alias Extern_CheckTemplateRequest = Extern<"aelion/cloud/v2/types/template.proto", "aelion.cloud.v2.CheckTemplateRequest">;
@@ -238,6 +239,9 @@ model ControlEvent {
   @field(48)
   @Aelion.oneof("event")
   scan_server_plugins?: ServerIdRequest;
+  @field(49)
+  @Aelion.oneof("event")
+  aero_broadcast?: Extern_AeroBroadcastRequest;
 }
 
 /** Response from daemon for correlated control commands. */

@@ -7,6 +7,7 @@ import "./auth.tsp";
 import "./users.tsp";
 import "./nodes.tsp";
 import "./servers.tsp";
+import "./players.tsp";
 import "./groups.tsp";
 import "./templates.tsp";
 import "./tags.tsp";

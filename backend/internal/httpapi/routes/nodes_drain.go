@@ -19,8 +19,13 @@ type routeNodeDrainEvacuator struct {
 	d *Deps
 }
 
-func (d *Deps) nodeDrainEvacuator() nodessvc.DrainEvacuator {
+// NodeDrainEvacuator returns the cross-domain evacuator used by node drain flows.
+func (d *Deps) NodeDrainEvacuator() nodessvc.DrainEvacuator {
 	return routeNodeDrainEvacuator{d: d}
+}
+
+func (d *Deps) nodeDrainEvacuator() nodessvc.DrainEvacuator {
+	return d.NodeDrainEvacuator()
 }
 
 func (e routeNodeDrainEvacuator) NotifyNodeServersDraining(ctx context.Context, _ string, srvs []db.Server) {

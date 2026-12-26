@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
+	aerosvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/aero"
 	serverssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 )
 
@@ -68,6 +69,32 @@ func (d *Deps) RegisterServerActions(r chi.Router) {
 			"version": body.Version, "customJarUrl": body.CustomJarURL, "startAfter": body.StartAfter,
 		})
 		respond.Success(w, mapped)
+	})
+
+	// POST /api/servers/{id}/broadcast (Aero /v1/broadcast with daemon console fallback)
+	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.execute")).Post("/{id}/broadcast", func(w http.ResponseWriter, r *http.Request) {
+		id := chi.URLParam(r, "id")
+		if !ensureServerAccess(w, r, access, id, serverssvc.AccessOperator) {
+			return
+		}
+		var body aerosvc.BroadcastInput
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		if d.Aero == nil {
+			respond.Error(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Broadcast service unavailable")
+			return
+		}
+		res, svcErr := d.Aero.BroadcastToServer(r.Context(), id, body)
+		if svcErr != nil {
+			handleServersServiceErr(w, svcErr)
+			return
+		}
+		serversAudit(r, "broadcast", id, map[string]any{
+			"type":   res.Type,
+			"method": res.Method,
+		})
+		respond.Success(w, res)
 	})
 
 	// POST /api/servers/{id}/{action} (start|stop|restart|kill)

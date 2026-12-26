@@ -200,6 +200,15 @@ interface ServerRoutes {
   @summary("Kill server process")
   killServer(@path id: string, @header("Idempotency-Key") idempotencyKey?: string): ApiSuccess<Record<unknown>> | ApiError;
 
+  @post
+  @route("/{id}/broadcast")
+  @useAuth(BearerAuth)
+  @summary("Broadcast a chat, title, or actionbar message to players on a server (Aero /v1/broadcast with console fallback)")
+  broadcastServer(
+    @path id: string,
+    @body body: ServerBroadcastRequest,
+  ): ApiSuccess<ServerBroadcastResponse> | ApiError;
+
   @get
   @route("/{id}/files")
   @useAuth(BearerAuth)

@@ -170,8 +170,11 @@ func NotifyTransferPlayer(cfg Config, playerUUID, proxyServerName, serverID, ser
 
 // PlayerEntry is one online player from Aero GET /v1/players.
 type PlayerEntry struct {
-	UUID string `json:"uuid"`
-	Name string `json:"name"`
+	UUID               string `json:"uuid"`
+	Name               string `json:"name"`
+	PingMs             *int64 `json:"pingMs,omitempty"`
+	ProtocolVersion    *int32 `json:"protocolVersion,omitempty"`
+	ConnectedAtEpochMs *int64 `json:"connectedAtEpochMs,omitempty"`
 }
 
 type listPlayersBody struct {
@@ -192,6 +195,26 @@ func NotifyListPlayers(cfg Config) ([]PlayerEntry, error) {
 		return []PlayerEntry{}, nil
 	}
 	return body.Players, nil
+}
+
+// BroadcastPayload matches the Aero control API POST /v1/broadcast body.
+type BroadcastPayload struct {
+	Type          string   `json:"type"`
+	Message       string   `json:"message"`
+	Subtitle      string   `json:"subtitle,omitempty"`
+	FadeInMs      *int32   `json:"fadeInMs,omitempty"`
+	StayMs        *int32   `json:"stayMs,omitempty"`
+	FadeOutMs     *int32   `json:"fadeOutMs,omitempty"`
+	TargetPlayers []string `json:"targetPlayers,omitempty"`
+}
+
+// NotifyBroadcast POSTs /v1/broadcast on the local Aero control API.
+func NotifyBroadcast(cfg Config, payload BroadcastPayload) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	return postControlJSON(cfg, "/v1/broadcast", body)
 }
 
 func controlDialConfig(cfg Config) (bind string, port int, token string, err error) {

@@ -462,7 +462,7 @@ func TestMCPProtocolReadOnlyToolsResourcesPromptsAndSecurity(t *testing.T) {
 	recPing := postMCP(t, h, admHdr, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "ping"})
 	assert.Equal(t, http.StatusOK, recPing.Code)
 
-	// tools/list returns exactly 17 read-only tools and ZERO mutating/delete tools when AllowMutations=false.
+	// tools/list returns exactly 26 read-only tools and ZERO mutating/delete tools when AllowMutations=false.
 	recTools := postMCP(t, h, admHdr, map[string]any{"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
 	var toolsResp struct {
 		Result struct {
@@ -470,7 +470,7 @@ func TestMCPProtocolReadOnlyToolsResourcesPromptsAndSecurity(t *testing.T) {
 		} `json:"result"`
 	}
 	require.NoError(t, json.Unmarshal(recTools.Body.Bytes(), &toolsResp))
-	assert.Len(t, toolsResp.Result.Tools, 17)
+	assert.Len(t, toolsResp.Result.Tools, 26)
 	for _, td := range toolsResp.Result.Tools {
 		assert.NotContains(t, td.Name, "delete")
 		assert.NotContains(t, td.Name, "wipe")
@@ -573,7 +573,7 @@ func TestMCPMutatingToolsAndSecretRedaction(t *testing.T) {
 	admHdr := http.Header{"X-Api-Key": []string{adminKey}}
 	roHdr := http.Header{"X-Api-Key": []string{readOnlyKey}}
 
-	// tools/list now exposes 21 tools (17 read-only + 4 opt-in mutating).
+	// tools/list now exposes 37 tools (26 read-only + 11 opt-in mutating).
 	recTools := postMCP(t, h, admHdr, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
 	var toolsResp struct {
 		Result struct {
@@ -581,7 +581,7 @@ func TestMCPMutatingToolsAndSecretRedaction(t *testing.T) {
 		} `json:"result"`
 	}
 	require.NoError(t, json.Unmarshal(recTools.Body.Bytes(), &toolsResp))
-	assert.Len(t, toolsResp.Result.Tools, 21)
+	assert.Len(t, toolsResp.Result.Tools, 37)
 
 	callTool := func(hdr http.Header, name string, args map[string]any) toolCallResult {
 		rec := postMCP(t, h, hdr, map[string]any{

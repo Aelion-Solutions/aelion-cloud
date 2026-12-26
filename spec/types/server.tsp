@@ -447,10 +447,37 @@ model AeroPlayerEntry {
   uuid: string;
   @field(2)
   name: string;
+  @field(3)
+  ping_ms?: int64;
+  @field(4)
+  protocol_version?: int32;
+  @field(5)
+  connected_at_epoch_ms?: int64;
 }
 model AeroListPlayersResponse {
   @field(1)
   players: AeroPlayerEntry[];
+}
+/**
+ * Broadcast a chat, title, or actionbar message via localhost Aero control API (POST /v1/broadcast).
+ */
+model AeroBroadcastRequest {
+  @field(1)
+  server_id: string;
+  @field(2)
+  "type": string;
+  @field(3)
+  "message": string;
+  @field(4)
+  subtitle?: string;
+  @field(5)
+  fade_in_ms?: int32;
+  @field(6)
+  stay_ms?: int32;
+  @field(7)
+  fade_out_ms?: int32;
+  @field(8)
+  target_players?: string[];
 }
 /**
  * Push fleet lifecycle chat to a proxy Aero (POST /v1/fleet-notify).
