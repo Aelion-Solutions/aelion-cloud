@@ -616,8 +616,63 @@ model AeroTransferRequest {
 
 model AeroStatusRequest {
   motd?: string;
-  onlinePlayers?: int32;
+  currentPlayers?: int32;
   maxPlayers?: int32;
+  tps?: float64;
+  mspt?: float64;
+  /** Optional plugin-reported game phase (e.g. LOBBY, STARTING, INGAME, ENDING, MAINTENANCE). */
+  customState?: string;
+  /** When explicitly false, overrides fleet joinable to false for this server. */
+  localJoinable?: boolean;
+}
+
+model AeroHealthData {
+  ok: boolean;
+  version: string;
+}
+
+model AeroServerInfo {
+  id: string;
+  name: string;
+  status: string;
+  software: string;
+  liveStatus: string;
+  currentPlayers: int32;
+  maxPlayers: int32;
+  groupId?: string | null;
+  groupName?: string | null;
+  joinable: boolean;
+  draining: boolean;
+  proxyName: string;
+  motd?: string;
+  tps?: float64;
+  mspt?: float64;
+  customState?: string;
+}
+
+model AeroGroupMember {
+  id: string;
+  name: string;
+  proxyName: string;
+  liveStatus: string;
+  currentPlayers: int32;
+  maxPlayers: int32;
+  joinable: boolean;
+  draining: boolean;
+  motd?: string;
+  customState?: string;
+}
+
+model AeroGroupInfo {
+  id: string;
+  name: string;
+  status: string;
+  currentPlayers: int32;
+  maxPlayers: int32;
+  memberCount: int32;
+  liveStatus: string;
+  playerDistribution?: string;
+  members: AeroGroupMember[];
 }
 
 model AeroCreateServerRequest {
@@ -677,4 +732,393 @@ model SftpConnectionInfo {
 
 model PluginPrefetchRequest {
   version?: string;
+}
+
+model PluginPinRequest {
+  /** Target version string (empty string unpins to track latest). */
+  version: string;
+}
+
+model PluginPinResult {
+  packageId: string;
+  pinnedVersion: string;
+  tracking: string;
+}
+
+model PluginScope {
+  mode: "all" | "include" | "exclude";
+  groupIds?: string[];
+  tagIds?: string[];
+  serverIds?: string[];
+}
+
+model PluginScopeResult {
+  packageId: string;
+  scope: PluginScope;
+}
+
+model PluginRollbackRequest {
+  targetVersion?: string;
+  rolloutAffectedGroups?: boolean;
+}
+
+model PluginRollbackGroupAction {
+  groupId: string;
+  groupName?: string;
+  action: "gradual_rollout" | "synced" | "skipped" | "failed";
+  error?: string;
+}
+
+model PluginRollbackResult {
+  id: string;
+  kind: "builtin" | "custom";
+  previousVersion?: string;
+  targetVersion: string;
+  pinnedVersion: string;
+  affectedGroups: PluginRollbackGroupAction[];
+}
+
+model PluginUpdateCheckRequest {
+  autoPrefetch?: boolean;
+}
+
+model PluginUpdateRecord {
+  id: string;
+  kind: "builtin" | "custom";
+  currentVersion?: string;
+  pinnedVersion?: string;
+  latestRemoteVersion?: string;
+  updateAvailable: boolean;
+  prefetched?: boolean;
+  lastCheckedAt: string;
+  error?: string;
+}
+
+model PluginUpdateCheckSummary {
+  checkedAt: string;
+  updatesAvailable: int32;
+  packages: PluginUpdateRecord[];
+  customSources: PluginUpdateRecord[];
+}
+
+model InventoryPluginEntry {
+  filename: string;
+  name?: string;
+  version?: string;
+  sha256: string;
+  sizeBytes: int64;
+  expectedVersion?: string;
+  drifted: boolean;
+}
+
+model ServerPluginInventory {
+  serverId: string;
+  serverName: string;
+  nodeId: string;
+  plugins: InventoryPluginEntry[];
+}
+
+model FleetPluginInventory {
+  servers: ServerPluginInventory[];
+}
+
+model CustomPluginSyncGroupResult {
+  sourceId: string;
+  groupId: string;
+  installed: int32;
+  skipped: int32;
+  failed: int32;
+  results?: Record<unknown>[];
+}
+
+// ---- Graceful Server Drain ----
+
+model GracefulDrainRequest {
+  gracefulDrain?: boolean;
+  countdownSeconds?: int32;
+  transferGroupId?: string;
+  message?: string;
+}
+
+// ---- Notifications ----
+
+model NotificationChannel {
+  id: string;
+  name: string;
+  type: "discord" | "slack" | "webhook";
+  urlDisplay: string;
+  hasSecret: boolean;
+  events: string[];
+  enabled: boolean;
+  minSeverity: "info" | "warning" | "critical";
+  cooldownSec: int32;
+  createdAt: string;
+  updatedAt: string;
+}
+
+model CreateNotificationChannelRequest {
+  name: string;
+  type: "discord" | "slack" | "webhook";
+  url: string;
+  secret?: string;
+  events: string[];
+  enabled?: boolean;
+  minSeverity?: "info" | "warning" | "critical";
+  cooldownSec?: int32;
+}
+
+model UpdateNotificationChannelRequest {
+  name?: string;
+  type?: "discord" | "slack" | "webhook";
+  url?: string;
+  secret?: string | null;
+  clearSecret?: boolean;
+  events?: string[];
+  enabled?: boolean;
+  minSeverity?: "info" | "warning" | "critical";
+  cooldownSec?: int32;
+}
+
+model NotificationTestResult {
+  delivered: boolean;
+  statusCode: int32;
+  error?: string;
+}
+
+model NotificationDelivery {
+  id: string;
+  channelId?: string;
+  channelName: string;
+  eventType: string;
+  severity: string;
+  resourceId?: string;
+  payloadSummary: string;
+  status: string;
+  httpStatus?: int32;
+  attempts: int32;
+  error?: string;
+  deliveredAt: string;
+}
+
+// ---- Historical Metrics ----
+
+alias MetricsRange = "1h" | "24h" | "7d" | "30d";
+
+model ServerMetricPoint {
+  timestamp: string;
+  cpuPercent: float64;
+  memoryBytes: int64;
+  players: int32;
+  tps?: float64;
+  mspt?: float64;
+}
+
+model ServerMetricsResponse {
+  range: MetricsRange;
+  resolution: "1m" | "1h";
+  points: ServerMetricPoint[];
+}
+
+model NodeMetricPoint {
+  timestamp: string;
+  cpuPercent: float64;
+  memoryUsedMb: int32;
+  memoryTotalMb: int32;
+  diskUsedMb: int64;
+  diskTotalMb: int64;
+  serverCount: int32;
+  playerCount: int32;
+}
+
+model NodeMetricsResponse {
+  range: MetricsRange;
+  resolution: "1m" | "1h";
+  points: NodeMetricPoint[];
+}
+
+model FleetMetricPoint {
+  timestamp: string;
+  totalPlayers: int32;
+  runningServers: int32;
+  totalCpuPercent: float64;
+  avgCpuPercent: float64;
+  totalMemoryBytes: int64;
+  totalMemoryCapacityBytes: int64;
+  avgTps?: float64;
+  avgMspt?: float64;
+}
+
+model FleetMetricsResponse {
+  range: MetricsRange;
+  resolution: "1m" | "1h";
+  points: FleetMetricPoint[];
+}
+
+// ---- Scheduled Tasks ----
+
+model ScheduledTask {
+  id: string;
+  name: string;
+  cronExpr: string;
+  timezone: string;
+  targetType: "server" | "group" | "tag" | "fleet";
+  targetId?: string;
+  action: "graceful_restart" | "console_command" | "snapshot" | "template_rollout" | "plugin_update_check";
+  payload: Record<unknown>;
+  enabled: boolean;
+  nextRunAt?: string;
+  lastRunAt?: string;
+  lastStatus?: string;
+  lastError?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+model CreateScheduleRequest {
+  name: string;
+  cronExpr: string;
+  timezone?: string;
+  targetType: "server" | "group" | "tag" | "fleet";
+  targetId?: string;
+  action: "graceful_restart" | "console_command" | "snapshot" | "template_rollout" | "plugin_update_check";
+  payload?: Record<unknown>;
+  enabled?: boolean;
+}
+
+model UpdateScheduleRequest {
+  name?: string;
+  cronExpr?: string;
+  timezone?: string;
+  targetType?: "server" | "group" | "tag" | "fleet";
+  targetId?: string | null;
+  action?: "graceful_restart" | "console_command" | "snapshot" | "template_rollout" | "plugin_update_check";
+  payload?: Record<unknown> | null;
+  enabled?: boolean;
+}
+
+model ScheduledTaskRun {
+  id: string;
+  taskId: string;
+  startedAt: string;
+  finishedAt?: string;
+  status: string;
+  targetsTotal: int32;
+  targetsSucceeded: int32;
+  targetsFailed: int32;
+  output?: string;
+  error?: string;
+  triggeredBy: string;
+}
+
+// ---- System Health, HA & Fleet Updates ----
+
+alias UpdateChannel = "stable" | "rc" | "nightly";
+
+model HaLeaderStatus {
+  enabled: boolean;
+  instanceId: string;
+  activeLocks: string[];
+}
+
+model SystemHealthData {
+  status: string;
+  version: string;
+  uptime?: int64;
+  connectedNodes?: int32;
+  totalNodes?: int32;
+  totalServers?: int32;
+  database?: Record<unknown>;
+  statusIssues?: Record<unknown>[];
+  networkInterfaces?: Record<unknown>[];
+  ha: HaLeaderStatus;
+}
+
+model NodeUpdateStatus {
+  nodeId: string;
+  nodeName: string;
+  connected: boolean;
+  daemonVersion?: string;
+  updateAvailable: boolean;
+  outdated?: boolean;
+}
+
+model FleetUpdateStatus {
+  currentVersion: string;
+  latestVersion?: string;
+  channel: UpdateChannel;
+  updateAvailable: boolean;
+  releaseUrl?: string;
+  checkedAt: string;
+  nodes?: NodeUpdateStatus[];
+}
+
+model PanelUpdateRequest {
+  channel?: UpdateChannel;
+  targetVersion?: string;
+  dryRun?: boolean;
+}
+
+model PanelUpdateResult {
+  currentVersion: string;
+  targetVersion: string;
+  channel: string;
+  updateAvailable: boolean;
+  releaseUrl?: string;
+  archiveName?: string;
+  verifiedSignature: boolean;
+  verifiedChecksum: boolean;
+  dryRun: boolean;
+  applied: boolean;
+  restartScheduled: boolean;
+  status: string;
+}
+
+// ---- Node Cordon, Drain & Update ----
+
+model NodeCordonRequest {
+  reason?: string;
+}
+
+model NodeDrainRequest {
+  reason?: string;
+  stopStandalone?: boolean;
+  graceTimeoutSeconds?: int32;
+}
+
+model BlockingStandaloneServer {
+  id: string;
+  name: string;
+  status: string;
+  players: int32;
+}
+
+model NodeDrainStatus {
+  nodeId: string;
+  nodeName: string;
+  isDraining: boolean;
+  phase: string;
+  remainingServers: int32;
+  remainingPlayers: int32;
+  blockingStandalone: BlockingStandaloneServer[];
+  drainStartedAt?: unknown;
+  drainReason?: unknown;
+  error?: string;
+}
+
+model TriggerNodeUpdateRequest {
+  channel?: UpdateChannel;
+  targetVersion?: string;
+  drainFirst?: boolean;
+  dryRun?: boolean;
+}
+
+model TriggerNodeUpdateResult {
+  nodeId: string;
+  nodeName: string;
+  channel: string;
+  targetVersion: string;
+  applied: boolean;
+  dryRun: boolean;
+  autoUndrainPending: boolean;
+  status: string;
 }

@@ -293,5 +293,20 @@ func decodeAeroSelfStatusBody(r *http.Request) aerosvc.AeroSelfStatusBody {
 		v := int32(n)
 		body.MaxPlayers = &v
 	}
+	if n, ok := raw["tps"].(float64); ok && !math.IsNaN(n) && !math.IsInf(n, 0) {
+		v := n
+		body.Tps = &v
+	}
+	if n, ok := raw["mspt"].(float64); ok && !math.IsNaN(n) && !math.IsInf(n, 0) {
+		v := n
+		body.Mspt = &v
+	}
+	if state, ok := raw["customState"].(string); ok {
+		body.CustomState = &state
+	}
+	if lj, ok := raw["localJoinable"].(bool); ok {
+		v := lj
+		body.LocalJoinable = &v
+	}
 	return body
 }

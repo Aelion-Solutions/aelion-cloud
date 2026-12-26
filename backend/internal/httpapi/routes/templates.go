@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -260,14 +261,18 @@ func (d *Deps) RegisterTemplates(r chi.Router) {
 				return
 			}
 			id := chi.URLParam(r, "id")
-			name, data, err := svc.CompressPaths(r.Context(), id, body.Paths)
+			name, rc, size, err := svc.CompressPathsStream(r.Context(), id, body.Paths)
 			if err != nil {
 				handleTemplateServiceErr(w, err)
 				return
 			}
+			defer func() { _ = rc.Close() }()
 			w.Header().Set("Content-Type", "application/zip")
 			w.Header().Set("Content-Disposition", contentDispositionAttachment(name))
-			_, _ = w.Write(data)
+			if size >= 0 {
+				w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+			}
+			_, _ = io.Copy(w, rc)
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.update")).Post("/{id}/files/folder", func(w http.ResponseWriter, r *http.Request) {

@@ -171,14 +171,28 @@ interface ServerRoutes {
   @post
   @route("/{id}/stop")
   @useAuth(BearerAuth)
-  @summary("Stop server")
-  stopServer(@path id: string, @header("Idempotency-Key") idempotencyKey?: string): ApiSuccess<Record<unknown>> | ApiError;
+  @summary("Stop server (optionally with player-aware graceful drain)")
+  stopServer(
+    @path id: string,
+    @header("Idempotency-Key") idempotencyKey?: string,
+    @body body?: GracefulDrainRequest,
+  ): ApiSuccess<Record<unknown>> | ApiError;
 
   @post
   @route("/{id}/restart")
   @useAuth(BearerAuth)
-  @summary("Restart server")
-  restartServer(@path id: string, @header("Idempotency-Key") idempotencyKey?: string): ApiSuccess<Record<unknown>> | ApiError;
+  @summary("Restart server (optionally with player-aware graceful drain)")
+  restartServer(
+    @path id: string,
+    @header("Idempotency-Key") idempotencyKey?: string,
+    @body body?: GracefulDrainRequest,
+  ): ApiSuccess<Record<unknown>> | ApiError;
+
+  @get
+  @route("/{id}/metrics")
+  @useAuth(BearerAuth)
+  @summary("Get historical resource and TPS/MSPT metrics for a server")
+  getServerMetrics(@path id: string, @query range?: MetricsRange): ApiSuccess<ServerMetricsResponse> | ApiError;
 
   @post
   @route("/{id}/kill")
@@ -343,36 +357,75 @@ interface ServerRoutes {
 interface AeroRoutes {
   @get
   @route("/health")
+  @useAuth(BearerAuth)
   @summary("Aero health check (server token auth)")
-  aeroHealth(): ApiSuccess<HealthStatusData>;
+  aeroHealth(): AeroHealthData;
 
   @post
   @route("/self/status")
-  @summary("Push live MOTD/player counts")
-  aeroSelfStatus(@body body: AeroStatusRequest): ApiSuccess<EmptyData>;
+  @useAuth(BearerAuth)
+  @summary("Push live MOTD, player counts, TPS/MSPT, customState, and localJoinable")
+  aeroSelfStatus(@body body: AeroStatusRequest): {
+    ok: boolean;
+  };
 
   @get
   @route("/servers")
-  @summary("Fleet list for same owner")
-  aeroListServers(): ApiSuccess<RestServer[]>;
+  @useAuth(BearerAuth)
+  @summary("Fleet list for same owner (supports ETag / If-None-Match 304)")
+  aeroListServers(@header("If-None-Match") ifNoneMatch?: string): {
+    @statusCode statusCode: 200;
+    @header("ETag") etag: string;
+    @body body: AeroServerInfo[];
+  } | {
+    @statusCode statusCode: 304;
+    @header("ETag") etag: string;
+  };
 
   @get
   @route("/servers/{id}")
-  @summary("Server info (token must match server)")
-  aeroGetServer(@path id: string): ApiSuccess<RestServer>;
+  @useAuth(BearerAuth)
+  @summary("Server info (token must match server; supports ETag / If-None-Match 304)")
+  aeroGetServer(
+    @path id: string,
+    @header("If-None-Match") ifNoneMatch?: string,
+  ): {
+    @statusCode statusCode: 200;
+    @header("ETag") etag: string;
+    @body body: AeroServerInfo;
+  } | {
+    @statusCode statusCode: 304;
+    @header("ETag") etag: string;
+  };
 
   @post
   @route("/servers")
+  @useAuth(BearerAuth)
   @summary("Create server from proxy Aero token")
-  aeroCreateServer(@body body: AeroCreateServerRequest): ApiSuccess<RestServer>;
+  aeroCreateServer(@body body: AeroCreateServerRequest): {
+    @statusCode statusCode: 201;
+    @body body: AeroServerInfo;
+  };
 
   @get
   @route("/groups")
-  @summary("Same-owner groups with live snapshots")
-  aeroListGroups(): ApiSuccess<RestGroup[]>;
+  @useAuth(BearerAuth)
+  @summary("Same-owner groups with live snapshots (supports ETag / If-None-Match 304)")
+  aeroListGroups(@header("If-None-Match") ifNoneMatch?: string): {
+    @statusCode statusCode: 200;
+    @header("ETag") etag: string;
+    @body body: AeroGroupInfo[];
+  } | {
+    @statusCode statusCode: 304;
+    @header("ETag") etag: string;
+  };
 
   @post
   @route("/groups")
+  @useAuth(BearerAuth)
   @summary("Create group from Aero plugin")
-  aeroCreateGroup(@body body: AeroCreateGroupRequest): ApiSuccess<RestGroup>;
+  aeroCreateGroup(@body body: AeroCreateGroupRequest): {
+    @statusCode statusCode: 201;
+    @body body: AeroGroupInfo;
+  };
 }

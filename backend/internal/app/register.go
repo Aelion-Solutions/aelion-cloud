@@ -43,6 +43,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/email"
 	filessvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/files"
 	groupssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/groups"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/health"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/logs"
 	metricssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/metrics"
@@ -82,6 +83,7 @@ type Modules struct {
 	Dispatcher           *jobs.Dispatcher
 	Audit                *audit.Logger
 	Notifications        *notifsvc.Service
+	Leader               *ha.Manager
 	StopJobs             func(context.Context) error
 	StartBackgroundLoops func(context.Context)
 }
@@ -247,14 +249,23 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	templateApplier.Dispatcher = dispatcher
 	groupsSvc.SetJobs(dispatcher)
 
+	haLeader := ha.NewManager(rdb)
+
 	backupScheduler := loops.NewBackupScheduler(st.Queries, nodeManager, offsiteUploader)
 	backupScheduler.SetAlertEmitter(notificationsSvc)
+	backupScheduler.SetLeader(haLeader)
 	reconciliationLoop := loops.NewReconciliation(nodeManager, templatesSvc, groupsSvc, groupLifecycle)
+	reconciliationLoop.SetLeader(haLeader)
 	groupScalerLoop := loops.NewGroupScaler(groupsSvc)
+	groupScalerLoop.SetLeader(haLeader)
 	eventsImpl.SetGroupHooks(groupScalerLoop.Scaler(), groupLifecycle, offlinePurgerAdapter{groupsSvc, groupLifecycle})
 	trackingRecovery := loops.NewTrackingRecovery(st.Queries, 0)
 	consolePruner := loops.NewConsoleLogPruner(consoleSvc, 0, 0)
+	consolePruner.SetLeader(haLeader)
 	pluginUpdateChecker := loops.NewPluginUpdateChecker(pluginsSvc, 0)
+	pluginUpdateChecker.SetLeader(haLeader)
+	metricsSvc.SetLeader(haLeader)
+	schedulesSvc.SetLeader(haLeader)
 
 	var loopsOnce sync.Once
 	startBackgroundLoops := func(loopCtx context.Context) {
@@ -355,6 +366,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 		Notifications:     notificationsSvc,
 		Metrics:           metricsSvc,
 		Schedules:         schedulesSvc,
+		Leader:            haLeader,
 		Jobs:              dispatcher,
 
 		Secrets:            secretsMgr,
@@ -457,6 +469,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 		Dispatcher:           dispatcher,
 		Audit:                auditLog,
 		Notifications:        notificationsSvc,
+		Leader:               haLeader,
 		StopJobs:             riverClient.Stop,
 		StartBackgroundLoops: startBackgroundLoops,
 	}, nil

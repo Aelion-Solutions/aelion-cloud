@@ -3,6 +3,7 @@ package profile
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -231,6 +232,48 @@ func upsertVelocityRootLine(config, line string) string {
 // backend addresses. [servers] is forced to empty try = []; Aero owns the live
 // registry. Comments and unrelated tables are preserved.
 func ensureVelocityConfig(existing string) (string, error) {
+	return rewriteVelocityConfigWithServers(existing, emptyVelocityServersFragment)
+}
+
+// syncVelocityConfig performs the same surgical hygiene as ensureVelocityConfig
+// while atomically writing the full backend registry into [servers] in a single
+// pass, eliminating any empty-registry window between RPCs.
+func syncVelocityConfig(existing string, entries []BackendEntry) (string, error) {
+	return rewriteVelocityConfigWithServers(existing, renderVelocityServersFragment(entries))
+}
+
+func renderVelocityServersFragment(entries []BackendEntry) string {
+	table := velocityServersTable(entries)
+	tryNames, _ := table["try"].([]string)
+
+	names := make([]string, 0, len(table)-1)
+	for name := range table {
+		if name == "try" {
+			continue
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	var b strings.Builder
+	b.WriteString("[servers]\n")
+	for _, name := range names {
+		addr, _ := table[name].(string)
+		fmt.Fprintf(&b, "%s = %q\n", name, addr)
+	}
+	if len(tryNames) == 0 {
+		b.WriteString("try = []\n")
+	} else {
+		quoted := make([]string, len(tryNames))
+		for i, n := range tryNames {
+			quoted[i] = fmt.Sprintf("%q", n)
+		}
+		b.WriteString("try = [" + strings.Join(quoted, ", ") + "]\n")
+	}
+	return b.String()
+}
+
+func rewriteVelocityConfigWithServers(existing, serversFragment string) (string, error) {
 	if strings.TrimSpace(existing) == "" {
 		return "", fmt.Errorf("velocity.toml is missing or empty")
 	}
@@ -238,7 +281,7 @@ func ensureVelocityConfig(existing string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	next := replaceTomlTable(existing, "servers", emptyVelocityServersFragment)
+	next := replaceTomlTable(existing, "servers", serversFragment)
 	// Always keep forced-hosts empty so Velocity example hosts cannot linger.
 	// Preserve an already-empty inline `forced-hosts = {}` form.
 	if _, ok := doc["forced-hosts"]; !ok || forcedHostsNonEmpty(doc) {

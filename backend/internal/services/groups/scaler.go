@@ -13,6 +13,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers/livestatus"
@@ -43,8 +44,9 @@ type transitionalState struct {
 }
 
 type AutoScaler struct {
-	svc   *Service
-	nowFn func() time.Time
+	svc    *Service
+	leader *ha.Manager
+	nowFn  func() time.Time
 
 	mu                          sync.Mutex
 	timer                       *time.Ticker
@@ -64,6 +66,12 @@ type AutoScaler struct {
 	transitionalSince           map[string]transitionalState
 	healHistory                 map[string][]time.Time
 	healCircuitOpen             map[string]bool
+}
+
+func (a *AutoScaler) SetLeader(leader *ha.Manager) {
+	if a != nil {
+		a.leader = leader
+	}
 }
 
 func (a *AutoScaler) now() time.Time {
@@ -220,6 +228,9 @@ func (a *AutoScaler) TriggerOnNodeConnect() {
 }
 
 func (a *AutoScaler) evaluateAllGroups(ctx context.Context) {
+	if !a.leader.AcquireOrHold(ctx, ha.LockAutoScaler, ha.TTLAutoScaler) {
+		return
+	}
 	a.mu.Lock()
 	if a.evaluationInProgress {
 		a.evaluationPending = true
@@ -272,6 +283,9 @@ func (a *AutoScaler) evaluateAllGroups(ctx context.Context) {
 }
 
 func (a *AutoScaler) evaluateGroupByID(ctx context.Context, groupID string) {
+	if !a.leader.AcquireOrHold(ctx, ha.LockAutoScaler, ha.TTLAutoScaler) {
+		return
+	}
 	row, err := a.svc.q.GetServerGroupScalerRow(ctx, groupID)
 	if err != nil {
 		return

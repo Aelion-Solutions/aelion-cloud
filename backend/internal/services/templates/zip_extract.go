@@ -3,7 +3,6 @@ package templates
 
 import (
 	"archive/zip"
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -284,18 +283,47 @@ func BuildExtractStagingName() string {
 	return fmt.Sprintf(".extract-staging-%d", time.Now().UnixMilli())
 }
 
-func compressTemplatePaths(root, templateID string, paths []string) (string, []byte, error) {
+type tempZipFile struct {
+	*os.File
+	path string
+}
+
+func (f *tempZipFile) Close() error {
+	closeErr := f.File.Close()
+	removeErr := os.Remove(f.path)
+	if closeErr != nil {
+		return closeErr
+	}
+	if removeErr != nil && !os.IsNotExist(removeErr) {
+		return removeErr
+	}
+	return nil
+}
+
+// compressTemplatePathsToFile streams a ZIP of paths inside root into a temp
+// file on disk rather than buffering the entire archive in Go heap. Closing the
+// returned io.ReadCloser closes and removes the temp file.
+func compressTemplatePathsToFile(root, templateID string, paths []string) (string, io.ReadCloser, int64, error) {
 	if !IsPathSafe(templateID, "") {
-		return "", nil, fmt.Errorf("invalid template ID")
+		return "", nil, 0, fmt.Errorf("invalid template ID")
 	}
 	tplRoot, err := os.OpenRoot(root)
 	if err != nil {
-		return "", nil, err
+		return "", nil, 0, err
 	}
 	defer func() { _ = tplRoot.Close() }()
 
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
+	tmp, err := os.CreateTemp("", "aelion-template-zip-*.zip")
+	if err != nil {
+		return "", nil, 0, err
+	}
+	tmpPath := tmp.Name()
+	cleanupTmp := func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+	}
+
+	zw := zip.NewWriter(tmp)
 	var entryCount int
 	var totalBytes int64
 	addFile := func(relPath, zipName string) error {
@@ -341,22 +369,26 @@ func compressTemplatePaths(root, templateID string, paths []string) (string, []b
 		rel := normalizeTemplatePath(p)
 		if !IsPathSafe(templateID, rel) || strings.Contains(rel, "..") || strings.HasPrefix(rel, "/") {
 			_ = zw.Close()
-			return "", nil, fmt.Errorf("invalid path: %s", p)
+			cleanupTmp()
+			return "", nil, 0, fmt.Errorf("invalid path: %s", p)
 		}
 		fsRel := strings.TrimPrefix(rel, "./")
 		info, err := tplRoot.Lstat(filepath.FromSlash(fsRel))
 		if err != nil {
 			_ = zw.Close()
-			return "", nil, err
+			cleanupTmp()
+			return "", nil, 0, err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
 			_ = zw.Close()
-			return "", nil, fmt.Errorf("symlinks cannot be compressed: %s", p)
+			cleanupTmp()
+			return "", nil, 0, fmt.Errorf("symlinks cannot be compressed: %s", p)
 		}
 		if !info.IsDir() {
 			if err := addFile(fsRel, filepath.Base(rel)); err != nil {
 				_ = zw.Close()
-				return "", nil, err
+				cleanupTmp()
+				return "", nil, 0, err
 			}
 			continue
 		}
@@ -375,11 +407,22 @@ func compressTemplatePaths(root, templateID string, paths []string) (string, []b
 		})
 		if err != nil {
 			_ = zw.Close()
-			return "", nil, err
+			cleanupTmp()
+			return "", nil, 0, err
 		}
 	}
 	if err := zw.Close(); err != nil {
-		return "", nil, err
+		cleanupTmp()
+		return "", nil, 0, err
+	}
+	stat, err := tmp.Stat()
+	if err != nil {
+		cleanupTmp()
+		return "", nil, 0, err
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		cleanupTmp()
+		return "", nil, 0, err
 	}
 	name := "files.zip"
 	if len(paths) == 1 {
@@ -388,5 +431,18 @@ func compressTemplatePaths(root, templateID string, paths []string) (string, []b
 			name = base + ".zip"
 		}
 	}
-	return name, buf.Bytes(), nil
+	return name, &tempZipFile{File: tmp, path: tmpPath}, stat.Size(), nil
+}
+
+func compressTemplatePaths(root, templateID string, paths []string) (string, []byte, error) {
+	name, rc, _, err := compressTemplatePathsToFile(root, templateID, paths)
+	if err != nil {
+		return "", nil, err
+	}
+	defer func() { _ = rc.Close() }()
+	data, err := io.ReadAll(rc)
+	if err != nil {
+		return "", nil, err
+	}
+	return name, data, nil
 }

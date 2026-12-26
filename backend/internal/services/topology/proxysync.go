@@ -23,6 +23,12 @@ const (
 	proxySyncControlTimeout = 15 * time.Second
 )
 
+var proxyLogSanitizer = strings.NewReplacer("\r", "", "\n", "")
+
+func sanitizeProxyLog(s string) string {
+	return proxyLogSanitizer.Replace(s)
+}
+
 func withBoundedTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -200,8 +206,6 @@ func (s *Service) syncProxyBackendsOnce(ctx context.Context, proxyServerID strin
 
 	backends, activeCount := buildProxyBackendList(children)
 
-	preSyncConfig := s.readPreSyncProxyConfig(ctx, proxy)
-
 	result := s.nodes.RequestNodeControl(ctx, proxy.NodeID, controls.UpdateProxyBackends(&types.UpdateProxyBackendsRequest{
 		ServerId: proxy.ID,
 		Backends: backends,
@@ -219,25 +223,30 @@ func (s *Service) syncProxyBackendsOnce(ctx context.Context, proxyServerID strin
 		return SyncResult{}, common.Err(msg, "DAEMON_ERROR")
 	}
 
-	// Daemon UpdateProxyBackends clears on-disk server maps (Aero owns live
-	// registry while running). Re-write the full registry so cold boots and
-	// E2E disk assertions match panel topology - same contract as TS.
-	if diskErr := s.writeProxyRegistryToDisk(ctx, proxy, children, preSyncConfig); diskErr != nil {
-		s.log.Warn("Proxy registry disk write failed", "proxyServerId", proxyServerID, "error", diskErr.Message)
-		return SyncResult{}, diskErr
-	}
-
 	var aeroApplied *bool
+	var diskSynced bool
 	if len(result.Data) > 0 {
 		var body struct {
 			AeroApplied *bool `json:"aeroApplied"`
+			DiskSynced  bool  `json:"diskSynced"`
 		}
 		if err := json.Unmarshal(result.Data, &body); err == nil {
 			aeroApplied = body.AeroApplied
+			diskSynced = body.DiskSynced
 		}
 	}
 
-	s.log.Info("Synced proxy backends", "proxyServerId", proxyServerID, "proxyName", proxy.Name, "count", len(backends), "activeCount", activeCount)
+	// Modern daemons atomically persist the full backend registry inside
+	// UpdateProxyBackends (diskSynced=true), eliminating the two-RPC empty
+	// velocity.toml window. Fall back to WriteFile only for legacy daemons.
+	if !diskSynced {
+		if diskErr := s.writeProxyRegistryToDisk(ctx, proxy, children, ""); diskErr != nil {
+			s.log.Warn("Proxy registry disk write failed", "proxyServerId", sanitizeProxyLog(proxyServerID), "error", sanitizeProxyLog(diskErr.Message))
+			return SyncResult{}, diskErr
+		}
+	}
+
+	s.log.Info("Synced proxy backends", "proxyServerId", sanitizeProxyLog(proxyServerID), "proxyName", sanitizeProxyLog(proxy.Name), "count", len(backends), "activeCount", activeCount)
 	return SyncResult{Count: len(backends), ActiveCount: activeCount, AeroApplied: aeroApplied}, nil
 }
 

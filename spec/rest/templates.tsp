@@ -175,6 +175,48 @@ interface PluginRoutes {
   @summary("Clear plugin cache")
   clearPluginCache(@path packageId: string, @query mode?: string): ApiSuccess<EmptyData> | ApiError;
 
+  @put
+  @route("/aelion/{packageId}/pin")
+  @useAuth(BearerAuth)
+  @summary("Pin or unpin an Aelion plugin package version")
+  pinPluginPackage(
+    @path packageId: string,
+    @body body: PluginPinRequest,
+  ): ApiSuccess<PluginPinResult> | ApiError;
+
+  @put
+  @route("/aelion/{packageId}/scope")
+  @useAuth(BearerAuth)
+  @summary("Configure deployment scope for an Aelion plugin package")
+  setPluginScope(
+    @path packageId: string,
+    @body body: PluginScope,
+  ): ApiSuccess<PluginScopeResult> | ApiError;
+
+  @post
+  @route("/check-updates")
+  @useAuth(BearerAuth)
+  @summary("Check built-in and custom plugin sources for newer remote versions")
+  checkPluginUpdates(@body body?: PluginUpdateCheckRequest): ApiSuccess<PluginUpdateCheckSummary> | ApiError;
+
+  @get
+  @route("/inventory")
+  @useAuth(BearerAuth)
+  @summary("Inspect installed plugins and version drift across servers")
+  getPluginInventory(
+    @query nodeId?: string,
+    @query serverId?: string,
+  ): ApiSuccess<FleetPluginInventory> | ApiError;
+
+  @post
+  @route("/{id}/rollback")
+  @useAuth(BearerAuth)
+  @summary("Roll back a built-in or custom plugin to a previous cached version")
+  rollbackPlugin(
+    @path id: string,
+    @body body?: PluginRollbackRequest,
+  ): ApiSuccess<PluginRollbackResult> | ApiError;
+
   @get
   @route("/custom")
   @useAuth(BearerAuth)
@@ -210,4 +252,13 @@ interface PluginRoutes {
   @useAuth(BearerAuth)
   @summary("Install custom plugin JAR onto a server")
   installCustomPlugin(@path sourceId: string, @path serverId: string): ApiSuccess<Record<unknown>> | ApiError;
+
+  @post
+  @route("/custom/{sourceId}/sync-group/{groupId}")
+  @useAuth(BearerAuth)
+  @summary("Sync a custom plugin source across all servers in a group")
+  syncCustomPluginToGroup(
+    @path sourceId: string,
+    @path groupId: string,
+  ): ApiSuccess<CustomPluginSyncGroupResult> | ApiError;
 }

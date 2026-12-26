@@ -15,6 +15,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	aerosvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/aero"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/notifications"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
@@ -46,6 +47,9 @@ func (s *Service) StartLoop(ctx context.Context) {
 // next_run_at inside the same transaction, and executes them with bounded concurrency.
 func (s *Service) Tick(ctx context.Context) {
 	if s == nil || s.q == nil {
+		return
+	}
+	if !s.leader.AcquireOrHold(ctx, ha.LockSchedules, ha.TTLSchedules) {
 		return
 	}
 	claimed, err := s.claimDueTasks(ctx)

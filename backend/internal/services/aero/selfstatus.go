@@ -28,12 +28,14 @@ type aeroSelfStatus struct {
 	MaxPlayers     *int32   `json:"maxPlayers,omitempty"`
 	Tps            *float64 `json:"tps,omitempty"`
 	Mspt           *float64 `json:"mspt,omitempty"`
+	CustomState    string   `json:"customState,omitempty"`
+	LocalJoinable  *bool    `json:"localJoinable,omitempty"`
 	UpdatedAtMs    int64    `json:"updatedAtMs"`
 }
 
-// AeroSelfStatusPatch ports AeroSelfStatusPatch. A nil Motd/CurrentPlayers/
-// MaxPlayers/Tps/Mspt means "omitted" (keep previous value); a non-nil pointer
-// (including a pointer to "") means "explicitly set".
+// AeroSelfStatusPatch ports AeroSelfStatusPatch. A nil field means "omitted"
+// (keep previous value); a non-nil pointer (including a pointer to "") means
+// "explicitly set".
 type AeroSelfStatusPatch struct {
 	ServerID       string
 	Motd           *string
@@ -41,6 +43,8 @@ type AeroSelfStatusPatch struct {
 	MaxPlayers     *int32
 	Tps            *float64
 	Mspt           *float64
+	CustomState    *string
+	LocalJoinable  *bool
 }
 
 // RememberAeroSelfStatus ports rememberAeroSelfStatus: merge a self-status
@@ -62,6 +66,8 @@ func (s *Service) RememberAeroSelfStatus(ctx context.Context, patch AeroSelfStat
 		MaxPlayers:     prev.MaxPlayers,
 		Tps:            prev.Tps,
 		Mspt:           prev.Mspt,
+		CustomState:    prev.CustomState,
+		LocalJoinable:  prev.LocalJoinable,
 		UpdatedAtMs:    time.Now().UnixMilli(),
 	}
 	if patch.Motd != nil {
@@ -78,6 +84,13 @@ func (s *Service) RememberAeroSelfStatus(ctx context.Context, patch AeroSelfStat
 	}
 	if patch.Mspt != nil {
 		next.Mspt = patch.Mspt
+	}
+	if patch.CustomState != nil {
+		next.CustomState = *patch.CustomState
+	}
+	if patch.LocalJoinable != nil {
+		v := *patch.LocalJoinable
+		next.LocalJoinable = &v
 	}
 
 	data, err := json.Marshal(next)
@@ -179,6 +192,34 @@ type AeroSelfStatusBody struct {
 	MaxPlayers     *int32   `json:"maxPlayers"`
 	Tps            *float64 `json:"tps"`
 	Mspt           *float64 `json:"mspt"`
+	CustomState    *string  `json:"customState"`
+	LocalJoinable  *bool    `json:"localJoinable"`
+}
+
+const maxCustomStateLen = 64
+
+func sanitizeCustomState(raw string) string {
+	cleaned := make([]rune, 0, len(raw))
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		cleaned = append(cleaned, r)
+	}
+	s := string(cleaned)
+	// Trim spaces
+	start, end := 0, len(s)
+	for start < end && (s[start] == ' ' || s[start] == '\t') {
+		start++
+	}
+	for end > start && (s[end-1] == ' ' || s[end-1] == '\t') {
+		end--
+	}
+	s = s[start:end]
+	if len(s) > maxCustomStateLen {
+		s = s[:maxCustomStateLen]
+	}
+	return s
 }
 
 // RecordAeroSelfStatus ports recordAeroSelfStatus.
@@ -208,6 +249,14 @@ func (s *Service) RecordAeroSelfStatus(ctx context.Context, serverID string, bod
 	if body.Mspt != nil && *body.Mspt >= 0 && *body.Mspt <= 60000 {
 		v := *body.Mspt
 		patch.Mspt = &v
+	}
+	if body.CustomState != nil {
+		clean := sanitizeCustomState(*body.CustomState)
+		patch.CustomState = &clean
+	}
+	if body.LocalJoinable != nil {
+		v := *body.LocalJoinable
+		patch.LocalJoinable = &v
 	}
 	s.RememberAeroSelfStatus(ctx, patch)
 }

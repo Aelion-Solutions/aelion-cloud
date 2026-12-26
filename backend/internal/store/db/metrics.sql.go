@@ -95,6 +95,176 @@ func (q *Queries) BatchUpsertServerMetricsSamples(ctx context.Context, arg Batch
 	return err
 }
 
+const listFleetMetricsHourly = `-- name: ListFleetMetricsHourly :many
+WITH srv AS (
+  SELECT
+    s.bucket_hour AS bucket_ts,
+    COALESCE(SUM(s.players_max), 0)::integer AS total_players,
+    COUNT(*)::integer AS running_servers,
+    COALESCE(SUM(s.cpu_avg), 0)::double precision AS total_cpu_percent,
+    COALESCE(AVG(s.cpu_avg), 0)::double precision AS avg_cpu_percent,
+    COALESCE(SUM(s.memory_avg_bytes), 0)::bigint AS total_memory_bytes,
+    AVG(s.tps_avg)::double precision AS avg_tps,
+    AVG(s.mspt_avg)::double precision AS avg_mspt
+  FROM server_metrics_hourly s
+  WHERE s.bucket_hour >= $1::timestamptz
+  GROUP BY s.bucket_hour
+),
+nd AS (
+  SELECT
+    n.bucket_hour AS bucket_ts,
+    COALESCE(SUM(n.player_count_max), 0)::integer AS total_players,
+    COALESCE(SUM(n.server_count_max), 0)::integer AS running_servers,
+    COALESCE(SUM(n.cpu_avg), 0)::double precision AS total_cpu_percent,
+    COALESCE(AVG(n.cpu_avg), 0)::double precision AS avg_cpu_percent,
+    COALESCE(SUM(n.memory_used_avg_mb::bigint) * 1048576, 0)::bigint AS total_memory_bytes,
+    COALESCE(SUM(n.memory_total_mb::bigint) * 1048576, 0)::bigint AS total_memory_capacity_bytes
+  FROM node_metrics_hourly n
+  WHERE n.bucket_hour >= $1::timestamptz
+  GROUP BY n.bucket_hour
+)
+SELECT
+  COALESCE(srv.bucket_ts, nd.bucket_ts)::timestamptz AS bucket_ts,
+  COALESCE(srv.total_players, nd.total_players, 0)::integer AS total_players,
+  COALESCE(srv.running_servers, nd.running_servers, 0)::integer AS running_servers,
+  COALESCE(srv.total_cpu_percent, nd.total_cpu_percent, 0)::double precision AS total_cpu_percent,
+  COALESCE(srv.avg_cpu_percent, nd.avg_cpu_percent, 0)::double precision AS avg_cpu_percent,
+  COALESCE(srv.total_memory_bytes, nd.total_memory_bytes, 0)::bigint AS total_memory_bytes,
+  COALESCE(nd.total_memory_capacity_bytes, 0)::bigint AS total_memory_capacity_bytes,
+  COALESCE(srv.avg_tps, -1)::double precision AS avg_tps,
+  COALESCE(srv.avg_mspt, -1)::double precision AS avg_mspt
+FROM srv
+FULL OUTER JOIN nd ON srv.bucket_ts = nd.bucket_ts
+ORDER BY COALESCE(srv.bucket_ts, nd.bucket_ts) ASC
+`
+
+type ListFleetMetricsHourlyRow struct {
+	BucketTs                 time.Time
+	TotalPlayers             int32
+	RunningServers           int32
+	TotalCpuPercent          float64
+	AvgCpuPercent            float64
+	TotalMemoryBytes         int64
+	TotalMemoryCapacityBytes int64
+	AvgTps                   float64
+	AvgMspt                  float64
+}
+
+func (q *Queries) ListFleetMetricsHourly(ctx context.Context, since time.Time) ([]ListFleetMetricsHourlyRow, error) {
+	rows, err := q.db.Query(ctx, listFleetMetricsHourly, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFleetMetricsHourlyRow
+	for rows.Next() {
+		var i ListFleetMetricsHourlyRow
+		if err := rows.Scan(
+			&i.BucketTs,
+			&i.TotalPlayers,
+			&i.RunningServers,
+			&i.TotalCpuPercent,
+			&i.AvgCpuPercent,
+			&i.TotalMemoryBytes,
+			&i.TotalMemoryCapacityBytes,
+			&i.AvgTps,
+			&i.AvgMspt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFleetMetricsSamples = `-- name: ListFleetMetricsSamples :many
+WITH srv AS (
+  SELECT
+    s.sampled_at AS bucket_ts,
+    COALESCE(SUM(s.players), 0)::integer AS total_players,
+    COUNT(*)::integer AS running_servers,
+    COALESCE(SUM(s.cpu_percent), 0)::double precision AS total_cpu_percent,
+    COALESCE(AVG(s.cpu_percent), 0)::double precision AS avg_cpu_percent,
+    COALESCE(SUM(s.memory_bytes), 0)::bigint AS total_memory_bytes,
+    AVG(s.tps)::double precision AS avg_tps,
+    AVG(s.mspt)::double precision AS avg_mspt
+  FROM server_metrics_samples s
+  WHERE s.sampled_at >= $1::timestamptz
+  GROUP BY s.sampled_at
+),
+nd AS (
+  SELECT
+    n.sampled_at AS bucket_ts,
+    COALESCE(SUM(n.player_count), 0)::integer AS total_players,
+    COALESCE(SUM(n.server_count), 0)::integer AS running_servers,
+    COALESCE(SUM(n.cpu_percent), 0)::double precision AS total_cpu_percent,
+    COALESCE(AVG(n.cpu_percent), 0)::double precision AS avg_cpu_percent,
+    COALESCE(SUM(n.memory_used_mb::bigint) * 1048576, 0)::bigint AS total_memory_bytes,
+    COALESCE(SUM(n.memory_total_mb::bigint) * 1048576, 0)::bigint AS total_memory_capacity_bytes
+  FROM node_metrics_samples n
+  WHERE n.sampled_at >= $1::timestamptz
+  GROUP BY n.sampled_at
+)
+SELECT
+  COALESCE(srv.bucket_ts, nd.bucket_ts)::timestamptz AS bucket_ts,
+  COALESCE(srv.total_players, nd.total_players, 0)::integer AS total_players,
+  COALESCE(srv.running_servers, nd.running_servers, 0)::integer AS running_servers,
+  COALESCE(srv.total_cpu_percent, nd.total_cpu_percent, 0)::double precision AS total_cpu_percent,
+  COALESCE(srv.avg_cpu_percent, nd.avg_cpu_percent, 0)::double precision AS avg_cpu_percent,
+  COALESCE(srv.total_memory_bytes, nd.total_memory_bytes, 0)::bigint AS total_memory_bytes,
+  COALESCE(nd.total_memory_capacity_bytes, 0)::bigint AS total_memory_capacity_bytes,
+  COALESCE(srv.avg_tps, -1)::double precision AS avg_tps,
+  COALESCE(srv.avg_mspt, -1)::double precision AS avg_mspt
+FROM srv
+FULL OUTER JOIN nd ON srv.bucket_ts = nd.bucket_ts
+ORDER BY COALESCE(srv.bucket_ts, nd.bucket_ts) ASC
+`
+
+type ListFleetMetricsSamplesRow struct {
+	BucketTs                 time.Time
+	TotalPlayers             int32
+	RunningServers           int32
+	TotalCpuPercent          float64
+	AvgCpuPercent            float64
+	TotalMemoryBytes         int64
+	TotalMemoryCapacityBytes int64
+	AvgTps                   float64
+	AvgMspt                  float64
+}
+
+func (q *Queries) ListFleetMetricsSamples(ctx context.Context, since time.Time) ([]ListFleetMetricsSamplesRow, error) {
+	rows, err := q.db.Query(ctx, listFleetMetricsSamples, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFleetMetricsSamplesRow
+	for rows.Next() {
+		var i ListFleetMetricsSamplesRow
+		if err := rows.Scan(
+			&i.BucketTs,
+			&i.TotalPlayers,
+			&i.RunningServers,
+			&i.TotalCpuPercent,
+			&i.AvgCpuPercent,
+			&i.TotalMemoryBytes,
+			&i.TotalMemoryCapacityBytes,
+			&i.AvgTps,
+			&i.AvgMspt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNodeMetricsHourly = `-- name: ListNodeMetricsHourly :many
 SELECT node_id, bucket_hour, cpu_avg, cpu_max,
        memory_used_avg_mb, memory_used_max_mb, memory_total_mb,

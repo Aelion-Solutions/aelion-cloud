@@ -32,6 +32,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/console"
 	filessvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/files"
 	groupssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/groups"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/health"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/logs"
 	metricssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/metrics"
@@ -96,6 +97,7 @@ type Deps struct {
 	Notifications     *notifsvc.Service
 	Metrics           *metricssvc.Service
 	Schedules         *schedsvc.Service
+	Leader            *ha.Manager
 	// Jobs is the River-backed dispatch API used by /api/jobs and by
 	// template/plugin workers. REST POST /servers/{id}/{action} stays on
 	// sync LifecycleService; Jobs API creates use River workers.

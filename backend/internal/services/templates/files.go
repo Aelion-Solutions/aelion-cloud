@@ -469,23 +469,38 @@ func copyTemplateDirInRoot(root *os.Root, relSrc, relDst string) error {
 	return nil
 }
 
-// CompressPaths builds a ZIP of the given relative template paths.
-func (s *Service) CompressPaths(_ context.Context, id string, paths []string) (filename string, data []byte, svcErr *common.ServiceError) {
+// CompressPathsStream builds a ZIP of the given relative template paths into a
+// temp file on disk and returns a ReadCloser that removes the file on Close.
+func (s *Service) CompressPathsStream(_ context.Context, id string, paths []string) (filename string, rc io.ReadCloser, size int64, svcErr *common.ServiceError) {
 	if len(paths) == 0 {
-		return "", nil, common.Err("No paths provided", "VALIDATION_ERROR")
+		return "", nil, 0, common.Err("No paths provided", "VALIDATION_ERROR")
 	}
 	if !IsPathSafe(id, "") {
-		return "", nil, common.Err("Invalid template ID", "INVALID_PATH")
+		return "", nil, 0, common.Err("Invalid template ID", "INVALID_PATH")
 	}
 	storageAbs, err := filepath.Abs(StorageDir)
 	if err != nil {
-		return "", nil, common.Err("Invalid template path", "INVALID_PATH")
+		return "", nil, 0, common.Err("Invalid template path", "INVALID_PATH")
 	}
 	root := filepath.Clean(filepath.Join(storageAbs, filepath.Base(id)))
 	if !strings.HasPrefix(root, storageAbs+string(filepath.Separator)) {
-		return "", nil, common.Err("Invalid template path", "INVALID_PATH")
+		return "", nil, 0, common.Err("Invalid template path", "INVALID_PATH")
 	}
-	name, zipData, err := compressTemplatePaths(root, id, paths)
+	name, reader, zipSize, err := compressTemplatePathsToFile(root, id, paths)
+	if err != nil {
+		return "", nil, 0, common.Err(err.Error(), "ZIP_ERROR")
+	}
+	return name, reader, zipSize, nil
+}
+
+// CompressPaths builds a ZIP of the given relative template paths.
+func (s *Service) CompressPaths(ctx context.Context, id string, paths []string) (filename string, data []byte, svcErr *common.ServiceError) {
+	name, rc, _, svcErr := s.CompressPathsStream(ctx, id, paths)
+	if svcErr != nil {
+		return "", nil, svcErr
+	}
+	defer func() { _ = rc.Close() }()
+	zipData, err := io.ReadAll(rc)
 	if err != nil {
 		return "", nil, common.Err(err.Error(), "ZIP_ERROR")
 	}

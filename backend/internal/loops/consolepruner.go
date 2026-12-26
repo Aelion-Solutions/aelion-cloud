@@ -7,6 +7,7 @@ import (
 
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/console"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 )
 
 // ConsoleLogPruneInterval is how often old persisted console_logs rows are pruned.
@@ -16,9 +17,17 @@ const ConsoleLogPruneInterval = 1 * time.Hour
 // the configured retention window so the table does not grow without bound.
 type ConsoleLogPruner struct {
 	console   *console.Service
+	leader    *ha.Manager
 	interval  time.Duration
 	retention time.Duration
 	log       *slog.Logger
+}
+
+// SetLeader attaches an optional HA distributed leader manager.
+func (p *ConsoleLogPruner) SetLeader(leader *ha.Manager) {
+	if p != nil {
+		p.leader = leader
+	}
 }
 
 // NewConsoleLogPruner constructs a periodic console_logs retention pruner.
@@ -51,6 +60,9 @@ func (p *ConsoleLogPruner) StartLoop(ctx context.Context) {
 
 func (p *ConsoleLogPruner) tick(ctx context.Context) {
 	defer recoverPanic(p.log, "console-log-pruner")
+	if !p.leader.AcquireOrHold(ctx, ha.LockConsoleLogPruner, ha.TTLConsoleLogPruner) {
+		return
+	}
 	pruned, err := p.console.PruneOldMessages(ctx, p.retention)
 	if err != nil {
 		p.log.Warn("Console log pruning failed", "error", err)

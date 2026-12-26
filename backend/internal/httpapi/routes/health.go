@@ -62,6 +62,7 @@ func (d *Deps) RegisterHealth(r chi.Router) {
 			respond.Success(w, map[string]any{
 				"status": detailed.Status, "statusIssues": detailed.StatusIssues,
 				"networkInterfaces": detailed.NetworkInterfaces,
+				"ha":                d.Leader.Status(),
 			})
 		})
 

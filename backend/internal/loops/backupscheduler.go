@@ -12,6 +12,7 @@ import (
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/notifications"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
@@ -43,11 +44,19 @@ type BackupScheduler struct {
 	nodes          *nodes.Manager
 	uploader       servers.OffsiteUploader
 	alerts         BackupAlertEmitter
+	leader         *ha.Manager
 	log            *slog.Logger
 	maxConcurrency int
 
 	mu         sync.Mutex
 	activeRuns map[string]bool
+}
+
+// SetLeader attaches an optional HA distributed leader manager.
+func (s *BackupScheduler) SetLeader(leader *ha.Manager) {
+	if s != nil {
+		s.leader = leader
+	}
 }
 
 // SetAlertEmitter attaches an optional alert emitter for scheduled backup failures.
@@ -78,6 +87,9 @@ func (s *BackupScheduler) StartLoop(ctx context.Context) {
 // 120s snapshot cannot stall scheduled backups for the rest of the fleet.
 func (s *BackupScheduler) tick(ctx context.Context) {
 	defer recoverPanic(s.log, "backup-scheduler")
+	if !s.leader.AcquireOrHold(ctx, ha.LockBackupScheduler, ha.TTLBackupScheduler) {
+		return
+	}
 
 	now := time.Now()
 	listCtx, listCancel := context.WithTimeout(ctx, scheduledSnapshotListTimeout)

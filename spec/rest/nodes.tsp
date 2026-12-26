@@ -53,16 +53,49 @@ interface NodeRoutes {
   deleteNode(@path id: string): ApiSuccess<EmptyData> | ApiError;
 
   @post
+  @route("/{id}/cordon")
+  @useAuth(BearerAuth)
+  @summary("Cordon node (block new placements without evacuating running servers)")
+  cordonNode(@path id: string, @body body?: NodeCordonRequest): ApiSuccess<RestNode> | ApiError;
+
+  @post
+  @route("/{id}/drain")
+  @useAuth(BearerAuth)
+  @summary("Cordon node and actively evacuate group servers and players")
+  drainNode(@path id: string, @body body?: NodeDrainRequest): ApiSuccess<NodeDrainStatus> | ApiError;
+
+  @get
+  @route("/{id}/drain-status")
+  @useAuth(BearerAuth)
+  @summary("Get live node drain progress and blocking standalone servers")
+  getDrainStatus(@path id: string): ApiSuccess<NodeDrainStatus> | ApiError;
+
+  @post
   @route("/{id}/drain/start")
   @useAuth(BearerAuth)
-  @summary("Start node drain")
-  startDrain(@path id: string): ApiSuccess<EmptyData> | ApiError;
+  @summary("Start node drain (legacy alias)")
+  startDrain(@path id: string, @body body?: NodeCordonRequest): ApiSuccess<RestNode> | ApiError;
 
   @post
   @route("/{id}/drain/stop")
   @useAuth(BearerAuth)
-  @summary("Stop node drain")
-  stopDrain(@path id: string): ApiSuccess<EmptyData> | ApiError;
+  @summary("Uncordon / stop node drain")
+  stopDrain(@path id: string): ApiSuccess<RestNode> | ApiError;
+
+  @post
+  @route("/{id}/update")
+  @useAuth(BearerAuth)
+  @summary("Trigger a remote daemon self-update (requires system.update permission)")
+  triggerNodeUpdate(
+    @path id: string,
+    @body body?: TriggerNodeUpdateRequest,
+  ): ApiSuccess<TriggerNodeUpdateResult> | ApiError;
+
+  @get
+  @route("/{id}/metrics")
+  @useAuth(BearerAuth)
+  @summary("Get historical resource metrics for a node")
+  getNodeMetrics(@path id: string, @query range?: MetricsRange): ApiSuccess<NodeMetricsResponse> | ApiError;
 
   @post
   @route("/{id}/registration-token")

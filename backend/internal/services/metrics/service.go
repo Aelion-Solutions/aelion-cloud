@@ -17,6 +17,7 @@ import (
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/loops"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
@@ -67,6 +68,26 @@ type NodeMetricsResponse struct {
 	Range      string            `json:"range"`
 	Resolution string            `json:"resolution"`
 	Points     []NodeMetricPoint `json:"points"`
+}
+
+// FleetMetricPoint is one aggregated fleet-wide data point in GET /api/metrics/fleet.
+type FleetMetricPoint struct {
+	Timestamp                string   `json:"timestamp"`
+	TotalPlayers             int32    `json:"totalPlayers"`
+	RunningServers           int32    `json:"runningServers"`
+	TotalCPUPercent          float64  `json:"totalCpuPercent"`
+	AvgCPUPercent            float64  `json:"avgCpuPercent"`
+	TotalMemoryBytes         int64    `json:"totalMemoryBytes"`
+	TotalMemoryCapacityBytes int64    `json:"totalMemoryCapacityBytes"`
+	AvgTPS                   *float64 `json:"avgTps,omitempty"`
+	AvgMSPT                  *float64 `json:"avgMspt,omitempty"`
+}
+
+// FleetMetricsResponse matches the shared REST contract for GET /api/metrics/fleet.
+type FleetMetricsResponse struct {
+	Range      string             `json:"range"`
+	Resolution string             `json:"resolution"`
+	Points     []FleetMetricPoint `json:"points"`
 }
 
 type rangeSpec struct {
@@ -131,12 +152,20 @@ func (r redisMGetter) MGetStrings(ctx context.Context, keys []string) ([]any, er
 
 // Service collects, persists, rolls up, prunes, queries, and renders fleet metrics.
 type Service struct {
-	q     *db.Queries
-	stats *servers.StatsCache
-	nodes *nodes.Manager
-	aero  AeroMGetter
-	now   func() time.Time
-	log   *slog.Logger
+	q      *db.Queries
+	stats  *servers.StatsCache
+	nodes  *nodes.Manager
+	aero   AeroMGetter
+	leader *ha.Manager
+	now    func() time.Time
+	log    *slog.Logger
+}
+
+// SetLeader attaches an optional HA distributed leader manager.
+func (s *Service) SetLeader(leader *ha.Manager) {
+	if s != nil {
+		s.leader = leader
+	}
 }
 
 // NewService constructs a metrics Service.
@@ -175,6 +204,9 @@ func (s *Service) StartLoop(ctx context.Context) {
 		return
 	}
 	loops.Start(ctx, CollectInterval, func(loopCtx context.Context) {
+		if !s.leader.AcquireOrHold(loopCtx, ha.LockMetricsCollector, ha.TTLMetricsCollector) {
+			return
+		}
 		tickCtx, cancel := context.WithTimeout(loopCtx, collectTimeout)
 		defer cancel()
 		if err := s.CollectOnce(tickCtx); err != nil {
@@ -182,6 +214,9 @@ func (s *Service) StartLoop(ctx context.Context) {
 		}
 	})
 	loops.Start(ctx, PruneInterval, func(loopCtx context.Context) {
+		if !s.leader.AcquireOrHold(loopCtx, ha.LockMetricsCollector, ha.TTLMetricsCollector) {
+			return
+		}
 		tickCtx, cancel := context.WithTimeout(loopCtx, pruneTimeout)
 		defer cancel()
 		if err := s.PruneOldMetrics(tickCtx); err != nil {
@@ -384,6 +419,69 @@ func (s *Service) GetNodeMetrics(ctx context.Context, nodeID, rangeParam string)
 	}
 
 	return NodeMetricsResponse{
+		Range:      spec.name,
+		Resolution: spec.resolution,
+		Points:     points,
+	}, nil
+}
+
+func nullableNonNegativeFloat(v float64) *float64 {
+	if v < 0 {
+		return nil
+	}
+	out := v
+	return &out
+}
+
+// GetFleetMetrics returns fleet-wide aggregated historical metrics over rangeParam.
+func (s *Service) GetFleetMetrics(ctx context.Context, rangeParam string) (FleetMetricsResponse, *common.ServiceError) {
+	spec, svcErr := parseRange(rangeParam)
+	if svcErr != nil {
+		return FleetMetricsResponse{}, svcErr
+	}
+
+	since := s.now().UTC().Add(-spec.duration)
+	points := make([]FleetMetricPoint, 0)
+
+	if spec.useHourly {
+		rows, err := s.q.ListFleetMetricsHourly(ctx, since.Truncate(time.Hour))
+		if err != nil {
+			return FleetMetricsResponse{}, common.Err("Failed to query fleet metrics", "FETCH_ERROR")
+		}
+		for _, r := range rows {
+			points = append(points, FleetMetricPoint{
+				Timestamp:                r.BucketTs.UTC().Format(time.RFC3339),
+				TotalPlayers:             r.TotalPlayers,
+				RunningServers:           r.RunningServers,
+				TotalCPUPercent:          r.TotalCpuPercent,
+				AvgCPUPercent:            r.AvgCpuPercent,
+				TotalMemoryBytes:         r.TotalMemoryBytes,
+				TotalMemoryCapacityBytes: r.TotalMemoryCapacityBytes,
+				AvgTPS:                   nullableNonNegativeFloat(r.AvgTps),
+				AvgMSPT:                  nullableNonNegativeFloat(r.AvgMspt),
+			})
+		}
+	} else {
+		rows, err := s.q.ListFleetMetricsSamples(ctx, since)
+		if err != nil {
+			return FleetMetricsResponse{}, common.Err("Failed to query fleet metrics", "FETCH_ERROR")
+		}
+		for _, r := range rows {
+			points = append(points, FleetMetricPoint{
+				Timestamp:                r.BucketTs.UTC().Format(time.RFC3339),
+				TotalPlayers:             r.TotalPlayers,
+				RunningServers:           r.RunningServers,
+				TotalCPUPercent:          r.TotalCpuPercent,
+				AvgCPUPercent:            r.AvgCpuPercent,
+				TotalMemoryBytes:         r.TotalMemoryBytes,
+				TotalMemoryCapacityBytes: r.TotalMemoryCapacityBytes,
+				AvgTPS:                   nullableNonNegativeFloat(r.AvgTps),
+				AvgMSPT:                  nullableNonNegativeFloat(r.AvgMspt),
+			})
+		}
+	}
+
+	return FleetMetricsResponse{
 		Range:      spec.name,
 		Resolution: spec.resolution,
 		Points:     points,

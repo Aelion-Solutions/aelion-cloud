@@ -6,6 +6,7 @@ import (
 	"time"
 
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins"
 )
 
@@ -17,8 +18,16 @@ const DefaultPluginUpdateCheckInterval = 6 * time.Hour
 // latestRemoteVersion + lastCheckedAt metadata (with optional auto-prefetch).
 type PluginUpdateChecker struct {
 	svc      *plugins.Service
+	leader   *ha.Manager
 	interval time.Duration
 	log      *slog.Logger
+}
+
+// SetLeader attaches an optional HA distributed leader manager.
+func (p *PluginUpdateChecker) SetLeader(leader *ha.Manager) {
+	if p != nil {
+		p.leader = leader
+	}
 }
 
 // NewPluginUpdateChecker constructs a background plugin update checker loop.
@@ -47,6 +56,9 @@ func (p *PluginUpdateChecker) Tick(ctx context.Context) {
 		return
 	}
 	defer recoverPanic(p.log, "plugin-update-checker")
+	if !p.leader.AcquireOrHold(ctx, ha.LockPluginUpdateChecker, ha.TTLPluginUpdateChecker) {
+		return
+	}
 	tickCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	summary := p.svc.CheckForUpdates(tickCtx, false)

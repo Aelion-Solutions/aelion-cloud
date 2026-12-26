@@ -2,6 +2,7 @@ package profile
 
 import (
 	"os"
+	"path/filepath"
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
@@ -19,6 +20,45 @@ func writeServerFile(serverPath, rel string, data []byte) error {
 		return err
 	}
 	return fsperm.WriteFile(target, data)
+}
+
+// writeServerFileAtomic writes data to a sibling temp file, fsyncs, and renames
+// it into place so concurrent readers or abrupt restarts never observe a
+// truncated/empty config file.
+func writeServerFileAtomic(serverPath, rel string, data []byte) error {
+	target, err := paths.JoinUnderPath(serverPath, rel)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(target)
+	if err := fsperm.MkdirAll(dir); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(target)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	fsperm.ChmodFile(tmpPath)
+	if err := os.Rename(tmpPath, target); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
 }
 
 // mkdirServer creates a directory relative to serverPath after sandboxing traversal.

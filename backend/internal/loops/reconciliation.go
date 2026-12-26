@@ -20,6 +20,7 @@ import (
 
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/groups"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/templates"
 )
@@ -41,6 +42,7 @@ type Reconciliation struct {
 	templates    *templates.Service
 	groups       *groups.Service
 	groupLife    *groups.NodeLifecycle
+	leader       *ha.Manager
 	log          *slog.Logger
 	startedAt    time.Time
 	startupGrace time.Duration
@@ -58,6 +60,13 @@ func NewReconciliation(nodeManager *nodes.Manager, templatesSvc *templates.Servi
 		startedAt:    now(),
 		startupGrace: DefaultStartupReconnectGrace,
 		now:          now,
+	}
+}
+
+// SetLeader attaches an optional HA distributed leader manager.
+func (r *Reconciliation) SetLeader(leader *ha.Manager) {
+	if r != nil {
+		r.leader = leader
 	}
 }
 
@@ -94,6 +103,9 @@ func (r *Reconciliation) withinStartupGrace() bool {
 // (see package doc comment above).
 func (r *Reconciliation) tick(ctx context.Context) {
 	defer recoverPanic(r.log, "reconciliation")
+	if !r.leader.AcquireOrHold(ctx, ha.LockReconciliation, ha.TTLReconciliation) {
+		return
+	}
 
 	connected := r.nodes.ConnectedNodeIDs()
 
