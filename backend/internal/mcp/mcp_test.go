@@ -226,7 +226,15 @@ func (d *mcpStubDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row
 			return scanStructRow(tpl)
 		}
 	case strings.Contains(sql, "CountServersUsingTemplate"), strings.Contains(sql, "CountGroupsUsingTemplate"):
-		return mcpRow{scan: func(dest ...any) error { *dest[0].(*int64) = 0; return nil }}
+		return mcpRow{scan: func(dest ...any) error {
+			switch p := dest[0].(type) {
+			case *int32:
+				*p = 0
+			case *int64:
+				*p = 0
+			}
+			return nil
+		}}
 	case strings.Contains(sql, "CountAuditLogs"):
 		return mcpRow{scan: func(dest ...any) error { *dest[0].(*int64) = int64(len(d.auditRows)); return nil }}
 	case strings.Contains(sql, "GetMaxConsoleLogID"):

@@ -11,12 +11,14 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/audit"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/roles"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
@@ -202,19 +204,62 @@ func (m *Middleware) RequireInteractiveSession(next http.Handler) http.Handler {
 
 func (m *Middleware) authenticateWithAPIKey(w http.ResponseWriter, r *http.Request, next http.Handler, apiKey string) {
 	ctx := r.Context()
-	principal, err := AuthenticateAPIKey(ctx, m.q, apiKey)
-	if err != nil {
-		switch {
-		case errors.Is(err, ErrInvalidAPIKey):
-			m.log.Warn("Invalid API key attempt", "ip", ClientIP(r), "requestId", middleware.GetReqID(ctx))
-			respond.Error(w, http.StatusUnauthorized, "INVALID_API_KEY", "Invalid or expired API key")
-		case errors.Is(err, ErrUserInactive):
-			respond.Error(w, http.StatusUnauthorized, "USER_INACTIVE", "User account is inactive")
-		default:
-			m.log.Error("API key authentication error", "error", err, "requestId", middleware.GetReqID(ctx))
-			respond.Error(w, http.StatusInternalServerError, "AUTH_ERROR", "Authentication failed")
+	hashed := HashAPIKey(StripAPIKeyPrefix(apiKey))
+
+	keyRecord, err := m.q.GetActiveAPIKeyByHash(ctx, hashed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		prefix := apiKey
+		if len(prefix) > 11 {
+			prefix = prefix[:11]
 		}
+		m.log.Warn("Invalid API key attempt", "ip", ClientIP(r), "keyPrefix", prefix, "requestId", middleware.GetReqID(ctx))
+		respond.Error(w, http.StatusUnauthorized, "INVALID_API_KEY", "Invalid or expired API key")
 		return
+	}
+	if err != nil {
+		m.log.Error("API key authentication error", "error", err, "requestId", middleware.GetReqID(ctx))
+		respond.Error(w, http.StatusInternalServerError, "AUTH_ERROR", "Authentication failed")
+		return
+	}
+
+	if err := m.q.TouchAPIKey(ctx, keyRecord.ID); err != nil {
+		m.log.Error("API key authentication error", "error", err, "requestId", middleware.GetReqID(ctx))
+		respond.Error(w, http.StatusInternalServerError, "AUTH_ERROR", "Authentication failed")
+		return
+	}
+
+	user, err := m.q.GetUserWithRoleByID(ctx, keyRecord.UserID)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !user.IsActive) {
+		respond.Error(w, http.StatusUnauthorized, "USER_INACTIVE", "User account is inactive")
+		return
+	}
+	if err != nil {
+		m.log.Error("API key authentication error", "error", err, "requestId", middleware.GetReqID(ctx))
+		respond.Error(w, http.StatusInternalServerError, "AUTH_ERROR", "Authentication failed")
+		return
+	}
+
+	keyPermissions := common.StringsFromJSON(keyRecord.Permissions)
+	roleSlug := ""
+	if user.RoleSlug != nil {
+		roleSlug = *user.RoleSlug
+	}
+	roleID := ""
+	if user.RoleID != nil {
+		roleID = *user.RoleID
+	}
+
+	// Fail closed: an API key with empty or legacy non-dotted permissions
+	// receives ZERO permissions instead of inheriting the owner's role.
+	permissions := filterExplicitAPIKeyPermissions(keyPermissions)
+
+	principal := &Principal{
+		UserID:      user.ID,
+		Username:    user.Username,
+		Role:        roleSlug,
+		RoleID:      roleID,
+		Permissions: permissions,
+		Method:      MethodAPIKey,
 	}
 	next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, ctxKey{}, principal)))
 }

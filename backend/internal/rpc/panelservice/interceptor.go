@@ -65,9 +65,9 @@ func (i *JWTAuthInterceptor) resolveAuthBackend() (*db.Queries, *redis.Client, b
 }
 
 func (i *JWTAuthInterceptor) authenticate(ctx context.Context, header http.Header) (context.Context, error) {
-	if apiKey := strings.TrimSpace(header.Get("X-API-Key")); apiKey != "" {
+	if rawHeader := strings.TrimSpace(header.Get("X-API-Key")); rawHeader != "" {
 		q, _, _ := i.resolveAuthBackend()
-		principal, err := auth.AuthenticateAPIKey(ctx, q, apiKey)
+		principal, err := auth.AuthenticateAPIKey(ctx, q, rawHeader)
 		if err != nil {
 			switch {
 			case errors.Is(err, auth.ErrInvalidAPIKey):

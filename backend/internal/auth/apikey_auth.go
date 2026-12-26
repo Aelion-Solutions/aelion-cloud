@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 
@@ -15,15 +17,20 @@ import (
 // non-expired key record.
 var ErrInvalidAPIKey = errors.New("invalid or expired API key")
 
-// AuthenticateAPIKey validates an API key's hash, expiry, and owner active
-// status, updates last_used_at, and returns a Principal with ONLY the key's
-// explicit scoped permissions (never inheriting the owner's role permissions).
-func AuthenticateAPIKey(ctx context.Context, q *db.Queries, apiKey string) (*Principal, error) {
-	if q == nil || strings.TrimSpace(apiKey) == "" {
+// AuthenticateAPIKey validates a high-entropy (256-bit random) X-API-Key
+// header's SHA-256 lookup digest, expiry, and owner active status, updates
+// last_used_at, and returns a Principal with ONLY the key's explicit scoped
+// permissions (never inheriting the owner's role permissions).
+func AuthenticateAPIKey(ctx context.Context, q *db.Queries, rawHeader string) (*Principal, error) {
+	trimmed := strings.TrimSpace(rawHeader)
+	if q == nil || trimmed == "" {
 		return nil, ErrInvalidAPIKey
 	}
-	hashed := HashAPIKey(StripAPIKeyPrefix(apiKey))
-	keyRecord, err := q.GetActiveAPIKeyByHash(ctx, hashed)
+	normalized := strings.TrimPrefix(trimmed, "aelion_")
+	sum := sha256.Sum256([]byte(normalized))
+	lookupDigest := hex.EncodeToString(sum[:])
+
+	keyRecord, err := q.GetActiveAPIKeyByHash(ctx, lookupDigest)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrInvalidAPIKey
 	}

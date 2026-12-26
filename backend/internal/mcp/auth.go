@@ -14,8 +14,8 @@ import (
 func (h *Handler) authenticateRequest(r *http.Request) (*auth.Principal, int, string) {
 	ctx := r.Context()
 
-	if apiKey := strings.TrimSpace(r.Header.Get("X-API-Key")); apiKey != "" {
-		principal, err := auth.AuthenticateAPIKey(ctx, h.deps.Queries, apiKey)
+	if rawHeader := strings.TrimSpace(r.Header.Get("X-API-Key")); rawHeader != "" {
+		principal, err := auth.AuthenticateAPIKey(ctx, h.deps.Queries, rawHeader)
 		if err != nil {
 			switch {
 			case errors.Is(err, auth.ErrInvalidAPIKey):
