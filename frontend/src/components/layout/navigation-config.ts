@@ -4,6 +4,7 @@ import {
   Layers,
   Network,
   Users,
+  Gamepad2,
   FileCode,
   Wrench,
   type LucideIcon,
@@ -33,6 +34,7 @@ const dashboardNavigation: NavItem[] = [
 // Infrastructure - server management
 const infrastructureNavigation: NavItem[] = [
   { name: 'Servers', href: '/servers', icon: Server, permission: 'servers.read' },
+  { name: 'Players', href: '/players', icon: Gamepad2, permission: 'servers.read' },
   { name: 'Nodes', href: '/nodes', icon: Network, permission: 'nodes.read' },
   { name: 'Game Server Groups', href: '/groups', icon: Layers, permission: 'server_groups.read' },
   { name: 'Templates', href: '/templates', icon: FileCode, permission: 'templates.read' },

@@ -7,6 +7,7 @@ import { useTheme } from 'next-themes'
 import {
   BookOpen,
   FileCode,
+  Gamepad2,
   Layers,
   Moon,
   Network,
@@ -31,8 +32,10 @@ import {
   hasPermission,
   navigationSections,
 } from '@/components/layout/navigation-config'
+import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes'
+import type { LivePlayer, LivePlayersResponse } from '@/types/api-responses'
 
 export const OPEN_COMMAND_PALETTE_EVENT = 'aelion:open-command-palette'
 
@@ -41,12 +44,58 @@ export function openCommandPalette(): void {
   window.dispatchEvent(new CustomEvent(OPEN_COMMAND_PALETTE_EVENT))
 }
 
-const INDEXED_PALETTE_QUERY_KEYS = new Set(['servers', 'nodes', 'groups', 'templates'])
+const INDEXED_PALETTE_QUERY_KEYS = new Set(['servers', 'nodes', 'groups', 'templates', 'players'])
+const MAX_PALETTE_PLAYERS = 25
 
 interface IndexedEntity {
   id: string
   name: string
   subtitle?: string
+}
+
+interface IndexedPlayer {
+  uuid: string
+  username: string
+  serverId: string
+  serverName: string
+  subtitle?: string
+}
+
+function extractPlayerList(raw: unknown): IndexedPlayer[] {
+  let list: unknown[] = []
+  if (Array.isArray(raw)) {
+    list = raw
+  } else if (raw && typeof raw === 'object' && Array.isArray((raw as LivePlayersResponse).players)) {
+    list = (raw as LivePlayersResponse).players
+  }
+
+  const result: IndexedPlayer[] = []
+  for (const item of list) {
+    if (result.length >= MAX_PALETTE_PLAYERS) break
+    if (!item || typeof item !== 'object') continue
+    const record = item as Partial<LivePlayer>
+    const uuid = typeof record.uuid === 'string' ? record.uuid : ''
+    const username = typeof record.username === 'string' ? record.username : ''
+    if (!uuid || !username) continue
+    const serverId = typeof record.serverId === 'string' ? record.serverId : ''
+    const serverName = typeof record.serverName === 'string' ? record.serverName : ''
+    const subtitleParts: string[] = []
+    if (serverName) subtitleParts.push(serverName)
+    if (typeof record.groupName === 'string' && record.groupName) {
+      subtitleParts.push(record.groupName)
+    }
+    if (typeof record.pingMs === 'number' && record.pingMs >= 0) {
+      subtitleParts.push(`${record.pingMs}ms`)
+    }
+    result.push({
+      uuid,
+      username,
+      serverId,
+      serverName,
+      subtitle: subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined,
+    })
+  }
+  return result
 }
 
 function extractEntityList(raw: unknown): IndexedEntity[] {
@@ -151,15 +200,47 @@ export function CommandPalette() {
   const canReadGroups = hasPermission(user, 'server_groups.read')
   const canReadTemplates = hasPermission(user, 'templates.read')
 
+  useEffect(() => {
+    if (!open || !queryClient || !canReadServers) return
+    const existing = queryClient.getQueryState(['players'])
+    const isFresh =
+      existing?.data !== undefined &&
+      Date.now() - (existing.dataUpdatedAt ?? 0) < 10_000
+    if (isFresh || existing?.fetchStatus === 'fetching') return
+
+    void queryClient
+      .fetchQuery<LivePlayersResponse>({
+        queryKey: ['players'],
+        staleTime: 10_000,
+        retry: false,
+        queryFn: async () => {
+          try {
+            const response = await api.get<{ data?: LivePlayersResponse }>('/api/players')
+            const data = response?.data?.data
+            if (data && Array.isArray(data.players)) {
+              return data
+            }
+            return { total: 0, players: [] }
+          } catch {
+            return { total: 0, players: [] }
+          }
+        },
+      })
+      .catch(() => {
+        // Palette player lookup is best-effort
+      })
+  }, [open, queryClient, canReadServers])
+
   const cachedEntities = useMemo(() => {
     if (!open || !queryClient) {
-      return { servers: [], nodes: [], groups: [], templates: [] }
+      return { servers: [], nodes: [], groups: [], templates: [], players: [] }
     }
     return {
       servers: canReadServers ? extractEntityList(queryClient.getQueryData(['servers'])) : [],
       nodes: canReadNodes ? extractEntityList(queryClient.getQueryData(['nodes'])) : [],
       groups: canReadGroups ? extractEntityList(queryClient.getQueryData(['groups'])) : [],
       templates: canReadTemplates ? extractEntityList(queryClient.getQueryData(['templates'])) : [],
+      players: canReadServers ? extractPlayerList(queryClient.getQueryData(['players'])) : [],
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- cacheVersion triggers re-read of live query cache
   }, [open, cacheVersion, queryClient, canReadServers, canReadNodes, canReadGroups, canReadTemplates])
@@ -176,9 +257,9 @@ export function CommandPalette() {
       open={open}
       onOpenChange={setOpen}
       title="Command Palette"
-      description="Jump to pages, servers, nodes, groups, templates, or quick actions."
+      description="Jump to pages, players, servers, nodes, groups, templates, or quick actions."
     >
-      <CommandInput placeholder="Jump to page, server, node, admin tab, or action..." />
+      <CommandInput placeholder="Jump to page, server, node, admin tab, or action (or search players)..." />
       <CommandList>
         <CommandEmpty>No matching results found.</CommandEmpty>
 
@@ -198,6 +279,51 @@ export function CommandPalette() {
               )
             })}
           </CommandGroup>
+        )}
+
+        {cachedEntities.players.length > 0 && (
+          <>
+            <CommandSeparator />
+            <CommandGroup heading="Players">
+              {cachedEntities.players.flatMap((player) => {
+                const items = [
+                  <CommandItem
+                    key={`player-${player.uuid}`}
+                    value={`player ${player.username} ${player.uuid} ${player.subtitle ?? ''}`}
+                    onSelect={() =>
+                      navigate(`/players?search=${encodeURIComponent(player.username)}`)
+                    }
+                  >
+                    <Gamepad2 className="h-4 w-4" />
+                    <span className="truncate">{player.username}</span>
+                    {player.subtitle && (
+                      <span className="ml-auto text-xs text-muted-foreground truncate">
+                        {player.subtitle}
+                      </span>
+                    )}
+                  </CommandItem>,
+                ]
+                if (player.serverId && player.serverName) {
+                  items.push(
+                    <CommandItem
+                      key={`player-server-${player.uuid}`}
+                      value={`player server ${player.username} ${player.serverName} ${player.serverId}`}
+                      onSelect={() => navigate(`/servers/${player.serverId}`)}
+                    >
+                      <Server className="h-4 w-4" />
+                      <span className="truncate">
+                        {player.username} → {player.serverName}
+                      </span>
+                      <span className="ml-auto text-xs text-muted-foreground truncate">
+                        Open server
+                      </span>
+                    </CommandItem>,
+                  )
+                }
+                return items
+              })}
+            </CommandGroup>
+          </>
         )}
 
         {cachedEntities.servers.length > 0 && (

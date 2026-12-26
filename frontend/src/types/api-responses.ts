@@ -503,3 +503,88 @@ export interface NodeDrainStatus {
   drainReason?: string | null
   error?: string
 }
+
+// --- Wave E: Live Network Players, Server Broadcast & Template Drift ---
+
+export interface LivePlayer {
+  uuid: string
+  username: string
+  serverId: string
+  serverName: string
+  groupId?: string | null
+  groupName?: string | null
+  proxyServerId?: string | null
+  proxyServerName?: string | null
+  pingMs?: number | null
+  protocolVersion?: number | null
+  connectedAt?: string | null
+}
+
+export interface LivePlayersResponse {
+  total: number
+  players: LivePlayer[]
+}
+
+export interface TransferPlayerPayload {
+  targetServerId?: string
+  targetGroupId?: string
+}
+
+export interface TransferPlayerResponse {
+  transferred: boolean
+  target: string
+}
+
+export interface KickPlayerPayload {
+  reason?: string
+}
+
+export interface KickPlayerResponse {
+  kicked: boolean
+}
+
+export type BroadcastType = 'chat' | 'title' | 'actionbar'
+
+export interface ServerBroadcastPayload {
+  type?: BroadcastType
+  message: string
+  subtitle?: string
+  fadeInMs?: number
+  stayMs?: number
+  fadeOutMs?: number
+}
+
+export interface TemplateDriftServer {
+  serverId: string
+  serverName: string
+  revision: number | null
+  isStale: boolean
+  status?: string
+}
+
+export interface TemplateDriftGroup {
+  groupId: string
+  groupName: string
+  currentRevision: number | null
+  latestRevision: number
+  isStale: boolean
+  rolloutActive: boolean
+  totalServers: number
+  staleServerCount: number
+  servers: TemplateDriftServer[]
+}
+
+export interface TemplateDriftResponse {
+  templateId: string
+  templateName: string
+  latestRevision: number
+  totalGroups: number
+  staleGroups: number
+  staleServers: number
+  groups: TemplateDriftGroup[]
+}
+
+export interface RolloutStaleResponse {
+  triggeredGroups: string[]
+  skippedGroups: string[]
+}
