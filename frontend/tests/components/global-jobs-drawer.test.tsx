@@ -58,7 +58,7 @@ describe('GlobalJobsDrawer', () => {
     fireEvent.click(screen.getByRole('button', { name: /jobs/i }))
 
     expect(await screen.findByText('Background jobs')).toBeInTheDocument()
-    expect(screen.getByText('Live activity for jobs you created.')).toBeInTheDocument()
+    expect(screen.getByText('Live activity for jobs you created')).toBeInTheDocument()
     expect(screen.getByText('Start Server')).toBeInTheDocument()
     expect(screen.getByText(/server: srv-1/)).toBeInTheDocument()
   })
@@ -94,7 +94,7 @@ describe('GlobalJobsDrawer', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /jobs/i }))
 
-    expect(await screen.findByText('Live activity for all recent jobs.')).toBeInTheDocument()
+    expect(await screen.findByText('Live activity for all recent jobs')).toBeInTheDocument()
     expect(screen.getByText('Start Server')).toBeInTheDocument()
   })
 

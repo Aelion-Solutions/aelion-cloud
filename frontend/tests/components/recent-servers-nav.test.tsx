@@ -36,7 +36,9 @@ describe('RecentServersNav', () => {
       />,
     )
 
-    expect(screen.getByRole('link', { name: 'Lobby' }).className).toContain('bg-primary')
+    const lobbyLink = screen.getByRole('link', { name: 'Lobby' })
+    expect(lobbyLink).toHaveAttribute('aria-current', 'page')
+    expect(lobbyLink).toHaveAttribute('data-active', 'true')
   })
 
   it('uses tryNavigate through onNavigate', () => {

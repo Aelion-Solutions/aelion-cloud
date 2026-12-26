@@ -1,17 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { LayoutSidebar } from '@/components/layout/layout-sidebar'
 import { useRecentServersStore } from '@/stores/recent-servers'
-import { useUILayoutStore } from '@/stores/ui-layout'
 import { seedAuthUser } from '../utils/auth'
 import { testAdmin } from '../utils/fixtures'
 import { renderWithProviders } from '../utils/render'
 import '../vitest.mocks'
 
-describe('LayoutSidebar', () => {
+describe('LayoutSidebar (Vantage Split-Horizon Deck)', () => {
   beforeEach(() => {
     seedAuthUser(testAdmin)
-    useUILayoutStore.setState({ compact: false })
     useRecentServersStore.setState({
       byUserId: {
         [testAdmin.id]: [{ id: 'srv-1', name: 'Lobby' }],
@@ -19,19 +17,32 @@ describe('LayoutSidebar', () => {
     })
   })
 
-  it('shows recent servers under Servers and hides them when compact', () => {
-    const { container } = renderWithProviders(
+  it('renders HorizonBar segmented domains, 4-tab MobileDock (zero More tab), and recent servers inside MobileNavSheet', () => {
+    renderWithProviders(
       <LayoutSidebar>
         <div>content</div>
       </LayoutSidebar>,
     )
 
-    expect(screen.getByRole('link', { name: 'Lobby' })).toBeInTheDocument()
-    expect(container.querySelector('.ae-chrome-sidebar--compact')).toBeNull()
+    // Primary HorizonBar navigation contains all 6 core domains
+    const primaryNav = screen.getByRole('navigation', { name: 'Primary navigation' })
+    expect(within(primaryNav).getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/dashboard')
+    expect(within(primaryNav).getByRole('link', { name: 'Servers' })).toHaveAttribute('href', '/servers')
+    expect(within(primaryNav).getByRole('link', { name: 'Players' })).toHaveAttribute('href', '/players')
+    expect(within(primaryNav).getByRole('link', { name: 'Nodes' })).toHaveAttribute('href', '/nodes')
+    expect(within(primaryNav).getByRole('link', { name: 'Groups' })).toHaveAttribute('href', '/groups')
+    expect(within(primaryNav).getByRole('link', { name: 'Templates' })).toHaveAttribute('href', '/templates')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+    // MobileDock holds strictly 4 pure navigation tabs (zero More tab)
+    const mobileDock = screen.getByRole('navigation', { name: 'Mobile navigation' })
+    expect(mobileDock.querySelectorAll('a')).toHaveLength(4)
+    expect(within(mobileDock).queryByRole('link', { name: 'More' })).not.toBeInTheDocument()
 
-    expect(useUILayoutStore.getState().compact).toBe(true)
-    expect(container.querySelector('.ae-chrome-sidebar--compact')).not.toBeNull()
+    // Opening MobileNavSheet surfaces secondary domains + recent servers
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle navigation menu' }))
+    expect(screen.getByRole('link', { name: 'Lobby' })).toHaveAttribute('href', '/servers/srv-1')
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('link', { name: 'Lobby' })).not.toBeInTheDocument()
   })
 })

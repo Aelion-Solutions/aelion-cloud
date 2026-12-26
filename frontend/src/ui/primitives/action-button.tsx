@@ -5,7 +5,14 @@ import { Slot } from '@radix-ui/react-slot'
 import { Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-export type ActionButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent'
+export type ActionButtonVariant =
+  | 'primary'
+  | 'secondary'
+  | 'outline'
+  | 'ghost'
+  | 'danger-outline'
+  | 'danger'
+  | 'accent'
 export type ActionButtonSize = 'sm' | 'md' | 'icon'
 
 export interface ActionButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -19,15 +26,19 @@ export interface ActionButtonProps extends React.ButtonHTMLAttributes<HTMLButton
 
 const VARIANT_CLASS: Record<ActionButtonVariant, string> = {
   primary:
-    'bg-[var(--ae-action-primary-bg)] text-[var(--ae-action-primary-fg)] border-transparent hover:opacity-90',
+    'bg-[var(--ae-action-primary-bg)] text-[var(--ae-action-primary-fg)] border-transparent hover:bg-[var(--ae-action-primary-hover)] active:bg-[var(--ae-action-primary-active)]',
   secondary:
-    'bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] border-[var(--ae-border-control)] hover:bg-[var(--ae-bg-recessed)]',
+    'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] border-[var(--ae-border-control)] hover:bg-[var(--ae-bg-elevated)] hover:border-[var(--ae-border-control-hover)] active:bg-[var(--ae-bg-recessed)]',
+  outline:
+    'bg-transparent text-[var(--ae-text-primary)] border-[var(--ae-border-control)] hover:bg-[var(--ae-bg-hover)] hover:border-[var(--ae-border-control-hover)] active:bg-[var(--ae-bg-elevated)]',
   ghost:
-    'bg-transparent text-[var(--ae-text-secondary)] border-transparent hover:bg-[var(--ae-bg-elevated)] hover:text-[var(--ae-text-primary)]',
+    'bg-transparent text-[var(--ae-text-secondary)] border-transparent hover:bg-[var(--ae-bg-elevated)] hover:text-[var(--ae-text-primary)] active:bg-[var(--ae-bg-recessed)]',
+  'danger-outline':
+    'bg-transparent text-[var(--ae-status-fault)] border-[var(--ae-status-fault)] hover:bg-[var(--ae-status-fault-soft)] hover:text-[var(--ae-status-fault-soft-fg)]',
   danger:
-    'bg-[var(--ae-status-fault-btn)] text-[var(--ae-status-fault-btn-fg)] border-transparent hover:opacity-90',
+    'bg-[var(--ae-status-fault-btn)] text-[var(--ae-status-fault-btn-fg)] border-transparent hover:bg-[var(--ae-status-fault-btn-hover)]',
   accent:
-    'bg-[var(--ae-accent)] text-[var(--ae-accent-fg)] border-transparent hover:opacity-90',
+    'bg-[var(--ae-accent)] text-[var(--ae-accent-fg)] border-transparent hover:bg-[var(--ae-accent-hover)]',
 }
 
 const SIZE_CLASS: Record<ActionButtonSize, string> = {
@@ -37,8 +48,8 @@ const SIZE_CLASS: Record<ActionButtonSize, string> = {
 }
 
 /**
- * Quiet neutral-ink primary action button with explicit property transitions
- * and 44px touch target floor on coarse pointers.
+ * Quiet neutral-ink action button hierarchy with uniform 2px offset focus-visible ring
+ * (preserving borders across all variants including danger-outline) and 44px mobile hit target.
  */
 export const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProps>(
   function ActionButton(
@@ -60,8 +71,9 @@ export const ActionButton = React.forwardRef<HTMLButtonElement, ActionButtonProp
     const isDisabled = disabled || loading
     const sharedClass = cn(
       'ae-hit-target inline-flex items-center justify-center whitespace-nowrap rounded-[var(--ae-radius-sm)] border font-medium leading-none select-none',
-      'transition-[color,background-color,border-color,opacity] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
-      'disabled:pointer-events-none disabled:opacity-45',
+      'transition-[color,background-color,border-color,opacity,transform] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+      'focus-visible:outline-[length:var(--ae-focus-width)] focus-visible:outline-[var(--ae-accent)] focus-visible:outline-offset-[var(--ae-focus-offset)]',
+      'disabled:pointer-events-none disabled:opacity-55',
       VARIANT_CLASS[variant],
       SIZE_CLASS[size],
       className,

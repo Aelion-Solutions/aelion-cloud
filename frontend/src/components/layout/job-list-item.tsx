@@ -1,33 +1,38 @@
 'use client'
 
-import type { ComponentType } from 'react'
-import { Badge } from '@/components/ui/badge'
 import { formatJobStatusLabel, formatJobTypeLabel, JobStatus } from '@aelion/shared'
+import { formatDateTime } from '@/lib/format-date'
 import { getJobDetail, normalizeJobStatus } from '@/lib/jobs-ui'
 import type { PanelJobUpdate } from '@/lib/rpc'
-import { cn } from '@/lib/utils'
-import { CheckCircle2, Clock, Loader2, XCircle } from 'lucide-react'
+import { ProgressMeter, StatusMark, type ProgressMeterTone, type StatusTone } from '@/ui'
 
-const statusIcon: Partial<Record<JobStatus, ComponentType<{ className?: string }>>> = {
-  [JobStatus.PENDING]: Clock,
-  [JobStatus.PROCESSING]: Loader2,
-  [JobStatus.COMPLETED]: CheckCircle2,
-  [JobStatus.FAILED]: XCircle,
-  [JobStatus.CANCELLED]: XCircle,
-}
-
-function progressBarClass(jobStatus: JobStatus): string {
+function mapJobStatusTone(jobStatus: JobStatus): StatusTone {
   switch (jobStatus) {
     case JobStatus.COMPLETED:
-      return 'bg-success'
+      return 'live'
     case JobStatus.PROCESSING:
-      return 'bg-primary'
+      return 'active'
     case JobStatus.PENDING:
-      return 'bg-warning'
+      return 'warn'
     case JobStatus.FAILED:
-      return 'bg-destructive'
+      return 'fault'
     default:
-      return 'bg-muted-foreground'
+      return 'neutral'
+  }
+}
+
+function mapProgressTone(jobStatus: JobStatus): ProgressMeterTone {
+  switch (jobStatus) {
+    case JobStatus.COMPLETED:
+      return 'live'
+    case JobStatus.PROCESSING:
+      return 'active'
+    case JobStatus.PENDING:
+      return 'warn'
+    case JobStatus.FAILED:
+      return 'fault'
+    default:
+      return 'neutral'
   }
 }
 
@@ -37,45 +42,48 @@ interface JobListItemProps {
 
 export function JobListItem({ job }: JobListItemProps) {
   const jobStatus = normalizeJobStatus(job.status)
-  const Icon = statusIcon[jobStatus] ?? Clock
-  const isProcessing = jobStatus === JobStatus.PROCESSING
   const detail = getJobDetail(job)
   const progress = Math.max(0, Math.min(100, job.progress ?? 0))
 
   return (
-    <li className="px-4 py-2.5">
+    <li className="px-4 py-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{formatJobTypeLabel(job.type)}</p>
-          <p className="text-[11px] tabular-nums text-muted-foreground">
-            {new Date(job.createdAt).toLocaleString()}
+          <p className="truncate text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+            {formatJobTypeLabel(job.type)}
+          </p>
+          <p className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+            {formatDateTime(job.createdAt)}
           </p>
         </div>
-        <Badge
-          variant={jobStatus === JobStatus.FAILED ? 'destructive' : 'outline'}
-          className="h-5 shrink-0 gap-1 px-1.5 text-[10px]"
-        >
-          <Icon className={cn('h-3 w-3', isProcessing && 'animate-spin')} />
-          {formatJobStatusLabel(job.status)}
-        </Badge>
+        <StatusMark
+          tone={mapJobStatusTone(jobStatus)}
+          variant="tag"
+          label={formatJobStatusLabel(job.status)}
+          className="shrink-0"
+        />
       </div>
 
-      <div className="mt-2">
-        <div className="h-1 w-full overflow-hidden rounded-full bg-muted">
-          <div
-            className={cn('h-full transition-all', progressBarClass(jobStatus))}
-            style={{ width: `${progress}%` }}
-          />
-        </div>
-        <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">{job.progress ?? 0}%</p>
+      <div className="mt-2.5">
+        <ProgressMeter
+          value={progress}
+          max={100}
+          tone={mapProgressTone(jobStatus)}
+          size="sm"
+          detail={`${job.progress ?? 0}%`}
+        />
       </div>
 
       {detail ? (
-        <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">{detail}</p>
+        <p className="mt-1.5 line-clamp-2 text-[0.75rem] text-[var(--ae-text-secondary)]">
+          {detail}
+        </p>
       ) : null}
 
       {job.error && jobStatus === JobStatus.FAILED ? (
-        <p className="mt-1.5 line-clamp-2 text-xs text-destructive">{job.error}</p>
+        <p className="mt-1.5 line-clamp-2 text-[0.75rem] text-[var(--ae-status-fault)]">
+          {job.error}
+        </p>
       ) : null}
     </li>
   )

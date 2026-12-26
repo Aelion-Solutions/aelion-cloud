@@ -3,7 +3,7 @@
 import { Component, ReactNode } from 'react'
 import Link from 'next/link'
 import { RefreshCw, MonitorX, Wifi, Home } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { ActionButton } from '@/ui'
 
 interface Props {
   children: ReactNode
@@ -16,7 +16,6 @@ interface State {
   retryCount: number
 }
 
-// Error types that indicate UI server issues
 const UI_SERVER_ERRORS = [
   'ChunkLoadError',
   'Loading chunk',
@@ -29,7 +28,7 @@ const UI_SERVER_ERRORS = [
 function isUIServerError(error: Error): boolean {
   const message = error.message || ''
   const name = error.name || ''
-  return UI_SERVER_ERRORS.some(e => message.includes(e) || name.includes(e))
+  return UI_SERVER_ERRORS.some((e) => message.includes(e) || name.includes(e))
 }
 
 export class UIErrorBoundary extends Component<Props, State> {
@@ -37,11 +36,11 @@ export class UIErrorBoundary extends Component<Props, State> {
 
   constructor(props: Props) {
     super(props)
-    this.state = { 
-      hasError: false, 
-      error: null, 
+    this.state = {
+      hasError: false,
+      error: null,
       isRetrying: false,
-      retryCount: 0
+      retryCount: 0,
     }
   }
 
@@ -51,11 +50,9 @@ export class UIErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error('UI Error Boundary caught:', error, errorInfo)
-    
-    // Check if this looks like a UI server failure
+
     if (isUIServerError(error)) {
       console.warn('UI Server appears to be unavailable')
-      // Auto-retry once after 3 seconds for chunk errors
       if (this.state.retryCount < 1) {
         this.scheduleAutoRetry()
       }
@@ -76,16 +73,14 @@ export class UIErrorBoundary extends Component<Props, State> {
 
   handleRetry = async () => {
     this.setState({ isRetrying: true })
-    
+
     try {
-      // Check if UI server is back
-      const response = await fetch('/api/health/live', { 
+      const response = await fetch('/api/health/live', {
         cache: 'no-store',
-        signal: AbortSignal.timeout(5000)
+        signal: AbortSignal.timeout(5000),
       })
-      
+
       if (response.ok) {
-        // UI server is back, reload the page to get fresh chunks
         window.location.reload()
       } else {
         this.setState((prev) => ({
@@ -102,7 +97,6 @@ export class UIErrorBoundary extends Component<Props, State> {
   }
 
   handleHardRefresh = () => {
-    // Force a hard refresh to clear any cached chunks
     window.location.reload()
   }
 
@@ -118,88 +112,95 @@ export class UIErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       const isServerError = this.state.error && isUIServerError(this.state.error)
-      
+
       return (
-        <div className="min-h-screen bg-background flex items-center justify-center p-4">
-          <div className="max-w-md w-full text-center space-y-6">
-            <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-warning/10">
-              {isServerError ? (
-                <MonitorX className="h-10 w-10 text-warning" />
-              ) : (
-                <MonitorX className="h-10 w-10 text-destructive" />
-              )}
+        <div className="flex min-h-screen items-center justify-center bg-[var(--ae-bg-canvas)] p-4 text-[var(--ae-text-primary)]">
+          <div className="w-full max-w-md space-y-6 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-6 text-center">
+            <div
+              className={
+                isServerError
+                  ? 'mx-auto inline-flex h-16 w-16 items-center justify-center rounded-[var(--ae-radius-md)] bg-[var(--ae-status-warn-soft)] text-[var(--ae-status-warn)]'
+                  : 'mx-auto inline-flex h-16 w-16 items-center justify-center rounded-[var(--ae-radius-md)] bg-[var(--ae-status-fault-soft)] text-[var(--ae-status-fault)]'
+              }
+            >
+              <MonitorX size={32} strokeWidth={1.5} aria-hidden="true" />
             </div>
-            
+
             <div className="space-y-2">
-              <h1 className="text-2xl font-bold">
+              <h1 className="text-[var(--ae-type-title)] font-medium leading-tight tracking-[-0.015em]">
                 {isServerError ? 'UI Server Unavailable' : 'Something Went Wrong'}
               </h1>
-              <p className="text-muted-foreground">
-                {isServerError 
+              <p className="text-[0.875rem] text-[var(--ae-text-secondary)]">
+                {isServerError
                   ? "We're having trouble loading the interface. The Aelion Panel service may be restarting or temporarily unavailable."
-                  : "An unexpected error occurred. This might be a temporary issue."}
+                  : 'An unexpected error occurred. This might be a temporary issue.'}
               </p>
             </div>
-            
-            {this.state.retryCount > 0 && this.state.retryCount < 2 && (
-              <p className="text-sm text-warning">
+
+            {this.state.retryCount > 0 && this.state.retryCount < 2 ? (
+              <p className="text-[0.8125rem] text-[var(--ae-status-warn)]">
                 Still having trouble connecting. The panel may be restarting or under maintenance.
               </p>
-            )}
-            
-            {this.state.retryCount >= 2 && (
-              <div className="p-4 rounded-lg bg-muted text-left space-y-2">
-                <p className="text-sm font-medium">Troubleshooting tips:</p>
-                <ul className="text-sm text-muted-foreground list-disc list-inside space-y-1">
+            ) : null}
+
+            {this.state.retryCount >= 2 ? (
+              <div className="space-y-2 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-4 text-left">
+                <p className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                  Troubleshooting tips:
+                </p>
+                <ul className="list-inside list-disc space-y-1 text-[0.8125rem] text-[var(--ae-text-secondary)]">
                   <li>Verify that the Aelion Panel service is running and reachable</li>
                   <li>Check your network connection and reverse proxy settings</li>
                   <li>Clear your browser cache and reload the page</li>
                   <li>Check panel service logs or browser console for details</li>
                 </ul>
               </div>
-            )}
-            
-            <div className="flex flex-col gap-3">
-              <Button 
-                onClick={() => void this.handleRetry()} 
-                disabled={this.state.isRetrying}
-                className="w-full"
-              >
-                <RefreshCw className={`h-4 w-4 mr-2 ${this.state.isRetrying ? 'animate-spin' : ''}`} />
-                {this.state.isRetrying ? 'Checking connection...' : 'Try Again'}
-              </Button>
-              
-              <Button 
-                variant="outline" 
-                onClick={this.handleHardRefresh}
-                className="w-full"
-              >
-                <Wifi className="h-4 w-4 mr-2" />
-                Hard Refresh
-              </Button>
+            ) : null}
 
-              <Button
-                variant="ghost"
-                asChild
+            <div className="flex flex-col gap-2.5">
+              <ActionButton
+                variant="primary"
+                onClick={() => void this.handleRetry()}
+                disabled={this.state.isRetrying}
+                leadingIcon={
+                  <RefreshCw
+                    size={15}
+                    strokeWidth={1.5}
+                    className={this.state.isRetrying ? 'animate-spin' : undefined}
+                  />
+                }
                 className="w-full"
               >
+                {this.state.isRetrying ? 'Checking connection' : 'Try Again'}
+              </ActionButton>
+
+              <ActionButton
+                variant="outline"
+                onClick={this.handleHardRefresh}
+                leadingIcon={<Wifi size={15} strokeWidth={1.5} />}
+                className="w-full"
+              >
+                Hard Refresh
+              </ActionButton>
+
+              <ActionButton variant="ghost" asChild className="w-full">
                 <Link href="/dashboard" onClick={this.handleReset}>
-                  <Home className="h-4 w-4 mr-2" />
-                  Go to Dashboard
+                  <Home size={15} strokeWidth={1.5} aria-hidden="true" />
+                  <span>Go to Dashboard</span>
                 </Link>
-              </Button>
+              </ActionButton>
             </div>
-            
-            {this.state.error && (
+
+            {this.state.error ? (
               <details className="text-left">
-                <summary className="text-sm text-muted-foreground cursor-pointer hover:text-foreground">
+                <summary className="cursor-pointer text-[0.8125rem] text-[var(--ae-text-muted)] hover:text-[var(--ae-text-primary)]">
                   Technical details
                 </summary>
-                <pre className="mt-2 p-3 rounded bg-muted text-xs overflow-auto max-h-32">
+                <pre className="mt-2 max-h-32 overflow-auto rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-recessed)] p-3 font-mono text-[0.75rem] text-[var(--ae-text-secondary)]">
                   {this.state.error.message}
                 </pre>
               </details>
-            )}
+            ) : null}
           </div>
         </div>
       )

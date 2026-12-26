@@ -263,10 +263,8 @@ describe('Reliability fixes regression suite', () => {
     )
 
     // Open mobile menu via mobile menu trigger button
-    const buttons = screen.getAllByRole('button')
-    const menuTrigger = buttons.find((b) => b.parentElement?.className.includes('lg:hidden'))
-    expect(menuTrigger).toBeDefined()
-    fireEvent.click(menuTrigger!)
+    const menuTrigger = screen.getByRole('button', { name: 'Toggle navigation menu' })
+    fireEvent.click(menuTrigger)
 
     const closeBackdrop = screen.getByRole('button', { name: 'Close navigation menu' })
     expect(closeBackdrop).toBeInTheDocument()

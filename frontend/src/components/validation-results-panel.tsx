@@ -1,12 +1,12 @@
 'use client'
 
-import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
+import { StatusMark, Tag } from '@/ui'
 import { AlertCircle, AlertTriangle, ChevronDown, ShieldCheck } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ValidationResult } from '@/lib/config-validation'
@@ -28,41 +28,66 @@ export function ValidationResultsPanel({
   if (!hasErrors && !hasWarnings) return null
 
   return (
-    <Collapsible defaultOpen={hasErrors} className={cn('border-t', className)}>
-      <CollapsibleTrigger className="flex items-center justify-between w-full px-4 py-2 text-sm font-medium hover:bg-muted/50 transition-colors">
+    <Collapsible
+      defaultOpen={hasErrors}
+      className={cn('border-t border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]', className)}
+    >
+      <CollapsibleTrigger className="flex w-full items-center justify-between px-4 py-2 text-[0.8125rem] font-medium text-[var(--ae-text-primary)] transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]">
         <div className="flex items-center gap-2">
-          <ShieldCheck className="h-4 w-4 text-muted-foreground" />
+          <ShieldCheck
+            size={15}
+            strokeWidth={1.5}
+            className="text-[var(--ae-text-muted)]"
+            aria-hidden="true"
+          />
           <span>Validation Results</span>
-          {hasErrors && (
-            <Badge variant="destructive" className="text-xs">
-              {validation.errors.length} {validation.errors.length === 1 ? 'error' : 'errors'}
-            </Badge>
-          )}
-          {hasWarnings && (
-            <Badge variant="outline" className="text-xs border-warning text-warning">
-              {validation.warnings.length} {validation.warnings.length === 1 ? 'warning' : 'warnings'}
-            </Badge>
-          )}
+          {hasErrors ? (
+            <StatusMark
+              tone="fault"
+              variant="tag"
+              label={`${validation.errors.length} ${validation.errors.length === 1 ? 'error' : 'errors'}`}
+            />
+          ) : null}
+          {hasWarnings ? (
+            <StatusMark
+              tone="warn"
+              variant="tag"
+              label={`${validation.warnings.length} ${validation.warnings.length === 1 ? 'warning' : 'warnings'}`}
+            />
+          ) : null}
         </div>
-        <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform duration-200 [[data-state=open]>&]:rotate-180" />
+        <ChevronDown
+          size={15}
+          strokeWidth={1.5}
+          className="text-[var(--ae-text-muted)] transition-[transform] duration-[var(--ae-duration-base)] ease-[var(--ae-ease)] [[data-state=open]>&]:rotate-180"
+          aria-hidden="true"
+        />
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <ScrollArea className={cn('border-t', isFullscreen ? 'max-h-[200px]' : 'max-h-[150px]')}>
-          <div className="p-2 space-y-1">
+        <ScrollArea
+          className={cn(
+            'border-t border-[var(--ae-border-subtle)]',
+            isFullscreen ? 'max-h-[200px]' : 'max-h-[150px]',
+          )}
+        >
+          <div className="space-y-1.5 p-2.5">
             {validation.errors.map((error, index) => (
               <div
                 key={`error-${index}`}
-                className="flex items-start gap-2 p-2 rounded-md bg-destructive/10 text-sm"
+                className="flex items-start gap-2 rounded-[var(--ae-radius-sm)] bg-[var(--ae-status-fault-soft)] p-2 text-[0.8125rem]"
               >
-                <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-                <div className="flex-1 min-w-0">
+                <AlertCircle
+                  size={15}
+                  strokeWidth={1.5}
+                  className="mt-0.5 shrink-0 text-[var(--ae-status-fault)]"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    {error.line && (
-                      <Badge variant="outline" className="text-xs shrink-0">
-                        Line {error.line}
-                      </Badge>
-                    )}
-                    <span className="text-destructive font-medium truncate">{error.message}</span>
+                    {error.line ? <Tag tone="mono">Line {error.line}</Tag> : null}
+                    <span className="truncate font-medium text-[var(--ae-status-fault-soft-fg)]">
+                      {error.message}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -70,21 +95,26 @@ export function ValidationResultsPanel({
             {validation.warnings.map((warning, index) => (
               <div
                 key={`warning-${index}`}
-                className="flex items-start gap-2 p-2 rounded-md bg-warning/10 text-sm"
+                className="flex items-start gap-2 rounded-[var(--ae-radius-sm)] bg-[var(--ae-status-warn-soft)] p-2 text-[0.8125rem]"
               >
-                <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
-                <div className="flex-1 min-w-0">
+                <AlertTriangle
+                  size={15}
+                  strokeWidth={1.5}
+                  className="mt-0.5 shrink-0 text-[var(--ae-status-warn)]"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    {warning.line && (
-                      <Badge variant="outline" className="text-xs shrink-0">
-                        Line {warning.line}
-                      </Badge>
-                    )}
-                    <span className="text-warning font-medium truncate">{warning.message}</span>
+                    {warning.line ? <Tag tone="mono">Line {warning.line}</Tag> : null}
+                    <span className="truncate font-medium text-[var(--ae-status-warn-soft-fg)]">
+                      {warning.message}
+                    </span>
                   </div>
-                  {warning.suggestion && (
-                    <p className="text-xs text-muted-foreground mt-1">{warning.suggestion}</p>
-                  )}
+                  {warning.suggestion ? (
+                    <p className="mt-1 text-[0.75rem] text-[var(--ae-text-secondary)]">
+                      {warning.suggestion}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             ))}

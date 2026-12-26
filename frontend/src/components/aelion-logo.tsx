@@ -12,10 +12,10 @@ export interface AelionLogoProps {
 }
 
 const sizes = {
-  sm: { icon: 24, text: 'text-lg', slogan: 'text-xs', wordmarkH: 28 },
-  md: { icon: 32, text: 'text-xl', slogan: 'text-sm', wordmarkH: 36 },
-  lg: { icon: 48, text: 'text-3xl', slogan: 'text-base', wordmarkH: 44 },
-  xl: { icon: 64, text: 'text-4xl', slogan: 'text-lg', wordmarkH: 48 },
+  sm: { icon: 24, text: 'text-base', slogan: 'text-xs', wordmarkH: 28 },
+  md: { icon: 32, text: 'text-lg', slogan: 'text-sm', wordmarkH: 36 },
+  lg: { icon: 48, text: 'text-2xl', slogan: 'text-base', wordmarkH: 44 },
+  xl: { icon: 64, text: 'text-3xl', slogan: 'text-lg', wordmarkH: 48 },
 }
 
 const WORDMARK_ASPECT = 389 / 135
@@ -94,14 +94,19 @@ export function AelionLogo({
   if (variant === 'text') {
     return (
       <div className={cn('inline-flex flex-col', className)}>
-        <span className={cn('font-bold tracking-tight', sizeConfig.text)}>
+        <span
+          className={cn(
+            'font-semibold tracking-[-0.015em] text-[var(--ae-text-primary)]',
+            sizeConfig.text,
+          )}
+        >
           Aelion Cloud
         </span>
-        {showSlogan && (
-          <span className={cn('text-muted-foreground', sizeConfig.slogan)}>
+        {showSlogan ? (
+          <span className={cn('text-[var(--ae-text-muted)]', sizeConfig.slogan)}>
             {PRODUCT_SLOGAN}
           </span>
-        )}
+        ) : null}
       </div>
     )
   }
@@ -110,14 +115,21 @@ export function AelionLogo({
     <div className={cn('inline-flex items-center gap-2', className)}>
       <AelionIcon size={sizeConfig.icon} />
       <div className="flex flex-col">
-        <span className={cn('font-bold tracking-tight leading-none', sizeConfig.text)}>
+        <span
+          className={cn(
+            'font-semibold tracking-[-0.015em] leading-none text-[var(--ae-text-primary)]',
+            sizeConfig.text,
+          )}
+        >
           Aelion Cloud
         </span>
-        {showSlogan && (
-          <span className={cn('text-muted-foreground leading-none mt-0.5', sizeConfig.slogan)}>
+        {showSlogan ? (
+          <span
+            className={cn('mt-0.5 leading-none text-[var(--ae-text-muted)]', sizeConfig.slogan)}
+          >
             {PRODUCT_SLOGAN}
           </span>
-        )}
+        ) : null}
       </div>
     </div>
   )
