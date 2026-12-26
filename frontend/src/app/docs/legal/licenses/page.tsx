@@ -101,39 +101,39 @@ export default function LicensesPage() {
       {/* Header */}
       <div>
         <Link href="/docs/legal">
-          <Button variant="ghost" size="sm" className="text-slate-400 hover:text-white mb-4 -ml-2">
+          <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground mb-4 -ml-2">
             <ArrowLeft className="h-4 w-4 mr-1" />
             Back to Legal
           </Button>
         </Link>
         <div className="flex items-center gap-3 mb-2">
-          <ScrollText className="h-8 w-8 text-amber-400" />
-          <h1 className="text-3xl font-bold text-white">Open Source Licenses</h1>
+          <ScrollText className="h-8 w-8 text-amber-600 dark:text-amber-400" />
+          <h1 className="text-3xl font-bold text-foreground">Open Source Licenses</h1>
         </div>
-        <p className="text-slate-400">
+        <p className="text-muted-foreground">
           Third-party software and open source licenses used in {LEGAL_INFO.productName}.
         </p>
       </div>
 
       {/* Acknowledgment */}
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="text-white">Acknowledgments</CardTitle>
+          <CardTitle className="text-foreground">Acknowledgments</CardTitle>
           <CardDescription>
             {LEGAL_INFO.productName} is built upon the work of many talented open source developers and projects.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <p className="text-slate-300 text-sm">
+          <p className="text-foreground/90 text-sm">
             We are grateful to the open source community for providing the tools and libraries that make this software possible. Below is a list of the major third-party dependencies used in this project, along with their respective licenses.
           </p>
         </CardContent>
       </Card>
 
       {/* Technology Stack */}
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="text-white flex items-center gap-2">
+          <CardTitle className="text-foreground flex items-center gap-2">
             <Package className="h-5 w-5" />
             Technology Stack
           </CardTitle>
@@ -151,26 +151,26 @@ export default function LicensesPage() {
 
       {/* Licenses List */}
       <div className="space-y-4">
-        <h2 className="text-xl font-semibold text-white">Third-Party Licenses</h2>
+        <h2 className="text-xl font-semibold text-foreground">Third-Party Licenses</h2>
         <div className="grid gap-3">
           {licenses.map((lib) => (
-            <Card key={lib.name} className="border-slate-700 bg-slate-800/30">
+            <Card key={lib.name} className="border-border bg-muted/30">
               <CardContent className="py-4">
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
-                      <h3 className="font-medium text-white">{lib.name}</h3>
+                      <h3 className="font-medium text-foreground">{lib.name}</h3>
                       <Badge variant="outline" className="text-xs">
                         {lib.license}
                       </Badge>
                     </div>
-                    <p className="text-sm text-slate-400 truncate">{lib.description}</p>
+                    <p className="text-sm text-muted-foreground truncate">{lib.description}</p>
                   </div>
                   <a
                     href={lib.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-slate-400 hover:text-white transition-colors shrink-0"
+                    className="text-muted-foreground hover:text-foreground transition-colors shrink-0"
                     title="View license"
                   >
                     <ExternalLink className="h-4 w-4" />
@@ -183,17 +183,17 @@ export default function LicensesPage() {
       </div>
 
       {/* License Notice */}
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="text-white">License Compliance</CardTitle>
+          <CardTitle className="text-foreground">License Compliance</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-slate-300 text-sm">
+          <p className="text-foreground/90 text-sm">
             All third-party software included in {LEGAL_INFO.productName} is used in compliance with their respective licenses. The licenses listed above (MIT, Apache-2.0, ISC) are permissive open source licenses that allow for commercial use, modification, and distribution.
           </p>
-          <p className="text-slate-300 text-sm">
+          <p className="text-foreground/90 text-sm">
             If you believe any license terms have been violated or if you have questions about the use of any third-party software in this project, please contact us at{' '}
-            <a href={LEGAL_INFO.company.website} target="_blank" rel="noopener noreferrer" className="text-slate-300 underline-offset-2 hover:text-white hover:underline">
+            <a href={LEGAL_INFO.company.website} target="_blank" rel="noopener noreferrer" className="text-foreground/90 underline-offset-2 hover:text-foreground hover:underline">
               {LEGAL_INFO.company.website}
             </a>.
           </p>
@@ -201,29 +201,29 @@ export default function LicensesPage() {
       </Card>
 
       {/* Our License */}
-      <Card className="bg-slate-800/60 border-slate-600">
+      <Card className="bg-muted/60 border-border">
         <CardHeader>
-          <CardTitle className="text-white">{LEGAL_INFO.productName} License</CardTitle>
+          <CardTitle className="text-foreground">{LEGAL_INFO.productName} License</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex items-center gap-2">
-            <Badge className="bg-slate-700/50 text-amber-400 border-slate-600">
+            <Badge className="bg-muted text-amber-600 dark:text-amber-400 border-border">
               {LEGAL_INFO.license.type}
             </Badge>
-            <span className="text-slate-400 text-sm">{LEGAL_INFO.license.fullText}</span>
+            <span className="text-muted-foreground text-sm">{LEGAL_INFO.license.fullText}</span>
           </div>
-          <p className="text-slate-300 text-sm">
+          <p className="text-foreground/90 text-sm">
             {LEGAL_INFO.disclaimer}
           </p>
-          <p className="text-slate-400 text-sm italic">
+          <p className="text-muted-foreground text-sm italic">
             {LEGAL_INFO.trademarkNotice}
           </p>
         </CardContent>
       </Card>
 
       {/* Copyright */}
-      <div className="text-center pt-4 border-t border-slate-700">
-        <p className="text-sm text-slate-500">
+      <div className="text-center pt-4 border-t border-border">
+        <p className="text-sm text-muted-foreground">
           {LEGAL_INFO.getCopyrightNotice()}
         </p>
       </div>

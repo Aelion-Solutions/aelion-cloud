@@ -14,23 +14,23 @@ export default function UsersPage() {
     <div className="space-y-8">
       <div>
         <div className="flex items-center gap-3 mb-2">
-          <Users className="h-8 w-8 text-slate-400" />
-          <h1 className="text-3xl font-bold text-white">Users &amp; Permissions</h1>
+          <Users className="h-8 w-8 text-muted-foreground" />
+          <h1 className="text-3xl font-bold text-foreground">Users &amp; Permissions</h1>
         </div>
-        <p className="text-slate-400">
+        <p className="text-muted-foreground">
           Manage panel users, roles, direct server access, and Server Group access inheritance.
         </p>
       </div>
 
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="text-white">Where users live</CardTitle>
-          <CardDescription className="text-slate-400">Management page</CardDescription>
+          <CardTitle className="text-foreground">Where users live</CardTitle>
+          <CardDescription className="text-muted-foreground">Management page</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3 text-slate-400">
+        <CardContent className="space-y-3 text-muted-foreground">
           <p>
-            User accounts are managed under <strong className="text-white">Management</strong> at
-            <code className="bg-slate-900 px-1 rounded ml-1">/users</code>.
+            User accounts are managed under <strong className="text-foreground">Management</strong> at
+            <code className="bg-muted text-foreground px-1 rounded ml-1">/users</code>.
           </p>
           <p>
             Roles still control broad panel permissions. Server access is controlled separately through
@@ -39,35 +39,35 @@ export default function UsersPage() {
         </CardContent>
       </Card>
 
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-white">
-            <Plus className="h-5 w-5 text-emerald-400" />
+          <CardTitle className="flex items-center gap-2 text-foreground">
+            <Plus className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
             Creating users
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <ol className="space-y-3 text-sm text-slate-400 list-decimal list-inside">
-            <li>Open <strong className="text-white">Management</strong> and go to <strong className="text-white">Users</strong>.</li>
+          <ol className="space-y-3 text-sm text-muted-foreground list-decimal list-inside">
+            <li>Open <strong className="text-foreground">Management</strong> and go to <strong className="text-foreground">Users</strong>.</li>
             <li>Create the user with username, email, password, and role.</li>
             <li>Grant server access from the server&apos;s Access tab or through Server Group membership.</li>
           </ol>
         </CardContent>
       </Card>
 
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-white">
-            <Server className="h-5 w-5 text-slate-400" />
+          <CardTitle className="flex items-center gap-2 text-foreground">
+            <Server className="h-5 w-5 text-muted-foreground" />
             Direct server access
           </CardTitle>
-          <CardDescription className="text-slate-400">ServerMember ACL rows</CardDescription>
+          <CardDescription className="text-muted-foreground">ServerMember ACL rows</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3 text-slate-400">
+        <CardContent className="space-y-3 text-muted-foreground">
           <p>
-            Use a server&apos;s <strong className="text-white">Access</strong> tab to grant direct access.
-            The REST endpoint is <code className="bg-slate-900 px-1 rounded">/api/servers/:id/members</code>,
-            backed by <code className="bg-slate-900 px-1 rounded">ServerMember</code>.
+            Use a server&apos;s <strong className="text-foreground">Access</strong> tab to grant direct access.
+            The REST endpoint is <code className="bg-muted text-foreground px-1 rounded">/api/servers/:id/members</code>,
+            backed by <code className="bg-muted text-foreground px-1 rounded">ServerMember</code>.
           </p>
           <div className="grid gap-4 md:grid-cols-3">
             {[
@@ -75,55 +75,55 @@ export default function UsersPage() {
               ['operator', 'Operational access such as console control.'],
               ['owner', 'Highest server ACL level for ownership transfer and management.'],
             ].map(([level, desc]) => (
-              <div key={level} className="p-4 rounded-lg bg-slate-900/50 border border-slate-700">
-                <Badge className="mb-2 bg-slate-700/50 text-slate-400 border-slate-600">{level}</Badge>
-                <p className="text-sm text-slate-400">{desc}</p>
+              <div key={level} className="p-4 rounded-lg bg-muted/50 border border-border">
+                <Badge className="mb-2 bg-muted text-muted-foreground border-border">{level}</Badge>
+                <p className="text-sm text-muted-foreground">{desc}</p>
               </div>
             ))}
           </div>
         </CardContent>
       </Card>
 
-      <Card className="border-slate-700 bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-white">
-            <KeyRound className="h-5 w-5 text-slate-400" />
+          <CardTitle className="flex items-center gap-2 text-foreground">
+            <KeyRound className="h-5 w-5 text-muted-foreground" />
             Server Group access inheritance
           </CardTitle>
-          <CardDescription className="text-slate-400">GroupMember rows on Server Groups</CardDescription>
+          <CardDescription className="text-muted-foreground">GroupMember rows on Server Groups</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3 text-slate-400">
+        <CardContent className="space-y-3 text-muted-foreground">
           <p>
             Aelion does not have a separate User Groups model. Group access means users are members of a
-            <strong className="text-white"> Server Group</strong>. Those <code className="bg-slate-900 px-1 rounded">GroupMember</code>
+            <strong className="text-foreground"> Server Group</strong>. Those <code className="bg-muted text-foreground px-1 rounded">GroupMember</code>
             rows can grant inherited access to servers in that group.
           </p>
           <p>
-            Group membership uses the same <code className="bg-slate-900 px-1 rounded">viewer</code>,
-            <code className="bg-slate-900 px-1 rounded mx-1">operator</code>, and
-            <code className="bg-slate-900 px-1 rounded ml-1">owner</code> levels.
+            Group membership uses the same <code className="bg-muted text-foreground px-1 rounded">viewer</code>,
+            <code className="bg-muted text-foreground px-1 rounded mx-1">operator</code>, and
+            <code className="bg-muted text-foreground px-1 rounded ml-1">owner</code> levels.
           </p>
         </CardContent>
       </Card>
 
-      <Alert className="bg-slate-800/60 border-slate-600">
-        <AlertCircle className="h-4 w-4 text-amber-400" />
-        <AlertTitle className="text-amber-400">No User Groups model</AlertTitle>
-        <AlertDescription className="text-slate-400">
+      <Alert className="bg-muted/60 border-border">
+        <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+        <AlertTitle className="text-amber-600 dark:text-amber-400">No User Groups model</AlertTitle>
+        <AlertDescription className="text-muted-foreground">
           Do not look for a global user-group assignment feature. Use roles for global permissions,
           ServerMember for direct server ACLs, and GroupMember for Server Group inheritance.
         </AlertDescription>
       </Alert>
 
-      <Card className="bg-slate-800/60 border-slate-600">
+      <Card className="bg-muted/60 border-border">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-white">
-            <Shield className="h-5 w-5 text-emerald-400" />
+          <CardTitle className="flex items-center gap-2 text-foreground">
+            <Shield className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
             Best practices
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <ul className="space-y-2 text-sm text-slate-400">
+          <ul className="space-y-2 text-sm text-muted-foreground">
             <li>- Grant the lowest role and ACL level needed.</li>
             <li>- Prefer Server Group membership when many servers share the same access.</li>
             <li>- Remove ServerMember or GroupMember rows when access is no longer needed.</li>
