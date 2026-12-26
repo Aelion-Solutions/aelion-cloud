@@ -1,6 +1,6 @@
 {
   "name": "aelion-cloud",
-  "version": "0.8.0-nightly.1",
+  "version": "0.8.0-nightly.2",
   "description": "A modular Minecraft Cloud Server System with multi-node support",
   "private": true,
   "type": "module",
