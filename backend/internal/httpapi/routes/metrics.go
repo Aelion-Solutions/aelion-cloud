@@ -22,14 +22,14 @@ func (d *Deps) RegisterMetrics(r chi.Router) {
 		respond.Error(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
 	})
 
-	metricsMux.With(d.Auth.Authenticate, d.Auth.Authorize("servers.read")).Get("/metrics/fleet", func(w http.ResponseWriter, r *http.Request) {
+	fleetHandler := func(w http.ResponseWriter, r *http.Request) {
 		data, svcErr := d.Metrics.GetFleetMetrics(r.Context(), r.URL.Query().Get("range"))
 		if svcErr != nil {
 			handleServiceErr(w, svcErr)
 			return
 		}
 		respond.Success(w, data)
-	})
+	}
 
 	metricsMux.With(d.Auth.Authenticate, d.Auth.Authorize("servers.read")).Get("/servers/{id}/metrics", func(w http.ResponseWriter, r *http.Request) {
 		serverID := chi.URLParam(r, "id")
@@ -57,7 +57,7 @@ func (d *Deps) RegisterMetrics(r chi.Router) {
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			relPath := strings.TrimPrefix(req.URL.Path, "/api")
-			if isMetricsResourcePath(relPath) {
+			if isMetricsResourcePath(relPath) && strings.Trim(relPath, "/") != "metrics/fleet" {
 				cloned := req.Clone(req.Context())
 				u := *req.URL
 				u.Path = relPath
@@ -68,6 +68,10 @@ func (d *Deps) RegisterMetrics(r chi.Router) {
 			next.ServeHTTP(w, req)
 		})
 	})
+
+	// Register /metrics/fleet directly on r (after r.Use) so chi matches the route
+	// inside api.Group(...) instead of skipping group middlewares with 404.
+	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.read")).Get("/metrics/fleet", fleetHandler)
 }
 
 func isMetricsResourcePath(relPath string) bool {

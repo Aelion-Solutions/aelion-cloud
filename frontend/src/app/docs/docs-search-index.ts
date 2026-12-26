@@ -598,7 +598,7 @@ export const DOCS_SEARCH_INDEX: readonly DocsSearchEntry[] = [
   {
     href: '/docs/observability',
     title: 'Observability & Automation',
-    section: 'Observability & Automation',
+    section: 'Observability',
     description: 'Configure alerting webhooks, historical fleet metrics, Prometheus /metrics scraping, and cron-based scheduled tasks.',
     keywords: [
       'observability',
