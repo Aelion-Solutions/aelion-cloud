@@ -297,4 +297,46 @@ func TestAeroFleetDrainAwareJoinableAndCaching(t *testing.T) {
 	if got := svc.GetAeroSelfMotds(ctx, []string{"srv-ok"}); len(got) != 0 {
 		t.Fatalf("expected empty MOTD map with nil Redis, got %+v", got)
 	}
+
+	// Single-server draining branches: draining node, capacityDrain group, healthy group.
+	stub.serverWithGroup["srv-node-drain"] = db.GetServerByIDWithGroupRow{
+		ID: "srv-node-drain", Name: "nd-1", Status: db.ServerStatusRUNNING, Software: db.ServerSoftwarePAPER, NodeID: "node-draining", MaxPlayers: 20,
+	}
+	if info, err := svc.GetAeroServerInfo(ctx, "srv-node-drain"); err != nil || info == nil || !info.Draining || info.Joinable {
+		t.Fatalf("GetAeroServerInfo draining node: %+v %+v", info, err)
+	}
+	stub.serverWithGroup["srv-cap-drain"] = db.GetServerByIDWithGroupRow{
+		ID: "srv-cap-drain", Name: "cd-1", Status: db.ServerStatusRUNNING, Software: db.ServerSoftwarePAPER, NodeID: "node-ok", MaxPlayers: 20, GroupID: &grpDrain,
+	}
+	stub.groupByID[grpDrain] = db.GetServerGroupByIDRow{
+		ID: grpDrain, Scaling: []byte(`{"capacityDrain":{"startedAt":"2026-12-26T00:00:00Z"}}`),
+	}
+	if info, err := svc.GetAeroServerInfo(ctx, "srv-cap-drain"); err != nil || info == nil || !info.Draining || info.Joinable {
+		t.Fatalf("GetAeroServerInfo capacityDrain group: %+v %+v", info, err)
+	}
+
+	// Drain probe edge cases + cache helper edge cases.
+	if hasActiveCapacityDrainJSON(nil) || hasActiveCapacityDrainJSON([]byte(`{invalid`)) || hasActiveCapacityDrainJSON([]byte(`{"capacityDrain":{"startedAt":""}}`)) {
+		t.Fatal("expected false for empty/invalid capacityDrain JSON")
+	}
+	if _, ok := parseActiveGradualRollout(nil); ok {
+		t.Fatal("expected false for nil deploy JSON")
+	}
+	if _, ok := parseActiveGradualRollout([]byte(`{"rollout":{"mode":"full"}}`)); ok {
+		t.Fatal("expected false for non-gradual rollout")
+	}
+	if !isRolloutServerStale(nil, nil, gradualRolloutTarget{TemplateID: "t1", Revision: 2}) {
+		t.Fatal("nil templateID must be stale")
+	}
+	if !isRolloutServerStale(&tplID, nil, gradualRolloutTarget{TemplateID: tplID, Revision: 2}) {
+		t.Fatal("nil templateRevision must be stale")
+	}
+
+	// Cache TTL=0 and empty owner invalidation + nil service receiver safety.
+	svc.SetFleetCacheTTL(0)
+	svc.InvalidateFleetCache("")
+	var nilSvc *Service
+	nilSvc.SetFleetCacheTTL(time.Second)
+	nilSvc.InvalidateFleetCache("x")
+	nilSvc.InvalidateAllFleetCache()
 }
