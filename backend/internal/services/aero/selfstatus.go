@@ -23,20 +23,24 @@ func selfStatusKey(serverID string) string {
 
 // aeroSelfStatus is the Redis-serialized cache entry (ports AeroSelfStatus).
 type aeroSelfStatus struct {
-	Motd           string `json:"motd"`
-	CurrentPlayers *int32 `json:"currentPlayers,omitempty"`
-	MaxPlayers     *int32 `json:"maxPlayers,omitempty"`
-	UpdatedAtMs    int64  `json:"updatedAtMs"`
+	Motd           string   `json:"motd"`
+	CurrentPlayers *int32   `json:"currentPlayers,omitempty"`
+	MaxPlayers     *int32   `json:"maxPlayers,omitempty"`
+	Tps            *float64 `json:"tps,omitempty"`
+	Mspt           *float64 `json:"mspt,omitempty"`
+	UpdatedAtMs    int64    `json:"updatedAtMs"`
 }
 
 // AeroSelfStatusPatch ports AeroSelfStatusPatch. A nil Motd/CurrentPlayers/
-// MaxPlayers means "omitted" (keep previous value); a non-nil pointer
+// MaxPlayers/Tps/Mspt means "omitted" (keep previous value); a non-nil pointer
 // (including a pointer to "") means "explicitly set".
 type AeroSelfStatusPatch struct {
 	ServerID       string
 	Motd           *string
 	CurrentPlayers *int32
 	MaxPlayers     *int32
+	Tps            *float64
+	Mspt           *float64
 }
 
 // RememberAeroSelfStatus ports rememberAeroSelfStatus: merge a self-status
@@ -56,6 +60,8 @@ func (s *Service) RememberAeroSelfStatus(ctx context.Context, patch AeroSelfStat
 		Motd:           prev.Motd,
 		CurrentPlayers: prev.CurrentPlayers,
 		MaxPlayers:     prev.MaxPlayers,
+		Tps:            prev.Tps,
+		Mspt:           prev.Mspt,
 		UpdatedAtMs:    time.Now().UnixMilli(),
 	}
 	if patch.Motd != nil {
@@ -66,6 +72,12 @@ func (s *Service) RememberAeroSelfStatus(ctx context.Context, patch AeroSelfStat
 	}
 	if patch.MaxPlayers != nil {
 		next.MaxPlayers = patch.MaxPlayers
+	}
+	if patch.Tps != nil {
+		next.Tps = patch.Tps
+	}
+	if patch.Mspt != nil {
+		next.Mspt = patch.Mspt
 	}
 
 	data, err := json.Marshal(next)
@@ -162,9 +174,11 @@ func (s *Service) GetAeroSelfMotd(ctx context.Context, serverID string) (string,
 
 // AeroSelfStatusBody ports AeroSelfStatusBody (POST /self/status request).
 type AeroSelfStatusBody struct {
-	Motd           *string `json:"motd"`
-	CurrentPlayers *int32  `json:"currentPlayers"`
-	MaxPlayers     *int32  `json:"maxPlayers"`
+	Motd           *string  `json:"motd"`
+	CurrentPlayers *int32   `json:"currentPlayers"`
+	MaxPlayers     *int32   `json:"maxPlayers"`
+	Tps            *float64 `json:"tps"`
+	Mspt           *float64 `json:"mspt"`
 }
 
 // RecordAeroSelfStatus ports recordAeroSelfStatus.
@@ -186,6 +200,14 @@ func (s *Service) RecordAeroSelfStatus(ctx context.Context, serverID string, bod
 			v = 0
 		}
 		patch.MaxPlayers = &v
+	}
+	if body.Tps != nil && *body.Tps >= 0 && *body.Tps <= 100 {
+		v := *body.Tps
+		patch.Tps = &v
+	}
+	if body.Mspt != nil && *body.Mspt >= 0 && *body.Mspt <= 60000 {
+		v := *body.Mspt
+		patch.Mspt = &v
 	}
 	s.RememberAeroSelfStatus(ctx, patch)
 }

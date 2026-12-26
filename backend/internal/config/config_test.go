@@ -250,3 +250,25 @@ func TestLocalDevDefaultsMatchCompose(t *testing.T) {
 		t.Fatalf("expected empty production Redis.URL default, got %q", got)
 	}
 }
+
+func TestMetricsAndNotificationsConfigEnvVars(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("AELION_ENV", "test")
+	t.Setenv("METRICS_PROMETHEUS_ENABLED", "true")
+	t.Setenv("METRICS_TOKEN", "prom-scrape-secret")
+	t.Setenv("NOTIFICATIONS_ALLOW_PRIVATE_ENDPOINTS", "true")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Metrics.PrometheusEnabled {
+		t.Fatal("expected METRICS_PROMETHEUS_ENABLED=true")
+	}
+	if cfg.Metrics.Token != "prom-scrape-secret" {
+		t.Fatalf("METRICS_TOKEN = %q", cfg.Metrics.Token)
+	}
+	if !cfg.Notifications.AllowPrivateEndpoints {
+		t.Fatal("expected NOTIFICATIONS_ALLOW_PRIVATE_ENDPOINTS=true")
+	}
+}

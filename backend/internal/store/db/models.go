@@ -1076,6 +1076,36 @@ type NodeHardware struct {
 	UpdatedAt         time.Time
 }
 
+type NodeMetricsHourly struct {
+	NodeID          string
+	BucketHour      time.Time
+	CpuAvg          float64
+	CpuMax          float64
+	MemoryUsedAvgMb int32
+	MemoryUsedMaxMb int32
+	MemoryTotalMb   int32
+	DiskUsedAvgMb   int64
+	DiskUsedMaxMb   int64
+	DiskTotalMb     int64
+	ServerCountAvg  float64
+	ServerCountMax  int32
+	PlayerCountAvg  float64
+	PlayerCountMax  int32
+	SampleCount     int32
+}
+
+type NodeMetricsSample struct {
+	NodeID        string
+	SampledAt     time.Time
+	CpuPercent    float64
+	MemoryUsedMb  int32
+	MemoryTotalMb int32
+	DiskUsedMb    int64
+	DiskTotalMb   int64
+	ServerCount   int32
+	PlayerCount   int32
+}
+
 type NodeResource struct {
 	ID                        string
 	NodeID                    string
@@ -1119,6 +1149,36 @@ type NodeSecurity struct {
 	KeyRotationDue    *time.Time
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+}
+
+type NotificationChannel struct {
+	ID              string
+	Name            string
+	Type            string
+	UrlEncrypted    string
+	UrlDisplay      string
+	SecretEncrypted *string
+	Events          []string
+	Enabled         bool
+	MinSeverity     string
+	CooldownSec     int32
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+type NotificationDelivery struct {
+	ID             string
+	ChannelID      *string
+	ChannelName    string
+	EventType      string
+	Severity       string
+	ResourceID     *string
+	PayloadSummary string
+	Status         string
+	HttpStatus     *int32
+	Attempts       int32
+	Error          *string
+	DeliveredAt    time.Time
 }
 
 type Permission struct {
@@ -1171,6 +1231,38 @@ type Role struct {
 	IsDefault   bool
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+}
+
+type ScheduledTask struct {
+	ID          string
+	Name        string
+	CronExpr    string
+	Timezone    string
+	TargetType  string
+	TargetID    *string
+	Action      string
+	PayloadJson []byte
+	Enabled     bool
+	NextRunAt   *time.Time
+	LastRunAt   *time.Time
+	LastStatus  *string
+	LastError   *string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+type ScheduledTaskRun struct {
+	ID               string
+	TaskID           string
+	StartedAt        time.Time
+	FinishedAt       *time.Time
+	Status           string
+	TargetsTotal     int32
+	TargetsSucceeded int32
+	TargetsFailed    int32
+	Output           *string
+	Error            *string
+	TriggeredBy      string
 }
 
 type Server struct {
@@ -1250,6 +1342,32 @@ type ServerMember struct {
 	Level     ServerAccessLevel
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+type ServerMetricsHourly struct {
+	ServerID       string
+	BucketHour     time.Time
+	CpuAvg         float64
+	CpuMax         float64
+	MemoryAvgBytes int64
+	MemoryMaxBytes int64
+	PlayersAvg     float64
+	PlayersMax     int32
+	TpsAvg         *float64
+	TpsMin         *float64
+	MsptAvg        *float64
+	MsptMax        *float64
+	SampleCount    int32
+}
+
+type ServerMetricsSample struct {
+	ServerID    string
+	SampledAt   time.Time
+	CpuPercent  float64
+	MemoryBytes int64
+	Players     int32
+	Tps         *float64
+	Mspt        *float64
 }
 
 type ServerPortAllocation struct {

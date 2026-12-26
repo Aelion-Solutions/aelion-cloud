@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/riverqueue/river"
 
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/notifications"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
@@ -20,6 +22,7 @@ type OffsiteBackupUploadWorker struct {
 	river.WorkerDefaults[OffsiteBackupUploadArgs]
 	Queries  *db.Queries
 	Uploader servers.OffsiteUploader
+	Alerts   AlertEmitter
 	Log      *slog.Logger
 }
 
@@ -61,6 +64,17 @@ func (w *OffsiteBackupUploadWorker) Work(ctx context.Context, job *river.Job[Off
 		OffsiteTarget:  server.SnapshotOffsiteTarget,
 		OffsiteConfig:  server.SnapshotOffsiteConfig,
 	}); err != nil {
+		if w.Alerts != nil {
+			w.Alerts.Emit(ctx, notifications.Event{
+				Type:         notifications.EventBackupOffsiteFailed,
+				Severity:     notifications.SeverityWarning,
+				Title:        "Offsite Backup Upload Failed",
+				Message:      fmt.Sprintf("Offsite backup upload for server %s snapshot %s failed: %v", server.Name, snapshotID, err),
+				ResourceType: "server",
+				ResourceID:   args.ServerID,
+				Timestamp:    time.Now().UTC(),
+			})
+		}
 		return fmt.Errorf("sync offsite for snapshot: %w", err)
 	}
 	return nil
