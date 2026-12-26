@@ -2,140 +2,121 @@
 
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Activity } from 'lucide-react'
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
-import { PanelShell, PanelToolbar, PanelBody, PanelEmpty } from '@/components/shell'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/lib/api'
-import type { MetricsRange, NodeMetricsResponse } from '@/types/api-responses'
+import { formatChartAxisTime, type TelemetryRange } from '@/lib/format-date'
+import { formatMemoryMiB, formatMemoryRatio } from '@/lib/format-memory'
+import {
+  getNodeAllocatableDiskMb,
+  getNodeAllocatableMemoryMb,
+  getNodeDiskWarningThreshold,
+  getNodeHostDisk,
+  getNodeHostMemory,
+  getNodeMemoryWarningThreshold,
+} from '@/lib/node-capacity'
+import {
+  AllocationLedger,
+  SkeletonBlock,
+  SplitDetail,
+  TelemetryStage,
+  type AllocationLedgerItem,
+  type ProgressMeterTone,
+  type TelemetryMetricTab,
+  type TelemetryPoint,
+  type TelemetryStatItem,
+} from '@/ui'
+import type { MetricsRange, NodeApiResponse, NodeMetricsResponse } from '@/types'
 
-const NODE_RANGES: readonly MetricsRange[] = ['1h', '24h', '7d', '30d']
+const NODE_RANGES: readonly TelemetryRange[] = ['1h', '24h', '7d', '30d']
+
+type NodeMetricKey = 'cpu' | 'memory' | 'disk' | 'players'
+
+const METRIC_TABS: readonly TelemetryMetricTab[] = [
+  { id: 'cpu', label: 'CPU usage' },
+  { id: 'memory', label: 'Memory used' },
+  { id: 'disk', label: 'Disk used' },
+  { id: 'players', label: 'Servers & players' },
+]
 
 interface NodeMetricsPanelProps {
   nodeId: string
+  node?: NodeApiResponse
 }
 
-interface NodeChartPoint {
-  time: string
-  cpuPercent: number
-  memoryUsedMb: number
-  diskUsedMb: number
-  serverCount: number
-  playerCount: number
+function getCapacityTone(percent: number, warningAt: number): ProgressMeterTone {
+  if (percent >= warningAt + 10) return 'fault'
+  if (percent >= warningAt) return 'warn'
+  return 'neutral'
 }
 
-function formatNodeMetricTime(iso: string, range: MetricsRange): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  if (range === '7d' || range === '30d') {
-    return date.toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit' })
+function buildAllocationItems(node: NodeApiResponse): AllocationLedgerItem[] {
+  const cpuAllocated = Math.max(0, node.allocatedResources.cpu)
+  const cpuTotal = node.resources.cpu
+  const cpuPercent = cpuTotal > 0 ? Math.min(100, (cpuAllocated / cpuTotal) * 100) : 0
+
+  const memAllocated = Math.max(0, node.allocatedResources.memory)
+  const memAllocatable = getNodeAllocatableMemoryMb(node)
+  const memPercent = memAllocatable > 0 ? Math.min(100, (memAllocated / memAllocatable) * 100) : 0
+  const memWarnAt = getNodeMemoryWarningThreshold(node)
+
+  const diskAllocated = Math.max(0, node.allocatedResources.disk)
+  const diskAllocatable = getNodeAllocatableDiskMb(node)
+  const diskPercent = diskAllocatable > 0 ? Math.min(100, (diskAllocated / diskAllocatable) * 100) : 0
+  const diskWarnAt = getNodeDiskWarningThreshold(node)
+
+  const hostMemory = getNodeHostMemory(node)
+  const hostDisk = getNodeHostDisk(node)
+
+  const items: AllocationLedgerItem[] = [
+    {
+      id: 'cpu',
+      label: 'CPU cores',
+      percent: cpuPercent,
+      detail: `${cpuAllocated} / ${cpuTotal} cores`,
+      tone: getCapacityTone(cpuPercent, 85),
+    },
+    {
+      id: 'memory',
+      label: 'Memory allocated',
+      percent: memPercent,
+      detail: formatMemoryRatio(memAllocated, memAllocatable),
+      tone: getCapacityTone(memPercent, memWarnAt),
+    },
+  ]
+
+  if (hostMemory && hostMemory.used != null && hostMemory.usedPercent != null) {
+    items.push({
+      id: 'host-memory',
+      label: 'Host memory',
+      percent: hostMemory.usedPercent,
+      detail: formatMemoryRatio(hostMemory.used, hostMemory.total),
+      tone: getCapacityTone(hostMemory.usedPercent, memWarnAt),
+    })
   }
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+  items.push({
+    id: 'disk',
+    label: 'Disk allocated',
+    percent: diskPercent,
+    detail: formatMemoryRatio(diskAllocated, diskAllocatable),
+    tone: getCapacityTone(diskPercent, diskWarnAt),
+  })
+
+  if (hostDisk && hostDisk.used != null && hostDisk.usedPercent != null) {
+    items.push({
+      id: 'host-disk',
+      label: 'Host disk',
+      percent: hostDisk.usedPercent,
+      detail: formatMemoryRatio(hostDisk.used, hostDisk.total),
+      tone: getCapacityTone(hostDisk.usedPercent, diskWarnAt),
+    })
+  }
+
+  return items
 }
 
-function NodeMetricTooltip({
-  active,
-  payload,
-  label,
-  unit,
-}: {
-  active?: boolean
-  label?: string | number
-  payload?: ReadonlyArray<{ value?: number | string | null; dataKey?: string; name?: string }>
-  unit: string
-}) {
-  if (!active || !payload?.length) return null
-  return (
-    <div className="rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md">
-      <p className="text-muted-foreground">{label}</p>
-      {payload.map((entry, idx) => (
-        <p key={idx} className="mt-0.5 font-medium tabular-nums text-foreground">
-          {entry.name ? `${entry.name}: ` : ''}
-          {typeof entry.value === 'number'
-            ? unit === '%'
-              ? `${entry.value.toFixed(1)}%`
-              : `${entry.value}${unit ? ` ${unit}` : ''}`
-            : '-'}
-        </p>
-      ))}
-    </div>
-  )
-}
-
-function NodeAreaChart({
-  data,
-  dataKey,
-  color,
-  gradientId,
-  unit,
-  name,
-}: {
-  data: NodeChartPoint[]
-  dataKey: 'cpuPercent' | 'memoryUsedMb' | 'diskUsedMb'
-  color: string
-  gradientId: string
-  unit: string
-  name: string
-}) {
-  return (
-    <ResponsiveContainer width="100%" height={130}>
-      <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity={0.4} />
-            <stop offset="100%" stopColor={color} stopOpacity={0.02} />
-          </linearGradient>
-        </defs>
-        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-        <XAxis
-          dataKey="time"
-          tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-          tickLine={false}
-          axisLine={{ stroke: 'var(--border)' }}
-          minTickGap={48}
-          interval="preserveStartEnd"
-        />
-        <YAxis
-          domain={[0, 'auto']}
-          tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-          tickLine={false}
-          axisLine={false}
-          width={48}
-        />
-        <Tooltip
-          content={({ active, payload, label }) => (
-            <NodeMetricTooltip active={active} payload={payload} label={label} unit={unit} />
-          )}
-          cursor={{ stroke: 'var(--muted-foreground)', strokeDasharray: '4 4', strokeOpacity: 0.5 }}
-        />
-        <Area
-          type="linear"
-          name={name}
-          dataKey={dataKey}
-          stroke={color}
-          strokeWidth={2}
-          fill={`url(#${gradientId})`}
-          fillOpacity={1}
-          dot={false}
-          activeDot={{ r: 3, strokeWidth: 0, fill: color }}
-          isAnimationActive={false}
-        />
-      </AreaChart>
-    </ResponsiveContainer>
-  )
-}
-
-export function NodeMetricsPanel({ nodeId }: NodeMetricsPanelProps) {
+export function NodeMetricsPanel({ nodeId, node }: NodeMetricsPanelProps) {
   const [range, setRange] = useState<MetricsRange>('24h')
+  const [activeMetric, setActiveMetric] = useState<NodeMetricKey>('cpu')
 
   const metricsQuery = useQuery({
     queryKey: ['node-metrics', nodeId, range],
@@ -153,188 +134,137 @@ export function NodeMetricsPanel({ nodeId }: NodeMetricsPanelProps) {
     },
   })
 
-  const chartData = useMemo<NodeChartPoint[]>(() => {
-    const raw = metricsQuery.data?.points
-    if (!Array.isArray(raw)) return []
-    return raw.map((pt) => ({
-      time: formatNodeMetricTime(pt.timestamp, range),
-      cpuPercent: Math.round((pt.cpuPercent ?? 0) * 10) / 10,
-      memoryUsedMb: Math.round(pt.memoryUsedMb ?? 0),
-      diskUsedMb: Math.round(pt.diskUsedMb ?? 0),
-      serverCount: pt.serverCount ?? 0,
-      playerCount: pt.playerCount ?? 0,
+  const rawPoints = useMemo(
+    () => (Array.isArray(metricsQuery.data?.points) ? metricsQuery.data.points : []),
+    [metricsQuery.data],
+  )
+
+  const stageSeries = useMemo(() => {
+    if (rawPoints.length === 0) {
+      return {
+        points: [] as TelemetryPoint[],
+        stats: [] as TelemetryStatItem[],
+        peakLabel: undefined as string | undefined,
+        valueUnit: '',
+        valueLabel: 'Value',
+      }
+    }
+
+    if (activeMetric === 'cpu') {
+      const points: TelemetryPoint[] = rawPoints.map((pt) => ({
+        timestamp: formatChartAxisTime(pt.timestamp, range),
+        value: Math.round((pt.cpuPercent ?? 0) * 10) / 10,
+      }))
+      const values = points.map((p) => p.value)
+      const current = values[values.length - 1] ?? 0
+      const peak = Math.max(...values)
+      const avg = values.reduce((acc, v) => acc + v, 0) / values.length
+      return {
+        points,
+        stats: [
+          { id: 'current', label: 'Current', value: `${current.toFixed(1)}%` },
+          { id: 'avg', label: 'Average', value: `${avg.toFixed(1)}%` },
+          { id: 'peak', label: 'Peak', value: `${peak.toFixed(1)}%` },
+        ],
+        peakLabel: `Peak ${peak.toFixed(1)}%`,
+        valueUnit: '%',
+        valueLabel: 'CPU usage',
+      }
+    }
+
+    if (activeMetric === 'memory' || activeMetric === 'disk') {
+      const rawMb = rawPoints.map((pt) =>
+        Math.max(0, activeMetric === 'memory' ? (pt.memoryUsedMb ?? 0) : (pt.diskUsedMb ?? 0)),
+      )
+      const peakMb = Math.max(...rawMb, 0)
+      const useGiB = peakMb >= 1024
+      const points: TelemetryPoint[] = rawPoints.map((pt, idx) => {
+        const mb = rawMb[idx] ?? 0
+        const value = useGiB ? Math.round((mb / 1024) * 10) / 10 : Math.round(mb)
+        return {
+          timestamp: formatChartAxisTime(pt.timestamp, range),
+          value,
+        }
+      })
+      const currentMb = rawMb[rawMb.length - 1] ?? 0
+      const avgMb = rawMb.reduce((acc, v) => acc + v, 0) / rawMb.length
+      return {
+        points,
+        stats: [
+          { id: 'current', label: 'Current', value: formatMemoryMiB(currentMb) },
+          { id: 'avg', label: 'Average', value: formatMemoryMiB(avgMb) },
+          { id: 'peak', label: 'Peak', value: formatMemoryMiB(peakMb) },
+        ],
+        peakLabel: `Peak ${formatMemoryMiB(peakMb)}`,
+        valueUnit: useGiB ? ' GiB' : ' MiB',
+        valueLabel: activeMetric === 'memory' ? 'Memory used' : 'Disk used',
+      }
+    }
+
+    const points: TelemetryPoint[] = rawPoints.map((pt) => ({
+      timestamp: formatChartAxisTime(pt.timestamp, range),
+      value: pt.playerCount ?? 0,
+      secondaryValue: pt.serverCount ?? 0,
     }))
-  }, [metricsQuery.data?.points, range])
+    const latest = rawPoints[rawPoints.length - 1]
+    const peakPlayers = Math.max(...rawPoints.map((pt) => pt.playerCount ?? 0))
+    const peakServers = Math.max(...rawPoints.map((pt) => pt.serverCount ?? 0))
+    return {
+      points,
+      stats: [
+        { id: 'players', label: 'Players', value: String(latest?.playerCount ?? 0) },
+        { id: 'peak-players', label: 'Peak players', value: String(peakPlayers) },
+        { id: 'servers', label: 'Running servers', value: String(latest?.serverCount ?? peakServers) },
+      ],
+      peakLabel: `Peak ${peakPlayers} players`,
+      valueUnit: '',
+      valueLabel: 'Players',
+    }
+  }, [rawPoints, activeMetric, range])
+
+  const allocationItems = useMemo(() => (node ? buildAllocationItems(node) : []), [node])
+
+  const telemetryNode = metricsQuery.isLoading ? (
+    <div className="space-y-3 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-5">
+      <div className="flex items-center justify-between">
+        <SkeletonBlock className="h-5 w-36" />
+        <SkeletonBlock className="h-8 w-44" />
+      </div>
+      <SkeletonBlock className="h-[240px] w-full" />
+    </div>
+  ) : (
+    <TelemetryStage
+      title="Node telemetry"
+      ranges={NODE_RANGES}
+      activeRange={range}
+      onRangeChange={(nextRange) => setRange(nextRange)}
+      metrics={METRIC_TABS}
+      activeMetric={activeMetric}
+      onMetricChange={(id) => setActiveMetric(id as NodeMetricKey)}
+      stats={stageSeries.stats}
+      peakLabel={stageSeries.peakLabel}
+      points={stageSeries.points}
+      valueUnit={stageSeries.valueUnit}
+      valueLabel={stageSeries.valueLabel}
+      emptyMessage={`No historical node metrics for the last ${range}`}
+    />
+  )
+
+  if (!node) {
+    return telemetryNode
+  }
 
   return (
-    <PanelShell>
-      <PanelToolbar className="flex-wrap gap-2">
-        <div>
-          <p className="flex items-center gap-2 text-sm font-medium">
-            <Activity className="h-4 w-4" />
-            Historical Node Metrics
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Recorded host CPU, memory, disk, and player trends
-          </p>
-        </div>
-        <div className="flex items-center gap-1" role="group" aria-label="Node metrics range">
-          {NODE_RANGES.map((option) => (
-            <Button
-              key={option}
-              type="button"
-              size="sm"
-              variant={range === option ? 'default' : 'outline'}
-              aria-pressed={range === option}
-              className="h-7 px-2.5 text-xs"
-              onClick={() => setRange(option)}
-            >
-              {option}
-            </Button>
-          ))}
-        </div>
-      </PanelToolbar>
-      <PanelBody>
-        {metricsQuery.isLoading ? (
-          <div className="grid gap-3 md:grid-cols-2">
-            <Skeleton className="h-40 w-full" />
-            <Skeleton className="h-40 w-full" />
-          </div>
-        ) : chartData.length === 0 ? (
-          <PanelEmpty
-            icon={Activity}
-            title="No historical node metrics"
-            description={`No samples recorded for the last ${range} yet.`}
-            className="py-4"
-          />
-        ) : (
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="rounded-md border border-border/70 bg-transparent">
-              <div className="px-3 pt-2.5 pb-1 text-xs font-medium text-muted-foreground">
-                CPU Usage (%)
-              </div>
-              <div className="px-1 pb-2">
-                <NodeAreaChart
-                  data={chartData}
-                  dataKey="cpuPercent"
-                  color="var(--chart-1)"
-                  gradientId="node-metrics-cpu"
-                  unit="%"
-                  name="CPU"
-                />
-              </div>
-            </div>
-
-            <div className="rounded-md border border-border/70 bg-transparent">
-              <div className="px-3 pt-2.5 pb-1 text-xs font-medium text-muted-foreground">
-                Memory Used (MB)
-              </div>
-              <div className="px-1 pb-2">
-                <NodeAreaChart
-                  data={chartData}
-                  dataKey="memoryUsedMb"
-                  color="var(--chart-2)"
-                  gradientId="node-metrics-mem"
-                  unit="MB"
-                  name="Memory"
-                />
-              </div>
-            </div>
-
-            <div className="rounded-md border border-border/70 bg-transparent">
-              <div className="px-3 pt-2.5 pb-1 text-xs font-medium text-muted-foreground">
-                Disk Used (MB)
-              </div>
-              <div className="px-1 pb-2">
-                <NodeAreaChart
-                  data={chartData}
-                  dataKey="diskUsedMb"
-                  color="var(--chart-3)"
-                  gradientId="node-metrics-disk"
-                  unit="MB"
-                  name="Disk"
-                />
-              </div>
-            </div>
-
-            <div className="rounded-md border border-border/70 bg-transparent">
-              <div className="flex items-center justify-between px-3 pt-2.5 pb-1 text-xs font-medium text-muted-foreground">
-                <span>Servers &amp; Players</span>
-                <span className="flex items-center gap-3 text-[11px]">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-2 w-2 rounded-full bg-[var(--chart-4)]" />
-                    Servers
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-2 w-2 rounded-full bg-[var(--chart-5)]" />
-                    Players
-                  </span>
-                </span>
-              </div>
-              <div className="px-1 pb-2">
-                <ResponsiveContainer width="100%" height={130}>
-                  <AreaChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="node-metrics-servers" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="var(--chart-4)" stopOpacity={0.35} />
-                        <stop offset="100%" stopColor="var(--chart-4)" stopOpacity={0.02} />
-                      </linearGradient>
-                      <linearGradient id="node-metrics-players" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="var(--chart-5)" stopOpacity={0.35} />
-                        <stop offset="100%" stopColor="var(--chart-5)" stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                    <XAxis
-                      dataKey="time"
-                      tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                      tickLine={false}
-                      axisLine={{ stroke: 'var(--border)' }}
-                      minTickGap={48}
-                      interval="preserveStartEnd"
-                    />
-                    <YAxis
-                      domain={[0, 'auto']}
-                      tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                      tickLine={false}
-                      axisLine={false}
-                      width={48}
-                    />
-                    <Tooltip
-                      content={({ active, payload, label }) => (
-                        <NodeMetricTooltip active={active} payload={payload} label={label} unit="" />
-                      )}
-                      cursor={{ stroke: 'var(--muted-foreground)', strokeDasharray: '4 4', strokeOpacity: 0.5 }}
-                    />
-                    <Area
-                      type="linear"
-                      name="Servers"
-                      dataKey="serverCount"
-                      stroke="var(--chart-4)"
-                      strokeWidth={2}
-                      fill="url(#node-metrics-servers)"
-                      fillOpacity={1}
-                      dot={false}
-                      isAnimationActive={false}
-                    />
-                    <Area
-                      type="linear"
-                      name="Players"
-                      dataKey="playerCount"
-                      stroke="var(--chart-5)"
-                      strokeWidth={2}
-                      fill="url(#node-metrics-players)"
-                      fillOpacity={1}
-                      dot={false}
-                      isAnimationActive={false}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-          </div>
-        )}
-      </PanelBody>
-    </PanelShell>
+    <SplitDetail
+      ratio="8/4"
+      primary={telemetryNode}
+      secondary={
+        <AllocationLedger
+          title="Resource Allocation"
+          items={allocationItems}
+          className="h-full"
+        />
+      }
+    />
   )
 }

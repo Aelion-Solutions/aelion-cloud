@@ -1,44 +1,21 @@
 'use client'
 
 import Link from 'next/link'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
-import { TableCell, TableRow } from '@/components/ui/table'
-import {
-  MoreHorizontal,
-  Wifi,
-  WifiOff,
-  Shield,
-  ShieldCheck,
-  ShieldAlert,
-  Key,
-  Pencil,
-  Trash2,
-  ExternalLink,
-  Settings2,
-  Boxes,
-  Cpu,
-  Ban,
-  Droplets,
-  Undo2,
-} from 'lucide-react'
-import { cn } from '@/lib/utils'
-import { formatMemory, ServerStatus } from '@aelion/shared'
+import { Shield, ShieldAlert, ShieldCheck, Wifi, WifiOff } from 'lucide-react'
+import { ServerStatus } from '@aelion/shared'
+import { formatMemoryMiB, formatMemoryRatio } from '@/lib/format-memory'
 import { getNodeAllocatableMemoryMb } from '@/lib/node-capacity'
 import { getServerDisplayStatus } from '@/lib/server-normalize'
+import { cn } from '@/lib/utils'
+import {
+  Sightline,
+  StatusMark,
+  VantageTooltip,
+  type SightlineTone,
+  type StatusTone,
+} from '@/ui'
 import type { NodeData, ServerData } from './node-card'
+import { NodeActionsMenu } from './node-actions-menu'
 
 export interface NodeListTableActions {
   onInventory: (node: NodeData) => void
@@ -59,40 +36,37 @@ export interface NodeListTableOptions {
   actions: NodeListTableActions
 }
 
+function formatStatusLabel(status: string): string {
+  const trimmed = status.trim()
+  if (!trimmed) return 'Offline'
+  return `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1).toLowerCase()}`
+}
+
 function AuthIcon({ node }: { node: NodeData }) {
   if (node.isLocked) {
     return (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span className="inline-flex">
-            <ShieldAlert className="h-3.5 w-3.5 text-destructive" />
-          </span>
-        </TooltipTrigger>
-        <TooltipContent>Locked ({node.authFailures} failures)</TooltipContent>
-      </Tooltip>
+      <VantageTooltip content={`Locked (${node.authFailures} failures)`}>
+        <span className="inline-flex">
+          <ShieldAlert size={15} strokeWidth={1.5} className="text-[var(--ae-status-fault)]" aria-label="Locked" />
+        </span>
+      </VantageTooltip>
     )
   }
   if (node.isRegistered) {
     return (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span className="inline-flex">
-            <ShieldCheck className="h-3.5 w-3.5 text-success" />
-          </span>
-        </TooltipTrigger>
-        <TooltipContent>Registered</TooltipContent>
-      </Tooltip>
+      <VantageTooltip content="Registered">
+        <span className="inline-flex">
+          <ShieldCheck size={15} strokeWidth={1.5} className="text-[var(--ae-status-live)]" aria-label="Registered" />
+        </span>
+      </VantageTooltip>
     )
   }
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="inline-flex">
-          <Shield className="h-3.5 w-3.5 text-warning" />
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>Awaiting registration</TooltipContent>
-    </Tooltip>
+    <VantageTooltip content="Awaiting registration">
+      <span className="inline-flex">
+        <Shield size={15} strokeWidth={1.5} className="text-[var(--ae-status-warn)]" aria-label="Awaiting registration" />
+      </span>
+    </VantageTooltip>
   )
 }
 
@@ -109,158 +83,118 @@ export function NodeListTableRow({ node, options }: NodeListTableRowProps) {
   const memoryTotal = getNodeAllocatableMemoryMb(node)
   const memoryPercent = memoryTotal > 0 ? Math.round((memoryUsed / memoryTotal) * 100) : 0
   const displayStatus = node.liveStatus || (node.isConnected ? 'online' : 'offline')
+  const isDraining = Boolean(node.isDraining || displayStatus === 'maintenance')
+
+  const rowLineTone: SightlineTone = node.isLocked
+    ? 'fault'
+    : isDraining
+      ? 'warn'
+      : node.isConnected
+        ? 'live'
+        : 'muted'
+
+  const statusTone: StatusTone =
+    displayStatus === 'maintenance' ? 'warn' : node.isConnected ? 'live' : 'neutral'
 
   return (
-    <TableRow key={node.id} className="group">
-      <TableCell>
+    <tr className="ae-status-row transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]">
+      <td className="relative py-2.5 pl-6 pr-2 align-middle">
+        <Sightline orientation="status-line" tone={rowLineTone} />
         <div
           className={cn(
-            'flex h-6 w-6 items-center justify-center rounded-md',
-            node.isConnected ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground',
+            'flex h-7 w-7 items-center justify-center rounded-[var(--ae-radius-sm)]',
+            node.isConnected
+              ? 'bg-[var(--ae-status-live-soft)] text-[var(--ae-status-live-soft-fg)]'
+              : 'bg-[var(--ae-bg-elevated)] text-[var(--ae-text-muted)]',
           )}
           title={node.isConnected ? 'Connected' : 'Disconnected'}
         >
           {node.isConnected ? (
-            <Wifi className="h-3.5 w-3.5" />
+            <Wifi size={14} strokeWidth={1.5} aria-hidden="true" />
           ) : (
-            <WifiOff className="h-3.5 w-3.5" />
+            <WifiOff size={14} strokeWidth={1.5} aria-hidden="true" />
           )}
         </div>
-      </TableCell>
-      <TableCell>
+      </td>
+
+      <td className="px-3 py-2.5 align-middle">
         <div className="min-w-0">
-          <Link href={`/nodes/${node.id}`} className="font-medium hover:underline">
+          <Link
+            href={`/nodes/${node.id}`}
+            className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)] hover:text-[var(--ae-accent)] hover:underline underline-offset-2"
+          >
             {node.name}
           </Link>
-          {node.location ? (
-            <p className="truncate text-[10px] text-muted-foreground md:hidden">
-              {node.hostname} · {node.location}
-            </p>
-          ) : (
-            <p className="truncate font-mono text-[10px] text-muted-foreground md:hidden">
-              {node.hostname}
-            </p>
-          )}
+          <p className="truncate font-mono text-[0.75rem] text-[var(--ae-text-muted)] md:hidden">
+            {node.hostname}
+            {node.location ? ` · ${node.location}` : ''}
+          </p>
         </div>
-      </TableCell>
-      <TableCell className="hidden max-w-[14rem] md:table-cell">
+      </td>
+
+      <td className="hidden max-w-[14rem] px-3 py-2.5 align-middle md:table-cell">
         <div className="min-w-0">
-          <p className="truncate font-mono text-muted-foreground">{node.hostname}</p>
+          <p className="truncate font-mono text-[0.8125rem] text-[var(--ae-text-secondary)]">
+            {node.hostname}
+          </p>
           {node.location ? (
-            <p className="truncate text-[10px] text-muted-foreground">{node.location}</p>
+            <p className="truncate text-[0.75rem] text-[var(--ae-text-muted)]">{node.location}</p>
           ) : null}
         </div>
-      </TableCell>
-      <TableCell>
-        <div className="flex flex-wrap items-center gap-1">
-          <Badge variant={node.isConnected ? 'default' : 'secondary'} className="text-[10px] capitalize">
-            {displayStatus}
-          </Badge>
-          {(node.isDraining || displayStatus === 'maintenance') && (
-            <Badge
-              variant="outline"
-              className="border-amber-500/40 bg-amber-500/15 text-[10px] text-amber-800 dark:text-amber-300"
-            >
-              Draining
-            </Badge>
-          )}
+      </td>
+
+      <td className="px-3 py-2.5 align-middle">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <StatusMark variant="tag" tone={statusTone} label={formatStatusLabel(String(displayStatus))} />
+          {isDraining ? <StatusMark variant="tag" tone="warn" label="Draining" /> : null}
         </div>
-      </TableCell>
-      <TableCell className="hidden sm:table-cell">
-        <span className="tabular-nums">
-          <span className={running > 0 ? 'text-success font-medium' : 'text-muted-foreground'}>
-            {running}
-          </span>
-          <span className="text-muted-foreground">/{servers.length}</span>
+      </td>
+
+      <td className="hidden px-3 py-2.5 align-middle font-mono text-[0.8125rem] tabular-nums sm:table-cell">
+        <span className={running > 0 ? 'font-medium text-[var(--ae-status-live)]' : 'text-[var(--ae-text-muted)]'}>
+          {running}
         </span>
-      </TableCell>
-      <TableCell className="hidden lg:table-cell">
+        <span className="text-[var(--ae-text-muted)]">/{servers.length}</span>
+      </td>
+
+      <td className="hidden px-3 py-2.5 align-middle font-mono text-[0.8125rem] tabular-nums lg:table-cell">
         {memoryTotal > 0 ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="tabular-nums text-muted-foreground">
-                {memoryPercent}%
-                <span className="ml-1 text-[10px]">
-                  ({formatMemory(memoryUsed, true)}/{formatMemory(memoryTotal, true)})
-                </span>
+          <VantageTooltip
+            content={`Allocated ${formatMemoryMiB(memoryUsed)} of ${formatMemoryMiB(memoryTotal)}`}
+          >
+            <span className="text-[var(--ae-text-secondary)]">
+              {memoryPercent}%
+              <span className="ml-1.5 text-[0.75rem] text-[var(--ae-text-muted)]">
+                ({formatMemoryRatio(memoryUsed, memoryTotal)})
               </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              Allocated {formatMemory(memoryUsed)} of {formatMemory(memoryTotal)}
-            </TooltipContent>
-          </Tooltip>
+            </span>
+          </VantageTooltip>
         ) : (
-          <span className="text-muted-foreground">-</span>
+          <span className="text-[var(--ae-text-muted)]">—</span>
         )}
-      </TableCell>
-      <TableCell className="hidden sm:table-cell">
+      </td>
+
+      <td className="hidden px-3 py-2.5 align-middle sm:table-cell">
         <AuthIcon node={node} />
-      </TableCell>
-      <TableCell className="text-right">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-7 w-7">
-              <MoreHorizontal className="h-3.5 w-3.5" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuItem asChild>
-              <Link href={`/nodes/${node.id}`}>
-                <ExternalLink className="mr-2 h-4 w-4" />
-                View Details
-              </Link>
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => actions.onInventory(node)}>
-              <Boxes className="mr-2 h-4 w-4" />
-              View Inventory
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => actions.onResources(node)} disabled={!canUpdate}>
-              <Cpu className="mr-2 h-4 w-4" />
-              Resource Limits
-            </DropdownMenuItem>
-            {actions.onCordon && (
-              <DropdownMenuItem onClick={() => actions.onCordon?.(node)} disabled={!canUpdate}>
-                <Ban className="mr-2 h-4 w-4" />
-                Cordon Node
-              </DropdownMenuItem>
-            )}
-            {actions.onDrain && (
-              <DropdownMenuItem onClick={() => actions.onDrain?.(node)} disabled={!canUpdate}>
-                <Droplets className="mr-2 h-4 w-4" />
-                Drain (Evacuate)
-              </DropdownMenuItem>
-            )}
-            {actions.onUndrain && (node.isDraining || displayStatus === 'maintenance') && (
-              <DropdownMenuItem onClick={() => actions.onUndrain?.(node)} disabled={!canUpdate}>
-                <Undo2 className="mr-2 h-4 w-4" />
-                Undrain Node
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => actions.onRemoteConfig(node)} disabled={!canUpdate}>
-              <Settings2 className="mr-2 h-4 w-4" />
-              Remote Config
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => actions.onAuth(node)} disabled={!canUpdate}>
-              <Key className="mr-2 h-4 w-4" />
-              Authentication
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => actions.onEdit(node)} disabled={!canUpdate}>
-              <Pencil className="mr-2 h-4 w-4" />
-              Edit Node
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => actions.onDelete(node)}
-              disabled={!canDelete}
-              className="text-destructive focus:text-destructive"
-            >
-              <Trash2 className="mr-2 h-4 w-4" />
-              Delete Node
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </TableCell>
-    </TableRow>
+      </td>
+
+      <td className="py-2.5 pl-3 pr-4 text-right align-middle">
+        <NodeActionsMenu
+          node={node}
+          canUpdate={canUpdate}
+          canDelete={canDelete}
+          compact
+          onInventory={() => actions.onInventory(node)}
+          onEdit={() => actions.onEdit(node)}
+          onDelete={() => actions.onDelete(node)}
+          onAuth={() => actions.onAuth(node)}
+          onRemoteConfig={() => actions.onRemoteConfig(node)}
+          onResources={() => actions.onResources(node)}
+          onCordon={actions.onCordon ? () => actions.onCordon?.(node) : undefined}
+          onDrain={actions.onDrain ? () => actions.onDrain?.(node) : undefined}
+          onUndrain={actions.onUndrain ? () => actions.onUndrain?.(node) : undefined}
+        />
+      </td>
+    </tr>
   )
 }

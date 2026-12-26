@@ -1,72 +1,54 @@
 'use client'
 
-import { Suspense, useState, useMemo } from 'react'
+import { Suspense, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useParams, usePathname, useRouter } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, getApiErrorMessage } from '@/lib/api'
-import { toast } from 'sonner'
-import { usePanelSubscription } from '@/lib/rpc'
-import { resolveDynamicRouteParam } from '@/lib/route-param'
-import { useSessionTab } from '@/hooks/use-session-tab'
-import { Button } from '@/components/ui/button'
-import {
-  PanelShell,
-  PanelToolbar,
-  PanelBody,
-  PanelEmpty,
-  MetricStrip,
-} from '@/components/shell'
-import { Badge } from '@/components/ui/badge'
-import { Progress } from '@/components/ui/progress'
-import { Separator } from '@/components/ui/separator'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Skeleton } from '@/components/ui/skeleton'
-import { RefreshButton } from '@/components/refresh-button'
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import * as TabsPrimitive from '@radix-ui/react-tabs'
 import {
   ArrowLeft,
-  Cpu,
-  MemoryStick,
-  HardDrive,
-  Server,
-  Wifi,
-  WifiOff,
-  Shield,
-  ShieldCheck,
-  ShieldAlert,
-  Clock,
-  Activity,
-  Network,
-  Globe,
-  Terminal,
-  Settings,
-  Pencil,
-  Trash2,
-  Key,
-  ExternalLink,
-  ChevronRight,
-  Boxes,
-  RotateCcw,
   ArrowUpRight,
-  SlidersHorizontal,
   Ban,
+  Boxes,
+  Cpu,
   Droplets,
+  ExternalLink,
+  Globe,
+  HardDrive,
+  Key,
+  MemoryStick,
+  Network,
+  Pencil,
+  RotateCcw,
+  Server,
+  Settings,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Terminal,
+  Trash2,
   Undo2,
+  WifiOff,
 } from 'lucide-react'
-import { cn } from '@/lib/utils'
-import { formatMemory, formatDuration, formatServerStatusLabel, ServerStatus } from '@aelion/shared'
-import { formatNodeSessionUptime } from '@/lib/node-session'
+import { toast } from 'sonner'
+import { formatDuration, formatServerStatusLabel, ServerStatus } from '@aelion/shared'
+import { api } from '@/lib/api'
+import { formatDate, formatDateTime } from '@/lib/format-date'
+import { formatError } from '@/lib/format-error'
+import { formatMemoryMiB } from '@/lib/format-memory'
 import { getNodeAllocatableDiskMb, getNodeAllocatableMemoryMb } from '@/lib/node-capacity'
-import { normalizeServersFromApi, getServerDisplayStatus, getServerDisplayStatusRaw } from '@/lib/server-normalize'
-import { buildNodeMetricStripItems } from './node-metric-strip'
+import { resolveDynamicRouteParam } from '@/lib/route-param'
+import { usePanelSubscription } from '@/lib/rpc'
+import {
+  getServerDisplayStatus,
+  getServerDisplayStatusRaw,
+  normalizeServersFromApi,
+} from '@/lib/server-normalize'
+import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/use-permission'
+import { useSessionTab } from '@/hooks/use-session-tab'
 import { EditNodeDialog } from '@/components/dialogs/edit-node-dialog'
 import { DeleteNodeDialog } from '@/components/dialogs/delete-node-dialog'
 import { NodeAuthDialog } from '@/components/dialogs/node-auth-dialog'
@@ -74,13 +56,39 @@ import { NodeRemoteConfigDialog } from '@/components/dialogs/node-remote-config-
 import { NodeMigrationDialog } from '@/components/dialogs/node-migration-dialog'
 import { NodeResourcesDialog } from '@/components/dialogs/node-resources-dialog'
 import { NodeDrainDialog, type NodeMaintenanceMode } from '@/components/dialogs/node-drain-dialog'
+import { ForbiddenState, getRequestIdFromError, isForbiddenError } from '@/components/forbidden-state'
+import { RefreshButton } from '@/components/refresh-button'
+import {
+  ActionButton,
+  EmptyView,
+  KeyValueRow,
+  PageBand,
+  Sightline,
+  SkeletonBlock,
+  StatusMark,
+  Tag,
+  type SightlineTone,
+  type StatusTone,
+} from '@/ui'
+import type { NodeApiResponse, ServerApiResponse } from '@/types'
+import { buildNodeMetricStripItems } from './node-metric-strip'
 import { NodeDrainStatusBanner } from './_components/node-drain-status-banner'
 import { NodeMetricsPanel } from './_components/node-metrics-panel'
-import { ForbiddenState, isForbiddenError, getRequestIdFromError } from '@/components/forbidden-state'
-import { NodeApiResponse, ServerApiResponse } from '@/types'
 
 type NodeData = NodeApiResponse
 type ServerData = ServerApiResponse
+
+const NODE_DETAIL_TABS = ['overview', 'hardware', 'servers', 'security'] as const
+
+const MENU_ITEM_CLASS =
+  'relative flex cursor-pointer select-none items-center gap-2 rounded-[var(--ae-radius-sm)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--ae-text-primary)] outline-none ' +
+  'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] ' +
+  'data-[highlighted]:bg-[var(--ae-bg-elevated)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45'
+
+const DANGER_ITEM_CLASS =
+  'relative flex cursor-pointer select-none items-center gap-2 rounded-[var(--ae-radius-sm)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--ae-status-fault)] outline-none ' +
+  'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] ' +
+  'data-[highlighted]:bg-[var(--ae-status-fault-soft)] data-[highlighted]:text-[var(--ae-status-fault-soft-fg)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45'
 
 function formatSpeed(mhz: number): string {
   if (mhz >= 1000) return `${(mhz / 1000).toFixed(2)} GHz`
@@ -92,17 +100,66 @@ function toUsagePercent(total?: number, available?: number): number {
   return Math.max(0, Math.min(100, ((total - available) / total) * 100))
 }
 
-const statusConfig: Record<number, { color: string; bgColor: string; label: string; variant: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
-  [ServerStatus.RUNNING]: { color: 'text-success', bgColor: 'bg-success', label: 'Running', variant: 'default' },
-  [ServerStatus.STOPPED]: { color: 'text-muted-foreground', bgColor: 'bg-muted-foreground', label: 'Stopped', variant: 'secondary' },
-  [ServerStatus.STARTING]: { color: 'text-warning', bgColor: 'bg-warning', label: 'Starting', variant: 'outline' },
-  [ServerStatus.STOPPING]: { color: 'text-warning', bgColor: 'bg-warning', label: 'Stopping', variant: 'outline' },
-  [ServerStatus.RESTARTING]: { color: 'text-warning', bgColor: 'bg-warning', label: 'Restarting', variant: 'outline' },
-  [ServerStatus.CRASHED]: { color: 'text-destructive', bgColor: 'bg-destructive', label: 'Crashed', variant: 'destructive' },
-  [ServerStatus.ERROR]: { color: 'text-destructive', bgColor: 'bg-destructive', label: 'Error', variant: 'destructive' },
+function getServerLineTone(status: number, rawStatus?: string | null): SightlineTone {
+  if (rawStatus === 'provisioning') return 'active'
+  if (status === ServerStatus.RUNNING) return 'live'
+  if (status === ServerStatus.CRASHED || status === ServerStatus.ERROR) return 'fault'
+  if (
+    status === ServerStatus.STARTING ||
+    status === ServerStatus.STOPPING ||
+    status === ServerStatus.RESTARTING
+  ) {
+    return 'warn'
+  }
+  return 'muted'
 }
 
-const NODE_DETAIL_TABS = ['overview', 'hardware', 'servers', 'security'] as const
+function getServerStatusTagTone(status: number, rawStatus?: string | null): StatusTone {
+  if (rawStatus === 'provisioning') return 'active'
+  if (status === ServerStatus.RUNNING) return 'live'
+  if (status === ServerStatus.CRASHED || status === ServerStatus.ERROR) return 'fault'
+  if (
+    status === ServerStatus.STARTING ||
+    status === ServerStatus.STOPPING ||
+    status === ServerStatus.RESTARTING
+  ) {
+    return 'warn'
+  }
+  return 'neutral'
+}
+
+function SurfaceSection({
+  title,
+  description,
+  icon,
+  children,
+}: {
+  title: string
+  description?: string
+  icon?: React.ReactNode
+  children: React.ReactNode
+}) {
+  return (
+    <section className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <div className="border-b border-[var(--ae-border-subtle)] px-5 py-3.5">
+        <div className="flex items-center gap-2">
+          {icon ? (
+            <span className="inline-flex text-[var(--ae-text-muted)]" aria-hidden="true">
+              {icon}
+            </span>
+          ) : null}
+          <h2 className="text-[0.9375rem] font-medium leading-5 text-[var(--ae-text-primary)]">
+            {title}
+          </h2>
+        </div>
+        {description ? (
+          <p className="mt-0.5 text-[0.75rem] text-[var(--ae-text-muted)]">{description}</p>
+        ) : null}
+      </div>
+      <div className="px-5 py-4">{children}</div>
+    </section>
+  )
+}
 
 function NodeDetailContent() {
   const params = useParams<{ id: string }>()
@@ -112,11 +169,10 @@ function NodeDetailContent() {
   const router = useRouter()
   const queryClient = useQueryClient()
   const { checkPermission } = usePermission()
-  
+
   const canUpdate = checkPermission('nodes.update')
   const canDelete = checkPermission('nodes.delete')
-  
-  // Dialog states
+
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
@@ -139,7 +195,7 @@ function NodeDetailContent() {
       void queryClient.invalidateQueries({ queryKey: ['nodes'] })
     },
     onError: (err) => {
-      toast.error(getApiErrorMessage(err, 'Failed to undrain node'))
+      toast.error(formatError(err, 'Failed to undrain node'))
     },
   })
 
@@ -159,7 +215,7 @@ function NodeDetailContent() {
     queryFn: async () => {
       const response = await api.get('/api/servers')
       const allServers = response.data.data as ServerData[]
-      return normalizeServersFromApi(allServers.filter(s => s.nodeId === id))
+      return normalizeServersFromApi(allServers.filter((s) => s.nodeId === id))
     },
   })
 
@@ -195,7 +251,6 @@ function NodeDetailContent() {
     },
   )
 
-  // Calculate resource usage against allocatable capacity (not host RAM)
   const resourceUsage = useMemo(() => {
     if (!node) return { cpu: 0, memory: 0, disk: 0 }
     const { resources, allocatedResources } = node
@@ -211,7 +266,6 @@ function NodeDetailContent() {
     }
   }, [node])
 
-  // Server stats
   const serverStats = useMemo(() => {
     return {
       total: servers.length,
@@ -226,13 +280,15 @@ function NodeDetailContent() {
     }
   }, [servers])
 
-  const liveMemoryUsage = useMemo(() => {
-    return toUsagePercent(node?.hardware?.memory?.total, node?.hardware?.memory?.available)
-  }, [node?.hardware?.memory?.available, node?.hardware?.memory?.total])
+  const liveMemoryUsage = useMemo(
+    () => toUsagePercent(node?.hardware?.memory?.total, node?.hardware?.memory?.available),
+    [node?.hardware?.memory?.available, node?.hardware?.memory?.total],
+  )
 
-  const liveDiskUsage = useMemo(() => {
-    return toUsagePercent(node?.hardware?.storage?.total, node?.hardware?.storage?.available)
-  }, [node?.hardware?.storage?.available, node?.hardware?.storage?.total])
+  const liveDiskUsage = useMemo(
+    () => toUsagePercent(node?.hardware?.storage?.total, node?.hardware?.storage?.available),
+    [node?.hardware?.storage?.available, node?.hardware?.storage?.total],
+  )
 
   const metricStripItems = useMemo(() => {
     if (!node) return []
@@ -253,10 +309,14 @@ function NodeDetailContent() {
     if (isForbiddenError(error)) {
       return (
         <div className="space-y-4">
-          <Button variant="ghost" size="sm" onClick={() => router.back()}>
-            <ArrowLeft className="h-4 w-4 mr-2" />
+          <ActionButton
+            variant="ghost"
+            size="sm"
+            onClick={() => router.back()}
+            leadingIcon={<ArrowLeft size={16} strokeWidth={1.5} />}
+          >
             Back
-          </Button>
+          </ActionButton>
           <ForbiddenState
             resource="Node"
             requestId={getRequestIdFromError(error)}
@@ -268,20 +328,21 @@ function NodeDetailContent() {
 
     return (
       <div className="space-y-4">
-        <Button variant="ghost" size="sm" onClick={() => router.back()}>
-          <ArrowLeft className="h-4 w-4 mr-2" />
+        <ActionButton
+          variant="ghost"
+          size="sm"
+          onClick={() => router.back()}
+          leadingIcon={<ArrowLeft size={16} strokeWidth={1.5} />}
+        >
           Back
-        </Button>
-        <PanelShell>
-          <PanelBody>
-            <PanelEmpty
-              title="Failed to load node details"
-              action={
-                <RefreshButton onRefresh={() => refetch()} isRefreshing={isFetching} label="Retry" />
-              }
-            />
-          </PanelBody>
-        </PanelShell>
+        </ActionButton>
+        <EmptyView
+          title="Failed to load node details"
+          description={formatError(error, 'Unable to load node details')}
+          action={
+            <RefreshButton onRefresh={() => refetch()} isRefreshing={isFetching} label="Retry" />
+          }
+        />
       </div>
     )
   }
@@ -289,147 +350,161 @@ function NodeDetailContent() {
   if (!node) {
     return (
       <div className="space-y-4">
-        <Button variant="ghost" size="sm" onClick={() => router.back()}>
-          <ArrowLeft className="h-4 w-4 mr-2" />
+        <ActionButton
+          variant="ghost"
+          size="sm"
+          onClick={() => router.back()}
+          leadingIcon={<ArrowLeft size={16} strokeWidth={1.5} />}
+        >
           Back
-        </Button>
-        <PanelShell>
-          <PanelBody>
-            <PanelEmpty title="Node not found" />
-          </PanelBody>
-        </PanelShell>
+        </ActionButton>
+        <EmptyView title="Node not found" />
       </div>
     )
   }
 
   const authStatus = node.isRegistered
-    ? node.isLocked ? 'locked' : 'registered'
+    ? node.isLocked
+      ? 'locked'
+      : 'registered'
     : 'unregistered'
+
+  const tabItems = [
+    { value: 'overview', label: 'Overview' },
+    { value: 'hardware', label: 'Hardware' },
+    { value: 'servers', label: `Servers (${servers.length})` },
+    { value: 'security', label: 'Security' },
+  ] as const
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-col gap-4">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Link href="/nodes" className="hover:text-foreground transition-colors">
-            Nodes
-          </Link>
-          <ChevronRight className="h-4 w-4" />
-          <span className="text-foreground">{node.name}</span>
-        </div>
-        
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-          <div className="flex items-start gap-4">
-            {/* Status Icon */}
-            <div className={cn(
-              "flex items-center justify-center h-14 w-14 rounded-xl",
-              node.isConnected 
-                ? "bg-success/10 text-success" 
-                : "bg-muted text-muted-foreground"
-            )}>
-              {node.isConnected ? (
-                <Wifi className="h-7 w-7" />
-              ) : (
-                <WifiOff className="h-7 w-7" />
-              )}
-            </div>
-            
-            <div>
-              <div className="flex items-center gap-3 flex-wrap">
-                <h1 className="text-xl font-semibold tracking-tight">{node.name}</h1>
-                <Badge variant={node.isConnected ? 'default' : 'secondary'}>
-                  {node.isConnected ? 'Connected' : 'Offline'}
-                </Badge>
-                {(node.isDraining || node.liveStatus === 'maintenance') && (
-                  <Badge
-                    variant="outline"
-                    className="border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300"
-                  >
-                    Draining
-                  </Badge>
-                )}
-                {authStatus === 'locked' && (
-                  <Badge variant="destructive">Locked</Badge>
-                )}
-              </div>
-              <div className="flex items-center gap-3 mt-1 text-sm text-muted-foreground">
-                <span className="flex items-center gap-1">
-                  <Globe className="h-3.5 w-3.5" />
-                  {node.hostname}
-                </span>
-                {node.location && (
-                  <span>· {node.location}</span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <RefreshButton
-              iconOnly
-              onRefresh={() => refetch()}
+      <PageBand
+        breadcrumbs={[
+          { label: 'Nodes', href: '/nodes' },
+          { label: node.name },
+        ]}
+        title={node.name}
+        meta={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <StatusMark
+              variant="tag"
+              tone={node.isConnected ? 'live' : 'neutral'}
+              label={node.isConnected ? 'Connected' : 'Offline'}
             />
-            
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline">
-                  <Settings className="h-4 w-4 mr-2" />
-                  Actions
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-52">
-                <DropdownMenuItem onClick={() => setResourcesOpen(true)} disabled={!canUpdate}>
-                  <SlidersHorizontal className="h-4 w-4 mr-2" />
-                  Resource Limits
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setMaintenanceMode('cordon')} disabled={!canUpdate}>
-                  <Ban className="h-4 w-4 mr-2" />
-                  Cordon Node
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setMaintenanceMode('drain')} disabled={!canUpdate}>
-                  <Droplets className="h-4 w-4 mr-2" />
-                  Drain (Evacuate)
-                </DropdownMenuItem>
-                {(node.isDraining || node.liveStatus === 'maintenance') && (
-                  <DropdownMenuItem
-                    onClick={() => undrainMutation.mutate()}
-                    disabled={!canUpdate || undrainMutation.isPending}
-                  >
-                    <Undo2 className="h-4 w-4 mr-2" />
-                    Undrain Node
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setAuthOpen(true)}>
-                  <Key className="h-4 w-4 mr-2" />
-                  Authentication
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setConfigOpen(true)} disabled={!node.isConnected}>
-                  <Terminal className="h-4 w-4 mr-2" />
-                  Remote Config
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setMigrationOpen(true)}>
-                  <RotateCcw className="h-4 w-4 mr-2" />
-                  Machine Migration
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setEditOpen(true)} disabled={!canUpdate}>
-                  <Pencil className="h-4 w-4 mr-2" />
-                  Edit Node
-                </DropdownMenuItem>
-                <DropdownMenuItem 
-                  onClick={() => setDeleteOpen(true)} 
-                  disabled={!canDelete}
-                  className="text-destructive focus:text-destructive"
-                >
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  Delete Node
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {node.isDraining || node.liveStatus === 'maintenance' ? (
+              <StatusMark variant="tag" tone="warn" label="Draining" />
+            ) : null}
+            {authStatus === 'locked' ? (
+              <StatusMark variant="tag" tone="fault" label="Locked" />
+            ) : null}
           </div>
-        </div>
-      </div>
+        }
+        description={
+          <span className="inline-flex flex-wrap items-center gap-1.5 font-mono text-[0.8125rem] text-[var(--ae-text-muted)]">
+            <Globe size={14} strokeWidth={1.5} aria-hidden="true" />
+            <span>{node.hostname}</span>
+            {node.location ? <span>· {node.location}</span> : null}
+          </span>
+        }
+        actions={
+          <div className="flex items-center gap-2">
+            <RefreshButton iconOnly onRefresh={() => refetch()} isRefreshing={isFetching} />
+
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild>
+                <ActionButton
+                  variant="outline"
+                  size="md"
+                  leadingIcon={<Settings size={15} strokeWidth={1.5} />}
+                >
+                  Actions
+                </ActionButton>
+              </DropdownMenu.Trigger>
+
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content
+                  align="end"
+                  sideOffset={4}
+                  className="z-50 w-52 overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-1 text-[var(--ae-text-primary)] shadow-md"
+                >
+                  <DropdownMenu.Item
+                    onSelect={() => setResourcesOpen(true)}
+                    disabled={!canUpdate}
+                    className={MENU_ITEM_CLASS}
+                  >
+                    <SlidersHorizontal size={14} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
+                    Resource limits
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    onSelect={() => setMaintenanceMode('cordon')}
+                    disabled={!canUpdate}
+                    className={MENU_ITEM_CLASS}
+                  >
+                    <Ban size={14} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
+                    Cordon node
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    onSelect={() => setMaintenanceMode('drain')}
+                    disabled={!canUpdate}
+                    className={MENU_ITEM_CLASS}
+                  >
+                    <Droplets size={14} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
+                    Drain (evacuate)
+                  </DropdownMenu.Item>
+                  {node.isDraining || node.liveStatus === 'maintenance' ? (
+                    <DropdownMenu.Item
+                      onSelect={() => undrainMutation.mutate()}
+                      disabled={!canUpdate || undrainMutation.isPending}
+                      className={MENU_ITEM_CLASS}
+                    >
+                      <Undo2 size={14} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
+                      Undrain node
+                    </DropdownMenu.Item>
+                  ) : null}
+
+                  <DropdownMenu.Separator className="my-1 h-px bg-[var(--ae-border-subtle)]" />
+
+                  <DropdownMenu.Item onSelect={() => setAuthOpen(true)} className={MENU_ITEM_CLASS}>
+                    <Key size={14} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
+                    Authentication
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    onSelect={() => setConfigOpen(true)}
+                    disabled={!node.isConnected}
+                    className={MENU_ITEM_CLASS}
+                  >
+                    <Terminal size={14} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
+                    Remote config
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item onSelect={() => setMigrationOpen(true)} className={MENU_ITEM_CLASS}>
+                    <RotateCcw size={14} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
+                    Machine migration
+                  </DropdownMenu.Item>
+
+                  <DropdownMenu.Separator className="my-1 h-px bg-[var(--ae-border-subtle)]" />
+
+                  <DropdownMenu.Item
+                    onSelect={() => setEditOpen(true)}
+                    disabled={!canUpdate}
+                    className={MENU_ITEM_CLASS}
+                  >
+                    <Pencil size={14} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
+                    Edit node
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    onSelect={() => setDeleteOpen(true)}
+                    disabled={!canDelete}
+                    className={DANGER_ITEM_CLASS}
+                  >
+                    <Trash2 size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+                    Delete node
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+          </div>
+        }
+      />
 
       <NodeDrainStatusBanner
         nodeId={id}
@@ -437,598 +512,539 @@ function NodeDetailContent() {
         onOpenDrainDialog={() => setMaintenanceMode('drain')}
       />
 
-      <MetricStrip items={metricStripItems} />
+      {/* Tabular metric strip */}
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-border-subtle)] sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        {metricStripItems.map((item) => {
+          const Icon = item.icon
+          const toneClass =
+            item.tone === 'warning'
+              ? 'text-[var(--ae-status-warn)]'
+              : item.tone === 'destructive'
+                ? 'text-[var(--ae-status-fault)]'
+                : item.tone === 'success'
+                  ? 'text-[var(--ae-status-live)]'
+                  : 'text-[var(--ae-text-primary)]'
+          return (
+            <div
+              key={item.key}
+              className="flex items-start justify-between gap-2 bg-[var(--ae-bg-surface)] px-4 py-3"
+            >
+              <div className="min-w-0">
+                <dd className={cn('truncate font-mono text-[1rem] font-medium tabular-nums', toneClass)}>
+                  {item.value}
+                </dd>
+                <dt className="mt-0.5 truncate text-[0.75rem] text-[var(--ae-text-muted)]">
+                  {item.label}
+                </dt>
+              </div>
+              <Icon size={15} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
+            </div>
+          )
+        })}
+      </dl>
 
-      {/* Main Content Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="hardware">Hardware</TabsTrigger>
-          <TabsTrigger value="servers">Servers ({servers.length})</TabsTrigger>
-          <TabsTrigger value="security">Security</TabsTrigger>
-        </TabsList>
+      {/* Main Content Tabs with 1px baseline hairline + flush hover-expanding Sightline */}
+      <TabsPrimitive.Root value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+        <TabsPrimitive.List className="flex items-center gap-5 overflow-x-auto border-b border-[var(--ae-border-subtle)]">
+          {tabItems.map((tab) => {
+            const active = activeTab === tab.value
+            return (
+              <TabsPrimitive.Trigger
+                key={tab.value}
+                value={tab.value}
+                className={cn(
+                  'ae-sightline-host ae-hit-target relative pb-2.5 pt-1 text-[0.875rem] font-medium whitespace-nowrap outline-none',
+                  'transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                  active
+                    ? 'text-[var(--ae-text-primary)]'
+                    : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
+                )}
+              >
+                {tab.label}
+                {active ? (
+                  <span className="pointer-events-none absolute inset-x-0 bottom-[-1px] flex justify-center">
+                    <Sightline orientation="horizontal" tone="accent" />
+                  </span>
+                ) : null}
+              </TabsPrimitive.Trigger>
+            )
+          })}
+        </TabsPrimitive.List>
 
         {/* Overview Tab */}
-        <TabsContent value="overview" className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            {/* Resource Allocation */}
-            <PanelShell>
-              <PanelToolbar>
-                <div>
-                  <p className="text-sm font-medium">Resource Allocation</p>
-                  <p className="text-xs text-muted-foreground">How much of this node&apos;s capacity is in use</p>
-                </div>
-              </PanelToolbar>
-              <PanelBody className="space-y-4">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-sm">
-                    <div className="flex items-center gap-2">
-                      <Cpu className="h-4 w-4 text-muted-foreground" />
-                      <span>CPU Cores</span>
-                    </div>
-                    <span className="font-medium">
-                      {Math.max(0, node.allocatedResources.cpu)} / {node.resources.cpu}
-                    </span>
-                  </div>
-                  <Progress value={resourceUsage.cpu} className="h-1.5" />
-                </div>
+        <TabsPrimitive.Content value="overview" className="space-y-4 outline-none">
+          <NodeMetricsPanel nodeId={id} node={node} />
 
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-sm">
-                    <div className="flex items-center gap-2">
-                      <MemoryStick className="h-4 w-4 text-muted-foreground" />
-                      <span>Memory</span>
-                    </div>
-                    <span className="font-medium">
-                      {formatMemory(node.allocatedResources.memory)} / {formatMemory(getNodeAllocatableMemoryMb(node))}
-                    </span>
-                  </div>
-                  <Progress value={resourceUsage.memory} className="h-1.5" />
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-sm">
-                    <div className="flex items-center gap-2">
-                      <HardDrive className="h-4 w-4 text-muted-foreground" />
-                      <span>Disk Space</span>
-                    </div>
-                    <span className="font-medium">
-                      {formatMemory(node.allocatedResources.disk)} / {formatMemory(getNodeAllocatableDiskMb(node))}
-                    </span>
-                  </div>
-                  <Progress value={resourceUsage.disk} className="h-1.5" />
-                </div>
-              </PanelBody>
-            </PanelShell>
-
-            {/* Node Info */}
-            <PanelShell>
-              <PanelToolbar>
-                <div>
-                  <p className="text-sm font-medium">Node Information</p>
-                  <p className="text-xs text-muted-foreground">Configuration and metadata</p>
-                </div>
-              </PanelToolbar>
-              <PanelBody>
-                <dl className="space-y-2.5 text-sm">
-                  <div className="flex justify-between">
-                    <dt className="text-muted-foreground">Node ID</dt>
-                    <dd className="font-mono text-xs">{node.id}</dd>
-                  </div>
-                  <Separator />
-                  <div className="flex justify-between">
-                    <dt className="text-muted-foreground">Hostname</dt>
-                    <dd>{node.hostname}</dd>
-                  </div>
-                  <Separator />
-                  <div className="flex justify-between">
-                    <dt className="text-muted-foreground">Location</dt>
-                    <dd>{node.location || 'Not specified'}</dd>
-                  </div>
-                  <Separator />
-                  <div className="flex justify-between">
-                    <dt className="text-muted-foreground">Created</dt>
-                    <dd>{new Date(node.createdAt).toLocaleDateString()}</dd>
-                  </div>
-                  <Separator />
-                  <div className="flex justify-between items-start gap-4">
-                    <dt className="text-muted-foreground">SFTP</dt>
-                    <dd className="text-right">
-                      {node.sftp ? (
-                        <div className="space-y-0.5">
-                          <div>
-                            {node.sftp.enabled
-                              ? node.sftp.listening
-                                ? `Listening on ${node.sftp.port}`
-                                : `Enabled, not listening (${node.sftp.port})`
-                              : 'Disabled on daemon'}
-                          </div>
-                          {node.sftp.fingerprint ? (
-                            <code className="block max-w-[220px] truncate text-[10px] text-muted-foreground">
-                              {node.sftp.fingerprint}
-                            </code>
-                          ) : null}
-                        </div>
-                      ) : (
-                        'No heartbeat yet'
-                      )}
-                    </dd>
-                  </div>
-                  {node.tags.length > 0 && (
-                    <>
-                      <Separator />
-                      <div className="flex justify-between items-start">
-                        <dt className="text-muted-foreground">Tags</dt>
-                        <dd className="flex flex-wrap gap-1 justify-end">
-                          {node.tags.map((tag) => (
-                            <Badge key={tag} variant="secondary" className="text-xs">
-                              {tag}
-                            </Badge>
-                          ))}
-                        </dd>
+          <SurfaceSection
+            title="Node information"
+            description="Configuration and metadata"
+          >
+            <div>
+              <KeyValueRow label="Node ID" value={node.id} mono copyValue={node.id} />
+              <KeyValueRow label="Hostname" value={node.hostname} mono />
+              <KeyValueRow label="Location" value={node.location || 'Not specified'} />
+              <KeyValueRow label="Created" value={formatDate(node.createdAt)} mono />
+              <KeyValueRow
+                label="SFTP"
+                value={
+                  node.sftp ? (
+                    <div className="space-y-0.5 text-right">
+                      <div>
+                        {node.sftp.enabled
+                          ? node.sftp.listening
+                            ? `Listening on ${node.sftp.port}`
+                            : `Enabled, not listening (${node.sftp.port})`
+                          : 'Disabled on daemon'}
                       </div>
-                    </>
-                  )}
-                </dl>
-              </PanelBody>
-            </PanelShell>
-          </div>
-
-          <NodeMetricsPanel nodeId={id} />
-
-        </TabsContent>
+                      {node.sftp.fingerprint ? (
+                        <code className="block max-w-[240px] truncate font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
+                          {node.sftp.fingerprint}
+                        </code>
+                      ) : null}
+                    </div>
+                  ) : (
+                    'No heartbeat yet'
+                  )
+                }
+              />
+              {node.tags.length > 0 ? (
+                <KeyValueRow
+                  label="Tags"
+                  value={
+                    <span className="flex flex-wrap justify-end gap-1">
+                      {node.tags.map((tag) => (
+                        <Tag key={tag} tone="neutral">
+                          {tag}
+                        </Tag>
+                      ))}
+                    </span>
+                  }
+                />
+              ) : null}
+            </div>
+          </SurfaceSection>
+        </TabsPrimitive.Content>
 
         {/* Hardware Tab */}
-        <TabsContent value="hardware" className="space-y-4">
+        <TabsPrimitive.Content value="hardware" className="space-y-4 outline-none">
           {!node.hardware ? (
-            <PanelShell>
-              <PanelBody>
-                <PanelEmpty
-                  icon={WifiOff}
-                  title="Hardware information unavailable"
-                  description={
-                    node.isConnected
-                      ? 'Waiting for daemon to report hardware data...'
-                      : 'Connect the daemon to see hardware details.'
-                  }
-                />
-              </PanelBody>
-            </PanelShell>
+            <EmptyView
+              icon={WifiOff}
+              title="Hardware information unavailable"
+              description={
+                node.isConnected
+                  ? 'Waiting for daemon to report hardware data'
+                  : 'Connect the daemon to see hardware details'
+              }
+            />
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
-              {/* CPU Info */}
-              <PanelShell>
-                <PanelToolbar>
-                  <p className="flex items-center gap-2 text-sm font-medium">
-                    <Cpu className="h-4 w-4" />
-                    Processor
-                  </p>
-                </PanelToolbar>
-                <PanelBody>
-                  <dl className="space-y-2.5 text-sm">
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Model</dt>
-                      <dd className="text-right max-w-[60%] truncate" title={node.hardware.cpu?.model}>
-                        {node.hardware.cpu?.model || 'Unknown'}
-                      </dd>
-                    </div>
-                    <Separator />
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Cores</dt>
-                      <dd>{node.hardware.cpu?.cores || 'N/A'}</dd>
-                    </div>
-                    <Separator />
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Threads</dt>
-                      <dd>{node.hardware.cpu?.threads || 'N/A'}</dd>
-                    </div>
-                    <Separator />
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Base Speed</dt>
-                      <dd>{node.hardware.cpu?.speed ? formatSpeed(node.hardware.cpu.speed) : 'N/A'}</dd>
-                    </div>
-                    <Separator />
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Architecture</dt>
-                      <dd>{node.hardware.cpu?.architecture || 'N/A'}</dd>
-                    </div>
-                  </dl>
-                </PanelBody>
-              </PanelShell>
-
-              {/* Memory Info */}
-              <PanelShell>
-                <PanelToolbar>
-                  <p className="flex items-center gap-2 text-sm font-medium">
-                    <MemoryStick className="h-4 w-4" />
-                    Memory
-                  </p>
-                </PanelToolbar>
-                <PanelBody>
-                  <dl className="space-y-2.5 text-sm">
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Total RAM</dt>
-                      <dd>{node.hardware.memory?.total ? formatMemory(node.hardware.memory.total) : 'N/A'}</dd>
-                    </div>
-                    <Separator />
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Available</dt>
-                      <dd>{node.hardware.memory?.available ? formatMemory(node.hardware.memory.available) : 'N/A'}</dd>
-                    </div>
-                    <Separator />
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Used</dt>
-                      <dd>
-                        {node.hardware.memory?.total && node.hardware.memory?.available
-                          ? formatMemory(node.hardware.memory.total - node.hardware.memory.available)
-                          : 'N/A'}
-                      </dd>
-                    </div>
-                    <Separator />
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Usage</dt>
-                      <dd>
-                        {node.hardware.memory?.total && node.hardware.memory?.available
-                          ? `${Math.round(((node.hardware.memory.total - node.hardware.memory.available) / node.hardware.memory.total) * 100)}%`
-                          : 'N/A'}
-                      </dd>
-                    </div>
-                    {node.hardware.memory?.type && (
-                      <>
-                        <Separator />
-                        <div className="flex justify-between">
-                          <dt className="text-muted-foreground">Type</dt>
-                          <dd>{node.hardware.memory.type}</dd>
-                        </div>
-                      </>
-                    )}
-                  </dl>
-                </PanelBody>
-              </PanelShell>
-
-              {/* Storage Info */}
-              <PanelShell>
-                <PanelToolbar>
-                  <p className="flex items-center gap-2 text-sm font-medium">
-                    <HardDrive className="h-4 w-4" />
-                    Storage
-                  </p>
-                </PanelToolbar>
-                <PanelBody>
-                  <dl className="space-y-2.5 text-sm">
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Total Space</dt>
-                      <dd>{node.hardware.storage?.total ? formatMemory(node.hardware.storage.total) : 'N/A'}</dd>
-                    </div>
-                    <Separator />
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Available</dt>
-                      <dd>{node.hardware.storage?.available ? formatMemory(node.hardware.storage.available) : 'N/A'}</dd>
-                    </div>
-                    <Separator />
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Used</dt>
-                      <dd>
-                        {node.hardware.storage?.total && node.hardware.storage?.available
-                          ? formatMemory(node.hardware.storage.total - node.hardware.storage.available)
-                          : 'N/A'}
-                      </dd>
-                    </div>
-                    {node.hardware.storage?.path && (
-                      <>
-                        <Separator />
-                        <div className="flex justify-between">
-                          <dt className="text-muted-foreground">Data Path</dt>
-                          <dd className="font-mono text-xs truncate max-w-[200px]" title={node.hardware.storage.path}>
-                            {node.hardware.storage.path}
-                          </dd>
-                        </div>
-                      </>
-                    )}
-                    {node.hardware.storage?.type && (
-                      <>
-                        <Separator />
-                        <div className="flex justify-between">
-                          <dt className="text-muted-foreground">Type</dt>
-                          <dd>{node.hardware.storage.type}</dd>
-                        </div>
-                      </>
-                    )}
-                  </dl>
-                </PanelBody>
-              </PanelShell>
-
-              {/* System Info */}
-              <PanelShell>
-                <PanelToolbar>
-                  <p className="flex items-center gap-2 text-sm font-medium">
-                    <Globe className="h-4 w-4" />
-                    System
-                  </p>
-                </PanelToolbar>
-                <PanelBody>
-                  <dl className="space-y-2.5 text-sm">
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Operating System</dt>
-                      <dd className="text-right max-w-[60%] truncate" title={node.hardware.system?.os}>
-                        {node.hardware.system?.os || 'N/A'}
-                      </dd>
-                    </div>
-                    <Separator />
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Hostname</dt>
-                      <dd>{node.hardware.system?.hostname || node.hostname}</dd>
-                    </div>
-                    {node.hardware.system?.kernel && (
-                      <>
-                        <Separator />
-                        <div className="flex justify-between">
-                          <dt className="text-muted-foreground">Kernel</dt>
-                          <dd className="font-mono text-xs">{node.hardware.system.kernel}</dd>
-                        </div>
-                      </>
-                    )}
-                    <Separator />
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">System Uptime</dt>
-                      <dd>
-                        {node.hardware.system?.uptime 
-                          ? formatDuration(node.hardware.system.uptime)
-                          : 'N/A'}
-                      </dd>
-                    </div>
-                    {node.hardware.detectedAt && (
-                      <>
-                        <Separator />
-                        <div className="flex justify-between">
-                          <dt className="text-muted-foreground">Last Updated</dt>
-                          <dd>{new Date(node.hardware.detectedAt).toLocaleString()}</dd>
-                        </div>
-                      </>
-                    )}
-                  </dl>
-                </PanelBody>
-              </PanelShell>
-
-              {/* Network Interfaces */}
-              {node.hardware.network?.interfaces && node.hardware.network.interfaces.length > 0 && (
-                <PanelShell>
-                  <PanelToolbar>
-                    <p className="flex items-center gap-2 text-sm font-medium">
-                      <Network className="h-4 w-4" />
-                      Network Interfaces
-                    </p>
-                  </PanelToolbar>
-                  <PanelBody>
-                    <div className="space-y-2">
-                      {node.hardware.network.interfaces
-                        .filter(iface => !iface.isInternal)
-                        .map((iface, idx) => (
-                          <div key={idx} className="flex items-center justify-between rounded-md border border-border/70 bg-muted/30 p-2">
-                            <div>
-                              <p className="font-medium text-sm">{iface.name}</p>
-                              <p className="text-xs text-muted-foreground font-mono">{iface.ip}</p>
-                            </div>
-                            {iface.mac && (
-                              <p className="text-xs text-muted-foreground font-mono">{iface.mac}</p>
-                            )}
-                          </div>
-                        ))}
-                    </div>
-                  </PanelBody>
-                </PanelShell>
-              )}
-
-              {/* Java Installations */}
-              {node.hardware.java && node.hardware.java.length > 0 && (
-                <PanelShell>
-                  <PanelToolbar>
-                    <p className="flex items-center gap-2 text-sm font-medium">
-                      <Boxes className="h-4 w-4" />
-                      Java Installations
-                    </p>
-                  </PanelToolbar>
-                  <PanelBody>
-                    <div className="space-y-2">
-                      {node.hardware.java.map((java, idx) => (
-                        <div key={idx} className="flex items-center justify-between rounded-md border border-border/70 bg-muted/30 p-2">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <p className="font-medium text-sm">Java {java.version}</p>
-                              {java.isDefault && (
-                                <Badge variant="secondary" className="text-xs">Default</Badge>
-                              )}
-                            </div>
-                            <p className="text-xs text-muted-foreground">{java.vendor}</p>
-                          </div>
-                          <p className="text-xs text-muted-foreground font-mono truncate max-w-[200px]" title={java.path}>
-                            {java.path}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  </PanelBody>
-                </PanelShell>
-              )}
-            </div>
-          )}
-        </TabsContent>
-
-        {/* Servers Tab */}
-        <TabsContent value="servers" className="space-y-4">
-          {servers.length === 0 ? (
-            <PanelShell>
-              <PanelBody>
-                <PanelEmpty
-                  icon={Server}
-                  title="No servers on this node yet"
-                  action={
-                    <Button size="sm" asChild>
-                      <Link href="/servers">
-                        Create Server
-                        <ArrowUpRight className="h-4 w-4 ml-2" />
-                      </Link>
-                    </Button>
-                  }
+              <SurfaceSection title="Processor" icon={<Cpu size={16} strokeWidth={1.5} />}>
+                <KeyValueRow label="Model" value={node.hardware.cpu?.model || 'Unknown'} />
+                <KeyValueRow label="Cores" value={node.hardware.cpu?.cores ?? 'N/A'} mono />
+                <KeyValueRow label="Threads" value={node.hardware.cpu?.threads ?? 'N/A'} mono />
+                <KeyValueRow
+                  label="Base speed"
+                  value={node.hardware.cpu?.speed ? formatSpeed(node.hardware.cpu.speed) : 'N/A'}
+                  mono
                 />
-              </PanelBody>
-            </PanelShell>
-          ) : (
-            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-              {servers.map((server) => {
-                const displayStatus = getServerDisplayStatus(server)
-                const displayRaw = getServerDisplayStatusRaw(server)
-                const config = statusConfig[displayStatus] ?? { color: 'text-muted-foreground', bgColor: 'bg-muted-foreground', label: 'Offline', variant: 'secondary' as const }
-                return (
-                  <PanelShell key={server.id} className="transition-colors hover:bg-muted/20">
-                    <PanelBody className="py-2.5">
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-center gap-2.5">
-                          <div className={cn(
-                            "h-8 w-8 rounded-md flex items-center justify-center",
-                            displayStatus === ServerStatus.RUNNING ? "bg-success/10" : "bg-muted"
-                          )}>
-                            <Server className={cn("h-4 w-4", config.color)} />
-                          </div>
-                          <div>
-                            <h3 className="text-sm font-medium">{server.name}</h3>
-                            <p className="text-xs text-muted-foreground">
-                              Port {server.port}
+                <KeyValueRow
+                  label="Architecture"
+                  value={node.hardware.cpu?.architecture || 'N/A'}
+                  mono
+                />
+              </SurfaceSection>
+
+              <SurfaceSection title="Memory" icon={<MemoryStick size={16} strokeWidth={1.5} />}>
+                <KeyValueRow
+                  label="Total RAM"
+                  value={
+                    node.hardware.memory?.total
+                      ? formatMemoryMiB(node.hardware.memory.total)
+                      : 'N/A'
+                  }
+                  mono
+                />
+                <KeyValueRow
+                  label="Available"
+                  value={
+                    node.hardware.memory?.available
+                      ? formatMemoryMiB(node.hardware.memory.available)
+                      : 'N/A'
+                  }
+                  mono
+                />
+                <KeyValueRow
+                  label="Used"
+                  value={
+                    node.hardware.memory?.total && node.hardware.memory?.available
+                      ? formatMemoryMiB(node.hardware.memory.total - node.hardware.memory.available)
+                      : 'N/A'
+                  }
+                  mono
+                />
+                <KeyValueRow
+                  label="Usage"
+                  value={
+                    node.hardware.memory?.total && node.hardware.memory?.available
+                      ? `${Math.round(((node.hardware.memory.total - node.hardware.memory.available) / node.hardware.memory.total) * 100)}%`
+                      : 'N/A'
+                  }
+                  mono
+                />
+                {node.hardware.memory?.type ? (
+                  <KeyValueRow label="Type" value={node.hardware.memory.type} />
+                ) : null}
+              </SurfaceSection>
+
+              <SurfaceSection title="Storage" icon={<HardDrive size={16} strokeWidth={1.5} />}>
+                <KeyValueRow
+                  label="Total space"
+                  value={
+                    node.hardware.storage?.total
+                      ? formatMemoryMiB(node.hardware.storage.total)
+                      : 'N/A'
+                  }
+                  mono
+                />
+                <KeyValueRow
+                  label="Available"
+                  value={
+                    node.hardware.storage?.available
+                      ? formatMemoryMiB(node.hardware.storage.available)
+                      : 'N/A'
+                  }
+                  mono
+                />
+                <KeyValueRow
+                  label="Used"
+                  value={
+                    node.hardware.storage?.total && node.hardware.storage?.available
+                      ? formatMemoryMiB(node.hardware.storage.total - node.hardware.storage.available)
+                      : 'N/A'
+                  }
+                  mono
+                />
+                {node.hardware.storage?.path ? (
+                  <KeyValueRow label="Data path" value={node.hardware.storage.path} mono />
+                ) : null}
+                {node.hardware.storage?.type ? (
+                  <KeyValueRow label="Type" value={node.hardware.storage.type} />
+                ) : null}
+              </SurfaceSection>
+
+              <SurfaceSection title="System" icon={<Globe size={16} strokeWidth={1.5} />}>
+                <KeyValueRow label="Operating system" value={node.hardware.system?.os || 'N/A'} />
+                <KeyValueRow
+                  label="Hostname"
+                  value={node.hardware.system?.hostname || node.hostname}
+                  mono
+                />
+                {node.hardware.system?.kernel ? (
+                  <KeyValueRow label="Kernel" value={node.hardware.system.kernel} mono />
+                ) : null}
+                <KeyValueRow
+                  label="System uptime"
+                  value={
+                    node.hardware.system?.uptime
+                      ? formatDuration(node.hardware.system.uptime)
+                      : 'N/A'
+                  }
+                  mono
+                />
+                {node.hardware.detectedAt ? (
+                  <KeyValueRow
+                    label="Last updated"
+                    value={formatDateTime(node.hardware.detectedAt)}
+                    mono
+                  />
+                ) : null}
+              </SurfaceSection>
+
+              {node.hardware.network?.interfaces && node.hardware.network.interfaces.length > 0 ? (
+                <SurfaceSection
+                  title="Network interfaces"
+                  icon={<Network size={16} strokeWidth={1.5} />}
+                >
+                  <div className="space-y-2">
+                    {node.hardware.network.interfaces
+                      .filter((iface) => !iface.isInternal)
+                      .map((iface, idx) => (
+                        <div
+                          key={`${iface.name}-${idx}`}
+                          className="flex items-center justify-between gap-3 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                              {iface.name}
+                            </p>
+                            <p className="font-mono text-[0.75rem] text-[var(--ae-text-secondary)]">
+                              {iface.ip}
                             </p>
                           </div>
+                          {iface.mac ? (
+                            <p className="font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
+                              {iface.mac}
+                            </p>
+                          ) : null}
                         </div>
-                        <Badge variant={displayRaw === 'provisioning' ? 'outline' : config.variant}>
-                          {formatServerStatusLabel(displayRaw ?? displayStatus)}
-                        </Badge>
-                      </div>
-                      
-                      <div className="mt-3 flex items-center justify-between text-sm">
-                        <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                          <span>{server.onlinePlayers}/{server.maxPlayers} players</span>
-                          <span>{formatMemory(server.memory)}</span>
+                      ))}
+                  </div>
+                </SurfaceSection>
+              ) : null}
+
+              {node.hardware.java && node.hardware.java.length > 0 ? (
+                <SurfaceSection
+                  title="Java installations"
+                  icon={<Boxes size={16} strokeWidth={1.5} />}
+                >
+                  <div className="space-y-2">
+                    {node.hardware.java.map((java, idx) => (
+                      <div
+                        key={`${java.version}-${idx}`}
+                        className="flex items-center justify-between gap-3 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <p className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                              Java {java.version}
+                            </p>
+                            {java.isDefault ? <Tag tone="neutral">Default</Tag> : null}
+                          </div>
+                          <p className="text-[0.75rem] text-[var(--ae-text-muted)]">{java.vendor}</p>
                         </div>
-                        <Button variant="ghost" size="sm" className="h-7 px-2" asChild>
-                          <Link href={`/servers/${server.id}`}>
-                            View
-                            <ExternalLink className="h-3 w-3 ml-1" />
-                          </Link>
-                        </Button>
+                        <p
+                          className="max-w-[200px] truncate font-mono text-[0.75rem] text-[var(--ae-text-muted)]"
+                          title={java.path}
+                        >
+                          {java.path}
+                        </p>
                       </div>
-                    </PanelBody>
-                  </PanelShell>
-                )
-              })}
+                    ))}
+                  </div>
+                </SurfaceSection>
+              ) : null}
             </div>
           )}
-        </TabsContent>
+        </TabsPrimitive.Content>
+
+        {/* Servers Tab — status-colored left vertical indicator lines (NO redundant green dots!) */}
+        <TabsPrimitive.Content value="servers" className="space-y-4 outline-none">
+          {servers.length === 0 ? (
+            <EmptyView
+              icon={Server}
+              title="No servers on this node yet"
+              action={
+                <ActionButton asChild variant="primary" size="sm">
+                  <Link href="/servers">
+                    Create server
+                    <ArrowUpRight size={14} strokeWidth={1.5} aria-hidden="true" />
+                  </Link>
+                </ActionButton>
+              }
+            />
+          ) : (
+            <div className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left">
+                  <caption className="sr-only">Servers deployed on {node.name}</caption>
+                  <thead>
+                    <tr className="border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]">
+                      <th scope="col" className="py-2.5 pl-6 pr-3 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                        Server
+                      </th>
+                      <th scope="col" className="px-3 py-2.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                        State
+                      </th>
+                      <th scope="col" className="hidden px-3 py-2.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)] sm:table-cell">
+                        Port
+                      </th>
+                      <th scope="col" className="px-3 py-2.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                        Players
+                      </th>
+                      <th scope="col" className="hidden px-3 py-2.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)] md:table-cell">
+                        Memory
+                      </th>
+                      <th scope="col" className="py-2.5 pl-3 pr-4 text-right text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                        Action
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--ae-border-subtle)]">
+                    {servers.map((server) => {
+                      const displayStatus = getServerDisplayStatus(server)
+                      const displayRaw = getServerDisplayStatusRaw(server)
+                      const lineTone = getServerLineTone(displayStatus, displayRaw)
+                      const tagTone = getServerStatusTagTone(displayStatus, displayRaw)
+                      const statusLabel = formatServerStatusLabel(displayRaw ?? displayStatus)
+
+                      return (
+                        <tr
+                          key={server.id}
+                          className="ae-status-row transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]"
+                        >
+                          <td className="relative py-3 pl-6 pr-3 align-middle">
+                            <Sightline orientation="status-line" tone={lineTone} />
+                            <Link
+                              href={`/servers/${server.id}`}
+                              className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)] hover:text-[var(--ae-accent)] hover:underline underline-offset-2"
+                            >
+                              {server.name}
+                            </Link>
+                          </td>
+                          <td className="px-3 py-3 align-middle">
+                            {tagTone === 'live' ? (
+                              <span className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                                {statusLabel}
+                              </span>
+                            ) : (
+                              <StatusMark variant="tag" tone={tagTone} label={statusLabel} />
+                            )}
+                          </td>
+                          <td className="hidden px-3 py-3 align-middle font-mono text-[0.8125rem] tabular-nums text-[var(--ae-text-secondary)] sm:table-cell">
+                            {server.port}
+                          </td>
+                          <td className="px-3 py-3 align-middle font-mono text-[0.8125rem] tabular-nums text-[var(--ae-text-secondary)]">
+                            {server.onlinePlayers}/{server.maxPlayers}
+                          </td>
+                          <td className="hidden px-3 py-3 align-middle font-mono text-[0.8125rem] tabular-nums text-[var(--ae-text-secondary)] md:table-cell">
+                            {formatMemoryMiB(server.memory)}
+                          </td>
+                          <td className="py-3 pl-3 pr-4 text-right align-middle">
+                            <ActionButton asChild variant="outline" size="sm">
+                              <Link href={`/servers/${server.id}`}>
+                                View
+                                <ExternalLink size={12} strokeWidth={1.5} aria-hidden="true" />
+                              </Link>
+                            </ActionButton>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </TabsPrimitive.Content>
 
         {/* Security Tab */}
-        <TabsContent value="security" className="space-y-4">
+        <TabsPrimitive.Content value="security" className="space-y-4 outline-none">
           <div className="grid gap-4 md:grid-cols-2">
-            {/* Auth Status */}
-            <PanelShell>
-              <PanelToolbar>
-                <p className="flex items-center gap-2 text-sm font-medium">
-                  {authStatus === 'registered' ? (
-                    <ShieldCheck className="h-4 w-4 text-success" />
-                  ) : authStatus === 'locked' ? (
-                    <ShieldAlert className="h-4 w-4 text-destructive" />
-                  ) : (
-                    <Shield className="h-4 w-4 text-warning" />
-                  )}
-                  Authentication Status
-                </p>
-              </PanelToolbar>
-              <PanelBody>
-                <dl className="space-y-2.5 text-sm">
-                  <div className="flex justify-between">
-                    <dt className="text-muted-foreground">Registration</dt>
-                    <dd>
-                      <Badge variant={node.isRegistered ? 'default' : 'secondary'}>
-                        {node.isRegistered ? 'Registered' : 'Not Registered'}
-                      </Badge>
-                    </dd>
-                  </div>
-                  <Separator />
-                  <div className="flex justify-between">
-                    <dt className="text-muted-foreground">Account Status</dt>
-                    <dd>
-                      <Badge variant={node.isLocked ? 'destructive' : 'default'}>
-                        {node.isLocked ? 'Locked' : 'Active'}
-                      </Badge>
-                    </dd>
-                  </div>
-                  <Separator />
-                  <div className="flex justify-between">
-                    <dt className="text-muted-foreground">Last Authentication</dt>
-                    <dd>{node.lastAuthAt ? new Date(node.lastAuthAt).toLocaleString() : 'Never'}</dd>
-                  </div>
-                  <Separator />
-                  <div className="flex justify-between">
-                    <dt className="text-muted-foreground">Failed Attempts</dt>
-                    <dd className={cn(node.authFailures && node.authFailures > 0 ? "text-warning" : "")}>
+            <SurfaceSection
+              title="Authentication Status"
+              icon={
+                authStatus === 'registered' ? (
+                  <ShieldCheck size={16} strokeWidth={1.5} className="text-[var(--ae-status-live)]" />
+                ) : authStatus === 'locked' ? (
+                  <ShieldAlert size={16} strokeWidth={1.5} className="text-[var(--ae-status-fault)]" />
+                ) : (
+                  <Shield size={16} strokeWidth={1.5} className="text-[var(--ae-status-warn)]" />
+                )
+              }
+            >
+              <div>
+                <KeyValueRow
+                  label="Registration"
+                  value={
+                    <StatusMark
+                      variant="tag"
+                      tone={node.isRegistered ? 'live' : 'neutral'}
+                      label={node.isRegistered ? 'Registered' : 'Not registered'}
+                    />
+                  }
+                />
+                <KeyValueRow
+                  label="Account status"
+                  value={
+                    <StatusMark
+                      variant="tag"
+                      tone={node.isLocked ? 'fault' : 'live'}
+                      label={node.isLocked ? 'Locked' : 'Active'}
+                    />
+                  }
+                />
+                <KeyValueRow
+                  label="Last authentication"
+                  value={node.lastAuthAt ? formatDateTime(node.lastAuthAt) : 'Never'}
+                  mono
+                />
+                <KeyValueRow
+                  label="Failed attempts"
+                  value={
+                    <span
+                      className={cn(
+                        node.authFailures && node.authFailures > 0
+                          ? 'text-[var(--ae-status-warn)]'
+                          : 'text-[var(--ae-text-primary)]',
+                      )}
+                    >
                       {node.authFailures || 0}
-                    </dd>
-                  </div>
-                </dl>
-                
-                <div className="mt-4 flex gap-2">
-                  <Button onClick={() => setAuthOpen(true)} className="flex-1" size="sm">
-                    <Key className="h-4 w-4 mr-2" />
-                    Manage Authentication
-                  </Button>
-                </div>
-              </PanelBody>
-            </PanelShell>
+                    </span>
+                  }
+                  mono
+                />
+              </div>
 
-            {/* Actions */}
-            <PanelShell>
-              <PanelToolbar>
-                <div>
-                  <p className="text-sm font-medium">Security Actions</p>
-                  <p className="text-xs text-muted-foreground">Manage node security settings</p>
-                </div>
-              </PanelToolbar>
-              <PanelBody className="space-y-2">
-                <Button 
-                  variant="outline" 
-                  className="w-full justify-start"
+              <div className="mt-4">
+                <ActionButton
+                  variant="primary"
+                  size="sm"
+                  className="w-full"
+                  onClick={() => setAuthOpen(true)}
+                  leadingIcon={<Key size={14} strokeWidth={1.5} />}
+                >
+                  Manage authentication
+                </ActionButton>
+              </div>
+            </SurfaceSection>
+
+            <SurfaceSection
+              title="Security actions"
+              description="Manage node credentials and remote daemon configuration"
+            >
+              <div className="space-y-2.5">
+                <ActionButton
+                  variant="outline"
+                  size="md"
+                  className="w-full justify-between"
                   onClick={() => setMigrationOpen(true)}
                 >
-                  <RotateCcw className="h-4 w-4 mr-2" />
-                  Machine Migration
-                  <span className="ml-auto text-xs text-muted-foreground">
+                  <span className="inline-flex items-center gap-2">
+                    <RotateCcw size={15} strokeWidth={1.5} aria-hidden="true" />
+                    Machine migration
+                  </span>
+                  <span className="text-[0.75rem] text-[var(--ae-text-muted)]">
                     Recovery key required
                   </span>
-                </Button>
-                
-                <Button 
-                  variant="outline" 
-                  className="w-full justify-start"
+                </ActionButton>
+
+                <ActionButton
+                  variant="outline"
+                  size="md"
+                  className="w-full justify-between"
                   onClick={() => setConfigOpen(true)}
                   disabled={!node.isConnected}
                 >
-                  <Terminal className="h-4 w-4 mr-2" />
-                  Remote Configuration
-                  <span className="ml-auto text-xs text-muted-foreground">
+                  <span className="inline-flex items-center gap-2">
+                    <Terminal size={15} strokeWidth={1.5} aria-hidden="true" />
+                    Remote configuration
+                  </span>
+                  <span className="text-[0.75rem] text-[var(--ae-text-muted)]">
                     {node.isConnected ? 'Connected' : 'Offline'}
                   </span>
-                </Button>
-              </PanelBody>
-            </PanelShell>
+                </ActionButton>
+              </div>
+            </SurfaceSection>
           </div>
-        </TabsContent>
-      </Tabs>
+        </TabsPrimitive.Content>
+      </TabsPrimitive.Root>
 
       {/* Dialogs */}
-      {editOpen && (
-        <EditNodeDialog
-          node={node}
-          open={editOpen}
-          onOpenChange={setEditOpen}
-        />
-      )}
-      {deleteOpen && (
+      {editOpen ? (
+        <EditNodeDialog node={node} open={editOpen} onOpenChange={setEditOpen} />
+      ) : null}
+      {deleteOpen ? (
         <DeleteNodeDialog
           node={node}
           open={deleteOpen}
@@ -1037,35 +1053,19 @@ function NodeDetailContent() {
             if (!open) router.push('/nodes')
           }}
         />
-      )}
-      {authOpen && (
-        <NodeAuthDialog
-          node={node}
-          open={authOpen}
-          onOpenChange={setAuthOpen}
-        />
-      )}
-      {configOpen && (
-        <NodeRemoteConfigDialog
-          node={node}
-          open={configOpen}
-          onOpenChange={setConfigOpen}
-        />
-      )}
-      {migrationOpen && (
-        <NodeMigrationDialog
-          node={node}
-          open={migrationOpen}
-          onOpenChange={setMigrationOpen}
-        />
-      )}
-      {resourcesOpen && (
-        <NodeResourcesDialog
-          node={node}
-          open={resourcesOpen}
-          onOpenChange={setResourcesOpen}
-        />
-      )}
+      ) : null}
+      {authOpen ? (
+        <NodeAuthDialog node={node} open={authOpen} onOpenChange={setAuthOpen} />
+      ) : null}
+      {configOpen ? (
+        <NodeRemoteConfigDialog node={node} open={configOpen} onOpenChange={setConfigOpen} />
+      ) : null}
+      {migrationOpen ? (
+        <NodeMigrationDialog node={node} open={migrationOpen} onOpenChange={setMigrationOpen} />
+      ) : null}
+      {resourcesOpen ? (
+        <NodeResourcesDialog node={node} open={resourcesOpen} onOpenChange={setResourcesOpen} />
+      ) : null}
       <NodeDrainDialog
         node={maintenanceMode ? { id: node.id, name: node.name } : null}
         mode={maintenanceMode ?? 'cordon'}
@@ -1090,47 +1090,26 @@ function NodeDetailSkeleton() {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
-        <Skeleton className="h-4 w-16" />
-        <Skeleton className="h-4 w-4" />
-        <Skeleton className="h-4 w-24" />
-      </div>
-      
-      <div className="flex items-start gap-4">
-        <Skeleton className="h-14 w-14 rounded-xl" />
-        <div className="space-y-2">
-          <Skeleton className="h-7 w-48" />
-          <Skeleton className="h-4 w-32" />
-        </div>
+        <SkeletonBlock className="h-4 w-16" />
+        <SkeletonBlock className="h-4 w-24" />
       </div>
 
-      <Skeleton className="h-12 w-full rounded-lg" />
+      <div className="space-y-2">
+        <SkeletonBlock className="h-7 w-48" />
+        <SkeletonBlock className="h-4 w-40" />
+      </div>
 
-      <Skeleton className="h-10 w-64" />
-      
-      <div className="grid gap-4 md:grid-cols-2">
-        <PanelShell>
-          <PanelToolbar>
-            <Skeleton className="h-4 w-40" />
-          </PanelToolbar>
-          <PanelBody className="space-y-3">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <div key={i} className="space-y-2">
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-1.5 w-full" />
-              </div>
-            ))}
-          </PanelBody>
-        </PanelShell>
-        <PanelShell>
-          <PanelToolbar>
-            <Skeleton className="h-4 w-40" />
-          </PanelToolbar>
-          <PanelBody className="space-y-3">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <Skeleton key={i} className="h-4 w-full" />
-            ))}
-          </PanelBody>
-        </PanelShell>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[1, 2, 3, 4].map((i) => (
+          <SkeletonBlock key={i} radius="md" className="h-16 w-full" />
+        ))}
+      </div>
+
+      <SkeletonBlock className="h-9 w-72" />
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <SkeletonBlock radius="md" className="h-72 w-full" />
+        <SkeletonBlock radius="md" className="h-72 w-full" />
       </div>
     </div>
   )

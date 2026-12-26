@@ -1,13 +1,5 @@
 'use client'
 
-import { DataTableFrame } from '@/components/shell'
-import {
-  Table,
-  TableBody,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import type { NodeData } from './node-card'
 import { NodeListTableRow, type NodeListTableOptions } from './node-list-table-row'
 
@@ -18,27 +10,46 @@ interface NodeListTableProps {
 
 export function NodeListTable({ nodes, options }: NodeListTableProps) {
   return (
-    <DataTableFrame className="animate-fade-in-up">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead className="w-10"></TableHead>
-            <TableHead>Name</TableHead>
-            <TableHead className="hidden md:table-cell">Host</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead className="hidden sm:table-cell">Servers</TableHead>
-            <TableHead className="hidden lg:table-cell">Memory</TableHead>
-            <TableHead className="w-10 hidden sm:table-cell">Auth</TableHead>
-            <TableHead className="text-right w-12">Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {nodes.map((node) => (
-            <NodeListTableRow key={node.id} node={node} options={options} />
-          ))}
-        </TableBody>
-      </Table>
-    </DataTableFrame>
+    <div className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-left">
+          <caption className="sr-only">Nodes inventory table</caption>
+          <thead>
+            <tr className="border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]">
+              <th scope="col" className="w-12 py-2.5 pl-6 pr-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                <span className="sr-only">Connection</span>
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                Name
+              </th>
+              <th scope="col" className="hidden px-3 py-2.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)] md:table-cell">
+                Host
+              </th>
+              <th scope="col" className="px-3 py-2.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                Status
+              </th>
+              <th scope="col" className="hidden px-3 py-2.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)] sm:table-cell">
+                Servers
+              </th>
+              <th scope="col" className="hidden px-3 py-2.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)] lg:table-cell">
+                Memory
+              </th>
+              <th scope="col" className="hidden w-12 px-3 py-2.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)] sm:table-cell">
+                Auth
+              </th>
+              <th scope="col" className="w-16 py-2.5 pl-3 pr-4 text-right text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                Actions
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--ae-border-subtle)]">
+            {nodes.map((node) => (
+              <NodeListTableRow key={node.id} node={node} options={options} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   )
 }
 

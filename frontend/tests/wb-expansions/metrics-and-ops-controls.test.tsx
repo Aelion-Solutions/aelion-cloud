@@ -129,7 +129,7 @@ describe('F2 — Historical Server Metrics (TPS/MSPT) & Historical Node Metrics'
     ).toBeInTheDocument()
   })
 
-  it('renders NodeMetricsPanel charts across ranges and empty state on 404', async () => {
+  it('renders NodeMetricsPanel focal TelemetryStage across metrics & ranges and empty state on 404', async () => {
     apiMocks.get.mockResolvedValueOnce({
       data: {
         data: {
@@ -155,10 +155,22 @@ describe('F2 — Historical Server Metrics (TPS/MSPT) & Historical Node Metrics'
       queryClient: createFastQueryClient(),
     })
 
-    expect(await screen.findByText('CPU Usage (%)')).toBeInTheDocument()
-    expect(screen.getByText('Memory Used (MB)')).toBeInTheDocument()
-    expect(screen.getByText('Disk Used (MB)')).toBeInTheDocument()
-    expect(screen.getAllByTestId('recharts-container')).toHaveLength(4)
+    expect(await screen.findByText('Node telemetry')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'CPU usage' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Memory used' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Disk used' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Servers & players' })).toBeInTheDocument()
+    expect(screen.getByText('Peak 45.5%')).toBeInTheDocument()
+
+    // Switch metric tabs (Memory -> Disk -> Players)
+    fireEvent.click(screen.getByRole('tab', { name: 'Memory used' }))
+    expect(screen.getByText('Peak 8.0 GiB')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Disk used' }))
+    expect(screen.getByText('Peak 20.0 GiB')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Servers & players' }))
+    expect(screen.getByText('Peak 32 players')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '7d' }))
     await waitFor(() => {
@@ -170,7 +182,7 @@ describe('F2 — Historical Server Metrics (TPS/MSPT) & Historical Node Metrics'
     renderWithProviders(<NodeMetricsPanel nodeId="node-2" />, {
       queryClient: createFastQueryClient(),
     })
-    expect(await screen.findByText('No historical node metrics')).toBeInTheDocument()
+    expect(await screen.findByText(/No historical node metrics/i)).toBeInTheDocument()
   })
 })
 

@@ -54,16 +54,41 @@ const samplePlayers: LivePlayer[] = [
 ]
 
 describe('player-helpers', () => {
-  it('computes ping badges across green, amber, red, and unavailable ranges', () => {
-    expect(getPingPresentation(25)).toMatchObject({ label: '25ms', available: true })
-    expect(getPingPresentation(25).className).toContain('emerald')
+  it('computes explicit non-color latency labels across good, fair, high, and unavailable ranges', () => {
+    expect(getPingPresentation(25)).toEqual({
+      label: 'Good · 25ms',
+      msLabel: '25ms',
+      quality: 'Good',
+      tone: 'live',
+      available: true,
+    })
 
-    expect(getPingPresentation(60).className).toContain('amber')
-    expect(getPingPresentation(150).className).toContain('amber')
+    expect(getPingPresentation(60)).toMatchObject({
+      label: 'Fair · 60ms',
+      quality: 'Fair',
+      tone: 'warn',
+      available: true,
+    })
+    expect(getPingPresentation(150)).toMatchObject({
+      label: 'Fair · 150ms',
+      quality: 'Fair',
+      tone: 'warn',
+      available: true,
+    })
 
-    expect(getPingPresentation(151).className).toContain('red')
+    expect(getPingPresentation(151)).toMatchObject({
+      label: 'High · 151ms',
+      quality: 'High',
+      tone: 'fault',
+      available: true,
+    })
 
-    expect(getPingPresentation(-1)).toMatchObject({ label: '—', available: false })
+    expect(getPingPresentation(-1)).toMatchObject({
+      label: '—',
+      quality: null,
+      tone: 'neutral',
+      available: false,
+    })
     expect(getPingPresentation(null)).toMatchObject({ label: '—', available: false })
     expect(getPingPresentation(undefined)).toMatchObject({ label: '—', available: false })
   })
@@ -144,7 +169,7 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
     apiMocks.post.mockResolvedValue({ data: { data: { transferred: true, target: 'Skywars-01', kicked: true } } })
   })
 
-  it('shows Players link under Infrastructure in sidebar', () => {
+  it('shows Players link in navigation', () => {
     renderWithProviders(
       <LayoutSidebar>
         <div>content</div>
@@ -158,31 +183,43 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
     }
   })
 
-  it('renders live players directory, online counter, ping badges, UUID copy, search/filter query params, and modals', async () => {
-    renderWithProviders(<PlayersPage />)
+  it('renders PlayerHead avatars, non-color latency labels, zero phantom status lines, UUID copy, filters, and modals', async () => {
+    const { container } = renderWithProviders(<PlayersPage />)
 
     expect(await screen.findByText('3 online')).toBeInTheDocument()
     expect(screen.getAllByText('AlexCraft').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('Lobby-01').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('Lobby Pool').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('Velocity-EU').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('32ms').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('112ms').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('210ms').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Good · 32ms').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Fair · 112ms').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('High · 210ms').length).toBeGreaterThanOrEqual(1)
+
+    // Crisp PlayerHead elements rendered (24px md on desktop, 32px lg on mobile) with zero phantom vertical bar
+    expect(container.querySelectorAll('[data-slot="player-head"][data-size="md"]').length).toBe(3)
+    expect(container.querySelectorAll('[data-slot="player-head"][data-size="lg"]').length).toBe(3)
+    expect(container.querySelectorAll('[data-slot="sightline"][data-orientation="status-line"]').length).toBe(0)
 
     // Copy UUID button
     const copyBtns = screen.getAllByRole('button', { name: 'Copy UUID for AlexCraft' })
     fireEvent.click(copyBtns[0]!)
     expect(writeText).toHaveBeenCalledWith('550e8400-e29b-41d4-a716-446655440000')
 
-    // Search triggers filtered /api/players?search=... and uses concise 'matching' metric label
-    const searchInput = screen.getByLabelText('Search players')
+    // Search triggers filtered /api/players?search=... with no trailing ellipsis placeholder
+    const searchInput = screen.getByPlaceholderText('Filter players')
     fireEvent.change(searchInput, { target: { value: 'Alex' } })
     await waitFor(() => {
       expect(apiMocks.get).toHaveBeenCalledWith('/api/players?search=Alex')
     })
-    expect(screen.getByText('matching')).toBeInTheDocument()
-    expect(screen.queryByText(/matching \(\d+\)/)).not.toBeInTheDocument()
+    expect(screen.getByText('Matching')).toBeInTheDocument()
+
+    // Clear player search button resets input directly
+    fireEvent.click(screen.getByRole('button', { name: 'Clear player search' }))
+    expect(searchInput).toHaveValue('')
+    fireEvent.change(searchInput, { target: { value: 'Alex' } })
+    await waitFor(() => {
+      expect(apiMocks.get).toHaveBeenCalledWith('/api/players?search=Alex')
+    })
 
     // Filter by server and group dropdowns
     fireEvent.click(screen.getByRole('combobox', { name: 'Filter by server' }))
@@ -209,24 +246,33 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
     // Open Transfer modal from row button
     const transferButtons = await screen.findAllByRole('button', { name: 'Transfer' })
     fireEvent.click(transferButtons[0]!)
-    expect(await screen.findByRole('heading', { name: 'Transfer Player' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Transfer player' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 
-    // Also open Transfer & Kick from mobile card buttons (second instance)
+    // Open Transfer from mobile card button
     if (transferButtons.length > 1) {
       fireEvent.click(transferButtons[transferButtons.length - 1]!)
-      expect(await screen.findByRole('heading', { name: 'Transfer Player' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: 'Transfer player' })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    }
+
+    // Open Kick modal from mobile card button then cancel
+    const kickButtons = await screen.findAllByRole('button', { name: 'Kick' })
+    if (kickButtons.length > 1) {
+      fireEvent.click(kickButtons[kickButtons.length - 1]!)
+      expect(await screen.findByRole('heading', { name: 'Kick player' })).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     }
 
     // Open Kick modal from row button
-    const kickButtons = await screen.findAllByRole('button', { name: 'Kick' })
     fireEvent.click(kickButtons[0]!)
-    expect(await screen.findByRole('heading', { name: 'Kick Player' })).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Reason (Optional)'), {
+    expect(await screen.findByRole('heading', { name: 'Kick player' })).toBeInTheDocument()
+    const kickConfirmBtn = screen.getByRole('button', { name: 'Kick player' })
+    expect(kickConfirmBtn).toHaveAttribute('data-variant', 'danger')
+    fireEvent.change(screen.getByLabelText('Reason (optional)'), {
       target: { value: 'Maintenance' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Kick Player' }))
+    fireEvent.click(kickConfirmBtn)
 
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith(
@@ -249,9 +295,8 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
     const { unmount } = renderWithProviders(<PlayersPage />)
     expect(await screen.findByText('No matching players')).toBeInTheDocument()
     expect(screen.getByLabelText('Search players')).toHaveValue('GhostPlayer')
-    const zeroOnlineBadge = screen.getByText('0 online')
-    expect(zeroOnlineBadge.className).toContain('text-muted-foreground')
-    expect(zeroOnlineBadge.className).not.toContain('emerald')
+    const zeroOnlineTag = screen.getByText('0 online').closest('[data-slot="status-mark"]')
+    expect(zeroOnlineTag).toHaveAttribute('data-tone', 'neutral')
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]!)
     expect(await screen.findByText('No players online')).toBeInTheDocument()
@@ -271,7 +316,6 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
   })
 
   it('handles 403 forbidden, permission denied, read-only user, and API error states', async () => {
-    // Missing servers.read permission
     seedAuthUser({ ...testUser, permissions: [] })
     const { unmount } = renderWithProviders(<PlayersPage />)
     expect(
@@ -290,8 +334,8 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
     // Non-admin operator with servers.read + servers.execute sees enabled Transfer & Kick buttons
     seedAuthUser({ ...testUser, permissions: ['servers.read', 'servers.execute'] })
     const { unmount: unmount3 } = renderWithProviders(<PlayersPage />)
-    const onlineBadge = await screen.findByText('3 online')
-    expect(onlineBadge.className).toContain('emerald')
+    const onlineTag = (await screen.findByText('3 online')).closest('[data-slot="status-mark"]')
+    expect(onlineTag).toHaveAttribute('data-tone', 'live')
     for (const btn of screen.getAllByRole('button', { name: 'Transfer' })) {
       expect(btn).toBeEnabled()
     }
@@ -308,11 +352,30 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
       }
       return { data: { data: [] } }
     })
-    renderWithProviders(<PlayersPage />)
+    const { unmount: unmount4 } = renderWithProviders(<PlayersPage />)
     expect(await screen.findByText('Failed to load players')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    unmount4()
+
+    // Player with missing serverId, proxy, and ping renders em-dash fallbacks cleanly
+    apiMocks.get.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/players')) {
+        return {
+          data: {
+            data: {
+              total: 1,
+              players: [{ uuid: '880e8400-e29b-41d4-a716-446655440333', username: 'NoMeta', pingMs: null }],
+            },
+          },
+        }
+      }
+      return { data: { data: [] } }
+    })
+    renderWithProviders(<PlayersPage />)
+    expect((await screen.findAllByText('NoMeta')).length).toBeGreaterThanOrEqual(1)
   })
 
-  it('transfers a player to a Target Server or Target Group and handles API errors', async () => {
+  it('transfers a player to a Target server or Target group with 32px PlayerHead and handles errors', async () => {
     const onOpenChange = vi.fn()
     const { rerender } = renderWithProviders(
       <TransferPlayerDialog
@@ -330,13 +393,12 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
       />,
     )
 
-    // Submit disabled until target selected
-    expect(screen.getByRole('button', { name: 'Transfer Player' })).toBeDisabled()
+    expect(document.querySelector('[data-slot="player-head"][data-size="lg"]')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Transfer player' })).toBeDisabled()
 
-    // Select Target Server
     fireEvent.click(screen.getByRole('combobox'))
     fireEvent.click(await screen.findByRole('option', { name: 'Skywars-01' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Transfer Player' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Transfer player' }))
 
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith(
@@ -346,8 +408,8 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
       expect(toastMocks.success).toHaveBeenCalledWith('Transferred AlexCraft to Skywars-01')
     })
 
-    // Switch to Target Group mode and test error branch
-    apiMocks.post.mockRejectedValueOnce(new Error('Target offline'))
+    // Switch to Target group mode and test error branch
+    apiMocks.post.mockRejectedValueOnce({})
     rerender(
       <TransferPlayerDialog
         open
@@ -358,10 +420,10 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Target Group' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Target group' }))
     fireEvent.click(screen.getByRole('combobox'))
     fireEvent.click(await screen.findByRole('option', { name: 'Lobby Pool' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Transfer Player' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Transfer player' }))
 
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith(
@@ -372,9 +434,9 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
     })
   })
 
-  it('kicks a player without optional reason and handles kick failure', async () => {
+  it('kicks a player without optional reason, shows 32px PlayerHead, and handles kick failure', async () => {
     const onOpenChange = vi.fn()
-    apiMocks.post.mockRejectedValueOnce(new Error('Player left'))
+    apiMocks.post.mockRejectedValueOnce({})
 
     renderWithProviders(
       <KickPlayerDialog
@@ -384,7 +446,8 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Kick Player' }))
+    expect(document.querySelector('[data-slot="player-head"][data-size="lg"]')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Kick player' }))
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith(
         '/api/players/770e8400-e29b-41d4-a716-446655440222/kick',

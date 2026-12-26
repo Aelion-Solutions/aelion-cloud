@@ -1,5 +1,4 @@
-import type { MetricStripItem } from '@/components/shell'
-import { formatDuration, formatMemory } from '@aelion/shared'
+import { formatDuration } from '@aelion/shared'
 import {
   Activity,
   Boxes,
@@ -8,10 +7,20 @@ import {
   HardDrive,
   MemoryStick,
   Server,
+  type LucideIcon,
 } from 'lucide-react'
+import { formatMemoryMiB } from '@/lib/format-memory'
 import { getNodeAllocatableMemoryMb } from '@/lib/node-capacity'
 import { formatNodeSessionUptime } from '@/lib/node-session'
 import type { NodeApiResponse } from '@/types'
+
+export interface NodeMetricStripItem {
+  key: string
+  icon: LucideIcon
+  value: string | number
+  label: string
+  tone?: 'default' | 'success' | 'warning' | 'destructive'
+}
 
 interface ServerStats {
   total: number
@@ -36,7 +45,7 @@ interface BuildMetricStripItemsParams {
 function buildBaseMetricItems(
   node: NodeApiResponse,
   serverStats: ServerStats,
-): MetricStripItem[] {
+): NodeMetricStripItem[] {
   return [
     {
       key: 'servers',
@@ -53,8 +62,8 @@ function buildBaseMetricItems(
     {
       key: 'memory',
       icon: MemoryStick,
-      value: formatMemory(node.allocatedResources.memory),
-      label: `of ${formatMemory(getNodeAllocatableMemoryMb(node))} allocatable`,
+      value: formatMemoryMiB(node.allocatedResources.memory),
+      label: `of ${formatMemoryMiB(getNodeAllocatableMemoryMb(node))} allocatable`,
     },
     {
       key: 'session',
@@ -74,8 +83,8 @@ function buildHardwareMetricItems(
   resourceUsage: ResourceUsage,
   liveMemoryUsage: number,
   liveDiskUsage: number,
-): MetricStripItem[] {
-  const items: MetricStripItem[] = []
+): NodeMetricStripItem[] {
+  const items: NodeMetricStripItem[] = []
   const hardware = node.hardware
   if (!hardware) return items
 
@@ -91,7 +100,7 @@ function buildHardwareMetricItems(
     items.push({
       key: 'ram',
       icon: MemoryStick,
-      value: formatMemory(hardware.memory.available),
+      value: formatMemoryMiB(hardware.memory.available),
       label: `${liveMemoryUsage.toFixed(0)}% RAM used`,
     })
   }
@@ -100,7 +109,7 @@ function buildHardwareMetricItems(
     items.push({
       key: 'disk',
       icon: HardDrive,
-      value: formatMemory(hardware.storage.available),
+      value: formatMemoryMiB(hardware.storage.available),
       label: `${liveDiskUsage.toFixed(0)}% disk used`,
     })
   }
@@ -127,7 +136,7 @@ function buildHardwareMetricItems(
   return items
 }
 
-export function buildNodeMetricStripItems(params: BuildMetricStripItemsParams): MetricStripItem[] {
+export function buildNodeMetricStripItems(params: BuildMetricStripItemsParams): NodeMetricStripItem[] {
   const { node, serverStats, resourceUsage, liveMemoryUsage, liveDiskUsage } = params
   const items = buildBaseMetricItems(node, serverStats)
   if (node.isConnected && node.hardware) {

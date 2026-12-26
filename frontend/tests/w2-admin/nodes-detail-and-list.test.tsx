@@ -142,12 +142,13 @@ describe('NodeDetailPage', () => {
     expect(screen.getByText('203.0.113.10')).toBeInTheDocument()
     expect(screen.getByText('Java 21.0.3')).toBeInTheDocument()
 
-    // Servers tab (filters out node-2)
+    // Servers tab (filters out node-2) and renders status-line rows without redundant dots
     const srvTab = screen.getByRole('tab', { name: /Servers \(1\)/i })
     fireEvent.mouseDown(srvTab)
     fireEvent.click(srvTab)
     expect(await screen.findByText('Lobby-01')).toBeInTheDocument()
     expect(screen.queryByText('OtherNode')).not.toBeInTheDocument()
+    expect(document.querySelector('[data-slot="sightline"][data-orientation="status-line"]')).toBeInTheDocument()
 
     // Security tab + open security action dialogs
     const secTab = screen.getByRole('tab', { name: 'Security' })
@@ -221,8 +222,68 @@ describe('NodeDetailPage', () => {
       if (url === '/api/nodes/node-1') return { data: { data: null } }
       return { data: { data: [] } }
     })
-    renderWithProviders(<NodeDetailPage />, { queryClient: createFastQueryClient() })
+    const { unmount: unmount4 } = renderWithProviders(<NodeDetailPage />, {
+      queryClient: createFastQueryClient(),
+    })
     expect(await screen.findByText('Node not found')).toBeInTheDocument()
+    unmount4()
+
+    // Draining node with degraded servers + empty state + Cordon/Drain/Undrain menu actions
+    apiMocks.post.mockResolvedValue({ data: { success: true } })
+    apiMocks.get.mockImplementation(async (url: string) => {
+      if (url === '/api/nodes/node-1') {
+        return {
+          data: {
+            data: makeDetailedNode({
+              id: 'node-1',
+              name: 'Drain-Detail-01',
+              isDraining: true,
+              liveStatus: 'maintenance',
+            }),
+          },
+        }
+      }
+      if (url === '/api/servers') {
+        return {
+          data: {
+            data: [
+              makeNodeServer({ id: 's-crash', name: 'CrashSrv', nodeId: 'node-1', status: ServerStatus.CRASHED }),
+              makeNodeServer({ id: 's-start', name: 'StartSrv', nodeId: 'node-1', status: ServerStatus.STARTING }),
+              makeNodeServer({ id: 's-prov', name: 'ProvSrv', nodeId: 'node-1', status: 'provisioning' as never }),
+              makeNodeServer({ id: 's-stop', name: 'StopSrv', nodeId: 'node-1', status: ServerStatus.STOPPED }),
+            ],
+          },
+        }
+      }
+      return { data: { data: [] } }
+    })
+
+    const { unmount: unmount5 } = renderWithProviders(<NodeDetailPage />, {
+      queryClient: createFastQueryClient(),
+    })
+    expect(await screen.findByRole('heading', { name: 'Drain-Detail-01' })).toBeInTheDocument()
+
+    const openActions = () => {
+      const btn = screen.getByRole('button', { name: /Actions/i })
+      fireEvent.pointerDown(btn, { button: 0, ctrlKey: false })
+    }
+    openActions()
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Cordon node/i }))
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' })
+    openActions()
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Drain \(evacuate\)/i }))
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' })
+    openActions()
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Undrain node/i }))
+
+    const srvTab = screen.getByRole('tab', { name: /Servers \(4\)/i })
+    fireEvent.mouseDown(srvTab)
+    fireEvent.click(srvTab)
+    expect(await screen.findByText('CrashSrv')).toBeInTheDocument()
+    expect(screen.getByText('StartSrv')).toBeInTheDocument()
+    expect(screen.getByText('ProvSrv')).toBeInTheDocument()
+    expect(screen.getByText('StopSrv')).toBeInTheDocument()
+    unmount5()
   })
 })
 
@@ -257,7 +318,7 @@ describe('NodesPage list view, empty/error states & NodeInventoryDialog', () => 
     expect(screen.getByText('AP-03')).toBeInTheDocument()
 
     // Search -> no match -> Clear filters, then status filter branches & grid/list toggle
-    fireEvent.change(screen.getByPlaceholderText('Search nodes...'), { target: { value: 'zzzz' } })
+    fireEvent.change(screen.getByPlaceholderText('Filter nodes'), { target: { value: 'zzzz' } })
     expect(screen.getByText('No nodes match your filters')).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: /Clear filters/i })[0]!)
     expect(screen.getByText('EU-01')).toBeInTheDocument()
