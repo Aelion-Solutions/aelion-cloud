@@ -137,8 +137,9 @@ func (s *Service) fetchForgejoRelease(ctx context.Context, src CustomSource, tok
 	candidateURLs := []string{
 		fmt.Sprintf("%s/api/v1/repos/%s/releases/latest", src.BaseURL, src.Repo),
 	}
+	cleanPin := ""
 	if src.PinnedVersion != "" {
-		cleanPin := strings.TrimPrefix(strings.TrimSpace(src.PinnedVersion), "v")
+		cleanPin = strings.TrimPrefix(strings.TrimSpace(src.PinnedVersion), "v")
 		if err := validateVersionSegment(cleanPin); err != nil {
 			return ghRelease{}, common.Err(err.Error(), "PLUGIN_VALIDATION")
 		}
@@ -146,6 +147,10 @@ func (s *Service) fetchForgejoRelease(ctx context.Context, src CustomSource, tok
 			fmt.Sprintf("%s/api/v1/repos/%s/releases/tags/v%s", src.BaseURL, src.Repo, cleanPin),
 			fmt.Sprintf("%s/api/v1/repos/%s/releases/tags/%s", src.BaseURL, src.Repo, cleanPin),
 		}
+	}
+	cacheKey := "fj:" + src.BaseURL + ":" + src.Repo + ":" + cleanPin
+	if cached, ok := s.getCachedRelease(cacheKey); ok {
+		return cached, nil
 	}
 
 	var lastStatus int
@@ -173,6 +178,9 @@ func (s *Service) fetchForgejoRelease(ctx context.Context, src CustomSource, tok
 		if err := json.Unmarshal(raw, &body); err != nil {
 			return ghRelease{}, common.Err("Failed to parse Forgejo release", "FORGEJO_HTTP")
 		}
+		if len(body.Assets) > 0 {
+			s.setCachedRelease(cacheKey, body)
+		}
 		return body, nil
 	}
 	return ghRelease{}, common.Err(fmt.Sprintf("Forgejo Releases HTTP %d", lastStatus), "FORGEJO_HTTP")
@@ -184,8 +192,17 @@ func (s *Service) resolveForgejoArtifact(ctx context.Context, src CustomSource, 
 		return nil, "", nil
 	}
 	token := ResolveCustomToken(src, "", os.Getenv)
+	packageID := PackageID("custom-" + src.ID)
 	release, svcErr := s.fetchForgejoRelease(ctx, src, token)
 	if svcErr != nil {
+		if shouldUseOfflineFallback(svcErr) {
+			if offline := s.resolveOfflineCustomArtifact(packageID, src.PinnedVersion, software, prefix); offline != nil {
+				s.log.Warn("Upstream Forgejo release lookup failed; serving cached JAR from disk",
+					"source", "plugins", "sourceId", src.ID, "version", offline.Version,
+					"filename", offline.Filename, "upstreamError", svcErr.Message, "degradedCacheFallback", true)
+				return offline, cleanupPrefix, nil
+			}
+		}
 		return nil, "", svcErr
 	}
 	asset := pickAssetByPrefix(release, prefix)
@@ -200,53 +217,69 @@ func (s *Service) resolveForgejoArtifact(ctx context.Context, src CustomSource, 
 	if err != nil {
 		return nil, "", common.Err(err.Error(), "PLUGIN_RESOLVE_ERROR")
 	}
-	packageID := PackageID("custom-" + src.ID)
 	kind := ArtifactKind(strings.ToLower(software))
 	dir, abs, err := s.cacheArtifactPaths(packageID, version, filename)
 	if err != nil {
 		return nil, "", common.Err(err.Error(), "PLUGIN_RESOLVE_ERROR")
 	}
-	if st, err := os.Stat(abs); err == nil && st.Size() > 0 && (asset.Size <= 0 || st.Size() == asset.Size) {
-		return &CachedArtifact{
-			PackageID: packageID, Version: version, Kind: kind,
-			Filename: filename, AbsolutePath: abs, Size: st.Size(),
-		}, cleanupPrefix, nil
-	}
+	var (
+		artifact *CachedArtifact
+		dlErr    *common.ServiceError
+	)
+	s.withArtifactLock(abs, func() {
+		if st, err := os.Stat(abs); err == nil && st.Size() > 0 && (asset.Size <= 0 || st.Size() == asset.Size) {
+			artifact = &CachedArtifact{
+				PackageID: packageID, Version: version, Kind: kind,
+				Filename: filename, AbsolutePath: abs, Size: st.Size(),
+			}
+			return
+		}
 
-	downloadURL := strings.TrimSpace(asset.BrowserDownloadURL)
-	if downloadURL == "" {
-		downloadURL = strings.TrimSpace(asset.URL)
-	}
-	baseParsed, err := s.validateCustomFetchURL(src.BaseURL)
-	if err != nil {
-		return nil, "", common.Err(err.Error(), "PLUGIN_VALIDATION")
-	}
-	resp, err := s.customHTTPFetch(ctx, downloadURL, "application/octet-stream", customAuthConfig{
-		originHost: baseParsed.Host,
-		scheme:     "token",
-		token:      token,
+		downloadURL := strings.TrimSpace(asset.BrowserDownloadURL)
+		if downloadURL == "" {
+			downloadURL = strings.TrimSpace(asset.URL)
+		}
+		baseParsed, err := s.validateCustomFetchURL(src.BaseURL)
+		if err != nil {
+			dlErr = common.Err(err.Error(), "PLUGIN_VALIDATION")
+			return
+		}
+		resp, err := s.customHTTPFetch(ctx, downloadURL, "application/octet-stream", customAuthConfig{
+			originHost: baseParsed.Host,
+			scheme:     "token",
+			token:      token,
+		})
+		if err != nil {
+			dlErr = common.Err(err.Error(), "PLUGIN_DOWNLOAD_FAILED")
+			return
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			dlErr = common.Err(fmt.Sprintf("Failed to download %s: HTTP %d", filename, resp.StatusCode), "PLUGIN_DOWNLOAD_FAILED")
+			return
+		}
+		data, err := readLimitedBody(resp.Body, maxPluginJarBytes)
+		if err != nil {
+			dlErr = common.Err("Failed to read download", "PLUGIN_DOWNLOAD_FAILED")
+			return
+		}
+		if asset.Size > 0 && int64(len(data)) != asset.Size {
+			dlErr = common.Err("Downloaded size mismatch", "PLUGIN_DOWNLOAD_SIZE")
+			return
+		}
+		if err := writeCachedBytes(dir, abs, data); err != nil {
+			dlErr = common.Err("Failed to write cache file", "PLUGIN_RESOLVE_ERROR")
+			return
+		}
+		artifact = &CachedArtifact{
+			PackageID: packageID, Version: version, Kind: kind,
+			Filename: filename, AbsolutePath: abs, Size: int64(len(data)),
+		}
 	})
-	if err != nil {
-		return nil, "", common.Err(err.Error(), "PLUGIN_DOWNLOAD_FAILED")
+	if dlErr != nil {
+		return nil, "", dlErr
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, "", common.Err(fmt.Sprintf("Failed to download %s: HTTP %d", filename, resp.StatusCode), "PLUGIN_DOWNLOAD_FAILED")
-	}
-	data, err := readLimitedBody(resp.Body, maxPluginJarBytes)
-	if err != nil {
-		return nil, "", common.Err("Failed to read download", "PLUGIN_DOWNLOAD_FAILED")
-	}
-	if asset.Size > 0 && int64(len(data)) != asset.Size {
-		return nil, "", common.Err("Downloaded size mismatch", "PLUGIN_DOWNLOAD_SIZE")
-	}
-	if err := writeCachedBytes(dir, abs, data); err != nil {
-		return nil, "", common.Err("Failed to write cache file", "PLUGIN_RESOLVE_ERROR")
-	}
-	return &CachedArtifact{
-		PackageID: packageID, Version: version, Kind: kind,
-		Filename: filename, AbsolutePath: abs, Size: int64(len(data)),
-	}, cleanupPrefix, nil
+	return artifact, cleanupPrefix, nil
 }
 
 type mavenMetadataXML struct {
@@ -295,6 +328,10 @@ func (s *Service) resolveMavenVersion(ctx context.Context, src CustomSource, gro
 		}
 		return src.PinnedVersion, nil
 	}
+	cacheKey := "mv:" + src.MavenRepoURL + ":" + groupPath + ":" + artifactID
+	if cached, ok := s.getCachedMavenVersion(cacheKey); ok {
+		return cached, nil
+	}
 	metaURL := fmt.Sprintf("%s/%s/%s/maven-metadata.xml", src.MavenRepoURL, groupPath, artifactID)
 	resp, err := s.customHTTPFetch(ctx, metaURL, "application/xml, text/xml", authCfg)
 	if err != nil {
@@ -318,6 +355,7 @@ func (s *Service) resolveMavenVersion(ctx context.Context, src CustomSource, gro
 	if err != nil {
 		return "", common.Err(err.Error(), "MAVEN_METADATA_INVALID")
 	}
+	s.setCachedMavenVersion(cacheKey, ver)
 	return ver, nil
 }
 
@@ -333,8 +371,17 @@ func (s *Service) resolveMavenArtifact(ctx context.Context, src CustomSource, so
 	authCfg := mavenAuthConfig(baseParsed.Host, src)
 	groupPath := strings.ReplaceAll(src.GroupID, ".", "/")
 
+	packageID := PackageID("custom-" + src.ID)
 	rawVersion, svcErr := s.resolveMavenVersion(ctx, src, groupPath, artifactID, authCfg)
 	if svcErr != nil {
+		if shouldUseOfflineFallback(svcErr) {
+			if offline := s.resolveOfflineMavenArtifact(packageID, src.PinnedVersion, software, artifactID, src.Classifier); offline != nil {
+				s.log.Warn("Upstream Maven metadata lookup failed; serving cached JAR from disk",
+					"source", "plugins", "sourceId", src.ID, "version", offline.Version,
+					"filename", offline.Filename, "upstreamError", svcErr.Message, "degradedCacheFallback", true)
+				return offline, cleanupPrefix, nil
+			}
+		}
 		return nil, "", svcErr
 	}
 	version, err := safeSegment(rawVersion, "maven version")
@@ -351,45 +398,61 @@ func (s *Service) resolveMavenArtifact(ctx context.Context, src CustomSource, so
 		return nil, "", common.Err(err.Error(), "PLUGIN_RESOLVE_ERROR")
 	}
 
-	packageID := PackageID("custom-" + src.ID)
 	kind := ArtifactKind(strings.ToLower(software))
 	dir, abs, err := s.cacheArtifactPaths(packageID, version, filename)
 	if err != nil {
 		return nil, "", common.Err(err.Error(), "PLUGIN_RESOLVE_ERROR")
 	}
-	if st, err := os.Stat(abs); err == nil && st.Size() > 0 {
-		return &CachedArtifact{
-			PackageID: packageID, Version: version, Kind: kind,
-			Filename: filename, AbsolutePath: abs, Size: st.Size(),
-		}, cleanupPrefix, nil
-	}
+	var (
+		artifact *CachedArtifact
+		dlErr    *common.ServiceError
+	)
+	s.withArtifactLock(abs, func() {
+		if st, err := os.Stat(abs); err == nil && st.Size() > 0 {
+			artifact = &CachedArtifact{
+				PackageID: packageID, Version: version, Kind: kind,
+				Filename: filename, AbsolutePath: abs, Size: st.Size(),
+			}
+			return
+		}
 
-	jarURL := fmt.Sprintf("%s/%s/%s/%s/%s", src.MavenRepoURL, groupPath, artifactID, version, filename)
-	resp, err := s.customHTTPFetch(ctx, jarURL, "application/java-archive, application/octet-stream", authCfg)
-	if err != nil {
-		return nil, "", common.Err(err.Error(), "PLUGIN_DOWNLOAD_FAILED")
+		jarURL := fmt.Sprintf("%s/%s/%s/%s/%s", src.MavenRepoURL, groupPath, artifactID, version, filename)
+		resp, err := s.customHTTPFetch(ctx, jarURL, "application/java-archive, application/octet-stream", authCfg)
+		if err != nil {
+			dlErr = common.Err(err.Error(), "PLUGIN_DOWNLOAD_FAILED")
+			return
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			dlErr = common.Err("Maven repository rejected authentication credentials", "MAVEN_AUTH")
+			return
+		}
+		if resp.StatusCode == http.StatusNotFound {
+			dlErr = common.Err(fmt.Sprintf("Maven artifact %s not found", filename), "PLUGIN_ASSET_MISSING")
+			return
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			dlErr = common.Err(fmt.Sprintf("Failed to download %s: HTTP %d", filename, resp.StatusCode), "PLUGIN_DOWNLOAD_FAILED")
+			return
+		}
+		data, err := readLimitedBody(resp.Body, maxPluginJarBytes)
+		if err != nil {
+			dlErr = common.Err("Failed to read download", "PLUGIN_DOWNLOAD_FAILED")
+			return
+		}
+		if err := writeCachedBytes(dir, abs, data); err != nil {
+			dlErr = common.Err("Failed to write cache file", "PLUGIN_RESOLVE_ERROR")
+			return
+		}
+		artifact = &CachedArtifact{
+			PackageID: packageID, Version: version, Kind: kind,
+			Filename: filename, AbsolutePath: abs, Size: int64(len(data)),
+		}
+	})
+	if dlErr != nil {
+		return nil, "", dlErr
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return nil, "", common.Err("Maven repository rejected authentication credentials", "MAVEN_AUTH")
-	}
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, "", common.Err(fmt.Sprintf("Maven artifact %s not found", filename), "PLUGIN_ASSET_MISSING")
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, "", common.Err(fmt.Sprintf("Failed to download %s: HTTP %d", filename, resp.StatusCode), "PLUGIN_DOWNLOAD_FAILED")
-	}
-	data, err := readLimitedBody(resp.Body, maxPluginJarBytes)
-	if err != nil {
-		return nil, "", common.Err("Failed to read download", "PLUGIN_DOWNLOAD_FAILED")
-	}
-	if err := writeCachedBytes(dir, abs, data); err != nil {
-		return nil, "", common.Err("Failed to write cache file", "PLUGIN_RESOLVE_ERROR")
-	}
-	return &CachedArtifact{
-		PackageID: packageID, Version: version, Kind: kind,
-		Filename: filename, AbsolutePath: abs, Size: int64(len(data)),
-	}, cleanupPrefix, nil
+	return artifact, cleanupPrefix, nil
 }
 
 func (s *Service) cacheArtifactPaths(packageID PackageID, version, filename string) (dir, abs string, err error) {
@@ -405,8 +468,5 @@ func (s *Service) cacheArtifactPaths(packageID PackageID, version, filename stri
 }
 
 func writeCachedBytes(dir, abs string, data []byte) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(abs, data, 0o644)
+	return writeFileAtomic(dir, abs, data)
 }

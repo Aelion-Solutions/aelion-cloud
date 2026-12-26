@@ -46,6 +46,9 @@ type ScalingConfig struct {
 	Schedule               []ScalingScheduleEntry `json:"schedule,omitempty"`
 	LastScaleEvent         *GroupScaleEvent       `json:"lastScaleEvent,omitempty"`
 	CapacityDrain          *CapacityDrainState    `json:"capacityDrain,omitempty"`
+	HealCircuitMaxHeals    int                    `json:"healCircuitMaxHeals,omitempty"`
+	HealCircuitWindowSec   int                    `json:"healCircuitWindowSec,omitempty"`
+	HealCircuitOpen        bool                   `json:"healCircuitOpen,omitempty"`
 }
 
 // ServerConfig mirrors group serverConfig JSON.
@@ -82,10 +85,25 @@ type GroupTemplateDeploy struct {
 
 // GroupTemplateRolloutActive is the rollout sub-object inside templateDeploy.
 type GroupTemplateRolloutActive struct {
-	Mode             string `json:"mode"`
-	TargetTemplateID string `json:"targetTemplateId"`
-	TargetRevision   int    `json:"targetRevision"`
-	StartedAt        string `json:"startedAt"`
+	Mode                string `json:"mode"`
+	TargetTemplateID    string `json:"targetTemplateId"`
+	TargetRevision      int    `json:"targetRevision"`
+	StartedAt           string `json:"startedAt"`
+	MaxSurge            int    `json:"maxSurge,omitempty"`
+	DrainStrategy       string `json:"drainStrategy,omitempty"`
+	DrainTimeoutSeconds int    `json:"drainTimeoutSeconds,omitempty"`
+	DrainPlayers        *bool  `json:"drainPlayers,omitempty"`
+	DrainingServerID    string `json:"drainingServerId,omitempty"`
+	DrainingStartedAt   string `json:"drainingStartedAt,omitempty"`
+	SurgeServerID       string `json:"surgeServerId,omitempty"`
+}
+
+// RolloutOptions carries optional rollout strategy parameters.
+type RolloutOptions struct {
+	MaxSurge            int    `json:"maxSurge,omitempty"`
+	DrainStrategy       string `json:"drainStrategy,omitempty"`
+	DrainTimeoutSeconds int    `json:"drainTimeoutSeconds,omitempty"`
+	DrainPlayers        *bool  `json:"drainPlayers,omitempty"`
 }
 
 // GroupTemplateDrift mirrors GroupTemplateDrift.
@@ -178,6 +196,7 @@ type UpdateInput struct {
 	Status               *string
 	StaticTemplatePolicy *string
 	ClearCapacityDrain   bool
+	ResetHealCircuit     bool
 }
 
 // RolloutStartResult mirrors GroupRolloutStartResult.

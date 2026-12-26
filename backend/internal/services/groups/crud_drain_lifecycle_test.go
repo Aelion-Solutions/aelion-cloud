@@ -362,8 +362,12 @@ func TestGroupsCRUDCapacityDrainMembershipAndLifecycle(t *testing.T) {
 	if len(filterGroupManagedMembers(rows)) != 1 {
 		t.Fatal("filterGroupManagedMembers mismatch")
 	}
-	if cnt := countReclaimableStaleMembers(rows, livestatus.RuntimeMap{}); cnt != 2 {
-		t.Fatalf("countReclaimableStaleMembers = %d, want 2", cnt)
+	if cnt := countReclaimableStaleMembers(rows, livestatus.RuntimeMap{}); cnt != 0 {
+		t.Fatalf("countReclaimableStaleMembers (offline node) = %d, want 0", cnt)
+	}
+	connectedRT := livestatus.RuntimeMap{"n1": {NodeConnected: true, HeartbeatCount: 2}}
+	if cnt := countReclaimableStaleMembers(rows, connectedRT); cnt != 2 {
+		t.Fatalf("countReclaimableStaleMembers (connected node) = %d, want 2", cnt)
 	}
 
 	nl := NewNodeLifecycle(svc)

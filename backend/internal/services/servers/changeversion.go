@@ -70,6 +70,7 @@ type ChangeVersionService struct {
 	q       *db.Queries
 	nodes   *nodes.Manager
 	catalog VersionCatalog
+	aero    AeroInjector
 	pub     events.Publisher
 	log     *slog.Logger
 }
@@ -81,7 +82,23 @@ func NewChangeVersionService(q *db.Queries, nodeManager *nodes.Manager, catalog 
 	if pub == nil {
 		pub = events.NopPublisher{}
 	}
-	return &ChangeVersionService{q: q, nodes: nodeManager, catalog: catalog, pub: pub, log: applog.With("server")}
+	return &ChangeVersionService{
+		q:       q,
+		nodes:   nodeManager,
+		catalog: catalog,
+		aero:    NopAeroInjector{},
+		pub:     pub,
+		log:     applog.With("server"),
+	}
+}
+
+// SetAero configures the Aero runtime config injector invoked before starting
+// a server after version replacement.
+func (s *ChangeVersionService) SetAero(aero AeroInjector) {
+	if aero == nil {
+		aero = NopAeroInjector{}
+	}
+	s.aero = aero
 }
 
 // validateTargetVersion ports validateTargetVersion.
@@ -274,23 +291,19 @@ func (s *ChangeVersionService) updateServerVersionRecord(ctx context.Context, se
 	return mapped, nil
 }
 
-// buildVersionChangeStartConfig ports startServerAfterVersionChange's
-// controlStartServer call (full jvmArgs/serverArgs/restartOnCrash/
-// maxRestarts from the persisted row, but still the hardcoded javaPath
-// 'java' and empty environment default - see controlStartServer).
+// buildVersionChangeStartConfig preserves the server's persisted JavaPath,
+// Environment, JVM/server args, and crash-restart settings via BuildStartConfig.
 func buildVersionChangeStartConfig(server db.Server) *types.ServerStartConfig {
-	return &types.ServerStartConfig{
-		Id:             server.ID,
-		Name:           server.Name,
-		Port:           server.Port,
-		Memory:         server.Memory,
-		JavaPath:       "java",
-		JvmArgs:        common.StringsFromJSON(server.JvmArgs),
-		ServerArgs:     common.StringsFromJSON(server.ServerArgs),
-		Environment:    map[string]string{},
-		RestartOnCrash: server.RestartOnCrash,
-		MaxRestarts:    server.MaxRestarts,
+	return BuildStartConfig(server)
+}
+
+func (s *ChangeVersionService) revertStartStatus(ctx context.Context, serverID string, prevStatus db.ServerStatus) {
+	if prevStatus == "" || prevStatus == db.ServerStatusSTARTING {
+		prevStatus = db.ServerStatusSTOPPED
 	}
+	revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_ = s.q.UpdateServerStatusOnly(revertCtx, db.UpdateServerStatusOnlyParams{ID: serverID, Status: prevStatus})
 }
 
 // startServerAfterVersionChange ports startServerAfterVersionChange.
@@ -299,12 +312,21 @@ func (s *ChangeVersionService) startServerAfterVersionChange(ctx context.Context
 		return Response{}, common.Err(err.Error(), "CHANGE_VERSION_ERROR")
 	}
 
+	if s.aero != nil {
+		if err := s.aero.EnsureRuntimeConfig(ctx, server.ID); err != nil {
+			s.log.Warn("Aero runtime config inject after version change failed",
+				"source", "server", "serverId", server.ID, "error", err)
+		}
+	}
+
 	result := s.nodes.RequestNodeControl(ctx, server.NodeID, controls.StartServerFromConfig(buildVersionChangeStartConfig(server)), ChangeVersionStart, true)
 	if result == nil {
+		s.revertStartStatus(ctx, server.ID, server.Status)
 		s.log.Warn("Version changed but node unavailable to start", "source", "server", "serverId", server.ID)
 		return Response{}, common.Err("JAR replaced and version updated, but node is unavailable to start", "START_NODE_OFFLINE")
 	}
 	if !result.Success {
+		s.revertStartStatus(ctx, server.ID, server.Status)
 		s.log.Warn("Version changed but start failed", "source", "server", "serverId", server.ID, "error", result.Error)
 		msg := result.Error
 		if msg == "" {

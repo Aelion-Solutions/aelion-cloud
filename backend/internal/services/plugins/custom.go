@@ -53,6 +53,7 @@ type CustomSource struct {
 	CleanupPrefix map[string]string `json:"cleanupPrefix,omitempty"`
 	Enabled       bool              `json:"enabled"`
 	AutoInstall   bool              `json:"autoInstall,omitempty"`
+	Scope         *PluginScope      `json:"scope,omitempty"`
 }
 
 // CustomSourceView is the API-safe representation of a CustomSource with secrets redacted.
@@ -77,6 +78,7 @@ type CustomSourceView struct {
 	CleanupPrefix      map[string]string `json:"cleanupPrefix,omitempty"`
 	Enabled            bool              `json:"enabled"`
 	AutoInstall        bool              `json:"autoInstall"`
+	Scope              PluginScope       `json:"scope"`
 }
 
 func normalizeProvider(raw string) string {
@@ -125,6 +127,10 @@ func NormalizeCustomSource(src CustomSource) CustomSource {
 		} else if strings.TrimSpace(src.GithubRepo) != "" {
 			src.Repo = normalizeRepoSlug(src.GithubRepo)
 		}
+	}
+	if src.Scope != nil {
+		norm := NormalizePluginScope(*src.Scope)
+		src.Scope = &norm
 	}
 	return src
 }
@@ -210,6 +216,11 @@ func ValidateCustomSource(src CustomSource) error {
 	}
 	if envName := strings.TrimSpace(src.UsernameEnv); envName != "" && !allowedUserEnvRE.MatchString(envName) {
 		return fmt.Errorf("usernameEnv %q must match *_USER or *_USERNAME", envName)
+	}
+	if src.Scope != nil {
+		if err := ValidatePluginScope(*src.Scope); err != nil {
+			return err
+		}
 	}
 
 	provider := normalizeProvider(src.Provider)
@@ -382,6 +393,7 @@ func (s *Service) customSourceToView(src CustomSource) CustomSourceView {
 		CleanupPrefix:      src.CleanupPrefix,
 		Enabled:            src.Enabled,
 		AutoInstall:        src.AutoInstall,
+		Scope:              EffectiveCustomScope(src),
 	}
 }
 
@@ -457,6 +469,8 @@ func (s *Service) UpdateCustomSource(ctx context.Context, id string, input Custo
 	if err := s.settings.Set(ctx, "plugins.customSources", existing, actorID); err != nil {
 		return CustomSourceView{}, common.Err("Failed to update custom plugin source", "UPDATE_ERROR")
 	}
+	s.invalidateCustomSourceMetadata(&prev)
+	s.invalidateCustomSourceMetadata(&src)
 	return s.customSourceToView(src), nil
 }
 
@@ -465,10 +479,13 @@ func (s *Service) DeleteCustomSource(ctx context.Context, id, actorID string) *c
 	needle := strings.TrimSpace(id)
 	existing := s.ListCustomSources(ctx)
 	filtered := make([]CustomSource, 0, len(existing))
+	var removed *CustomSource
 	found := false
 	for _, cur := range existing {
 		if cur.ID == needle {
 			found = true
+			cp := cur
+			removed = &cp
 			continue
 		}
 		filtered = append(filtered, cur)
@@ -479,6 +496,7 @@ func (s *Service) DeleteCustomSource(ctx context.Context, id, actorID string) *c
 	if err := s.settings.Set(ctx, "plugins.customSources", filtered, actorID); err != nil {
 		return common.Err("Failed to delete custom plugin source", "UPDATE_ERROR")
 	}
+	s.invalidateCustomSourceMetadata(removed)
 	return nil
 }
 
@@ -500,11 +518,20 @@ func (s *Service) ResolveCustomArtifact(ctx context.Context, src CustomSource, s
 			return nil, "", nil
 		}
 		token := ResolveCustomToken(src, s.token, os.Getenv)
+		packageID := PackageID("custom-" + src.ID)
 		release, svcErr := s.fetchReleaseWithToken(ctx, src.GithubRepo, src.PinnedVersion, token)
 		if svcErr != nil {
+			if shouldUseOfflineFallback(svcErr) {
+				if offline := s.resolveOfflineCustomArtifact(packageID, src.PinnedVersion, software, prefix); offline != nil {
+					s.log.Warn("Upstream custom GitHub release lookup failed; serving cached JAR from disk",
+						"source", "plugins", "sourceId", src.ID, "version", offline.Version,
+						"filename", offline.Filename, "upstreamError", svcErr.Message, "degradedCacheFallback", true)
+					return offline, cleanupPrefix, nil
+				}
+			}
 			return nil, "", svcErr
 		}
-		artifact, svcErr := s.ensureCachedArtifactWithToken(ctx, PackageID("custom-"+src.ID), release, ArtifactKind(strings.ToLower(software)), prefix, token)
+		artifact, svcErr := s.ensureCachedArtifactWithToken(ctx, packageID, release, ArtifactKind(strings.ToLower(software)), prefix, token)
 		if svcErr != nil {
 			return nil, "", svcErr
 		}
@@ -521,6 +548,7 @@ func (s *Service) PrefetchCustomSource(ctx context.Context, sourceID string) ([]
 	if !src.Enabled {
 		return nil, common.Err("Custom plugin source is disabled", "PLUGIN_DISABLED")
 	}
+	s.invalidateCustomSourceMetadata(src)
 	softwares := make([]string, 0)
 	if normalizeProvider(src.Provider) == ProviderMaven {
 		for sw := range src.Artifacts {

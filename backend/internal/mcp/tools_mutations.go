@@ -11,7 +11,6 @@ import (
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
-	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/groups"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
@@ -21,8 +20,9 @@ func (h *Handler) registerMutatingTools() {
 		Name:        "server_power",
 		Description: "Perform a power action (start, stop, restart, kill) on a server",
 		InputSchema: schemaObj(map[string]any{
-			"serverId": map[string]any{"type": "string"},
-			"action":   map[string]any{"type": "string", "enum": []string{"start", "stop", "restart", "kill"}},
+			"serverId":       map[string]any{"type": "string"},
+			"action":         map[string]any{"type": "string", "enum": []string{"start", "stop", "restart", "kill"}},
+			"idempotencyKey": map[string]any{"type": "string"},
 		}, "serverId", "action"),
 	}, true, h.toolServerPower)
 
@@ -81,15 +81,37 @@ func (h *Handler) toolServerPower(ctx context.Context, p *auth.Principal, args m
 	if h.deps.Lifecycle == nil || h.deps.Nodes == nil {
 		return errorToolResult("server lifecycle service unavailable")
 	}
+	idemKey := strings.TrimSpace(argString(args, "idempotencyKey"))
+	idemScope := servers.BuildScope(p.UserID, "MCP", "server_power:"+srv.ID+":"+actionName, idemKey)
+	if idemScope != "" && h.deps.Idempotency != nil {
+		if replay := h.deps.Idempotency.GetReplay(ctx, idemScope); replay != nil && len(replay.Body) > 0 {
+			var decoded any
+			if json.Unmarshal(replay.Body, &decoded) == nil {
+				return jsonTextResult(decoded)
+			}
+		}
+	}
 	liveStatus := servers.ComputeLiveStatus(srv, h.deps.Nodes.Manager())
 	if svcErr := servers.ValidateAction(action, liveStatus); svcErr != nil {
 		return errorToolResult(svcErr.Message)
+	}
+	if !h.allowServerPowerAction(ctx, srv.ID) {
+		return errorToolResult("action throttled: wait before issuing another power action on this server")
 	}
 	msg, _, svcErr := h.deps.Lifecycle.PerformAction(ctx, srv, action)
 	if svcErr != nil {
 		return errorToolResult(svcErr.Message)
 	}
-	return jsonTextResult(map[string]any{"serverId": srv.ID, "action": actionName, "message": msg})
+	payload := map[string]any{"serverId": srv.ID, "action": actionName, "message": msg}
+	if idemScope != "" && h.deps.Idempotency != nil {
+		if raw, err := json.Marshal(payload); err == nil {
+			h.deps.Idempotency.SetReplay(ctx, idemScope, servers.IdempotencyReplay{
+				Kind: servers.ReplaySuccess,
+				Body: raw,
+			})
+		}
+	}
+	return jsonTextResult(payload)
 }
 
 func (h *Handler) toolServerCommand(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
@@ -145,34 +167,32 @@ func (h *Handler) toolGroupScale(ctx context.Context, p *auth.Principal, args ma
 	if err != nil || !allowed {
 		return errorToolResult("permission denied for group")
 	}
-	current, svcErr := h.deps.Groups.FindByID(ctx, groupID, p.UserID)
-	if svcErr != nil {
-		return errorToolResult(svcErr.Message)
-	}
-	scaling := current.Scaling
-	changed := false
+	var (
+		minPtr     *int
+		maxPtr     *int
+		enabledPtr *bool
+	)
 	if _, ok := args["minInstances"]; ok {
-		scaling.MinInstances = argInt(args, "minInstances", scaling.MinInstances, 0, 1000)
-		changed = true
+		v := argInt(args, "minInstances", 0, 0, 1000)
+		minPtr = &v
 	} else if _, ok := args["minServers"]; ok {
-		scaling.MinInstances = argInt(args, "minServers", scaling.MinInstances, 0, 1000)
-		changed = true
+		v := argInt(args, "minServers", 0, 0, 1000)
+		minPtr = &v
 	}
 	if _, ok := args["maxInstances"]; ok {
-		scaling.MaxInstances = argInt(args, "maxInstances", scaling.MaxInstances, 1, 1000)
-		changed = true
+		v := argInt(args, "maxInstances", 1, 1, 1000)
+		maxPtr = &v
 	} else if _, ok := args["maxServers"]; ok {
-		scaling.MaxInstances = argInt(args, "maxServers", scaling.MaxInstances, 1, 1000)
-		changed = true
+		v := argInt(args, "maxServers", 1, 1, 1000)
+		maxPtr = &v
 	}
 	if v, ok := args["enabled"].(bool); ok {
-		scaling.Enabled = v
-		changed = true
+		enabledPtr = &v
 	}
-	if !changed {
+	if minPtr == nil && maxPtr == nil && enabledPtr == nil {
 		return errorToolResult("provide at least one of minInstances, maxInstances, or enabled")
 	}
-	updated, svcErr := h.deps.Groups.Update(ctx, groupID, groups.UpdateInput{Scaling: &scaling})
+	updated, svcErr := h.deps.Groups.UpdateScalingBounds(ctx, groupID, minPtr, maxPtr, enabledPtr)
 	if svcErr != nil {
 		return errorToolResult(svcErr.Message)
 	}

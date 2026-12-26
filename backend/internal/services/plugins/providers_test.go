@@ -212,7 +212,8 @@ func TestForgejoProviderFetchCacheRedirectAndInstall(t *testing.T) {
 		t.Fatalf("InstallCustomJarOnDaemon(forgejo) = (%v, %q, %q, %+v)", written, filename, ver, svcErr)
 	}
 
-	// Verify Forgejo error branches (401 auth error, bad JSON, missing asset).
+	// Verify Forgejo error branches (401 auth error, bad JSON, missing asset) after invalidating metadata cache.
+	svc.invalidateCustomSourceMetadata(&src)
 	svc.customClient = &http.Client{
 		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
 			return newHTTPResp(401, "nope", nil), nil
@@ -323,13 +324,14 @@ func TestMavenProviderMetadataBasicAuthBearerAndCache(t *testing.T) {
 		t.Fatalf("bearer maven resolve = (%+v, %+v, sawBearer=%v)", art, svcErr, sawBearer)
 	}
 
-	// Invalid XML & 401/404 error handling.
+	// Invalid XML & 401/404/500 error handling (invalidate metadata cache & use uncached source for 500).
 	if _, err := parseMavenMetadataVersion([]byte(`<not-xml`)); err == nil {
 		t.Fatal("expected parse error for invalid XML")
 	}
 	if _, err := parseMavenMetadataVersion([]byte(`<metadata><versioning></versioning></metadata>`)); err == nil {
 		t.Fatal("expected error for missing release/latest")
 	}
+	svc.invalidateCustomSourceMetadata(&srcBearer)
 	svc.customClient = &http.Client{
 		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
 			return newHTTPResp(401, "denied", nil), nil
@@ -339,7 +341,7 @@ func TestMavenProviderMetadataBasicAuthBearerAndCache(t *testing.T) {
 		t.Fatalf("expected MAVEN_AUTH, got %+v", err)
 	}
 
-	// Maven 404 metadata, 500 metadata, pinned version + 404/500 jar, unmatched software.
+	// Maven 404 metadata, 500 metadata (uncached), pinned version + 404/500 jar, unmatched software.
 	svc.customClient = &http.Client{
 		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
 			return newHTTPResp(404, "missing", nil), nil
@@ -353,8 +355,14 @@ func TestMavenProviderMetadataBasicAuthBearerAndCache(t *testing.T) {
 			return newHTTPResp(500, "err", nil), nil
 		}),
 	}
-	if _, _, err := svc.ResolveCustomArtifact(ctx, srcBearer, "VELOCITY"); err == nil || err.Code != "MAVEN_HTTP" {
-		t.Fatalf("expected MAVEN_HTTP, got %+v", err)
+	// Cached JAR on disk falls back cleanly on 500; an uncached source surfaces MAVEN_HTTP.
+	if art, _, err := svc.ResolveCustomArtifact(ctx, srcBearer, "VELOCITY"); err != nil || art == nil || !art.DegradedCacheFallback {
+		t.Fatalf("expected offline fallback on 500 when cached on disk, got art=%+v err=%+v", art, err)
+	}
+	srcUncached := srcBearer
+	srcUncached.ID = "mvn-uncached"
+	if _, _, err := svc.ResolveCustomArtifact(ctx, srcUncached, "VELOCITY"); err == nil || err.Code != "MAVEN_HTTP" {
+		t.Fatalf("expected MAVEN_HTTP for uncached source on 500, got %+v", err)
 	}
 
 	srcPinned := srcBearer

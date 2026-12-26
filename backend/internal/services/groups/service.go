@@ -39,6 +39,9 @@ type Service struct {
 
 	scalingMu    sync.Mutex
 	scalingLocks map[string]*groupScalingLock
+
+	nodePurgeMu    sync.Mutex
+	nodePurgeLocks map[string]*groupScalingLock
 }
 
 // NewService constructs the groups service.
@@ -58,19 +61,52 @@ func NewService(
 		publisher = events.NopPublisher{}
 	}
 	return &Service{
-		q:            q,
-		nodes:        nodeManager,
-		servers:      serversSvc,
-		access:       access,
-		settings:     settingsSvc,
-		templates:    templatesSvc,
-		topology:     topologySvc,
-		aero:         aeroSvc,
-		publisher:    publisher,
-		jobs:         jobDispatcher,
-		log:          applog.With("groups"),
-		scalingLocks: make(map[string]*groupScalingLock),
+		q:              q,
+		nodes:          nodeManager,
+		servers:        serversSvc,
+		access:         access,
+		settings:       settingsSvc,
+		templates:      templatesSvc,
+		topology:       topologySvc,
+		aero:           aeroSvc,
+		publisher:      publisher,
+		jobs:           jobDispatcher,
+		log:            applog.With("groups"),
+		scalingLocks:   make(map[string]*groupScalingLock),
+		nodePurgeLocks: make(map[string]*groupScalingLock),
 	}
+}
+
+// withNodePurgeLock serializes offline ephemeral purge vs stale member reclaim
+// per node so concurrent loops never double-delete or race on the same server.
+func (s *Service) withNodePurgeLock(nodeID string, fn func()) {
+	if nodeID == "" {
+		fn()
+		return
+	}
+	s.nodePurgeMu.Lock()
+	if s.nodePurgeLocks == nil {
+		s.nodePurgeLocks = make(map[string]*groupScalingLock)
+	}
+	entry := s.nodePurgeLocks[nodeID]
+	if entry == nil {
+		entry = &groupScalingLock{}
+		s.nodePurgeLocks[nodeID] = entry
+	}
+	entry.refs++
+	s.nodePurgeMu.Unlock()
+
+	entry.mu.Lock()
+	defer func() {
+		entry.mu.Unlock()
+		s.nodePurgeMu.Lock()
+		entry.refs--
+		if entry.refs == 0 && s.nodePurgeLocks[nodeID] == entry {
+			delete(s.nodePurgeLocks, nodeID)
+		}
+		s.nodePurgeMu.Unlock()
+	}()
+	fn()
 }
 
 // withGroupScalingLock serializes read-modify-write updates to a group's

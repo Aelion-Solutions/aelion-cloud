@@ -16,6 +16,9 @@ func shouldReclaimGroupMember(currentPlayers int, liveStopped bool) bool {
 func countReclaimableStaleMembers(rows []db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap) int {
 	count := 0
 	for _, srv := range rows {
+		if !runtimeMap.RuntimeFor(srv.NodeID).NodeConnected {
+			continue
+		}
 		if shouldReclaimGroupMember(int(srv.CurrentPlayers),
 			livestatus.IsServerLiveStopped(srv.ID, srv.NodeID, string(srv.Status), runtimeMap)) {
 			count++
@@ -52,17 +55,27 @@ func (s *Service) ReclaimStaleGroupMembers(ctx context.Context, groupID string) 
 
 func (s *Service) reclaimStaleMembers(ctx context.Context, groupID string, members []db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap) (cleaned, failed int) {
 	for _, srv := range members {
+		// Never treat an unreachable/not-yet-connected node as live-stopped;
+		// offline node cleanup belongs exclusively to NodeLifecycle after grace.
+		if !runtimeMap.RuntimeFor(srv.NodeID).NodeConnected {
+			continue
+		}
 		if !shouldReclaimGroupMember(int(srv.CurrentPlayers),
 			livestatus.IsServerLiveStopped(srv.ID, srv.NodeID, string(srv.Status), runtimeMap)) {
 			continue
 		}
-		if err := s.servers.Delete(ctx, srv.ID, true); err != nil {
-			s.log.Warn("Failed to reclaim stale group server",
-				"source", "groups", "groupId", groupID, "serverId", srv.ID, "error", err)
-			failed++
-			continue
-		}
-		cleaned++
+		s.withNodePurgeLock(srv.NodeID, func() {
+			if s.nodes != nil && !s.nodes.IsNodeConnected(srv.NodeID) {
+				return
+			}
+			if err := s.servers.Delete(ctx, srv.ID, true); err != nil {
+				s.log.Warn("Failed to reclaim stale group server",
+					"source", "groups", "groupId", groupID, "serverId", srv.ID, "error", err)
+				failed++
+				return
+			}
+			cleaned++
+		})
 	}
 	if cleaned > 0 || failed > 0 {
 		s.log.Info("Reclaimed stale group servers",

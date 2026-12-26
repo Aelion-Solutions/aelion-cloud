@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
@@ -37,6 +38,11 @@ const (
 // ActionControlTimeout ports the 15_000ms requestNodeControl timeout.
 const ActionControlTimeout = 15 * time.Second
 
+type serverLifecycleLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
 // LifecycleService implements the start/stop/restart/kill business logic.
 type LifecycleService struct {
 	q     *db.Queries
@@ -44,6 +50,9 @@ type LifecycleService struct {
 	aero  AeroInjector
 	pub   events.Publisher
 	log   *slog.Logger
+
+	lockMu      sync.Mutex
+	serverLocks map[string]*serverLifecycleLock
 }
 
 func NewLifecycleService(q *db.Queries, nodeManager *nodes.Manager, aero AeroInjector, pub events.Publisher) *LifecycleService {
@@ -53,7 +62,63 @@ func NewLifecycleService(q *db.Queries, nodeManager *nodes.Manager, aero AeroInj
 	if pub == nil {
 		pub = events.NopPublisher{}
 	}
-	return &LifecycleService{q: q, nodes: nodeManager, aero: aero, pub: pub, log: applog.With("server")}
+	return &LifecycleService{
+		q:           q,
+		nodes:       nodeManager,
+		aero:        aero,
+		pub:         pub,
+		log:         applog.With("server"),
+		serverLocks: make(map[string]*serverLifecycleLock),
+	}
+}
+
+func (s *LifecycleService) withServerLock(serverID string, fn func()) {
+	if serverID == "" {
+		fn()
+		return
+	}
+	s.lockMu.Lock()
+	if s.serverLocks == nil {
+		s.serverLocks = make(map[string]*serverLifecycleLock)
+	}
+	entry := s.serverLocks[serverID]
+	if entry == nil {
+		entry = &serverLifecycleLock{}
+		s.serverLocks[serverID] = entry
+	}
+	entry.refs++
+	s.lockMu.Unlock()
+
+	entry.mu.Lock()
+	defer func() {
+		entry.mu.Unlock()
+		s.lockMu.Lock()
+		entry.refs--
+		if entry.refs == 0 && s.serverLocks[serverID] == entry {
+			delete(s.serverLocks, serverID)
+		}
+		s.lockMu.Unlock()
+	}()
+	fn()
+}
+
+func (s *LifecycleService) revertStatusOnRPCFailure(ctx context.Context, server db.Server, desiredStatus db.ServerStatus, action LifecycleAction) {
+	if server.Status == "" || server.Status == desiredStatus {
+		return
+	}
+	revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := s.q.UpdateServerStatusOnly(revertCtx, db.UpdateServerStatusOnlyParams{
+		ID:     server.ID,
+		Status: server.Status,
+	}); err != nil {
+		s.log.Warn("Failed to revert server status after lifecycle RPC error",
+			"source", "server", "serverId", server.ID, "action", action,
+			"previousStatus", server.Status, "error", err)
+		return
+	}
+	s.log.Warn("Reverted server status after lifecycle RPC error",
+		"source", "server", "serverId", server.ID, "action", action, "revertedStatus", server.Status)
 }
 
 type startConfigFields struct {
@@ -147,6 +212,13 @@ func ValidateAction(action LifecycleAction, liveStatus types.ServerStatus) *comm
 // action-throttle check, server lookup + live-status validation (via
 // ValidateAction), access control and audit logging.
 func (s *LifecycleService) PerformAction(ctx context.Context, server db.Server, action LifecycleAction) (message string, newStatus types.ServerStatus, svcErr *common.ServiceError) {
+	s.withServerLock(server.ID, func() {
+		message, newStatus, svcErr = s.performActionLocked(ctx, server, action)
+	})
+	return message, newStatus, svcErr
+}
+
+func (s *LifecycleService) performActionLocked(ctx context.Context, server db.Server, action LifecycleAction) (message string, newStatus types.ServerStatus, svcErr *common.ServiceError) {
 	desiredStatus := lifecycleDesiredStatus(action)
 
 	var updateErr error
@@ -171,9 +243,11 @@ func (s *LifecycleService) PerformAction(ctx context.Context, server db.Server, 
 
 	result := s.nodes.RequestNodeControl(ctx, server.NodeID, lifecycleControl(action, server), ActionControlTimeout, true)
 	if result == nil {
+		s.revertStatusOnRPCFailure(ctx, server, desiredStatus, action)
 		return "", types.ServerStatus_SERVER_STATUS_UNSPECIFIED, common.Err(fmt.Sprintf("Node is unavailable for %s operation", action), "ACTION_NODE_UNAVAILABLE")
 	}
 	if !result.Success {
+		s.revertStatusOnRPCFailure(ctx, server, desiredStatus, action)
 		msg := result.Error
 		if msg == "" {
 			msg = fmt.Sprintf("Failed to %s server", action)

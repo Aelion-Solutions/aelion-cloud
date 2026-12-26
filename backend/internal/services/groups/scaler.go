@@ -33,6 +33,8 @@ const (
 	stuckRestartingThreshold      = 5 * time.Minute
 	transitionalPruneThreshold    = 256
 	transitionalStaleEntryAge     = time.Hour
+	defaultHealCircuitMaxHeals    = 3
+	defaultHealCircuitWindowSec   = 600
 )
 
 type transitionalState struct {
@@ -60,6 +62,8 @@ type AutoScaler struct {
 	pendingTerminalTriggers     map[string]*time.Timer
 	pendingRetryAfterInProgress map[string]struct{}
 	transitionalSince           map[string]transitionalState
+	healHistory                 map[string][]time.Time
+	healCircuitOpen             map[string]bool
 }
 
 func (a *AutoScaler) now() time.Time {
@@ -96,6 +100,8 @@ func (a *AutoScaler) Start(ctx context.Context, interval time.Duration) {
 	a.pendingTerminalTriggers = map[string]*time.Timer{}
 	a.pendingRetryAfterInProgress = map[string]struct{}{}
 	a.transitionalSince = map[string]transitionalState{}
+	a.healHistory = map[string][]time.Time{}
+	a.healCircuitOpen = map[string]bool{}
 	stop := make(chan struct{})
 	ticker := time.NewTicker(interval)
 	runCtx, cancel := context.WithCancel(ctx)
@@ -429,6 +435,106 @@ func shouldEvaluateGroup(status db.GroupStatus, scalingEnabled, gradualRollout, 
 	return statusAllows && (scalingEnabled || gradualRollout || capacityDrainActive)
 }
 
+// ResetHealCircuit clears the sliding-window heal history and closes the
+// heal circuit breaker for groupID so automatic healing can resume.
+func (a *AutoScaler) ResetHealCircuit(groupID string) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	delete(a.healHistory, groupID)
+	delete(a.healCircuitOpen, groupID)
+	delete(a.consecutiveCreateFailures, groupID)
+	a.mu.Unlock()
+}
+
+// IsHealCircuitOpen reports whether groupID's heal circuit breaker is open.
+func (a *AutoScaler) IsHealCircuitOpen(groupID string) bool {
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.healCircuitOpen[groupID]
+}
+
+func effectiveHealCircuitConfig(scaling ScalingConfig) (maxHeals int, window time.Duration) {
+	maxHeals = scaling.HealCircuitMaxHeals
+	if maxHeals <= 0 {
+		maxHeals = defaultHealCircuitMaxHeals
+	}
+	windowSec := scaling.HealCircuitWindowSec
+	if windowSec <= 0 {
+		windowSec = defaultHealCircuitWindowSec
+	}
+	return maxHeals, time.Duration(windowSec) * time.Second
+}
+
+func (a *AutoScaler) checkAndRecordHealAttempt(groupID string, scaling ScalingConfig, now time.Time) (tripped bool, maxHeals int, window time.Duration) {
+	maxHeals, window = effectiveHealCircuitConfig(scaling)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.healHistory == nil {
+		a.healHistory = map[string][]time.Time{}
+	}
+	if a.healCircuitOpen == nil {
+		a.healCircuitOpen = map[string]bool{}
+	}
+	cutoff := now.Add(-window)
+	prev := a.healHistory[groupID]
+	pruned := prev[:0]
+	for _, ts := range prev {
+		if !ts.Before(cutoff) {
+			pruned = append(pruned, ts)
+		}
+	}
+	if len(pruned) >= maxHeals {
+		a.healHistory[groupID] = pruned
+		a.healCircuitOpen[groupID] = true
+		return true, maxHeals, window
+	}
+	a.healHistory[groupID] = append(pruned, now)
+	return false, maxHeals, window
+}
+
+func (a *AutoScaler) openHealCircuit(ctx context.Context, groupID string, scaling ScalingConfig, maxHeals int, window time.Duration, healthyCount int) {
+	msg := fmt.Sprintf("Heal circuit breaker tripped: %d heals within %s — inspect template/plugins and reset or resume group", maxHeals, window)
+	event := GroupScaleEvent{
+		At:               a.now().UTC().Format(time.RFC3339),
+		Action:           "error",
+		Message:          msg,
+		CurrentInstances: &healthyCount,
+		DesiredInstances: &scaling.MinInstances,
+	}
+	a.svc.withGroupScalingLock(groupID, func() {
+		raw, err := a.svc.q.GetServerGroupScaling(ctx, groupID)
+		if err != nil {
+			raw = nil
+		}
+		var doc map[string]any
+		if len(raw) == 0 || json.Unmarshal(raw, &doc) != nil || doc == nil {
+			sc := scaling
+			sc.HealCircuitOpen = true
+			sc.LastScaleEvent = &event
+			_ = a.svc.q.UpdateServerGroupScaling(ctx, db.UpdateServerGroupScalingParams{
+				ID: groupID, Scaling: marshalScaling(sc),
+			})
+			return
+		}
+		doc["healCircuitOpen"] = true
+		doc["lastScaleEvent"] = event
+		if out, err := json.Marshal(doc); err == nil {
+			_ = a.svc.q.UpdateServerGroupScaling(ctx, db.UpdateServerGroupScalingParams{
+				ID: groupID, Scaling: out,
+			})
+		}
+	})
+	_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: db.GroupStatusERROR})
+	a.svc.log.Warn("Group heal circuit breaker opened",
+		"source", "groups", "groupId", groupID, "maxHeals", maxHeals, "window", window)
+	a.svc.publishUpdated(ctx, groupID)
+}
+
 func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroupsForScalerRow) {
 	release, acquired := a.acquireGroupSlot(group.ID)
 	if !acquired {
@@ -484,12 +590,16 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 	healthy := filterHealthy(autoscale, runtimeMap)
 	healthyCount := len(healthy)
 	belowMin := scaling.Enabled && scaling.MinInstances > 0 && healthyCount < scaling.MinInstances
-	healCandidate := findHealCandidate(autoscale)
+	circuitOpen := scaling.HealCircuitOpen || a.IsHealCircuitOpen(group.ID)
+	var healCandidate *db.ListGroupServersForScalerRow
+	if !circuitOpen {
+		healCandidate = findHealCandidate(autoscale)
+	}
 	urgent := belowMin || healCandidate != nil
 
 	a.mu.Lock()
 	lastEval := a.lastEvaluatedAt[group.ID]
-	if !urgent && !capacityDrainActive && now.Sub(lastEval) < time.Duration(evalPeriod)*time.Second {
+	if !urgent && !capacityDrainActive && !gradualRollout && now.Sub(lastEval) < time.Duration(evalPeriod)*time.Second {
 		a.mu.Unlock()
 		return
 	}
@@ -498,6 +608,13 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 
 	if capacityDrainActive && capacityDrain != nil {
 		a.handleCapacityDrain(ctx, group, *capacityDrain, groupServers, runtimeMap)
+		return
+	}
+	if gradualRollout && deploy.Rollout != nil {
+		a.handleGradualRollout(ctx, group, scaling, *deploy.Rollout, autoscale, runtimeMap)
+		return
+	}
+	if circuitOpen {
 		return
 	}
 	nodeSel := nodeSelectorFromBytes(group.NodeSelector)
@@ -737,6 +854,10 @@ func (a *AutoScaler) recordCapacityError(ctx context.Context, groupID string, sc
 }
 
 func (a *AutoScaler) healUnhealthyMember(ctx context.Context, group db.ListServerGroupsForScalerRow, scaling ScalingConfig, nodeSel *nodes.NodeSelectorOptions, unhealthy db.ListGroupServersForScalerRow, healthyCount, totalMembers int) {
+	if tripped, maxHeals, window := a.checkAndRecordHealAttempt(group.ID, scaling, a.now()); tripped {
+		a.openHealCircuit(ctx, group.ID, scaling, maxHeals, window, healthyCount)
+		return
+	}
 	_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: group.ID, Status: db.GroupStatusSCALING})
 	_ = a.svc.servers.Delete(ctx, unhealthy.ID, true)
 	provision, err := a.svc.ResolveGroupServerProvision(ctx, group.TemplateID, string(group.Type), group.ServerConfig)
