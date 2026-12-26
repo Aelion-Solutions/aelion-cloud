@@ -3,12 +3,45 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Bridge CSS vars → Tailwind utilities (fonts: Inter via --font-sans from next/font) */
+/* Bridge canonical --ae-* tokens and temporary legacy aliases -> Tailwind v4 utilities.
+ * Legacy aliases remain read-only until Wave F5 removes legacy components/styles.
+ */
 @theme inline {
+  /* Canonical Aelion Vantage tokens */
+  --color-ae-recessed: var(--ae-bg-recessed);
+  --color-ae-canvas: var(--ae-bg-canvas);
+  --color-ae-surface: var(--ae-bg-surface);
+  --color-ae-elevated: var(--ae-bg-elevated);
+  --color-ae-overlay: var(--ae-bg-overlay);
+  --color-ae-chrome: var(--ae-bg-chrome);
+  --color-ae-console: var(--ae-bg-console);
+  --color-ae-ink: var(--ae-text-primary);
+  --color-ae-ink-secondary: var(--ae-text-secondary);
+  --color-ae-ink-muted: var(--ae-text-muted);
+  --color-ae-border-subtle: var(--ae-border-subtle);
+  --color-ae-border-control: var(--ae-border-control);
+  --color-ae-action: var(--ae-action-primary-bg);
+  --color-ae-action-fg: var(--ae-action-primary-fg);
+  --color-ae-accent: var(--ae-accent);
+  --color-ae-accent-fg: var(--ae-accent-fg);
+  --color-ae-accent-soft: var(--ae-accent-soft);
+  --color-ae-live: var(--ae-status-live);
+  --color-ae-live-soft: var(--ae-status-live-soft);
+  --color-ae-warn: var(--ae-status-warn);
+  --color-ae-warn-soft: var(--ae-status-warn-soft);
+  --color-ae-fault: var(--ae-status-fault);
+  --color-ae-fault-btn: var(--ae-status-fault-btn);
+  --color-ae-fault-soft: var(--ae-status-fault-soft);
+  --color-ae-active: var(--ae-status-active);
+  --color-ae-active-soft: var(--ae-status-active-soft);
+
+  /* Typography — IBM Plex Sans + IBM Plex Mono */
+  --font-sans: var(--ae-font-sans);
+  --font-mono: var(--ae-font-mono);
+
+  /* Temporary legacy compatibility bridge (removed in Wave F5) */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -56,20 +89,98 @@
   --text-2xl: var(--text-2xl);
 }
 
+/* Temporary read-only legacy variable bridge mapped to canonical --ae-* tokens */
+:root {
+  --background: var(--ae-bg-canvas);
+  --foreground: var(--ae-text-primary);
+  --card: var(--ae-bg-surface);
+  --card-foreground: var(--ae-text-primary);
+  --popover: var(--ae-bg-overlay);
+  --popover-foreground: var(--ae-text-primary);
+  --primary: var(--ae-action-primary-bg);
+  --primary-foreground: var(--ae-action-primary-fg);
+  --secondary: var(--ae-bg-elevated);
+  --secondary-foreground: var(--ae-text-primary);
+  --muted: var(--ae-bg-recessed);
+  --muted-foreground: var(--ae-text-muted);
+  --accent: var(--ae-accent);
+  --accent-foreground: var(--ae-accent-fg);
+  --success: var(--ae-status-live);
+  --success-foreground: #FFFFFF;
+  --warning: var(--ae-status-warn);
+  --warning-foreground: #FFFFFF;
+  --destructive: var(--ae-status-fault-btn);
+  --destructive-foreground: var(--ae-status-fault-btn-fg);
+  --border: var(--ae-border-control);
+  --input: var(--ae-border-control);
+  --ring: var(--ae-accent);
+  --chart-1: var(--ae-accent);
+  --chart-2: var(--ae-status-live);
+  --chart-3: var(--ae-status-active);
+  --chart-4: var(--ae-status-warn);
+  --chart-5: var(--ae-status-fault);
+  --sidebar: var(--ae-bg-recessed);
+  --sidebar-foreground: var(--ae-text-primary);
+  --sidebar-primary: var(--ae-action-primary-bg);
+  --sidebar-primary-foreground: var(--ae-action-primary-fg);
+  --sidebar-accent: var(--ae-bg-elevated);
+  --sidebar-accent-foreground: var(--ae-text-primary);
+  --sidebar-border: var(--ae-border-subtle);
+  --sidebar-ring: var(--ae-accent);
+}
+
+.dark {
+  --background: var(--ae-bg-canvas);
+  --foreground: var(--ae-text-primary);
+  --card: var(--ae-bg-surface);
+  --card-foreground: var(--ae-text-primary);
+  --popover: var(--ae-bg-overlay);
+  --popover-foreground: var(--ae-text-primary);
+  --primary: var(--ae-action-primary-bg);
+  --primary-foreground: var(--ae-action-primary-fg);
+  --secondary: var(--ae-bg-elevated);
+  --secondary-foreground: var(--ae-text-primary);
+  --muted: var(--ae-bg-recessed);
+  --muted-foreground: var(--ae-text-muted);
+  --accent: var(--ae-accent);
+  --accent-foreground: var(--ae-accent-fg);
+  --success: var(--ae-status-live);
+  --success-foreground: #111318;
+  --warning: var(--ae-status-warn);
+  --warning-foreground: #111318;
+  --destructive: var(--ae-status-fault-btn);
+  --destructive-foreground: var(--ae-status-fault-btn-fg);
+  --border: var(--ae-border-control);
+  --input: var(--ae-border-control);
+  --ring: var(--ae-accent);
+  --chart-1: var(--ae-accent);
+  --chart-2: var(--ae-status-live);
+  --chart-3: var(--ae-status-active);
+  --chart-4: var(--ae-status-warn);
+  --chart-5: var(--ae-status-fault);
+  --sidebar: var(--ae-bg-recessed);
+  --sidebar-foreground: var(--ae-text-primary);
+  --sidebar-primary: var(--ae-action-primary-bg);
+  --sidebar-primary-foreground: var(--ae-action-primary-fg);
+  --sidebar-accent: var(--ae-bg-elevated);
+  --sidebar-accent-foreground: var(--ae-text-primary);
+  --sidebar-border: var(--ae-border-subtle);
+  --sidebar-ring: var(--ae-accent);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
   html {
-    font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    font-family: var(--ae-font-sans);
   }
   body {
     @apply bg-background text-foreground font-sans;
-    font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-    font-size: var(--text-base);
+    font-family: var(--ae-font-sans);
+    font-size: var(--ae-type-body);
     line-height: var(--leading-normal);
   }
-  /* Browser defaults use monospace for code; keep Inter unless font-mono is set */
   :where(code, kbd, samp):not(.font-mono) {
     font-family: inherit;
   }

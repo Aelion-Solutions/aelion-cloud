@@ -55,11 +55,11 @@ export const LICENSE = {
 } as const
 
 export const DEFAULT_COLORS = {
-  primary: "#3b82f6",
-  accent: "#8b5cf6",
-  success: "#22c55e",
-  warning: "#f59e0b",
-  danger: "#ef4444",
+  primary: "#181A20",
+  accent: "#5835C4",
+  success: "#157347",
+  warning: "#945600",
+  danger: "#C22930",
 } as const
 
 export const DEFAULT_UI = {

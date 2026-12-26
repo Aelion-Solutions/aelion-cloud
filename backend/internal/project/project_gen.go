@@ -19,3 +19,19 @@ var DaemonVersions = SupportedDaemonVersions{
 	Max:    "0.99.0",
 	Pinned: "",
 }
+
+type DefaultColorPalette struct {
+	Primary string
+	Accent  string
+	Success string
+	Warning string
+	Danger  string
+}
+
+var DefaultColors = DefaultColorPalette{
+	Primary: "#181A20",
+	Accent:  "#5835C4",
+	Success: "#157347",
+	Warning: "#945600",
+	Danger:  "#C22930",
+}

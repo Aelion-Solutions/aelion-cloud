@@ -1,0 +1,96 @@
+/* Aelion Vantage — Precision Indicator, Console Instrument, & Accessibility Guarantees */
+
+/* Precision Sightline indicator: mathematically inset rounded-cap capsule (zero clip-path chamfers) */
+.ae-sightline {
+  display: block;
+  width: 16px;
+  height: 2px;
+  border-radius: var(--ae-radius-full);
+  background-color: var(--ae-accent);
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.ae-sightline-vertical {
+  display: block;
+  width: 2px;
+  height: 14px;
+  border-radius: var(--ae-radius-full);
+  background-color: var(--ae-accent);
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+/* Live Console Instrument — permanently obsidian (#0D0E12) in both Light & Dark */
+.ae-console-well {
+  background-color: var(--ae-bg-console);
+  color: var(--ae-console-text);
+  font-family: var(--ae-font-mono);
+  font-size: var(--ae-type-console);
+  line-height: var(--ae-leading-console);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp pixelated Minecraft voxel player head */
+.ae-player-head {
+  image-rendering: pixelated;
+  border-radius: var(--ae-radius-xs);
+  border: 1px solid var(--ae-border-subtle);
+  flex-shrink: 0;
+  display: inline-block;
+  object-fit: cover;
+}
+
+/* Translucent chrome surface (Horizon Bar & Mobile Dock) */
+.ae-chrome-surface {
+  background-color: var(--ae-bg-chrome);
+  backdrop-filter: blur(12px);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .ae-chrome-surface {
+    background-color: var(--ae-bg-surface);
+    backdrop-filter: none;
+  }
+}
+
+/* Universal keyboard focus indicator */
+:where(
+  a[href],
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [tabindex]:not([tabindex="-1"]),
+  [role="button"],
+  [role="checkbox"],
+  [role="switch"],
+  [role="combobox"],
+  [role="slider"],
+  [role="tab"],
+  [role="menuitem"]
+):focus-visible {
+  outline: var(--ae-focus-width) solid var(--ae-accent);
+  outline-offset: var(--ae-focus-offset);
+}
+
+/* Coarse pointer (touch) 44x44px minimum hit-target guarantee */
+@media (pointer: coarse) {
+  .ae-hit-target {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* Global reduced-motion collapse */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
