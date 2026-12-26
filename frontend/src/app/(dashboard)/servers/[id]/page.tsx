@@ -420,14 +420,11 @@ function ServerDetailContent() {
     }
   }
 
-  const handleSendCommand = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!command.trim()) return
+  const dispatchConsoleCommand = async (rawCommand: string) => {
+    const commandText = rawCommand.trim()
+    if (!commandText) return
 
-    const commandText = command.trim()
     commandHistory.push(commandText)
-    setCommand('')
-
     try {
       await sendConsoleCommand(serverId, commandText)
     } catch (error: unknown) {
@@ -438,6 +435,15 @@ function ServerDetailContent() {
           : 'Failed to send command'
       toast.error(message)
     }
+  }
+
+  const handleSendCommand = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!command.trim()) return
+
+    const commandText = command.trim()
+    setCommand('')
+    await dispatchConsoleCommand(commandText)
   }
 
   const handleClearConsole = async () => {
@@ -747,6 +753,8 @@ function ServerDetailContent() {
 
         <TabsContent value="console" forceMount className="mt-4 data-[state=inactive]:hidden">
           <ConsoleTab
+            serverId={serverId}
+            serverName={server.name}
             serverStatus={displayStatus}
             messages={consoleMessages}
             command={command}
@@ -754,6 +762,7 @@ function ServerDetailContent() {
             onCommandKeyDown={(event) => {
               commandHistory.handleKeyDown(event, command, setCommand)
             }}
+            onQuickCommand={dispatchConsoleCommand}
             onSubmit={handleSendCommand}
             onClear={handleClearConsole}
             autoScroll={{ enabled: autoScroll, onChange: setAutoScroll }}

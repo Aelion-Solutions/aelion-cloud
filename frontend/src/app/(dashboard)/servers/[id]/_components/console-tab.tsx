@@ -1,6 +1,15 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { ServerStatus } from '@aelion/shared'
 import { inferConsoleLogLevel, type ConsoleMessage, type StreamConnectionStatus } from '@/lib/rpc'
 import { getAnsiSegmentClassName, parseAnsiSegments, stripAnsi } from '@/lib/ansi'
@@ -13,18 +22,22 @@ import { toast } from 'sonner'
 import {
   AlertTriangle,
   ArrowDown,
+  Clock,
   Copy,
   Download,
   Eraser,
+  Megaphone,
   Pin,
   PinOff,
   RefreshCw,
   Search,
   Send,
+  Terminal,
   WrapText,
   X,
 } from 'lucide-react'
 import { TabBody, TabShell, TabToolbar } from './tab-shell'
+import { ServerBroadcastDialog } from './server-broadcast-dialog'
 
 type LogLevelFilter = 'all' | 'info' | 'warn' | 'error'
 
@@ -37,17 +50,27 @@ const LOG_LEVEL_OPTIONS: ReadonlyArray<{ value: LogLevelFilter; label: string }>
   { value: 'error', label: 'Error' },
 ]
 
+export const CONSOLE_QUICK_COMMANDS: ReadonlyArray<string> = [
+  'tps',
+  'list',
+  'save-all',
+  'whitelist list',
+]
+
 interface AutoScrollState {
   enabled: boolean
   onChange: (value: boolean) => void
 }
 
 interface ConsoleTabProps {
+  serverId?: string
+  serverName?: string
   serverStatus: ServerStatus
   messages: ConsoleMessage[]
   command: string
   onCommandChange: (value: string) => void
   onCommandKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void
+  onQuickCommand?: (cmd: string) => void | Promise<void>
   onSubmit: (e: FormEvent) => void
   onClear: () => void
   autoScroll: AutoScrollState
@@ -99,32 +122,153 @@ function matchesLevelFilter(msg: ConsoleMessage, filter: LogLevelFilter): boolea
   return effectiveType === 'info' || effectiveType === 'system' || effectiveType === 'command'
 }
 
-function formatMessagesForExport(messages: ConsoleMessage[]): string {
+function formatMessagesForExport(messages: ConsoleMessage[], includeTimestamps: boolean): string {
   return messages
-    .map((msg) => `[${new Date(msg.timestamp).toLocaleTimeString()}] ${stripAnsi(msg.content)}`)
+    .map((msg) => {
+      const plain = stripAnsi(msg.content)
+      if (!includeTimestamps) return plain
+      return `[${new Date(msg.timestamp).toLocaleTimeString()}] ${plain}`
+    })
     .join('\n')
 }
 
-function renderAnsiContent(content: string) {
+/**
+ * Linear O(n) safe filename sanitizer (no regex backtracking).
+ */
+export function buildConsoleLogFilename(serverName?: string): string {
+  if (!serverName) {
+    const stamp = new Date().toISOString().replaceAll(':', '-').slice(0, 19)
+    return `console-${stamp}.log`
+  }
+
+  let out = ''
+  let lastWasDash = false
+  for (let i = 0; i < serverName.length; i++) {
+    const ch = serverName[i]
+    const code = ch.charCodeAt(0)
+    const isAlphaNum =
+      (code >= 48 && code <= 57) ||
+      (code >= 65 && code <= 90) ||
+      (code >= 97 && code <= 122) ||
+      ch === '_' ||
+      ch === '.'
+    if (isAlphaNum) {
+      out += ch
+      lastWasDash = false
+    } else if (!lastWasDash && out.length > 0) {
+      out += '-'
+      lastWasDash = true
+    }
+  }
+
+  while (out.endsWith('-')) {
+    out = out.slice(0, -1)
+  }
+
+  return `${out || 'server'}-console.log`
+}
+
+interface TextRange {
+  start: number
+  end: number
+}
+
+/**
+ * Strict O(n) linear match interval finder using String.prototype.indexOf.
+ * Never uses regular expressions, preventing super-linear backtracking (S8786).
+ */
+export function findMatchRanges(text: string, normalizedQuery: string): TextRange[] {
+  if (!normalizedQuery || !text) return []
+  const lowerText = text.toLowerCase()
+  const qLen = normalizedQuery.length
+  const ranges: TextRange[] = []
+  let cursor = 0
+  while (cursor < lowerText.length) {
+    const idx = lowerText.indexOf(normalizedQuery, cursor)
+    if (idx === -1) break
+    ranges.push({ start: idx, end: idx + qLen })
+    cursor = idx + qLen
+  }
+  return ranges
+}
+
+function renderSegmentWithHighlights(
+  text: string,
+  segmentStart: number,
+  ranges: TextRange[],
+  segmentIndex: number,
+): ReactNode {
+  if (ranges.length === 0) return text
+  const segmentEnd = segmentStart + text.length
+  const nodes: ReactNode[] = []
+  let localCursor = 0
+
+  for (let r = 0; r < ranges.length; r++) {
+    const range = ranges[r]
+    if (range.end <= segmentStart) continue
+    if (range.start >= segmentEnd) break
+
+    const overlapStart = Math.max(range.start, segmentStart) - segmentStart
+    const overlapEnd = Math.min(range.end, segmentEnd) - segmentStart
+
+    if (overlapStart > localCursor) {
+      nodes.push(text.slice(localCursor, overlapStart))
+    }
+    if (overlapEnd > overlapStart) {
+      nodes.push(
+        <mark
+          key={`${segmentIndex}-m-${r}`}
+          data-testid="console-search-highlight"
+          className="rounded-xs bg-amber-400/35 px-0.5 text-amber-100 ring-1 ring-amber-400/50"
+        >
+          {text.slice(overlapStart, overlapEnd)}
+        </mark>,
+      )
+    }
+    localCursor = overlapEnd
+  }
+
+  if (nodes.length === 0) return text
+  if (localCursor < text.length) {
+    nodes.push(text.slice(localCursor))
+  }
+  return nodes
+}
+
+function renderAnsiContent(content: string, normalizedQuery: string) {
   const segments = parseAnsiSegments(content)
   if (segments.length === 0) return null
+
+  const matchRanges = normalizedQuery
+    ? findMatchRanges(
+        segments.map((s) => s.text).join(''),
+        normalizedQuery,
+      )
+    : []
+
+  let offset = 0
   return segments.map((segment, index) => {
+    const segStart = offset
+    offset += segment.text.length
     const className = getAnsiSegmentClassName(segment.style)
     const inlineStyle = segment.style.color ? { color: segment.style.color } : undefined
     return (
       <span key={index} className={className || undefined} style={inlineStyle}>
-        {segment.text}
+        {renderSegmentWithHighlights(segment.text, segStart, matchRanges, index)}
       </span>
     )
   })
 }
 
 export function ConsoleTab({
+  serverId,
+  serverName,
   serverStatus,
   messages,
   command,
   onCommandChange,
   onCommandKeyDown,
+  onQuickCommand,
   onSubmit,
   onClear,
   autoScroll,
@@ -140,6 +284,8 @@ export function ConsoleTab({
   const [searchQuery, setSearchQuery] = useState('')
   const [levelFilter, setLevelFilter] = useState<LogLevelFilter>('all')
   const [wrapLines, setWrapLines] = useState(true)
+  const [showTimestamps, setShowTimestamps] = useState(true)
+  const [broadcastOpen, setBroadcastOpen] = useState(false)
 
   const canCommand = serverStatus === ServerStatus.RUNNING
 
@@ -159,6 +305,15 @@ export function ConsoleTab({
       return stripAnsi(msg.content).toLowerCase().includes(normalizedQuery)
     })
   }, [messages, isFilterActive, levelFilter, normalizedQuery])
+
+  const errorAndWarnMessages = useMemo(
+    () =>
+      messages.filter((msg) => {
+        const level = resolveEffectiveLevel(msg)
+        return level === 'error' || level === 'warn'
+      }),
+    [messages],
+  )
 
   const scrollToBottom = useCallback(() => {
     const viewport = consoleAreaRef.current?.querySelector(
@@ -206,7 +361,7 @@ export function ConsoleTab({
 
   const handleCopyLogs = useCallback(async () => {
     if (filteredMessages.length === 0) return
-    const text = formatMessagesForExport(filteredMessages)
+    const text = formatMessagesForExport(filteredMessages, showTimestamps)
     try {
       await navigator.clipboard.writeText(text)
       toast.success(
@@ -215,22 +370,46 @@ export function ConsoleTab({
     } catch {
       toast.error('Failed to copy logs to clipboard')
     }
-  }, [filteredMessages])
+  }, [filteredMessages, showTimestamps])
+
+  const handleCopyErrors = useCallback(async () => {
+    if (errorAndWarnMessages.length === 0) return
+    const text = formatMessagesForExport(errorAndWarnMessages, showTimestamps)
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success(
+        `Copied ${errorAndWarnMessages.length} warning/error line${errorAndWarnMessages.length === 1 ? '' : 's'}`,
+      )
+    } catch {
+      toast.error('Failed to copy errors to clipboard')
+    }
+  }, [errorAndWarnMessages, showTimestamps])
 
   const handleDownloadLogs = useCallback(() => {
     if (filteredMessages.length === 0) return
-    const text = formatMessagesForExport(filteredMessages)
+    const text = formatMessagesForExport(filteredMessages, showTimestamps)
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    const stamp = new Date().toISOString().replaceAll(':', '-').slice(0, 19)
-    a.download = `console-${stamp}.log`
+    a.download = buildConsoleLogFilename(serverName)
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-  }, [filteredMessages])
+  }, [filteredMessages, showTimestamps, serverName])
+
+  const handleQuickCommandClick = useCallback(
+    (quickCmd: string) => {
+      if (!canCommand) return
+      if (onQuickCommand) {
+        void onQuickCommand(quickCmd)
+      } else {
+        onCommandChange(quickCmd)
+      }
+    },
+    [canCommand, onQuickCommand, onCommandChange],
+  )
 
   const emptyMessage = canCommand
     ? 'Console is empty. New output will appear here.'
@@ -265,6 +444,18 @@ export function ConsoleTab({
           )}
           <Button
             type="button"
+            variant={showTimestamps ? 'secondary' : 'outline'}
+            size="sm"
+            className="h-7"
+            aria-pressed={showTimestamps}
+            aria-label={showTimestamps ? 'Hide timestamps' : 'Show timestamps'}
+            onClick={() => setShowTimestamps((prev) => !prev)}
+          >
+            <Clock className="h-3.5 w-3.5 mr-1.5" />
+            Timestamps
+          </Button>
+          <Button
+            type="button"
             variant={wrapLines ? 'secondary' : 'outline'}
             size="sm"
             className="h-7"
@@ -292,12 +483,24 @@ export function ConsoleTab({
             variant="outline"
             size="sm"
             className="h-7"
+            aria-label="Copy errors"
+            onClick={() => void handleCopyErrors()}
+            disabled={errorAndWarnMessages.length === 0}
+          >
+            <AlertTriangle className="h-3.5 w-3.5 mr-1.5" />
+            Copy Errors
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7"
             aria-label="Download logs"
             onClick={handleDownloadLogs}
             disabled={filteredMessages.length === 0}
           >
             <Download className="h-3.5 w-3.5 mr-1.5" />
-            .log
+            Download Log
           </Button>
           <Button
             type="button"
@@ -440,11 +643,16 @@ export function ConsoleTab({
                     wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
                   )}
                 >
-                  <span className="text-zinc-500 select-none mr-2">
-                    [{new Date(msg.timestamp).toLocaleTimeString()}]
-                  </span>
+                  {showTimestamps && (
+                    <span
+                      data-testid="console-line-timestamp"
+                      className="text-zinc-500 select-none mr-2"
+                    >
+                      [{new Date(msg.timestamp).toLocaleTimeString()}]
+                    </span>
+                  )}
                   <span className={getBaseLineColorClass(msg.type)}>
-                    {renderAnsiContent(msg.content)}
+                    {renderAnsiContent(msg.content, normalizedQuery)}
                   </span>
                 </div>
               ))
@@ -461,6 +669,46 @@ export function ConsoleTab({
             >
               <ArrowDown className="h-3.5 w-3.5" />
               Jump to latest
+            </Button>
+          )}
+        </div>
+
+        {/* Quick-Commands Bar + Broadcast Trigger */}
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/20 px-3 py-1.5"
+          aria-label="Quick console actions"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground mr-0.5">
+              <Terminal className="h-3 w-3" />
+              Quick:
+            </span>
+            {CONSOLE_QUICK_COMMANDS.map((quickCmd) => (
+              <Button
+                key={quickCmd}
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 px-2 font-mono text-[11px]"
+                disabled={!canCommand}
+                onClick={() => handleQuickCommandClick(quickCmd)}
+              >
+                {quickCmd}
+              </Button>
+            ))}
+          </div>
+
+          {serverId && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-6 px-2.5 text-xs"
+              disabled={!canCommand}
+              onClick={() => setBroadcastOpen(true)}
+            >
+              <Megaphone className="h-3.5 w-3.5 mr-1.5" />
+              Broadcast
             </Button>
           )}
         </div>
@@ -487,6 +735,15 @@ export function ConsoleTab({
           </Button>
         </form>
       </TabBody>
+
+      {serverId && (
+        <ServerBroadcastDialog
+          open={broadcastOpen}
+          onOpenChange={setBroadcastOpen}
+          serverId={serverId}
+          serverName={serverName}
+        />
+      )}
     </TabShell>
   )
 }

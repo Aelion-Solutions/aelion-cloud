@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { ForbiddenState, isForbiddenError, getRequestIdFromError } from '@/components/forbidden-state'
-import { Plus, FileCode, MoreVertical, MemoryStick, AlertCircle, HardDrive, FolderOpen, CloudUpload, Files, Clock, Play, Filter, Server, AlertTriangle } from 'lucide-react'
+import { Plus, FileCode, MoreVertical, MemoryStick, AlertCircle, HardDrive, FolderOpen, CloudUpload, Files, Clock, Play, Filter, Server, AlertTriangle, GitCompareArrows } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,6 +33,7 @@ import { EditTemplateDialog } from '@/components/dialogs/edit-template-dialog'
 import { DeleteTemplateDialog } from '@/components/dialogs/delete-template-dialog'
 import { TemplateFileManagerDialog } from '@/components/dialogs/template-file-manager-dialog'
 import { TemplateSyncStatusDialog } from '@/components/dialogs/template-sync-status-dialog'
+import { TemplateDriftDialog } from '@/components/dialogs/template-drift-dialog'
 import { RefreshButton } from '@/components/refresh-button'
 import { ResourceCardGridSkeleton } from '@/components/ui/table-skeleton'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -92,6 +93,7 @@ export default function TemplatesPage() {
   const [activeSyncJobId, setActiveSyncJobId] = useState<string | null>(null)
   const [syncStatusDialogOpen, setSyncStatusDialogOpen] = useState(false)
   const [selectedTemplateForSync, setSelectedTemplateForSync] = useState<EditableTemplate | null>(null)
+  const [selectedTemplateForDrift, setSelectedTemplateForDrift] = useState<EditableTemplate | null>(null)
 
   const { data: templates, isLoading, isError, error, refetch, isFetching } = useQuery<EditableTemplate[]>({
     queryKey: ['templates'],
@@ -318,6 +320,10 @@ export default function TemplatesPage() {
                           <CloudUpload className="h-4 w-4 mr-2" />
                           {syncingTemplate === template.id ? 'Syncing...' : 'Sync to Nodes'}
                         </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setSelectedTemplateForDrift(template)}>
+                          <GitCompareArrows className="h-4 w-4 mr-2" />
+                          Check Drift
+                        </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem 
                           className="text-destructive"
@@ -461,6 +467,22 @@ export default function TemplatesPage() {
                     </div>
                   </div>
 
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-muted-foreground flex items-center gap-1">
+                      <GitCompareArrows className="h-3.5 w-3.5" /> Fleet Drift
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-6 px-2 text-xs"
+                      onClick={() => setSelectedTemplateForDrift(template)}
+                    >
+                      <GitCompareArrows className="h-3 w-3 mr-1" />
+                      Check Drift
+                    </Button>
+                  </div>
+
                   {needsSync && (
                     <Button
                       size="sm"
@@ -523,6 +545,14 @@ export default function TemplatesPage() {
           onOpenChange={setSyncStatusDialogOpen}
           templateId={selectedTemplateForSync.id}
           templateName={selectedTemplateForSync.name}
+        />
+      )}
+      {selectedTemplateForDrift && (
+        <TemplateDriftDialog
+          open={!!selectedTemplateForDrift}
+          onOpenChange={(open) => !open && setSelectedTemplateForDrift(null)}
+          templateId={selectedTemplateForDrift.id}
+          templateName={selectedTemplateForDrift.name}
         />
       )}
     </div>
