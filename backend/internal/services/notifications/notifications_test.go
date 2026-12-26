@@ -866,8 +866,8 @@ func TestNotificationsEdgeCasesAndErrorBranches(t *testing.T) {
 	svcFull := NewService(q, crypto, Options{QueueSize: 1, MaxWorkers: 1, Resolver: resolver, BackoffFn: func(int) time.Duration { return 0 }})
 	svcFull.closed = true
 	svcFull.enqueue(deliveryJob{channel: mdb.channels[ch.ID], event: Event{Type: EventNodeOffline}})
-	if err := svcFull.Close(nil); err != nil {
-		t.Fatalf("Close(nil): %v", err)
+	if err := svcFull.Close(context.Background()); err != nil {
+		t.Fatalf("Close: %v", err)
 	}
 
 	// Default HTTPClient construction + payload defaults + listener no-ops + normalizeEvents edge cases.

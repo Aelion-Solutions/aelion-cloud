@@ -127,7 +127,7 @@ func (d *Deps) RegisterSchedules(r chi.Router) {
 			id := chi.URLParam(r, "id")
 			var limit int32 = 25
 			if rawLimit := strings.TrimSpace(r.URL.Query().Get("limit")); rawLimit != "" {
-				n, err := strconv.Atoi(rawLimit)
+				n, err := strconv.ParseInt(rawLimit, 10, 32)
 				if err != nil || n < 1 {
 					respond.ValidationError(w, "limit must be a positive integer")
 					return
