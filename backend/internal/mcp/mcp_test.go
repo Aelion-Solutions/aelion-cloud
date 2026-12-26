@@ -112,6 +112,12 @@ func (d *mcpStubDB) Exec(context.Context, string, ...any) (pgconn.CommandTag, er
 
 func (d *mcpStubDB) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
 	switch {
+	case strings.Contains(sql, "ListNodesBasic"):
+		out := make([]any, 0, len(d.nodes))
+		for _, n := range d.nodes {
+			out = append(out, db.ListNodesBasicRow{ID: n.ID, Name: n.Name, Status: n.Status})
+		}
+		return &mcpRows{items: out}, nil
 	case strings.Contains(sql, "ListNodes"):
 		out := make([]any, 0, len(d.nodes))
 		for _, n := range d.nodes {
@@ -127,7 +133,13 @@ func (d *mcpStubDB) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, er
 	case strings.Contains(sql, "ListServerGroups"):
 		out := make([]any, 0, len(d.groups))
 		for _, g := range d.groups {
-			out = append(out, g)
+			out = append(out, db.ListServerGroupsRow{
+				ID: g.ID, Name: g.Name, Description: g.Description, Type: g.Type,
+				TemplateID: g.TemplateID, TemplateDeploy: g.TemplateDeploy, Scaling: g.Scaling,
+				ServerConfig: g.ServerConfig, NodeSelector: g.NodeSelector,
+				PlayerDistribution: g.PlayerDistribution, StaticTemplatePolicy: g.StaticTemplatePolicy,
+				Status: g.Status, OwnerID: g.OwnerID, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt,
+			})
 		}
 		return &mcpRows{items: out}, nil
 	case strings.Contains(sql, "ListTemplates"):
@@ -197,7 +209,13 @@ func (d *mcpStubDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row
 		}
 	case strings.Contains(sql, "GetServerGroupByID"):
 		if g, ok := d.groups[arg0]; ok {
-			return scanStructRow(g)
+			return scanStructRow(db.GetServerGroupByIDRow{
+				ID: g.ID, Name: g.Name, Description: g.Description, Type: g.Type,
+				TemplateID: g.TemplateID, TemplateDeploy: g.TemplateDeploy, Scaling: g.Scaling,
+				ServerConfig: g.ServerConfig, NodeSelector: g.NodeSelector,
+				PlayerDistribution: g.PlayerDistribution, StaticTemplatePolicy: g.StaticTemplatePolicy,
+				Status: g.Status, OwnerID: g.OwnerID, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt,
+			})
 		}
 	case strings.Contains(sql, "UpdateServerGroupFields"):
 		if g, ok := d.groups[arg0]; ok {
@@ -207,6 +225,8 @@ func (d *mcpStubDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row
 		if tpl, ok := d.templates[arg0]; ok {
 			return scanStructRow(tpl)
 		}
+	case strings.Contains(sql, "CountServersUsingTemplate"), strings.Contains(sql, "CountGroupsUsingTemplate"):
+		return mcpRow{scan: func(dest ...any) error { *dest[0].(*int64) = 0; return nil }}
 	case strings.Contains(sql, "CountAuditLogs"):
 		return mcpRow{scan: func(dest ...any) error { *dest[0].(*int64) = int64(len(d.auditRows)); return nil }}
 	case strings.Contains(sql, "GetMaxConsoleLogID"):

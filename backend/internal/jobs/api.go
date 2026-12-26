@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -110,6 +111,9 @@ func (d *Dispatcher) List(ctx context.Context, filter JobFilter) ([]RestRecord, 
 	offset := filter.Offset
 	if offset < 0 {
 		offset = 0
+	}
+	if offset > math.MaxInt32 {
+		offset = math.MaxInt32
 	}
 	rows, err := d.st.Queries.ListJobs(ctx, db.ListJobsParams{
 		Types: parseJobTypes(filter.Type), Statuses: parseJobStatuses(filter.Status),

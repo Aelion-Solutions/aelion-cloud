@@ -108,6 +108,9 @@ func TestListEndpointsSiblingPagination(t *testing.T) {
 		db.Template{ID: "t1", Name: "T1", ServerSoftware: db.ServerSoftwarePAPER, MinecraftVersion: "1.21.4", Files: []byte(`[]`), DefaultConfig: []byte(`{}`), CreatedAt: now, UpdatedAt: now},
 		db.Template{ID: "t2", Name: "T2", ServerSoftware: db.ServerSoftwarePAPER, MinecraftVersion: "1.21.4", Files: []byte(`[]`), DefaultConfig: []byte(`{}`), CreatedAt: now, UpdatedAt: now},
 	}, nil)
+	env.db.onRows("ListTemplateNodeSyncRows", []any{}, nil)
+	env.db.onRow("CountServersUsingTemplate", int64(0), nil)
+	env.db.onRow("CountGroupsUsingTemplate", int64(0), nil)
 	env.db.onRows("ListUsersWithRole", []any{
 		db.ListUsersWithRoleRow{ID: "u1", Username: "alice", Email: "a@example.com", IsActive: true, CreatedAt: now, UpdatedAt: now},
 		db.ListUsersWithRoleRow{ID: "u2", Username: "bob", Email: "b@example.com", IsActive: true, CreatedAt: now, UpdatedAt: now},

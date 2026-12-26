@@ -338,4 +338,102 @@ func TestMavenProviderMetadataBasicAuthBearerAndCache(t *testing.T) {
 	if _, _, err := svc.ResolveCustomArtifact(ctx, srcBearer, "VELOCITY"); err == nil || err.Code != "MAVEN_AUTH" {
 		t.Fatalf("expected MAVEN_AUTH, got %+v", err)
 	}
+
+	// Maven 404 metadata, 500 metadata, pinned version + 404/500 jar, unmatched software.
+	svc.customClient = &http.Client{
+		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+			return newHTTPResp(404, "missing", nil), nil
+		}),
+	}
+	if _, _, err := svc.ResolveCustomArtifact(ctx, srcBearer, "VELOCITY"); err == nil || err.Code != "PLUGIN_RELEASE_NOT_FOUND" {
+		t.Fatalf("expected PLUGIN_RELEASE_NOT_FOUND, got %+v", err)
+	}
+	svc.customClient = &http.Client{
+		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+			return newHTTPResp(500, "err", nil), nil
+		}),
+	}
+	if _, _, err := svc.ResolveCustomArtifact(ctx, srcBearer, "VELOCITY"); err == nil || err.Code != "MAVEN_HTTP" {
+		t.Fatalf("expected MAVEN_HTTP, got %+v", err)
+	}
+
+	srcPinned := srcBearer
+	srcPinned.PinnedVersion = "3.0.0"
+	svc.customClient = &http.Client{
+		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+			return newHTTPResp(404, "missing jar", nil), nil
+		}),
+	}
+	if _, _, err := svc.ResolveCustomArtifact(ctx, srcPinned, "VELOCITY"); err == nil || err.Code != "PLUGIN_ASSET_MISSING" {
+		t.Fatalf("expected PLUGIN_ASSET_MISSING, got %+v", err)
+	}
+	svc.customClient = &http.Client{
+		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+			return newHTTPResp(500, "err jar", nil), nil
+		}),
+	}
+	if _, _, err := svc.ResolveCustomArtifact(ctx, srcPinned, "VELOCITY"); err == nil || err.Code != "PLUGIN_DOWNLOAD_FAILED" {
+		t.Fatalf("expected PLUGIN_DOWNLOAD_FAILED, got %+v", err)
+	}
+	if a, _, err := svc.ResolveCustomArtifact(ctx, srcPinned, "FORGE"); a != nil || err != nil {
+		t.Fatalf("expected nil for unmatched software, got (%+v, %+v)", a, err)
+	}
+
+	// Redirect loop and missing Location errors in customHTTPFetch.
+	svc.customClient = &http.Client{
+		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+			return newHTTPResp(302, "", nil), nil
+		}),
+	}
+	if _, err := svc.customHTTPFetch(ctx, "https://maven.example.com/a", "", customAuthConfig{}); err == nil {
+		t.Fatal("expected missing Location error")
+	}
+	svc.customClient = &http.Client{
+		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+			return newHTTPResp(302, "", map[string]string{"Location": "https://maven.example.com/loop"}), nil
+		}),
+	}
+	if _, err := svc.customHTTPFetch(ctx, "https://maven.example.com/a", "", customAuthConfig{}); err == nil {
+		t.Fatal("expected too many redirects error")
+	}
+
+	// Forgejo 404, 500, bad JSON, missing asset, size mismatch.
+	fjSrc := CustomSource{
+		ID:            "fj-err",
+		Provider:      ProviderForgejo,
+		BaseURL:       "https://git.example.com",
+		Repo:          "org/repo",
+		AssetPrefixes: map[string]string{"PAPER": "p-"},
+		Enabled:       true,
+	}
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{404, "", "PLUGIN_RELEASE_NOT_FOUND"},
+		{500, "", "FORGEJO_HTTP"},
+		{200, "{bad", "FORGEJO_HTTP"},
+		{200, `{"tag_name":"v1.0.0","assets":[]}`, "PLUGIN_ASSET_MISSING"},
+	} {
+		svc.customClient = &http.Client{
+			Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+				return newHTTPResp(tc.status, tc.body, nil), nil
+			}),
+		}
+		if _, _, err := svc.ResolveCustomArtifact(ctx, fjSrc, "PAPER"); err == nil || err.Code != tc.want {
+			t.Fatalf("forgejo status=%d got %+v, want %s", tc.status, err, tc.want)
+		}
+	}
+	svc.customClient = &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Path == "/api/v1/repos/org/repo/releases/latest" {
+				return newHTTPResp(200, `{"tag_name":"v1.0.0","assets":[{"name":"p-1.0.0.jar","size":100,"browser_download_url":"https://git.example.com/dl/p.jar"}]}`, nil), nil
+			}
+			return newHTTPResp(200, "short", nil), nil
+		}),
+	}
+	if _, _, err := svc.ResolveCustomArtifact(ctx, fjSrc, "PAPER"); err == nil || err.Code != "PLUGIN_DOWNLOAD_SIZE" {
+		t.Fatalf("expected PLUGIN_DOWNLOAD_SIZE, got %+v", err)
+	}
 }

@@ -206,11 +206,7 @@ func (m *Middleware) authenticateWithAPIKey(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrInvalidAPIKey):
-			prefix := apiKey
-			if len(prefix) > 11 {
-				prefix = prefix[:11]
-			}
-			m.log.Warn("Invalid API key attempt", "ip", ClientIP(r), "keyPrefix", prefix, "requestId", middleware.GetReqID(ctx))
+			m.log.Warn("Invalid API key attempt", "ip", ClientIP(r), "requestId", middleware.GetReqID(ctx))
 			respond.Error(w, http.StatusUnauthorized, "INVALID_API_KEY", "Invalid or expired API key")
 		case errors.Is(err, ErrUserInactive):
 			respond.Error(w, http.StatusUnauthorized, "USER_INACTIVE", "User account is inactive")

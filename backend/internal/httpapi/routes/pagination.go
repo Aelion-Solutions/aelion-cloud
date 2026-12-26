@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -42,7 +43,7 @@ func parseOptionalPagination(q url.Values) (pageQuery, bool) {
 	offset := 0
 	if rawOffset != "" {
 		n, err := strconv.Atoi(rawOffset)
-		if err != nil || n < 0 {
+		if err != nil || n < 0 || n > math.MaxInt32 {
 			return pageQuery{}, false
 		}
 		offset = n
@@ -65,7 +66,7 @@ func parseBoundedPagination(q url.Values, defaultLimit int) (limit, offset int, 
 	offset = 0
 	if rawOffset := strings.TrimSpace(q.Get("offset")); rawOffset != "" {
 		n, err := strconv.Atoi(rawOffset)
-		if err != nil || n < 0 {
+		if err != nil || n < 0 || n > math.MaxInt32 {
 			return 0, 0, false
 		}
 		offset = n
