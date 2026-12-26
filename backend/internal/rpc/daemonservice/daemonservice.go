@@ -261,8 +261,9 @@ func (q *eventQueue) take() (*services.DaemonEvent, bool) {
 
 // ---- node connect sync (ports runNodeConnectSync / onNodeConnect) ----
 
-func (h *Handler) onNodeConnect(nodeID string) {
+func (h *Handler) onNodeConnect(nodeID, daemonVersion string) {
 	h.manager.RegisterNode(nodeID)
+	h.manager.SetDaemonVersion(nodeID, daemonVersion)
 	h.mu.Lock()
 	h.pendingConnectSync[nodeID] = true
 	h.mu.Unlock()
@@ -607,7 +608,7 @@ func (h *Handler) Session(ctx context.Context, stream *connect.BidiStream[servic
 	generation := h.registry.Register(nodeID, outbound.push, outbound.close)
 
 	h.log.Info(fmt.Sprintf("Daemon RPC session opened: %s", nodeID), "source", "rpc", "nodeId", nodeID, "generation", generation)
-	go h.onNodeConnect(nodeID)
+	go h.onNodeConnect(nodeID, dctx.DaemonVersion)
 
 	var disconnectOnce sync.Once
 	disconnect := func() {

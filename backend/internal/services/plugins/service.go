@@ -66,6 +66,10 @@ type Service struct {
 	mavenVersionCache map[string]mavenVersionCacheEntry
 	artifactLockMu    sync.Mutex
 	artifactLocks     map[string]*artifactLockEntry
+
+	updateMu        sync.RWMutex
+	updateChecks    map[string]PluginUpdateRecord
+	lastFullCheckAt time.Time
 }
 
 // NewService constructs the plugins service.
@@ -80,6 +84,7 @@ func NewService(q *db.Queries, nodeManager *nodes.Manager, settingsSvc *settings
 		releaseCache:      make(map[string]releaseCacheEntry),
 		mavenVersionCache: make(map[string]mavenVersionCacheEntry),
 		artifactLocks:     make(map[string]*artifactLockEntry),
+		updateChecks:      make(map[string]PluginUpdateRecord),
 	}
 	svc.customClient = newSafeHTTPClient(false)
 	return svc

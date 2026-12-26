@@ -19,6 +19,7 @@ type CacheStatus struct {
 	Tracking               string           `json:"tracking"`
 	SelectedVersion        string           `json:"selectedVersion"`
 	LatestRemoteVersion    *string          `json:"latestRemoteVersion"`
+	LastCheckedAt          *string          `json:"lastCheckedAt,omitempty"`
 	GithubRepo             string           `json:"githubRepo"`
 	TokenConfigured        bool             `json:"tokenConfigured"`
 	CachePath              string           `json:"cachePath"`
@@ -116,6 +117,14 @@ func (s *Service) GetCacheStatus(ctx context.Context, packageID PackageID) (Cach
 			if pin == "" {
 				status.SelectedVersion = ver
 			}
+		}
+	}
+	if rec, ok := s.GetUpdateCheckRecord(string(packageID)); ok {
+		ts := rec.LastCheckedAt
+		status.LastCheckedAt = &ts
+		if status.LatestRemoteVersion == nil && rec.LatestRemoteVersion != "" {
+			v := rec.LatestRemoteVersion
+			status.LatestRemoteVersion = &v
 		}
 	}
 	return status, nil

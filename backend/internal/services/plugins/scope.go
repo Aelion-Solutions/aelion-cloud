@@ -216,9 +216,18 @@ func (s *Service) GetPackageScope(ctx context.Context, id PackageID) PluginScope
 	if raw == nil {
 		return def
 	}
-	encoded, err := json.Marshal(raw)
-	if err != nil {
-		return def
+	var encoded []byte
+	switch v := raw.(type) {
+	case string:
+		encoded = []byte(strings.TrimSpace(v))
+	case []byte:
+		encoded = v
+	default:
+		var err error
+		encoded, err = json.Marshal(raw)
+		if err != nil {
+			return def
+		}
 	}
 	var parsed PluginScope
 	if err := json.Unmarshal(encoded, &parsed); err != nil {

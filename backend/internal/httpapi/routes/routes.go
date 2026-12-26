@@ -4,6 +4,7 @@
 package routes
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,6 +87,7 @@ type Deps struct {
 	Health            *health.Checker
 	ClientHealth      *clienthealth.Service
 	UpdateChecker     *updater.StatusChecker
+	PanelUpgradeFn    func(ctx context.Context, input updater.PanelUpdateInput) (*updater.PanelUpdateResult, error)
 	Backup            *backups.PanelService
 	OffsiteUploader   serverssvc.OffsiteUploader
 	// Jobs is the River-backed dispatch API used by /api/jobs and by

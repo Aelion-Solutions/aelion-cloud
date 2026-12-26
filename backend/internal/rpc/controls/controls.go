@@ -324,3 +324,17 @@ func AeroFleetNotify(req *types.AeroFleetNotifyRequest) Builder {
 		return &services.ControlEvent{CorrelationId: &cid, Event: &services.ControlEvent_AeroFleetNotify{AeroFleetNotify: req}}
 	}
 }
+
+func TriggerDaemonUpdate(req *services.TriggerDaemonUpdateRequest) Builder {
+	return func(cid string) *services.ControlEvent {
+		return &services.ControlEvent{CorrelationId: &cid, Event: &services.ControlEvent_TriggerDaemonUpdate{TriggerDaemonUpdate: req}}
+	}
+}
+
+func ScanServerPlugins(serverID string) Builder {
+	return func(cid string) *services.ControlEvent {
+		return &services.ControlEvent{CorrelationId: &cid, Event: &services.ControlEvent_ScanServerPlugins{
+			ScanServerPlugins: &services.ServerIdRequest{ServerId: serverID},
+		}}
+	}
+}

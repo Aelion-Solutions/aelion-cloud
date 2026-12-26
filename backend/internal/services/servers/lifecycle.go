@@ -53,6 +53,10 @@ type LifecycleService struct {
 
 	lockMu      sync.Mutex
 	serverLocks map[string]*serverLifecycleLock
+
+	drainMu     sync.RWMutex
+	draining    map[string]struct{}
+	drainBridge GracefulDrainBridge
 }
 
 func NewLifecycleService(q *db.Queries, nodeManager *nodes.Manager, aero AeroInjector, pub events.Publisher) *LifecycleService {
@@ -69,6 +73,7 @@ func NewLifecycleService(q *db.Queries, nodeManager *nodes.Manager, aero AeroInj
 		pub:         pub,
 		log:         applog.With("server"),
 		serverLocks: make(map[string]*serverLifecycleLock),
+		draining:    make(map[string]struct{}),
 	}
 }
 

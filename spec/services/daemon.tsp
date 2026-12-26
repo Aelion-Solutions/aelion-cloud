@@ -232,6 +232,12 @@ model ControlEvent {
   @field(46)
   @Aelion.oneof("event")
   sync_sftp_accounts?: Extern_SyncSftpAccountsRequest;
+  @field(47)
+  @Aelion.oneof("event")
+  trigger_daemon_update?: TriggerDaemonUpdateRequest;
+  @field(48)
+  @Aelion.oneof("event")
+  scan_server_plugins?: ServerIdRequest;
 }
 
 /** Response from daemon for correlated control commands. */
@@ -356,6 +362,15 @@ model HealthStatusResponse {
 model RunHealthCheckRequest {
   @field(1)
   deep?: boolean;
+}
+
+model TriggerDaemonUpdateRequest {
+  @field(1)
+  channel?: string;
+  @field(2)
+  target_version?: string;
+  @field(3)
+  dry_run: boolean;
 }
 
 @Protobuf.service

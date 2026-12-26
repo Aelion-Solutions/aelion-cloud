@@ -169,6 +169,8 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	actionThrottle := servers.NewActionThrottler(rdb)
 	idempotency := servers.NewIdempotencyCache(rdb)
 	lifecycleSvc := servers.NewLifecycleService(st.Queries, nodeManager, aeroSvc, publisher)
+	lifecycleSvc.SetGracefulDrainBridge(gracefulDrainBridgeAdapter{aero: aeroSvc})
+	aeroSvc.SetGracefulDrainChecker(lifecycleSvc.IsGracefullyDraining)
 	versionCatalog := softwareversions.VersionCatalogAdapter{RDB: rdb}
 	changeVersionSvc := servers.NewChangeVersionService(st.Queries, nodeManager, versionCatalog, publisher)
 	templatesSvc := templatessvc.NewService(st.Queries, nodeManager, dataDir)
@@ -224,6 +226,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	eventsImpl.SetGroupHooks(groupScalerLoop.Scaler(), groupLifecycle, offlinePurgerAdapter{groupsSvc, groupLifecycle})
 	trackingRecovery := loops.NewTrackingRecovery(st.Queries, 0)
 	consolePruner := loops.NewConsoleLogPruner(consoleSvc, 0, 0)
+	pluginUpdateChecker := loops.NewPluginUpdateChecker(pluginsSvc, 0)
 
 	var loopsOnce sync.Once
 	startBackgroundLoops := func(loopCtx context.Context) {
@@ -237,6 +240,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 			groupScalerLoop.StartLoop(loopCtx)
 			trackingRecovery.StartLoop(loopCtx)
 			consolePruner.StartLoop(loopCtx)
+			pluginUpdateChecker.StartLoop(loopCtx)
 		})
 	}
 	if !opts.DeferBackgroundLoops {

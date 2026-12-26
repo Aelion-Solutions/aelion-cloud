@@ -315,12 +315,16 @@ func isNodeDrainingOrMaintenance(node db.Node) bool {
 }
 
 type fleetDrainContext struct {
-	drainingNodes       map[string]bool
-	drainingGroups      map[string]bool
-	staleRolloutServers map[string]bool
+	drainingNodes        map[string]bool
+	drainingGroups       map[string]bool
+	staleRolloutServers  map[string]bool
+	isGracefullyDraining func(serverID string) bool
 }
 
 func (c fleetDrainContext) isServerDraining(serverID, nodeID string, groupID *string) bool {
+	if c.isGracefullyDraining != nil && c.isGracefullyDraining(serverID) {
+		return true
+	}
 	if c.drainingNodes[nodeID] {
 		return true
 	}
@@ -346,9 +350,10 @@ func (s *Service) loadDrainingNodeSet(ctx context.Context) map[string]bool {
 
 func (s *Service) loadFleetDrainContext(ctx context.Context, groupIDs []string) fleetDrainContext {
 	dc := fleetDrainContext{
-		drainingNodes:       s.loadDrainingNodeSet(ctx),
-		drainingGroups:      make(map[string]bool),
-		staleRolloutServers: make(map[string]bool),
+		drainingNodes:        s.loadDrainingNodeSet(ctx),
+		drainingGroups:       make(map[string]bool),
+		staleRolloutServers:  make(map[string]bool),
+		isGracefullyDraining: s.isGracefullyDraining,
 	}
 	if len(groupIDs) == 0 {
 		return dc
@@ -381,6 +386,9 @@ func (s *Service) loadFleetDrainContext(ctx context.Context, groupIDs []string) 
 }
 
 func (s *Service) isSingleServerDraining(ctx context.Context, row db.GetServerByIDWithGroupRow) bool {
+	if s.isGracefullyDraining != nil && s.isGracefullyDraining(row.ID) {
+		return true
+	}
 	if node, err := s.q.GetNodeByID(ctx, row.NodeID); err == nil && isNodeDrainingOrMaintenance(node) {
 		return true
 	}

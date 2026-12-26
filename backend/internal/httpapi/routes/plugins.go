@@ -1,7 +1,10 @@
 package routes
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -127,6 +130,148 @@ func (d *Deps) RegisterPlugins(r chi.Router) {
 				d.Audit.FromRequest(r, p.UserID, p.Username, "plugins.cache_clear", "settings", string(chi.URLParam(r, "packageId")), data)
 			}
 			respond.Success(w, data)
+		})
+
+		// PUT /api/plugins/aelion/{packageId}/pin
+		r.With(d.Auth.Authorize("settings.update")).Put("/aelion/{packageId}/pin", func(w http.ResponseWriter, r *http.Request) {
+			packageID := plugins.PackageID(chi.URLParam(r, "packageId"))
+			var body struct {
+				Version string `json:"version"`
+			}
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			actorID := ""
+			if p := principal(r); p != nil {
+				actorID = p.UserID
+			}
+			res, svcErr := svc.SetPackagePin(r.Context(), packageID, body.Version, actorID)
+			if svcErr != nil {
+				switch svcErr.Code {
+				case "PLUGIN_UNKNOWN":
+					respond.Error(w, http.StatusNotFound, svcErr.Code, svcErr.Message)
+				default:
+					handleServiceErr(w, svcErr)
+				}
+				return
+			}
+			if p := principal(r); p != nil {
+				d.Audit.FromRequest(r, p.UserID, p.Username, "plugins.pin", "settings", string(packageID), map[string]any{
+					"packageId": packageID, "pinnedVersion": res.PinnedVersion, "tracking": res.Tracking,
+				})
+			}
+			respond.Success(w, res)
+		})
+
+		// PUT /api/plugins/aelion/{packageId}/scope
+		r.With(d.Auth.Authorize("settings.update")).Put("/aelion/{packageId}/scope", func(w http.ResponseWriter, r *http.Request) {
+			packageID := plugins.PackageID(chi.URLParam(r, "packageId"))
+			var body plugins.PluginScope
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			actorID := ""
+			if p := principal(r); p != nil {
+				actorID = p.UserID
+			}
+			res, svcErr := svc.SetPackageScope(r.Context(), packageID, body, actorID)
+			if svcErr != nil {
+				switch svcErr.Code {
+				case "PLUGIN_UNKNOWN":
+					respond.Error(w, http.StatusNotFound, svcErr.Code, svcErr.Message)
+				default:
+					handleServiceErr(w, svcErr)
+				}
+				return
+			}
+			if p := principal(r); p != nil {
+				d.Audit.FromRequest(r, p.UserID, p.Username, "plugins.scope", "settings", string(packageID), map[string]any{
+					"packageId": packageID, "mode": res.Scope.Mode,
+				})
+			}
+			respond.Success(w, res)
+		})
+
+		// POST /api/plugins/check-updates
+		r.With(d.Auth.Authorize("settings.update")).Post("/check-updates", func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				AutoPrefetch bool `json:"autoPrefetch"`
+			}
+			if r.Body != nil {
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+					validationFailed(w)
+					return
+				}
+			}
+			summary := svc.CheckForUpdates(r.Context(), body.AutoPrefetch)
+			if p := principal(r); p != nil {
+				d.Audit.FromRequest(r, p.UserID, p.Username, "plugins.check_updates", "settings", "plugins", map[string]any{
+					"updatesAvailable": summary.UpdatesAvailable,
+					"checkedAt":        summary.CheckedAt,
+				})
+			}
+			respond.Success(w, summary)
+		})
+
+		// GET /api/plugins/inventory
+		r.With(d.Auth.Authorize("settings.read")).Get("/inventory", func(w http.ResponseWriter, r *http.Request) {
+			filter := plugins.InventoryFilter{
+				NodeID:   strings.TrimSpace(r.URL.Query().Get("nodeId")),
+				ServerID: strings.TrimSpace(r.URL.Query().Get("serverId")),
+			}
+			inv, svcErr := svc.GetFleetPluginInventory(r.Context(), filter)
+			if svcErr != nil {
+				handleServiceErr(w, svcErr)
+				return
+			}
+			respond.Success(w, inv)
+		})
+
+		// POST /api/plugins/{id}/rollback
+		r.With(d.Auth.Authorize("settings.update")).Post("/{id}/rollback", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			var body plugins.RollbackInput
+			if r.Body != nil {
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+					validationFailed(w)
+					return
+				}
+			}
+			actorID := ""
+			if p := principal(r); p != nil {
+				actorID = p.UserID
+			}
+			var rolloutFn plugins.RolloutGroupFunc
+			if d.Groups != nil {
+				rolloutFn = func(ctx context.Context, groupID string) (bool, error) {
+					_, rErr := d.Groups.StartGradualRollout(ctx, groupID)
+					if rErr != nil {
+						return false, errors.New(rErr.Message)
+					}
+					return true, nil
+				}
+			}
+			res, svcErr := svc.RollbackPlugin(r.Context(), id, body, actorID, rolloutFn)
+			if svcErr != nil {
+				switch svcErr.Code {
+				case "PLUGIN_UNKNOWN", "PLUGIN_CACHE_NOT_FOUND":
+					respond.Error(w, http.StatusNotFound, svcErr.Code, svcErr.Message)
+				case "NO_PREVIOUS_VERSION":
+					respond.Error(w, http.StatusConflict, svcErr.Code, svcErr.Message)
+				default:
+					handleServiceErr(w, svcErr)
+				}
+				return
+			}
+			if p := principal(r); p != nil {
+				d.Audit.FromRequest(r, p.UserID, p.Username, "plugins.rollback", "settings", id, map[string]any{
+					"id":                    res.ID,
+					"previousVersion":       res.PreviousVersion,
+					"targetVersion":         res.TargetVersion,
+					"rolloutAffectedGroups": body.RolloutAffectedGroups,
+				})
+			}
+			respond.Success(w, res)
 		})
 
 		// Operator-configured custom plugin sources (GitHub / Forgejo / Maven; secrets redacted).

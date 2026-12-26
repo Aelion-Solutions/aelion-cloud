@@ -13,14 +13,25 @@ import (
 
 const DefaultStatusCacheTTL = 1 * time.Hour
 
-// UpdateStatus is the JSON response shape returned by GET /api/system/update-status.
-type UpdateStatus struct {
+// NodeUpdateStatus reports version status for a single daemon node.
+type NodeUpdateStatus struct {
+	NodeID          string `json:"nodeId"`
+	NodeName        string `json:"nodeName"`
+	Status          string `json:"status"`
 	CurrentVersion  string `json:"currentVersion"`
 	LatestVersion   string `json:"latestVersion"`
-	Channel         string `json:"channel"`
 	UpdateAvailable bool   `json:"updateAvailable"`
-	ReleaseURL      string `json:"releaseUrl"`
-	CheckedAt       string `json:"checkedAt"`
+}
+
+// UpdateStatus is the JSON response shape returned by GET /api/system/update-status.
+type UpdateStatus struct {
+	CurrentVersion  string             `json:"currentVersion"`
+	LatestVersion   string             `json:"latestVersion"`
+	Channel         string             `json:"channel"`
+	UpdateAvailable bool               `json:"updateAvailable"`
+	ReleaseURL      string             `json:"releaseUrl"`
+	CheckedAt       string             `json:"checkedAt"`
+	Nodes           []NodeUpdateStatus `json:"nodes"`
 }
 
 // StatusCheckerConfig configures the read-only update status checker.

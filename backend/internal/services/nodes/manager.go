@@ -31,6 +31,7 @@ const (
 // Connection mirrors the TS NodeConnection record.
 type Connection struct {
 	NodeID               string
+	DaemonVersion        string
 	ConnectedAt          time.Time
 	LastHeartbeat        time.Time
 	HeartbeatCount       int
@@ -139,6 +140,7 @@ func (m *Manager) RegisterNode(nodeID string) {
 		MissedHeartbeats: 0,
 	}
 	if existing != nil {
+		conn.DaemonVersion = existing.DaemonVersion
 		conn.ConnectedAt = existing.ConnectedAt
 		conn.HeartbeatCount = existing.HeartbeatCount
 		conn.LastHeartbeatData = existing.LastHeartbeatData
@@ -158,6 +160,18 @@ func (m *Manager) RegisterNode(nodeID string) {
 	}()
 
 	m.events.OnNodeConnected(nodeID)
+}
+
+// SetDaemonVersion records the authenticated daemon version on the live node connection.
+func (m *Manager) SetDaemonVersion(nodeID, daemonVersion string) {
+	if nodeID == "" || daemonVersion == "" {
+		return
+	}
+	m.mu.Lock()
+	if conn := m.connections[nodeID]; conn != nil {
+		conn.DaemonVersion = daemonVersion
+	}
+	m.mu.Unlock()
 }
 
 // EnsureConnectionTracking ports ensureConnectionTracking (zombie recovery).
