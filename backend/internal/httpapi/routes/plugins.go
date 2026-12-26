@@ -36,6 +36,7 @@ func (d *Deps) RegisterPlugins(r chi.Router) {
 					"id": pkg.ID, "displayName": pkg.DisplayName, "description": pkg.Description,
 					"role": pkg.Role, "availability": pkg.Availability, "defaultGithubRepo": pkg.DefaultGithubRepo,
 					"softwares": keys(pkg.SoftwareArtifacts),
+					"scope":     svc.GetPackageScope(r.Context(), pkg.ID),
 				}
 				artifacts := make([]map[string]string, 0)
 				for kind, prefix := range pkg.AssetPrefixes {
@@ -268,6 +269,41 @@ func (d *Deps) RegisterPlugins(r chi.Router) {
 			respond.Success(w, map[string]any{
 				"sourceId": sourceID, "serverId": serverID, "written": written, "filename": filename, "version": version,
 			})
+		})
+
+		r.With(d.Auth.Authorize("server_groups.update")).Post("/custom/{sourceId}/sync-group/{groupId}", func(w http.ResponseWriter, r *http.Request) {
+			sourceID := chi.URLParam(r, "sourceId")
+			groupID := chi.URLParam(r, "groupId")
+			p := principal(r)
+			if p == nil || d.ServersAccess == nil {
+				respond.NotFound(w, "Group")
+				return
+			}
+			allowed, _ := d.ServersAccess.CanAccessGroup(r.Context(), p.UserID, groupID, serverssvc.AccessOperator)
+			if !allowed {
+				respond.NotFound(w, "Group")
+				return
+			}
+			res, err := svc.SyncCustomSourceToGroup(r.Context(), sourceID, groupID)
+			if err != nil {
+				switch err.Code {
+				case "PLUGIN_UNKNOWN", "NOT_FOUND":
+					respond.Error(w, http.StatusNotFound, err.Code, err.Message)
+				case "PLUGIN_DISABLED":
+					respond.Error(w, http.StatusConflict, err.Code, err.Message)
+				default:
+					respond.Error(w, http.StatusInternalServerError, err.Code, err.Message)
+				}
+				return
+			}
+			d.Audit.FromRequest(r, p.UserID, p.Username, "plugins.custom_sync_group", "server_groups", groupID, map[string]any{
+				"sourceId":  sourceID,
+				"groupId":   groupID,
+				"installed": res.Installed,
+				"skipped":   res.Skipped,
+				"failed":    res.Failed,
+			})
+			respond.Success(w, res)
 		})
 	})
 }

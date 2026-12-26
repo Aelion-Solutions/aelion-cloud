@@ -3,6 +3,7 @@ package groups
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -225,6 +226,12 @@ func mergeGroupScalingConfig(existing ScalingConfig, in *ScalingConfig, clearDra
 	if in.LastScaleEvent != nil {
 		merged.LastScaleEvent = in.LastScaleEvent
 	}
+	if in.HealCircuitMaxHeals != 0 {
+		merged.HealCircuitMaxHeals = in.HealCircuitMaxHeals
+	}
+	if in.HealCircuitWindowSec != 0 {
+		merged.HealCircuitWindowSec = in.HealCircuitWindowSec
+	}
 	if clearDrain {
 		merged.CapacityDrain = nil
 	}
@@ -240,6 +247,9 @@ func (s *Service) applyGroupScalingUpdate(ctx context.Context, id string, existi
 		)
 	}
 	merged := mergeGroupScalingConfig(existingScaling, in.Scaling, in.ClearCapacityDrain)
+	if in.ResetHealCircuit || (!in.Scaling.HealCircuitOpen && existingScaling.HealCircuitOpen) {
+		merged.HealCircuitOpen = false
+	}
 	if err := ValidateScalingConfig(merged); err != nil {
 		return err
 	}
@@ -272,15 +282,21 @@ func (s *Service) applyGroupScalingUpdate(ctx context.Context, id string, existi
 
 // Update ports update.
 func (s *Service) Update(ctx context.Context, id string, in UpdateInput) (Data, *common.ServiceError) {
-	var updateErr *common.ServiceError
+	var (
+		updateErr    *common.ServiceError
+		resetCircuit bool
+	)
 	s.withGroupScalingLock(id, func() {
-		updateErr = s.updateLocked(ctx, id, in)
+		updateErr, resetCircuit = s.updateLocked(ctx, id, in)
 	})
 	if updateErr != nil {
 		return Data{}, updateErr
 	}
 
-	if in.Scaling != nil && s.scaler != nil {
+	if resetCircuit && s.scaler != nil {
+		s.scaler.ResetHealCircuit(id)
+	}
+	if (in.Scaling != nil || resetCircuit) && s.scaler != nil {
 		s.scaler.TriggerForGroup(id, "scaling_bounds_changed")
 	}
 
@@ -295,39 +311,163 @@ func (s *Service) Update(ctx context.Context, id string, in UpdateInput) (Data, 
 	return data, nil
 }
 
-func (s *Service) updateLocked(ctx context.Context, id string, in UpdateInput) *common.ServiceError {
+// UpdateScalingBounds atomically updates only the supplied scaling bounds
+// (minInstances, maxInstances, enabled) under the per-group scaling lock so
+// callers like MCP never clobber concurrent scaler events or drain state.
+func (s *Service) UpdateScalingBounds(ctx context.Context, id string, minInstances, maxInstances *int, enabled *bool) (Data, *common.ServiceError) {
+	if minInstances == nil && maxInstances == nil && enabled == nil {
+		return Data{}, common.Err("No updates provided", "NO_UPDATES")
+	}
+	var svcErr *common.ServiceError
+	s.withGroupScalingLock(id, func() {
+		existing, err := s.q.GetServerGroupByID(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			svcErr = common.Err("Group not found", "NOT_FOUND")
+			return
+		}
+		if err != nil {
+			svcErr = common.Err("Failed to update group", "UPDATE_ERROR")
+			return
+		}
+		scaling := parseScalingJSON(existing.Scaling)
+		if minInstances != nil {
+			scaling.MinInstances = *minInstances
+		}
+		if maxInstances != nil {
+			scaling.MaxInstances = *maxInstances
+		}
+		if enabled != nil {
+			scaling.Enabled = *enabled
+		}
+		params := db.UpdateServerGroupFieldsParams{ID: id}
+		if applyErr := s.applyGroupScalingUpdate(ctx, id, existing.Scaling, UpdateInput{Scaling: &scaling}, &params); applyErr != nil {
+			svcErr = applyErr
+			return
+		}
+		if _, err := s.q.UpdateServerGroupFields(ctx, params); err != nil {
+			svcErr = common.Err("Failed to update group", "UPDATE_ERROR")
+			return
+		}
+	})
+	if svcErr != nil {
+		return Data{}, svcErr
+	}
+	if s.scaler != nil {
+		s.scaler.TriggerForGroup(id, "scaling_bounds_changed")
+	}
+	data, loadErr := s.loadGroupData(ctx, id)
+	if loadErr != nil {
+		if se, ok := loadErr.(*common.ServiceError); ok {
+			return Data{}, se
+		}
+		return Data{}, common.Err("Failed to update group", "UPDATE_ERROR")
+	}
+	s.publisher.PublishGroupUpdated(data)
+	return data, nil
+}
+
+// ResetHealCircuit clears the open heal circuit breaker on a group and resumes
+// automatic healing when scaling is enabled.
+func (s *Service) ResetHealCircuit(ctx context.Context, id string) (Data, *common.ServiceError) {
+	var svcErr *common.ServiceError
+	s.withGroupScalingLock(id, func() {
+		existing, err := s.q.GetServerGroupByID(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			svcErr = common.Err("Group not found", "NOT_FOUND")
+			return
+		}
+		if err != nil {
+			svcErr = common.Err("Failed to reset heal circuit", "UPDATE_ERROR")
+			return
+		}
+		scaling := parseScalingJSON(existing.Scaling)
+		scaling.HealCircuitOpen = false
+		scaling.LastScaleEvent = &GroupScaleEvent{
+			At:      time.Now().UTC().Format(time.RFC3339),
+			Action:  "hold",
+			Message: "Heal circuit breaker manually reset",
+		}
+		nextStatus := existing.Status
+		if existing.Status == db.GroupStatusERROR || existing.Status == db.GroupStatusPAUSED {
+			if scaling.Enabled && !HasActiveCapacityDrain(marshalScaling(scaling)) {
+				nextStatus = db.GroupStatusACTIVE
+			}
+		}
+		if _, err := s.q.UpdateServerGroupFields(ctx, db.UpdateServerGroupFieldsParams{
+			ID:      id,
+			Scaling: marshalScaling(scaling),
+			Status:  &nextStatus,
+		}); err != nil {
+			svcErr = common.Err("Failed to reset heal circuit", "UPDATE_ERROR")
+			return
+		}
+	})
+	if svcErr != nil {
+		return Data{}, svcErr
+	}
+	if s.scaler != nil {
+		s.scaler.ResetHealCircuit(id)
+		s.scaler.TriggerForGroup(id, "heal_circuit_reset")
+	}
+	data, loadErr := s.loadGroupData(ctx, id)
+	if loadErr != nil {
+		if se, ok := loadErr.(*common.ServiceError); ok {
+			return Data{}, se
+		}
+		return Data{}, common.Err("Failed to reset heal circuit", "UPDATE_ERROR")
+	}
+	s.publisher.PublishGroupUpdated(data)
+	return data, nil
+}
+
+func (s *Service) updateLocked(ctx context.Context, id string, in UpdateInput) (*common.ServiceError, bool) {
 	existing, err := s.q.GetServerGroupByID(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return common.Err("Group not found", "NOT_FOUND")
+		return common.Err("Group not found", "NOT_FOUND"), false
 	}
 	if err != nil {
-		return common.Err("Failed to update group", "UPDATE_ERROR")
+		return common.Err("Failed to update group", "UPDATE_ERROR"), false
 	}
 
 	params := db.UpdateServerGroupFieldsParams{ID: id}
 	hasUpdate, svcErr := s.applyGroupMetadataUpdates(ctx, id, in, &params)
 	if svcErr != nil {
-		return svcErr
+		return svcErr, false
 	}
+	resetCircuit := in.ResetHealCircuit
 	if in.Scaling != nil {
+		existingScaling := parseScalingJSON(existing.Scaling)
+		if existingScaling.HealCircuitOpen && !in.Scaling.HealCircuitOpen {
+			resetCircuit = true
+		}
 		if svcErr := s.applyGroupScalingUpdate(ctx, id, existing.Scaling, in, &params); svcErr != nil {
-			return svcErr
+			return svcErr, false
 		}
 		hasUpdate = true
 	}
 	if in.Status != nil {
+		if mappers.GroupStatusFromJSON(*in.Status) == types.GroupStatus_GROUP_STATUS_ACTIVE {
+			existingScaling := parseScalingJSON(existing.Scaling)
+			if existingScaling.HealCircuitOpen {
+				resetCircuit = true
+				if params.Scaling == nil {
+					existingScaling.HealCircuitOpen = false
+					params.Scaling = marshalScaling(existingScaling)
+				}
+			}
+		}
 		if svcErr := applyGroupStatusUpdate(existing.Scaling, *in.Status, &params); svcErr != nil {
-			return svcErr
+			return svcErr, false
 		}
 		hasUpdate = true
 	}
 	if !hasUpdate {
-		return common.Err("No updates provided", "NO_UPDATES")
+		return common.Err("No updates provided", "NO_UPDATES"), false
 	}
 	if _, err := s.q.UpdateServerGroupFields(ctx, params); err != nil {
-		return common.Err("Failed to update group", "UPDATE_ERROR")
+		return common.Err("Failed to update group", "UPDATE_ERROR"), false
 	}
-	return nil
+	return nil, resetCircuit
 }
 
 func (s *Service) applyGroupMetadataUpdates(ctx context.Context, id string, in UpdateInput, params *db.UpdateServerGroupFieldsParams) (bool, *common.ServiceError) {

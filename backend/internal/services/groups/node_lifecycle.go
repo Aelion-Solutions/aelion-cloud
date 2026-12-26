@@ -17,39 +17,87 @@ const (
 	ephemeralPurgeTimeout = 60 * time.Second
 )
 
+// PurgeOptions configures offline ephemeral group server purging.
+type PurgeOptions struct {
+	Force bool
+}
+
 // PurgeResult mirrors PurgeResult from TS.
 type PurgeResult struct {
 	Purged          int
 	Failed          int
+	SkippedOccupied int
 	NodeIDs         []string
 	FailedServerIDs []string
 }
 
 // NodeLifecycle manages ephemeral GROUP server purge timers on node disconnect.
 type NodeLifecycle struct {
-	svc        *Service
-	log        *slog.Logger
-	purgeGrace time.Duration
-	mu         sync.Mutex
-	timers     map[string]*time.Timer
+	svc          *Service
+	log          *slog.Logger
+	purgeGrace   time.Duration
+	bootGrace    time.Duration
+	startedAt    time.Time
+	nowFn        func() time.Time
+	mu           sync.Mutex
+	timers       map[string]*time.Timer
+	offlineArmed map[string]struct{}
 }
 
 func NewNodeLifecycle(svc *Service) *NodeLifecycle {
+	now := time.Now()
 	return &NodeLifecycle{
-		svc:        svc,
-		log:        applog.With("groups"),
-		purgeGrace: ephemeralPurgeGrace,
-		timers:     make(map[string]*time.Timer),
+		svc:          svc,
+		log:          applog.With("groups"),
+		purgeGrace:   ephemeralPurgeGrace,
+		bootGrace:    ephemeralPurgeGrace,
+		startedAt:    now,
+		timers:       make(map[string]*time.Timer),
+		offlineArmed: make(map[string]struct{}),
 	}
+}
+
+func (l *NodeLifecycle) now() time.Time {
+	if l.nowFn != nil {
+		return l.nowFn()
+	}
+	return time.Now()
+}
+
+// IsWithinBootGrace reports whether the panel is still inside its startup
+// reconnect grace window during which offline nodes must not be purged.
+func (l *NodeLifecycle) IsWithinBootGrace() bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	grace := l.bootGrace
+	started := l.startedAt
+	l.mu.Unlock()
+	if grace <= 0 || started.IsZero() {
+		return false
+	}
+	return l.now().Sub(started) < grace
 }
 
 // ScheduleEphemeralPurge ports scheduleEphemeralPurge.
 func (l *NodeLifecycle) ScheduleEphemeralPurge(nodeID string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.scheduleEphemeralPurgeLocked(nodeID)
+}
+
+func (l *NodeLifecycle) scheduleEphemeralPurgeLocked(nodeID string) {
+	if l.timers == nil {
+		l.timers = make(map[string]*time.Timer)
+	}
+	if l.offlineArmed == nil {
+		l.offlineArmed = make(map[string]struct{})
+	}
 	if t, ok := l.timers[nodeID]; ok {
 		t.Stop()
 	}
+	l.offlineArmed[nodeID] = struct{}{}
 	grace := l.purgeGrace
 	if grace <= 0 {
 		grace = ephemeralPurgeGrace
@@ -84,6 +132,7 @@ func (l *NodeLifecycle) CancelEphemeralPurge(nodeID string) {
 		t.Stop()
 		delete(l.timers, nodeID)
 	}
+	delete(l.offlineArmed, nodeID)
 }
 
 // HasPendingPurge reports whether a purge timer is armed for nodeID.
@@ -94,10 +143,49 @@ func (l *NodeLifecycle) HasPendingPurge(nodeID string) bool {
 	return ok
 }
 
-// PurgeEphemeralGroupServersOnNode ports purgeEphemeralGroupServersOnNode.
+// EnsureGraceArmed guarantees an offline node receives a full disconnect grace
+// window before any reconciliation purge may delete its ephemeral servers.
+// Returns true if the node is currently protected by an active/newly-armed timer.
+func (l *NodeLifecycle) EnsureGraceArmed(nodeID string) bool {
+	if l == nil || nodeID == "" {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, pending := l.timers[nodeID]; pending {
+		return true
+	}
+	if _, alreadyArmed := l.offlineArmed[nodeID]; !alreadyArmed {
+		l.scheduleEphemeralPurgeLocked(nodeID)
+		return true
+	}
+	return false
+}
+
+// PurgeEphemeralGroupServersOnNode purges unoccupied ephemeral GROUP servers on
+// an offline node while guarding against active players and node reconnection.
 func (s *Service) PurgeEphemeralGroupServersOnNode(ctx context.Context, nodeID string) (PurgeResult, error) {
+	return s.PurgeEphemeralGroupServersOnNodeWithOptions(ctx, nodeID, PurgeOptions{})
+}
+
+// PurgeEphemeralGroupServersOnNodeWithOptions purges ephemeral GROUP servers on
+// an offline node under a per-node serialization lock, re-checking node
+// connectivity before each delete and requiring CurrentPlayers == 0 unless
+// opts.Force is true.
+func (s *Service) PurgeEphemeralGroupServersOnNodeWithOptions(ctx context.Context, nodeID string, opts PurgeOptions) (PurgeResult, error) {
+	var (
+		result PurgeResult
+		retErr error
+	)
+	s.withNodePurgeLock(nodeID, func() {
+		result, retErr = s.purgeEphemeralGroupServersOnNodeLocked(ctx, nodeID, opts)
+	})
+	return result, retErr
+}
+
+func (s *Service) purgeEphemeralGroupServersOnNodeLocked(ctx context.Context, nodeID string, opts PurgeOptions) (PurgeResult, error) {
+	safeNodeID := strings.ReplaceAll(strings.ReplaceAll(nodeID, "\r", ""), "\n", "")
 	if s.nodes != nil && s.nodes.IsNodeConnected(nodeID) {
-		safeNodeID := strings.ReplaceAll(strings.ReplaceAll(nodeID, "\r", ""), "\n", "")
 		s.log.Info("Skipping ephemeral group server purge: node is connected",
 			"source", "groups", "nodeId", safeNodeID)
 		return PurgeResult{NodeIDs: []string{nodeID}}, nil
@@ -108,16 +196,31 @@ func (s *Service) PurgeEphemeralGroupServersOnNode(ctx context.Context, nodeID s
 	}
 	result := PurgeResult{NodeIDs: []string{nodeID}}
 	for _, id := range ids {
+		// Re-check connectivity before every delete so a mid-loop reconnect
+		// immediately aborts purging live servers.
+		if s.nodes != nil && s.nodes.IsNodeConnected(nodeID) {
+			s.log.Info("Aborting ephemeral group server purge: node reconnected mid-purge",
+				"source", "groups", "nodeId", safeNodeID, "purgedSoFar", result.Purged)
+			break
+		}
+		if !opts.Force {
+			if srv, lookupErr := s.q.GetServerByID(ctx, id); lookupErr == nil && srv.CurrentPlayers > 0 {
+				s.log.Info("Skipping ephemeral group server purge: active players present",
+					"source", "groups", "nodeId", safeNodeID, "serverId", id, "currentPlayers", srv.CurrentPlayers)
+				result.SkippedOccupied++
+				continue
+			}
+		}
 		if err := s.servers.Delete(ctx, id, true); err != nil {
 			s.log.Warn("Failed to purge ephemeral group server",
-				"source", "groups", "nodeId", nodeID, "serverId", id, "error", err)
+				"source", "groups", "nodeId", safeNodeID, "serverId", id, "error", err)
 			result.Failed++
 			result.FailedServerIDs = append(result.FailedServerIDs, id)
 			continue
 		}
 		result.Purged++
 	}
-	if result.Purged > 0 || result.Failed > 0 {
+	if result.Purged > 0 || result.Failed > 0 || result.SkippedOccupied > 0 {
 		logPurgeResult(s.log, "Purged ephemeral group servers on node", result)
 	}
 	return result, nil
@@ -130,8 +233,18 @@ func (s *Service) PurgeEphemeralGroupServersOnOfflineNodes(ctx context.Context, 
 	if err != nil {
 		return aggregate, err
 	}
+	if lifecycle != nil && lifecycle.IsWithinBootGrace() {
+		for _, nodeID := range offline {
+			lifecycle.EnsureGraceArmed(nodeID)
+		}
+		if len(offline) > 0 {
+			s.log.Info("Deferring offline ephemeral group server purge during panel startup grace window",
+				"source", "groups", "offlineNodes", len(offline))
+		}
+		return aggregate, nil
+	}
 	for _, nodeID := range offline {
-		if lifecycle != nil && lifecycle.HasPendingPurge(nodeID) {
+		if lifecycle != nil && (lifecycle.HasPendingPurge(nodeID) || lifecycle.EnsureGraceArmed(nodeID)) {
 			continue
 		}
 		r, err := s.PurgeEphemeralGroupServersOnNode(ctx, nodeID)
@@ -140,10 +253,11 @@ func (s *Service) PurgeEphemeralGroupServersOnOfflineNodes(ctx context.Context, 
 		}
 		aggregate.Purged += r.Purged
 		aggregate.Failed += r.Failed
+		aggregate.SkippedOccupied += r.SkippedOccupied
 		aggregate.NodeIDs = append(aggregate.NodeIDs, nodeID)
 		aggregate.FailedServerIDs = append(aggregate.FailedServerIDs, r.FailedServerIDs...)
 	}
-	if aggregate.Purged > 0 || aggregate.Failed > 0 {
+	if aggregate.Purged > 0 || aggregate.Failed > 0 || aggregate.SkippedOccupied > 0 {
 		logPurgeResult(s.log, "Purged ephemeral group servers on offline nodes", aggregate)
 	}
 	return aggregate, nil

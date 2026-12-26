@@ -27,8 +27,8 @@ func handleGroupServiceErr(w http.ResponseWriter, err *common.ServiceError) {
 		respond.Conflict(w, err.Message)
 	case "NO_UPDATES", "INVALID_TEMPLATE", "INVALID_PROXY", "VALIDATION_ERROR",
 		"GROUP_STATIC_MEMBERS_BLOCK_AUTOSCALE", "GROUP_NOT_EMPTY", "GROUP_NOT_PAUSED",
-		"ROLLOUT_IN_PROGRESS", "CAPACITY_DRAIN_IN_PROGRESS", "CAPACITY_DRAIN_VIA_UPDATE",
-		"TEMPLATE_EMPTY", "NO_DRIFT", "SYNC_IN_PROGRESS":
+		"ROLLOUT_IN_PROGRESS", "NO_ACTIVE_ROLLOUT", "CAPACITY_DRAIN_IN_PROGRESS",
+		"CAPACITY_DRAIN_VIA_UPDATE", "TEMPLATE_EMPTY", "NO_DRIFT", "SYNC_IN_PROGRESS":
 		respond.Error(w, http.StatusBadRequest, err.Code, err.Message)
 	default:
 		respond.Error(w, http.StatusInternalServerError, err.Code, err.Message)
@@ -343,14 +343,28 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 				return
 			}
 			var body struct {
-				Mode string `json:"mode"`
+				Mode                string `json:"mode"`
+				MaxSurge            int    `json:"maxSurge"`
+				DrainStrategy       string `json:"drainStrategy"`
+				DrainTimeoutSeconds int    `json:"drainTimeoutSeconds"`
+				DrainPlayers        *bool  `json:"drainPlayers"`
 			}
 			if !decodeJSON(w, r, &body) || (body.Mode != "gradual" && body.Mode != "full") {
 				validationFailed(w)
 				return
 			}
+			if body.DrainStrategy != "" && body.DrainStrategy != "passive" && body.DrainStrategy != "transfer" {
+				validationFailed(w)
+				return
+			}
+			opts := groupssvc.RolloutOptions{
+				MaxSurge:            body.MaxSurge,
+				DrainStrategy:       body.DrainStrategy,
+				DrainTimeoutSeconds: body.DrainTimeoutSeconds,
+				DrainPlayers:        body.DrainPlayers,
+			}
 			if body.Mode == "gradual" {
-				result, err := svc.StartGradualRollout(r.Context(), id)
+				result, err := svc.StartGradualRolloutWithOptions(r.Context(), id, opts)
 				if err != nil {
 					handleGroupServiceErr(w, err)
 					return
@@ -359,13 +373,41 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 				respond.Success(w, result)
 				return
 			}
-			result, err := svc.StartFullRollout(r.Context(), id, userID)
+			result, err := svc.StartFullRolloutWithOptions(r.Context(), id, userID, opts)
 			if err != nil {
 				handleGroupServiceErr(w, err)
 				return
 			}
 			groupAudit(r, "update", id, map[string]any{"action": "template_rollout_full", "jobId": result.JobID})
 			respond.Success(w, result)
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.update")).Post("/{id}/template-rollout/cancel", func(w http.ResponseWriter, r *http.Request) {
+			id, _, ok := requireGroupAccess(w, r, access, servers.AccessOperator)
+			if !ok {
+				return
+			}
+			data, err := svc.CancelRollout(r.Context(), id)
+			if err != nil {
+				handleGroupServiceErr(w, err)
+				return
+			}
+			groupAudit(r, "update", id, map[string]any{"action": "template_rollout_cancel"})
+			respond.Success(w, groupssvc.DataToRestGroup(data))
+		})
+
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.update")).Post("/{id}/heal-circuit/reset", func(w http.ResponseWriter, r *http.Request) {
+			id, _, ok := requireGroupAccess(w, r, access, servers.AccessOperator)
+			if !ok {
+				return
+			}
+			data, err := svc.ResetHealCircuit(r.Context(), id)
+			if err != nil {
+				handleGroupServiceErr(w, err)
+				return
+			}
+			groupAudit(r, "update", id, map[string]any{"action": "heal_circuit_reset"})
+			respond.Success(w, groupssvc.DataToRestGroup(data))
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.delete")).Delete("/{id}", func(w http.ResponseWriter, r *http.Request) {

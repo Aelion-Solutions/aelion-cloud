@@ -19,5 +19,11 @@ func ValidateScalingConfig(scaling ScalingConfig) *common.ServiceError {
 			"VALIDATION_ERROR",
 		)
 	}
+	if scaling.HealCircuitMaxHeals < 0 {
+		return common.Err("scaling.healCircuitMaxHeals cannot be negative", "VALIDATION_ERROR")
+	}
+	if scaling.HealCircuitWindowSec < 0 {
+		return common.Err("scaling.healCircuitWindowSec cannot be negative", "VALIDATION_ERROR")
+	}
 	return nil
 }

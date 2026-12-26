@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -27,6 +28,11 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
+type nodePlacementLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
 type Service struct {
 	st          *store.Store
 	q           *db.Queries
@@ -37,6 +43,9 @@ type Service struct {
 	publisher   events.Publisher
 	templates   TemplateEnsureSynced
 	sftpResync  func(ctx context.Context, nodeID string)
+
+	placementMu        sync.Mutex
+	nodePlacementLocks map[string]*nodePlacementLock
 }
 
 type TemplateEnsureSynced interface {
@@ -53,7 +62,46 @@ func NewService(st *store.Store, nodeManager *nodes.Manager, settingsSvc *settin
 	if publisher == nil {
 		publisher = events.NopPublisher{}
 	}
-	return &Service{st: st, q: st.Queries, nodes: nodeManager, settings: settingsSvc, provisioner: provisioner, fleet: fleet, publisher: publisher}
+	return &Service{
+		st:                 st,
+		q:                  st.Queries,
+		nodes:              nodeManager,
+		settings:           settingsSvc,
+		provisioner:        provisioner,
+		fleet:              fleet,
+		publisher:          publisher,
+		nodePlacementLocks: make(map[string]*nodePlacementLock),
+	}
+}
+
+func (s *Service) withNodePlacementLock(nodeID string, fn func()) {
+	if nodeID == "" {
+		fn()
+		return
+	}
+	s.placementMu.Lock()
+	if s.nodePlacementLocks == nil {
+		s.nodePlacementLocks = make(map[string]*nodePlacementLock)
+	}
+	entry := s.nodePlacementLocks[nodeID]
+	if entry == nil {
+		entry = &nodePlacementLock{}
+		s.nodePlacementLocks[nodeID] = entry
+	}
+	entry.refs++
+	s.placementMu.Unlock()
+
+	entry.mu.Lock()
+	defer func() {
+		entry.mu.Unlock()
+		s.placementMu.Lock()
+		entry.refs--
+		if entry.refs == 0 && s.nodePlacementLocks[nodeID] == entry {
+			delete(s.nodePlacementLocks, nodeID)
+		}
+		s.placementMu.Unlock()
+	}()
+	fn()
 }
 
 func (s *Service) SetTemplateSyncer(t TemplateEnsureSynced) {
@@ -495,8 +543,8 @@ func (s *Service) resolveCreateCandidateNodes(ctx context.Context, nodeID *strin
 	return candidates, false, nil
 }
 
-func (s *Service) validatePlacementCandidate(
-	ctx context.Context, node db.GetNodeWithResourcesByIDRow, capacity nodeCapacity,
+func (s *Service) validatePlacementCandidateWithQueries(
+	ctx context.Context, q *db.Queries, node db.GetNodeWithResourcesByIDRow, capacity nodeCapacity,
 	resolved resolvedCreateInput, requestedDisk int64, requestedCores float64, explicitNode bool,
 ) (int32, bool, *common.ServiceError) {
 	failOrSkip := func(msg, code string) (int32, bool, *common.ServiceError) {
@@ -519,7 +567,7 @@ func (s *Service) validatePlacementCandidate(
 	if resolved.port != nil {
 		port = *resolved.port
 	} else {
-		p, err := ports.FindAvailablePortForNode(ctx, s.q, node.NodeID)
+		p, err := ports.FindAvailablePortForNode(ctx, q, node.NodeID)
 		if err != nil {
 			return failOrSkip("No available ports on this node", "NO_AVAILABLE_PORTS")
 		}
@@ -533,12 +581,19 @@ func (s *Service) validatePlacementCandidate(
 			return failOrSkip(fmt.Sprintf("Port %d is reserved on this node", port), "RESOURCE_VALIDATION_FAILED")
 		}
 	}
-	if _, err := s.q.FindServerPortConflictOnNode(ctx, db.FindServerPortConflictOnNodeParams{NodeID: node.NodeID, Port: port}); err == nil {
+	if _, err := q.FindServerPortConflictOnNode(ctx, db.FindServerPortConflictOnNodeParams{NodeID: node.NodeID, Port: port}); err == nil {
 		return failOrSkip(fmt.Sprintf("Port %d is already in use on this node", port), "RESOURCE_VALIDATION_FAILED")
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, common.Err(err.Error(), "CREATE_ERROR")
 	}
 	return port, true, nil
+}
+
+func (s *Service) validatePlacementCandidate(
+	ctx context.Context, node db.GetNodeWithResourcesByIDRow, capacity nodeCapacity,
+	resolved resolvedCreateInput, requestedDisk int64, requestedCores float64, explicitNode bool,
+) (int32, bool, *common.ServiceError) {
+	return s.validatePlacementCandidateWithQueries(ctx, s.q, node, capacity, resolved, requestedDisk, requestedCores, explicitNode)
 }
 
 func (s *Service) selectNodeAndPortForCreate(
@@ -576,13 +631,83 @@ func (s *Service) selectNodeAndPortForCreate(
 	return "", 0, common.Err(msg, "RESOURCE_VALIDATION_FAILED")
 }
 
-func (s *Service) createServerRowTx(ctx context.Context, resolved resolvedCreateInput, resolvedNodeID string, selectedPort int32, requestedDisk int64, requestedCores float64) (db.Server, *common.ServiceError) {
+func (s *Service) placeAndCreateServerRow(
+	ctx context.Context, candidates []db.GetNodeWithResourcesByIDRow,
+	resolved resolvedCreateInput, requestedDisk int64, requestedCores float64, explicitNode bool,
+) (db.Server, string, *common.ServiceError) {
+	type ranked struct {
+		node     db.GetNodeWithResourcesByIDRow
+		capacity nodeCapacity
+	}
+	rankedCandidates := make([]ranked, 0, len(candidates))
+	for _, node := range candidates {
+		rankedCandidates = append(rankedCandidates, ranked{node: node, capacity: computeNodeCapacity(node)})
+	}
+	sort.SliceStable(rankedCandidates, func(i, j int) bool {
+		if rankedCandidates[i].capacity.bookedMemory != rankedCandidates[j].capacity.bookedMemory {
+			return rankedCandidates[i].capacity.bookedMemory > rankedCandidates[j].capacity.bookedMemory
+		}
+		return rankedCandidates[i].capacity.bookedCores > rankedCandidates[j].capacity.bookedCores
+	})
+
+	for _, cand := range rankedCandidates {
+		var (
+			row    db.Server
+			ok     bool
+			svcErr *common.ServiceError
+		)
+		s.withNodePlacementLock(cand.node.NodeID, func() {
+			freshNode := cand.node
+			if latest, err := s.q.GetNodeWithResourcesByID(ctx, cand.node.NodeID); err == nil {
+				freshNode = latest
+			}
+			var port int32
+			port, ok, svcErr = s.validatePlacementCandidate(ctx, freshNode, computeNodeCapacity(freshNode), resolved, requestedDisk, requestedCores, explicitNode)
+			if svcErr != nil || !ok {
+				return
+			}
+			row, svcErr = s.createServerRowTx(ctx, resolved, freshNode.NodeID, port, requestedDisk, requestedCores, explicitNode)
+		})
+		if svcErr != nil {
+			return db.Server{}, "", svcErr
+		}
+		if ok {
+			return row, cand.node.NodeID, nil
+		}
+	}
+	msg := "No online node has sufficient resources and available ports"
+	if explicitNode {
+		msg = "No valid placement found on the selected node"
+	}
+	return db.Server{}, "", common.Err(msg, "RESOURCE_VALIDATION_FAILED")
+}
+
+func (s *Service) createServerRowTx(ctx context.Context, resolved resolvedCreateInput, resolvedNodeID string, selectedPort int32, requestedDisk int64, requestedCores float64, explicitNode bool) (db.Server, *common.ServiceError) {
+	if s.st == nil || s.st.Pool == nil {
+		return db.Server{}, common.Err("database pool unavailable", "CREATE_ERROR")
+	}
 	tx, err := s.st.Pool.Begin(ctx)
 	if err != nil {
 		return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	qtx := s.q.WithTx(tx)
+
+	// Serialize node capacity/port reservations across panel replicas via row lock.
+	if _, err := tx.Exec(ctx, "SELECT id FROM node_resources WHERE node_id = $1 FOR UPDATE", resolvedNodeID); err != nil {
+		return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
+	}
+	if freshNode, err := qtx.GetNodeWithResourcesByID(ctx, resolvedNodeID); err == nil {
+		var ok bool
+		var svcErr *common.ServiceError
+		selectedPort, ok, svcErr = s.validatePlacementCandidateWithQueries(ctx, qtx, freshNode, computeNodeCapacity(freshNode), resolved, requestedDisk, requestedCores, explicitNode)
+		if svcErr != nil {
+			return db.Server{}, svcErr
+		}
+		if !ok {
+			return db.Server{}, common.Err("Node no longer has sufficient resources or available ports", "RESOURCE_VALIDATION_FAILED")
+		}
+	}
 
 	if err := qtx.IncrementNodeAllocatedResources(ctx, db.IncrementNodeAllocatedResourcesParams{
 		MemoryDelta: resolved.memory,
@@ -638,6 +763,17 @@ func (s *Service) createServerRowTx(ctx context.Context, resolved resolvedCreate
 	return row, nil
 }
 
+func (s *Service) cleanupFailedCreate(ctx context.Context, serverID, nodeID string) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	s.withNodePlacementLock(nodeID, func() {
+		_ = s.q.DeleteServer(cleanupCtx, serverID)
+		if s.nodes != nil && nodeID != "" {
+			_ = s.nodes.SyncAllocatedResourcesFromServers(cleanupCtx, nodeID, serverID)
+		}
+	})
+}
+
 func (s *Service) Create(ctx context.Context, in CreateInput) (db.Server, *common.ServiceError) {
 	if strings.TrimSpace(in.Name) == "" {
 		return db.Server{}, common.Err("Name is required", "VALIDATION_ERROR")
@@ -660,12 +796,8 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Server, *commo
 	}
 	requestedDisk := max(resolved.disk, 0)
 	requestedCores := math.Max(resolved.cores, 0)
-	resolvedNodeID, selectedPort, svcErr := s.selectNodeAndPortForCreate(ctx, candidates, resolved, requestedDisk, requestedCores, explicitNode)
-	if svcErr != nil {
-		return db.Server{}, svcErr
-	}
 
-	row, svcErr := s.createServerRowTx(ctx, resolved, resolvedNodeID, selectedPort, requestedDisk, requestedCores)
+	row, resolvedNodeID, svcErr := s.placeAndCreateServerRow(ctx, candidates, resolved, requestedDisk, requestedCores, explicitNode)
 	if svcErr != nil {
 		return db.Server{}, svcErr
 	}
@@ -673,14 +805,17 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Server, *commo
 	seedTemplateID := resolved.templateID
 	if seedTemplateID != nil && *seedTemplateID != "" && s.templates != nil {
 		if syncErr := s.templates.EnsureSynced(ctx, *seedTemplateID, resolvedNodeID, 0); syncErr != nil {
+			s.cleanupFailedCreate(ctx, row.ID, resolvedNodeID)
 			return db.Server{}, syncErr
 		}
 	}
 
 	if !in.SkipProvision {
-		if s.provisioner.StartProvision(ctx, row.ID, seedTemplateID) == nil {
-			s.publisher.PublishServerCreated(row.ID)
+		if provErr := s.provisioner.StartProvision(ctx, row.ID, seedTemplateID); provErr != nil {
+			s.cleanupFailedCreate(ctx, row.ID, resolvedNodeID)
+			return db.Server{}, common.Err("Failed to start server provisioning: "+provErr.Error(), "PROVISION_ERROR")
 		}
+		s.publisher.PublishServerCreated(row.ID)
 	}
 
 	s.fleet.PushFleetNotify(ctx, FleetNotifyEvent{
@@ -815,31 +950,107 @@ func (s *Service) Update(ctx context.Context, serverID string, in UpdateInput) (
 		return db.Server{}, common.Err("No updates provided", "NO_UPDATES")
 	}
 
-	updated, err := s.q.UpdateServerRow(ctx, db.UpdateServerRowParams{
-		ID:              serverID,
-		Name:            name,
-		GroupID:         groupID,
-		ProxyMode:       proxyMode,
-		Memory:          memory,
-		Disk:            disk,
-		Cores:           cores,
-		MaxPlayers:      maxPlayers,
-		AutoStart:       autoStart,
-		AutoStartOnBoot: autoStartOnBoot,
-		RestartOnCrash:  restartOnCrash,
-		MaxRestarts:     maxRestarts,
-		JvmArgs:         jvmArgs,
-		ServerArgs:      serverArgs,
-		Environment:     environment,
-	})
-	if err != nil {
-		return db.Server{}, common.Err(err.Error(), "UPDATE_ERROR")
+	resourcesChanged := in.Memory != nil || in.Disk != nil || in.Cores != nil
+	var (
+		updated db.Server
+		updErr  *common.ServiceError
+	)
+	runUpdate := func() {
+		if resourcesChanged && existing.NodeID != "" {
+			if capErr := s.validateResourceUpdateCapacity(ctx, existing, memory, disk, cores); capErr != nil {
+				updErr = capErr
+				return
+			}
+		}
+		row, err := s.q.UpdateServerRow(ctx, db.UpdateServerRowParams{
+			ID:              serverID,
+			Name:            name,
+			GroupID:         groupID,
+			ProxyMode:       proxyMode,
+			Memory:          memory,
+			Disk:            disk,
+			Cores:           cores,
+			MaxPlayers:      maxPlayers,
+			AutoStart:       autoStart,
+			AutoStartOnBoot: autoStartOnBoot,
+			RestartOnCrash:  restartOnCrash,
+			MaxRestarts:     maxRestarts,
+			JvmArgs:         jvmArgs,
+			ServerArgs:      serverArgs,
+			Environment:     environment,
+		})
+		if err != nil {
+			updErr = common.Err(err.Error(), "UPDATE_ERROR")
+			return
+		}
+		updated = row
+		if resourcesChanged && existing.NodeID != "" && s.nodes != nil {
+			if err := s.nodes.SyncAllocatedResourcesFromServers(ctx, existing.NodeID, ""); err != nil {
+				updErr = common.Err(err.Error(), "UPDATE_ERROR")
+				return
+			}
+		}
+	}
+	if resourcesChanged && existing.NodeID != "" {
+		s.withNodePlacementLock(existing.NodeID, runUpdate)
+	} else {
+		runUpdate()
+	}
+	if updErr != nil {
+		return db.Server{}, updErr
 	}
 	s.publisher.PublishServerUpdated(updated.ID)
 	if in.Name != nil && *in.Name != existing.Name {
 		s.resyncSftp(ctx, existing.NodeID)
 	}
 	return updated, nil
+}
+
+func (s *Service) validateResourceUpdateCapacity(ctx context.Context, existing db.Server, newMemory int32, newDisk *int64, newCores *float64) *common.ServiceError {
+	nodeRes, err := s.q.GetNodeWithResourcesByID(ctx, existing.NodeID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return common.Err(err.Error(), "UPDATE_ERROR")
+	}
+	cap := computeNodeCapacity(nodeRes)
+	memDelta := int64(newMemory) - int64(existing.Memory)
+	if memDelta > 0 && float64(memDelta) > cap.availableMemory {
+		return common.Err(
+			fmt.Sprintf("Insufficient memory: additional %d MB requested, available %.0f MB", memDelta, cap.availableMemory),
+			"RESOURCE_VALIDATION_FAILED",
+		)
+	}
+	var oldDiskVal, newDiskVal int64
+	if existing.Disk != nil {
+		oldDiskVal = *existing.Disk
+	}
+	if newDisk != nil {
+		newDiskVal = *newDisk
+	}
+	diskDelta := newDiskVal - oldDiskVal
+	if diskDelta > 0 && diskDelta > cap.availableDisk {
+		return common.Err(
+			fmt.Sprintf("Insufficient disk space: additional %d MB requested, available %d MB", diskDelta, cap.availableDisk),
+			"RESOURCE_VALIDATION_FAILED",
+		)
+	}
+	var oldCoresVal, newCoresVal float64
+	if existing.Cores != nil {
+		oldCoresVal = *existing.Cores
+	}
+	if newCores != nil {
+		newCoresVal = *newCores
+	}
+	coresDelta := newCoresVal - oldCoresVal
+	if coresDelta > 0 && coresDelta > cap.availableCores {
+		return common.Err(
+			fmt.Sprintf("Insufficient CPU cores: additional %.1f requested, available %.1f", coresDelta, cap.availableCores),
+			"RESOURCE_VALIDATION_FAILED",
+		)
+	}
+	return nil
 }
 
 func (s *Service) Delete(ctx context.Context, serverID string, force bool) *common.ServiceError {

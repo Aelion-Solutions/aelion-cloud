@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
@@ -58,6 +59,13 @@ type Service struct {
 	log                   *slog.Logger
 	client                *http.Client
 	customClient          *http.Client
+
+	nowFn             func() time.Time
+	metaMu            sync.RWMutex
+	releaseCache      map[string]releaseCacheEntry
+	mavenVersionCache map[string]mavenVersionCacheEntry
+	artifactLockMu    sync.Mutex
+	artifactLocks     map[string]*artifactLockEntry
 }
 
 // NewService constructs the plugins service.
@@ -68,7 +76,10 @@ func NewService(q *db.Queries, nodeManager *nodes.Manager, settingsSvc *settings
 	svc := &Service{
 		q: q, nodes: nodeManager, settings: settingsSvc, token: strings.TrimSpace(githubToken),
 		dataDir: dataDir, log: applog.With("plugins"),
-		client: newSafeHTTPClient(false),
+		client:            newSafeHTTPClient(false),
+		releaseCache:      make(map[string]releaseCacheEntry),
+		mavenVersionCache: make(map[string]mavenVersionCacheEntry),
+		artifactLocks:     make(map[string]*artifactLockEntry),
 	}
 	svc.customClient = newSafeHTTPClient(false)
 	return svc
@@ -144,6 +155,9 @@ func (s *Service) PrefetchPackage(ctx context.Context, packageID string, onProgr
 		}
 	}
 	report(5, fmt.Sprintf("Prefetching %s…", pkg.DisplayName))
+	if repo, err := s.resolveRepo(ctx, *pkg); err == nil && repo != "" {
+		s.invalidateReleaseCachePrefix("gh:" + normalizeGithubRepo(repo) + ":")
+	}
 	if pkg.ID == PackageAero || pkg.ID == PackageSigns {
 		probes := probesForPackage(pkg.ID)
 		seen := map[string]struct{}{}
@@ -184,12 +198,13 @@ func (s *Service) PrefetchPackage(ctx context.Context, packageID string, onProgr
 
 // CachedArtifact ports CachedPluginArtifact.
 type CachedArtifact struct {
-	PackageID    PackageID
-	Version      string
-	Kind         ArtifactKind
-	Filename     string
-	AbsolutePath string
-	Size         int64
+	PackageID             PackageID
+	Version               string
+	Kind                  ArtifactKind
+	Filename              string
+	AbsolutePath          string
+	Size                  int64
+	DegradedCacheFallback bool
 }
 
 // ResolveCachedArtifact ports resolveCachedPluginArtifact.
@@ -216,6 +231,12 @@ func (s *Service) ResolveCachedArtifact(ctx context.Context, packageID, software
 	pin, _ := s.resolvePinnedVersion(ctx, *pkg)
 	release, svcErr := s.fetchRelease(ctx, repo, pin)
 	if svcErr != nil {
+		if offline := s.resolveOfflineBuiltinArtifact(pkg, pin, software, version, kind); offline != nil {
+			s.log.Warn("Upstream plugin release lookup failed; serving cached JAR from disk",
+				"source", "plugins", "packageId", pkg.ID, "version", offline.Version,
+				"filename", offline.Filename, "upstreamError", svcErr.Message, "degradedCacheFallback", true)
+			return offline, nil
+		}
 		return nil, svcErr
 	}
 	assetPrefix := pkg.AssetPrefixes[kind]
@@ -296,12 +317,17 @@ func (s *Service) fetchReleaseWithToken(ctx context.Context, repo, pin, token st
 		return ghRelease{}, common.Err(err.Error(), "AERO_GITHUB_VALIDATION")
 	}
 	reqURL := fmt.Sprintf("https://api.github.com/repos/%s/releases/latest", repo)
+	cleanPin := ""
 	if pin != "" {
-		cleanPin := strings.TrimPrefix(strings.TrimSpace(pin), "v")
+		cleanPin = strings.TrimPrefix(strings.TrimSpace(pin), "v")
 		if err := validateVersionSegment(cleanPin); err != nil {
 			return ghRelease{}, common.Err(err.Error(), "AERO_GITHUB_VALIDATION")
 		}
 		reqURL = fmt.Sprintf("https://api.github.com/repos/%s/releases/tags/v%s", repo, cleanPin)
+	}
+	cacheKey := "gh:" + repo + ":" + cleanPin
+	if cached, ok := s.getCachedRelease(cacheKey); ok {
+		return cached, nil
 	}
 	resp, err := s.githubFetchWithToken(ctx, reqURL, "application/vnd.github+json", token)
 	if err != nil {
@@ -328,6 +354,7 @@ func (s *Service) fetchReleaseWithToken(ctx context.Context, repo, pin, token st
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return ghRelease{}, common.Err("Failed to parse GitHub release", "AERO_GITHUB_HTTP")
 	}
+	s.setCachedRelease(cacheKey, body)
 	return body, nil
 }
 
@@ -446,35 +473,45 @@ func (s *Service) ensureCachedArtifactWithToken(ctx context.Context, packageID P
 	if err != nil {
 		return nil, common.Err(err.Error(), "PLUGIN_RESOLVE_ERROR")
 	}
-	if st, err := os.Stat(abs); err == nil && st.Size() == asset.Size && st.Size() > 0 {
-		return &CachedArtifact{PackageID: packageID, Version: version, Kind: kind, Filename: filename, AbsolutePath: abs, Size: st.Size()}, nil
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, common.Err("Failed to create cache dir", "PLUGIN_RESOLVE_ERROR")
-	}
-	downloadURL := asset.URL
-	if downloadURL == "" {
-		downloadURL = asset.BrowserDownloadURL
-	}
-	resp, err := s.githubFetchWithToken(ctx, downloadURL, "application/octet-stream", token)
-	if err != nil {
-		return nil, common.Err(err.Error(), "AERO_DOWNLOAD_FAILED")
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, common.Err(fmt.Sprintf("Failed to download %s: HTTP %d", filename, resp.StatusCode), "AERO_DOWNLOAD_FAILED")
-	}
-	data, err := readLimitedBody(resp.Body, maxPluginJarBytes)
-	if err != nil {
-		return nil, common.Err("Failed to read download", "AERO_DOWNLOAD_FAILED")
-	}
-	if asset.Size > 0 && int64(len(data)) != asset.Size {
-		return nil, common.Err("Downloaded size mismatch", "AERO_DOWNLOAD_SIZE")
-	}
-	if err := os.WriteFile(abs, data, 0o644); err != nil {
-		return nil, common.Err("Failed to write cache file", "PLUGIN_RESOLVE_ERROR")
-	}
-	return &CachedArtifact{PackageID: packageID, Version: version, Kind: kind, Filename: filename, AbsolutePath: abs, Size: int64(len(data))}, nil
+	var (
+		artifact *CachedArtifact
+		svcErr   *common.ServiceError
+	)
+	s.withArtifactLock(abs, func() {
+		if st, err := os.Stat(abs); err == nil && st.Size() == asset.Size && st.Size() > 0 {
+			artifact = &CachedArtifact{PackageID: packageID, Version: version, Kind: kind, Filename: filename, AbsolutePath: abs, Size: st.Size()}
+			return
+		}
+		downloadURL := asset.URL
+		if downloadURL == "" {
+			downloadURL = asset.BrowserDownloadURL
+		}
+		resp, err := s.githubFetchWithToken(ctx, downloadURL, "application/octet-stream", token)
+		if err != nil {
+			svcErr = common.Err(err.Error(), "AERO_DOWNLOAD_FAILED")
+			return
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			svcErr = common.Err(fmt.Sprintf("Failed to download %s: HTTP %d", filename, resp.StatusCode), "AERO_DOWNLOAD_FAILED")
+			return
+		}
+		data, err := readLimitedBody(resp.Body, maxPluginJarBytes)
+		if err != nil {
+			svcErr = common.Err("Failed to read download", "AERO_DOWNLOAD_FAILED")
+			return
+		}
+		if asset.Size > 0 && int64(len(data)) != asset.Size {
+			svcErr = common.Err("Downloaded size mismatch", "AERO_DOWNLOAD_SIZE")
+			return
+		}
+		if err := writeFileAtomic(dir, abs, data); err != nil {
+			svcErr = common.Err("Failed to write cache file", "PLUGIN_RESOLVE_ERROR")
+			return
+		}
+		artifact = &CachedArtifact{PackageID: packageID, Version: version, Kind: kind, Filename: filename, AbsolutePath: abs, Size: int64(len(data))}
+	})
+	return artifact, svcErr
 }
 
 func (s *Service) ensureCachedCompat(ctx context.Context, pkg *Package, release ghRelease, repo string) (compat.CompatMatrix, *common.ServiceError) {
@@ -526,8 +563,7 @@ func (s *Service) ensureCachedCompat(ctx context.Context, pkg *Package, release 
 	if err != nil {
 		return compat.CompatMatrix{}, common.Err(err.Error(), "COMPAT_MATRIX_INVALID")
 	}
-	_ = os.MkdirAll(dir, 0o755)
-	_ = os.WriteFile(abs, []byte(raw), 0o644)
+	_ = writeFileAtomic(dir, abs, []byte(raw))
 	return matrix, nil
 }
 
@@ -731,9 +767,10 @@ func (s *Service) InstallJarOnDaemon(ctx context.Context, serverID string, packa
 	return s.writePluginArtifactToDaemon(ctx, server.NodeID, server.ID, artifact, JarCleanupPrefix(packageID))
 }
 
-// InstallAllOnDaemon ports injectInstallablePluginJarsOnDaemon (Aero first, then optional
-// built-in packages and enabled autoInstall custom/private sources).
+// InstallAllOnDaemon injects matching built-in packages (Aero first, then scoped
+// optional packages like Signs) and matching enabled custom/private sources.
 func (s *Service) InstallAllOnDaemon(ctx context.Context, serverID string) *common.ServiceError {
+	target, hasTarget := s.resolveScopeTarget(ctx, serverID)
 	pkgs := ListInstallablePackages()
 	sort.Slice(pkgs, func(i, j int) bool {
 		if pkgs[i].ID == PackageAero {
@@ -745,6 +782,12 @@ func (s *Service) InstallAllOnDaemon(ctx context.Context, serverID string) *comm
 		return pkgs[i].ID < pkgs[j].ID
 	})
 	for _, pkg := range pkgs {
+		if hasTarget && pkg.ID != PackageAero && pkg.Role != "required" {
+			scope := s.GetPackageScope(ctx, pkg.ID)
+			if !MatchesScope(scope, target) {
+				continue
+			}
+		}
 		written, _, _, svcErr := s.InstallJarOnDaemon(ctx, serverID, pkg.ID)
 		if svcErr != nil {
 			if pkg.ID == PackageAero || pkg.Role == "required" {
@@ -756,7 +799,15 @@ func (s *Service) InstallAllOnDaemon(ctx context.Context, serverID string) *comm
 		}
 	}
 	for _, src := range s.ListCustomSources(ctx) {
-		if !src.Enabled || !src.AutoInstall {
+		if !src.Enabled {
+			continue
+		}
+		scope := EffectiveCustomScope(src)
+		if hasTarget {
+			if !MatchesScope(scope, target) {
+				continue
+			}
+		} else if scope.Mode != ScopeModeGlobal {
 			continue
 		}
 		written, filename, _, svcErr := s.InstallCustomJarOnDaemon(ctx, serverID, src.ID)

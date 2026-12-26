@@ -675,6 +675,7 @@ func (s *Service) StartDrain(ctx context.Context, id, reason string) (*DrainResu
 		return nil, common.Err("Failed to enable node draining", "UPDATE_ERROR")
 	}
 	result := drainResult(updated)
+	s.events.OnNodeUpdated(ctx, id)
 	return &result, nil
 }
 
@@ -688,6 +689,8 @@ func (s *Service) StopDrain(ctx context.Context, id string) (*DrainResult, *comm
 		s.log.Error("stopDrain error", "error", err)
 		return nil, common.Err("Failed to disable node draining", "UPDATE_ERROR")
 	}
+
+	s.cancelActiveDrain(id)
 
 	nextStatus := existing.Status
 	if nextStatus != nil && *nextStatus == db.PersistedNodeStatusMAINTENANCE {
@@ -705,5 +708,6 @@ func (s *Service) StopDrain(ctx context.Context, id string) (*DrainResult, *comm
 		return nil, common.Err("Failed to disable node draining", "UPDATE_ERROR")
 	}
 	result := drainResult(updated)
+	s.events.OnNodeUpdated(ctx, id)
 	return &result, nil
 }

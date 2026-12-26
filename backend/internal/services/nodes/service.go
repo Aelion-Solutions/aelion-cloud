@@ -3,6 +3,7 @@ package nodes
 import (
 	"context"
 	"log/slog"
+	"sync"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/audit"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
@@ -25,6 +26,9 @@ type Service struct {
 	events   events.Events
 	audit    *audit.Logger
 	log      *slog.Logger
+
+	drainMu sync.Mutex
+	drains  map[string]*activeNodeDrain
 }
 
 func NewService(
@@ -49,6 +53,7 @@ func NewService(
 		events:   ev,
 		audit:    auditLog,
 		log:      applog.With("nodes"),
+		drains:   make(map[string]*activeNodeDrain),
 	}
 }
 

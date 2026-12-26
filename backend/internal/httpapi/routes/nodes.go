@@ -361,6 +361,71 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 			respond.Success(w, nil)
 		})
 
+		// POST /api/nodes/{id}/cordon (block new placements without evacuating)
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("nodes.update")).Post("/{id}/cordon", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			var body struct {
+				Reason *string `json:"reason"`
+			}
+			if r.Body != nil {
+				_ = json.NewDecoder(r.Body).Decode(&body)
+			}
+			reason := ""
+			if body.Reason != nil {
+				reason = strings.TrimSpace(*body.Reason)
+			}
+			data, svcErr := svc.Cordon(r.Context(), id, reason)
+			if svcErr != nil {
+				handleNodeServiceErr(w, svcErr)
+				return
+			}
+			nodeAudit(r, "update", id, map[string]any{"action": "cordon", "reason": reason})
+			respond.Success(w, data)
+		})
+
+		// POST /api/nodes/{id}/drain (cordon + active evacuation)
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("nodes.update")).Post("/{id}/drain", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			var body struct {
+				Reason              *string `json:"reason"`
+				StopStandalone      bool    `json:"stopStandalone"`
+				GraceTimeoutSeconds int     `json:"graceTimeoutSeconds"`
+			}
+			if r.Body != nil {
+				_ = json.NewDecoder(r.Body).Decode(&body)
+			}
+			reason := ""
+			if body.Reason != nil {
+				reason = strings.TrimSpace(*body.Reason)
+			}
+			status, svcErr := svc.Drain(r.Context(), id, nodessvc.DrainOptions{
+				Reason:              reason,
+				StopStandalone:      body.StopStandalone,
+				GraceTimeoutSeconds: body.GraceTimeoutSeconds,
+			}, d.nodeDrainEvacuator())
+			if svcErr != nil {
+				handleNodeServiceErr(w, svcErr)
+				return
+			}
+			nodeAudit(r, "update", id, map[string]any{
+				"action":         "drain",
+				"reason":         reason,
+				"stopStandalone": body.StopStandalone,
+			})
+			respond.Success(w, status)
+		})
+
+		// GET /api/nodes/{id}/drain-status
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("nodes.read")).Get("/{id}/drain-status", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			status, svcErr := svc.GetDrainStatus(r.Context(), id)
+			if svcErr != nil {
+				handleNodeServiceErr(w, svcErr)
+				return
+			}
+			respond.Success(w, status)
+		})
+
 		// POST /api/nodes/{id}/drain/start
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("nodes.update")).Post("/{id}/drain/start", func(w http.ResponseWriter, r *http.Request) {
 			id := chi.URLParam(r, "id")

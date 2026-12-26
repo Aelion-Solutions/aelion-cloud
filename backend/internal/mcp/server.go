@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 
@@ -43,6 +45,8 @@ type Deps struct {
 	Servers           *servers.Service
 	ServersAccess     *servers.AccessService
 	Lifecycle         *servers.LifecycleService
+	ActionThrottle    *servers.ActionThrottler
+	Idempotency       *servers.IdempotencyCache
 	Console           *console.Service
 	ConsoleCmdLimiter *servers.ConsoleCommandLimiter
 	Bus               *eventbus.Bus
@@ -65,16 +69,58 @@ type Handler struct {
 	deps  Deps
 	tools []toolEntry
 	byID  map[string]toolEntry
+
+	powerThrottleMu sync.Mutex
+	powerLastAction map[string]time.Time
+	nowFn           func() time.Time
 }
 
 // NewHandler constructs the /mcp Streamable HTTP handler.
 func NewHandler(deps Deps) *Handler {
+	if deps.ActionThrottle == nil && deps.Redis != nil {
+		deps.ActionThrottle = servers.NewActionThrottler(deps.Redis)
+	}
+	if deps.Idempotency == nil && deps.Redis != nil {
+		deps.Idempotency = servers.NewIdempotencyCache(deps.Redis)
+	}
 	h := &Handler{
-		deps: deps,
-		byID: make(map[string]toolEntry),
+		deps:            deps,
+		byID:            make(map[string]toolEntry),
+		powerLastAction: make(map[string]time.Time),
 	}
 	h.registerTools()
 	return h
+}
+
+func (h *Handler) now() time.Time {
+	if h.nowFn != nil {
+		return h.nowFn()
+	}
+	return time.Now()
+}
+
+func (h *Handler) allowServerPowerAction(ctx context.Context, serverID string) bool {
+	if h.deps.ActionThrottle != nil && h.deps.Redis != nil {
+		return h.deps.ActionThrottle.Allow(ctx, serverID)
+	}
+	h.powerThrottleMu.Lock()
+	defer h.powerThrottleMu.Unlock()
+	if h.powerLastAction == nil {
+		h.powerLastAction = make(map[string]time.Time)
+	}
+	now := h.now()
+	if prev, ok := h.powerLastAction[serverID]; ok && now.Sub(prev) < servers.ActionThrottleWindow {
+		return false
+	}
+	if len(h.powerLastAction) > 256 {
+		for id, ts := range h.powerLastAction {
+			if now.Sub(ts) >= servers.ActionThrottleWindow {
+				delete(h.powerLastAction, id)
+			}
+		}
+	}
+	h.powerLastAction[serverID] = now
+	return true
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
