@@ -2,37 +2,36 @@
 
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Activity, Cpu, Gauge, Users } from 'lucide-react'
 import {
-  Area,
-  AreaChart,
   CartesianGrid,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
-import { PanelBody, PanelEmpty, PanelShell, PanelToolbar } from '@/components/shell'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
+import {
+  SkeletonBlock,
+  TelemetryStage,
+  type TelemetryMetricTab,
+  type TelemetryPoint,
+  type TelemetryStatItem,
+} from '@/ui'
 import { api } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { formatChartAxisTime, type TelemetryRange } from '@/lib/format-date'
+import { formatBytes, formatBytesRatio } from '@/lib/format-memory'
 import type { FleetMetricsResponse, MetricsRange } from '@/types/api-responses'
+import { formatDeltaBaseline } from './dashboard-helpers'
 
-const FLEET_RANGES: readonly MetricsRange[] = ['1h', '24h', '7d', '30d']
+const FLEET_RANGES: readonly TelemetryRange[] = ['1h', '24h', '7d', '30d']
 
 type FleetMetricTab = 'players' | 'resources' | 'tick'
 
-interface FleetTabDefinition {
-  id: FleetMetricTab
-  label: string
-  icon: typeof Users
-}
-
-const FLEET_TABS: readonly FleetTabDefinition[] = [
-  { id: 'players', label: 'Players & Servers', icon: Users },
-  { id: 'resources', label: 'Memory & CPU', icon: Cpu },
-  { id: 'tick', label: 'Fleet TPS / MSPT', icon: Gauge },
+const FLEET_TABS: readonly TelemetryMetricTab[] = [
+  { id: 'players', label: 'Players & servers' },
+  { id: 'resources', label: 'Memory & CPU' },
+  { id: 'tick', label: 'TPS & MSPT' },
 ]
 
 interface FleetChartPoint {
@@ -42,8 +41,9 @@ interface FleetChartPoint {
   avgCpuPercent: number
   totalCpuPercent: number
   memoryPercent: number
-  memoryUsedGb: number
-  memoryCapacityGb: number
+  memoryUsedBytes: number
+  memoryCapacityBytes: number
+  memoryUsedGib: number
   avgTps: number | null
   avgMspt: number | null
 }
@@ -56,15 +56,6 @@ interface FleetTooltipEntry {
 }
 
 const BYTES_PER_GIB = 1024 * 1024 * 1024
-
-function formatFleetTime(iso: string, range: MetricsRange): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  if (range === '7d' || range === '30d') {
-    return date.toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit' })
-  }
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-}
 
 function roundOneDecimal(value: number): number {
   return Math.round(value * 10) / 10
@@ -83,40 +74,41 @@ function FleetChartTooltip({
 }) {
   if (!active || !payload?.length) return null
   const point = payload[0]?.payload
+  if (!point) return null
 
   return (
-    <div className="rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md">
-      <p className="text-muted-foreground">{label}</p>
-      {tab === 'players' && point ? (
+    <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] px-3 py-2 text-[0.75rem] text-[var(--ae-text-primary)] shadow-md">
+      <p className="font-mono text-[var(--ae-text-muted)]">{label}</p>
+      {tab === 'players' ? (
         <>
-          <p className="mt-1 font-medium tabular-nums text-foreground">
-            Players: {point.totalPlayers.toLocaleString()}
+          <p className="mt-1 font-mono font-medium tabular-nums">
+            Players: {point.totalPlayers.toLocaleString('en-US')}
           </p>
-          <p className="mt-0.5 font-medium tabular-nums text-foreground">
-            Running servers: {point.runningServers.toLocaleString()}
+          <p className="mt-0.5 font-mono font-medium tabular-nums text-[var(--ae-text-secondary)]">
+            Running servers: {point.runningServers.toLocaleString('en-US')}
           </p>
         </>
       ) : null}
-      {tab === 'resources' && point ? (
+      {tab === 'resources' ? (
         <>
-          <p className="mt-1 font-medium tabular-nums text-foreground">
-            Memory: {point.memoryUsedGb.toFixed(2)}
-            {point.memoryCapacityGb > 0
-              ? ` / ${point.memoryCapacityGb.toFixed(2)} GiB (${point.memoryPercent.toFixed(1)}%)`
-              : ' GiB'}
+          <p className="mt-1 font-mono font-medium tabular-nums">
+            Memory:{' '}
+            {point.memoryCapacityBytes > 0
+              ? `${formatBytesRatio(point.memoryUsedBytes, point.memoryCapacityBytes)} (${point.memoryPercent.toFixed(1)}%)`
+              : formatBytes(point.memoryUsedBytes)}
           </p>
-          <p className="mt-0.5 font-medium tabular-nums text-foreground">
+          <p className="mt-0.5 font-mono font-medium tabular-nums text-[var(--ae-text-secondary)]">
             Avg CPU: {point.avgCpuPercent.toFixed(1)}% (Total {point.totalCpuPercent.toFixed(1)}%)
           </p>
         </>
       ) : null}
-      {tab === 'tick' && point ? (
+      {tab === 'tick' ? (
         <>
-          <p className="mt-1 font-medium tabular-nums text-foreground">
-            Avg TPS: {point.avgTps !== null ? point.avgTps.toFixed(1) : '-'}
+          <p className="mt-1 font-mono font-medium tabular-nums">
+            Avg TPS: {point.avgTps !== null ? point.avgTps.toFixed(1) : '—'}
           </p>
-          <p className="mt-0.5 font-medium tabular-nums text-foreground">
-            Avg MSPT: {point.avgMspt !== null ? `${point.avgMspt.toFixed(1)} ms` : '-'}
+          <p className="mt-0.5 font-mono font-medium tabular-nums text-[var(--ae-text-secondary)]">
+            Avg MSPT: {point.avgMspt !== null ? `${point.avgMspt.toFixed(1)} ms` : '—'}
           </p>
         </>
       ) : null}
@@ -124,20 +116,39 @@ function FleetChartTooltip({
   )
 }
 
-function LegendItem({ colorClass, label }: { colorClass: string; label: string }) {
+function SeriesLegend({
+  primaryLabel,
+  secondaryLabel,
+}: {
+  primaryLabel: string
+  secondaryLabel: string
+}) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-      <span className={cn('h-2 w-2 rounded-full', colorClass)} aria-hidden="true" />
-      <span>{label}</span>
-    </span>
+    <div className="mb-2 flex flex-wrap items-center justify-end gap-4 text-[0.75rem] text-[var(--ae-text-muted)]">
+      <span className="inline-flex items-center gap-1.5">
+        <span
+          aria-hidden="true"
+          className="inline-block h-0.5 w-3.5 rounded-[var(--ae-radius-full)] bg-[var(--ae-accent)]"
+        />
+        <span>{primaryLabel}</span>
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span
+          aria-hidden="true"
+          className="inline-block h-0 w-3.5 border-t border-dashed border-[var(--ae-text-muted)]"
+        />
+        <span>{secondaryLabel}</span>
+      </span>
+    </div>
   )
 }
 
 export interface FleetMetricsPanelProps {
   enabled?: boolean
+  className?: string
 }
 
-export function FleetMetricsPanel({ enabled = true }: FleetMetricsPanelProps) {
+export function FleetMetricsPanel({ enabled = true, className }: FleetMetricsPanelProps) {
   const [range, setRange] = useState<MetricsRange>('24h')
   const [activeTab, setActiveTab] = useState<FleetMetricTab>('players')
 
@@ -158,23 +169,26 @@ export function FleetMetricsPanel({ enabled = true }: FleetMetricsPanelProps) {
     },
   })
 
+  const rawPoints = fleetQuery.data?.points
+  const fleetResolution = fleetQuery.data?.resolution
+
   const chartData = useMemo<FleetChartPoint[]>(() => {
-    const raw = fleetQuery.data?.points
-    if (!Array.isArray(raw)) return []
-    return raw.map((pt) => {
-      const memUsedGb = (pt.totalMemoryBytes ?? 0) / BYTES_PER_GIB
-      const memCapGb = (pt.totalMemoryCapacityBytes ?? 0) / BYTES_PER_GIB
+    if (!Array.isArray(rawPoints)) return []
+    return rawPoints.map((pt) => {
+      const memUsedBytes = pt.totalMemoryBytes ?? 0
+      const memCapBytes = pt.totalMemoryCapacityBytes ?? 0
       const memPct =
-        memCapGb > 0 ? Math.min(100, Math.max(0, (memUsedGb / memCapGb) * 100)) : 0
+        memCapBytes > 0 ? Math.min(100, Math.max(0, (memUsedBytes / memCapBytes) * 100)) : 0
       return {
-        time: formatFleetTime(pt.timestamp, range),
+        time: formatChartAxisTime(pt.timestamp, range),
         totalPlayers: pt.totalPlayers ?? 0,
         runningServers: pt.runningServers ?? 0,
         avgCpuPercent: roundOneDecimal(pt.avgCpuPercent ?? 0),
         totalCpuPercent: roundOneDecimal(pt.totalCpuPercent ?? 0),
         memoryPercent: roundOneDecimal(memPct),
-        memoryUsedGb: Math.round(memUsedGb * 100) / 100,
-        memoryCapacityGb: Math.round(memCapGb * 100) / 100,
+        memoryUsedBytes: memUsedBytes,
+        memoryCapacityBytes: memCapBytes,
+        memoryUsedGib: roundOneDecimal(memUsedBytes / BYTES_PER_GIB),
         avgTps:
           typeof pt.avgTps === 'number' && Number.isFinite(pt.avgTps)
             ? roundOneDecimal(pt.avgTps)
@@ -185,7 +199,7 @@ export function FleetMetricsPanel({ enabled = true }: FleetMetricsPanelProps) {
             : null,
       }
     })
-  }, [fleetQuery.data?.points, range])
+  }, [rawPoints, range])
 
   const hasEnoughSamples = chartData.length >= 2
   const hasTickData = useMemo(
@@ -193,338 +207,346 @@ export function FleetMetricsPanel({ enabled = true }: FleetMetricsPanelProps) {
     [chartData],
   )
   const hasCapacityData = useMemo(
-    () => chartData.some((pt) => pt.memoryCapacityGb > 0),
+    () => chartData.some((pt) => pt.memoryCapacityBytes > 0),
     [chartData],
   )
 
   const summary = useMemo(() => {
     if (!hasEnoughSamples) return null
     let peakPlayers = 0
+    let peakPlayersTime = chartData[0].time
     let peakServers = 0
-    const latestPoint = chartData[chartData.length - 1]
+    let peakMemoryPct = 0
+    let peakMemoryBytes = 0
+    let minTps: number | null = null
+    let playerSum = 0
+    let cpuSum = 0
+
     for (const pt of chartData) {
-      if (pt.totalPlayers > peakPlayers) peakPlayers = pt.totalPlayers
+      playerSum += pt.totalPlayers
+      cpuSum += pt.avgCpuPercent
+      if (pt.totalPlayers >= peakPlayers) {
+        peakPlayers = pt.totalPlayers
+        peakPlayersTime = pt.time
+      }
       if (pt.runningServers > peakServers) peakServers = pt.runningServers
+      if (pt.memoryPercent > peakMemoryPct) peakMemoryPct = pt.memoryPercent
+      if (pt.memoryUsedBytes > peakMemoryBytes) peakMemoryBytes = pt.memoryUsedBytes
+      if (pt.avgTps !== null && (minTps === null || pt.avgTps < minTps)) {
+        minTps = pt.avgTps
+      }
     }
-    return { peakPlayers, peakServers, latestPoint }
+
+    const latestPoint = chartData[chartData.length - 1]
+    const avgPlayers = playerSum / chartData.length
+    const avgCpu = cpuSum / chartData.length
+
+    return {
+      peakPlayers,
+      peakPlayersTime,
+      peakServers,
+      peakMemoryPct,
+      peakMemoryBytes,
+      minTps,
+      avgPlayers,
+      avgCpu,
+      latestPoint,
+    }
   }, [chartData, hasEnoughSamples])
+
+  const accessiblePoints = useMemo<TelemetryPoint[]>(() => {
+    if (!hasEnoughSamples) return []
+    if (activeTab === 'tick' && !hasTickData) return []
+    return chartData.map((pt) => {
+      if (activeTab === 'players') {
+        return {
+          timestamp: pt.time,
+          value: pt.totalPlayers,
+          secondaryValue: pt.runningServers,
+        }
+      }
+      if (activeTab === 'resources') {
+        return {
+          timestamp: pt.time,
+          value: hasCapacityData ? pt.memoryPercent : pt.memoryUsedGib,
+          secondaryValue: pt.avgCpuPercent,
+        }
+      }
+      return {
+        timestamp: pt.time,
+        value: pt.avgTps ?? 0,
+        secondaryValue: pt.avgMspt ?? 0,
+      }
+    })
+  }, [activeTab, chartData, hasCapacityData, hasEnoughSamples, hasTickData])
+
+  const stats = useMemo<TelemetryStatItem[]>(() => {
+    if (!summary) return []
+    const latest = summary.latestPoint
+    if (activeTab === 'players') {
+      return [
+        {
+          id: 'active-players',
+          label: 'Active players',
+          value: latest.totalPlayers.toLocaleString('en-US'),
+          delta: formatDeltaBaseline(latest.totalPlayers, summary.avgPlayers, range),
+        },
+        {
+          id: 'peak-players',
+          label: `${range} peak`,
+          value: summary.peakPlayers.toLocaleString('en-US'),
+        },
+        {
+          id: 'running-servers',
+          label: 'Running servers',
+          value: latest.runningServers.toLocaleString('en-US'),
+        },
+      ]
+    }
+    if (activeTab === 'resources') {
+      return [
+        {
+          id: 'memory',
+          label: 'Latest memory',
+          value:
+            latest.memoryCapacityBytes > 0
+              ? `${formatBytesRatio(latest.memoryUsedBytes, latest.memoryCapacityBytes)} (${latest.memoryPercent.toFixed(1)}%)`
+              : formatBytes(latest.memoryUsedBytes),
+        },
+        {
+          id: 'avg-cpu',
+          label: 'Latest avg CPU',
+          value: `${latest.avgCpuPercent.toFixed(1)}%`,
+          delta: formatDeltaBaseline(latest.avgCpuPercent, summary.avgCpu, range),
+        },
+      ]
+    }
+    return [
+      {
+        id: 'avg-tps',
+        label: 'Latest avg TPS',
+        value: latest.avgTps !== null ? latest.avgTps.toFixed(1) : '—',
+      },
+      {
+        id: 'avg-mspt',
+        label: 'Latest avg MSPT',
+        value: latest.avgMspt !== null ? `${latest.avgMspt.toFixed(1)} ms` : '—',
+      },
+    ]
+  }, [activeTab, range, summary])
+
+  const peakLabel = useMemo(() => {
+    if (!summary) return undefined
+    const bucketSuffix = fleetResolution ? ` · ${fleetResolution}` : ''
+    if (activeTab === 'players') {
+      return `Peak ${summary.peakPlayers.toLocaleString('en-US')} · ${summary.peakPlayersTime}${bucketSuffix}`
+    }
+    if (activeTab === 'resources') {
+      const memPeak = hasCapacityData
+        ? `${summary.peakMemoryPct.toFixed(1)}%`
+        : formatBytes(summary.peakMemoryBytes)
+      return `Peak ${memPeak}${bucketSuffix}`
+    }
+    if (summary.minTps !== null) {
+      return `Min ${summary.minTps.toFixed(1)} TPS${bucketSuffix}`
+    }
+    return undefined
+  }, [activeTab, fleetResolution, hasCapacityData, summary])
 
   if (!enabled) return null
 
+  const valueUnit =
+    activeTab === 'resources'
+      ? hasCapacityData
+        ? '%'
+        : ' GiB'
+      : activeTab === 'tick'
+        ? ' TPS'
+        : ''
+
+  const valueLabel =
+    activeTab === 'players'
+      ? 'Players'
+      : activeTab === 'resources'
+        ? hasCapacityData
+          ? 'Memory %'
+          : 'Memory (GiB)'
+        : 'Avg TPS'
+
+  const emptyMessage =
+    activeTab === 'tick' && hasEnoughSamples && !hasTickData
+      ? 'No fleet TPS or MSPT telemetry yet'
+      : `Not enough fleet metrics yet for the last ${range}`
+
+  if (fleetQuery.isLoading) {
+    return (
+      <section
+        aria-label="Fleet telemetry"
+        data-slot="fleet-telemetry-loading"
+        className="flex flex-col rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-5"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <SkeletonBlock className="h-5 w-32" radius="xs" />
+          <SkeletonBlock className="h-8 w-40" radius="sm" />
+        </div>
+        <SkeletonBlock className="mt-4 h-[240px] w-full" radius="sm" />
+      </section>
+    )
+  }
+
   return (
-    <PanelShell>
-      <PanelToolbar className="flex-wrap gap-2">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <Activity className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <h2 className="text-sm font-medium text-foreground">Fleet historical trends</h2>
-            {fleetQuery.data?.resolution ? (
-              <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                {fleetQuery.data.resolution} buckets
-              </span>
-            ) : null}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Cluster-wide players, resource utilization, and tick health over time
-          </p>
-        </div>
+    <TelemetryStage
+      title="Fleet telemetry"
+      ranges={FLEET_RANGES}
+      activeRange={range}
+      onRangeChange={setRange}
+      metrics={FLEET_TABS}
+      activeMetric={activeTab}
+      onMetricChange={(id) => setActiveTab(id as FleetMetricTab)}
+      stats={stats}
+      peakLabel={peakLabel}
+      points={accessiblePoints}
+      valueUnit={valueUnit}
+      valueLabel={valueLabel}
+      emptyMessage={emptyMessage}
+      className={className}
+      renderChart={() => (
+        <div>
+          {activeTab === 'players' ? (
+            <SeriesLegend primaryLabel="Players" secondaryLabel="Running servers" />
+          ) : activeTab === 'resources' ? (
+            <SeriesLegend
+              primaryLabel={hasCapacityData ? 'Memory %' : 'Memory (GiB)'}
+              secondaryLabel="Avg CPU %"
+            />
+          ) : (
+            <SeriesLegend primaryLabel="Avg TPS" secondaryLabel="Avg MSPT (ms)" />
+          )}
 
-        <div
-          className="flex flex-wrap items-center gap-1"
-          role="group"
-          aria-label="Fleet metrics time range"
-        >
-          {FLEET_RANGES.map((option) => (
-            <Button
-              key={option}
-              type="button"
-              size="sm"
-              variant={range === option ? 'default' : 'outline'}
-              aria-pressed={range === option}
-              className="h-7 px-2.5 text-xs"
-              onClick={() => setRange(option)}
-            >
-              {option}
-            </Button>
-          ))}
-        </div>
-      </PanelToolbar>
+          <ResponsiveContainer width="100%" height={220}>
+            <LineChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+              <CartesianGrid
+                strokeDasharray="3 3"
+                stroke="var(--ae-border-subtle)"
+                vertical={false}
+              />
+              <XAxis
+                dataKey="time"
+                tick={{
+                  fontSize: 11,
+                  fill: 'var(--ae-text-muted)',
+                  fontFamily: 'var(--ae-font-mono)',
+                }}
+                tickLine={false}
+                axisLine={{ stroke: 'var(--ae-border-subtle)' }}
+                minTickGap={48}
+                interval="preserveStartEnd"
+              />
+              <YAxis
+                domain={activeTab === 'resources' && hasCapacityData ? [0, 100] : [0, 'auto']}
+                tick={{
+                  fontSize: 11,
+                  fill: 'var(--ae-text-muted)',
+                  fontFamily: 'var(--ae-font-mono)',
+                }}
+                tickLine={false}
+                axisLine={false}
+                width={44}
+              />
+              <Tooltip
+                content={({ active, payload, label }) => (
+                  <FleetChartTooltip
+                    active={active}
+                    payload={payload as ReadonlyArray<FleetTooltipEntry> | undefined}
+                    label={label}
+                    tab={activeTab}
+                  />
+                )}
+                cursor={{
+                  stroke: 'var(--ae-border-control)',
+                  strokeDasharray: '4 4',
+                }}
+              />
 
-      <PanelBody className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div
-            className="flex flex-wrap items-center gap-1"
-            role="tablist"
-            aria-label="Fleet metric views"
-          >
-            {FLEET_TABS.map(({ id, label, icon: Icon }) => {
-              const selected = activeTab === id
-              return (
-                <Button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  size="sm"
-                  aria-selected={selected}
-                  variant={selected ? 'secondary' : 'ghost'}
-                  className={cn(
-                    'h-7 gap-1.5 px-2.5 text-xs',
-                    selected && 'border border-border/80 font-medium text-foreground',
-                  )}
-                  onClick={() => setActiveTab(id)}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{label}</span>
-                </Button>
-              )
-            })}
-          </div>
-
-          {hasEnoughSamples ? (
-            <div className="flex flex-wrap items-center gap-3">
               {activeTab === 'players' ? (
                 <>
-                  <LegendItem colorClass="bg-[var(--chart-1)]" label="Players" />
-                  <LegendItem colorClass="bg-[var(--chart-2)]" label="Running servers" />
+                  <Line
+                    type="monotone"
+                    name="Players"
+                    dataKey="totalPlayers"
+                    stroke="var(--ae-accent)"
+                    strokeWidth={2}
+                    dot={false}
+                    activeDot={{ r: 3.5, strokeWidth: 0, fill: 'var(--ae-accent)' }}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    name="Running servers"
+                    dataKey="runningServers"
+                    stroke="var(--ae-text-muted)"
+                    strokeWidth={1.5}
+                    strokeDasharray="4 4"
+                    dot={false}
+                    activeDot={{ r: 3, strokeWidth: 0, fill: 'var(--ae-text-muted)' }}
+                    isAnimationActive={false}
+                  />
                 </>
               ) : activeTab === 'resources' ? (
                 <>
-                  <LegendItem
-                    colorClass="bg-[var(--chart-2)]"
-                    label={hasCapacityData ? 'Memory %' : 'Memory (GiB)'}
+                  <Line
+                    type="monotone"
+                    name={hasCapacityData ? 'Memory %' : 'Memory (GiB)'}
+                    dataKey={hasCapacityData ? 'memoryPercent' : 'memoryUsedGib'}
+                    stroke="var(--ae-accent)"
+                    strokeWidth={2}
+                    dot={false}
+                    activeDot={{ r: 3.5, strokeWidth: 0, fill: 'var(--ae-accent)' }}
+                    isAnimationActive={false}
                   />
-                  <LegendItem colorClass="bg-[var(--chart-1)]" label="Avg CPU %" />
+                  <Line
+                    type="monotone"
+                    name="Avg CPU %"
+                    dataKey="avgCpuPercent"
+                    stroke="var(--ae-text-muted)"
+                    strokeWidth={1.5}
+                    strokeDasharray="4 4"
+                    dot={false}
+                    activeDot={{ r: 3, strokeWidth: 0, fill: 'var(--ae-text-muted)' }}
+                    isAnimationActive={false}
+                  />
                 </>
               ) : (
                 <>
-                  <LegendItem colorClass="bg-[var(--chart-4)]" label="Avg TPS" />
-                  <LegendItem colorClass="bg-[var(--chart-5)]" label="Avg MSPT (ms)" />
+                  <Line
+                    type="monotone"
+                    name="Avg TPS"
+                    dataKey="avgTps"
+                    stroke="var(--ae-accent)"
+                    strokeWidth={2}
+                    connectNulls
+                    dot={false}
+                    activeDot={{ r: 3.5, strokeWidth: 0, fill: 'var(--ae-accent)' }}
+                    isAnimationActive={false}
+                  />
+                  <Line
+                    type="monotone"
+                    name="Avg MSPT"
+                    dataKey="avgMspt"
+                    stroke="var(--ae-text-muted)"
+                    strokeWidth={1.5}
+                    strokeDasharray="4 4"
+                    connectNulls
+                    dot={false}
+                    activeDot={{ r: 3, strokeWidth: 0, fill: 'var(--ae-text-muted)' }}
+                    isAnimationActive={false}
+                  />
                 </>
               )}
-            </div>
-          ) : null}
+            </LineChart>
+          </ResponsiveContainer>
         </div>
-
-        {fleetQuery.isLoading ? (
-          <Skeleton className="h-48 w-full rounded-md" />
-        ) : !hasEnoughSamples ? (
-          <PanelEmpty
-            icon={Activity}
-            title="Not enough fleet metrics yet"
-            description={`Historical fleet trends appear once at least 2 samples are recorded for the last ${range}.`}
-            className="py-6"
-          />
-        ) : activeTab === 'tick' && !hasTickData ? (
-          <PanelEmpty
-            icon={Gauge}
-            title="No fleet TPS / MSPT telemetry yet"
-            description="Fleet tick metrics appear once Aero reports TPS and MSPT from running servers."
-            className="py-6"
-          />
-        ) : (
-          <div className="space-y-2.5">
-            {summary ? (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                {activeTab === 'players' ? (
-                  <>
-                    <span>
-                      Peak players:{' '}
-                      <strong className="font-medium tabular-nums text-foreground">
-                        {summary.peakPlayers.toLocaleString()}
-                      </strong>
-                    </span>
-                    <span>
-                      Peak running servers:{' '}
-                      <strong className="font-medium tabular-nums text-foreground">
-                        {summary.peakServers.toLocaleString()}
-                      </strong>
-                    </span>
-                  </>
-                ) : activeTab === 'resources' && summary.latestPoint ? (
-                  <>
-                    <span>
-                      Latest memory:{' '}
-                      <strong className="font-medium tabular-nums text-foreground">
-                        {summary.latestPoint.memoryUsedGb.toFixed(2)}
-                        {summary.latestPoint.memoryCapacityGb > 0
-                          ? ` / ${summary.latestPoint.memoryCapacityGb.toFixed(2)} GiB (${summary.latestPoint.memoryPercent.toFixed(1)}%)`
-                          : ' GiB'}
-                      </strong>
-                    </span>
-                    <span>
-                      Latest avg CPU:{' '}
-                      <strong className="font-medium tabular-nums text-foreground">
-                        {summary.latestPoint.avgCpuPercent.toFixed(1)}%
-                      </strong>
-                    </span>
-                  </>
-                ) : summary.latestPoint ? (
-                  <>
-                    <span>
-                      Latest avg TPS:{' '}
-                      <strong className="font-medium tabular-nums text-foreground">
-                        {summary.latestPoint.avgTps !== null
-                          ? summary.latestPoint.avgTps.toFixed(1)
-                          : '-'}
-                      </strong>
-                    </span>
-                    <span>
-                      Latest avg MSPT:{' '}
-                      <strong className="font-medium tabular-nums text-foreground">
-                        {summary.latestPoint.avgMspt !== null
-                          ? `${summary.latestPoint.avgMspt.toFixed(1)} ms`
-                          : '-'}
-                      </strong>
-                    </span>
-                  </>
-                ) : null}
-              </div>
-            ) : null}
-
-            <div className="rounded-md border border-border/70 bg-transparent px-1 pt-2 pb-1">
-              <ResponsiveContainer width="100%" height={190}>
-                <AreaChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="fleet-primary-fill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="var(--chart-1)" stopOpacity={0.35} />
-                      <stop offset="100%" stopColor="var(--chart-1)" stopOpacity={0.02} />
-                    </linearGradient>
-                    <linearGradient id="fleet-secondary-fill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="var(--chart-2)" stopOpacity={0.32} />
-                      <stop offset="100%" stopColor="var(--chart-2)" stopOpacity={0.02} />
-                    </linearGradient>
-                    <linearGradient id="fleet-tps-fill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="var(--chart-4)" stopOpacity={0.35} />
-                      <stop offset="100%" stopColor="var(--chart-4)" stopOpacity={0.02} />
-                    </linearGradient>
-                    <linearGradient id="fleet-mspt-fill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="var(--chart-5)" stopOpacity={0.3} />
-                      <stop offset="100%" stopColor="var(--chart-5)" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                  <XAxis
-                    dataKey="time"
-                    tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                    tickLine={false}
-                    axisLine={{ stroke: 'var(--border)' }}
-                    minTickGap={48}
-                    interval="preserveStartEnd"
-                  />
-                  <YAxis
-                    domain={
-                      activeTab === 'resources' && hasCapacityData ? [0, 100] : [0, 'auto']
-                    }
-                    tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-                    tickLine={false}
-                    axisLine={false}
-                    width={44}
-                  />
-                  <Tooltip
-                    content={({ active, payload, label }) => (
-                      <FleetChartTooltip
-                        active={active}
-                        payload={payload as ReadonlyArray<FleetTooltipEntry> | undefined}
-                        label={label}
-                        tab={activeTab}
-                      />
-                    )}
-                    cursor={{
-                      stroke: 'var(--muted-foreground)',
-                      strokeDasharray: '4 4',
-                      strokeOpacity: 0.5,
-                    }}
-                  />
-                  {activeTab === 'players' ? (
-                    <>
-                      <Area
-                        type="linear"
-                        name="Players"
-                        dataKey="totalPlayers"
-                        stroke="var(--chart-1)"
-                        strokeWidth={2}
-                        fill="url(#fleet-primary-fill)"
-                        fillOpacity={1}
-                        dot={false}
-                        activeDot={{ r: 3, strokeWidth: 0, fill: 'var(--chart-1)' }}
-                        isAnimationActive={false}
-                      />
-                      <Area
-                        type="linear"
-                        name="Running servers"
-                        dataKey="runningServers"
-                        stroke="var(--chart-2)"
-                        strokeWidth={2}
-                        fill="url(#fleet-secondary-fill)"
-                        fillOpacity={1}
-                        dot={false}
-                        activeDot={{ r: 3, strokeWidth: 0, fill: 'var(--chart-2)' }}
-                        isAnimationActive={false}
-                      />
-                    </>
-                  ) : activeTab === 'resources' ? (
-                    <>
-                      <Area
-                        type="linear"
-                        name={hasCapacityData ? 'Memory %' : 'Memory (GiB)'}
-                        dataKey={hasCapacityData ? 'memoryPercent' : 'memoryUsedGb'}
-                        stroke="var(--chart-2)"
-                        strokeWidth={2}
-                        fill="url(#fleet-secondary-fill)"
-                        fillOpacity={1}
-                        dot={false}
-                        activeDot={{ r: 3, strokeWidth: 0, fill: 'var(--chart-2)' }}
-                        isAnimationActive={false}
-                      />
-                      <Area
-                        type="linear"
-                        name="Avg CPU %"
-                        dataKey="avgCpuPercent"
-                        stroke="var(--chart-1)"
-                        strokeWidth={2}
-                        fill="url(#fleet-primary-fill)"
-                        fillOpacity={1}
-                        dot={false}
-                        activeDot={{ r: 3, strokeWidth: 0, fill: 'var(--chart-1)' }}
-                        isAnimationActive={false}
-                      />
-                    </>
-                  ) : (
-                    <>
-                      <Area
-                        type="linear"
-                        name="Avg TPS"
-                        dataKey="avgTps"
-                        stroke="var(--chart-4)"
-                        strokeWidth={2}
-                        fill="url(#fleet-tps-fill)"
-                        fillOpacity={1}
-                        connectNulls
-                        dot={false}
-                        activeDot={{ r: 3, strokeWidth: 0, fill: 'var(--chart-4)' }}
-                        isAnimationActive={false}
-                      />
-                      <Area
-                        type="linear"
-                        name="Avg MSPT"
-                        dataKey="avgMspt"
-                        stroke="var(--chart-5)"
-                        strokeWidth={2}
-                        fill="url(#fleet-mspt-fill)"
-                        fillOpacity={1}
-                        connectNulls
-                        dot={false}
-                        activeDot={{ r: 3, strokeWidth: 0, fill: 'var(--chart-5)' }}
-                        isAnimationActive={false}
-                      />
-                    </>
-                  )}
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        )}
-      </PanelBody>
-    </PanelShell>
+      )}
+    />
   )
 }

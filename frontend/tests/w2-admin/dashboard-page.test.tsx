@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
-import { formatMemory, JobStatus, JobType, ServerManagementType, ServerStatus } from '@aelion/shared'
+import { JobStatus, JobType, ServerManagementType, ServerStatus } from '@aelion/shared'
 import DashboardPage from '@/app/(dashboard)/dashboard/page'
+import { formatMemoryRatio } from '@/lib/format-memory'
 import { useConnectionStore } from '@/stores/connection'
 import { renderWithProviders } from '../utils/render'
 import { seedAuthUser } from '../utils/auth'
@@ -20,7 +21,7 @@ describe('DashboardPage & DashboardContent', () => {
     useConnectionStore.setState({ status: 'connected', consecutiveFailures: 0, errorMessage: null })
   })
 
-  it('renders full admin overview, capacity bars, jobs, activity, summary, and handles server actions', async () => {
+  it('renders Vantage V2 overview, unified VigilStrip, Capacity ledger, Active servers, jobs, activity, and server actions', async () => {
     const nodes = [
       makeDetailedNode({
         id: 'node-1',
@@ -120,7 +121,6 @@ describe('DashboardPage & DashboardContent', () => {
       if (url === '/api/groups') {
         return { data: { data: [{ id: 'g-1', name: 'Lobbies', status: 'error' }] } }
       }
-      if (url === '/api/users') return { data: { data: [testAdmin, testUser] } }
       if (url.startsWith('/api/jobs/stats')) {
         return { data: { data: { processing: 1, pending: 1, failed: 1 } } }
       }
@@ -134,18 +134,19 @@ describe('DashboardPage & DashboardContent', () => {
 
     renderWithProviders(<DashboardPage />, { queryClient: createFastQueryClient() })
 
-    expect(await screen.findByText('Survival-Main')).toBeInTheDocument()
-    expect(screen.getByText('Creative-Plot')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
+    expect(screen.getByText('Fleet health, capacity, and live telemetry')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Deploy server/i })).toBeInTheDocument()
+
+    expect((await screen.findAllByText('Survival-Main')).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Creative-Plot').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('Minigame-01').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getByText('Lobby-Auto-1')).toBeInTheDocument()
+    expect(screen.getAllByText('Lobby-Auto-1').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('Capacity')).toBeInTheDocument()
-    expect(screen.getByText('Quick actions')).toBeInTheDocument()
-    expect(screen.getByText('Jobs & tasks')).toBeInTheDocument()
-    expect(screen.getByText('Platform summary')).toBeInTheDocument()
-    expect(screen.getByText('By state')).toBeInTheDocument()
-    expect(screen.getByText('By type')).toBeInTheDocument()
-    expect(screen.getByText('Servers per node')).toBeInTheDocument()
+    expect(screen.getByText('Recent activity')).toBeInTheDocument()
+    expect(screen.getByText('Jobs')).toBeInTheDocument()
     expect(screen.getByText('65%')).toBeInTheDocument()
+    expect(screen.queryByText('Needs attention')).not.toBeInTheDocument()
 
     // Start stopped server -> success toast
     const startButtons = screen.getAllByTitle('Start')
@@ -159,14 +160,18 @@ describe('DashboardPage & DashboardContent', () => {
       expect(toastMocks.success).toHaveBeenCalledWith('Server start requested')
     })
 
-    // Stop running server -> error toast
-    fireEvent.click(screen.getByTitle('Stop'))
+    // Stop running server -> formatted error toast
+    const stopButtons = screen.getAllByTitle('Stop')
+    fireEvent.click(stopButtons[0]!)
     await waitFor(() => {
-      expect(toastMocks.error).toHaveBeenCalledWith('Failed to stop server')
+      expect(toastMocks.error).toHaveBeenCalledWith('Stop failed')
     })
 
-    // Click View activity link -> writes sessionStorage tab
-    fireEvent.click(screen.getByText('View activity'))
+    // Click Recent activity View all link -> writes sessionStorage tab
+    const viewAllLinks = screen.getAllByRole('link', { name: /View all/i })
+    const auditLink = viewAllLinks.find((el) => el.getAttribute('href') === '/admin')
+    expect(auditLink).toBeDefined()
+    fireEvent.click(auditLink!)
     expect(sessionStorage.getItem('settings-tab')).toBe('logs')
 
     // Click Refresh button
@@ -207,10 +212,10 @@ describe('DashboardPage & DashboardContent', () => {
     })
 
     expect(await screen.findByText('Backend unavailable')).toBeInTheDocument()
-    expect(screen.getByText('No active issues')).toBeInTheDocument()
     expect(await screen.findByText('No servers yet')).toBeInTheDocument()
     expect(screen.getByText('Node capacity requires nodes.read')).toBeInTheDocument()
     expect(await screen.findByText(/No active jobs/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Deploy server/i })).not.toBeInTheDocument()
     unmount()
 
     // Online admin with API errors across endpoints
@@ -225,7 +230,7 @@ describe('DashboardPage & DashboardContent', () => {
     expect(screen.getByText('Failed to load jobs')).toBeInTheDocument()
   })
 
-  it('computes dashboard Disk allocated against maxAllocatableDisk', async () => {
+  it('computes dashboard Disk allocated against maxAllocatableDisk in binary GiB', async () => {
     const nodes = [
       makeDetailedNode({
         id: 'node-1',
@@ -244,7 +249,7 @@ describe('DashboardPage & DashboardContent', () => {
 
     expect(await screen.findByText('Disk allocated')).toBeInTheDocument()
     expect(
-      screen.getByText(`${formatMemory(80_000)} / ${formatMemory(160_000)} allocatable`),
+      screen.getByText(`${formatMemoryRatio(80_000, 160_000)} allocatable`),
     ).toBeInTheDocument()
   })
 

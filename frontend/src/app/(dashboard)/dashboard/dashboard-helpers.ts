@@ -1,16 +1,26 @@
-import type { JobData, RestServerGroup } from '@aelion/shared'
+import type { JobData, RestServerGroup, Server as CloudServer } from '@aelion/shared'
 import {
   JobStatus,
   ServerStatus,
   isProvisioningServerStatus,
+  serverSoftwareFromJSON,
+  serverSoftwareToJSON,
 } from '@aelion/shared'
 import type { NodeApiResponse } from '@/types/api-responses'
-import type { AttentionItem } from '@/components/shell'
-import { getNodeHostDisk, getNodeHostMemory, getNodeMemoryWarningThreshold, type HostResourceUsage } from '@/lib/node-capacity'
-import { getServerDisplayStatus, getServerDisplayStatusRaw, type NormalizedServer } from '@/lib/server-normalize'
-import type { Server as CloudServer } from '@aelion/shared'
+import type { LedgerRowStatus, StatusTone } from '@/ui'
+import type { TelemetryRange } from '@/lib/format-date'
+import {
+  getNodeHostDisk,
+  getNodeHostMemory,
+  getNodeMemoryWarningThreshold,
+  type HostResourceUsage,
+} from '@/lib/node-capacity'
+import {
+  getServerDisplayStatus,
+  getServerDisplayStatusRaw,
+  type NormalizedServer,
+} from '@/lib/server-normalize'
 import { getServerSoftwareLabel } from '@/lib/runtime-options'
-import { serverSoftwareFromJSON, serverSoftwareToJSON } from '@aelion/shared'
 import {
   PROBLEM_SERVER_STATUSES,
   buildWorkloadHealthIssues,
@@ -20,6 +30,15 @@ import {
 export { PROBLEM_SERVER_STATUSES }
 
 export type PlatformStatusLabel = 'Operational' | 'Attention needed' | 'Degraded'
+
+export interface AttentionItem {
+  id: string
+  message: string
+  href?: string
+  actionLabel?: string
+  severity: 'critical' | 'warning'
+  onAction?: () => void
+}
 
 export interface AuditLogRow {
   id: string
@@ -145,7 +164,6 @@ function auditResourceName(log: AuditLogRow): string {
 }
 
 export function formatAuditMessage(log: AuditLogRow): string {
-  const resource = log.resource?.replace(/_/g, ' ') || 'resource'
   const action = log.action?.replace(/_/g, ' ') || 'updated'
   return `${action}: ${auditResourceName(log)}`
 }
@@ -435,4 +453,39 @@ export function buildServersPerNode(
     }))
     .sort((a, b) => b.count - a.count)
     .slice(0, 6)
+}
+
+export function mapServerStatusToLedgerStatus(
+  server: NormalizedServer<CloudServer>,
+): LedgerRowStatus {
+  const status = getServerDisplayStatus(server)
+  if (PROBLEM_SERVER_STATUSES.has(status)) return 'fault'
+  if (
+    status === ServerStatus.STARTING
+    || status === ServerStatus.RESTARTING
+    || status === ServerStatus.STOPPING
+  ) {
+    return 'active'
+  }
+  if (status === ServerStatus.RUNNING) return 'live'
+  return 'muted'
+}
+
+export function mapServerStatusToTone(server: NormalizedServer<CloudServer>): StatusTone {
+  const ledger = mapServerStatusToLedgerStatus(server)
+  return ledger === 'muted' ? 'neutral' : ledger
+}
+
+export function formatDeltaBaseline(
+  latest: number,
+  average: number,
+  range: TelemetryRange,
+): string | undefined {
+  if (!Number.isFinite(latest) || !Number.isFinite(average) || average <= 0) {
+    return undefined
+  }
+  const pct = ((latest - average) / average) * 100
+  const sign = pct >= 0 ? '+' : ''
+  const baseline = range === '7d' ? '7d avg' : `${range} avg`
+  return `${sign}${pct.toFixed(1)}% vs ${baseline}`
 }

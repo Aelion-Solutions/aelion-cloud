@@ -1,19 +1,24 @@
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import type { ApiResponse, JobData, JobStats, Server as CloudServer, RestServerGroup, User } from '@aelion/shared'
+import type { ApiResponse, JobData, JobStats, RestServerGroup, Server as CloudServer } from '@aelion/shared'
+import { JobStatus, ServerStatus } from '@aelion/shared'
 import type { NodeApiResponse } from '@/types/api-responses'
 import { api } from '@/lib/api'
 import { getNodeAllocatableDiskMb, getNodeAllocatableMemoryMb } from '@/lib/node-capacity'
-import { normalizeServersFromApi, getServerDisplayStatus, type NormalizedServer } from '@/lib/server-normalize'
-import { JobStatus, ServerStatus } from '@aelion/shared'
-import { useMemo } from 'react'
+import {
+  getServerDisplayStatus,
+  normalizeServersFromApi,
+  type NormalizedServer,
+} from '@/lib/server-normalize'
+import { countErrorGroups } from '@/lib/workload-health'
 import {
   computeHostDisk,
   computeHostMemory,
   getMemoryThresholds,
   getPlatformStatus,
   PROBLEM_SERVER_STATUSES,
+  type AuditLogRow,
 } from './dashboard-helpers'
-import { countErrorGroups } from '@/lib/workload-health'
 
 export interface DashboardPermissions {
   canReadServers: boolean
@@ -21,11 +26,13 @@ export interface DashboardPermissions {
   canReadNodes: boolean
   canCreateNodes: boolean
   canReadGroups: boolean
+  canUpdateGroups: boolean
   canReadTemplates: boolean
   canCreateTemplates: boolean
   canReadUsers: boolean
   canReadJobs: boolean
   canReadAudit: boolean
+  canReadPlugins: boolean
 }
 
 export function useDashboardData(permissions: DashboardPermissions) {
@@ -56,15 +63,6 @@ export function useDashboardData(permissions: DashboardPermissions) {
     enabled: permissions.canReadGroups,
   })
 
-  const usersQuery = useQuery<User[]>({
-    queryKey: ['users'],
-    queryFn: async () => {
-      const response = await api.get<ApiResponse<User[]>>('/api/users')
-      return response.data.data || []
-    },
-    enabled: permissions.canReadUsers,
-  })
-
   const jobsQuery = useQuery<JobData[]>({
     queryKey: ['dashboard-jobs'],
     queryFn: async () => {
@@ -89,9 +87,7 @@ export function useDashboardData(permissions: DashboardPermissions) {
     queryKey: ['dashboard-audit'],
     queryFn: async () => {
       const response = await api.get<{
-        data?:
-          | import('./dashboard-helpers').AuditLogRow[]
-          | { logs?: import('./dashboard-helpers').AuditLogRow[] }
+        data?: AuditLogRow[] | { logs?: AuditLogRow[] }
       }>('/api/logs/audit?limit=12&offset=0')
       const payload = response.data.data
       return Array.isArray(payload) ? payload : (payload?.logs ?? [])
@@ -105,25 +101,36 @@ export function useDashboardData(permissions: DashboardPermissions) {
   const groups = groupsQuery.data
 
   const metrics = useMemo(() => {
-    const runningServers = servers?.filter((s) => getServerDisplayStatus(s) === ServerStatus.RUNNING).length ?? 0
-    const stoppedServers = servers?.filter((s) => getServerDisplayStatus(s) === ServerStatus.STOPPED).length ?? 0
+    const runningServers =
+      servers?.filter((s) => getServerDisplayStatus(s) === ServerStatus.RUNNING).length ?? 0
+    const stoppedServers =
+      servers?.filter((s) => getServerDisplayStatus(s) === ServerStatus.STOPPED).length ?? 0
     const startingServers =
       servers?.filter((s) => {
         const st = getServerDisplayStatus(s)
-        return st === ServerStatus.STARTING || st === ServerStatus.RESTARTING || st === ServerStatus.STOPPING
+        return (
+          st === ServerStatus.STARTING
+          || st === ServerStatus.RESTARTING
+          || st === ServerStatus.STOPPING
+        )
       }).length ?? 0
-    const crashedServers = servers?.filter((s) => PROBLEM_SERVER_STATUSES.has(getServerDisplayStatus(s))).length ?? 0
+    const crashedServers =
+      servers?.filter((s) => PROBLEM_SERVER_STATUSES.has(getServerDisplayStatus(s))).length ?? 0
     const errorGroups = permissions.canReadGroups ? countErrorGroups(groups) : 0
     const onlineNodes = nodes?.filter((n) => n.isConnected).length ?? 0
     const lockedNodes = nodes?.filter((n) => n.isLocked).length ?? 0
-    const allocatableMemory = nodes?.reduce((t, n) => t + getNodeAllocatableMemoryMb(n), 0) ?? 0
-    const allocatedMemory = nodes?.reduce((t, n) => t + (n.allocatedResources?.memory || 0), 0) ?? 0
-    const memoryPercent = allocatableMemory > 0 ? (allocatedMemory / allocatableMemory) * 100 : 0
+    const allocatableMemory =
+      nodes?.reduce((t, n) => t + getNodeAllocatableMemoryMb(n), 0) ?? 0
+    const allocatedMemory =
+      nodes?.reduce((t, n) => t + (n.allocatedResources?.memory || 0), 0) ?? 0
+    const memoryPercent =
+      allocatableMemory > 0 ? (allocatedMemory / allocatableMemory) * 100 : 0
     const { memoryWarningAt, memoryCriticalAt } = getMemoryThresholds(nodes)
     const hostMemory = computeHostMemory(nodes)
     const hostDisk = computeHostDisk(nodes)
     const totalDisk = nodes?.reduce((t, n) => t + getNodeAllocatableDiskMb(n), 0) ?? 0
-    const allocatedDisk = nodes?.reduce((t, n) => t + (n.allocatedResources?.disk || 0), 0) ?? 0
+    const allocatedDisk =
+      nodes?.reduce((t, n) => t + (n.allocatedResources?.disk || 0), 0) ?? 0
     const diskPercent = totalDisk > 0 ? (allocatedDisk / totalDisk) * 100 : 0
     const totalPlayers = servers?.reduce((t, s) => t + (s.currentPlayers || 0), 0) ?? 0
     const playerCapacity = servers?.reduce((t, s) => t + (s.maxPlayers || 0), 0) ?? 0
@@ -212,7 +219,6 @@ export function useDashboardData(permissions: DashboardPermissions) {
     serversQuery.isFetching
     || nodesQuery.isFetching
     || groupsQuery.isFetching
-    || usersQuery.isFetching
     || jobsQuery.isFetching
     || activityQuery.isFetching
 
@@ -220,7 +226,6 @@ export function useDashboardData(permissions: DashboardPermissions) {
     if (permissions.canReadServers) void serversQuery.refetch()
     if (permissions.canReadNodes) void nodesQuery.refetch()
     if (permissions.canReadGroups) void groupsQuery.refetch()
-    if (permissions.canReadUsers) void usersQuery.refetch()
     if (permissions.canReadJobs) {
       void jobsQuery.refetch()
       void jobStatsQuery.refetch()
@@ -232,14 +237,12 @@ export function useDashboardData(permissions: DashboardPermissions) {
     serversQuery,
     nodesQuery,
     groupsQuery,
-    usersQuery,
     jobsQuery,
     jobStatsQuery,
     activityQuery,
     servers,
     nodes,
     groups: groupsQuery.data,
-    users: usersQuery.data,
     jobs: jobsQuery.data,
     metrics,
     activeJobs,
