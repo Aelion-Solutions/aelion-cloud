@@ -225,10 +225,11 @@ func (s *Service) RollbackPlugin(
 	}
 
 	kind := "builtin"
-	cacheID := PackageID(trimmedID)
+	var cacheID PackageID
 	currentPin := ""
 	var scope PluginScope
 	if pkg != nil {
+		cacheID = pkg.ID
 		currentPin, _ = s.resolvePinnedVersion(ctx, *pkg)
 		scope = s.GetPackageScope(ctx, pkg.ID)
 	} else {

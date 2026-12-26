@@ -35,7 +35,14 @@ func (s *Service) pluginsEnabled(ctx context.Context) bool {
 }
 
 func (s *Service) listCachedVersions(packageID PackageID) ([]string, []map[string]any, []map[string]any) {
-	root := filepath.Join(s.cacheRoot(), string(packageID))
+	seg, err := safeSegment(string(packageID), "package id")
+	if err != nil {
+		return nil, nil, nil
+	}
+	root, err := containedUnder(s.cacheRoot(), seg)
+	if err != nil {
+		return nil, nil, nil
+	}
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, nil, nil

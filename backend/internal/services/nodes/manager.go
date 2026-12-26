@@ -402,9 +402,10 @@ func (m *Manager) SyncAllocatedResourcesFromServers(ctx context.Context, nodeID,
 // and transient failures ("Node not connected" / "Request timed out"), and a
 // Result otherwise.
 func (m *Manager) RequestNodeControl(ctx context.Context, nodeID string, build controls.Builder, timeout time.Duration, quiet bool) *Result {
+	safeNodeID := sanitizeDrainLog(nodeID)
 	if !m.registry.IsConnected(nodeID) {
 		if !quiet {
-			m.log.Error(fmt.Sprintf("No connection to node %s", nodeID))
+			m.log.Error(fmt.Sprintf("No connection to node %s", safeNodeID))
 		}
 		return nil
 	}
@@ -417,10 +418,11 @@ func (m *Manager) RequestNodeControl(ctx context.Context, nodeID string, build c
 	if !result.Success {
 		transient := result.Error == "Node not connected" || result.Error == "Request timed out"
 		if transient {
+			safeErr := sanitizeDrainLog(result.Error)
 			if quiet {
-				m.log.Debug(fmt.Sprintf("Node control failed for node %s: %s", nodeID, result.Error))
+				m.log.Debug(fmt.Sprintf("Node control failed for node %s: %s", safeNodeID, safeErr))
 			} else {
-				m.log.Error(fmt.Sprintf("Failed to send control request to node %s: %s", nodeID, result.Error))
+				m.log.Error(fmt.Sprintf("Failed to send control request to node %s: %s", safeNodeID, safeErr))
 			}
 			return nil
 		}

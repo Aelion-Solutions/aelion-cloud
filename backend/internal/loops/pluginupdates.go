@@ -43,10 +43,10 @@ func (p *PluginUpdateChecker) StartLoop(ctx context.Context) {
 
 // Tick executes a single plugin update check pass.
 func (p *PluginUpdateChecker) Tick(ctx context.Context) {
-	defer recoverPanic(p.log, "plugin-update-checker")
 	if p == nil || p.svc == nil || ctx.Err() != nil {
 		return
 	}
+	defer recoverPanic(p.log, "plugin-update-checker")
 	tickCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	summary := p.svc.CheckForUpdates(tickCtx, false)
