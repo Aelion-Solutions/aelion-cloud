@@ -307,14 +307,14 @@ describe('@/ui primitives', () => {
       return reported
     }
 
-    expect(runRule('no-transition-all', 'px-2 transition-all duration-150')).toEqual([
+    expect(runRule('no-transition-all', 'px-2 hover:transition-all duration-150')).toEqual([
       'avoidTransitionAll',
     ])
     expect(
       runRule('no-transition-all', 'px-2 transition-[color,background-color] duration-150'),
     ).toEqual([])
 
-    expect(runRule('no-bold-headings', 'text-lg font-bold')).toEqual(['avoidBoldWeight'])
+    expect(runRule('no-bold-headings', 'text-lg md:font-bold')).toEqual(['avoidBoldWeight'])
     expect(runRule('no-bold-headings', 'text-lg font-medium')).toEqual([])
 
     expect(runRule('no-uppercase-tracked', 'text-xs uppercase tracking-wider')).toEqual([
@@ -322,7 +322,7 @@ describe('@/ui primitives', () => {
     ])
     expect(runRule('no-uppercase-tracked', 'text-xs font-medium')).toEqual([])
 
-    expect(runRule('no-hardcoded-tailwind-hues', 'bg-purple-500 text-white')).toEqual([
+    expect(runRule('no-hardcoded-tailwind-hues', 'hover:dark:bg-purple-500/80 text-white')).toEqual([
       'avoidHardcodedHue',
     ])
     expect(runRule('no-hardcoded-tailwind-hues', 'bg-[var(--ae-accent)]')).toEqual([])

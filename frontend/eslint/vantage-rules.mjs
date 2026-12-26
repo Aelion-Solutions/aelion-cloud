@@ -12,18 +12,30 @@
 const TAILWIND_HUES =
   'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';
 
-const HARDCODED_HUE_REGEX = new RegExp(
-  `(?:^|[\\s"'\\\`])(?:[a-z0-9\\[\\]\\-_.:/]+:)*(?:bg|text|border|ring|outline|from|via|to|fill|stroke|decoration|accent|caret|divide|shadow)-(?:${TAILWIND_HUES})-(?:50|100|200|300|400|500|600|700|800|900|950)(?:\\/\\d+)?(?=$|[\\s"'\\\`])`,
+const HARDCODED_HUE_TOKEN_REGEX = new RegExp(
+  `^(?:bg|text|border|ring|outline|from|via|to|fill|stroke|decoration|accent|caret|divide|shadow)-(?:${TAILWIND_HUES})-(?:50|100|200|300|400|500|600|700|800|900|950)(?:\\/\\d+)?$`,
 );
 
-const TRANSITION_ALL_REGEX = /(?:^|[\s"'`])(?:[a-z0-9[\]\-_.:/]+:)*transition-all(?=$|[\s"'`])/;
+const BOLD_WEIGHT_TOKEN_REGEX = /^(?:font-(?:bold|extrabold|black)|font-\[(?:700|800|900)\])$/;
+const UPPERCASE_OR_TRACKING_TOKEN_REGEX = /^(?:uppercase|tracking-(?:wide|wider|widest))$/;
 
-const BOLD_WEIGHT_REGEX =
-  /(?:^|[\s"'`])(?:[a-z0-9[\]\-_.:/]+:)*(?:font-(?:bold|extrabold|black)|font-\[(?:700|800|900)\])(?=$|[\s"'`])/;
-
-const UPPERCASE_CLASS_REGEX = /(?:^|[\s"'`])(?:[a-z0-9[\]\-_.:/]+:)*uppercase(?=$|[\s"'`])/;
-const TRACKING_CLASS_REGEX =
-  /(?:^|[\s"'`])(?:[a-z0-9[\]\-_.:/]+:)*tracking-(?:wide|wider|widest)(?=$|[\s"'`])/;
+/**
+ * Split a class-name string into individual utility base tokens (linear time, zero ReDoS),
+ * stripping any Tailwind variant prefixes (e.g. `hover:dark:bg-blue-500` -> `bg-blue-500`).
+ */
+function extractUtilityTokens(value) {
+  const parts = value.split(/[\s"'`]+/);
+  const tokens = [];
+  for (const part of parts) {
+    if (!part) continue;
+    const colonIdx = part.lastIndexOf(':');
+    const base = colonIdx >= 0 ? part.slice(colonIdx + 1) : part;
+    if (base) {
+      tokens.push({ raw: part, base });
+    }
+  }
+  return tokens;
+}
 
 function inspectStringNodes(context, checkValue) {
   return {
@@ -55,7 +67,7 @@ const noTransitionAll = {
   },
   create(context) {
     return inspectStringNodes(context, (node, value) => {
-      if (TRANSITION_ALL_REGEX.test(value)) {
+      if (extractUtilityTokens(value).some((t) => t.base === 'transition-all')) {
         context.report({ node, messageId: 'avoidTransitionAll' });
       }
     });
@@ -66,7 +78,8 @@ const noBoldHeadings = {
   meta: {
     type: 'problem',
     docs: {
-      description: 'Disallow font-bold / font-extrabold / font-black (Vantage uses weights 400, 500, and 600 only).',
+      description:
+        'Disallow font-bold / font-extrabold / font-black (Vantage uses weights 400, 500, and 600 only).',
     },
     schema: [],
     messages: {
@@ -76,7 +89,7 @@ const noBoldHeadings = {
   },
   create(context) {
     return inspectStringNodes(context, (node, value) => {
-      if (BOLD_WEIGHT_REGEX.test(value)) {
+      if (extractUtilityTokens(value).some((t) => BOLD_WEIGHT_TOKEN_REGEX.test(t.base))) {
         context.report({ node, messageId: 'avoidBoldWeight' });
       }
     });
@@ -97,7 +110,7 @@ const noUppercaseTracked = {
   },
   create(context) {
     return inspectStringNodes(context, (node, value) => {
-      if (UPPERCASE_CLASS_REGEX.test(value) || TRACKING_CLASS_REGEX.test(value)) {
+      if (extractUtilityTokens(value).some((t) => UPPERCASE_OR_TRACKING_TOKEN_REGEX.test(t.base))) {
         context.report({ node, messageId: 'avoidUppercaseTracked' });
       }
     });
@@ -108,7 +121,8 @@ const noHardcodedTailwindHues = {
   meta: {
     type: 'problem',
     docs: {
-      description: 'Disallow hardcoded Tailwind color palette utilities; use canonical --ae-* design tokens.',
+      description:
+        'Disallow hardcoded Tailwind color palette utilities; use canonical --ae-* design tokens.',
     },
     schema: [],
     messages: {
@@ -118,12 +132,12 @@ const noHardcodedTailwindHues = {
   },
   create(context) {
     return inspectStringNodes(context, (node, value) => {
-      const match = HARDCODED_HUE_REGEX.exec(value);
-      if (match) {
+      const hit = extractUtilityTokens(value).find((t) => HARDCODED_HUE_TOKEN_REGEX.test(t.base));
+      if (hit) {
         context.report({
           node,
           messageId: 'avoidHardcodedHue',
-          data: { match: match[0].trim() },
+          data: { match: hit.raw },
         });
       }
     });
