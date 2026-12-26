@@ -172,12 +172,14 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
     fireEvent.click(copyBtns[0]!)
     expect(writeText).toHaveBeenCalledWith('550e8400-e29b-41d4-a716-446655440000')
 
-    // Search triggers filtered /api/players?search=...
+    // Search triggers filtered /api/players?search=... and uses concise 'matching' metric label
     const searchInput = screen.getByLabelText('Search players')
     fireEvent.change(searchInput, { target: { value: 'Alex' } })
     await waitFor(() => {
       expect(apiMocks.get).toHaveBeenCalledWith('/api/players?search=Alex')
     })
+    expect(screen.getByText('matching')).toBeInTheDocument()
+    expect(screen.queryByText(/matching \(\d+\)/)).not.toBeInTheDocument()
 
     // Filter by server and group dropdowns
     fireEvent.click(screen.getByRole('combobox', { name: 'Filter by server' }))
@@ -244,6 +246,9 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
     const { unmount } = renderWithProviders(<PlayersPage />)
     expect(await screen.findByText('No matching players')).toBeInTheDocument()
     expect(screen.getByLabelText('Search players')).toHaveValue('GhostPlayer')
+    const zeroOnlineBadge = screen.getByText('0 online')
+    expect(zeroOnlineBadge.className).toContain('text-muted-foreground')
+    expect(zeroOnlineBadge.className).not.toContain('emerald')
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]!)
     expect(await screen.findByText('No players online')).toBeInTheDocument()
@@ -271,13 +276,26 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
     ).toBeInTheDocument()
     unmount()
 
-    // User with servers.read but NOT servers.control sees disabled Transfer & Kick buttons
+    // User with servers.read but NOT servers.execute sees disabled Transfer & Kick buttons
     seedAuthUser({ ...testUser, permissions: ['servers.read'] })
     const { unmount: unmount2 } = renderWithProviders(<PlayersPage />)
     expect(await screen.findByText('3 online')).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'Transfer' })[0]).toBeDisabled()
     expect(screen.getAllByRole('button', { name: 'Kick' })[0]).toBeDisabled()
     unmount2()
+
+    // Non-admin operator with servers.read + servers.execute sees enabled Transfer & Kick buttons
+    seedAuthUser({ ...testUser, permissions: ['servers.read', 'servers.execute'] })
+    const { unmount: unmount3 } = renderWithProviders(<PlayersPage />)
+    const onlineBadge = await screen.findByText('3 online')
+    expect(onlineBadge.className).toContain('emerald')
+    for (const btn of screen.getAllByRole('button', { name: 'Transfer' })) {
+      expect(btn).toBeEnabled()
+    }
+    for (const btn of screen.getAllByRole('button', { name: 'Kick' })) {
+      expect(btn).toBeEnabled()
+    }
+    unmount3()
 
     // 500 error shows error panel
     seedAuthUser(testAdmin)

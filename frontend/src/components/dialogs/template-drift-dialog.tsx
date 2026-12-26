@@ -309,12 +309,13 @@ export function TemplateDriftDialog({
           )}
         </div>
 
-        <DialogFooter className="shrink-0 flex-wrap sm:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
+        <DialogFooter className="shrink-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
             <Button
               type="button"
               variant="outline"
               size="sm"
+              className="w-full sm:w-auto"
               onClick={() => refetch()}
               disabled={isLoading || isFetching}
             >
@@ -325,6 +326,7 @@ export function TemplateDriftDialog({
               <Button
                 type="button"
                 size="sm"
+                className="w-full sm:w-auto"
                 disabled={rolloutMutation.isPending || actionableStaleGroups === 0}
                 onClick={() => rolloutMutation.mutate()}
               >
@@ -342,7 +344,13 @@ export function TemplateDriftDialog({
               </Button>
             )}
           </div>
-          <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-full sm:w-auto"
+            onClick={() => onOpenChange(false)}
+          >
             Close
           </Button>
         </DialogFooter>

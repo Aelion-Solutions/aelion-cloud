@@ -112,7 +112,7 @@ function PlayersPageContent() {
     requiredPermission: 'servers.read',
     redirectOnFail: false,
   })
-  const canControlPlayers = checkPermission('servers.control')
+  const canControlPlayers = checkPermission('servers.execute')
 
   const hasActiveFilters =
     searchQuery.trim().length > 0 ||
@@ -194,7 +194,7 @@ function PlayersPageContent() {
     () => [
       {
         key: 'online',
-        label: hasActiveFilters ? `matching (${players.length})` : 'online',
+        label: hasActiveFilters ? 'matching' : 'online',
         value: stats.totalOnline,
         icon: Gamepad2,
         tone: stats.totalOnline > 0 ? 'success' : 'default',
@@ -228,7 +228,7 @@ function PlayersPageContent() {
                 : 'destructive',
       },
     ],
-    [stats, hasActiveFilters, players.length],
+    [stats, hasActiveFilters],
   )
 
   const clearFilters = () => {
@@ -266,7 +266,11 @@ function PlayersPageContent() {
           <div className="flex items-center gap-2">
             <Badge
               variant="outline"
-              className="gap-1.5 border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/40 dark:text-emerald-400"
+              className={
+                stats.totalOnline > 0
+                  ? 'gap-1.5 border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/40 dark:text-emerald-400'
+                  : 'gap-1.5 border-border bg-muted/40 text-muted-foreground'
+              }
             >
               <Activity className="h-3 w-3" />
               {stats.totalOnline} online

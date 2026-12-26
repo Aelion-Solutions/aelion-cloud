@@ -140,8 +140,21 @@ describe('TemplateDriftDialog and TemplatesPage Check Drift integration', () => 
     )
     expect(screen.getByText('No servers currently provisioned in this group.')).toBeInTheDocument()
 
+    // Mobile-normalized footer button widths and primary rollout CTA ordering
+    const rolloutBtn = screen.getByRole('button', { name: /Rollout All Stale Groups \(Gradual\)/i })
+    const refreshBtn = screen.getByRole('button', { name: 'Refresh' })
+    const footerCloseBtn = screen
+      .getAllByRole('button', { name: 'Close' })
+      .find((btn) => btn.className.includes('w-full'))
+    expect(rolloutBtn.className).toContain('w-full')
+    expect(rolloutBtn.className).toContain('sm:w-auto')
+    expect(refreshBtn.className).toContain('w-full')
+    expect(refreshBtn.className).toContain('sm:w-auto')
+    expect(footerCloseBtn).toBeDefined()
+    expect(footerCloseBtn?.className).toContain('sm:w-auto')
+
     // Trigger gradual rollout for all stale groups
-    fireEvent.click(screen.getByRole('button', { name: /Rollout All Stale Groups \(Gradual\)/i }))
+    fireEvent.click(rolloutBtn)
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith('/api/templates/tpl-1/rollout-stale', {
         mode: 'gradual',
