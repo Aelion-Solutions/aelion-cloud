@@ -1,5 +1,6 @@
 import Link from 'next/link'
-import { CheckCircle2, XCircle, Loader2, MinusCircle, Circle } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
+import { StatusMark, type StatusTone } from '@/ui'
 import {
   getHealthGuidance,
   getHealthLabel,
@@ -8,30 +9,16 @@ import {
   type HealthChecks,
   type HealthStatusKind,
 } from './health-checks'
-import { cn } from '@/lib/utils'
 
-function StatusIcon({ kind }: { kind: HealthStatusKind }) {
+function statusToneForKind(kind: HealthStatusKind): StatusTone {
   switch (kind) {
     case 'ok':
-      return <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" />
+      return 'live'
     case 'missing':
-      return <XCircle className="h-3.5 w-3.5 shrink-0 text-destructive" />
-    case 'not_configured':
-      return <MinusCircle className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-    case 'deferred':
-      return <Circle className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-  }
-}
-
-function statusChipClass(kind: HealthStatusKind): string {
-  switch (kind) {
-    case 'ok':
-      return 'bg-success/10 text-success border-success/20'
-    case 'missing':
-      return 'bg-destructive/10 text-destructive border-destructive/20'
+      return 'fault'
     case 'not_configured':
     case 'deferred':
-      return 'bg-muted text-muted-foreground border-border'
+      return 'neutral'
   }
 }
 
@@ -41,70 +28,78 @@ interface WelcomeHealthStatusProps {
   healthError: string | null
 }
 
-export function WelcomeHealthStatus({ checks, healthLoading, healthError }: WelcomeHealthStatusProps) {
+export function WelcomeHealthStatus({
+  checks,
+  healthLoading,
+  healthError,
+}: WelcomeHealthStatusProps) {
   return (
-    <section className="rounded-sm border border-border/80 bg-muted/15">
-      <div className="flex items-center justify-between border-b border-border/60 px-3 py-2">
-        <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+    <section className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]">
+      <div className="flex items-center justify-between border-b border-[var(--ae-border-subtle)] px-3.5 py-2">
+        <h3 className="text-[0.8125rem] font-medium text-[var(--ae-text-secondary)]">
           Service status
         </h3>
-        {healthLoading && (
-          <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <Loader2 className="h-3 w-3 animate-spin" />
-            Checking…
+        {healthLoading ? (
+          <span className="flex items-center gap-1.5 text-[0.75rem] text-[var(--ae-text-muted)]">
+            <Loader2 size={13} strokeWidth={1.5} className="animate-spin" aria-hidden="true" />
+            <span>Checking</span>
           </span>
-        )}
+        ) : null}
       </div>
 
-      <div className="p-2">
+      <div className="p-2.5">
         {healthLoading && !checks ? (
-          <p className="px-1 py-2 text-xs text-muted-foreground">Probing database and dependencies…</p>
+          <p className="px-1.5 py-2 text-[0.8125rem] text-[var(--ae-text-muted)]">
+            Probing database and dependencies
+          </p>
         ) : checks ? (
-          <ul className="grid gap-1 sm:grid-cols-2">
+          <ul className="grid gap-1.5 sm:grid-cols-2">
             {Object.entries(checks).map(([key, check]) => {
               const kind = getHealthStatusKind(key, check)
               const guidance = getHealthGuidance(key, check)
+              const tone = statusToneForKind(kind)
               return (
                 <li
                   key={key}
-                  className="flex flex-col gap-1 rounded-sm border border-transparent px-2 py-1.5 hover:border-border/50 hover:bg-background/40"
+                  className="flex flex-col gap-1 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] px-3 py-2"
                 >
-                  <div className="flex items-center gap-2">
-                    <StatusIcon kind={kind} />
-                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
                       {getHealthLabel(key)}
                     </span>
-                    <span
-                      className={cn(
-                        'shrink-0 rounded-sm border px-1.5 py-0.5 text-[10px] font-medium leading-none',
-                        statusChipClass(kind),
-                      )}
-                    >
-                      {getHealthStatusLabel(kind)}
-                    </span>
+                    <StatusMark
+                      tone={tone}
+                      variant="tag"
+                      label={getHealthStatusLabel(kind)}
+                      className="shrink-0"
+                    />
                   </div>
-                  {guidance && (
-                    <p className="pl-5 text-[11px] leading-snug text-muted-foreground">{guidance}</p>
-                  )}
+                  {guidance ? (
+                    <p className="text-[0.75rem] leading-4 text-[var(--ae-text-muted)]">
+                      {guidance}
+                    </p>
+                  ) : null}
                 </li>
               )
             })}
           </ul>
         ) : (
-          <p className="px-1 py-2 text-xs text-muted-foreground">Could not fetch service status.</p>
+          <p className="px-1.5 py-2 text-[0.8125rem] text-[var(--ae-text-muted)]">
+            Could not fetch service status
+          </p>
         )}
 
-        {healthError && !healthLoading && (
-          <div className="mt-1 space-y-1.5 border-t border-border/50 px-1 pt-2">
-            <p className="text-[11px] leading-snug text-destructive">{healthError}</p>
-            {!checks && (
-              <p className="text-[11px] leading-snug text-muted-foreground">
+        {healthError && !healthLoading ? (
+          <div className="mt-2 space-y-1.5 border-t border-[var(--ae-border-subtle)] px-1.5 pt-2">
+            <p className="text-[0.75rem] leading-4 text-[var(--ae-status-fault)]">{healthError}</p>
+            {!checks ? (
+              <p className="text-[0.75rem] leading-4 text-[var(--ae-text-muted)]">
                 If nothing is listening yet, install and start the panel (
                 <Link
                   href="/docs/quick-start"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-foreground underline-offset-2 hover:underline"
+                  className="font-medium text-[var(--ae-accent)] underline-offset-2 hover:underline"
                 >
                   Quick Start
                 </Link>
@@ -113,15 +108,15 @@ export function WelcomeHealthStatus({ checks, healthLoading, healthError }: Welc
                   href="/docs/deployment/docker"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-foreground underline-offset-2 hover:underline"
+                  className="font-medium text-[var(--ae-accent)] underline-offset-2 hover:underline"
                 >
                   Docker
                 </Link>
-                ), then reload this page.
+                ), then reload this page
               </p>
-            )}
+            ) : null}
           </div>
-        )}
+        ) : null}
       </div>
     </section>
   )

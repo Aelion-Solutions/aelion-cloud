@@ -1,26 +1,36 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { api } from '@/lib/api'
-import { PRODUCT_NAME_SHORT, PRODUCT_TAGLINE, DEFAULT_SECURITY, buildSetupSubmissionPayload, getVersionString, inferSetupUrls } from '@aelion/shared'
-import type { SetupData } from '@/types/setup'
-import { Button } from '@/components/ui/button'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { toast } from 'sonner'
 import {
   ArrowRight,
   ArrowLeft,
-  WifiOff,
   CheckCircle2,
   RefreshCw,
   BookOpen,
   ExternalLink,
 } from 'lucide-react'
-import Link from 'next/link'
+import { toast } from 'sonner'
+import {
+  PRODUCT_NAME_SHORT,
+  PRODUCT_TAGLINE,
+  DEFAULT_SECURITY,
+  buildSetupSubmissionPayload,
+  getVersionString,
+  inferSetupUrls,
+} from '@aelion/shared'
+import { ActionButton, InlineNotice, Sightline } from '@/ui'
+import { api } from '@/lib/api'
+import { formatError } from '@/lib/format-error'
+import { clearCsrfTokenCache } from '@/lib/csrf'
+import { cn } from '@/lib/utils'
+import type { SetupData } from '@/types/setup'
 import { AppLoader } from '@/components/app-loader'
 import { CopyrightFooter } from '@/components/copyright-footer'
 import { AelionLogo } from '@/components/aelion-logo'
+import { useAuthStore } from '@/stores/auth'
+import { useRuntimeSettingsStore } from '@/stores/runtime-settings'
 import { ConnectionStep } from './_components/connection-step'
 import { WelcomeStep } from './_components/welcome-step'
 import { TokenStep, type TokenVerifyStatus } from './_components/token-step'
@@ -30,27 +40,19 @@ import { UrlsStep } from './_components/urls-step'
 import { SecurityStep } from './_components/security-step'
 import { CompleteStep } from './_components/complete-step'
 import { SETUP_DOCS, SetupDocsLink, type SetupDocsStep } from './_components/setup-docs'
-import { cn } from '@/lib/utils'
-import { useAuthStore } from '@/stores/auth'
-import { useRuntimeSettingsStore } from '@/stores/runtime-settings'
-import { clearCsrfTokenCache } from '@/lib/csrf'
 
 const WIZARD_STEPS = [
-  { id: 'welcome', title: 'Welcome', description: 'Dependencies & overview' },
-  { id: 'token', title: 'Verify Access', description: 'Setup token' },
-  { id: 'admin', title: 'Admin Account', description: 'Panel operator credentials' },
-  { id: 'branding', title: 'Branding', description: 'Site name & description' },
+  { id: 'welcome', title: 'Environment', description: 'Dependencies and preflight' },
+  { id: 'token', title: 'Verify access', description: 'Setup token' },
+  { id: 'admin', title: 'Admin account', description: 'Panel operator credentials' },
+  { id: 'branding', title: 'Branding', description: 'Site name and description' },
   { id: 'urls', title: 'URLs', description: 'Public panel origin' },
-  { id: 'security', title: 'Security', description: 'Access & session defaults' },
+  { id: 'security', title: 'Security', description: 'Access and session defaults' },
 ] as const
 
-const STEPS = [
-  { id: 'connection' },
-  ...WIZARD_STEPS,
-  { id: 'complete' },
-] as const
+const STEPS = [{ id: 'connection' }, ...WIZARD_STEPS, { id: 'complete' }] as const
 
-type StepId = typeof STEPS[number]['id']
+type StepId = (typeof STEPS)[number]['id']
 
 /** Drop stale auth/settings when this origin still has setup pending (or just finished). */
 function clearStaleClientStateForSetup() {
@@ -92,8 +94,7 @@ export default function SetupPage() {
   const handleHealthCheck = useCallback((ready: boolean) => {
     setServicesReady(ready)
   }, [])
-  const handleHealthLoading = useCallback(() => {
-  }, [])
+  const handleHealthLoading = useCallback(() => {}, [])
   const initialUrls = inferSetupUrls(
     typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000',
   )
@@ -141,21 +142,31 @@ export default function SetupPage() {
       clearStaleClientStateForSetup()
       return false
     } catch (error: unknown) {
-      const err = error as { code?: string; message?: string; response?: { status: number; data?: { message?: string } } }
+      const err = error as {
+        code?: string
+        message?: string
+        response?: { status: number; data?: { message?: string } }
+      }
 
-      if (err.code === 'ERR_NETWORK' || err.code === 'ECONNABORTED' || err.code === 'ERR_BAD_REQUEST' ||
-          err.message?.includes('Network Error') || err.message?.includes('timeout') || !err.response) {
+      if (
+        err.code === 'ERR_NETWORK' ||
+        err.code === 'ECONNABORTED' ||
+        err.code === 'ERR_BAD_REQUEST' ||
+        err.message?.includes('Network Error') ||
+        err.message?.includes('timeout') ||
+        !err.response
+      ) {
         setBackendOffline(true)
-        setConnectionError('The panel is not ready. Start it and its dependencies, then retry.')
+        setConnectionError('The panel is not ready — start it and its dependencies, then retry')
       } else if (err.response?.status === 404) {
-        setConnectionError('Panel reachable but setup endpoint not found.')
+        setConnectionError('Panel reachable but setup endpoint not found')
         setBackendOffline(true)
       } else if (err.response?.status) {
         setBackendOffline(false)
-        setConnectionError(`Panel returned error: ${err.response.status}. Setup may still work.`)
+        setConnectionError(`Panel returned error: ${err.response.status}`)
       } else {
         setBackendOffline(true)
-        setConnectionError(`Failed to reach the panel: ${err.message || 'Unknown error'}`)
+        setConnectionError(`Failed to reach the panel: ${formatError(error, 'Unknown error')}`)
       }
       return false
     }
@@ -178,14 +189,18 @@ export default function SetupPage() {
       } catch (error: unknown) {
         const err = error as { code?: string; message?: string; response?: { status: number } }
 
-        if (err.code === 'ERR_NETWORK' || err.message?.includes('Network Error') || err.code === 'ECONNABORTED') {
+        if (
+          err.code === 'ERR_NETWORK' ||
+          err.message?.includes('Network Error') ||
+          err.code === 'ECONNABORTED'
+        ) {
           setBackendOffline(true)
           setCurrentStep('connection')
-          setConnectionError('The panel is not ready. Start it and its dependencies, then retry.')
+          setConnectionError('The panel is not ready — start it and its dependencies, then retry')
         } else if (err.response?.status === 404) {
           setBackendOffline(true)
           setCurrentStep('connection')
-          setConnectionError('Panel reachable but setup endpoint not found.')
+          setConnectionError('Panel reachable but setup endpoint not found')
         } else {
           setBackendOffline(false)
           setCurrentStep('welcome')
@@ -206,7 +221,7 @@ export default function SetupPage() {
   }
 
   const updateFormData = useCallback((updates: Partial<SetupData>) => {
-    setFormData(prev => ({ ...prev, ...updates }))
+    setFormData((prev) => ({ ...prev, ...updates }))
   }, [])
 
   const canGoNext = () => {
@@ -238,7 +253,7 @@ export default function SetupPage() {
   }
 
   const goNext = () => {
-    const idx = STEPS.findIndex(s => s.id === currentStep)
+    const idx = STEPS.findIndex((s) => s.id === currentStep)
     if (idx < STEPS.length - 1) {
       if (currentStep === 'security') {
         void handleSubmit()
@@ -250,7 +265,7 @@ export default function SetupPage() {
   }
 
   const goBack = () => {
-    const idx = STEPS.findIndex(s => s.id === currentStep)
+    const idx = STEPS.findIndex((s) => s.id === currentStep)
     if (idx > 0) {
       const prev = STEPS[idx - 1].id
       if (prev === 'connection' && !backendOffline) {
@@ -276,14 +291,12 @@ export default function SetupPage() {
         await useRuntimeSettingsStore.getState().initialize()
         setSetupComplete(response.data.data)
         setCurrentStep('complete')
-        toast.success('Setup completed successfully!')
+        toast.success('Setup complete')
       } else {
         throw new Error(response.data.error?.message || 'Setup failed')
       }
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { error?: { message?: string } } }, message?: string }
-      const message = err.response?.data?.error?.message || err.message || 'Setup failed'
-      toast.error(message)
+      toast.error(formatError(error, 'Setup failed'))
     } finally {
       setIsSubmitting(false)
     }
@@ -295,12 +308,12 @@ export default function SetupPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--ae-bg-canvas)]">
         <div className="flex flex-col items-center gap-4">
-          <AelionLogo size="lg" variant="wordmark" />
+          <AelionLogo size="lg" variant="icon" />
           <div className="flex flex-col items-center gap-2">
             <AppLoader size="md" />
-            <p className="text-muted-foreground text-sm">Preparing setup…</p>
+            <p className="text-[0.875rem] text-[var(--ae-text-muted)]">Preparing setup</p>
           </div>
         </div>
       </div>
@@ -352,11 +365,13 @@ export default function SetupPage() {
       case 'security':
         return <SecurityStep formData={formData} updateFormData={updateFormData} />
       case 'complete':
-        return setupComplete ? <CompleteStep setupComplete={setupComplete} goToLogin={goToLogin} /> : null
+        return setupComplete ? (
+          <CompleteStep setupComplete={setupComplete} goToLogin={goToLogin} />
+        ) : null
     }
   }
 
-  const wizardStepIndex = WIZARD_STEPS.findIndex(s => s.id === currentStep)
+  const wizardStepIndex = WIZARD_STEPS.findIndex((s) => s.id === currentStep)
   const showStepper = currentStep !== 'complete' && currentStep !== 'connection'
   const isFirstWizardStep = currentStep === 'welcome'
   const stepLabel =
@@ -364,242 +379,247 @@ export default function SetupPage() {
       ? `Step ${wizardStepIndex + 1} of ${WIZARD_STEPS.length}`
       : currentStep === 'connection'
         ? 'Panel not ready'
-        : null
+        : 'Complete'
   const docsStep: SetupDocsStep =
     currentStep in SETUP_DOCS ? (currentStep as SetupDocsStep) : 'welcome'
 
   return (
-    <div className="min-h-screen flex flex-col bg-background">
-      <div
-        className="pointer-events-none fixed inset-0 opacity-[0.35]"
-        style={{
-          backgroundImage:
-            'linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px)',
-          backgroundSize: '48px 48px',
-        }}
-      />
-
-      <div className="relative flex flex-1 flex-col items-center justify-center px-4 py-6 sm:px-6">
-        <div className="flex w-full max-w-5xl min-h-[min(720px,calc(100vh-6rem))] overflow-hidden rounded-md border border-border/80 bg-card">
-          {/* Left rail */}
-          <aside className="hidden w-[240px] shrink-0 flex-col border-r border-border/80 bg-muted/20 p-5 md:flex lg:w-[260px]">
-            <div className="mb-6">
-              <AelionLogo size="md" variant="wordmark" />
-              <p className="mt-3 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+    <div className="flex min-h-screen flex-col bg-[var(--ae-bg-canvas)]">
+      <main className="flex flex-1 flex-col items-center justify-center px-4 py-6 sm:px-6">
+        <div className="flex w-full max-w-5xl min-h-[min(700px,calc(100vh-6rem))] flex-col overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+          {/* Single top brand & step header — ONE owl emblem for the entire setup frame */}
+          <header className="flex items-center justify-between gap-4 border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] px-5 py-3.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <AelionLogo size="sm" variant="icon" />
+              <span className="text-[0.9375rem] font-medium tracking-[-0.01em] text-[var(--ae-text-primary)]">
+                {PRODUCT_NAME_SHORT}
+              </span>
+              <span className="text-[var(--ae-border-control)]" aria-hidden="true">
+                /
+              </span>
+              <span className="truncate text-[0.8125rem] text-[var(--ae-text-secondary)]">
                 Initial setup
-              </p>
-              {stepLabel && (
-                <p className="mt-1 text-sm text-foreground">{stepLabel}</p>
-              )}
+              </span>
             </div>
 
-            {showStepper ? (
-              <nav className="flex flex-1 flex-col gap-0.5" aria-label="Setup steps">
-                {WIZARD_STEPS.map((step, idx) => {
-                  const isActive = step.id === currentStep
-                  const isPast = wizardStepIndex > idx
-                  return (
-                    <div
-                      key={step.id}
-                      className={cn(
-                        'flex items-start gap-3 rounded-sm px-2 py-2.5',
-                        isActive && 'bg-background border border-border/70',
-                      )}
-                    >
-                      <span
+            <div className="flex shrink-0 items-center gap-3">
+              <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-secondary)]">
+                {stepLabel}
+              </span>
+              <div className="md:hidden">
+                <SetupDocsLink step={docsStep} />
+              </div>
+            </div>
+          </header>
+
+          {/* Mobile step progress bar */}
+          {showStepper ? (
+            <div className="flex gap-1 border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-5 py-2 md:hidden">
+              {WIZARD_STEPS.map((step, idx) => (
+                <span
+                  key={step.id}
+                  className={cn(
+                    'h-1 flex-1 rounded-full transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                    wizardStepIndex === idx
+                      ? 'bg-[var(--ae-accent)]'
+                      : wizardStepIndex > idx
+                        ? 'bg-[var(--ae-status-live)]'
+                        : 'bg-[var(--ae-border-subtle)]',
+                  )}
+                />
+              ))}
+            </div>
+          ) : null}
+
+          {/* Two-column body */}
+          <div className="flex min-h-0 flex-1">
+            {/* Left step rail */}
+            <aside className="hidden w-[232px] shrink-0 flex-col border-r border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-4 md:flex lg:w-[252px]">
+              {showStepper ? (
+                <nav className="flex flex-1 flex-col gap-1" aria-label="Setup steps">
+                  {WIZARD_STEPS.map((step, idx) => {
+                    const isActive = step.id === currentStep
+                    const isPast = wizardStepIndex > idx
+                    return (
+                      <div
+                        key={step.id}
+                        aria-current={isActive ? 'step' : undefined}
                         className={cn(
-                          'mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-sm border text-[11px] font-semibold tabular-nums',
-                          isActive && 'border-primary bg-primary/10 text-primary',
-                          isPast && 'border-success/40 bg-success/10 text-success',
-                          !isActive && !isPast && 'border-border text-muted-foreground',
+                          'relative flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] py-2.5 pr-2.5 pl-3.5',
+                          isActive &&
+                            'bg-[var(--ae-bg-surface)] border border-[var(--ae-border-subtle)]',
                         )}
                       >
-                        {isPast ? <CheckCircle2 className="h-3.5 w-3.5" /> : idx + 1}
-                      </span>
-                      <div className="min-w-0 pt-0.5">
-                        <p
+                        {isActive ? (
+                          <Sightline
+                            orientation="vertical"
+                            tone="accent"
+                            className="absolute left-1.5 top-1/2 -translate-y-1/2"
+                          />
+                        ) : isPast ? (
+                          <Sightline
+                            orientation="vertical"
+                            tone="live"
+                            className="absolute left-1.5 top-1/2 -translate-y-1/2"
+                          />
+                        ) : null}
+
+                        <span
                           className={cn(
-                            'text-sm font-medium leading-none',
-                            isActive ? 'text-foreground' : isPast ? 'text-foreground/80' : 'text-muted-foreground',
+                            'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--ae-radius-xs)] border font-mono text-[0.75rem] font-medium tabular-nums',
+                            isActive &&
+                              'border-[var(--ae-accent)] bg-[var(--ae-accent-soft)] text-[var(--ae-accent-soft-fg)]',
+                            isPast &&
+                              'border-transparent bg-[var(--ae-status-live-soft)] text-[var(--ae-status-live-soft-fg)]',
+                            !isActive &&
+                              !isPast &&
+                              'border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] text-[var(--ae-text-muted)]',
                           )}
                         >
-                          {step.title}
-                        </p>
-                        <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
-                          {step.description}
-                        </p>
+                          {isPast ? (
+                            <CheckCircle2 size={12} strokeWidth={1.5} aria-hidden="true" />
+                          ) : (
+                            idx + 1
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <p
+                            className={cn(
+                              'text-[0.8125rem] font-medium leading-4',
+                              isActive
+                                ? 'text-[var(--ae-text-primary)]'
+                                : isPast
+                                  ? 'text-[var(--ae-text-secondary)]'
+                                  : 'text-[var(--ae-text-muted)]',
+                            )}
+                          >
+                            {step.title}
+                          </p>
+                          <p className="mt-0.5 text-[0.75rem] leading-4 text-[var(--ae-text-muted)]">
+                            {step.description}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                  )
-                })}
-              </nav>
-            ) : (
-              <div className="flex-1 text-xs text-muted-foreground leading-relaxed">
-                {currentStep === 'connection' ? (
-                  <p>Start the panel and its dependencies, then retry.</p>
-                ) : (
-                  <p>Control plane is ready. Sign in with the admin account you just created.</p>
-                )}
-              </div>
-            )}
-
-            <div className="mt-auto space-y-3 pt-4">
-              <div className="space-y-1.5 border-t border-border/60 pt-3">
-                <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                  Documentation
-                </p>
-                <SetupDocsLink step={docsStep} compact={false} className="w-full" />
-                {docsStep !== 'welcome' && (
-                  <Link
-                    href="/docs/setup"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    <BookOpen className="h-3 w-3 shrink-0" />
-                    All setup docs
-                    <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
-                  </Link>
-                )}
-              </div>
-              <div className="space-y-0.5 font-mono text-[10px] leading-snug text-muted-foreground tabular-nums">
-                <p>{getVersionString()}</p>
-                <p
-                  className="truncate"
-                  title={`${process.env.NEXT_PUBLIC_GIT_BRANCH ?? 'unknown'} @ ${process.env.NEXT_PUBLIC_GIT_SHA ?? 'unknown'}`}
-                >
-                  {process.env.NEXT_PUBLIC_GIT_BRANCH ?? 'unknown'}
-                  <span className="text-muted-foreground/50"> · </span>
-                  {process.env.NEXT_PUBLIC_GIT_SHA ?? 'unknown'}
-                </p>
-              </div>
-            </div>
-          </aside>
-
-          {/* Right pane */}
-          <div className="flex min-w-0 flex-1 flex-col">
-            {/* Mobile step indicator */}
-            {showStepper && (
-              <div className="flex items-center justify-between gap-3 border-b border-border/80 px-4 py-3 md:hidden">
-                <div className="flex items-center gap-2 min-w-0">
-                  <AelionLogo size="sm" variant="icon" />
-                  <span className="truncate text-sm font-medium">{stepLabel}</span>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <SetupDocsLink step={docsStep} />
-                  <div className="flex gap-1">
-                    {WIZARD_STEPS.map((step, idx) => (
-                      <span
-                        key={step.id}
-                        className={cn(
-                          'h-1.5 w-4 rounded-sm',
-                          wizardStepIndex === idx
-                            ? 'bg-primary'
-                            : wizardStepIndex > idx
-                              ? 'bg-success/70'
-                              : 'bg-muted',
-                        )}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {backendOffline && currentStep !== 'connection' && (
-              <div className="border-b border-destructive/20 px-5 py-3">
-                <Alert className="bg-destructive/10 border-destructive/30 py-2">
-                  <WifiOff className="h-4 w-4 text-destructive" />
-                  <AlertTitle className="text-destructive text-sm">Panel not ready</AlertTitle>
-                  <AlertDescription className="text-destructive/80 text-xs">
-                    <div className="mt-1 flex flex-wrap items-center gap-2">
-                      <span>Start the panel and its dependencies, then retry.</span>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={retryBackendConnection}
-                        disabled={isRetrying}
-                        className="h-7 border-destructive/30 text-destructive hover:bg-destructive/10"
-                      >
-                        {isRetrying ? (
-                          <AppLoader size="sm" className="mr-1" />
-                        ) : (
-                          <RefreshCw className="mr-1 h-3 w-3" />
-                        )}
-                        Retry
-                      </Button>
-                    </div>
-                  </AlertDescription>
-                </Alert>
-              </div>
-            )}
-
-            <div className="flex flex-1 flex-col px-5 py-5 sm:px-6 sm:py-6">
-              <div className="flex-1">{renderStepContent()}</div>
-
-              {currentStep !== 'complete' && (
-                <div className="mt-5 flex items-center justify-between gap-3 border-t border-border/80 pt-4">
-                  <div className="flex items-center gap-3">
-                    {isFirstWizardStep || currentStep === 'connection' ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled
-                        className="h-8 px-2 text-muted-foreground/40 pointer-events-none"
-                        tabIndex={-1}
-                      >
-                        <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
-                        Back
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={goBack}
-                        className="h-8 text-muted-foreground hover:text-foreground"
-                      >
-                        <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
-                        Back
-                      </Button>
-                    )}
-                    {stepLabel && (
-                      <span className="hidden text-xs text-muted-foreground sm:inline md:hidden">
-                        {stepLabel}
-                      </span>
-                    )}
-                  </div>
-
-                  <Button
-                    size="sm"
-                    onClick={goNext}
-                    disabled={!canGoNext() || isSubmitting}
-                    className="h-8 min-w-[7.5rem]"
-                  >
-                    {isSubmitting ? (
-                      <>
-                        <AppLoader size="sm" className="mr-1.5" />
-                        Finishing…
-                      </>
-                    ) : currentStep === 'security' ? (
-                      <>
-                        Complete setup
-                        <CheckCircle2 className="ml-1.5 h-3.5 w-3.5" />
-                      </>
-                    ) : (
-                      <>
-                        Continue
-                        <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
-                      </>
-                    )}
-                  </Button>
+                    )
+                  })}
+                </nav>
+              ) : (
+                <div className="flex-1 text-[0.8125rem] leading-5 text-[var(--ae-text-secondary)]">
+                  {currentStep === 'connection' ? (
+                    <p>Start the panel and its dependencies, then retry</p>
+                  ) : (
+                    <p>Control plane ready — sign in with the admin account you created</p>
+                  )}
                 </div>
               )}
+
+              <div className="mt-auto space-y-3 pt-4">
+                <div className="space-y-1.5 border-t border-[var(--ae-border-subtle)] pt-3">
+                  <p className="text-[0.75rem] font-medium text-[var(--ae-text-secondary)]">
+                    Documentation
+                  </p>
+                  <SetupDocsLink step={docsStep} compact={false} className="w-full" />
+                  {docsStep !== 'welcome' ? (
+                    <Link
+                      href="/docs/setup"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-[0.75rem] text-[var(--ae-text-muted)] transition-colors duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
+                    >
+                      <BookOpen size={13} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+                      <span>All setup docs</span>
+                      <ExternalLink
+                        size={12}
+                        strokeWidth={1.5}
+                        className="shrink-0 opacity-75"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  ) : null}
+                </div>
+                <div className="space-y-0.5 font-mono text-[0.75rem] leading-4 text-[var(--ae-text-muted)] tabular-nums">
+                  <p>{getVersionString()}</p>
+                  <p
+                    className="truncate"
+                    title={`${process.env.NEXT_PUBLIC_GIT_BRANCH ?? 'unknown'} @ ${process.env.NEXT_PUBLIC_GIT_SHA ?? 'unknown'}`}
+                  >
+                    {process.env.NEXT_PUBLIC_GIT_BRANCH ?? 'unknown'}
+                    <span className="opacity-50"> · </span>
+                    {process.env.NEXT_PUBLIC_GIT_SHA ?? 'unknown'}
+                  </p>
+                </div>
+              </div>
+            </aside>
+
+            {/* Right step content pane */}
+            <div className="flex min-w-0 flex-1 flex-col">
+              {backendOffline && currentStep !== 'connection' ? (
+                <div className="border-b border-[var(--ae-border-subtle)] px-5 py-3 sm:px-6">
+                  <InlineNotice
+                    tone="fault"
+                    title="Panel not ready"
+                    description="Start the panel and its dependencies, then retry"
+                    action={
+                      <ActionButton
+                        variant="outline"
+                        size="sm"
+                        loading={isRetrying}
+                        leadingIcon={<RefreshCw size={14} strokeWidth={1.5} />}
+                        onClick={retryBackendConnection}
+                      >
+                        Retry
+                      </ActionButton>
+                    }
+                  />
+                </div>
+              ) : null}
+
+              <div className="flex flex-1 flex-col px-5 py-5 sm:px-6 sm:py-6">
+                <div className="flex-1">{renderStepContent()}</div>
+
+                {currentStep !== 'complete' ? (
+                  <div className="mt-6 flex items-center justify-between gap-3 border-t border-[var(--ae-border-subtle)] pt-4">
+                    <ActionButton
+                      variant="ghost"
+                      size="sm"
+                      disabled={isFirstWizardStep || currentStep === 'connection'}
+                      tabIndex={isFirstWizardStep || currentStep === 'connection' ? -1 : undefined}
+                      leadingIcon={<ArrowLeft size={14} strokeWidth={1.5} />}
+                      onClick={goBack}
+                    >
+                      Back
+                    </ActionButton>
+
+                    <ActionButton
+                      variant="primary"
+                      size="md"
+                      loading={isSubmitting}
+                      disabled={!canGoNext() || isSubmitting}
+                      trailingIcon={
+                        currentStep === 'security' ? (
+                          <CheckCircle2 size={15} strokeWidth={1.5} />
+                        ) : (
+                          <ArrowRight size={15} strokeWidth={1.5} />
+                        )
+                      }
+                      onClick={goNext}
+                      className="min-w-[8.5rem]"
+                    >
+                      {isSubmitting
+                        ? 'Finishing'
+                        : currentStep === 'security'
+                          ? 'Complete setup'
+                          : 'Continue'}
+                    </ActionButton>
+                  </div>
+                ) : null}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </main>
 
-      <footer className="relative border-t border-border/50 py-3 text-center">
+      <footer className="border-t border-[var(--ae-border-subtle)] py-3 text-center">
         <CopyrightFooter variant="minimal" showInfoButton />
       </footer>
     </div>

@@ -1,8 +1,6 @@
-import type { SetupData } from '@/types/setup'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { AlertTriangle } from 'lucide-react'
+import { Field, InlineNotice } from '@/ui'
+import type { SetupData } from '@/types/setup'
 import { getSetupUrlWarnings } from '@/lib/setup-url-warnings'
 import { SetupDocsLink } from './setup-docs'
 
@@ -21,43 +19,42 @@ export function UrlsStep({ formData, updateFormData }: UrlsStepProps) {
 
   return (
     <div className="space-y-4">
-      <div className="space-y-1">
-        <h2 className="text-lg font-semibold tracking-tight text-foreground">Public panel URL</h2>
-        <p className="text-sm text-muted-foreground">
-          The origin this instance will advertise to daemons, plugins, and generated links.
+      <div className="space-y-1.5">
+        <h2 className="text-[1.125rem] font-medium leading-6 tracking-[-0.015em] text-[var(--ae-text-primary)]">
+          Public panel URL
+        </h2>
+        <p className="text-[0.875rem] leading-5 text-[var(--ae-text-secondary)]">
+          The origin this instance advertises to daemons, plugins, and generated links
         </p>
         <SetupDocsLink step="urls" />
       </div>
 
-      <Alert className="border-border/80 bg-muted/20 py-2.5">
-        <AlertTriangle className="h-3.5 w-3.5 text-muted-foreground" />
-        <AlertDescription className="text-[11px] text-muted-foreground">
-          Use the hostname or IP where browsers and nodes can actually reach this panel. Localhost
-          defaults only work when you browse from this machine.
-        </AlertDescription>
-      </Alert>
+      <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3.5 py-2.5 text-[0.75rem] leading-4 text-[var(--ae-text-secondary)]">
+        <AlertTriangle
+          size={15}
+          strokeWidth={1.5}
+          className="mt-0.5 shrink-0 text-[var(--ae-text-muted)]"
+          aria-hidden="true"
+        />
+        <p>
+          Use the hostname or IP where browsers and nodes reach this panel — localhost defaults
+          only work when browsing from this machine
+        </p>
+      </div>
 
       {warnings.map((warning) => (
-        <Alert key={warning} className="border-amber-500/30 bg-amber-500/10 py-2.5">
-          <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-          <AlertDescription className="text-[11px] text-amber-800 dark:text-amber-200/90">
-            {warning}
-          </AlertDescription>
-        </Alert>
+        <InlineNotice key={warning} tone="warn" title={warning} />
       ))}
 
-      <div className="space-y-1.5">
-        <Label htmlFor="panelUrl" className="text-sm">Public panel URL</Label>
-        <Input
-          id="panelUrl"
-          type="url"
-          placeholder="https://panel.example.com"
-          value={panelUrl}
-          onChange={(e) => setPanelUrl(e.target.value)}
-          className="bg-muted/40 border-border"
-        />
-        <p className="text-[11px] text-muted-foreground">Dashboard, /api, and /rpc share this origin</p>
-      </div>
+      <Field
+        id="panelUrl"
+        label="Public panel URL"
+        type="url"
+        placeholder="https://panel.example.com"
+        hint="Dashboard, /api, and /rpc share this origin"
+        value={panelUrl}
+        onChange={(e) => setPanelUrl(e.target.value)}
+      />
     </div>
   )
 }

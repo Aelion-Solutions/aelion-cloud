@@ -1,10 +1,9 @@
 'use client'
 
-import { ShieldX, ArrowLeft, Home, Copy, Check } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { PanelBody, PanelFooter, PanelShell } from '@/components/shell'
-import { useRouter } from 'next/navigation'
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { ShieldX, ArrowLeft, Home, Copy, Check } from 'lucide-react'
+import { ActionButton, EmptyView, Tag } from '@/ui'
 
 interface ForbiddenStateProps {
   /** The resource being accessed */
@@ -28,8 +27,8 @@ interface ForbiddenStateProps {
 export function ForbiddenState({
   resource,
   requestId,
-  title = 'Access Denied',
-  description = "You don't have permission to access this resource.",
+  title = 'Access denied',
+  description = 'You do not have permission to access this resource',
   showBackButton = true,
   showDashboardButton = true,
   compact = false,
@@ -50,97 +49,139 @@ export function ForbiddenState({
 
   if (compact) {
     return (
-      <PanelShell className="border-destructive/50 bg-destructive/5">
-        <PanelBody className="flex items-center gap-3 py-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-destructive/10">
-            <ShieldX className="h-4 w-4 text-destructive" />
+      <div
+        role="alert"
+        data-slot="forbidden-state-compact"
+        className="flex flex-wrap items-center gap-3 rounded-[var(--ae-radius-md)] border border-[var(--ae-status-fault)] bg-[var(--ae-status-fault-soft)] px-4 py-3"
+      >
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-surface)] text-[var(--ae-status-fault)]">
+          <ShieldX size={16} strokeWidth={1.5} aria-hidden="true" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[0.875rem] font-medium leading-5 text-[var(--ae-status-fault-soft-fg)]">
+            {title}
+          </h3>
+          <p className="text-[0.75rem] leading-4 text-[var(--ae-text-secondary)]">{description}</p>
+          <div className="mt-1.5 flex items-center gap-1.5">
+            <span className="text-[0.75rem] text-[var(--ae-text-muted)]">Ref</span>
+            <Tag tone="mono">{referenceCode}</Tag>
+            <ActionButton
+              variant="ghost"
+              size="icon"
+              aria-label="Copy reference code"
+              className="h-6 w-6"
+              onClick={handleCopyRef}
+            >
+              {copied ? (
+                <Check
+                  size={13}
+                  strokeWidth={1.5}
+                  className="text-[var(--ae-status-live)]"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Copy
+                  size={13}
+                  strokeWidth={1.5}
+                  className="text-[var(--ae-text-muted)]"
+                  aria-hidden="true"
+                />
+              )}
+            </ActionButton>
           </div>
-          <div className="min-w-0 flex-1">
-            <h3 className="text-sm font-semibold text-destructive">{title}</h3>
-            <p className="text-xs text-muted-foreground">{description}</p>
-            <div className="mt-1.5 flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">
-                Ref: <code className="rounded bg-muted px-1.5 py-0.5 font-mono">{referenceCode}</code>
-              </span>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-5 w-5"
-                onClick={handleCopyRef}
-              >
-                {copied ? (
-                  <Check className="h-3 w-3 text-success" />
-                ) : (
-                  <Copy className="h-3 w-3 text-muted-foreground" />
-                )}
-              </Button>
-            </div>
-          </div>
-          {showBackButton && (
-            <Button variant="outline" size="sm" className="h-8" onClick={() => router.back()}>
-              <ArrowLeft className="mr-1 h-3.5 w-3.5" />
-              Back
-            </Button>
-          )}
-        </PanelBody>
-      </PanelShell>
+        </div>
+        {showBackButton ? (
+          <ActionButton
+            variant="outline"
+            size="sm"
+            leadingIcon={<ArrowLeft size={14} strokeWidth={1.5} />}
+            onClick={() => router.back()}
+          >
+            Back
+          </ActionButton>
+        ) : null}
+      </div>
     )
   }
 
   return (
-    <PanelShell className="mx-auto max-w-md text-center">
-      <PanelBody className="space-y-3 py-6">
-        <div className="mb-1 flex justify-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-            <ShieldX className="h-6 w-6 text-destructive" />
+    <div className="mx-auto w-full max-w-md">
+      <EmptyView
+        icon={ShieldX}
+        title={title}
+        description={description}
+        className="border-solid border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] px-6 py-8"
+        action={
+          <div className="flex w-full flex-col items-center gap-4">
+            {resource ? (
+              <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                Attempted to access{' '}
+                <span className="font-medium text-[var(--ae-text-primary)]">{resource}</span>
+              </p>
+            ) : null}
+
+            <div className="inline-flex items-center gap-2 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3 py-1.5">
+              <span className="text-[0.75rem] text-[var(--ae-text-muted)]">Reference</span>
+              <code className="font-mono text-[0.8125rem] tabular-nums text-[var(--ae-text-primary)]">
+                {referenceCode}
+              </code>
+              <ActionButton
+                variant="ghost"
+                size="icon"
+                aria-label="Copy reference code"
+                className="h-6 w-6"
+                onClick={handleCopyRef}
+              >
+                {copied ? (
+                  <Check
+                    size={13}
+                    strokeWidth={1.5}
+                    className="text-[var(--ae-status-live)]"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Copy
+                    size={13}
+                    strokeWidth={1.5}
+                    className="text-[var(--ae-text-muted)]"
+                    aria-hidden="true"
+                  />
+                )}
+              </ActionButton>
+            </div>
+
+            <p className="max-w-xs text-[0.75rem] leading-4 text-[var(--ae-text-muted)]">
+              Contact an administrator with the reference code above if you require access
+            </p>
+
+            {showBackButton || showDashboardButton ? (
+              <div className="flex w-full items-center justify-center gap-2 pt-1">
+                {showBackButton ? (
+                  <ActionButton
+                    variant="outline"
+                    size="sm"
+                    leadingIcon={<ArrowLeft size={14} strokeWidth={1.5} />}
+                    onClick={() => router.back()}
+                  >
+                    Go back
+                  </ActionButton>
+                ) : null}
+                {showDashboardButton ? (
+                  <ActionButton
+                    variant="primary"
+                    size="sm"
+                    leadingIcon={<Home size={14} strokeWidth={1.5} />}
+                    onClick={() => router.push('/dashboard')}
+                  >
+                    Dashboard
+                  </ActionButton>
+                ) : null}
+              </div>
+            ) : null}
           </div>
-        </div>
-        <div>
-          <h2 className="text-lg font-semibold">{title}</h2>
-          <p className="mt-1 text-xs text-muted-foreground">{description}</p>
-        </div>
-        {resource && (
-          <p className="text-xs text-muted-foreground">
-            Attempted to access: <span className="font-medium text-foreground">{resource}</span>
-          </p>
-        )}
-
-        <div className="mx-auto inline-flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2">
-          <span className="text-xs text-muted-foreground">Reference:</span>
-          <code className="font-mono text-sm">{referenceCode}</code>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-6 w-6"
-            onClick={handleCopyRef}
-          >
-            {copied ? (
-              <Check className="h-3.5 w-3.5 text-success" />
-            ) : (
-              <Copy className="h-3.5 w-3.5 text-muted-foreground" />
-            )}
-          </Button>
-        </div>
-
-        <p className="text-xs text-muted-foreground">
-          If you believe this is an error, contact your administrator with the reference code above.
-        </p>
-      </PanelBody>
-      <PanelFooter className="justify-center gap-2">
-        {showBackButton && (
-          <Button variant="outline" size="sm" className="h-8" onClick={() => router.back()}>
-            <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
-            Go Back
-          </Button>
-        )}
-        {showDashboardButton && (
-          <Button size="sm" className="h-8" onClick={() => router.push('/dashboard')}>
-            <Home className="mr-1.5 h-3.5 w-3.5" />
-            Dashboard
-          </Button>
-        )}
-      </PanelFooter>
-    </PanelShell>
+        }
+      />
+    </div>
   )
 }
 
@@ -181,7 +222,7 @@ export function isNotFoundError(error: unknown): boolean {
  */
 export function getRequestIdFromError(error: unknown): string | undefined {
   if (!error || typeof error !== 'object') return undefined
-  
+
   const axiosError = error as { response?: { data?: { error?: { requestId?: string } } } }
   return axiosError.response?.data?.error?.requestId
 }

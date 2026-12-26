@@ -53,6 +53,7 @@ vi.mock('@/lib/api', () => ({
 
 vi.mock('sonner', () => ({
   toast: toastMocks,
+  Toaster: () => null,
 }))
 
 export function getTestMocks() {

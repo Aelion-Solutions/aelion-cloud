@@ -1,12 +1,10 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import type { SetupData } from '@/types/setup'
+import { KeyRound, Loader2 } from 'lucide-react'
+import { Field, StatusMark } from '@/ui'
 import { api } from '@/lib/api'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { CheckCircle2, KeyRound, Loader2, XCircle } from 'lucide-react'
+import type { SetupData } from '@/types/setup'
 import { SetupDocsLink } from './setup-docs'
 
 export type TokenVerifyStatus = 'idle' | 'checking' | 'valid' | 'invalid' | 'error'
@@ -61,55 +59,58 @@ export function TokenStep({ formData, updateFormData, onVerifyStatusChange }: To
 
   return (
     <div className="space-y-4">
-      <div className="space-y-1">
-        <h2 className="text-lg font-semibold tracking-tight text-foreground">Verify access</h2>
-        <p className="text-sm text-muted-foreground">
-          Confirm you control this backend before continuing.
+      <div className="space-y-1.5">
+        <h2 className="text-[1.125rem] font-medium leading-6 tracking-[-0.015em] text-[var(--ae-text-primary)]">
+          Verify access
+        </h2>
+        <p className="text-[0.875rem] leading-5 text-[var(--ae-text-secondary)]">
+          Confirm you control this backend before continuing
         </p>
         <SetupDocsLink step="token" />
       </div>
 
-      <Alert className="border-border/80 bg-muted/20 py-2.5">
-        <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
-        <AlertTitle className="text-sm">Setup token</AlertTitle>
-        <AlertDescription className="text-[11px] text-muted-foreground">
-          Printed to the backend/panel process&apos;s own startup output. Docker:
-          <code className="mx-1 rounded bg-muted px-1 py-0.5">docker compose -f docker/docker-compose.yml logs -f panel</code>
-          Bare metal: check the terminal running the backend.
-        </AlertDescription>
-      </Alert>
+      <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3.5 py-2.5">
+        <KeyRound
+          size={15}
+          strokeWidth={1.5}
+          className="mt-0.5 shrink-0 text-[var(--ae-text-muted)]"
+          aria-hidden="true"
+        />
+        <div className="space-y-1 text-[0.75rem] leading-4 text-[var(--ae-text-secondary)]">
+          <p className="font-medium text-[var(--ae-text-primary)]">Where to find the setup token</p>
+          <p>
+            Printed to the panel startup logs. Docker:{' '}
+            <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-surface)] px-1 py-0.5 font-mono text-[var(--ae-text-primary)]">
+              docker compose -f docker/docker-compose.yml logs -f panel
+            </code>{' '}
+            Bare metal: check the backend terminal output
+          </p>
+        </div>
+      </div>
 
-      <div className="space-y-1.5">
-        <Label htmlFor="setupToken" className="text-sm">Setup token</Label>
-        <Input
+      <div className="space-y-2">
+        <Field
           id="setupToken"
+          label="Setup token"
           placeholder="Paste the token from your backend logs"
           value={formData.setupToken}
           onChange={(e) => updateFormData({ setupToken: e.target.value })}
-          className="bg-muted/40 border-border font-mono"
-          aria-invalid={status === 'invalid'}
+          className="font-mono"
+          error={status === 'invalid' ? 'Token does not match this panel' : undefined}
         />
-        {status === 'checking' && (
-          <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <Loader2 className="h-3 w-3 animate-spin" />
-            Checking…
+
+        {status === 'checking' ? (
+          <p className="flex items-center gap-1.5 text-[0.75rem] text-[var(--ae-text-muted)]">
+            <Loader2 size={13} strokeWidth={1.5} className="animate-spin" aria-hidden="true" />
+            <span>Checking</span>
           </p>
-        )}
-        {status === 'valid' && (
-          <p className="flex items-center gap-1.5 text-[11px] text-success">
-            <CheckCircle2 className="h-3 w-3" />
-            Token accepted
-          </p>
-        )}
-        {status === 'invalid' && (
-          <p className="flex items-center gap-1.5 text-[11px] text-destructive">
-            <XCircle className="h-3 w-3" />
-            Token does not match this panel
-          </p>
-        )}
-        {status === 'error' && (
-          <p className="text-[11px] text-muted-foreground">Could not verify; try again</p>
-        )}
+        ) : null}
+
+        {status === 'valid' ? <StatusMark tone="live" label="Token accepted" /> : null}
+
+        {status === 'error' ? (
+          <StatusMark tone="warn" label="Could not verify; try again" />
+        ) : null}
       </div>
     </div>
   )

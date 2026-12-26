@@ -52,14 +52,16 @@ describe('SetupPage wizard & step components', () => {
     // First retry -> 404
     fireEvent.click(screen.getByRole('button', { name: /Retry/i }))
     expect(
-      await screen.findByText('Panel reachable but setup endpoint not found.'),
+      await screen.findByText('Panel reachable but setup endpoint not found'),
     ).toBeInTheDocument()
 
     // Second retry -> ready
     fireEvent.click(screen.getByRole('button', { name: /Retry/i }))
-    expect(await screen.findByText('The panel is reachable. Continue to start configuration.')).toBeInTheDocument()
+    expect(
+      await screen.findByText('The panel is reachable — continue to start configuration'),
+    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
-    expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Environment check' })).toBeInTheDocument()
   })
 
   it('completes full setup wizard across Welcome, Token, Admin, Branding, URLs, Security, and Complete steps', async () => {
@@ -103,8 +105,9 @@ describe('SetupPage wizard & step components', () => {
 
     renderWithProviders(<SetupPage />)
 
-    // Step 1: Welcome
-    expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeInTheDocument()
+    // Step 1: Environment check (single owl emblem, zero Welcome greeting)
+    expect(await screen.findByRole('heading', { name: 'Environment check' })).toBeInTheDocument()
+    expect(screen.getByText('Step 1 of 6')).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Continue/i })).not.toBeDisabled()
     })
@@ -163,11 +166,12 @@ describe('SetupPage wizard & step components', () => {
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Prod Cloud' } })
     fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
 
-    // Step 5: URLs (localhost triggers warning, then public URL)
+    // Step 5: URLs (public HTTP triggers warning, then HTTPS public URL)
     expect(await screen.findByRole('heading', { name: 'Public panel URL' })).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Public panel URL'), {
-      target: { value: 'http://localhost:3000' },
+      target: { value: 'http://panel.example.com' },
     })
+    expect(screen.getByText(/Cookie login requires HTTPS/i)).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Public panel URL'), {
       target: { value: 'https://panel.example.com' },
     })
@@ -191,7 +195,7 @@ describe('SetupPage wizard & step components', () => {
     // Second submit succeeds -> CompleteStep
     fireEvent.click(screen.getByRole('button', { name: /Complete setup/i }))
     expect(await screen.findByRole('heading', { name: 'Setup complete' })).toBeInTheDocument()
-    expect(toastMocks.success).toHaveBeenCalledWith('Setup completed successfully!')
+    expect(toastMocks.success).toHaveBeenCalledWith('Setup complete')
     expect(screen.getByText('rootadmin')).toBeInTheDocument()
     expect(screen.getByText('root@example.com')).toBeInTheDocument()
 
@@ -218,7 +222,7 @@ describe('SetupPage wizard & step components', () => {
       <WelcomeStep onHealthCheck={onHealthCheck} onHealthLoading={onHealthLoading} />,
     )
     expect(
-      await screen.findByText('Health endpoint response missing checks payload.'),
+      await screen.findByText('Health endpoint response missing checks payload'),
     ).toBeInTheDocument()
     expect(onHealthCheck).toHaveBeenCalledWith(false)
     unmount()
@@ -248,6 +252,8 @@ describe('SetupPage wizard & step components', () => {
     renderWithProviders(
       <WelcomeStep onHealthCheck={onHealthCheck} onHealthLoading={onHealthLoading} />,
     )
-    expect(await screen.findByText(/Health check failed: connection refused/i)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/Health check failed: Control plane refused the connection/i),
+    ).toBeInTheDocument()
   })
 })

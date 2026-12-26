@@ -1,8 +1,6 @@
 import Link from 'next/link'
-import { Button } from '@/components/ui/button'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { AppLoader } from '@/components/app-loader'
-import { RefreshCw, CheckCircle2, AlertTriangle } from 'lucide-react'
+import { RefreshCw, AlertTriangle } from 'lucide-react'
+import { ActionButton, InlineNotice, StatusMark } from '@/ui'
 import { SetupDocsLink } from './setup-docs'
 
 interface ConnectionStepProps {
@@ -13,33 +11,39 @@ interface ConnectionStepProps {
   backendOffline: boolean
 }
 
-export function ConnectionStep(props: ConnectionStepProps) {
-  const {
-    checkBackendConnection,
-    isRetrying,
-    setIsRetrying,
-    connectionError,
-    backendOffline,
-  } = props
+export function ConnectionStep({
+  checkBackendConnection,
+  isRetrying,
+  setIsRetrying,
+  connectionError,
+  backendOffline,
+}: ConnectionStepProps) {
   return (
     <div className="space-y-4">
-      <div className="space-y-1">
-        <h2 className="text-lg font-semibold tracking-tight text-foreground">Panel not ready</h2>
-        <p className="text-sm text-muted-foreground">
-          The panel is not ready. Start it and its dependencies, then retry.
+      <div className="space-y-1.5">
+        <h2 className="text-[1.125rem] font-medium leading-6 tracking-[-0.015em] text-[var(--ae-text-primary)]">
+          Panel not ready
+        </h2>
+        <p className="text-[0.875rem] leading-5 text-[var(--ae-text-secondary)]">
+          Start the panel and its dependencies, then retry
         </p>
         <SetupDocsLink step="connection" />
       </div>
 
-      <Alert className="border-border/80 bg-muted/20 py-2.5">
-        <AlertTriangle className="h-3.5 w-3.5 text-muted-foreground" />
-        <AlertDescription className="text-[11px] text-muted-foreground">
+      <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3.5 py-2.5 text-[0.75rem] leading-4 text-[var(--ae-text-secondary)]">
+        <AlertTriangle
+          size={15}
+          strokeWidth={1.5}
+          className="mt-0.5 shrink-0 text-[var(--ae-text-muted)]"
+          aria-hidden="true"
+        />
+        <p>
           If nothing answers, install and start the panel first (
           <Link
             href="/docs/quick-start"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-foreground underline-offset-2 hover:underline"
+            className="font-medium text-[var(--ae-accent)] underline-offset-2 hover:underline"
           >
             Quick Start
           </Link>
@@ -48,56 +52,45 @@ export function ConnectionStep(props: ConnectionStepProps) {
             href="/docs/deployment/docker"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-foreground underline-offset-2 hover:underline"
+            className="font-medium text-[var(--ae-accent)] underline-offset-2 hover:underline"
           >
             Docker
           </Link>
-          ), then return to <code className="rounded-sm bg-muted/50 px-1">/setup</code>.
-        </AlertDescription>
-      </Alert>
+          ), then return to{' '}
+          <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-surface)] px-1 py-0.5 font-mono text-[var(--ae-text-primary)]">
+            /setup
+          </code>
+        </p>
+      </div>
 
-      {connectionError && (
-        <Alert className="border-destructive/20 bg-destructive/10 py-2.5">
-          <AlertTriangle className="h-3.5 w-3.5 text-destructive" />
-          <AlertDescription className="text-[11px] text-destructive/90">
-            {connectionError}
-          </AlertDescription>
-        </Alert>
-      )}
+      {connectionError ? <InlineNotice tone="fault" title={connectionError} /> : null}
 
-      {!backendOffline && (
-        <Alert className="border-success/20 bg-success/10 py-2.5">
-          <CheckCircle2 className="h-3.5 w-3.5 text-success" />
-          <AlertTitle className="text-sm text-success">Ready</AlertTitle>
-          <AlertDescription className="text-[11px] text-success/90">
-            The panel is reachable. Continue to start configuration.
-          </AlertDescription>
-        </Alert>
-      )}
+      {!backendOffline ? (
+        <div
+          role="status"
+          className="flex flex-col gap-1 rounded-[var(--ae-radius-sm)] border border-[var(--ae-status-live)] bg-[var(--ae-status-live-soft)] px-3.5 py-2.5"
+        >
+          <StatusMark tone="live" label="Ready" />
+          <p className="text-[0.75rem] leading-4 text-[var(--ae-status-live-soft-fg)]">
+            The panel is reachable — continue to start configuration
+          </p>
+        </div>
+      ) : null}
 
-      <Button
-        variant="ghost"
+      <ActionButton
+        variant="outline"
         size="sm"
+        loading={isRetrying}
+        leadingIcon={<RefreshCw size={14} strokeWidth={1.5} />}
         onClick={async () => {
           setIsRetrying(true)
           await checkBackendConnection()
           setIsRetrying(false)
         }}
-        disabled={isRetrying}
-        className="h-8 w-full text-muted-foreground hover:text-foreground"
+        className="w-full"
       >
-        {isRetrying ? (
-          <>
-            <AppLoader size="sm" className="mr-1.5" />
-            Checking…
-          </>
-        ) : (
-          <>
-            <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-            Retry
-          </>
-        )}
-      </Button>
+        {isRetrying ? 'Checking' : 'Retry'}
+      </ActionButton>
     </div>
   )
 }
