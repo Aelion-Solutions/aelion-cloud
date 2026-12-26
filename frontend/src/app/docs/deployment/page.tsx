@@ -178,6 +178,23 @@ server {
             </p>
           </div>
 
+          {/* Multi-Panel HA */}
+          <div className="p-4 rounded-lg bg-muted/50 border border-border">
+            <div className="flex items-center gap-2 mb-2">
+              <Badge className="bg-muted text-emerald-600 dark:text-emerald-400 border-border">High Availability</Badge>
+              <h4 className="font-semibold text-foreground">Multi-Panel Replicas</h4>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              When running multiple <code className="bg-muted text-foreground px-1 rounded">aelion-panel</code>{' '}
+              instances behind Nginx, Caddy, or a cloud load balancer, point every replica at the
+              same PostgreSQL database and Redis server. Redis leader leases automatically prevent
+              duplicate autoscaling, cron executions, or backup jobs, and{' '}
+              <code className="bg-muted text-foreground px-1 rounded">GET /api/system/health</code>{' '}
+              reports each replica&apos;s <code className="bg-muted text-foreground px-1 rounded">instanceId</code>{' '}
+              and <code className="bg-muted text-foreground px-1 rounded">activeLocks</code>.
+            </p>
+          </div>
+
           {/* Upgrading */}
           <div className="p-4 rounded-lg bg-muted/50 border border-border">
             <h4 className="font-semibold text-foreground mb-3">Upgrading &amp; Signed Releases</h4>

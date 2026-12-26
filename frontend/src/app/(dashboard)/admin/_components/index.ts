@@ -1,4 +1,5 @@
 export { OverviewTab } from './overview-tab'
+export { HighAvailabilityCard } from './ha-status-card'
 export { BrandingTab } from './branding-tab'
 export { MailTab } from './mail-tab'
 export { SecurityTab } from './security-tab'

@@ -105,11 +105,28 @@ function mapProtoNodeToPanelNode(
 function restoreProvisioningSnapshot(
   server: ReturnType<typeof mapProtoServerToRest>,
 ): ReturnType<typeof mapProtoServerToRest> {
-  // Proto ServerStatus has no PROVISIONING; create/update snapshots collapse it to STARTING.
+  // Proto ServerStatus has no PROVISIONING; initial serverCreated snapshots collapse it to STARTING.
   if (server.status !== 'starting') {
     return server
   }
   return { ...server, status: 'provisioning', liveStatus: 'provisioning' }
+}
+
+function findNodeMatchingHardware(
+  nodes: NodeCardApiData[] | undefined,
+  targetHostname: string | undefined,
+): NodeCardApiData | undefined {
+  if (!Array.isArray(nodes) || nodes.length === 0) return undefined
+  const normalizedHost = targetHostname?.trim().toLowerCase()
+  if (normalizedHost) {
+    return nodes.find(
+      (node) =>
+        node.hostname?.trim().toLowerCase() === normalizedHost ||
+        node.hardware?.system?.hostname?.trim().toLowerCase() === normalizedHost ||
+        node.name?.trim().toLowerCase() === normalizedHost,
+    )
+  }
+  return nodes.length === 1 ? nodes[0] : undefined
 }
 
 export function useDashboardPanelSync(enabled = true): void {
@@ -134,32 +151,18 @@ export function useDashboardPanelSync(enabled = true): void {
       },
       onServerUpdated: (server) => {
         const rest = mapProtoServerToRest(server)
+        const normalized = normalizeServerFromApi(rest as unknown as CloudServer)
         let previousMembership: NormalizedServer<CloudServer> | undefined
-        let nextNormalized: NormalizedServer<CloudServer> | undefined
         queryClient.setQueryData<NormalizedServer<CloudServer>[]>(['servers'], (current) => {
           previousMembership = current?.find((item) => item.id === rest.id)
-          const snapshot =
-            previousMembership?.statusRaw === 'provisioning'
-              ? restoreProvisioningSnapshot(rest)
-              : rest
-          nextNormalized = normalizeServerFromApi(snapshot as unknown as CloudServer)
-          return upsertServerInList(current, nextNormalized)
+          return upsertServerInList(current, normalized)
         })
-        if (nextNormalized) {
-          queryClient.setQueryData<RestServerGroup[]>(['groups'], (current) =>
-            syncGroupMembershipOnServerChange(current, previousMembership, nextNormalized),
-          )
-        }
+        queryClient.setQueryData<RestServerGroup[]>(['groups'], (current) =>
+          syncGroupMembershipOnServerChange(current, previousMembership, normalized),
+        )
         queryClient.setQueryData<NormalizedServer<CloudServer> | undefined>(
           ['server', rest.id],
-          (current) => {
-            const snapshot =
-              current?.statusRaw === 'provisioning' ? restoreProvisioningSnapshot(rest) : rest
-            return mergeServerDetail(
-              current,
-              normalizeServerFromApi(snapshot as unknown as CloudServer),
-            )
-          },
+          (current) => mergeServerDetail(current, normalized),
         )
       },
       onServerDeleted: (serverId) => {
@@ -249,8 +252,16 @@ export function useDashboardPanelSync(enabled = true): void {
           ...(hardware ? { hardware } : {}),
         })
       },
-      onNodeHardware: () => {
-        void queryClient.invalidateQueries({ queryKey: ['nodes'] })
+      onNodeHardware: (protoHardware) => {
+        const hardware = mapProtoHardwareToRest(protoHardware)
+        if (!hardware) return
+        const cachedNodes = queryClient.getQueryData<NodeCardApiData[]>(['nodes'])
+        const matched = findNodeMatchingHardware(cachedNodes, hardware.system?.hostname)
+        if (!matched) return
+        patchDashboardNodeLiveFields(queryClient, matched.id, {
+          hardware,
+          hardwareUpdatedAt: hardware.detectedAt ?? new Date().toISOString(),
+        })
       },
     },
   )

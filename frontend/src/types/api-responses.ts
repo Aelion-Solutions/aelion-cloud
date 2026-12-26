@@ -300,6 +300,30 @@ export interface NodeMetricsResponse {
   points: NodeMetricPoint[]
 }
 
+export interface FleetMetricPoint {
+  timestamp: string
+  totalPlayers: number
+  runningServers: number
+  totalCpuPercent: number
+  avgCpuPercent: number
+  totalMemoryBytes: number
+  totalMemoryCapacityBytes: number
+  avgTps?: number | null
+  avgMspt?: number | null
+}
+
+export interface FleetMetricsResponse {
+  range: MetricsRange
+  resolution: '1m' | '1h'
+  points: FleetMetricPoint[]
+}
+
+export interface SystemHaStatus {
+  enabled: boolean
+  instanceId: string
+  activeLocks: string[]
+}
+
 // --- F3: Scheduled Tasks / Cron Engine ---
 
 export type ScheduleTargetType = 'server' | 'group' | 'tag' | 'fleet'

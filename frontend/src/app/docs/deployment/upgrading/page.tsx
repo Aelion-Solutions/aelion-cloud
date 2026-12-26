@@ -198,10 +198,48 @@ sudo /opt/aelion/bin/daemonctl upgrade --channel rc --no-restart`}
         </CardContent>
       </Card>
 
+      {/* Remote Fleet Updates via Panel UI & API */}
+      <Card className="border-border bg-card">
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <ArrowUpCircle className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+            <CardTitle className="text-foreground">4. Remote Fleet Updates (Panel UI &amp; API)</CardTitle>
+          </div>
+          <CardDescription>
+            Check versions and trigger signed panel and node daemon upgrades directly from Admin → Updates
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Superadmins with <code className="bg-muted text-foreground px-1 rounded">system.update</code>{' '}
+            can orchestrate fleet-wide updates without SSH access. Navigate to{' '}
+            <strong className="text-foreground">Admin → Updates</strong> to view current vs. latest
+            versions across the panel and every connected node, dry-run releases, or trigger node
+            updates with optional automatic cordon-and-drain (<code className="bg-muted text-foreground px-1 rounded">drainFirst: true</code>).
+          </p>
+          <DocsCode
+            lang="bash"
+            code={`# Inspect panel and node update availability
+curl -H "Authorization: Bearer <TOKEN>" \\
+  "https://panel.example.com/api/system/update-status?channel=stable"
+
+# Trigger a panel self-upgrade (supports dryRun: true)
+curl -X POST -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \\
+  -d '{"channel":"stable","dryRun":true}' \\
+  "https://panel.example.com/api/system/update"
+
+# Trigger a remote daemon upgrade on a node with automatic drain first
+curl -X POST -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \\
+  -d '{"channel":"stable","drainFirst":true}' \\
+  "https://panel.example.com/api/nodes/<node-id>/update"`}
+          />
+        </CardContent>
+      </Card>
+
       {/* Official install.sh Script */}
       <Card className="border-border bg-card">
         <CardHeader>
-          <CardTitle className="text-foreground">4. Official Installer &amp; Upgrader Script (install.sh)</CardTitle>
+          <CardTitle className="text-foreground">5. Official Installer &amp; Upgrader Script (install.sh)</CardTitle>
           <CardDescription>
             Automated installation and upgrades on Linux hosts (including Rocky Linux / RHEL with SELinux)
           </CardDescription>
@@ -243,7 +281,7 @@ sudo restorecon -Rv /opt/aelion/bin`}
         <CardHeader>
           <div className="flex items-center gap-2">
             <Container className="h-5 w-5 text-muted-foreground" />
-            <CardTitle className="text-foreground">5. Docker Compose Upgrade &amp; Provenance Verification</CardTitle>
+            <CardTitle className="text-foreground">6. Docker Compose Upgrade &amp; Provenance Verification</CardTitle>
           </div>
           <CardDescription>
             Verify published GHCR image provenance with Sigstore / Cosign or GitHub CLI before pulling
@@ -287,7 +325,7 @@ docker compose -f docker/docker-compose.prod.yml ps`}
         <CardHeader>
           <div className="flex items-center gap-2">
             <RotateCcw className="h-5 w-5 text-foreground/90" />
-            <CardTitle className="text-foreground">6. Manual Rollback</CardTitle>
+            <CardTitle className="text-foreground">7. Manual Rollback</CardTitle>
           </div>
           <CardDescription>
             Restore the preserved .bak binary and PostgreSQL dump if you ever need to downgrade manually

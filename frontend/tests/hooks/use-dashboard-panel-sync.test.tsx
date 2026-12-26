@@ -5,6 +5,8 @@ import type { ReactNode } from 'react'
 import { create } from '@bufbuild/protobuf'
 import { timestampFromDate } from '@bufbuild/protobuf/wkt'
 import {
+  CpuInfoSchema,
+  DetectedHardwareSchema,
   NodeLiveStatus,
   NodeResourcesSchema,
   NodeSchema,
@@ -12,6 +14,7 @@ import {
   ServerSchema,
   ServerStatus,
   ServerType,
+  SystemInfoSchema,
   type RestServerGroup,
 } from '@aelion/shared'
 import type { NodeCardApiData } from '@/types/api-responses'
@@ -60,7 +63,7 @@ describe('useDashboardPanelSync', () => {
     return renderHook(() => useDashboardPanelSync(true), { wrapper })
   }
 
-  it('syncs server create/update/status/delete events and preserves provisioning state', () => {
+  it('syncs server create/update/status/delete events across PROVISIONING -> STARTING -> RUNNING', () => {
     queryClient.setQueryData<RestServerGroup[]>(['groups'], [
       {
         id: 'grp-1',
@@ -79,7 +82,7 @@ describe('useDashboardPanelSync', () => {
     handlers.onConnect?.()
     expect(invalidateSpy).toHaveBeenCalled()
 
-    // Server created in STARTING collapses to provisioning snapshot
+    // Server created in STARTING starts in provisioning snapshot
     const createdProto = create(ServerSchema, {
       id: 'srv-1',
       name: 'Lobby-1',
@@ -98,7 +101,7 @@ describe('useDashboardPanelSync', () => {
     const groupsAfterCreate = queryClient.getQueryData<RestServerGroup[]>(['groups'])
     expect(groupsAfterCreate?.[0]?.servers).toContain('srv-1')
 
-    // Server update while provisioning keeps provisioning if proto still reports STARTING
+    // Subsequent onServerUpdated with STARTING displays real STARTING transition (does not snap back to provisioning)
     queryClient.setQueryData(['server', 'srv-1'], serversAfterCreate?.[0])
     handlers.onServerUpdated?.(
       create(ServerSchema, {
@@ -108,8 +111,11 @@ describe('useDashboardPanelSync', () => {
       }),
     )
     expect(
+      queryClient.getQueryData<Array<{ name: string; statusRaw: string }>>(['servers'])?.[0],
+    ).toMatchObject({ name: 'Lobby-1-renamed', statusRaw: 'starting' })
+    expect(
       queryClient.getQueryData<{ name: string; statusRaw: string }>(['server', 'srv-1']),
-    ).toMatchObject({ name: 'Lobby-1-renamed', statusRaw: 'provisioning' })
+    ).toMatchObject({ name: 'Lobby-1-renamed', statusRaw: 'starting' })
 
     // Live status patch updates server to RUNNING
     handlers.onServerStatus?.({ serverId: 'srv-1', status: ServerStatus.RUNNING })
@@ -178,8 +184,32 @@ describe('useDashboardPanelSync', () => {
     expect(queryClient.getQueryData<NodeCardApiData>(['node', 'node-1'])?.isConnected).toBe(false)
 
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+    const detectedHw = create(DetectedHardwareSchema, {
+      cpu: create(CpuInfoSchema, { model: 'AMD EPYC 9354', cores: 32, threads: 64, speed: 3250 }),
+      system: create(SystemInfoSchema, {
+        os: 'Linux',
+        hostname: 'edge-1.example.test',
+        uptime: 12345,
+      }),
+      detectedAt: '2026-06-24T12:05:00.000Z',
+    })
+    handlers.onNodeHardware?.(detectedHw)
+    expect(invalidateSpy).not.toHaveBeenCalled()
+    expect(queryClient.getQueryData<NodeCardApiData[]>(['nodes'])?.[0]?.hardware?.cpu?.model).toBe(
+      'AMD EPYC 9354',
+    )
+    expect(queryClient.getQueryData<NodeCardApiData>(['node', 'node-1'])?.hardwareUpdatedAt).toBe(
+      '2026-06-24T12:05:00.000Z',
+    )
+
+    // Undefined or unmatched hardware event never invalidates the nodes query
     handlers.onNodeHardware?.()
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes'] })
+    handlers.onNodeHardware?.(
+      create(DetectedHardwareSchema, {
+        system: create(SystemInfoSchema, { hostname: 'unknown-host.example.test' }),
+      }),
+    )
+    expect(invalidateSpy).not.toHaveBeenCalled()
   })
 
   it('preserves cached CPU and disk allocations when heartbeat omits them or sends daemon zeroes', () => {

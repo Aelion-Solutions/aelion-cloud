@@ -33,7 +33,8 @@ import {
   Shield,
   Lock,
 } from 'lucide-react'
-import { useSystemHealth, useDatabaseInfo } from './hooks'
+import { useSystemHealth, useSystemHaStatus, useDatabaseInfo } from './hooks'
+import { HighAvailabilityCard } from './ha-status-card'
 
 function isPublicIP(ip: string): boolean {
   const privateRanges = [
@@ -199,6 +200,7 @@ function PublicIPWarning({ networkInterfaces, isLoading, isBackendOffline }: Pub
 export function OverviewTab({ enabled }: OverviewTabProps) {
   const [hasMounted, setHasMounted] = useState(false)
   const { data: health, isLoading: healthLoading, isError: healthError, error: healthErrorData, refetch: refetchHealth } = useSystemHealth(enabled)
+  const { data: systemHa, refetch: refetchHa } = useSystemHaStatus(enabled)
   const { data: dbInfo, isLoading: dbLoading, isError: dbError, refetch: refetchDb } = useDatabaseInfo(enabled)
 
   useEffect(() => {
@@ -206,8 +208,10 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
   }, [])
 
   const refreshAll = useCallback(async () => {
-    await Promise.all([refetchHealth(), refetchDb()])
-  }, [refetchHealth, refetchDb])
+    await Promise.all([refetchHealth(), refetchHa(), refetchDb()])
+  }, [refetchHealth, refetchHa, refetchDb])
+
+  const haStatus = systemHa ?? health?.ha ?? null
 
   const isLoading = healthLoading || dbLoading
   const showLoading = !hasMounted || isLoading
@@ -609,6 +613,12 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
           </PanelBody>
         </PanelShell>
       </div>
+
+      <HighAvailabilityCard
+        ha={haStatus}
+        isLoading={showLoading}
+        isBackendOffline={!!isBackendOffline}
+      />
     </div>
   )
 }

@@ -27,6 +27,7 @@ import {
   type ServerGroup as ProtoServerGroup,
   type Node as ProtoNode,
   type NodeHeartbeat as ProtoNodeHeartbeat,
+  type DetectedHardware as ProtoDetectedHardware,
 } from '@aelion/shared'
 import {
   type JobStatus,
@@ -121,7 +122,7 @@ export interface PanelSubscriptionCallbacks {
   onJobUpdated?: (job: PanelJobUpdate) => void
   onNodeStatus?: (data: { nodeId: string; status: NodeLiveStatus }) => void
   onNodeHeartbeat?: (heartbeat: ProtoNodeHeartbeat) => void
-  onNodeHardware?: () => void
+  onNodeHardware?: (hardware?: ProtoDetectedHardware) => void
   onNodeConnected?: (nodeId: string) => void
   onNodeDisconnected?: (nodeId: string) => void
   onNodeRegistered?: (data: { nodeId: string }) => void
@@ -366,7 +367,7 @@ function demuxPanelEvent(event: PanelEvent, callbacks: PanelSubscriptionCallback
       callbacks.onNodeHeartbeat?.(panelEvent.value)
       break
     case 'nodeHardware':
-      callbacks.onNodeHardware?.()
+      callbacks.onNodeHardware?.(panelEvent.value)
       break
     case 'nodeConnected':
       callbacks.onNodeConnected?.(panelEvent.value)

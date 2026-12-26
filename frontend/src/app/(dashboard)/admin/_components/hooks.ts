@@ -12,6 +12,7 @@ import type {
   NodeAuthSettings,
   DatabaseInfo,
   SystemHealth,
+  SystemHaStatus,
 } from './types'
 import { normalizeServerDefaultSettings } from './types'
 
@@ -156,6 +157,42 @@ export function useSystemHealth(enabled: boolean) {
     enabled,
     refetchInterval: 30000, // Refresh every 30 seconds
     retry: 1, // Only retry once on failure
+  })
+}
+
+function parseSystemHaStatus(payload: unknown): SystemHaStatus | null {
+  if (!payload || typeof payload !== 'object') return null
+  const record = payload as Record<string, unknown>
+  const candidate =
+    (record.ha && typeof record.ha === 'object' ? record.ha : null) as Record<
+      string,
+      unknown
+    > | null
+  if (!candidate || typeof candidate.enabled !== 'boolean') return null
+  return {
+    enabled: candidate.enabled,
+    instanceId: typeof candidate.instanceId === 'string' ? candidate.instanceId : '',
+    activeLocks: Array.isArray(candidate.activeLocks)
+      ? candidate.activeLocks.filter((lock): lock is string => typeof lock === 'string')
+      : [],
+  }
+}
+
+// Multi-panel HA status from GET /api/system/health (gracefully degrades when absent)
+export function useSystemHaStatus(enabled: boolean) {
+  return useQuery({
+    queryKey: ['system-ha-health'],
+    queryFn: async (): Promise<SystemHaStatus | null> => {
+      try {
+        const response = await api.get('/api/system/health')
+        return parseSystemHaStatus(response.data?.data ?? response.data)
+      } catch {
+        return null
+      }
+    },
+    enabled,
+    refetchInterval: 30000,
+    retry: false,
   })
 }
 

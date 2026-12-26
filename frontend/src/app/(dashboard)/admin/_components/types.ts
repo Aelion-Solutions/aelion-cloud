@@ -19,6 +19,7 @@ import type {
   NodeAuthSettings,
   DatabaseInfo,
 } from '@/types/admin-settings'
+import type { SystemHaStatus } from '@/types/api-responses'
 
 export type { 
   BrandingSettings,
@@ -28,6 +29,7 @@ export type {
   NodeAuthSettings,
   DatabaseInfo,
   StatusIssue,
+  SystemHaStatus,
 }
 
 export interface SystemHealth extends SharedSystemHealth {
@@ -45,6 +47,7 @@ export interface SystemHealth extends SharedSystemHealth {
   totalNodes: number
   activeServers: number
   totalServers: number
+  ha?: SystemHaStatus | null
 }
 
 export const DEFAULT_BRANDING: BrandingSettings = {

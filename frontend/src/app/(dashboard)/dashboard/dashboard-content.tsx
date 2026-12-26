@@ -53,6 +53,8 @@ import {
 } from './dashboard-helpers'
 import { DashboardServerRow } from './dashboard-server-row'
 import { DashboardSecondaryColumn } from './dashboard-secondary-column'
+import { FleetMetricsPanel } from './fleet-metrics-panel'
+import { IncidentStrip } from './incident-strip'
 import { useDashboardData } from './use-dashboard-data'
 
 export default function DashboardContent() {
@@ -66,11 +68,13 @@ export default function DashboardContent() {
     canReadNodes: hasPermission(user, 'nodes.read'),
     canCreateNodes: hasPermission(user, 'nodes.create'),
     canReadGroups: hasPermission(user, 'server_groups.read'),
+    canUpdateGroups: hasPermission(user, 'server_groups.update'),
     canReadTemplates: hasPermission(user, 'templates.read'),
     canCreateTemplates: hasPermission(user, 'templates.create'),
     canReadUsers: hasPermission(user, 'users.read'),
     canReadJobs: hasPermission(user, 'jobs.read'),
     canReadAudit: hasPermission(user, 'logs.audit'),
+    canReadPlugins: hasPermission(user, 'settings.read') || hasPermission(user, 'settings.update'),
   }
 
   const {
@@ -79,11 +83,13 @@ export default function DashboardContent() {
     canReadNodes,
     canCreateNodes,
     canReadGroups,
+    canUpdateGroups,
     canReadTemplates,
     canCreateTemplates,
     canReadUsers,
     canReadJobs,
     canReadAudit,
+    canReadPlugins,
   } = permissions
 
   const {
@@ -270,6 +276,17 @@ export default function DashboardContent() {
         />
       )}
 
+      <IncidentStrip
+        nodes={nodes}
+        groups={groups}
+        servers={servers}
+        canReadNodes={canReadNodes}
+        canReadGroups={canReadGroups}
+        canUpdateGroups={canUpdateGroups}
+        canReadServers={canReadServers}
+        canReadPlugins={canReadPlugins}
+      />
+
       <div className="grid items-start gap-4 lg:grid-cols-12">
         {/* Main column */}
         <div className="space-y-4 lg:col-span-8">
@@ -289,6 +306,8 @@ export default function DashboardContent() {
               <NeedsAttentionList items={attentionItems} />
             )}
           </SectionShell>
+
+          <FleetMetricsPanel enabled={canReadServers || canReadNodes} />
 
           {canReadServers && (
             <SectionShell

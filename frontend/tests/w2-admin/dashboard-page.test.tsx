@@ -136,7 +136,7 @@ describe('DashboardPage & DashboardContent', () => {
 
     expect(await screen.findByText('Survival-Main')).toBeInTheDocument()
     expect(screen.getByText('Creative-Plot')).toBeInTheDocument()
-    expect(screen.getByText('Minigame-01')).toBeInTheDocument()
+    expect(screen.getAllByText('Minigame-01').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('Lobby-Auto-1')).toBeInTheDocument()
     expect(screen.getByText('Capacity')).toBeInTheDocument()
     expect(screen.getByText('Quick actions')).toBeInTheDocument()

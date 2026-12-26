@@ -151,6 +151,42 @@ export default function AutoScalingPage() {
 
       <Card className="border-border bg-card">
         <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-foreground">
+            <Layers className="h-5 w-5 text-muted-foreground" />
+            Gradual template rollouts &amp; heal circuit breaker
+          </CardTitle>
+          <CardDescription className="text-muted-foreground">
+            Zero-downtime template updates and crash-loop protection
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4 text-sm text-muted-foreground">
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="p-4 rounded-lg bg-muted/50 border border-border">
+              <p className="font-medium text-foreground mb-1.5">Gradual &amp; cancellable rollouts</p>
+              <p>
+                When a group&apos;s template changes, launch a <strong className="text-foreground">Gradual Rollout</strong>{' '}
+                to replace instances in waves as players drain instead of restarting the entire pool
+                at once. You can halt an in-progress rollout anytime via{' '}
+                <code className="bg-muted text-foreground px-1 rounded">POST /api/groups/:id/template-rollout/cancel</code>{' '}
+                or the Cancel Rollout control on the Groups page.
+              </p>
+            </div>
+            <div className="p-4 rounded-lg bg-muted/50 border border-border">
+              <p className="font-medium text-foreground mb-1.5">Heal circuit breaker</p>
+              <p>
+                If newly provisioned instances crash repeatedly (for example due to a broken plugin
+                config), the autoscaler trips the group&apos;s <strong className="text-foreground">heal circuit breaker</strong>{' '}
+                to prevent infinite replacement loops. After fixing the template, clear the breaker
+                from the Dashboard incident strip, the Groups page, or{' '}
+                <code className="bg-muted text-foreground px-1 rounded">POST /api/groups/:id/heal-circuit/reset</code>.
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border-border bg-card">
+        <CardHeader>
           <CardTitle className="text-foreground">Example configuration shape</CardTitle>
           <CardDescription className="text-muted-foreground">Representative group scaling fields</CardDescription>
         </CardHeader>
