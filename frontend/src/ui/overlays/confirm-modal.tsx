@@ -56,6 +56,7 @@ export function ConfirmModal({
       open={open}
       onOpenChange={onOpenChange}
       size="sm"
+      role="alertdialog"
       title={title}
       onOpenAutoFocus={handleOpenAutoFocus}
       icon={

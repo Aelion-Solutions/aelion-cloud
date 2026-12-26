@@ -3,15 +3,20 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ApiResponse } from '@aelion/shared'
-import { JobStatus } from '@aelion/shared'
+import { formatRelativeTime, JobStatus } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { useJob } from '@/hooks/use-job'
 import { openJobsDrawer } from '@/lib/jobs-ui'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { AlertCircle, CheckCircle, Clock, RefreshCw, AlertTriangle, CloudUpload, Boxes, Loader2 } from 'lucide-react'
-import { formatRelativeTime } from '@aelion/shared'
+import { ActionButton, EmptyView, InlineNotice, StatusMark, VantageModal } from '@/ui'
+import {
+  AlertCircle,
+  AlertTriangle,
+  Boxes,
+  CheckCircle,
+  Clock,
+  CloudUpload,
+  RefreshCw,
+} from 'lucide-react'
 import { toast } from 'sonner'
 
 interface TemplateSyncStatusItem {
@@ -44,7 +49,12 @@ export function TemplateSyncStatusDialog({
   const queryClient = useQueryClient()
   const [activeSyncJobId, setActiveSyncJobId] = useState<string | null>(null)
 
-  const { data: syncStatus, isLoading, refetch, isFetching } = useQuery<TemplateSyncStatusItem[]>({
+  const {
+    data: syncStatus,
+    isLoading,
+    refetch,
+    isFetching,
+  } = useQuery<TemplateSyncStatusItem[]>({
     queryKey: ['template-sync-status', templateId],
     queryFn: async () => {
       const response = await api.get(`/api/templates/${templateId}/sync-status`)
@@ -55,7 +65,10 @@ export function TemplateSyncStatusDialog({
   })
 
   const outdatedNodeIds = useMemo(
-    () => (syncStatus ?? []).filter((item) => isOutdatedStatus(item.status)).map((item) => item.nodeId),
+    () =>
+      (syncStatus ?? [])
+        .filter((item) => isOutdatedStatus(item.status))
+        .map((item) => item.nodeId),
     [syncStatus],
   )
 
@@ -77,9 +90,12 @@ export function TemplateSyncStatusDialog({
 
   const syncMutation = useMutation({
     mutationFn: async (nodeIds: string[]) => {
-      const response = await api.post<ApiResponse<{ jobId: string }>>(`/api/templates/${templateId}/sync`, {
-        nodeIds,
-      })
+      const response = await api.post<ApiResponse<{ jobId: string }>>(
+        `/api/templates/${templateId}/sync`,
+        {
+          nodeIds,
+        },
+      )
       return response.data.data
     },
     onSuccess: (data) => {
@@ -102,90 +118,177 @@ export function TemplateSyncStatusDialog({
   const getStatusIcon = (status: string) => {
     switch (status) {
       case 'synced':
-        return <CheckCircle className="h-4 w-4 text-success shrink-0" />
+        return (
+          <CheckCircle
+            size={15}
+            strokeWidth={1.5}
+            className="shrink-0 text-[var(--ae-status-live)]"
+            aria-hidden="true"
+          />
+        )
       case 'syncing':
-        return <Clock className="h-4 w-4 text-primary animate-spin shrink-0" />
+        return (
+          <Clock
+            size={15}
+            strokeWidth={1.5}
+            className="shrink-0 animate-spin text-[var(--ae-status-active)]"
+            aria-hidden="true"
+          />
+        )
       case 'outdated':
-        return <AlertTriangle className="h-4 w-4 text-warning shrink-0" />
+        return (
+          <AlertTriangle
+            size={15}
+            strokeWidth={1.5}
+            className="shrink-0 text-[var(--ae-status-warn)]"
+            aria-hidden="true"
+          />
+        )
       case 'error':
-        return <AlertCircle className="h-4 w-4 text-destructive shrink-0" />
+        return (
+          <AlertCircle
+            size={15}
+            strokeWidth={1.5}
+            className="shrink-0 text-[var(--ae-status-fault)]"
+            aria-hidden="true"
+          />
+        )
       default:
-        return <Clock className="h-4 w-4 text-muted-foreground shrink-0" />
+        return (
+          <Clock
+            size={15}
+            strokeWidth={1.5}
+            className="shrink-0 text-[var(--ae-text-muted)]"
+            aria-hidden="true"
+          />
+        )
     }
   }
 
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'synced':
-        return <Badge className="bg-success/10 text-success border-success/20">Synced</Badge>
+        return <StatusMark variant="tag" tone="live" label="Synced" />
       case 'syncing':
-        return <Badge className="bg-primary/10 text-primary border-primary/20">Syncing</Badge>
+        return <StatusMark variant="tag" tone="active" label="Syncing" />
       case 'outdated':
-        return <Badge className="bg-warning/10 text-warning border-warning/20">Outdated</Badge>
+        return <StatusMark variant="tag" tone="warn" label="Outdated" />
       case 'error':
-        return <Badge variant="destructive">Error</Badge>
+        return <StatusMark variant="tag" tone="fault" label="Error" />
       case 'pending':
-        return <Badge variant="outline">Pending</Badge>
+        return <StatusMark variant="tag" tone="neutral" label="Pending" />
       default:
-        return <Badge variant="outline">{status}</Badge>
+        return <StatusMark variant="tag" tone="neutral" label={status} />
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Template Sync Status</DialogTitle>
-          <DialogDescription>
-            Sync status for &quot;{templateName}&quot; across all nodes
-          </DialogDescription>
-        </DialogHeader>
-
-        {syncInFlight && (
-          <div className="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm">
-            <Loader2 className="h-4 w-4 animate-spin text-primary shrink-0" />
-            <span className="flex-1">Sync job in progress…</span>
-            <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={openJobsDrawer}>
-              <Boxes className="h-3.5 w-3.5 mr-1" />
-              Jobs drawer
-            </Button>
+    <VantageModal
+      open={open}
+      onOpenChange={onOpenChange}
+      size="lg"
+      title="Template Sync Status"
+      description={`Sync status for "${templateName}" across all nodes`}
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <ActionButton
+              variant="secondary"
+              size="sm"
+              onClick={() => void refetch()}
+              disabled={isLoading || isFetching}
+              leadingIcon={
+                <RefreshCw
+                  size={14}
+                  strokeWidth={1.5}
+                  className={isFetching ? 'animate-spin' : undefined}
+                />
+              }
+            >
+              Refresh
+            </ActionButton>
+            {outdatedNodeIds.length > 0 && (
+              <ActionButton
+                variant="primary"
+                size="sm"
+                disabled={syncInFlight}
+                onClick={() => syncMutation.mutate(outdatedNodeIds)}
+                leadingIcon={<CloudUpload size={14} strokeWidth={1.5} />}
+              >
+                Sync all outdated ({outdatedNodeIds.length})
+              </ActionButton>
+            )}
           </div>
+          <div className="flex items-center gap-2">
+            <ActionButton
+              variant="ghost"
+              size="sm"
+              onClick={openJobsDrawer}
+              leadingIcon={<Boxes size={14} strokeWidth={1.5} />}
+            >
+              Jobs
+            </ActionButton>
+            <ActionButton variant="secondary" size="sm" onClick={() => onOpenChange(false)}>
+              Close
+            </ActionButton>
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        {syncInFlight && (
+          <InlineNotice
+            tone="active"
+            title="Sync job in progress…"
+            action={
+              <ActionButton
+                variant="ghost"
+                size="sm"
+                leadingIcon={<Boxes size={14} strokeWidth={1.5} />}
+                onClick={openJobsDrawer}
+              >
+                Jobs drawer
+              </ActionButton>
+            }
+          />
         )}
 
-        <div className="max-h-[50vh] overflow-y-auto rounded-md border">
-          {isLoading ? (
-            <div className="flex items-center justify-center py-8">
-              <Clock className="h-5 w-5 animate-spin text-muted-foreground mr-2" />
-              <span className="text-muted-foreground">Loading sync status…</span>
-            </div>
-          ) : !syncStatus || syncStatus.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
-              <AlertCircle className="h-8 w-8 mb-2" />
-              <p>No nodes available</p>
-            </div>
-          ) : (
-            <table className="w-full text-sm">
-              <thead className="bg-muted/50 sticky top-0">
-                <tr className="text-left text-xs text-muted-foreground">
+        {isLoading ? (
+          <div className="flex items-center justify-center rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] py-10 text-[0.875rem] text-[var(--ae-text-muted)]">
+            <Clock size={16} strokeWidth={1.5} className="mr-2 animate-spin" aria-hidden="true" />
+            Loading sync status…
+          </div>
+        ) : !syncStatus || syncStatus.length === 0 ? (
+          <EmptyView icon={AlertCircle} title="No nodes available" />
+        ) : (
+          <div className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+            <table className="w-full text-[0.875rem]">
+              <thead className="sticky top-0 bg-[var(--ae-bg-recessed)]">
+                <tr className="text-left text-[0.75rem] text-[var(--ae-text-muted)]">
                   <th className="px-3 py-2 font-medium">Node</th>
                   <th className="px-3 py-2 font-medium">Status</th>
-                  <th className="px-3 py-2 font-medium hidden sm:table-cell">Last synced</th>
-                  <th className="px-3 py-2 font-medium text-right">Action</th>
+                  <th className="hidden px-3 py-2 font-medium sm:table-cell">Last synced</th>
+                  <th className="px-3 py-2 text-right font-medium">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {syncStatus.map((item) => (
-                  <tr key={item.nodeId} className="border-t">
+                  <tr
+                    key={item.nodeId}
+                    className="border-t border-[var(--ae-border-subtle)] transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]"
+                  >
                     <td className="px-3 py-2.5">
                       <div className="flex items-center gap-2">
                         {getStatusIcon(item.status)}
                         <div className="min-w-0">
-                          <p className="font-medium truncate">{item.nodeName}</p>
+                          <p className="truncate font-medium text-[var(--ae-text-primary)]">
+                            {item.nodeName}
+                          </p>
                           {item.nodeStatus === 'offline' && (
-                            <p className="text-xs text-muted-foreground">Offline</p>
+                            <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Offline</p>
                           )}
                           {item.errorMessage && (
-                            <p className="text-xs text-destructive line-clamp-2 mt-0.5">
+                            <p className="mt-0.5 line-clamp-2 text-[0.75rem] text-[var(--ae-status-fault)]">
                               {item.errorMessage}
                             </p>
                           )}
@@ -193,63 +296,29 @@ export function TemplateSyncStatusDialog({
                       </div>
                     </td>
                     <td className="px-3 py-2.5">{getStatusBadge(item.status)}</td>
-                    <td className="px-3 py-2.5 hidden sm:table-cell text-muted-foreground text-xs">
-                      {item.syncedAt ? formatRelativeTime(new Date(item.syncedAt)) : '-'}
+                    <td className="hidden px-3 py-2.5 text-[0.75rem] tabular-nums text-[var(--ae-text-muted)] sm:table-cell">
+                      {item.syncedAt ? formatRelativeTime(new Date(item.syncedAt)) : '—'}
                     </td>
                     <td className="px-3 py-2.5 text-right">
                       {item.status !== 'synced' && (
-                        <Button
-                          variant="outline"
+                        <ActionButton
+                          variant="secondary"
                           size="sm"
-                          className="h-7 text-xs"
                           disabled={syncInFlight}
+                          leadingIcon={<CloudUpload size={14} strokeWidth={1.5} />}
                           onClick={() => syncMutation.mutate([item.nodeId])}
                         >
-                          <CloudUpload className="h-3.5 w-3.5 mr-1" />
                           Sync
-                        </Button>
+                        </ActionButton>
                       )}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => refetch()}
-              disabled={isLoading || isFetching}
-            >
-              <RefreshCw className={`h-4 w-4 mr-2 ${isFetching ? 'animate-spin' : ''}`} />
-              Refresh
-            </Button>
-            {outdatedNodeIds.length > 0 && (
-              <Button
-                size="sm"
-                disabled={syncInFlight}
-                onClick={() => syncMutation.mutate(outdatedNodeIds)}
-              >
-                <CloudUpload className="h-4 w-4 mr-2" />
-                Sync all outdated ({outdatedNodeIds.length})
-              </Button>
-            )}
           </div>
-          <div className="flex gap-2">
-            <Button variant="ghost" size="sm" onClick={openJobsDrawer}>
-              <Boxes className="h-4 w-4 mr-2" />
-              Jobs
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-              Close
-            </Button>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+        )}
+      </div>
+    </VantageModal>
   )
 }

@@ -3,16 +3,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { User } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { ConfirmModal } from '@/ui'
 import { toast } from 'sonner'
 
 interface DeleteUserDialogProps {
@@ -44,25 +35,25 @@ export function DeleteUserDialog({ user, open, onOpenChange }: DeleteUserDialogP
   })
 
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete User</AlertDialogTitle>
-          <AlertDialogDescription>
-            Are you sure you want to delete user <strong>{user?.username}</strong>? 
-            This action cannot be undone.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={() => deleteMutation.mutate()}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-          >
-            {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmModal
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Delete User"
+      description={
+        <>
+          Are you sure you want to delete user{' '}
+          <strong className="font-medium text-[var(--ae-text-primary)]">{user?.username}</strong>?
+          This action cannot be undone.
+        </>
+      }
+      confirmLabel="Delete"
+      destructive
+      loading={deleteMutation.isPending}
+      onConfirm={() => {
+        if (!deleteMutation.isPending) {
+          deleteMutation.mutate()
+        }
+      }}
+    />
   )
 }

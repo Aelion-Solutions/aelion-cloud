@@ -3,16 +3,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Node } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { ConfirmModal } from '@/ui'
 import { toast } from 'sonner'
 
 interface DeleteNodeDialogProps {
@@ -44,25 +35,25 @@ export function DeleteNodeDialog({ node, open, onOpenChange }: DeleteNodeDialogP
   })
 
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete Node</AlertDialogTitle>
-          <AlertDialogDescription>
-            Are you sure you want to delete <strong>{node?.name}</strong>? 
-            All servers on this node must be migrated or deleted first.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={() => deleteMutation.mutate()}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-          >
-            {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmModal
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Delete Node"
+      description={
+        <>
+          Are you sure you want to delete{' '}
+          <strong className="font-medium text-[var(--ae-text-primary)]">{node?.name}</strong>? All
+          servers on this node must be migrated or deleted first.
+        </>
+      }
+      confirmLabel="Delete"
+      destructive
+      loading={deleteMutation.isPending}
+      onConfirm={() => {
+        if (!deleteMutation.isPending) {
+          deleteMutation.mutate()
+        }
+      }}
+    />
   )
 }

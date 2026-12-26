@@ -4,30 +4,10 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Node } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from '@/components/ui/alert'
+import { formatDateTime } from '@/lib/format-date'
+import { ActionButton, Field, InlineNotice, VantageModal } from '@/ui'
 import { toast } from 'sonner'
-import { 
-  RotateCcw, 
-  AlertTriangle,
-  CheckCircle,
-  Shield,
-  Loader2,
-} from 'lucide-react'
+import { CheckCircle, RotateCcw, Shield } from 'lucide-react'
 import { RegistrationTokenPicker } from '@/components/registration-token-picker'
 
 interface NodeMigrationDialogProps {
@@ -46,7 +26,7 @@ export function NodeMigrationDialog({ node, open, onOpenChange }: NodeMigrationD
   const queryClient = useQueryClient()
   const [confirmation, setConfirmation] = useState('')
   const [migrationResult, setMigrationResult] = useState<MigrationResult | null>(null)
-  
+
   const expectedConfirmation = `migrate ${node.name}`
 
   const migrationMutation = useMutation({
@@ -65,7 +45,8 @@ export function NodeMigrationDialog({ node, open, onOpenChange }: NodeMigrationD
     },
   })
 
-  const isConfirmationValid = confirmation.trim().toLowerCase() === expectedConfirmation.toLowerCase()
+  const isConfirmationValid =
+    confirmation.trim().toLowerCase() === expectedConfirmation.toLowerCase()
 
   const handleMigrate = () => {
     if (!isConfirmationValid) {
@@ -82,106 +63,113 @@ export function NodeMigrationDialog({ node, open, onOpenChange }: NodeMigrationD
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="min-w-0 overflow-hidden sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <RotateCcw className="h-5 w-5" />
-            Machine Migration
-          </DialogTitle>
-          <DialogDescription>
-            Migrate the daemon to a new machine by revoking current registration.
-          </DialogDescription>
-        </DialogHeader>
-
-        {!migrationResult ? (
+    <VantageModal
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) handleClose()
+      }}
+      size="md"
+      title="Machine Migration"
+      icon={
+        <RotateCcw
+          size={18}
+          strokeWidth={1.5}
+          className="text-[var(--ae-text-secondary)]"
+          aria-hidden="true"
+        />
+      }
+      description="Migrate the daemon to a new machine by revoking current registration."
+      footer={
+        !migrationResult ? (
           <>
-            <Alert className="border-warning/30 bg-warning/10">
-              <AlertTriangle className="h-4 w-4 text-warning" />
-              <AlertTitle className="text-warning">Important</AlertTitle>
-              <AlertDescription className="text-sm">
-                Machine migration will invalidate the current daemon registration.
-                The daemon on the old machine will no longer be able to connect.
-                You will need to register the daemon again on the new machine.
-              </AlertDescription>
-            </Alert>
-
-            <div className="space-y-3">
-              <div className="space-y-2">
-                <Label htmlFor="confirmation">Confirmation</Label>
-                <p className="text-sm text-muted-foreground">
-                  To confirm migration, type <code className="px-1.5 py-0.5 rounded bg-muted font-mono text-sm">{expectedConfirmation}</code>
-                </p>
-                <Input
-                  id="confirmation"
-                  placeholder={expectedConfirmation}
-                  value={confirmation}
-                  onChange={(e) => setConfirmation(e.target.value)}
-                  className="font-mono"
-                />
-              </div>
-
-              <div className="rounded-lg bg-muted/50 p-4">
-                <h4 className="font-medium text-sm mb-2 flex items-center gap-2">
-                  <Shield className="h-4 w-4" />
-                  What happens during migration?
-                </h4>
-                <ul className="text-sm text-muted-foreground space-y-1">
-                  <li>• Current node registration is revoked</li>
-                  <li>• A new registration token is generated</li>
-                  <li>• You&apos;ll receive CLI instructions for the new machine</li>
-                  <li>• Existing server configurations are preserved</li>
-                </ul>
-              </div>
-            </div>
-
-            <DialogFooter>
-              <Button variant="outline" onClick={handleClose}>
-                Cancel
-              </Button>
-              <Button 
-                onClick={handleMigrate}
-                disabled={!isConfirmationValid || migrationMutation.isPending}
-              >
-                {migrationMutation.isPending ? (
-                  <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Initiating...
-                  </>
-                ) : (
-                  <>
-                    <RotateCcw className="h-4 w-4 mr-2" />
-                    Initiate Migration
-                  </>
-                )}
-              </Button>
-            </DialogFooter>
+            <ActionButton variant="secondary" onClick={handleClose}>
+              Cancel
+            </ActionButton>
+            <ActionButton
+              variant="primary"
+              onClick={handleMigrate}
+              loading={migrationMutation.isPending}
+              disabled={!isConfirmationValid}
+              leadingIcon={<RotateCcw size={16} strokeWidth={1.5} />}
+            >
+              {migrationMutation.isPending ? 'Initiating...' : 'Initiate Migration'}
+            </ActionButton>
           </>
         ) : (
-          <>
-            <Alert className="border-success/30 bg-success/10">
-              <CheckCircle className="h-4 w-4 text-success" />
-              <AlertTitle className="text-success">Migration Initiated</AlertTitle>
-              <AlertDescription className="text-sm">
-                Use the registration token below to set up the daemon on the new machine.
-              </AlertDescription>
-            </Alert>
+          <ActionButton variant="primary" onClick={handleClose}>
+            Done
+          </ActionButton>
+        )
+      }
+    >
+      {!migrationResult ? (
+        <div className="space-y-4">
+          <InlineNotice
+            tone="warn"
+            title="Important"
+            description="Machine migration will invalidate the current daemon registration. The daemon on the old machine will no longer be able to connect. You will need to register the daemon again on the new machine."
+          />
 
-            <div className="min-w-0 space-y-3">
-              <RegistrationTokenPicker token={migrationResult.token} />
-              <p className="text-xs text-muted-foreground">
-                Expires: {new Date(migrationResult.expiresAt).toLocaleString()}
+          <div className="space-y-2">
+            <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+              To confirm migration, type{' '}
+              <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-recessed)] px-1.5 py-0.5 font-mono text-[0.8125rem] text-[var(--ae-text-primary)]">
+                {expectedConfirmation}
+              </code>
+            </p>
+            <Field
+              id="confirmation"
+              label="Confirmation"
+              placeholder={expectedConfirmation}
+              value={confirmation}
+              onChange={(e) => setConfirmation(e.target.value)}
+              className="font-mono"
+            />
+          </div>
+
+          <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-4">
+            <h4 className="mb-2 flex items-center gap-2 text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+              <Shield
+                size={15}
+                strokeWidth={1.5}
+                className="text-[var(--ae-text-muted)]"
+                aria-hidden="true"
+              />
+              What happens during migration?
+            </h4>
+            <ul className="space-y-1 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+              <li>• Current node registration is revoked</li>
+              <li>• A new registration token is generated</li>
+              <li>• You&apos;ll receive CLI instructions for the new machine</li>
+              <li>• Existing server configurations are preserved</li>
+            </ul>
+          </div>
+        </div>
+      ) : (
+        <div className="min-w-0 space-y-4">
+          <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-status-live)] bg-[var(--ae-status-live-soft)] px-3 py-2.5 text-[0.8125rem] text-[var(--ae-status-live-soft-fg)]">
+            <CheckCircle
+              size={16}
+              strokeWidth={1.5}
+              className="mt-0.5 shrink-0"
+              aria-hidden="true"
+            />
+            <div>
+              <p className="font-medium leading-5">Migration Initiated</p>
+              <p className="mt-0.5 text-[0.75rem] leading-4 opacity-90">
+                Use the registration token below to set up the daemon on the new machine.
               </p>
             </div>
+          </div>
 
-            <DialogFooter>
-              <Button onClick={handleClose}>
-                Done
-              </Button>
-            </DialogFooter>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
+          <div className="min-w-0 space-y-3">
+            <RegistrationTokenPicker token={migrationResult.token} />
+            <p className="text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+              Expires: {formatDateTime(migrationResult.expiresAt)}
+            </p>
+          </div>
+        </div>
+      )}
+    </VantageModal>
   )
 }

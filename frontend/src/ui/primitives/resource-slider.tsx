@@ -144,7 +144,6 @@ export function ResourceSlider({
           max={safeMax}
           step={step}
           disabled={disabled}
-          aria-label={label}
           className="relative flex w-full touch-none select-none items-center"
         >
           <SliderPrimitive.Track className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-[var(--ae-bg-recessed)]">
@@ -156,7 +155,7 @@ export function ResourceSlider({
             />
           </SliderPrimitive.Track>
           <SliderPrimitive.Thumb
-            aria-label={label}
+            title={label}
             className={cn(
               'block h-4 w-4 rounded-full border border-[var(--ae-border-control)] bg-[var(--ae-bg-surface)] shadow-xs',
               'transition-[border-color,background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',

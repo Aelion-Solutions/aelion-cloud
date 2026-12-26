@@ -60,10 +60,9 @@ describe('TwoFactorSetupDialog', () => {
     expect(screen.getByText('••••••••••••••••')).toBeInTheDocument()
 
     // Toggle secret visibility & copy secret
-    const iconButtons = screen.getAllByRole('button').filter((b) => !b.textContent?.trim())
-    fireEvent.click(iconButtons[0])
+    fireEvent.click(screen.getByRole('button', { name: /Show setup secret/i }))
     expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeInTheDocument()
-    fireEvent.click(iconButtons[1])
+    fireEvent.click(screen.getByRole('button', { name: /Copy setup secret/i }))
     expect(writeText).toHaveBeenCalledWith('JBSWY3DPEHPK3PXP')
 
     // Enter wrong 6-digit code -> auto-submits and shows error
@@ -77,12 +76,12 @@ describe('TwoFactorSetupDialog', () => {
     expect(screen.getByText('CODE-1111')).toBeInTheDocument()
     expect(useAuthStore.getState().user?.twoFactorEnabled).toBe(true)
     expect(useAuthStore.getState().requiresTwoFactorSetup).toBe(false)
-    expect(toastMocks.success).toHaveBeenCalledWith('Two-factor authentication enabled!')
+    expect(toastMocks.success).toHaveBeenCalledWith('Two-factor authentication enabled')
 
     // Copy backup codes and close
     fireEvent.click(screen.getByRole('button', { name: /Copy All Codes/i }))
     expect(writeText).toHaveBeenCalledWith('CODE-1111\nCODE-2222')
-    expect(screen.getByText('Copied!')).toBeInTheDocument()
+    expect(screen.getByText('Copied')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Saved My Codes/i }))
     expect(onSuccess).toHaveBeenCalledTimes(1)

@@ -3,20 +3,13 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, getApiErrorMessage } from '@/lib/api'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
+import { ConfirmModal, InlineNotice, SwitchControl } from '@/ui'
 import { toast } from 'sonner'
-import { bulkSummaryToastLevel, formatBulkSummaryToast, type BulkSkip } from '@/lib/server-bulk-actions'
+import {
+  bulkSummaryToastLevel,
+  formatBulkSummaryToast,
+  type BulkSkip,
+} from '@/lib/server-bulk-actions'
 
 const PREVIEW_LIMIT = 8
 
@@ -85,79 +78,55 @@ export function BulkDeleteServersDialog({
   })
 
   return (
-    <AlertDialog
+    <ConfirmModal
       open={open}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) setForceDelete(false)
         onOpenChange(nextOpen)
       }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            Delete {servers.length} server{servers.length === 1 ? '' : 's'}
-          </AlertDialogTitle>
-          <AlertDialogDescription asChild>
-            <div className="space-y-2 text-sm text-muted-foreground">
-              <p>
-                This action cannot be undone. Group-managed servers are never included.
-              </p>
-              <ul className="list-disc pl-5 space-y-0.5">
-                {previewServers.map((server) => (
-                  <li key={server.id}>{server.name}</li>
-                ))}
-                {overflowCount > 0 && (
-                  <li key="__overflow">and {overflowCount} more</li>
-                )}
-              </ul>
-              {skipped.length > 0 && (
-                <p>
-                  {skipped.length} selected server{skipped.length === 1 ? '' : 's'} will be skipped
-                  (group-managed or ineligible).
-                </p>
-              )}
-            </div>
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <div className="space-y-3 rounded-md border p-3">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <Label htmlFor="force-delete-servers" className="text-sm font-medium">
-                Force delete
-              </Label>
-              <p className="text-xs text-muted-foreground">
-                If enabled, the backend will stop each server first and then delete it.
-              </p>
-            </div>
-            <Switch
-              id="force-delete-servers"
-              checked={forceDelete}
-              onCheckedChange={setForceDelete}
-              disabled={deleteMutation.isPending}
-              aria-label="Enable force delete"
+      title={`Delete ${servers.length} server${servers.length === 1 ? '' : 's'}`}
+      description={
+        <div className="space-y-2">
+          <p>This action cannot be undone. Group-managed servers are never included.</p>
+          <ul className="list-disc space-y-0.5 pl-5 font-mono text-[0.8125rem] text-[var(--ae-text-primary)]">
+            {previewServers.map((server) => (
+              <li key={server.id}>{server.name}</li>
+            ))}
+            {overflowCount > 0 ? (
+              <li key="__overflow" className="font-sans text-[var(--ae-text-muted)]">
+                and {overflowCount} more
+              </li>
+            ) : null}
+          </ul>
+          {skipped.length > 0 ? (
+            <InlineNotice
+              tone="warn"
+              title={`${skipped.length} selected server${skipped.length === 1 ? '' : 's'} will be skipped (group-managed or ineligible)`}
             />
-          </div>
+          ) : null}
         </div>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={deleteMutation.isPending}>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            disabled={deleteMutation.isPending || servers.length === 0}
-            onClick={(event) => {
-              event.preventDefault()
-              if (!deleteMutation.isPending && servers.length > 0) {
-                deleteMutation.mutate()
-              }
-            }}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-          >
-            {deleteMutation.isPending
-              ? 'Deleting...'
-              : forceDelete
-                ? `Force Delete ${servers.length}`
-                : `Delete ${servers.length}`}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      }
+      confirmLabel={forceDelete ? `Force Delete ${servers.length}` : `Delete ${servers.length}`}
+      destructive
+      loading={deleteMutation.isPending}
+      disabled={servers.length === 0}
+      onConfirm={() => {
+        if (!deleteMutation.isPending && servers.length > 0) {
+          deleteMutation.mutate()
+        }
+      }}
+    >
+      <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-3">
+        <SwitchControl
+          id="force-delete-servers"
+          label="Force delete"
+          description="If enabled, the backend will stop each server first and then delete it"
+          checked={forceDelete}
+          onCheckedChange={setForceDelete}
+          disabled={deleteMutation.isPending}
+          aria-label="Enable force delete"
+        />
+      </div>
+    </ConfirmModal>
   )
 }

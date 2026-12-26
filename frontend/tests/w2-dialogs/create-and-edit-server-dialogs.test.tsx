@@ -177,7 +177,7 @@ describe('CreateServerDialog', () => {
     await chooseSelectOption(screen.getByLabelText(/Proxy role/i), /lobby/i)
 
     // Adjust memory preset, max players preset, and lifecycle switches
-    fireEvent.click(screen.getByRole('button', { name: '4 GB' }))
+    fireEvent.click(screen.getByRole('button', { name: '4 GiB' }))
     fireEvent.click(screen.getByRole('button', { name: '50' }))
     fireEvent.click(screen.getByLabelText(/Start after provision/i))
     fireEvent.click(screen.getByLabelText(/Auto-start on daemon boot/i))
@@ -321,7 +321,7 @@ describe('EditServerDialog & EditServerFormFields', () => {
     // Change name, port, memory preset, and version
     fireEvent.change(screen.getByLabelText(/Server Name/i), { target: { value: 'Survival-02' } })
     fireEvent.change(screen.getByLabelText(/^Port$/i), { target: { value: '25580' } })
-    fireEvent.click(screen.getByRole('button', { name: '4 GB' }))
+    fireEvent.click(screen.getByRole('button', { name: '4 GiB' }))
 
     await chooseSelectOption(screen.getByLabelText(/^Version$/i), 'Paper 1.21.4')
     const startAfterCheck = await screen.findByLabelText(/Start after version change/i)

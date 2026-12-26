@@ -2,27 +2,23 @@
 
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import * as TabsPrimitive from '@radix-ui/react-tabs'
+import { formatMemory } from '@aelion/shared'
 import type { NodeApiResponse } from '@/types/api-responses'
 import { api, getApiErrorMessage } from '@/lib/api'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { cn } from '@/lib/utils'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Badge } from '@/components/ui/badge'
-import { Progress } from '@/components/ui/progress'
-import { Separator } from '@/components/ui/separator'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Switch } from '@/components/ui/switch'
-import { ResourceSlider, formatMemory } from '@/components/ui/resource-slider'
+  ActionButton,
+  Divider,
+  Field,
+  ProgressMeter,
+  ResourceSlider,
+  SwitchControl,
+  Tag,
+  VantageModal,
+} from '@/ui'
 import { toast } from 'sonner'
-import { Cpu, MemoryStick, HardDrive, Network, AlertCircle, Info } from 'lucide-react'
+import { AlertCircle, Cpu, HardDrive, Info, MemoryStick, Network } from 'lucide-react'
 
 type NodeResourcesDialogNode = NodeApiResponse
 
@@ -109,24 +105,45 @@ function getInitialNodeResourcesFormData(node: NodeResourcesDialogNode): NodeRes
   }
 }
 
+const TAB_TRIGGER_CLASS = cn(
+  'inline-flex h-8 flex-1 items-center justify-center rounded-[var(--ae-radius-sm)] px-3 text-[0.8125rem] font-medium text-[var(--ae-text-secondary)]',
+  'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+  'hover:text-[var(--ae-text-primary)]',
+  'data-[state=active]:bg-[var(--ae-bg-surface)] data-[state=active]:text-[var(--ae-text-primary)] data-[state=active]:shadow-xs',
+)
+
 export function NodeResourcesDialog({ node, open, onOpenChange }: NodeResourcesDialogProps) {
   const dialogKey = `${node.id}-${open ? 'open' : 'closed'}`
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <NodeResourcesDialogContent key={dialogKey} node={node} onOpenChange={onOpenChange} />
-    </Dialog>
+    <NodeResourcesDialogContent
+      key={dialogKey}
+      node={node}
+      open={open}
+      onOpenChange={onOpenChange}
+    />
   )
 }
 
-function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDialogProps, 'node' | 'onOpenChange'>) {
+function NodeResourcesDialogContent({ node, open, onOpenChange }: NodeResourcesDialogProps) {
   const queryClient = useQueryClient()
-  const [formData, setFormData] = useState<NodeResourcesFormData>(() => getInitialNodeResourcesFormData(node))
+  const [formData, setFormData] = useState<NodeResourcesFormData>(() =>
+    getInitialNodeResourcesFormData(node),
+  )
 
   const nodeResources = node.resources || { cpu: 0, memory: 0, disk: 0 }
-  const hardwareMemory = toPositiveFiniteNumber(node.hardware?.memory?.total, toFiniteNumber(nodeResources.memory, 0))
-  const hardwareCores = toPositiveFiniteNumber(node.hardware?.cpu?.cores, toFiniteNumber(nodeResources.cpu, 0))
-  const hardwareDisk = toPositiveFiniteNumber(node.hardware?.storage?.total, toFiniteNumber(nodeResources.disk, 0))
+  const hardwareMemory = toPositiveFiniteNumber(
+    node.hardware?.memory?.total,
+    toFiniteNumber(nodeResources.memory, 0),
+  )
+  const hardwareCores = toPositiveFiniteNumber(
+    node.hardware?.cpu?.cores,
+    toFiniteNumber(nodeResources.cpu, 0),
+  )
+  const hardwareDisk = toPositiveFiniteNumber(
+    node.hardware?.storage?.total,
+    toFiniteNumber(nodeResources.disk, 0),
+  )
 
   const reservedRam = toFiniteNumber(formData.reservedRam, 0)
   const reservedDisk = toFiniteNumber(formData.reservedDisk, 0)
@@ -136,20 +153,26 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
   const allocatableDiskCap = Math.max(0, hardwareDisk - reservedDisk)
   const allocatableCoresCap = Math.max(0, hardwareCores - reservedCores)
 
-  const effectiveMaxRam = formData.maxAllocatableRam > 0
-    ? toFiniteNumber(formData.maxAllocatableRam, allocatableRamCap)
-    : allocatableRamCap
-  const effectiveMaxDisk = formData.maxAllocatableDisk > 0
-    ? toFiniteNumber(formData.maxAllocatableDisk, allocatableDiskCap)
-    : allocatableDiskCap
-  const effectiveMaxCores = formData.maxAllocatableCores > 0
-    ? toFiniteNumber(formData.maxAllocatableCores, allocatableCoresCap)
-    : allocatableCoresCap
+  const effectiveMaxRam =
+    formData.maxAllocatableRam > 0
+      ? toFiniteNumber(formData.maxAllocatableRam, allocatableRamCap)
+      : allocatableRamCap
+  const effectiveMaxDisk =
+    formData.maxAllocatableDisk > 0
+      ? toFiniteNumber(formData.maxAllocatableDisk, allocatableDiskCap)
+      : allocatableDiskCap
+  const effectiveMaxCores =
+    formData.maxAllocatableCores > 0
+      ? toFiniteNumber(formData.maxAllocatableCores, allocatableCoresCap)
+      : allocatableCoresCap
 
   const allocatedRes = node.allocatedResources || { cpu: 0, memory: 0, disk: 0 }
-  const ramUtilization = effectiveMaxRam > 0 ? Math.min(100, (allocatedRes.memory / effectiveMaxRam) * 100) : 0
-  const diskUtilization = effectiveMaxDisk > 0 ? Math.min(100, (allocatedRes.disk / effectiveMaxDisk) * 100) : 0
-  const coresUtilization = effectiveMaxCores > 0 ? Math.min(100, (allocatedRes.cpu / effectiveMaxCores) * 100) : 0
+  const ramUtilization =
+    effectiveMaxRam > 0 ? Math.min(100, (allocatedRes.memory / effectiveMaxRam) * 100) : 0
+  const diskUtilization =
+    effectiveMaxDisk > 0 ? Math.min(100, (allocatedRes.disk / effectiveMaxDisk) * 100) : 0
+  const coresUtilization =
+    effectiveMaxCores > 0 ? Math.min(100, (allocatedRes.cpu / effectiveMaxCores) * 100) : 0
 
   const ramBounds = computeResourceSliderBounds({
     allocated: allocatedRes.memory,
@@ -231,272 +254,322 @@ function NodeResourcesDialogContent({ node, onOpenChange }: Pick<NodeResourcesDi
   }
 
   return (
-      <DialogContent className="sm:max-w-[600px]">
-        <form onSubmit={handleSubmit}>
-          <DialogHeader>
-            <DialogTitle>Resource Limits - {node.name}</DialogTitle>
-            <DialogDescription>
-              Configure how much of this node&apos;s hardware can be allocated to servers.
-            </DialogDescription>
-          </DialogHeader>
+    <VantageModal
+      open={open}
+      onOpenChange={onOpenChange}
+      size="md"
+      className="sm:max-w-[600px]"
+      title={`Resource Limits - ${node.name}`}
+      description="Configure how much of this node's hardware can be allocated to servers."
+      footer={
+        <>
+          <ActionButton type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+            Cancel
+          </ActionButton>
+          <ActionButton
+            type="submit"
+            form="node-resources-form"
+            variant="primary"
+            loading={updateMutation.isPending}
+            disabled={!canReduceAllocatable('ram')}
+          >
+            {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+          </ActionButton>
+        </>
+      }
+    >
+      <form id="node-resources-form" onSubmit={handleSubmit}>
+        <TabsPrimitive.Root defaultValue="limits" className="w-full">
+          <TabsPrimitive.List className="grid w-full grid-cols-3 gap-1 rounded-[var(--ae-radius-seg)] bg-[var(--ae-bg-recessed)] p-1">
+            <TabsPrimitive.Trigger value="limits" className={TAB_TRIGGER_CLASS}>
+              Resource Limits
+            </TabsPrimitive.Trigger>
+            <TabsPrimitive.Trigger value="reserves" className={TAB_TRIGGER_CLASS}>
+              System Reserves
+            </TabsPrimitive.Trigger>
+            <TabsPrimitive.Trigger value="network" className={TAB_TRIGGER_CLASS}>
+              Network
+            </TabsPrimitive.Trigger>
+          </TabsPrimitive.List>
 
-          <Tabs defaultValue="limits" className="mt-4">
-            <TabsList className="grid w-full grid-cols-3">
-              <TabsTrigger value="limits">Resource Limits</TabsTrigger>
-              <TabsTrigger value="reserves">System Reserves</TabsTrigger>
-              <TabsTrigger value="network">Network</TabsTrigger>
-            </TabsList>
+          <TabsPrimitive.Content value="limits" className="mt-4 space-y-4">
+            <div className="space-y-4 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-4">
+              <div className="flex items-center gap-2 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                <Info
+                  size={15}
+                  strokeWidth={1.5}
+                  className="shrink-0 text-[var(--ae-text-muted)]"
+                  aria-hidden="true"
+                />
+                <span>Maximum resources that can be allocated to servers on this node.</span>
+              </div>
 
-            <TabsContent value="limits" className="space-y-3 pt-4">
-              <div className="rounded-lg border p-4 bg-muted/30">
-                <div className="flex items-center gap-2 text-sm mb-3">
-                  <Info className="h-4 w-4 text-muted-foreground" />
-                  <span className="text-muted-foreground">
-                    Maximum resources that can be allocated to servers on this node.
-                  </span>
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <MemoryStick
+                        size={15}
+                        strokeWidth={1.5}
+                        className="text-[var(--ae-accent)]"
+                        aria-hidden="true"
+                      />
+                      <span className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                        Max Allocatable RAM
+                      </span>
+                    </div>
+                    <span className="text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                      {formatMemory(allocatedRes.memory)} used of {formatMemory(effectiveMaxRam)}
+                    </span>
+                  </div>
+                  <ResourceSlider
+                    label="Max RAM"
+                    min={ramBounds.min}
+                    max={ramBounds.max}
+                    value={effectiveMaxRam}
+                    onChange={(value) => setFormData({ ...formData, maxAllocatableRam: value })}
+                    formatValue={formatMemory}
+                    unit="MB"
+                    showAvailable={allocatableRamCap > 0 && ramBounds.max > allocatableRamCap}
+                    available={allocatableRamCap}
+                  />
+                  <ProgressMeter value={ramUtilization} size="sm" />
+                  {!canReduceAllocatable('ram') && (
+                    <p className="flex items-center gap-1 text-[0.75rem] font-medium text-[var(--ae-status-fault)]">
+                      <AlertCircle size={12} strokeWidth={1.5} aria-hidden="true" />
+                      Cannot set below currently allocated amount
+                    </p>
+                  )}
                 </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <HardDrive
+                        size={15}
+                        strokeWidth={1.5}
+                        className="text-[var(--ae-status-active)]"
+                        aria-hidden="true"
+                      />
+                      <span className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                        Max Allocatable Disk
+                      </span>
+                    </div>
+                    <span className="text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                      {formatMemory(allocatedRes.disk)} used of {formatMemory(effectiveMaxDisk)}
+                    </span>
+                  </div>
+                  <ResourceSlider
+                    label="Max Disk"
+                    min={diskBounds.min}
+                    max={diskBounds.max}
+                    value={effectiveMaxDisk}
+                    onChange={(value) => setFormData({ ...formData, maxAllocatableDisk: value })}
+                    formatValue={formatMemory}
+                    unit="MB"
+                    showAvailable={allocatableDiskCap > 0 && diskBounds.max > allocatableDiskCap}
+                    available={allocatableDiskCap}
+                  />
+                  <ProgressMeter value={diskUtilization} size="sm" />
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Cpu
+                        size={15}
+                        strokeWidth={1.5}
+                        className="text-[var(--ae-status-live)]"
+                        aria-hidden="true"
+                      />
+                      <span className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                        Max Allocatable CPU Cores
+                      </span>
+                    </div>
+                    <span className="text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                      {allocatedRes.cpu.toFixed(1)} used of {effectiveMaxCores.toFixed(1)}
+                    </span>
+                  </div>
+                  <ResourceSlider
+                    label="Max CPU"
+                    min={coresBounds.min}
+                    max={coresBounds.max}
+                    value={effectiveMaxCores}
+                    onChange={(value) => setFormData({ ...formData, maxAllocatableCores: value })}
+                    formatValue={(v) => `${v.toFixed(1)} cores`}
+                    step={0.5}
+                    showAvailable={allocatableCoresCap > 0 && coresBounds.max > allocatableCoresCap}
+                    available={allocatableCoresCap}
+                  />
+                  <ProgressMeter value={coresUtilization} size="sm" />
+                </div>
+
+                <Divider />
 
                 <div className="space-y-3">
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <MemoryStick className="h-4 w-4 text-accent" />
-                        <Label>Max Allocatable RAM</Label>
-                      </div>
-                      <span className="text-sm text-muted-foreground">
-                        {formatMemory(allocatedRes.memory)} used of {formatMemory(effectiveMaxRam)}
-                      </span>
-                    </div>
-                    <ResourceSlider
-                      label="Max RAM"
-                      min={ramBounds.min}
-                      max={ramBounds.max}
-                      value={effectiveMaxRam}
-                      onChange={(value) => setFormData({ ...formData, maxAllocatableRam: value })}
-                      formatValue={formatMemory}
-                      unit="MB"
-                      showAvailable={allocatableRamCap > 0 && ramBounds.max > allocatableRamCap}
-                      available={allocatableRamCap}
-                    />
-                    <Progress value={ramUtilization} className="h-1.5" />
-                    {!canReduceAllocatable('ram') && (
-                      <p className="text-xs text-destructive flex items-center gap-1">
-                        <AlertCircle className="h-3 w-3" />
-                        Cannot set below currently allocated amount
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <HardDrive className="h-4 w-4 text-primary" />
-                        <Label>Max Allocatable Disk</Label>
-                      </div>
-                      <span className="text-sm text-muted-foreground">
-                        {formatMemory(allocatedRes.disk)} used of {formatMemory(effectiveMaxDisk)}
-                      </span>
-                    </div>
-                    <ResourceSlider
-                      label="Max Disk"
-                      min={diskBounds.min}
-                      max={diskBounds.max}
-                      value={effectiveMaxDisk}
-                      onChange={(value) => setFormData({ ...formData, maxAllocatableDisk: value })}
-                      formatValue={formatMemory}
-                      unit="MB"
-                      showAvailable={allocatableDiskCap > 0 && diskBounds.max > allocatableDiskCap}
-                      available={allocatableDiskCap}
-                    />
-                    <Progress value={diskUtilization} className="h-1.5" />
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Cpu className="h-4 w-4 text-success" />
-                        <Label>Max Allocatable CPU Cores</Label>
-                      </div>
-                      <span className="text-sm text-muted-foreground">
-                        {allocatedRes.cpu.toFixed(1)} used of {effectiveMaxCores.toFixed(1)}
-                      </span>
-                    </div>
-                    <ResourceSlider
-                      label="Max CPU"
-                      min={coresBounds.min}
-                      max={coresBounds.max}
-                      value={effectiveMaxCores}
-                      onChange={(value) => setFormData({ ...formData, maxAllocatableCores: value })}
-                      formatValue={(v) => `${v.toFixed(1)} cores`}
-                      step={0.5}
-                      showAvailable={allocatableCoresCap > 0 && coresBounds.max > allocatableCoresCap}
-                      available={allocatableCoresCap}
-                    />
-                    <Progress value={coresUtilization} className="h-1.5" />
-                  </div>
-
-                  <Separator />
-
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-4">
-                      <div className="space-y-1">
-                        <Label htmlFor="allowCpuOverallocation">Allow overallocating CPU cores</Label>
-                        <p className="text-xs text-muted-foreground">
-                          Book more cores than physical capacity. CPUs time-slice; enabled by default.
-                        </p>
-                      </div>
-                      <Switch
-                        id="allowCpuOverallocation"
-                        checked={formData.allowCpuOverallocation}
-                        onCheckedChange={(checked) => setFormData({ ...formData, allowCpuOverallocation: checked })}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-4">
-                      <div className="space-y-1">
-                        <Label htmlFor="allowMemoryOverallocation">Allow overallocating RAM</Label>
-                        <p className="text-xs text-muted-foreground">
-                          Book more RAM than capacity. Off by default to avoid host OOM.
-                        </p>
-                      </div>
-                      <Switch
-                        id="allowMemoryOverallocation"
-                        checked={formData.allowMemoryOverallocation}
-                        onCheckedChange={(checked) => setFormData({ ...formData, allowMemoryOverallocation: checked })}
-                      />
-                    </div>
-                  </div>
+                  <SwitchControl
+                    id="allowCpuOverallocation"
+                    label="Allow overallocating CPU cores"
+                    description="Book more cores than physical capacity. CPUs time-slice; enabled by default."
+                    checked={formData.allowCpuOverallocation}
+                    onCheckedChange={(checked) =>
+                      setFormData({ ...formData, allowCpuOverallocation: checked })
+                    }
+                  />
+                  <SwitchControl
+                    id="allowMemoryOverallocation"
+                    label="Allow overallocating RAM"
+                    description="Book more RAM than capacity. Off by default to avoid host OOM."
+                    checked={formData.allowMemoryOverallocation}
+                    onCheckedChange={(checked) =>
+                      setFormData({ ...formData, allowMemoryOverallocation: checked })
+                    }
+                  />
                 </div>
               </div>
-            </TabsContent>
+            </div>
+          </TabsPrimitive.Content>
 
-            <TabsContent value="reserves" className="space-y-3 pt-4">
-              <div className="rounded-lg border p-4 bg-muted/30">
-                <div className="flex items-center gap-2 text-sm mb-3">
-                  <Info className="h-4 w-4 text-muted-foreground" />
-                  <span className="text-muted-foreground">
-                    Resources reserved for the operating system and daemon. These are subtracted from allocatable limits.
-                  </span>
-                </div>
-
-                <div className="grid gap-3">
-                  <div className="grid gap-2">
-                    <Label htmlFor="reservedRam">Reserved RAM (MB)</Label>
-                    <Input
-                      id="reservedRam"
-                      type="number"
-                      min={256}
-                      max={8192}
-                      value={formData.reservedRam}
-                      onChange={(e) => setFormData({ ...formData, reservedRam: Number.parseInt(e.target.value, 10) || 1024 })}
-                    />
-                    <p className="text-xs text-muted-foreground">Recommended: 1024 MB (1 GB) minimum for OS</p>
-                  </div>
-
-                  <div className="grid gap-2">
-                    <Label htmlFor="reservedDisk">Reserved Disk (MB)</Label>
-                    <Input
-                      id="reservedDisk"
-                      type="number"
-                      min={1024}
-                      max={102400}
-                      value={formData.reservedDisk}
-                      onChange={(e) => setFormData({ ...formData, reservedDisk: Number.parseInt(e.target.value, 10) || 10240 })}
-                    />
-                    <p className="text-xs text-muted-foreground">Recommended: 10240 MB (10 GB) minimum for OS and daemon</p>
-                  </div>
-
-                  <div className="grid gap-2">
-                    <Label htmlFor="reservedCores">Reserved CPU Cores</Label>
-                    <Input
-                      id="reservedCores"
-                      type="number"
-                      min={0.5}
-                      max={4}
-                      step={0.5}
-                      value={formData.reservedCores}
-                      onChange={(e) => setFormData({ ...formData, reservedCores: Number.parseFloat(e.target.value) || 1 })}
-                    />
-                    <p className="text-xs text-muted-foreground">Recommended: 1 core minimum for OS operations</p>
-                  </div>
-                </div>
+          <TabsPrimitive.Content value="reserves" className="mt-4 space-y-4">
+            <div className="space-y-4 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-4">
+              <div className="flex items-center gap-2 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                <Info
+                  size={15}
+                  strokeWidth={1.5}
+                  className="shrink-0 text-[var(--ae-text-muted)]"
+                  aria-hidden="true"
+                />
+                <span>
+                  Resources reserved for the operating system and daemon. These are subtracted from
+                  allocatable limits.
+                </span>
               </div>
-            </TabsContent>
 
-            <TabsContent value="network" className="space-y-3 pt-4">
-              <div className="rounded-lg border p-4 bg-muted/30">
-                <div className="flex items-center gap-2 text-sm mb-3">
-                  <Network className="h-4 w-4 text-muted-foreground" />
-                  <span className="text-muted-foreground">
-                    Configure the port range available for Minecraft servers on this node.
-                  </span>
-                </div>
+              <div className="space-y-3">
+                <Field
+                  id="reservedRam"
+                  label="Reserved RAM (MB)"
+                  type="number"
+                  min={256}
+                  max={8192}
+                  value={formData.reservedRam}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      reservedRam: Number.parseInt(e.target.value, 10) || 1024,
+                    })
+                  }
+                  hint="Recommended: 1024 MB (1 GB) minimum for OS"
+                />
 
-                <div className="grid gap-3">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="grid gap-2">
-                      <Label htmlFor="portRangeStart">Port Range Start</Label>
-                      <Input
-                        id="portRangeStart"
-                        type="number"
-                        min={1024}
-                        max={65535}
-                        value={formData.portRangeStart}
-                        onChange={(e) => setFormData({ ...formData, portRangeStart: Number.parseInt(e.target.value, 10) || 25565 })}
-                      />
-                    </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="portRangeEnd">Port Range End</Label>
-                      <Input
-                        id="portRangeEnd"
-                        type="number"
-                        min={1024}
-                        max={65535}
-                        value={formData.portRangeEnd}
-                        onChange={(e) => setFormData({ ...formData, portRangeEnd: Number.parseInt(e.target.value, 10) || 25665 })}
-                      />
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="secondary">{portCount} ports available</Badge>
-                    {formData.portRangeStart > formData.portRangeEnd && (
-                      <Badge variant="destructive">Invalid range</Badge>
-                    )}
-                  </div>
+                <Field
+                  id="reservedDisk"
+                  label="Reserved Disk (MB)"
+                  type="number"
+                  min={1024}
+                  max={102400}
+                  value={formData.reservedDisk}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      reservedDisk: Number.parseInt(e.target.value, 10) || 10240,
+                    })
+                  }
+                  hint="Recommended: 10240 MB (10 GB) minimum for OS and daemon"
+                />
 
-                  <Separator />
-
-                  <div className="grid gap-2">
-                    <Label htmlFor="reservedPorts">Reserved Ports</Label>
-                    <Input
-                      id="reservedPorts"
-                      value={formData.reservedPorts}
-                      onChange={(e) => setFormData({ ...formData, reservedPorts: e.target.value })}
-                      placeholder="e.g., 25565, 25566, 25567"
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      Comma-separated list of ports that cannot be assigned to servers.
-                      {reservedPortsArray.length > 0 && (
-                        <span className="ml-1">({reservedPortsArray.length} ports reserved)</span>
-                      )}
-                    </p>
-                  </div>
-                </div>
+                <Field
+                  id="reservedCores"
+                  label="Reserved CPU Cores"
+                  type="number"
+                  min={0.5}
+                  max={4}
+                  step={0.5}
+                  value={formData.reservedCores}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      reservedCores: Number.parseFloat(e.target.value) || 1,
+                    })
+                  }
+                  hint="Recommended: 1 core minimum for OS operations"
+                />
               </div>
-            </TabsContent>
-          </Tabs>
+            </div>
+          </TabsPrimitive.Content>
 
-          <DialogFooter className="mt-6">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button 
-              type="submit" 
-              disabled={updateMutation.isPending || !canReduceAllocatable('ram')}
-            >
-              {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
+          <TabsPrimitive.Content value="network" className="mt-4 space-y-4">
+            <div className="space-y-4 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-4">
+              <div className="flex items-center gap-2 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                <Network
+                  size={15}
+                  strokeWidth={1.5}
+                  className="shrink-0 text-[var(--ae-text-muted)]"
+                  aria-hidden="true"
+                />
+                <span>Configure the port range available for Minecraft servers on this node.</span>
+              </div>
+
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-4">
+                  <Field
+                    id="portRangeStart"
+                    label="Port Range Start"
+                    type="number"
+                    min={1024}
+                    max={65535}
+                    value={formData.portRangeStart}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        portRangeStart: Number.parseInt(e.target.value, 10) || 25565,
+                      })
+                    }
+                  />
+                  <Field
+                    id="portRangeEnd"
+                    label="Port Range End"
+                    type="number"
+                    min={1024}
+                    max={65535}
+                    value={formData.portRangeEnd}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        portRangeEnd: Number.parseInt(e.target.value, 10) || 25665,
+                      })
+                    }
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Tag tone="neutral" className="tabular-nums">
+                    {portCount} ports available
+                  </Tag>
+                  {formData.portRangeStart > formData.portRangeEnd && (
+                    <Tag tone="fault">Invalid range</Tag>
+                  )}
+                </div>
+
+                <Divider />
+
+                <Field
+                  id="reservedPorts"
+                  label="Reserved Ports"
+                  value={formData.reservedPorts}
+                  onChange={(e) => setFormData({ ...formData, reservedPorts: e.target.value })}
+                  placeholder="e.g., 25565, 25566, 25567"
+                  hint={`Comma-separated list of ports that cannot be assigned to servers.${
+                    reservedPortsArray.length > 0
+                      ? ` (${reservedPortsArray.length} ports reserved)`
+                      : ''
+                  }`}
+                />
+              </div>
+            </div>
+          </TabsPrimitive.Content>
+        </TabsPrimitive.Root>
+      </form>
+    </VantageModal>
   )
 }

@@ -2,36 +2,21 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '@/lib/api'
+import { formatError } from '@/lib/format-error'
 import { useAuthStore } from '@/stores/auth'
-import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import {
-  InputOTP,
-  InputOTPGroup,
-  InputOTPSeparator,
-  InputOTPSlot,
-} from '@/components/ui/input-otp'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Separator } from '@/components/ui/separator'
+import { ActionButton, Divider, InlineNotice, VantageModal } from '@/ui'
 import { toast } from 'sonner'
-import { 
-  Shield, 
-  Copy, 
-  CheckCircle2, 
-  AlertTriangle,
-  Loader2,
+import {
+  CheckCircle2,
+  Copy,
   Eye,
   EyeOff,
+  Minus,
+  Shield,
 } from 'lucide-react'
 import Image from 'next/image'
-import { REGEXP_ONLY_DIGITS } from 'input-otp'
+import { OTPInput, REGEXP_ONLY_DIGITS, type SlotProps } from 'input-otp'
+import { cn } from '@/lib/utils'
 
 interface TwoFactorSetupDialogProps {
   open: boolean
@@ -45,8 +30,29 @@ interface SetupData {
   backupCodes: string[]
 }
 
-export function TwoFactorSetupDialog({ 
-  open, 
+function VantageOtpSlot({ slot }: { slot?: SlotProps }) {
+  return (
+    <div
+      data-slot="vantage-otp-slot"
+      data-active={slot?.isActive}
+      className={cn(
+        'relative flex h-11 w-9 items-center justify-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-elevated)] font-mono text-[1rem] tabular-nums text-[var(--ae-text-primary)]',
+        'transition-[border-color,background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] sm:h-12 sm:w-11',
+        'data-[active=true]:border-[var(--ae-accent)] data-[active=true]:ring-2 data-[active=true]:ring-[var(--ae-accent)]/25',
+      )}
+    >
+      <span>{slot?.char ?? ''}</span>
+      {slot?.hasFakeCaret ? (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div className="h-5 w-px bg-[var(--ae-text-primary)] motion-safe:animate-pulse" />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+export function TwoFactorSetupDialog({
+  open,
   onOpenChange,
   onSuccess,
 }: TwoFactorSetupDialogProps) {
@@ -58,50 +64,48 @@ export function TwoFactorSetupDialog({
   const [showSecret, setShowSecret] = useState(false)
   const [backupCodesCopied, setBackupCodesCopied] = useState(false)
   const lastAutoSubmittedCodeRef = useRef<string | null>(null)
-  
+
   const setUser = useAuthStore((state) => state.setUser)
   const clearTwoFactorSetupRequirement = useAuthStore((state) => state.clearTwoFactorSetupRequirement)
   const user = useAuthStore((state) => state.user)
-  
+
   const handleSetup = async () => {
     setIsLoading(true)
     setError(null)
-    
+
     try {
       const response = await api.post('/api/2fa/setup')
       setSetupData(response.data.data)
       setStep('verify')
     } catch (err: unknown) {
-      const error = err as { response?: { data?: { error?: { message?: string } } } }
-      setError(error.response?.data?.error?.message || 'Failed to initialize 2FA setup')
+      setError(formatError(err, 'Failed to initialize 2FA setup'))
     } finally {
       setIsLoading(false)
     }
   }
-  
+
   const handleVerify = useCallback(async () => {
     if (!verificationCode || verificationCode.length < 6) {
       setError('Please enter a valid 6-digit code')
       return
     }
-    
+
     setIsLoading(true)
     setError(null)
-    
+
     try {
       await api.post('/api/2fa/verify', { code: verificationCode })
-      
+
       if (user) {
         setUser({ ...user, twoFactorEnabled: true, twoFactorVerifiedAt: new Date().toISOString() })
       }
-      
+
       clearTwoFactorSetupRequirement()
-      
+
       setStep('backup')
-      toast.success('Two-factor authentication enabled!')
+      toast.success('Two-factor authentication enabled')
     } catch (err: unknown) {
-      const error = err as { response?: { data?: { error?: { message?: string } } } }
-      setError(error.response?.data?.error?.message || 'Invalid verification code')
+      setError(formatError(err, 'Invalid verification code'))
     } finally {
       setIsLoading(false)
     }
@@ -122,7 +126,7 @@ export function TwoFactorSetupDialog({
     lastAutoSubmittedCodeRef.current = verificationCode
     void handleVerify()
   }, [handleVerify, isLoading, step, verificationCode])
-  
+
   const copyBackupCodes = () => {
     if (setupData?.backupCodes) {
       void navigator.clipboard.writeText(setupData.backupCodes.join('\n'))
@@ -130,7 +134,7 @@ export function TwoFactorSetupDialog({
       toast.success('Backup codes copied to clipboard')
     }
   }
-  
+
   const handleClose = () => {
     if (step === 'backup') {
       onSuccess?.()
@@ -143,170 +147,206 @@ export function TwoFactorSetupDialog({
     lastAutoSubmittedCodeRef.current = null
     onOpenChange(false)
   }
-  
+
+  const title =
+    step === 'setup'
+      ? 'Enable Two-Factor Authentication'
+      : step === 'verify'
+        ? 'Verify Your Authenticator'
+        : 'Save Your Backup Codes'
+
+  const description =
+    step === 'setup'
+      ? 'Add an extra layer of security to your account using an authenticator app'
+      : step === 'verify'
+        ? 'Scan the QR code with your authenticator app, then enter the verification code'
+        : 'Save these backup codes in a safe place in case you lose access to your authenticator'
+
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Shield className="h-5 w-5 text-success" />
-            {step === 'setup' && 'Enable Two-Factor Authentication'}
-            {step === 'verify' && 'Verify Your Authenticator'}
-            {step === 'backup' && 'Save Your Backup Codes'}
-          </DialogTitle>
-          <DialogDescription>
-            {step === 'setup' && 'Add an extra layer of security to your account using an authenticator app.'}
-            {step === 'verify' && 'Scan the QR code with your authenticator app, then enter the verification code.'}
-            {step === 'backup' && 'Save these backup codes in a safe place. You can use them if you lose access to your authenticator.'}
-          </DialogDescription>
-        </DialogHeader>
-        
-        {error && (
-          <Alert variant="destructive">
-            <AlertTriangle className="h-4 w-4" />
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-        
-        {step === 'setup' && (
+    <VantageModal
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) handleClose()
+      }}
+      size="sm"
+      icon={
+        <Shield
+          size={18}
+          strokeWidth={1.5}
+          className="text-[var(--ae-status-live)]"
+          aria-hidden="true"
+        />
+      }
+      title={title}
+      description={description}
+    >
+      <div className="space-y-4">
+        {error ? <InlineNotice tone="fault" title={error} /> : null}
+
+        {step === 'setup' ? (
           <div className="space-y-4">
-            <div className="p-4 bg-muted/50 rounded-lg space-y-2 text-sm">
-              <p className="font-medium">You&apos;ll need:</p>
-              <ul className="list-disc list-inside text-muted-foreground space-y-1">
-                <li>An authenticator app (Google Authenticator, Authy, 1Password, etc.)</li>
+            <div className="space-y-2 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-4 text-[0.875rem]">
+              <p className="font-medium text-[var(--ae-text-primary)]">You&apos;ll need:</p>
+              <ul className="list-inside list-disc space-y-1 text-[var(--ae-text-secondary)]">
+                <li>An authenticator app (Google Authenticator, Authy, 1Password)</li>
                 <li>Access to your phone or security device</li>
               </ul>
             </div>
-            
-            <Button onClick={handleSetup} disabled={isLoading} className="w-full">
-              {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+
+            <ActionButton
+              variant="primary"
+              loading={isLoading}
+              onClick={() => void handleSetup()}
+              className="w-full"
+            >
               Continue Setup
-            </Button>
+            </ActionButton>
           </div>
-        )}
-        
-        {step === 'verify' && setupData && (
+        ) : null}
+
+        {step === 'verify' && setupData ? (
           <div className="space-y-4">
-            {/* QR Code */}
-            <div className="flex justify-center p-4 bg-white rounded-lg">
-              <Image 
-                src={setupData.qrCodeUrl} 
-                alt="2FA QR Code" 
+            <div className="flex justify-center rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-white p-4">
+              <Image
+                src={setupData.qrCodeUrl}
+                alt="2FA QR Code"
                 width={200}
                 height={200}
-                className="rounded"
+                className="rounded-[var(--ae-radius-xs)]"
               />
             </div>
-            
-            {/* Manual entry */}
+
             <div className="space-y-2">
-              <Label className="text-xs text-muted-foreground">
+              <span className="text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
                 Can&apos;t scan? Enter this code manually:
-              </Label>
+              </span>
               <div className="flex items-center gap-2">
-                <code className="flex-1 px-3 py-2 bg-muted rounded text-sm font-mono truncate">
+                <code className="flex-1 truncate rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3 py-2 font-mono text-[0.8125rem] text-[var(--ae-text-primary)]">
                   {showSecret ? setupData.secret : '••••••••••••••••'}
                 </code>
-                <Button
+                <ActionButton
                   variant="ghost"
                   size="icon"
+                  aria-label={showSecret ? 'Hide setup secret' : 'Show setup secret'}
                   onClick={() => setShowSecret(!showSecret)}
                 >
-                  {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </Button>
-                <Button
+                  {showSecret ? (
+                    <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
+                  ) : (
+                    <Eye size={16} strokeWidth={1.5} aria-hidden="true" />
+                  )}
+                </ActionButton>
+                <ActionButton
                   variant="ghost"
                   size="icon"
+                  aria-label="Copy setup secret"
                   onClick={() => {
                     void navigator.clipboard.writeText(setupData.secret)
                     toast.success('Secret copied')
                   }}
                 >
-                  <Copy className="h-4 w-4" />
-                </Button>
+                  <Copy size={16} strokeWidth={1.5} aria-hidden="true" />
+                </ActionButton>
               </div>
             </div>
-            
-            <Separator />
-            
-            {/* Verification code input */}
+
+            <Divider />
+
             <div className="space-y-2">
-              <Label htmlFor="code">Verification Code</Label>
-              <InputOTP
+              <label
+                htmlFor="two-factor-setup-code"
+                className="block text-[0.8125rem] font-medium text-[var(--ae-text-primary)]"
+              >
+                Verification Code
+              </label>
+              <OTPInput
+                id="two-factor-setup-code"
                 value={verificationCode}
                 maxLength={6}
                 pattern={REGEXP_ONLY_DIGITS}
                 onChange={(value) => setVerificationCode(value.replace(/\D/g, '').slice(0, 6))}
                 autoComplete="one-time-code"
                 autoFocus
-                containerClassName="justify-center"
-              >
-                <InputOTPGroup>
-                  <InputOTPSlot index={0} />
-                  <InputOTPSlot index={1} />
-                  <InputOTPSlot index={2} />
-                </InputOTPGroup>
-                <InputOTPSeparator />
-                <InputOTPGroup>
-                  <InputOTPSlot index={3} />
-                  <InputOTPSlot index={4} />
-                  <InputOTPSlot index={5} />
-                </InputOTPGroup>
-              </InputOTP>
+                containerClassName="flex max-w-full items-center justify-center gap-1.5 has-[:disabled]:opacity-50 sm:gap-2"
+                className="disabled:cursor-not-allowed"
+                render={({ slots }) => (
+                  <>
+                    <div className="flex items-center gap-1.5 sm:gap-2">
+                      <VantageOtpSlot slot={slots[0]} />
+                      <VantageOtpSlot slot={slots[1]} />
+                      <VantageOtpSlot slot={slots[2]} />
+                    </div>
+                    <div role="separator" className="text-[var(--ae-text-muted)]">
+                      <Minus size={14} strokeWidth={1.5} aria-hidden="true" />
+                    </div>
+                    <div className="flex items-center gap-1.5 sm:gap-2">
+                      <VantageOtpSlot slot={slots[3]} />
+                      <VantageOtpSlot slot={slots[4]} />
+                      <VantageOtpSlot slot={slots[5]} />
+                    </div>
+                  </>
+                )}
+              />
             </div>
-            
-            <Button 
-              onClick={handleVerify} 
+
+            <ActionButton
+              variant="primary"
+              loading={isLoading}
               disabled={isLoading || verificationCode.length < 6}
+              onClick={() => void handleVerify()}
               className="w-full"
             >
-              {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Verify & Enable
-            </Button>
+            </ActionButton>
           </div>
-        )}
-        
-        {step === 'backup' && setupData && (
+        ) : null}
+
+        {step === 'backup' && setupData ? (
           <div className="space-y-4">
-            <Alert className="bg-warning/10 border-warning/30">
-              <AlertTriangle className="h-4 w-4 text-warning" />
-              <AlertDescription className="text-warning">
-                <strong>Important:</strong> Save these codes somewhere safe. Each code can only be used once.
-              </AlertDescription>
-            </Alert>
-            
-            <div className="grid grid-cols-2 gap-2 p-4 bg-muted/50 rounded-lg font-mono text-sm">
+            <InlineNotice
+              tone="warn"
+              title="Save these codes somewhere safe"
+              description="Each backup code can only be used once"
+            />
+
+            <div className="grid grid-cols-2 gap-2 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-3.5 font-mono text-[0.8125rem] tabular-nums text-[var(--ae-text-primary)]">
               {setupData.backupCodes.map((code, i) => (
-                <div key={i} className="px-2 py-1 bg-background rounded">
+                <div
+                  key={i}
+                  className="rounded-[var(--ae-radius-xs)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] px-2.5 py-1.5 text-center"
+                >
                   {code}
                 </div>
               ))}
             </div>
-            
-            <Button
-              variant="outline"
-              onClick={copyBackupCodes}
-              className="w-full"
-            >
-              {backupCodesCopied ? (
-                <>
-                  <CheckCircle2 className="mr-2 h-4 w-4 text-success" />
-                  Copied!
-                </>
-              ) : (
-                <>
-                  <Copy className="mr-2 h-4 w-4" />
-                  Copy All Codes
-                </>
-              )}
-            </Button>
-            
-            <Button onClick={handleClose} className="w-full">
-              I&apos;ve Saved My Codes
-            </Button>
+
+            <div className="space-y-2">
+              <ActionButton
+                variant="outline"
+                onClick={copyBackupCodes}
+                leadingIcon={
+                  backupCodesCopied ? (
+                    <CheckCircle2
+                      size={16}
+                      strokeWidth={1.5}
+                      className="text-[var(--ae-status-live)]"
+                    />
+                  ) : (
+                    <Copy size={16} strokeWidth={1.5} />
+                  )
+                }
+                className="w-full"
+              >
+                {backupCodesCopied ? 'Copied' : 'Copy All Codes'}
+              </ActionButton>
+
+              <ActionButton variant="primary" onClick={handleClose} className="w-full">
+                I&apos;ve Saved My Codes
+              </ActionButton>
+            </div>
           </div>
-        )}
-      </DialogContent>
-    </Dialog>
+        ) : null}
+      </div>
+    </VantageModal>
   )
 }

@@ -2,41 +2,41 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { getStartingResourcesForSoftware, defaultVersionForServerSoftware, isProxySoftware, supportsProxyMode, ServerSoftware, serverSoftwareFromJSON, serverSoftwareToJSON, type PersistedNodeStatus, type RestProxyRelationRole, type SoftwareStartingResourcesMap } from '@aelion/shared'
+import {
+  getStartingResourcesForSoftware,
+  defaultVersionForServerSoftware,
+  isProxySoftware,
+  supportsProxyMode,
+  ServerSoftware,
+  serverSoftwareFromJSON,
+  serverSoftwareToJSON,
+  type PersistedNodeStatus,
+  type RestProxyRelationRole,
+  type SoftwareStartingResourcesMap,
+} from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { formatMemoryMiB } from '@/lib/format-memory'
 import { getIdempotencyKey, clearIdempotencyKey } from '@/lib/idempotency'
 import {
   SERVER_SOFTWARE_OPTIONS,
   getServerSoftwareLabel,
 } from '@/lib/runtime-options'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Switch } from '@/components/ui/switch'
-import { ResourceSlider, memoryPresets, playerPresets, formatMemory } from '@/components/ui/resource-slider'
+  ActionButton,
+  CheckboxControl,
+  Field,
+  InlineNotice,
+  ResourceSlider,
+  SelectField,
+  SwitchControl,
+  VantageDrawer,
+} from '@/ui'
 import {
   DEFAULT_PROXY_ROLE,
   ProxyRegistrationFields,
 } from '@/components/proxy-registration-fields'
 import { toast } from 'sonner'
 import { useConnectionStore } from '@/stores/connection'
-
 
 interface CreateServerDialogProps {
   open: boolean
@@ -75,7 +75,6 @@ interface ServerDefaults {
   softwareStartingResources?: SoftwareStartingResourcesMap
 }
 
-
 interface CreateServerFormData {
   name: string
   software: string
@@ -94,13 +93,35 @@ interface CreateServerFormData {
   restartOnCrash: boolean
 }
 
-type CreateServerPayload = Omit<CreateServerFormData, 'port' | 'managementType' | 'proxyServerId' | 'proxyRole'> & {
+type CreateServerPayload = Omit<
+  CreateServerFormData,
+  'port' | 'managementType' | 'proxyServerId' | 'proxyRole'
+> & {
   port?: number
   managementType: 'standalone'
   proxyMode: boolean
   proxyServerId: string
   proxyRole: RestProxyRelationRole
 }
+
+const MEMORY_PRESETS = [
+  { label: '512 MiB', value: 512 },
+  { label: '1 GiB', value: 1024 },
+  { label: '2 GiB', value: 2048 },
+  { label: '4 GiB', value: 4096 },
+  { label: '8 GiB', value: 8192 },
+  { label: '16 GiB', value: 16384 },
+] as const
+
+const PLAYER_PRESETS = [
+  { label: '10', value: 10 },
+  { label: '20', value: 20 },
+  { label: '50', value: 50 },
+  { label: '100', value: 100 },
+  { label: '200', value: 200 },
+] as const
+
+const CREATE_SERVER_FORM_ID = 'create-server-drawer-form'
 
 export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogProps) {
   const queryClient = useQueryClient()
@@ -119,7 +140,7 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
     getStartingResourcesForSoftware(ServerSoftware.PAPER, startingOverrides).memory,
     resolvedMaxMemory,
   )
-  
+
   const [formData, setFormData] = useState<CreateServerFormData>({
     name: '',
     software: defaultSoftware,
@@ -139,7 +160,6 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
   })
   const [useManualPort, setUseManualPort] = useState(false)
   const [memoryManuallySet, setMemoryManuallySet] = useState(false)
-  
   const [errors, setErrors] = useState<FormErrors>({})
 
   useEffect(() => {
@@ -148,18 +168,27 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
     }
 
     const recommended = Math.min(
-      getStartingResourcesForSoftware(serverSoftwareFromJSON(formData.software), startingOverrides).memory,
+      getStartingResourcesForSoftware(serverSoftwareFromJSON(formData.software), startingOverrides)
+        .memory,
       resolvedMaxMemory,
     )
     if (formData.memory === recommended) {
       return
     }
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setFormData((current) => ({
       ...current,
       memory: recommended,
     }))
-  }, [formData.memory, formData.software, memoryManuallySet, open, resolvedMaxMemory, startingOverrides])
+  }, [
+    formData.memory,
+    formData.software,
+    memoryManuallySet,
+    open,
+    resolvedMaxMemory,
+    startingOverrides,
+  ])
 
   const { data: nodes } = useQuery<NodeOption[]>({
     queryKey: ['nodes'],
@@ -191,14 +220,14 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
     if (!formData.nodeId || !nodes) return null
     const node = nodes.find((n) => n.id === formData.nodeId)
     if (!node) return null
-    
-    const resources = typeof node.resources === 'string' 
-      ? JSON.parse(node.resources) 
-      : node.resources || {}
-    const allocated = typeof node.allocatedResources === 'string'
-      ? JSON.parse(node.allocatedResources)
-      : node.allocatedResources || {}
-    
+
+    const resources =
+      typeof node.resources === 'string' ? JSON.parse(node.resources) : node.resources || {}
+    const allocated =
+      typeof node.allocatedResources === 'string'
+        ? JSON.parse(node.allocatedResources)
+        : node.allocatedResources || {}
+
     return {
       name: node.name,
       totalMemory: resources.memory || 0,
@@ -210,7 +239,6 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
     }
   }, [formData.nodeId, nodes])
 
-  /** Soft preview of the next free port on the selected node (not reserved until create). */
   const { data: resourcePreview } = useQuery<{
     availableResources?: { ports?: number[] }
   }>({
@@ -235,24 +263,68 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
     return hasSelectedVersion ? formData.version : availableVersions[0].version
   }, [availableVersions, formData.software, formData.version])
 
+  const softwareOptions = useMemo(
+    () =>
+      SERVER_SOFTWARE_OPTIONS.map((software) => ({
+        value: serverSoftwareToJSON(software),
+        label: getServerSoftwareLabel(software),
+      })),
+    [],
+  )
+
+  const versionOptions = useMemo(
+    () =>
+      (availableVersions ?? []).map((v) => ({
+        value: v.version,
+        label: v.label,
+      })),
+    [availableVersions],
+  )
+
+  const templateOptions = useMemo(
+    () => [
+      { value: '__none__', label: 'Custom (No Template)' },
+      ...(templates ?? []).map((template) => ({
+        value: template.id,
+        label: template.name,
+      })),
+    ],
+    [templates],
+  )
+
+  const nodeOptions = useMemo(
+    () => [
+      { value: '__none__', label: 'Auto-select' },
+      ...(nodes ?? []).map((node) => ({
+        value: node.id,
+        label: `${node.name} (${node.liveStatus || node.status || 'offline'})`,
+      })),
+    ],
+    [nodes],
+  )
+
   const createMutation = useMutation({
     mutationFn: async (data: CreateServerPayload) => {
       const idempotencyScope = `servers:create:${data.name.trim().toLowerCase()}:${data.nodeId || 'auto'}`
       const idempotencyKey = getIdempotencyKey(idempotencyScope)
       const { proxyServerId, proxyRole, ...createBody } = data
-      const response = await api.post('/api/servers', {
-        ...createBody,
-        nodeId: createBody.nodeId || undefined,
-        templateId: createBody.templateId || undefined,
-        customJarUrl: createBody.customJarUrl || undefined,
-        jvmArgs: [],
-        serverArgs: [],
-        environment: {},
-      }, {
-        headers: {
-          'Idempotency-Key': idempotencyKey,
+      const response = await api.post(
+        '/api/servers',
+        {
+          ...createBody,
+          nodeId: createBody.nodeId || undefined,
+          templateId: createBody.templateId || undefined,
+          customJarUrl: createBody.customJarUrl || undefined,
+          jvmArgs: [],
+          serverArgs: [],
+          environment: {},
         },
-      })
+        {
+          headers: {
+            'Idempotency-Key': idempotencyKey,
+          },
+        },
+      )
       clearIdempotencyKey(idempotencyScope)
       const created = response.data?.data as { id?: string } | undefined
       if (proxyServerId && created?.id) {
@@ -312,7 +384,7 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
 
   const validateForm = (): boolean => {
     const newErrors: FormErrors = {}
-    
+
     if (!formData.name.trim()) {
       newErrors.name = 'Server name is required'
     } else if (formData.name.trim().length < 2) {
@@ -320,7 +392,8 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
     } else if (formData.name.trim().length > 50) {
       newErrors.name = 'Server name must be less than 50 characters'
     } else if (!/^[a-zA-Z0-9_\- ]+$/.test(formData.name.trim())) {
-      newErrors.name = 'Server name can only contain letters, numbers, spaces, hyphens, and underscores'
+      newErrors.name =
+        'Server name can only contain letters, numbers, spaces, hyphens, and underscores'
     }
 
     if (useManualPort) {
@@ -331,36 +404,36 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
         newErrors.port = 'Ports below 1024 are reserved. Use 1024-65535'
       }
     }
-    
+
     if (Number.isNaN(formData.memory) || formData.memory < 512) {
-      newErrors.memory = 'Memory must be at least 512 MB'
+      newErrors.memory = 'Memory must be at least 512 MiB'
     } else if (formData.memory > resolvedMaxMemory) {
-      newErrors.memory = `Memory cannot exceed ${resolvedMaxMemory} MB`
+      newErrors.memory = `Memory cannot exceed ${formatMemoryMiB(resolvedMaxMemory)}`
     }
-    
+
     if (Number.isNaN(formData.maxPlayers) || formData.maxPlayers < 1) {
       newErrors.maxPlayers = 'Max players must be at least 1'
     } else if (formData.maxPlayers > 1000) {
       newErrors.maxPlayers = 'Max players cannot exceed 1000'
     }
-    
+
     setErrors(newErrors)
     return Object.keys(newErrors).length === 0
   }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    
+
     if (connectionStatus !== 'connected') {
       toast.error('Cannot create server while offline. Please wait for connection to restore.')
       return
     }
-    
+
     if (!validateForm()) {
       toast.error('Please fix the errors in the form')
       return
     }
-    
+
     const canRegisterUnderProxy = supportsProxyMode(serverSoftwareFromJSON(formData.software))
     const payload: CreateServerPayload = {
       ...formData,
@@ -380,363 +453,276 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
   const isOffline = connectionStatus !== 'connected'
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="wide" className="flex flex-col max-h-[90vh] overflow-hidden p-0 gap-0">
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <DialogHeader className="shrink-0 border-b border-border/60 px-4 pt-4 pb-3">
-            <DialogTitle>Create Server</DialogTitle>
-            <DialogDescription>
-              Create a new Minecraft server instance.
-            </DialogDescription>
-          </DialogHeader>
-          
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-          <div className="grid gap-3">
-            <div className="grid gap-2">
-              <Label htmlFor="name">Server Name</Label>
-              <Input
-                id="name"
-                value={formData.name}
+    <VantageDrawer
+      open={open}
+      onOpenChange={onOpenChange}
+      size="2xl"
+      title="Create Server"
+      description="Create a new Minecraft server instance"
+      footer={
+        <div className="flex w-full flex-col gap-2">
+          <div className="flex items-center justify-end gap-2">
+            <ActionButton variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </ActionButton>
+            <ActionButton
+              type="submit"
+              form={CREATE_SERVER_FORM_ID}
+              variant="primary"
+              loading={createMutation.isPending}
+              disabled={createMutation.isPending || isOffline}
+            >
+              {createMutation.isPending ? 'Creating' : isOffline ? 'Offline' : 'Create Server'}
+            </ActionButton>
+          </div>
+          {isOffline ? (
+            <InlineNotice
+              tone="warn"
+              title="Server creation is disabled while the API is offline."
+            />
+          ) : null}
+        </div>
+      }
+    >
+      <form id={CREATE_SERVER_FORM_ID} onSubmit={handleSubmit} className="space-y-4">
+        <Field
+          id="name"
+          label="Server Name"
+          value={formData.name}
+          onChange={(e) => {
+            setFormData({ ...formData, name: e.target.value })
+            if (errors.name) setErrors({ ...errors, name: undefined })
+          }}
+          placeholder="My Server"
+          error={errors.name}
+        />
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <SelectField
+            id="software"
+            label="Software"
+            value={formData.software}
+            onValueChange={(value) => {
+              const software = serverSoftwareFromJSON(value)
+              const nextMemory = memoryManuallySet
+                ? formData.memory
+                : Math.min(
+                    getStartingResourcesForSoftware(software, startingOverrides).memory,
+                    resolvedMaxMemory,
+                  )
+              setFormData({
+                ...formData,
+                software: value,
+                version: defaultVersionForServerSoftware(software),
+                proxyServerId: supportsProxyMode(software) ? formData.proxyServerId : '',
+                memory: nextMemory,
+              })
+            }}
+            options={softwareOptions}
+          />
+
+          {formData.software === 'custom' ? (
+            <Field
+              id="version"
+              label="Version"
+              value={formData.version}
+              onChange={(e) => setFormData({ ...formData, version: e.target.value })}
+              placeholder="custom"
+              disabled
+            />
+          ) : versionOptions.length > 0 ? (
+            <SelectField
+              id="version"
+              label={versionsLoading ? 'Version (loading)' : 'Version'}
+              placeholder="Select version"
+              value={selectedVersion}
+              onValueChange={(value) => setFormData({ ...formData, version: value })}
+              options={versionOptions}
+            />
+          ) : (
+            <Field
+              id="version"
+              label={versionsLoading ? 'Version (loading)' : 'Version'}
+              value={formData.version}
+              onChange={(e) => setFormData({ ...formData, version: e.target.value })}
+              placeholder="1.21.4"
+            />
+          )}
+        </div>
+
+        {formData.software === 'custom' ? (
+          <Field
+            id="customJarUrl"
+            label="Custom JAR URL"
+            hint="Direct download URL to a custom server JAR file"
+            value={formData.customJarUrl}
+            onChange={(e) => setFormData({ ...formData, customJarUrl: e.target.value })}
+            placeholder="https://example.com/server.jar"
+            type="url"
+          />
+        ) : null}
+
+        <SelectField
+          id="template"
+          label="Template (Optional)"
+          hint="Copies template files into this server once. The server is not linked to the template afterward"
+          placeholder="Custom (No Template)"
+          value={formData.templateId || '__none__'}
+          onValueChange={(value) =>
+            setFormData({ ...formData, templateId: value === '__none__' ? '' : value })
+          }
+          options={templateOptions}
+        />
+
+        <SelectField
+          id="node"
+          label="Node"
+          placeholder="Auto-select"
+          value={formData.nodeId || '__none__'}
+          onValueChange={(value) =>
+            setFormData({ ...formData, nodeId: value === '__none__' ? '' : value })
+          }
+          options={nodeOptions}
+        />
+
+        {supportsProxyMode(serverSoftwareFromJSON(formData.software)) ? (
+          <ProxyRegistrationFields
+            value={{
+              proxyServerId: formData.proxyServerId,
+              proxyRole: formData.proxyRole,
+            }}
+            onChange={(next) => setFormData({ ...formData, ...next })}
+          />
+        ) : (
+          <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-3 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+            {isProxySoftware(serverSoftwareFromJSON(formData.software))
+              ? 'This software provisions a proxy directly. Register backends from create/edit or the Proxy tab.'
+              : 'This server software cannot register under a Velocity/Bungee proxy.'}
+          </div>
+        )}
+
+        <section className="space-y-4 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-4">
+          <h4 className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+            Resource Allocation
+          </h4>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <ResourceSlider
+              label="Memory"
+              value={formData.memory}
+              onChange={(value) => {
+                setMemoryManuallySet(true)
+                setFormData({ ...formData, memory: value })
+                if (errors.memory) setErrors({ ...errors, memory: undefined })
+              }}
+              min={512}
+              max={resolvedMaxMemory}
+              step={256}
+              unit="MiB"
+              formatValue={(val) => formatMemoryMiB(val)}
+              presets={MEMORY_PRESETS}
+              showAvailable={!!selectedNode}
+              available={selectedNode?.availableMemory}
+              error={errors.memory}
+              description="RAM allocated to the server JVM"
+            />
+
+            <ResourceSlider
+              label="Max Players"
+              value={formData.maxPlayers}
+              onChange={(value) => {
+                setFormData({ ...formData, maxPlayers: value })
+                if (errors.maxPlayers) setErrors({ ...errors, maxPlayers: undefined })
+              }}
+              min={1}
+              max={1000}
+              step={1}
+              presets={PLAYER_PRESETS}
+              error={errors.maxPlayers}
+              description="Maximum concurrent players"
+            />
+          </div>
+        </section>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="space-y-2.5 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-4">
+            <CheckboxControl
+              id="manual-port"
+              label="Set custom port"
+              checked={useManualPort}
+              onCheckedChange={(checked) => {
+                const enabled = checked === true
+                setUseManualPort(enabled)
+                if (!enabled) {
+                  setFormData({ ...formData, port: '' })
+                  if (errors.port) setErrors({ ...errors, port: undefined })
+                }
+              }}
+            />
+
+            {useManualPort ? (
+              <Field
+                id="port"
+                type="number"
+                min={1024}
+                max={65535}
+                value={formData.port}
                 onChange={(e) => {
-                  setFormData({ ...formData, name: e.target.value })
-                  if (errors.name) setErrors({ ...errors, name: undefined })
+                  setFormData({ ...formData, port: e.target.value })
+                  if (errors.port) setErrors({ ...errors, port: undefined })
                 }}
-                placeholder="My Server"
-                className={errors.name ? 'border-destructive' : ''}
-              />
-              {errors.name && (
-                <p className="text-sm text-destructive">{errors.name}</p>
-              )}
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="grid gap-2">
-                <Label htmlFor="software">Software</Label>
-                <Select
-                  value={formData.software}
-                  onValueChange={(value) => {
-                    const software = serverSoftwareFromJSON(value)
-                    const nextMemory = memoryManuallySet
-                      ? formData.memory
-                      : Math.min(
-                          getStartingResourcesForSoftware(software, startingOverrides).memory,
-                          resolvedMaxMemory,
-                        )
-                    setFormData({ 
-                      ...formData, 
-                      software: value,
-                      version: defaultVersionForServerSoftware(software),
-                      proxyServerId: supportsProxyMode(software) ? formData.proxyServerId : '',
-                      memory: nextMemory,
-                    })
-                  }}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SERVER_SOFTWARE_OPTIONS.map((software) => (
-                      <SelectItem key={software} value={serverSoftwareToJSON(software)}>
-                        {getServerSoftwareLabel(software)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="grid gap-2">
-                <Label htmlFor="version">
-                  Version
-                  {versionsLoading && <span className="text-xs text-muted-foreground ml-1">(loading...)</span>}
-                </Label>
-                {formData.software === 'custom' ? (
-                  <Input
-                    id="version"
-                    value={formData.version}
-                    onChange={(e) => setFormData({ ...formData, version: e.target.value })}
-                    placeholder="custom"
-                    disabled
-                  />
-                ) : availableVersions && availableVersions.length > 0 ? (
-                  <Select
-                    value={selectedVersion}
-                    onValueChange={(value) => setFormData({ ...formData, version: value })}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Select version" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {availableVersions.map((v) => (
-                        <SelectItem key={v.version} value={v.version}>
-                          {v.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <Input
-                    id="version"
-                    value={formData.version}
-                    onChange={(e) => setFormData({ ...formData, version: e.target.value })}
-                    placeholder="1.21.4"
-                  />
-                )}
-              </div>
-            </div>
-
-            {formData.software === 'custom' && (
-              <div className="grid gap-2">
-                <Label htmlFor="customJarUrl">Custom JAR URL</Label>
-                <Input
-                  id="customJarUrl"
-                  value={formData.customJarUrl}
-                  onChange={(e) => setFormData({ ...formData, customJarUrl: e.target.value })}
-                  placeholder="https://example.com/server.jar"
-                  type="url"
-                />
-                <p className="text-xs text-muted-foreground">
-                  Direct download URL to a custom server JAR file
-                </p>
-              </div>
-            )}
-
-            <div className="grid gap-2">
-              <Label htmlFor="template">Template (Optional)</Label>
-              <Select
-                value={formData.templateId || '__none__'}
-                onValueChange={(value) => setFormData({ ...formData, templateId: value === '__none__' ? '' : value })}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Custom (No Template)" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">Custom (No Template)</SelectItem>
-                  {templates?.map((template) => (
-                    <SelectItem key={template.id} value={template.id}>
-                      {template.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">
-                Copies template files into this server once. The server is not linked to the template afterward.
-              </p>
-            </div>
-
-            <div className="grid gap-2 min-w-0">
-              <Label htmlFor="node">Node</Label>
-              <div className="w-full min-w-0 overflow-hidden">
-                <Select
-                  value={formData.nodeId || '__none__'}
-                  onValueChange={(value) => {
-                    setFormData({ ...formData, nodeId: value === '__none__' ? '' : value })
-                  }}
-                >
-                  <SelectTrigger className="w-full max-w-full min-w-0 overflow-hidden">
-                    <span
-                      className="block min-w-0 max-w-full flex-1 truncate text-left"
-                      title={formData.nodeId
-                        ? `${nodes?.find((node) => node.id === formData.nodeId)?.name || 'Unknown node'} (${nodes?.find((node) => node.id === formData.nodeId)?.liveStatus || nodes?.find((node) => node.id === formData.nodeId)?.status || 'unknown'})`
-                        : 'Auto-select'}
-                    >
-                      {formData.nodeId
-                        ? `${nodes?.find((node) => node.id === formData.nodeId)?.name || 'Unknown node'} (${nodes?.find((node) => node.id === formData.nodeId)?.liveStatus || nodes?.find((node) => node.id === formData.nodeId)?.status || 'unknown'})`
-                        : 'Auto-select'}
-                    </span>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">Auto-select</SelectItem>
-                    {nodes?.map((node) => (
-                      <SelectItem key={node.id} value={node.id} title={`${node.name} (${node.liveStatus || 'offline'})`}>
-                        <span className="block truncate">{node.name} ({node.liveStatus || 'offline'})</span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {supportsProxyMode(serverSoftwareFromJSON(formData.software)) ? (
-              <ProxyRegistrationFields
-                value={{
-                  proxyServerId: formData.proxyServerId,
-                  proxyRole: formData.proxyRole,
-                }}
-                onChange={(next) => setFormData({ ...formData, ...next })}
+                error={errors.port}
+                hint={!errors.port ? 'Set a fixed port between 1024 and 65535' : undefined}
+                placeholder="25565"
               />
             ) : (
-              <div className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
-                {isProxySoftware(serverSoftwareFromJSON(formData.software))
-                  ? 'This software provisions a proxy directly. Register backends from create/edit or the Proxy tab.'
-                  : 'This server software cannot register under a Velocity/Bungee proxy.'}
-              </div>
+              <p className="text-[0.75rem] leading-4 text-[var(--ae-text-muted)]">
+                {!formData.nodeId
+                  ? 'Select a node to preview the estimated port'
+                  : estimatedPort != null
+                    ? `Estimated port: ${estimatedPort} (guessed, reserved on create)`
+                    : 'No free port found in the node range right now'}
+              </p>
             )}
+          </div>
 
-            {/* Resource Allocation */}
-            <div className="space-y-3 rounded-lg border p-5">
-              <h4 className="text-sm font-medium">Resource Allocation</h4>
-              
-              <div className="grid gap-3 lg:grid-cols-2">
-              <ResourceSlider
-                label="Memory"
-                value={formData.memory}
-                onChange={(value) => {
-                  setMemoryManuallySet(true)
-                  setFormData({ ...formData, memory: value })
-                  if (errors.memory) setErrors({ ...errors, memory: undefined })
-                }}
-                min={512}
-                max={resolvedMaxMemory}
-                step={256}
-                unit="MB"
-                formatValue={formatMemory}
-                presets={memoryPresets}
-                showAvailable={!!selectedNode}
-                available={selectedNode?.availableMemory}
-                error={errors.memory}
-                description="RAM allocated to the server JVM"
-              />
-
-              <ResourceSlider
-                label="Max Players"
-                value={formData.maxPlayers}
-                onChange={(value) => {
-                  setFormData({ ...formData, maxPlayers: value })
-                  if (errors.maxPlayers) setErrors({ ...errors, maxPlayers: undefined })
-                }}
-                min={1}
-                max={1000}
-                step={1}
-                presets={playerPresets}
-                error={errors.maxPlayers}
-                description="Maximum concurrent players"
-              />
-              </div>
-            </div>
-
-            {/* Port */}
-            <div className="grid gap-3 lg:grid-cols-2">
-            <div className="grid gap-2">
-              <div className="flex items-center gap-3">
-                <Checkbox
-                  id="manual-port"
-                  checked={useManualPort}
-                  onCheckedChange={(checked) => {
-                    const enabled = checked === true
-                    setUseManualPort(enabled)
-                    if (!enabled) {
-                      setFormData({ ...formData, port: '' })
-                      if (errors.port) setErrors({ ...errors, port: undefined })
-                    }
-                  }}
-                />
-                <Label htmlFor="manual-port" className="cursor-pointer">Set custom port</Label>
-              </div>
-              {useManualPort && (
-                <Input
-                  id="port"
-                  type="number"
-                  min={1024}
-                  max={65535}
-                  value={formData.port}
-                  onChange={(e) => {
-                    setFormData({ ...formData, port: e.target.value })
-                    if (errors.port) setErrors({ ...errors, port: undefined })
-                  }}
-                  className={errors.port ? 'border-destructive' : ''}
-                  placeholder="25565"
-                />
-              )}
-              {errors.port ? (
-                <p className="text-xs text-destructive">{errors.port}</p>
-              ) : useManualPort ? (
-                <p className="text-xs text-muted-foreground">
-                  Set a fixed port between 1024 and 65535.
-                </p>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  {!formData.nodeId
-                    ? 'Select a node to preview the estimated port.'
-                    : estimatedPort != null
-                      ? `Estimated port: ${estimatedPort} (guessed, reserved on create).`
-                      : 'No free port found in the node range right now.'}
-                </p>
-              )}
-            </div>
-
-            <div className="grid gap-3">
-            <div className="flex items-center justify-between rounded-lg border p-4 dark:border-border/50">
-              <div className="space-y-0.5">
-                <Label htmlFor="autoStart" className="cursor-pointer">Start after provision</Label>
-                <p className="text-xs text-muted-foreground">
-                  Start the server when provisioning finishes
-                </p>
-              </div>
-              <Switch
+          <div className="space-y-2.5">
+            <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] px-3.5 py-3">
+              <SwitchControl
                 id="autoStart"
+                label="Start after provision"
+                description="Start the server when provisioning finishes"
                 checked={formData.autoStart}
                 onCheckedChange={(checked) => setFormData({ ...formData, autoStart: checked })}
               />
             </div>
 
-            <div className="flex items-center justify-between rounded-lg border p-4 dark:border-border/50">
-              <div className="space-y-0.5">
-                <Label htmlFor="autoStartOnBoot" className="cursor-pointer">Auto-start on daemon boot</Label>
-                <p className="text-xs text-muted-foreground">
-                  Start again when the daemon reconnects (if the server is stopped)
-                </p>
-              </div>
-              <Switch
+            <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] px-3.5 py-3">
+              <SwitchControl
                 id="autoStartOnBoot"
+                label="Auto-start on daemon boot"
+                description="Start again when the daemon reconnects (if the server is stopped)"
                 checked={formData.autoStartOnBoot}
-                onCheckedChange={(checked) => setFormData({ ...formData, autoStartOnBoot: checked })}
+                onCheckedChange={(checked) =>
+                  setFormData({ ...formData, autoStartOnBoot: checked })
+                }
               />
             </div>
 
-            <div className="flex items-center justify-between rounded-lg border p-4 dark:border-border/50">
-              <div className="space-y-0.5">
-                <Label htmlFor="restartOnCrash" className="cursor-pointer">Restart on crash</Label>
-                <p className="text-xs text-muted-foreground">Automatically restart the server if it crashes</p>
-              </div>
-              <Switch
+            <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] px-3.5 py-3">
+              <SwitchControl
                 id="restartOnCrash"
+                label="Restart on crash"
+                description="Automatically restart the server if it crashes"
                 checked={formData.restartOnCrash}
-                onCheckedChange={(checked) => setFormData({ ...formData, restartOnCrash: checked })}
+                onCheckedChange={(checked) =>
+                  setFormData({ ...formData, restartOnCrash: checked })
+                }
               />
             </div>
-            </div>
-            </div>
           </div>
-          </div>
-
-          <DialogFooter className="shrink-0 px-4 py-3 gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={createMutation.isPending || isOffline}
-            >
-              {createMutation.isPending
-                ? 'Creating...'
-                : isOffline
-                  ? 'Offline'
-                  : 'Create Server'}
-            </Button>
-          </DialogFooter>
-          
-          {isOffline && (
-            <p className="shrink-0 pb-3 px-4 text-sm text-center text-muted-foreground">
-              Server creation is disabled while the API is offline.
-            </p>
-          )}
-        </form>
-      </DialogContent>
-    </Dialog>
+        </div>
+      </form>
+    </VantageDrawer>
   )
 }
-

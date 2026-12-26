@@ -1,17 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { useState } from 'react'
+import { ActionButton, Field, VantageModal } from '@/ui'
 
 export interface PromptDialogProps {
   open: boolean
@@ -28,7 +18,19 @@ export interface PromptDialogProps {
   onConfirm: (value: string) => void | Promise<void> | boolean | Promise<boolean>
 }
 
-export function PromptDialog({
+export function PromptDialog(props: PromptDialogProps) {
+  const { open, defaultValue = '' } = props
+
+  return (
+    <PromptDialogContent
+      key={`${open ? 'open' : 'closed'}:${defaultValue}`}
+      {...props}
+      defaultValue={defaultValue}
+    />
+  )
+}
+
+function PromptDialogContent({
   open,
   onOpenChange,
   title,
@@ -43,12 +45,6 @@ export function PromptDialog({
 }: PromptDialogProps) {
   const [value, setValue] = useState(defaultValue)
 
-  useEffect(() => {
-    if (open) {
-      setValue(defaultValue)
-    }
-  }, [open, defaultValue])
-
   const submit = async () => {
     const trimmed = value.trim()
     if (!trimmed) return
@@ -58,47 +54,51 @@ export function PromptDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          {description ? <DialogDescription>{description}</DialogDescription> : null}
-        </DialogHeader>
-        <div className="space-y-2 py-2">
-          <Label htmlFor="prompt-dialog-input">{label}</Label>
-          <Input
-            id="prompt-dialog-input"
-            value={value}
-            placeholder={placeholder}
-            disabled={loading}
-            autoFocus
-            onChange={(event) => setValue(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault()
-                void submit()
-              }
-            }}
-          />
-        </div>
-        <DialogFooter>
-          <Button
+    <VantageModal
+      open={open}
+      onOpenChange={onOpenChange}
+      size="sm"
+      title={title}
+      description={description}
+      footer={
+        <>
+          <ActionButton
             type="button"
             variant="outline"
             disabled={loading}
             onClick={() => onOpenChange(false)}
           >
             {cancelLabel}
-          </Button>
-          <Button
+          </ActionButton>
+          <ActionButton
             type="button"
-            disabled={loading || !value.trim()}
+            variant="primary"
+            loading={loading}
+            disabled={!value.trim()}
             onClick={() => void submit()}
           >
-            {loading ? 'Working…' : confirmLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            {loading ? 'Working' : confirmLabel}
+          </ActionButton>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field
+          id="prompt-dialog-input"
+          label={label}
+          value={value}
+          placeholder={placeholder}
+          disabled={loading}
+          autoFocus
+          onChange={(event) => setValue(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              void submit()
+            }
+          }}
+        />
+      </div>
+    </VantageModal>
   )
 }

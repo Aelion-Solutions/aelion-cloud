@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import * as PopoverPrimitive from '@radix-ui/react-popover'
 import type {
   ApiResponse,
   Node,
@@ -9,7 +10,15 @@ import type {
   SoftwareStartingResourcesMap,
   SoftwareVersionOption,
 } from '@aelion/shared'
-import { getStartingResourcesForSoftware, ServerSoftware, serverSoftwareFromJSON, serverSoftwareToJSON, templateCategoryToJSON, supportsRemoteVersionLookup } from '@aelion/shared'
+import {
+  formatMemory,
+  getStartingResourcesForSoftware,
+  ServerSoftware,
+  serverSoftwareFromJSON,
+  serverSoftwareToJSON,
+  supportsRemoteVersionLookup,
+  templateCategoryToJSON,
+} from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
 import {
   SERVER_SOFTWARE_OPTIONS,
@@ -17,43 +26,37 @@ import {
   getServerSoftwareLabel,
   getTemplateCategoryLabel,
 } from '@/lib/runtime-options'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
-import { Badge } from '@/components/ui/badge'
-import { Check, X } from 'lucide-react'
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { ResourceSlider, memoryPresets, playerPresets, formatMemory } from '@/components/ui/resource-slider'
 import { buildTemplateVersionOptions } from '@/lib/template-version-options'
+import {
+  ActionButton,
+  Divider,
+  Field,
+  ResourceSlider,
+  SelectField,
+  Tag,
+  TextAreaField,
+  VantageModal,
+  type ResourceSliderPreset,
+} from '@/ui'
+import { Check, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
+
+const MEMORY_PRESETS: readonly ResourceSliderPreset[] = [
+  { label: '512 MB', value: 512 },
+  { label: '1 GB', value: 1024 },
+  { label: '2 GB', value: 2048 },
+  { label: '4 GB', value: 4096 },
+  { label: '8 GB', value: 8192 },
+  { label: '16 GB', value: 16384 },
+]
+
+const PLAYER_PRESETS: readonly ResourceSliderPreset[] = [
+  { label: '10', value: 10 },
+  { label: '20', value: 20 },
+  { label: '50', value: 50 },
+  { label: '100', value: 100 },
+  { label: '200', value: 200 },
+]
 
 interface CreateTemplateDialogProps {
   open: boolean
@@ -74,7 +77,9 @@ interface CreateTemplateFormData {
 
 export function CreateTemplateDialog({ open, onOpenChange }: CreateTemplateDialogProps) {
   const queryClient = useQueryClient()
-  const { data: serverDefaults } = useQuery<{ softwareStartingResources?: SoftwareStartingResourcesMap }>({
+  const { data: serverDefaults } = useQuery<{
+    softwareStartingResources?: SoftwareStartingResourcesMap
+  }>({
     queryKey: ['server-defaults'],
     queryFn: async () => {
       const response = await api.get('/api/servers/defaults')
@@ -87,7 +92,7 @@ export function CreateTemplateDialog({ open, onOpenChange }: CreateTemplateDialo
     ServerSoftware.PAPER,
     startingOverrides,
   ).memory
-  
+
   const [formData, setFormData] = useState<CreateTemplateFormData>({
     name: '',
     description: '',
@@ -100,29 +105,57 @@ export function CreateTemplateDialog({ open, onOpenChange }: CreateTemplateDialo
     jvmArgs: '-XX:+UseG1GC -XX:+ParallelRefProcEnabled',
   })
   const [memoryManuallySet, setMemoryManuallySet] = useState(false)
+  const [nodeSearch, setNodeSearch] = useState('')
 
-  const { data: availableVersions, isLoading: versionsLoading } = useQuery<SoftwareVersionOption[]>({
-    queryKey: ['software-versions', formData.serverSoftware],
-    queryFn: async () => {
-      if (!supportsRemoteVersionLookup(serverSoftwareFromJSON(formData.serverSoftware))) {
-        return []
-      }
-      const response = await api.get<ApiResponse<SoftwareVersionOption[]>>(`/api/software-versions/${formData.serverSoftware}`)
-      return response.data.data || []
+  const { data: availableVersions, isLoading: versionsLoading } = useQuery<SoftwareVersionOption[]>(
+    {
+      queryKey: ['software-versions', formData.serverSoftware],
+      queryFn: async () => {
+        if (!supportsRemoteVersionLookup(serverSoftwareFromJSON(formData.serverSoftware))) {
+          return []
+        }
+        const response = await api.get<ApiResponse<SoftwareVersionOption[]>>(
+          `/api/software-versions/${formData.serverSoftware}`,
+        )
+        return Array.isArray(response.data.data) ? response.data.data : []
+      },
+      enabled: supportsRemoteVersionLookup(serverSoftwareFromJSON(formData.serverSoftware)),
     },
-    enabled: supportsRemoteVersionLookup(serverSoftwareFromJSON(formData.serverSoftware)),
-  })
+  )
 
-  const versionOptions = buildTemplateVersionOptions(availableVersions ?? [], formData.minecraftVersion)
-  const selectedMinecraftVersion = formData.minecraftVersion || versionOptions[0]?.version || ''
+  const versionOptions = buildTemplateVersionOptions(
+    Array.isArray(availableVersions) ? availableVersions : [],
+    formData.minecraftVersion,
+  )
+  const safeVersionOptions = Array.isArray(versionOptions) ? versionOptions : []
+  const selectedMinecraftVersion = formData.minecraftVersion || safeVersionOptions[0]?.version || ''
 
   const { data: nodes } = useQuery<Node[]>({
     queryKey: ['nodes'],
     queryFn: async () => {
       const response = await api.get<ApiResponse<Node[]>>('/api/nodes')
-      return response.data.data || []
+      return Array.isArray(response.data.data) ? response.data.data : []
     },
   })
+
+  const filteredNodes = (Array.isArray(nodes) ? nodes : []).filter((node) =>
+    node.name.toLowerCase().includes(nodeSearch.trim().toLowerCase()),
+  )
+
+  const softwareSelectOptions = SERVER_SOFTWARE_OPTIONS.map((software) => ({
+    value: serverSoftwareToJSON(software),
+    label: getServerSoftwareLabel(software),
+  }))
+
+  const categorySelectOptions = TEMPLATE_CATEGORY_OPTIONS.map((category) => ({
+    value: templateCategoryToJSON(category),
+    label: getTemplateCategoryLabel(category),
+  }))
+
+  const versionSelectOptions = safeVersionOptions.map((v) => ({
+    value: v.version,
+    label: v.label,
+  }))
 
   const createMutation = useMutation({
     mutationFn: async (data: typeof formData) => {
@@ -157,6 +190,7 @@ export function CreateTemplateDialog({ open, onOpenChange }: CreateTemplateDialo
 
   const resetForm = () => {
     setMemoryManuallySet(false)
+    setNodeSearch('')
     setFormData({
       name: '',
       description: '',
@@ -181,254 +215,246 @@ export function CreateTemplateDialog({ open, onOpenChange }: CreateTemplateDialo
     })
   }
 
+  const toggleAllowedNode = (nodeId: string) => {
+    const isSelected = formData.allowedNodeIds.includes(nodeId)
+    setFormData({
+      ...formData,
+      allowedNodeIds: isSelected
+        ? formData.allowedNodeIds.filter((id) => id !== nodeId)
+        : [...formData.allowedNodeIds, nodeId],
+    })
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[600px] flex flex-col max-h-[90vh] overflow-hidden p-0 gap-0">
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <DialogHeader className="shrink-0 border-b border-border/60 px-4 pt-4 pb-3">
-            <DialogTitle>Create Template</DialogTitle>
-            <DialogDescription>
-              Create a server template for quick deployment.
-            </DialogDescription>
-          </DialogHeader>
-          
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-          <div className="grid gap-3">
-            <div className="grid gap-2">
-              <Label htmlFor="name">Template Name</Label>
-              <Input
-                id="name"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                placeholder="Paper 1.20.4"
+    <VantageModal
+      open={open}
+      onOpenChange={onOpenChange}
+      size="md"
+      className="sm:max-w-[600px]"
+      title="Create Template"
+      description="Create a server template for quick deployment."
+      footer={
+        <>
+          <ActionButton type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+            Cancel
+          </ActionButton>
+          <ActionButton
+            type="submit"
+            form="create-template-form"
+            variant="primary"
+            loading={createMutation.isPending}
+          >
+            {createMutation.isPending ? 'Creating...' : 'Create Template'}
+          </ActionButton>
+        </>
+      }
+    >
+      <form id="create-template-form" onSubmit={handleSubmit}>
+        <div className="space-y-4">
+          <Field
+            id="name"
+            label="Template Name"
+            value={formData.name}
+            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+            placeholder="Paper 1.20.4"
+            required
+          />
+
+          <TextAreaField
+            id="description"
+            label="Description (Optional)"
+            value={formData.description}
+            onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+            placeholder="Paper server with essential plugins"
+            rows={2}
+          />
+
+          <div className="grid grid-cols-2 gap-4">
+            <SelectField
+              id="serverSoftware"
+              label="Server Software"
+              value={formData.serverSoftware}
+              options={softwareSelectOptions}
+              onValueChange={(value) => {
+                const software = serverSoftwareFromJSON(value)
+                setFormData({
+                  ...formData,
+                  serverSoftware: value,
+                  minecraftVersion: '',
+                  defaultMemory: memoryManuallySet
+                    ? formData.defaultMemory
+                    : getStartingResourcesForSoftware(software, startingOverrides).memory,
+                })
+              }}
+            />
+
+            {safeVersionOptions.length > 0 ? (
+              <SelectField
+                id="minecraftVersion"
+                label={versionsLoading ? 'Minecraft Version (loading)' : 'Minecraft Version'}
+                value={selectedMinecraftVersion}
+                placeholder="Select version"
+                options={versionSelectOptions}
+                onValueChange={(value) => setFormData({ ...formData, minecraftVersion: value })}
+              />
+            ) : (
+              <Field
+                id="minecraftVersion"
+                label={versionsLoading ? 'Minecraft Version (loading)' : 'Minecraft Version'}
+                value={formData.minecraftVersion}
+                onChange={(e) => setFormData({ ...formData, minecraftVersion: e.target.value })}
+                placeholder="1.21.4"
                 required
               />
-            </div>
+            )}
+          </div>
 
-            <div className="grid gap-2">
-              <Label htmlFor="description">Description (Optional)</Label>
-              <Textarea
-                id="description"
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                placeholder="Paper server with essential plugins"
-                rows={2}
-              />
-            </div>
+          <SelectField
+            id="category"
+            label="Category"
+            value={formData.category}
+            options={categorySelectOptions}
+            onValueChange={(value) => setFormData({ ...formData, category: value })}
+          />
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="grid gap-2">
-                <Label htmlFor="serverSoftware">Server Software</Label>
-                <Select
-                  value={formData.serverSoftware}
-                  onValueChange={(value) => {
-                    const software = serverSoftwareFromJSON(value)
-                    setFormData({ 
-                      ...formData, 
-                      serverSoftware: value,
-                      minecraftVersion: '', // Will be set by query onSuccess
-                      defaultMemory: memoryManuallySet
-                        ? formData.defaultMemory
-                        : getStartingResourcesForSoftware(software, startingOverrides).memory,
-                    })
-                  }}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[0.8125rem] font-medium leading-5 text-[var(--ae-text-primary)]">
+              Allowed Nodes
+            </span>
+            <p className="text-[0.75rem] leading-4 text-[var(--ae-text-muted)]">
+              Select nodes this template can be synced to. Leave empty to allow all nodes.
+            </p>
+            <PopoverPrimitive.Root
+              onOpenChange={(nextOpen) => {
+                if (!nextOpen) setNodeSearch('')
+              }}
+            >
+              <PopoverPrimitive.Trigger asChild>
+                <ActionButton type="button" variant="outline" className="w-full justify-start">
+                  {formData.allowedNodeIds.length > 0
+                    ? `${formData.allowedNodeIds.length} node(s) selected`
+                    : 'Select nodes'}
+                </ActionButton>
+              </PopoverPrimitive.Trigger>
+              <PopoverPrimitive.Portal>
+                <PopoverPrimitive.Content
+                  align="start"
+                  sideOffset={4}
+                  className="z-50 w-[300px] overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-2 text-[var(--ae-text-primary)] shadow-md"
                 >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SERVER_SOFTWARE_OPTIONS.map((software) => (
-                      <SelectItem key={software} value={serverSoftwareToJSON(software)}>
-                        {getServerSoftwareLabel(software)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="grid gap-2">
-                <Label htmlFor="minecraftVersion">
-                  Minecraft Version
-                  {versionsLoading && <span className="text-xs text-muted-foreground ml-1">(loading...)</span>}
-                </Label>
-                {versionOptions.length > 0 ? (
-                  <Select
-                    value={selectedMinecraftVersion}
-                    onValueChange={(value) => setFormData({ ...formData, minecraftVersion: value })}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Select version" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {versionOptions.map((v) => (
-                        <SelectItem key={v.version} value={v.version}>
-                          {v.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <Input
-                    id="minecraftVersion"
-                    value={formData.minecraftVersion}
-                    onChange={(e) => setFormData({ ...formData, minecraftVersion: e.target.value })}
-                    placeholder="1.21.4"
-                    required
+                  <Field
+                    value={nodeSearch}
+                    onChange={(e) => setNodeSearch(e.target.value)}
+                    placeholder="Search nodes"
+                    aria-label="Search nodes"
+                    leadingAdornment={<Search size={14} strokeWidth={1.5} aria-hidden="true" />}
                   />
-                )}
+                  <div className="mt-2 max-h-52 overflow-y-auto">
+                    {filteredNodes.length === 0 ? (
+                      <p className="px-2 py-4 text-center text-[0.8125rem] text-[var(--ae-text-muted)]">
+                        No nodes found.
+                      </p>
+                    ) : (
+                      <div className="space-y-0.5">
+                        {filteredNodes.map((node) => {
+                          const selected = formData.allowedNodeIds.includes(node.id)
+                          return (
+                            <button
+                              key={node.id}
+                              type="button"
+                              onClick={() => toggleAllowedNode(node.id)}
+                              className="flex w-full items-center gap-2 rounded-[var(--ae-radius-sm)] px-2 py-1.5 text-left text-[0.8125rem] text-[var(--ae-text-primary)] transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-elevated)]"
+                            >
+                              <Check
+                                size={14}
+                                strokeWidth={1.5}
+                                aria-hidden="true"
+                                className={
+                                  selected
+                                    ? 'shrink-0 text-[var(--ae-accent)] opacity-100'
+                                    : 'shrink-0 opacity-0'
+                                }
+                              />
+                              <span className="truncate">{node.name}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </PopoverPrimitive.Content>
+              </PopoverPrimitive.Portal>
+            </PopoverPrimitive.Root>
+
+            {formData.allowedNodeIds.length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {formData.allowedNodeIds.map((nodeId) => {
+                  const node = nodes?.find((currentNode) => currentNode.id === nodeId)
+                  return (
+                    <Tag key={nodeId} data-slot="badge" tone="neutral" className="gap-1">
+                      {node?.name || nodeId}
+                      <X
+                        size={12}
+                        strokeWidth={1.5}
+                        className="cursor-pointer text-[var(--ae-text-muted)] hover:text-[var(--ae-text-primary)]"
+                        onClick={() => toggleAllowedNode(nodeId)}
+                      />
+                    </Tag>
+                  )
+                })}
               </div>
-            </div>
+            )}
+          </div>
 
-            <div className="grid gap-2">
-              <Label htmlFor="category">Category</Label>
-              <Select
-                value={formData.category}
-                onValueChange={(value) => setFormData({ ...formData, category: value })}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {TEMPLATE_CATEGORY_OPTIONS.map((category) => (
-                      <SelectItem key={category} value={templateCategoryToJSON(category)}>
-                        {getTemplateCategoryLabel(category)}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-            </div>
+          <Divider />
 
-            <div className="grid gap-2">
-              <Label>Allowed Nodes</Label>
-              <p className="text-sm text-muted-foreground">
-                Select nodes this template can be synced to. Leave empty to allow all nodes.
+          <div className="space-y-4">
+            <div>
+              <p className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                Default Configuration
               </p>
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button variant="outline" className="justify-start">
-                    {formData.allowedNodeIds.length > 0 
-                      ? `${formData.allowedNodeIds.length} node(s) selected`
-                      : 'Select nodes...'}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-[300px] p-0" align="start">
-                  <Command>
-                    <CommandInput placeholder="Search nodes..." />
-                    <CommandList>
-                      <CommandEmpty>No nodes found.</CommandEmpty>
-                      <CommandGroup>
-                        {nodes?.map((node) => (
-                          <CommandItem
-                            key={node.id}
-                            onSelect={() => {
-                              const isSelected = formData.allowedNodeIds.includes(node.id)
-                              if (isSelected) {
-                                setFormData({ 
-                                  ...formData, 
-                                  allowedNodeIds: formData.allowedNodeIds.filter(id => id !== node.id) 
-                                })
-                              } else {
-                                setFormData({ 
-                                  ...formData, 
-                                  allowedNodeIds: [...formData.allowedNodeIds, node.id] 
-                                })
-                              }
-                            }}
-                          >
-                            <Check
-                              className={`mr-2 h-4 w-4 ${
-                                formData.allowedNodeIds.includes(node.id) ? 'opacity-100' : 'opacity-0'
-                              }`}
-                            />
-                            {node.name}
-                          </CommandItem>
-                        ))}
-                      </CommandGroup>
-                    </CommandList>
-                  </Command>
-                </PopoverContent>
-              </Popover>
-              {formData.allowedNodeIds.length > 0 && (
-                <div className="flex flex-wrap gap-2 mt-2">
-                  {formData.allowedNodeIds.map((nodeId) => {
-                    const node = nodes?.find((currentNode) => currentNode.id === nodeId)
-                    return (
-                      <Badge key={nodeId} variant="secondary" className="gap-1">
-                        {node?.name || nodeId}
-                        <X
-                          className="h-3 w-3 cursor-pointer"
-                          onClick={() => {
-                            setFormData({ 
-                              ...formData, 
-                              allowedNodeIds: formData.allowedNodeIds.filter(id => id !== nodeId) 
-                            })
-                          }}
-                        />
-                      </Badge>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="border-t pt-4 mt-2">
-              <Label className="text-sm font-medium">Default Configuration</Label>
-              <p className="text-xs text-muted-foreground mb-4">
+              <p className="mt-0.5 text-[0.75rem] text-[var(--ae-text-muted)]">
                 These values will be used when creating servers from this template.
               </p>
-              
-              <div className="space-y-3">
-                <ResourceSlider
-                  label="Default Memory"
-                  value={formData.defaultMemory}
-                  onChange={(value) => {
-                    setMemoryManuallySet(true)
-                    setFormData({ ...formData, defaultMemory: value })
-                  }}
-                  min={512}
-                  max={32768}
-                  step={256}
-                  unit="MB"
-                  formatValue={formatMemory}
-                  presets={memoryPresets}
-                  description="RAM allocated by default to servers using this template"
-                />
-
-                <ResourceSlider
-                  label="Default Max Players"
-                  value={formData.defaultMaxPlayers}
-                  onChange={(value) => setFormData({ ...formData, defaultMaxPlayers: value })}
-                  min={1}
-                  max={1000}
-                  step={1}
-                  presets={playerPresets}
-                  description="Maximum concurrent players by default"
-                />
-              </div>
-
-              <div className="grid gap-2 mt-4">
-                <Label htmlFor="jvmArgs">Default JVM Arguments</Label>
-                <Input
-                  id="jvmArgs"
-                  value={formData.jvmArgs}
-                  onChange={(e) => setFormData({ ...formData, jvmArgs: e.target.value })}
-                  placeholder="-XX:+UseG1GC"
-                />
-              </div>
             </div>
-          </div>
-          </div>
 
-          <DialogFooter className="shrink-0 px-4 py-3">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={createMutation.isPending}>
-              {createMutation.isPending ? 'Creating...' : 'Create Template'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            <ResourceSlider
+              label="Default Memory"
+              value={formData.defaultMemory}
+              onChange={(value) => {
+                setMemoryManuallySet(true)
+                setFormData({ ...formData, defaultMemory: value })
+              }}
+              min={512}
+              max={32768}
+              step={256}
+              unit="MB"
+              formatValue={formatMemory}
+              presets={MEMORY_PRESETS}
+              description="RAM allocated by default to servers using this template"
+            />
+
+            <ResourceSlider
+              label="Default Max Players"
+              value={formData.defaultMaxPlayers}
+              onChange={(value) => setFormData({ ...formData, defaultMaxPlayers: value })}
+              min={1}
+              max={1000}
+              step={1}
+              presets={PLAYER_PRESETS}
+              description="Maximum concurrent players by default"
+            />
+
+            <Field
+              id="jvmArgs"
+              label="Default JVM Arguments"
+              value={formData.jvmArgs}
+              onChange={(e) => setFormData({ ...formData, jvmArgs: e.target.value })}
+              placeholder="-XX:+UseG1GC"
+            />
+          </div>
+        </div>
+      </form>
+    </VantageModal>
   )
 }

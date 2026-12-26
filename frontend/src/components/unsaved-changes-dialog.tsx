@@ -2,16 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { ConfirmModal } from '@/ui'
 
 /**
  * Global dialog for unsaved changes warning.
@@ -19,16 +10,16 @@ import {
  */
 export function UnsavedChangesDialog() {
   const router = useRouter()
-  const { 
-    showWarning, 
-    changedCategories, 
+  const {
+    showWarning,
+    changedCategories,
     pendingNavigation,
-    confirmNavigation, 
-    cancelNavigation 
+    confirmNavigation,
+    cancelNavigation,
   } = useUnsavedChangesStore()
-  
+
   const changedList = changedCategories.join(', ')
-  
+
   const handleConfirm = () => {
     const target = pendingNavigation
     confirmNavigation()
@@ -36,33 +27,33 @@ export function UnsavedChangesDialog() {
       router.push(target)
     }
   }
-  
+
   return (
-    <AlertDialog open={showWarning} onOpenChange={(open) => !open && cancelNavigation()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Unsaved Changes</AlertDialogTitle>
-          <AlertDialogDescription>
-            You have unsaved changes{changedList && (
-              <> in: <span className="font-medium">{changedList}</span></>
-            )}
-            <br />
-            <br />
-            If you leave this page, your changes will be lost. Do you want to continue?
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel onClick={cancelNavigation}>
-            Stay on Page
-          </AlertDialogCancel>
-          <AlertDialogAction 
-            onClick={handleConfirm} 
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-          >
-            Discard Changes
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmModal
+      open={showWarning}
+      onOpenChange={(open) => {
+        if (!open) cancelNavigation()
+      }}
+      title="Unsaved Changes"
+      description={
+        <div className="space-y-2">
+          <p>
+            You have unsaved changes
+            {changedList ? (
+              <>
+                {' '}
+                in:{' '}
+                <span className="font-medium text-[var(--ae-text-primary)]">{changedList}</span>
+              </>
+            ) : null}
+          </p>
+          <p>If you leave this page, your changes will be lost. Do you want to continue?</p>
+        </div>
+      }
+      cancelLabel="Stay on Page"
+      confirmLabel="Discard Changes"
+      destructive
+      onConfirm={handleConfirm}
+    />
   )
 }

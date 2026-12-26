@@ -6,21 +6,18 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { formatMemory } from '@aelion/shared'
 import type { NodeApiResponse } from '@/types/api-responses'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { formatDateTime } from '@/lib/format-date'
 import { usePanelSubscription } from '@/lib/rpc'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { ActionButton, Divider, Field, InlineNotice, VantageModal } from '@/ui'
 import { toast } from 'sonner'
-import { ArrowRight, ArrowLeft, ShieldCheck, AlertTriangle, Terminal, Check, CheckCircle2 } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  ShieldCheck,
+  Terminal,
+} from 'lucide-react'
 import { RegistrationTokenPicker } from '@/components/registration-token-picker'
 
 interface CreateNodeDialogProps {
@@ -43,10 +40,13 @@ function safeParseInt(raw: string, fallback: number): number {
 }
 
 export function readHardwareSummary(
-  source: {
-    hardware?: { cpu?: { cores?: number }; memory?: { total?: number } } | null
-    resources?: { cpu?: number; memory?: number } | null
-  } | null | undefined,
+  source:
+    | {
+        hardware?: { cpu?: { cores?: number }; memory?: { total?: number } } | null
+        resources?: { cpu?: number; memory?: number } | null
+      }
+    | null
+    | undefined,
 ): DetectedHardware | null {
   if (!source) return null
   const coresRaw = source.hardware?.cpu?.cores ?? source.resources?.cpu
@@ -79,7 +79,7 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
   const [liveRegistered, setLiveRegistered] = useState(false)
   const [liveConnected, setLiveConnected] = useState(false)
   const [detectedHardware, setDetectedHardware] = useState<DetectedHardware | null>(null)
-  
+
   const [formData, setFormData] = useState({
     name: '',
     hostname: '',
@@ -108,7 +108,6 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
       toast.success('Node created successfully')
       void queryClient.invalidateQueries({ queryKey: ['nodes'] })
       setCreatedNode(response.data)
-      // Auto-generate registration token
       generateToken.mutate(response.data.id)
     },
     onError: (error: unknown) => {
@@ -136,9 +135,7 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
       toast.success('Node details updated')
       void queryClient.invalidateQueries({ queryKey: ['nodes'] })
       setCreatedNode((prev) =>
-        prev
-          ? { ...prev, name: variables.data.name, hostname: variables.data.hostname }
-          : prev,
+        prev ? { ...prev, name: variables.data.name, hostname: variables.data.hostname } : prev,
       )
       setStep('register')
     },
@@ -158,7 +155,6 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
       setStep('register')
     },
     onError: (error: unknown) => {
-      // Still move to register step but show error
       setStep('register')
       toast.error(`Failed to generate token: ${getApiErrorMessage(error, 'Unknown error')}`)
     },
@@ -287,236 +283,275 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
     submitLabel = createdNode ? 'Saving...' : 'Creating...'
   }
 
+  const isDetails = step === 'details'
+
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="min-w-0 overflow-hidden sm:max-w-[600px]">
-        {step === 'details' ? (
-          <form onSubmit={handleSubmit}>
-            <DialogHeader>
-              <DialogTitle>Add Node</DialogTitle>
-              <DialogDescription>
-                Register a new daemon node to your cloud infrastructure.
-              </DialogDescription>
-            </DialogHeader>
-            
+    <VantageModal
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) handleClose()
+      }}
+      size="md"
+      className="sm:max-w-[600px]"
+      title={isDetails ? 'Add Node' : 'Register Daemon'}
+      icon={
+        !isDetails ? (
+          <ShieldCheck
+            size={18}
+            strokeWidth={1.5}
+            className="text-[var(--ae-status-live)]"
+            aria-hidden="true"
+          />
+        ) : undefined
+      }
+      description={
+        isDetails ? (
+          'Register a new daemon node to your cloud infrastructure.'
+        ) : (
+          <>
+            Node{' '}
+            <span className="font-medium text-[var(--ae-text-primary)]">{createdNode?.name}</span>{' '}
+            created. Now register the daemon to establish secure communication.
+          </>
+        )
+      }
+      footer={
+        isDetails ? (
+          <>
+            <ActionButton type="button" variant="secondary" onClick={handleClose}>
+              Cancel
+            </ActionButton>
+            <ActionButton
+              type="submit"
+              form="create-node-form"
+              variant="primary"
+              loading={isSubmitting}
+              trailingIcon={<ArrowRight size={16} strokeWidth={1.5} />}
+            >
+              {submitLabel}
+            </ActionButton>
+          </>
+        ) : (
+          <>
+            <ActionButton
+              type="button"
+              variant="secondary"
+              leadingIcon={<ArrowLeft size={16} strokeWidth={1.5} />}
+              onClick={() => setStep('details')}
+            >
+              Back
+            </ActionButton>
+            <ActionButton type="button" variant="primary" onClick={handleClose}>
+              Done
+            </ActionButton>
+          </>
+        )
+      }
+    >
+      {isDetails ? (
+        <form id="create-node-form" onSubmit={handleSubmit}>
+          <div className="space-y-4">
             {/* Step indicator */}
-            <div className="flex items-center gap-2 py-4 text-sm">
+            <div className="flex items-center gap-2 text-[0.8125rem]">
               <div className="flex items-center gap-2">
-                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-medium">
+                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--ae-action-primary-bg)] text-[0.75rem] font-medium text-[var(--ae-action-primary-fg)]">
                   1
                 </div>
-                <span className="font-medium">Node Details</span>
+                <span className="font-medium text-[var(--ae-text-primary)]">Node Details</span>
               </div>
-              <ArrowRight className="h-4 w-4 text-muted-foreground" />
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <div className="flex h-6 w-6 items-center justify-center rounded-full border text-xs">
+              <ArrowRight
+                size={14}
+                strokeWidth={1.5}
+                className="text-[var(--ae-text-muted)]"
+                aria-hidden="true"
+              />
+              <div className="flex items-center gap-2 text-[var(--ae-text-muted)]">
+                <div className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--ae-border-control)] text-[0.75rem]">
                   2
                 </div>
                 <span>Register Daemon</span>
               </div>
             </div>
-            
-            <div className="grid gap-3">
-              <div className="grid gap-2">
-                <Label htmlFor="name">Node Name</Label>
-                <Input
-                  id="name"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="node-01"
-                  required
-                />
-              </div>
 
-              <div className="grid gap-2">
-                <Label htmlFor="hostname">Hostname / IP</Label>
-                <Input
-                  id="hostname"
-                  value={formData.hostname}
-                  onChange={(e) => setFormData({ ...formData, hostname: e.target.value })}
-                  placeholder="node-01.example.com"
-                  required
-                />
-                <p className="text-xs text-muted-foreground">
-                  Used for display and registration instructions. The daemon connects outbound to the panel.
+            <Field
+              id="name"
+              label="Node Name"
+              value={formData.name}
+              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              placeholder="node-01"
+              required
+            />
+
+            <Field
+              id="hostname"
+              label="Hostname / IP"
+              value={formData.hostname}
+              onChange={(e) => setFormData({ ...formData, hostname: e.target.value })}
+              placeholder="node-01.example.com"
+              hint="Used for display and registration instructions. The daemon connects outbound to the panel."
+              required
+            />
+
+            <Field
+              id="location"
+              label="Location (Optional)"
+              value={formData.location}
+              onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+              placeholder="US East, Europe West, etc."
+            />
+
+            <Divider />
+
+            <div className="space-y-3">
+              <div>
+                <p className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                  Available Resources
+                </p>
+                <p className="mt-0.5 text-[0.75rem] text-[var(--ae-text-muted)]">
+                  Set memory and disk limits for this node. CPU core count is detected automatically
+                  when the daemon connects.
                 </p>
               </div>
 
-              <div className="grid gap-2">
-                <Label htmlFor="location">Location (Optional)</Label>
-                <Input
-                  id="location"
-                  value={formData.location}
-                  onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                  placeholder="US East, Europe West, etc."
+              <div className="grid grid-cols-2 gap-4">
+                <Field
+                  id="memory"
+                  label="Memory (MB)"
+                  type="number"
+                  min={512}
+                  value={formData.memory}
+                  onChange={(e) =>
+                    setFormData({ ...formData, memory: safeParseInt(e.target.value, 512) })
+                  }
+                />
+
+                <Field
+                  id="disk"
+                  label="Disk (MB)"
+                  type="number"
+                  min={1024}
+                  value={formData.disk}
+                  onChange={(e) =>
+                    setFormData({ ...formData, disk: safeParseInt(e.target.value, 1024) })
+                  }
                 />
               </div>
-
-              <div className="border-t pt-4 mt-2">
-                <Label className="text-sm font-medium">Available Resources</Label>
-                <p className="text-xs text-muted-foreground mb-4">
-                  Set memory and disk limits for this node. CPU core count is detected automatically when the daemon connects.
-                </p>
-                
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="grid gap-2">
-                    <Label htmlFor="memory">Memory (MB)</Label>
-                    <Input
-                      id="memory"
-                      type="number"
-                      min={512}
-                      value={formData.memory}
-                      onChange={(e) =>
-                        setFormData({ ...formData, memory: safeParseInt(e.target.value, 512) })
-                      }
-                    />
-                  </div>
-
-                  <div className="grid gap-2">
-                    <Label htmlFor="disk">Disk (MB)</Label>
-                    <Input
-                      id="disk"
-                      type="number"
-                      min={1024}
-                      value={formData.disk}
-                      onChange={(e) =>
-                        setFormData({ ...formData, disk: safeParseInt(e.target.value, 1024) })
-                      }
-                    />
-                  </div>
-                </div>
-              </div>
             </div>
-
-            <DialogFooter className="mt-6">
-              <Button type="button" variant="outline" onClick={handleClose}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isSubmitting}>
-                {submitLabel}
-                <ArrowRight className="h-4 w-4 ml-2" />
-              </Button>
-            </DialogFooter>
-          </form>
-        ) : (
-          <>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-success" />
-                Register Daemon
-              </DialogTitle>
-              <DialogDescription>
-                Node <span className="font-medium">{createdNode?.name}</span> created. Now register the daemon to establish secure communication.
-              </DialogDescription>
-            </DialogHeader>
-
-            {/* Step indicator */}
-            <div className="flex items-center gap-2 py-4 text-sm">
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-success text-success-foreground text-xs">
-                  <Check className="h-3.5 w-3.5" />
-                </div>
-                <span>Node Created</span>
+          </div>
+        </form>
+      ) : (
+        <div className="min-w-0 space-y-4">
+          {/* Step indicator */}
+          <div className="flex items-center gap-2 text-[0.8125rem]">
+            <div className="flex items-center gap-2 text-[var(--ae-text-muted)]">
+              <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--ae-status-live-soft)] text-[var(--ae-status-live-soft-fg)]">
+                <Check size={14} strokeWidth={1.5} aria-hidden="true" />
               </div>
-              <ArrowRight className="h-4 w-4 text-muted-foreground" />
-              <div className="flex items-center gap-2">
-                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-medium">
-                  2
-                </div>
-                <span className="font-medium">Register Daemon</span>
-              </div>
+              <span>Node Created</span>
             </div>
-
-            <div className="min-w-0 space-y-3">
-              {/* Live Onboarding Status Card */}
-              <div
-                data-testid="node-onboarding-status"
-                className={
-                  liveConnected
-                    ? 'flex items-center justify-between gap-3 rounded-lg border border-success/40 bg-success/10 p-3'
-                    : 'flex items-center justify-between gap-3 rounded-lg border bg-muted/40 p-3'
-                }
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  {liveConnected ? (
-                    <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />
-                  ) : (
-                    <span
-                      aria-hidden="true"
-                      className="h-2.5 w-2.5 shrink-0 rounded-full bg-primary animate-pulse"
-                    />
-                  )}
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium">
-                      {liveConnected
-                        ? 'Registered & Connected!'
-                        : liveRegistered
-                          ? 'Registered — waiting for daemon connection...'
-                          : 'Waiting for daemon connection...'}
-                    </p>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {liveConnected
-                        ? hardwareSummaryText
-                          ? `Detected: ${hardwareSummaryText}`
-                          : 'Daemon is online and ready to host servers.'
-                        : 'Status updates automatically as soon as the daemon connects.'}
-                    </p>
-                  </div>
-                </div>
-                {liveConnected && createdNode && (
-                  <Button type="button" size="sm" onClick={handleGoToNode} className="shrink-0">
-                    Go to Node
-                    <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
-                  </Button>
-                )}
+            <ArrowRight
+              size={14}
+              strokeWidth={1.5}
+              className="text-[var(--ae-text-muted)]"
+              aria-hidden="true"
+            />
+            <div className="flex items-center gap-2">
+              <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--ae-action-primary-bg)] text-[0.75rem] font-medium text-[var(--ae-action-primary-fg)]">
+                2
               </div>
+              <span className="font-medium text-[var(--ae-text-primary)]">Register Daemon</span>
+            </div>
+          </div>
 
-              {registrationToken ? (
-                <>
-                  <Alert>
-                    <Terminal className="h-4 w-4" />
-                    <AlertDescription>
-                      Run the following on the node machine to complete registration.
-                    </AlertDescription>
-                  </Alert>
-
-                  <RegistrationTokenPicker token={registrationToken} />
-
-                  {tokenExpiry && (
-                    <p className="text-xs text-muted-foreground">
-                      Token expires: {new Date(tokenExpiry).toLocaleString()}
-                    </p>
-                  )}
-
-                  <Alert variant="default" className="bg-warning/10 border-warning/20">
-                    <AlertTriangle className="h-4 w-4 text-warning" />
-                    <AlertDescription className="text-warning">
-                      This token can only be used once. Store it securely and do not share it.
-                    </AlertDescription>
-                  </Alert>
-                </>
+          {/* Live Onboarding Status Card */}
+          <div
+            data-testid="node-onboarding-status"
+            className={
+              liveConnected
+                ? 'flex items-center justify-between gap-3 rounded-[var(--ae-radius-md)] border border-[var(--ae-status-live)] bg-[var(--ae-status-live-soft)] p-3 text-[var(--ae-status-live-soft-fg)]'
+                : 'flex items-center justify-between gap-3 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-3'
+            }
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              {liveConnected ? (
+                <CheckCircle2
+                  size={18}
+                  strokeWidth={1.5}
+                  className="shrink-0 text-[var(--ae-status-live)]"
+                  aria-hidden="true"
+                />
               ) : (
-                <Alert variant="destructive">
-                  <AlertTriangle className="h-4 w-4" />
-                  <AlertDescription>
-                    Failed to generate registration token. You can generate one later from the node&apos;s Authentication menu.
-                  </AlertDescription>
-                </Alert>
+                <span
+                  aria-hidden="true"
+                  className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-[var(--ae-status-active)]"
+                />
               )}
+              <div className="min-w-0">
+                <p className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                  {liveConnected
+                    ? 'Registered & Connected!'
+                    : liveRegistered
+                      ? 'Registered — waiting for daemon connection...'
+                      : 'Waiting for daemon connection...'}
+                </p>
+                <p className="truncate text-[0.75rem] text-[var(--ae-text-secondary)]">
+                  {liveConnected
+                    ? hardwareSummaryText
+                      ? `Detected: ${hardwareSummaryText}`
+                      : 'Daemon is online and ready to host servers.'
+                    : 'Status updates automatically as soon as the daemon connects.'}
+                </p>
+              </div>
             </div>
+            {liveConnected && createdNode && (
+              <ActionButton
+                type="button"
+                size="sm"
+                variant="primary"
+                onClick={handleGoToNode}
+                className="shrink-0"
+                trailingIcon={<ArrowRight size={14} strokeWidth={1.5} />}
+              >
+                Go to Node
+              </ActionButton>
+            )}
+          </div>
 
-            <DialogFooter className="mt-6">
-              <Button type="button" variant="outline" onClick={() => setStep('details')}>
-                <ArrowLeft className="h-4 w-4 mr-2" />
-                Back
-              </Button>
-              <Button type="button" onClick={handleClose}>
-                Done
-              </Button>
-            </DialogFooter>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
+          {registrationToken ? (
+            <>
+              <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3 py-2.5 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                <Terminal
+                  size={16}
+                  strokeWidth={1.5}
+                  className="mt-0.5 shrink-0 text-[var(--ae-text-muted)]"
+                  aria-hidden="true"
+                />
+                <span>Run the following on the node machine to complete registration.</span>
+              </div>
+
+              <RegistrationTokenPicker token={registrationToken} />
+
+              {tokenExpiry && (
+                <p className="text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                  Token expires: {formatDateTime(tokenExpiry)}
+                </p>
+              )}
+
+              <InlineNotice
+                tone="warn"
+                title="One-time registration token"
+                description="This token can only be used once. Store it securely and do not share it."
+              />
+            </>
+          ) : (
+            <InlineNotice
+              tone="fault"
+              title="Registration token unavailable"
+              description="Failed to generate registration token. You can generate one later from the node's Authentication menu."
+            />
+          )}
+        </div>
+      )}
+    </VantageModal>
   )
 }

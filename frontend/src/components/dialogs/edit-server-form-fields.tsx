@@ -6,19 +6,34 @@ import {
   type Node,
   type SoftwareVersionOption,
 } from '@aelion/shared'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { Checkbox } from '@/components/ui/checkbox'
-import { ResourceSlider, memoryPresets, playerPresets, formatMemory } from '@/components/ui/resource-slider'
+  CheckboxControl,
+  Field,
+  ResourceSlider,
+  SelectField,
+  type ResourceSliderPreset,
+  type SelectOption,
+} from '@/ui'
+import { formatMemoryMiB } from '@/lib/format-memory'
 import { ProxyRegistrationFields } from '@/components/proxy-registration-fields'
 import type { EditableServer, EditServerFormData } from './edit-server-types'
+
+const MEMORY_PRESETS: readonly ResourceSliderPreset[] = [
+  { label: '512 MiB', value: 512 },
+  { label: '1 GiB', value: 1024 },
+  { label: '2 GiB', value: 2048 },
+  { label: '4 GiB', value: 4096 },
+  { label: '8 GiB', value: 8192 },
+  { label: '16 GiB', value: 16384 },
+]
+
+const PLAYER_PRESETS: readonly ResourceSliderPreset[] = [
+  { label: '10', value: 10 },
+  { label: '20', value: 20 },
+  { label: '50', value: 50 },
+  { label: '100', value: 100 },
+  { label: '200', value: 200 },
+]
 
 interface EditServerFormFieldsProps {
   server: EditableServer
@@ -54,45 +69,41 @@ export function EditServerFormFields({
   currentGroupName,
   versionChanged,
 }: EditServerFormFieldsProps) {
-  return (
-    <div className="grid gap-3 py-3">
-      <div className="grid gap-2">
-        <Label htmlFor="name">Server Name</Label>
-        <Input
-          id="name"
-          value={formData.name}
-          onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-          required
-        />
-      </div>
+  const nodeOptions: SelectOption[] = [
+    { value: '__none__', label: 'Auto-select' },
+    ...(nodes ?? []).map((node) => ({ value: node.id, label: node.name })),
+  ]
 
-      <div className="grid grid-cols-2 gap-4">
-        <div className="grid gap-2">
-          <Label>Software</Label>
-          <div className="rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+  return (
+    <div className="space-y-4">
+      <Field
+        id="name"
+        label="Server Name"
+        value={formData.name}
+        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+        required
+      />
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[0.8125rem] font-medium leading-5 text-[var(--ae-text-primary)]">
+            Software
+          </span>
+          <div className="flex h-9 items-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3 text-[0.875rem] text-[var(--ae-text-secondary)]">
             {software}
           </div>
         </div>
 
-        <div className="grid gap-2">
-          <Label htmlFor="node">Node</Label>
-          <Select
-            value={formData.nodeId || '__none__'}
-            onValueChange={(value) => setFormData({ ...formData, nodeId: value === '__none__' ? '' : value })}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="Auto-select" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__none__">Auto-select</SelectItem>
-              {nodes?.map((node) => (
-                <SelectItem key={node.id} value={node.id}>
-                  {node.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <SelectField
+          id="node"
+          label="Node"
+          value={formData.nodeId || '__none__'}
+          onValueChange={(value) =>
+            setFormData({ ...formData, nodeId: value === '__none__' ? '' : value })
+          }
+          placeholder="Auto-select"
+          options={nodeOptions}
+        />
       </div>
 
       <VersionField
@@ -122,7 +133,7 @@ export function EditServerFormFields({
           }
         />
       ) : (
-        <div className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
+        <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-3 text-[0.8125rem] text-[var(--ae-text-secondary)]">
           This software cannot register under a Velocity/Bungee proxy.
         </div>
       )}
@@ -134,8 +145,10 @@ export function EditServerFormFields({
         />
       )}
 
-      <div className="space-y-3 rounded-lg border p-4">
-        <h4 className="text-sm font-medium">Resource Allocation</h4>
+      <div className="space-y-4 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-4">
+        <h4 className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+          Resource Allocation
+        </h4>
 
         <ResourceSlider
           label="Memory"
@@ -144,12 +157,12 @@ export function EditServerFormFields({
           min={512}
           max={Math.max(selectedNode?.availableMemory || 16384, formData.memory)}
           step={256}
-          presets={memoryPresets}
-          formatValue={formatMemory}
+          presets={MEMORY_PRESETS}
+          formatValue={(value) => formatMemoryMiB(value)}
           unit="MB"
           description={
             selectedNode
-              ? `Available on ${selectedNode.name}: ${formatMemory(selectedNode.availableMemory)}`
+              ? `Available on ${selectedNode.name}: ${formatMemoryMiB(selectedNode.availableMemory)}`
               : undefined
           }
         />
@@ -161,25 +174,21 @@ export function EditServerFormFields({
           min={1}
           max={200}
           step={1}
-          presets={playerPresets}
+          presets={PLAYER_PRESETS}
           description="Maximum concurrent players"
         />
       </div>
 
-      <div className="grid gap-2">
-        <Label htmlFor="port">Port</Label>
-        <Input
-          id="port"
-          type="number"
-          min={1024}
-          max={65535}
-          value={formData.port}
-          onChange={(e) => setFormData({ ...formData, port: Number.parseInt(e.target.value) || 0 })}
-        />
-        <p className="text-xs text-muted-foreground">
-          Changing port requires a server restart. JVM args and lifecycle toggles live under the Advanced tab.
-        </p>
-      </div>
+      <Field
+        id="port"
+        label="Port"
+        type="number"
+        min={1024}
+        max={65535}
+        value={formData.port}
+        onChange={(e) => setFormData({ ...formData, port: Number.parseInt(e.target.value, 10) || 0 })}
+        hint="Changing port requires a server restart. JVM args and lifecycle toggles live under the Advanced tab."
+      />
     </div>
   )
 }
@@ -197,72 +206,69 @@ function VersionField({
   EditServerFormFieldsProps,
   'server' | 'formData' | 'setFormData' | 'groupManaged' | 'isCustom' | 'availableVersions' | 'versionsLoading' | 'versionChanged'
 >) {
+  const versionOptions: SelectOption[] = []
+  if (
+    formData.version &&
+    !(availableVersions ?? []).some((v) => v.version === formData.version)
+  ) {
+    versionOptions.push({
+      value: formData.version,
+      label: `${formData.version} (current)`,
+    })
+  }
+  for (const option of availableVersions ?? []) {
+    versionOptions.push({
+      value: option.version,
+      label: option.label || option.version,
+    })
+  }
+
   return (
-    <div className="grid gap-2">
-      <Label htmlFor="version">Version</Label>
+    <div className="space-y-3">
       {groupManaged ? (
-        <div className="rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-          Current: {server?.version || 'unknown'}. Change version via group / template rollout.
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[0.8125rem] font-medium leading-5 text-[var(--ae-text-primary)]">
+            Version
+          </span>
+          <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3 py-2 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+            Current: {server?.version || 'unknown'}. Change version via group / template rollout.
+          </div>
         </div>
       ) : isCustom ? (
-        <>
-          <Input
-            id="customJarUrl"
-            value={formData.customJarUrl}
-            onChange={(e) => setFormData({ ...formData, customJarUrl: e.target.value })}
-            placeholder="https://example.com/server.jar"
-          />
-          <p className="text-xs text-muted-foreground">
-            Replaces server.jar from this URL. The server is stopped automatically if running.
-          </p>
-        </>
+        <Field
+          id="customJarUrl"
+          label="Version"
+          value={formData.customJarUrl}
+          onChange={(e) => setFormData({ ...formData, customJarUrl: e.target.value })}
+          placeholder="https://example.com/server.jar"
+          hint="Replaces server.jar from this URL. The server is stopped automatically if running."
+        />
       ) : (
-        <>
-          <Select
-            value={formData.version || '__none__'}
-            onValueChange={(value) => setFormData({ ...formData, version: value === '__none__' ? '' : value })}
-            disabled={versionsLoading}
-          >
-            <SelectTrigger id="version" className="w-full">
-              <SelectValue placeholder={versionsLoading ? 'Loading versions…' : 'Select version'} />
-            </SelectTrigger>
-            <SelectContent>
-              {formData.version
-                && !(availableVersions ?? []).some((v) => v.version === formData.version) && (
-                <SelectItem value={formData.version}>
-                  {formData.version} (current)
-                </SelectItem>
-              )}
-              {(availableVersions ?? []).map((option) => (
-                <SelectItem key={option.version} value={option.version}>
-                  {option.label || option.version}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground">
-            Replaces the JAR only. Major Minecraft bumps may be incompatible with existing worlds.
-            The server is stopped automatically if running.
-          </p>
-        </>
+        <SelectField
+          id="version"
+          label="Version"
+          value={formData.version || '__none__'}
+          onValueChange={(value) =>
+            setFormData({ ...formData, version: value === '__none__' ? '' : value })
+          }
+          disabled={versionsLoading}
+          placeholder={versionsLoading ? 'Loading versions' : 'Select version'}
+          options={versionOptions}
+          hint="Replaces the JAR only. Major Minecraft bumps may be incompatible with existing worlds. The server is stopped automatically if running."
+        />
       )}
+
       {!groupManaged && versionChanged && (
-        <div className="flex items-start gap-3 rounded-lg border p-3">
-          <Checkbox
+        <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-3">
+          <CheckboxControl
             id="startAfterVersionChange"
+            label="Start after version change"
+            description="Launch the server once the new JAR is installed."
             checked={formData.startAfterVersionChange}
             onCheckedChange={(checked) =>
               setFormData({ ...formData, startAfterVersionChange: checked === true })
             }
           />
-          <div className="space-y-1">
-            <Label htmlFor="startAfterVersionChange" className="cursor-pointer">
-              Start after version change
-            </Label>
-            <p className="text-xs text-muted-foreground">
-              Launch the server once the new JAR is installed.
-            </p>
-          </div>
         </div>
       )}
     </div>
@@ -277,11 +283,16 @@ function GroupMembershipInfo({
   currentGroupName?: string
 }) {
   return (
-    <div className="grid gap-2">
-      <Label>Game Server Group</Label>
-      <div className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[0.8125rem] font-medium leading-5 text-[var(--ae-text-primary)]">
+        Game Server Group
+      </span>
+      <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-3 text-[0.8125rem] text-[var(--ae-text-secondary)]">
         Ephemeral member of{' '}
-        <Link href={`/servers?groupId=${groupId}`} className="font-medium text-foreground underline-offset-4 hover:underline">
+        <Link
+          href={`/servers?groupId=${groupId}`}
+          className="font-medium text-[var(--ae-text-primary)] underline-offset-4 hover:underline"
+        >
           {currentGroupName || groupId}
         </Link>
         . Group membership is managed by the scaler.

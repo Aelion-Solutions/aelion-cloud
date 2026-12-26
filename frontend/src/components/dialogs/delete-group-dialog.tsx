@@ -4,16 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 import type { RestServerGroup } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
+import { ActionButton, ConfirmModal, InlineNotice } from '@/ui'
 import { toast } from 'sonner'
 
 interface DeleteGroupDialogProps {
@@ -23,7 +14,12 @@ interface DeleteGroupDialogProps {
   onOpenChange: (open: boolean) => void
 }
 
-export function DeleteGroupDialog({ group, serverCount, open, onOpenChange }: DeleteGroupDialogProps) {
+export function DeleteGroupDialog({
+  group,
+  serverCount,
+  open,
+  onOpenChange,
+}: DeleteGroupDialogProps) {
   const queryClient = useQueryClient()
   const hasServers = serverCount > 0
 
@@ -65,53 +61,60 @@ export function DeleteGroupDialog({ group, serverCount, open, onOpenChange }: De
   })
 
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete Server Group</AlertDialogTitle>
-          <AlertDialogDescription asChild>
-            <div className="space-y-3 text-sm text-muted-foreground">
-              {hasServers ? (
-                <>
-                  <p>
-                    <strong>{group?.name}</strong> still has {serverCount} server{serverCount === 1 ? '' : 's'} assigned.
-                    Release them before deleting this group.
-                  </p>
-                  <p>Released servers become standalone and keep running on their nodes.</p>
-                </>
-              ) : (
-                <p>
-                  Are you sure you want to delete <strong>{group?.name}</strong>? This action cannot be undone.
-                </p>
-              )}
-            </div>
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter className="flex-col gap-2 sm:flex-row sm:justify-end">
-          {hasServers && (
-            <>
-              <Button variant="outline" asChild>
+    <ConfirmModal
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Delete Server Group"
+      description={
+        hasServers ? (
+          <div className="space-y-2">
+            <p>
+              <strong className="font-medium text-[var(--ae-text-primary)]">{group?.name}</strong>{' '}
+              still has {serverCount} server{serverCount === 1 ? '' : 's'} assigned. Release them
+              before deleting this group.
+            </p>
+            <p>Released servers become standalone and keep running on their nodes.</p>
+          </div>
+        ) : (
+          <p>
+            Are you sure you want to delete{' '}
+            <strong className="font-medium text-[var(--ae-text-primary)]">{group?.name}</strong>?
+            This action cannot be undone.
+          </p>
+        )
+      }
+      confirmLabel="Delete"
+      destructive
+      loading={deleteMutation.isPending}
+      disabled={hasServers}
+      onConfirm={() => {
+        if (!hasServers && !deleteMutation.isPending) {
+          deleteMutation.mutate()
+        }
+      }}
+    >
+      {hasServers ? (
+        <InlineNotice
+          tone="warn"
+          title="Group cannot be deleted while servers are assigned"
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <ActionButton variant="outline" size="sm" asChild>
                 <Link href={`/servers?groupId=${group?.id}`}>View servers</Link>
-              </Button>
-              <Button
+              </ActionButton>
+              <ActionButton
                 variant="secondary"
+                size="sm"
+                loading={releaseMutation.isPending}
                 onClick={() => releaseMutation.mutate()}
                 disabled={releaseMutation.isPending}
               >
-                {releaseMutation.isPending ? 'Releasing...' : 'Release all servers'}
-              </Button>
-            </>
-          )}
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <Button
-            variant="destructive"
-            onClick={() => deleteMutation.mutate()}
-            disabled={hasServers || deleteMutation.isPending}
-          >
-            {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+                {releaseMutation.isPending ? 'Releasing' : 'Release all servers'}
+              </ActionButton>
+            </div>
+          }
+        />
+      ) : null}
+    </ConfirmModal>
   )
 }

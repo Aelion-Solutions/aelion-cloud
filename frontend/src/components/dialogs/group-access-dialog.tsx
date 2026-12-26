@@ -4,38 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { ApiResponse } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
-import { DataTableFrame, PanelToolbar } from '@/components/shell'
-import { Button } from '@/components/ui/button'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+  ActionButton,
+  ConfirmModal,
+  SelectField,
+  VantageModal,
+  type SelectOption,
+} from '@/ui'
 import { Shield, Trash2, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -62,7 +37,17 @@ interface UserOption {
 
 const ACCESS_LEVELS = ['viewer', 'operator', 'owner'] as const
 
-export function GroupAccessDialog({ groupId, groupName, open, onOpenChange }: GroupAccessDialogProps) {
+const ACCESS_LEVEL_OPTIONS: readonly SelectOption[] = ACCESS_LEVELS.map((level) => ({
+  value: level,
+  label: level,
+}))
+
+export function GroupAccessDialog({
+  groupId,
+  groupName,
+  open,
+  onOpenChange,
+}: GroupAccessDialogProps) {
   const queryClient = useQueryClient()
   const [selectedUserId, setSelectedUserId] = useState('')
   const [selectedLevel, setSelectedLevel] = useState<'viewer' | 'operator' | 'owner'>('viewer')
@@ -71,7 +56,9 @@ export function GroupAccessDialog({ groupId, groupName, open, onOpenChange }: Gr
   const { data: members = [], isLoading } = useQuery<GroupMemberRow[]>({
     queryKey: ['group-members', groupId],
     queryFn: async () => {
-      const response = await api.get<ApiResponse<GroupMemberRow[]>>(`/api/groups/${groupId}/members`)
+      const response = await api.get<ApiResponse<GroupMemberRow[]>>(
+        `/api/groups/${groupId}/members`,
+      )
       return response.data.data ?? []
     },
     enabled: open && !!groupId,
@@ -88,6 +75,10 @@ export function GroupAccessDialog({ groupId, groupName, open, onOpenChange }: Gr
 
   const memberUserIds = new Set(members.map((m) => m.userId))
   const availableUsers = users.filter((u) => !memberUserIds.has(u.id))
+  const availableUserOptions: SelectOption[] = availableUsers.map((user) => ({
+    value: user.id,
+    label: `${user.username} (${user.email})`,
+  }))
 
   const addMemberMutation = useMutation({
     mutationFn: async () => {
@@ -131,143 +122,170 @@ export function GroupAccessDialog({ groupId, groupName, open, onOpenChange }: Gr
   })
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[640px] max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Group access - {groupName}</DialogTitle>
-          <DialogDescription>
-            Members inherit access to all servers in this group.
-          </DialogDescription>
-        </DialogHeader>
+    <>
+      <VantageModal
+        open={open}
+        onOpenChange={onOpenChange}
+        size="lg"
+        title={`Group access - ${groupName}`}
+        description="Members inherit access to all servers in this group."
+        footer={
+          <ActionButton type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Done
+          </ActionButton>
+        }
+      >
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-end gap-3 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-4">
+            <div className="min-w-[200px] flex-1 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                <UserPlus
+                  size={15}
+                  strokeWidth={1.5}
+                  className="text-[var(--ae-text-secondary)]"
+                  aria-hidden="true"
+                />
+                <span>Add member</span>
+              </div>
+              <SelectField
+                value={selectedUserId}
+                onValueChange={setSelectedUserId}
+                placeholder="Select user"
+                aria-label="Select user"
+                options={availableUserOptions}
+              />
+            </div>
 
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-end gap-3 rounded-lg border p-4">
-            <div className="space-y-1 min-w-[200px] flex-1">
-              <p className="text-sm font-medium flex items-center gap-2">
-                <UserPlus className="h-4 w-4" />
-                Add member
-              </p>
-              <Select value={selectedUserId} onValueChange={setSelectedUserId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select user" />
-                </SelectTrigger>
-                <SelectContent>
-                  {availableUsers.map((user) => (
-                    <SelectItem key={user.id} value={user.id}>
-                      {user.username} ({user.email})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="min-w-[140px]">
+              <SelectField
+                label="Access level"
+                value={selectedLevel}
+                onValueChange={(v) => setSelectedLevel(v as typeof selectedLevel)}
+                options={ACCESS_LEVEL_OPTIONS}
+              />
             </div>
-            <div className="space-y-1 min-w-[140px]">
-              <p className="text-sm font-medium">Access level</p>
-              <Select value={selectedLevel} onValueChange={(v) => setSelectedLevel(v as typeof selectedLevel)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {ACCESS_LEVELS.map((level) => (
-                    <SelectItem key={level} value={level}>
-                      {level}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <Button
+
+            <ActionButton
+              type="button"
+              variant="primary"
+              loading={addMemberMutation.isPending}
+              disabled={!selectedUserId}
               onClick={() => addMemberMutation.mutate()}
-              disabled={!selectedUserId || addMemberMutation.isPending}
             >
               Add
-            </Button>
+            </ActionButton>
           </div>
 
-          <DataTableFrame
-            toolbar={
-              <PanelToolbar className="py-2.5">
-                <div className="flex items-center gap-2">
-                  <Shield className="h-4 w-4" />
-                  <span className="text-sm font-medium">Members ({members.length})</span>
-                </div>
-              </PanelToolbar>
-            }
-          >
+          <div className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+            <div className="flex items-center gap-2 border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-4 py-2.5">
+              <Shield
+                size={15}
+                strokeWidth={1.5}
+                className="text-[var(--ae-text-secondary)]"
+                aria-hidden="true"
+              />
+              <span className="text-[0.8125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
+                Members ({members.length})
+              </span>
+            </div>
+
             {isLoading ? (
-              <p className="text-sm text-muted-foreground py-6 text-center">Loading members…</p>
+              <p className="py-6 text-center text-[0.8125rem] text-[var(--ae-text-muted)]">
+                Loading members
+              </p>
             ) : members.length === 0 ? (
-              <p className="text-sm text-muted-foreground py-6 text-center">
+              <p className="py-6 text-center text-[0.8125rem] text-[var(--ae-text-muted)]">
                 No explicit members. Group owners and admins retain full access.
               </p>
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>User</TableHead>
-                    <TableHead>Access</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {members.map((member) => (
-                    <TableRow key={member.id}>
-                      <TableCell>
-                        <div className="font-medium">{member.username}</div>
-                        <div className="text-xs text-muted-foreground">{member.email}</div>
-                      </TableCell>
-                      <TableCell>
-                        <Select
-                          value={member.level}
-                          onValueChange={(level) => updateLevelMutation.mutate({ userId: member.userId, level })}
-                        >
-                          <SelectTrigger className="w-[120px] h-8">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {ACCESS_LEVELS.map((level) => (
-                              <SelectItem key={level} value={level}>
-                                {level}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7"
-                          onClick={() => setRemoveUserId(member.userId)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]">
+                      <th
+                        scope="col"
+                        className="px-4 py-2.5 text-[0.75rem] font-medium leading-4 text-[var(--ae-text-muted)]"
+                      >
+                        User
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-4 py-2.5 text-[0.75rem] font-medium leading-4 text-[var(--ae-text-muted)]"
+                      >
+                        Access
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-4 py-2.5 text-right text-[0.75rem] font-medium leading-4 text-[var(--ae-text-muted)]"
+                      >
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--ae-border-subtle)]">
+                    {members.map((member) => (
+                      <tr
+                        key={member.id}
+                        className="transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]"
+                      >
+                        <td className="px-4 py-2.5 align-middle">
+                          <div className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                            {member.username}
+                          </div>
+                          <div className="text-[0.75rem] text-[var(--ae-text-muted)]">
+                            {member.email}
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 align-middle">
+                          <SelectField
+                            value={member.level}
+                            onValueChange={(level) =>
+                              updateLevelMutation.mutate({ userId: member.userId, level })
+                            }
+                            aria-label={`Access level for ${member.username}`}
+                            options={ACCESS_LEVEL_OPTIONS}
+                            className="w-[132px]"
+                            triggerClassName="h-8 text-[0.8125rem]"
+                          />
+                        </td>
+                        <td className="px-4 py-2.5 text-right align-middle">
+                          <ActionButton
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Remove ${member.username}`}
+                            className="h-8 w-8"
+                            onClick={() => setRemoveUserId(member.userId)}
+                          >
+                            <Trash2 size={15} strokeWidth={1.5} aria-hidden="true" />
+                          </ActionButton>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-          </DataTableFrame>
+          </div>
         </div>
+      </VantageModal>
 
-        <AlertDialog open={removeUserId !== null} onOpenChange={(openState) => !openState && setRemoveUserId(null)}>
-          <AlertDialogContent>
-            <AlertDialogTitle>Remove member access?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This user will lose explicit access to this group unless they are an admin.
-            </AlertDialogDescription>
-            <div className="flex gap-3 justify-end pt-4">
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={() => removeUserId && removeMemberMutation.mutate(removeUserId)}
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              >
-                Remove
-              </AlertDialogAction>
-            </div>
-          </AlertDialogContent>
-        </AlertDialog>
-      </DialogContent>
-    </Dialog>
+      <ConfirmModal
+        open={removeUserId !== null}
+        onOpenChange={(openState) => {
+          if (!openState) setRemoveUserId(null)
+        }}
+        title="Remove member access?"
+        description="This user will lose explicit access to this group unless they are an admin."
+        confirmLabel="Remove"
+        destructive
+        loading={removeMemberMutation.isPending}
+        onConfirm={() => {
+          if (removeUserId) {
+            removeMemberMutation.mutate(removeUserId)
+          }
+        }}
+      />
+    </>
   )
 }

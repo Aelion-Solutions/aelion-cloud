@@ -2,28 +2,21 @@
 
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ApiResponse } from '@aelion/shared'
+import * as TabsPrimitive from '@radix-ui/react-tabs'
+import type { ApiResponse, NodeRemoteConfig } from '@aelion/shared'
 import type { NodeApiResponse } from '@/types/api-responses'
-import type { NodeRemoteConfig } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
-import { Button } from '@/components/ui/button'
+import { formatDateTime } from '@/lib/format-date'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@/components/ui/tabs'
-import { Badge } from '@/components/ui/badge'
+  ActionButton,
+  SkeletonBlock,
+  StatusMark,
+  Tag,
+  VantageDrawer,
+} from '@/ui'
 import { toast } from 'sonner'
-import { Settings2, Send, Loader2, Check, Wifi, WifiOff } from 'lucide-react'
+import { Check, Send } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import {
   ResourcesTab,
   SnapshotsTab,
@@ -44,6 +37,13 @@ interface RemoteConfigResponse {
   pushedAt: string | null
 }
 
+const TAB_ITEMS = [
+  { value: 'resources', label: 'Resources' },
+  { value: 'backups', label: 'Snapshots' },
+  { value: 'performance', label: 'Performance' },
+  { value: 'features', label: 'Features' },
+] as const
+
 export function NodeRemoteConfigDialog({ node, open, onOpenChange }: NodeRemoteConfigDialogProps) {
   const queryClient = useQueryClient()
   const [draftConfig, setDraftConfig] = useState<NodeRemoteConfig | null>(null)
@@ -51,7 +51,9 @@ export function NodeRemoteConfigDialog({ node, open, onOpenChange }: NodeRemoteC
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['node-remote-config', node.id],
     queryFn: async () => {
-      const response = await api.get<ApiResponse<RemoteConfigResponse>>(`/api/nodes/${node.id}/remote-config`)
+      const response = await api.get<ApiResponse<RemoteConfigResponse>>(
+        `/api/nodes/${node.id}/remote-config`,
+      )
       return response.data.data as RemoteConfigResponse
     },
     enabled: open,
@@ -66,11 +68,11 @@ export function NodeRemoteConfigDialog({ node, open, onOpenChange }: NodeRemoteC
       const response = await api.put(`/api/nodes/${node.id}/remote-config`, { config: newConfig })
       return response.data.data
     },
-    onSuccess: (data) => {
+    onSuccess: (result) => {
       toast.success(
-        data.pushed 
-          ? 'Configuration saved and pushed to daemon' 
-          : 'Configuration saved (daemon offline)'
+        result.pushed
+          ? 'Configuration saved and pushed to daemon'
+          : 'Configuration saved (daemon offline)',
       )
       setDraftConfig(null)
       void refetch()
@@ -98,18 +100,18 @@ export function NodeRemoteConfigDialog({ node, open, onOpenChange }: NodeRemoteC
   const updateConfig = <K extends keyof NodeRemoteConfig>(
     section: K,
     field: keyof NonNullable<NodeRemoteConfig[K]>,
-    value: unknown
+    value: unknown,
   ) => {
     setDraftConfig((prev) => {
       const nextConfig = prev ?? baseConfig
 
       return {
-      ...nextConfig,
-      [section]: {
-        ...(nextConfig[section] as object),
-        [field]: value,
-      },
-    } as NodeRemoteConfig
+        ...nextConfig,
+        [section]: {
+          ...(nextConfig[section] as object),
+          [field]: value,
+        },
+      } as NodeRemoteConfig
     })
   }
 
@@ -120,110 +122,102 @@ export function NodeRemoteConfigDialog({ node, open, onOpenChange }: NodeRemoteC
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="lg" className="flex flex-col max-h-[90vh] overflow-hidden">
-        <DialogHeader className="shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
-              <Settings2 className="h-5 w-5 text-primary" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <DialogTitle>Remote Configuration</DialogTitle>
-              <DialogDescription className="flex flex-wrap items-center gap-2 mt-1">
-                <span className="truncate">{node.name}</span>
-                {node.isConnected ? (
-                  <Badge variant="outline" className="text-success border-success/30 shrink-0">
-                    <Wifi className="h-3 w-3 mr-1" />
-                    Connected
-                  </Badge>
-                ) : (
-                  <Badge variant="outline" className="text-muted-foreground shrink-0">
-                    <WifiOff className="h-3 w-3 mr-1" />
-                    Offline
-                  </Badge>
-                )}
-                {data?.version !== undefined && (
-                  <Badge variant="secondary" className="shrink-0">v{data.version}</Badge>
-                )}
-              </DialogDescription>
-              {data?.pushedAt && (
-                <p className="text-xs text-muted-foreground mt-1">
-                  Last pushed: {new Date(data.pushedAt).toLocaleString()}
-                </p>
-              )}
-            </div>
-          </div>
-        </DialogHeader>
-
-        {isLoading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-          </div>
-        ) : (
-          <Tabs defaultValue="resources" className="flex flex-col min-h-0 flex-1">
-            <TabsList className="grid w-full grid-cols-4 shrink-0">
-              <TabsTrigger value="resources">Resources</TabsTrigger>
-              <TabsTrigger value="backups">Snapshots</TabsTrigger>
-              <TabsTrigger value="performance">Performance</TabsTrigger>
-              <TabsTrigger value="features">Features</TabsTrigger>
-            </TabsList>
-
-            <div className="min-h-0 flex-1 max-h-[55vh] overflow-y-auto mt-4 pr-1">
-              <TabsContent value="resources" className="mt-0">
-                <ResourcesTab config={configForTabs} onUpdate={updateConfig} />
-              </TabsContent>
-
-              <TabsContent value="backups" className="mt-0">
-                <SnapshotsTab config={configForTabs} onUpdate={updateConfig} />
-              </TabsContent>
-
-              <TabsContent value="performance" className="mt-0">
-                <PerformanceTab config={configForTabs} onUpdate={updateConfig} />
-              </TabsContent>
-
-              <TabsContent value="features" className="mt-0">
-                <FeaturesTab config={configForTabs} onUpdate={updateConfig} />
-              </TabsContent>
-            </div>
-          </Tabs>
-        )}
-
-        <DialogFooter className="shrink-0 flex items-center justify-between border-t pt-4 mt-4">
+    <VantageDrawer
+      open={open}
+      onOpenChange={onOpenChange}
+      size="2xl"
+      title="Remote Configuration"
+      description={
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="truncate font-medium text-[var(--ae-text-primary)]">{node.name}</span>
+          <StatusMark
+            tone={node.isConnected ? 'live' : 'neutral'}
+            label={node.isConnected ? 'Connected' : 'Offline'}
+            variant="tag"
+          />
+          {data?.version !== undefined ? <Tag tone="mono">v{data.version}</Tag> : null}
+          {data?.pushedAt ? (
+            <span className="text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+              Last pushed: {formatDateTime(data.pushedAt)}
+            </span>
+          ) : null}
+        </span>
+      }
+      footer={
+        <div className="flex w-full items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            {hasChanges && (
-              <Badge variant="outline" className="text-warning">
-                Unsaved changes
-              </Badge>
-            )}
+            {hasChanges ? <Tag tone="warn">Unsaved changes</Tag> : null}
           </div>
           <div className="flex items-center gap-2">
-            <Button
+            <ActionButton
               variant="outline"
               size="sm"
+              loading={pushMutation.isPending}
+              leadingIcon={<Send size={14} strokeWidth={1.5} />}
               onClick={() => pushMutation.mutate()}
               disabled={!node.isConnected || pushMutation.isPending}
             >
-              {pushMutation.isPending ? (
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-              ) : (
-                <Send className="h-4 w-4 mr-2" />
-              )}
               Push Config
-            </Button>
-            <Button
+            </ActionButton>
+            <ActionButton
+              variant="primary"
+              size="sm"
+              loading={saveMutation.isPending}
+              leadingIcon={<Check size={14} strokeWidth={1.5} />}
               onClick={handleSave}
               disabled={saveMutation.isPending || !hasChanges}
             >
-              {saveMutation.isPending ? (
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-              ) : (
-                <Check className="h-4 w-4 mr-2" />
-              )}
               Save
-            </Button>
+            </ActionButton>
           </div>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </div>
+      }
+    >
+      {isLoading ? (
+        <div className="space-y-3 py-2">
+          <SkeletonBlock className="h-9 w-full" />
+          <SkeletonBlock className="h-32 w-full" />
+          <SkeletonBlock className="h-24 w-full" />
+        </div>
+      ) : (
+        <TabsPrimitive.Root defaultValue="resources" className="flex flex-col gap-4">
+          <TabsPrimitive.List
+            aria-label="Remote configuration sections"
+            className="grid w-full grid-cols-4 gap-1 rounded-[var(--ae-radius-seg)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-1"
+          >
+            {TAB_ITEMS.map((tab) => (
+              <TabsPrimitive.Trigger
+                key={tab.value}
+                value={tab.value}
+                className={cn(
+                  'ae-hit-target inline-flex h-8 items-center justify-center rounded-[var(--ae-radius-sm)] px-2.5 text-[0.8125rem] font-medium text-[var(--ae-text-secondary)]',
+                  'transition-[color,background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                  'hover:text-[var(--ae-text-primary)]',
+                  'data-[state=active]:bg-[var(--ae-bg-surface)] data-[state=active]:text-[var(--ae-text-primary)] data-[state=active]:shadow-xs',
+                )}
+              >
+                {tab.label}
+              </TabsPrimitive.Trigger>
+            ))}
+          </TabsPrimitive.List>
+
+          <TabsPrimitive.Content value="resources" className="outline-none">
+            <ResourcesTab config={configForTabs} onUpdate={updateConfig} />
+          </TabsPrimitive.Content>
+
+          <TabsPrimitive.Content value="backups" className="outline-none">
+            <SnapshotsTab config={configForTabs} onUpdate={updateConfig} />
+          </TabsPrimitive.Content>
+
+          <TabsPrimitive.Content value="performance" className="outline-none">
+            <PerformanceTab config={configForTabs} onUpdate={updateConfig} />
+          </TabsPrimitive.Content>
+
+          <TabsPrimitive.Content value="features" className="outline-none">
+            <FeaturesTab config={configForTabs} onUpdate={updateConfig} />
+          </TabsPrimitive.Content>
+        </TabsPrimitive.Root>
+      )}
+    </VantageDrawer>
   )
 }
