@@ -62,7 +62,8 @@ describe('MetricsTab', () => {
     expect(screen.getByText(/512 \/ 2048 MB/)).toBeInTheDocument()
     expect(screen.getByText('3')).toBeInTheDocument()
     expect(screen.getByText(/1\.2 s/)).toBeInTheDocument()
-    expect(screen.getAllByTestId('chart')).toHaveLength(2)
+    expect(screen.getAllByTestId('chart')).toHaveLength(3)
+    expect(screen.getByText(/TPS & MSPT telemetry appears once reported by Aero/i)).toBeInTheDocument()
   })
 
   it('waits for metrics when running without seed or live push', () => {

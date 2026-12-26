@@ -40,6 +40,10 @@ export interface NodeApiResponse {
   authFailures?: number
   isLocked?: boolean
   isConnected?: boolean
+  isDraining?: boolean
+  drainStartedAt?: string | null
+  drainReason?: string | null
+  daemonVersion?: string | null
   sessionConnectedAt?: string | null
   sessionUptimeSeconds?: number | null
   hardware?: NodeHardwareApiResponse
@@ -150,6 +154,10 @@ export interface NodeCardApiData {
   authFailures?: number
   isLocked?: boolean
   isConnected?: boolean
+  isDraining?: boolean
+  drainStartedAt?: string | null
+  drainReason?: string | null
+  daemonVersion?: string | null
   sessionConnectedAt?: string | null
   sessionUptimeSeconds?: number | null
   hardware?: NodeHardwareApiResponse
@@ -200,4 +208,274 @@ export interface SnapshotApiItem {
   includeWorlds?: boolean
   createdAt?: string
   description?: string
+}
+
+// --- F1: Alerting & Notification Webhooks ---
+
+export type NotificationChannelType = 'discord' | 'slack' | 'webhook'
+export type NotificationSeverity = 'info' | 'warning' | 'critical'
+
+export interface NotificationChannel {
+  id: string
+  name: string
+  type: NotificationChannelType
+  urlMasked?: string
+  urlDisplay?: string
+  url?: string
+  hasSecret?: boolean
+  events: string[]
+  enabled: boolean
+  minSeverity: NotificationSeverity
+  cooldownSec: number
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface NotificationChannelPayload {
+  name: string
+  type: NotificationChannelType
+  url?: string
+  secret?: string
+  clearSecret?: boolean
+  events: string[]
+  enabled: boolean
+  minSeverity: NotificationSeverity
+  cooldownSec: number
+}
+
+export interface NotificationTestResult {
+  delivered: boolean
+  statusCode?: number
+  error?: string
+}
+
+export interface NotificationDelivery {
+  id: string
+  channelId: string
+  channelName?: string
+  event: string
+  severity?: string
+  resourceId?: string
+  statusCode?: number | null
+  delivered?: boolean
+  success?: boolean
+  error?: string | null
+  attempts?: number
+  createdAt: string
+}
+
+// --- F2: Historical Metrics ---
+
+export type MetricsRange = '1h' | '24h' | '7d' | '30d'
+
+export interface ServerMetricPoint {
+  timestamp: string
+  cpuPercent: number
+  memoryBytes: number
+  players: number
+  tps?: number | null
+  mspt?: number | null
+}
+
+export interface ServerMetricsResponse {
+  range: MetricsRange
+  resolution: '1m' | '1h'
+  points: ServerMetricPoint[]
+}
+
+export interface NodeMetricPoint {
+  timestamp: string
+  cpuPercent: number
+  memoryUsedMb: number
+  memoryTotalMb: number
+  diskUsedMb: number
+  diskTotalMb: number
+  serverCount: number
+  playerCount: number
+}
+
+export interface NodeMetricsResponse {
+  range: MetricsRange
+  resolution: '1m' | '1h'
+  points: NodeMetricPoint[]
+}
+
+// --- F3: Scheduled Tasks / Cron Engine ---
+
+export type ScheduleTargetType = 'server' | 'group' | 'tag' | 'fleet'
+export type ScheduleActionType =
+  | 'graceful_restart'
+  | 'console_command'
+  | 'snapshot'
+  | 'template_rollout'
+  | 'plugin_update_check'
+
+export interface ScheduledTask {
+  id: string
+  name: string
+  cronExpr: string
+  timezone: string
+  targetType: ScheduleTargetType
+  targetId?: string | null
+  action: ScheduleActionType
+  payload?: Record<string, unknown> | null
+  enabled: boolean
+  nextRunAt?: string | null
+  lastRunAt?: string | null
+  lastStatus?: string | null
+  lastError?: string | null
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface ScheduledTaskPayload {
+  name: string
+  cronExpr: string
+  timezone: string
+  targetType: ScheduleTargetType
+  targetId?: string | null
+  action: ScheduleActionType
+  payload?: Record<string, unknown>
+  enabled: boolean
+}
+
+export interface ScheduledTaskRun {
+  id: string
+  taskId: string
+  status: string
+  startedAt: string
+  completedAt?: string | null
+  finishedAt?: string | null
+  durationMs?: number | null
+  output?: string | null
+  error?: string | null
+}
+
+// --- F5: Remote Panel & Daemon Fleet Updater ---
+
+export type UpdateChannel = 'stable' | 'rc' | 'nightly'
+
+export interface NodeUpdateStatus {
+  nodeId: string
+  nodeName: string
+  status: string
+  currentVersion?: string | null
+  latestVersion?: string | null
+  updateAvailable: boolean
+}
+
+export interface SystemUpdateStatus {
+  channel: UpdateChannel
+  currentVersion: string
+  latestVersion?: string | null
+  updateAvailable: boolean
+  releaseUrl?: string | null
+  releaseNotes?: string | null
+  publishedAt?: string | null
+  checkedAt?: string | null
+  error?: string | null
+  nodes?: NodeUpdateStatus[]
+}
+
+export interface TriggerUpdateResponse {
+  updated?: boolean
+  dryRun?: boolean
+  channel?: string
+  currentVersion?: string
+  targetVersion?: string
+  latestVersion?: string
+  updateAvailable?: boolean
+  message?: string
+  nodeId?: string
+  drainFirst?: boolean
+  status?: string
+}
+
+// --- F7 & R3: Plugin Scope, Pin, Rollback & Inventory ---
+
+export type PluginScopeMode = 'global' | 'scoped' | 'manual'
+
+export interface PluginScope {
+  mode: PluginScopeMode
+  groupTypes?: string[]
+  groupIds?: string[]
+  tags?: string[]
+  serverIds?: string[]
+  excludeGroupIds?: string[]
+  excludeTags?: string[]
+}
+
+export interface PluginInventoryEntry {
+  filename: string
+  name?: string
+  version?: string
+  sha256?: string
+  sizeBytes?: number
+  expectedVersion?: string
+  drifted: boolean
+}
+
+export interface ServerPluginInventory {
+  serverId: string
+  serverName: string
+  nodeId: string
+  plugins: PluginInventoryEntry[]
+}
+
+export interface PluginInventoryResponse {
+  servers: ServerPluginInventory[]
+}
+
+export interface PluginUpdateCheckResult {
+  checked?: number
+  updatesAvailable?: number
+  packages?: Array<{
+    id: string
+    currentVersion?: string | null
+    latestRemoteVersion?: string | null
+    updateAvailable?: boolean
+  }>
+}
+
+export interface PluginRollbackResult {
+  id?: string
+  packageId?: string
+  previousVersion?: string | null
+  rolledBackTo?: string | null
+  targetVersion?: string | null
+  rolloutTriggeredGroups?: string[]
+  message?: string
+}
+
+// --- F8: Graceful Server Action ---
+
+export interface GracefulActionPayload {
+  gracefulDrain: true
+  countdownSeconds: number
+  transferGroupId?: string
+  message?: string
+}
+
+// --- R4: Node Drain Status ---
+
+export type NodeDrainPhase = 'idle' | 'cordoned' | 'draining' | 'blocked' | 'drained'
+
+export interface BlockingStandaloneServer {
+  id: string
+  name: string
+  status: string
+  currentPlayers: number
+}
+
+export interface NodeDrainStatus {
+  nodeId: string
+  nodeName: string
+  isDraining: boolean
+  phase: NodeDrainPhase
+  remainingServers: number
+  remainingPlayers: number
+  blockingStandalone: BlockingStandaloneServer[]
+  drainStartedAt?: string | null
+  drainReason?: string | null
+  error?: string
 }

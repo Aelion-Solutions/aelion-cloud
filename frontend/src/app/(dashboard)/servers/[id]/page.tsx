@@ -54,6 +54,8 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { ForbiddenState, isForbiddenError, isNotFoundError, getRequestIdFromError } from '@/components/forbidden-state'
 import { EditServerDialog } from '@/components/dialogs/edit-server-dialog'
 import { DeleteServerDialog } from '@/components/dialogs/delete-server-dialog'
+import { GracefulServerActionDialog } from '@/components/dialogs/graceful-server-action-dialog'
+import type { GracefulActionPayload } from '@/types/api-responses'
 import {
   liveStatsToPoint,
   preferNewerLiveStats,
@@ -62,7 +64,7 @@ import {
 import {
   Play, Square, RotateCcw, Terminal, Settings2, FileCode, SlidersHorizontal,
   Layers, Lock, Archive, Gauge, ActivitySquare, Shield,
-  MoreHorizontal, Pencil, Skull, ChevronRight, Network, Trash2, AlertTriangle, RefreshCw,
+  MoreHorizontal, Pencil, Skull, ChevronRight, Network, Trash2, AlertTriangle, RefreshCw, Droplets,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import Link from 'next/link'
@@ -257,6 +259,7 @@ function ServerDetailContent() {
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [killConfirmOpen, setKillConfirmOpen] = useState(false)
+  const [gracefulDialogAction, setGracefulDialogAction] = useState<'stop' | 'restart' | null>(null)
   const [pendingAction, setPendingAction] = useState<string | null>(null)
   const [consoleError, setConsoleError] = useState<string | null>(null)
   const consoleErrorNotifiedRef = useRef(false)
@@ -393,17 +396,22 @@ function ServerDetailContent() {
     })
   }, [server])
 
-  const handleAction = async (action: string) => {
+  const handleAction = async (action: string, body?: GracefulActionPayload) => {
     if (pendingAction !== null) return
     setPendingAction(action)
     try {
       const idempotencyKey = getIdempotencyKey(`servers:action:${serverId}:${action}`)
-      await api.post(`/api/servers/${serverId}/${action}`, undefined, {
+      await api.post(`/api/servers/${serverId}/${action}`, body, {
         headers: {
           'Idempotency-Key': idempotencyKey,
         },
       })
-      toast.success(`Server ${action} initiated`)
+      toast.success(
+        body?.gracefulDrain
+          ? `Graceful ${action} (drain) initiated`
+          : `Server ${action} initiated`,
+      )
+      setGracefulDialogAction(null)
       void refetch()
     } catch (error: unknown) {
       toast.error(`Failed to ${action} server: ${getApiErrorMessage(error, `Failed to ${action} server`)}`)
@@ -621,6 +629,17 @@ function ServerDetailContent() {
               pendingAction,
               onAction: (action) => void handleAction(action),
             })}
+            {displayStatus === ServerStatus.RUNNING && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={pendingAction !== null}
+                onClick={() => setGracefulDialogAction('restart')}
+              >
+                <Droplets className="h-4 w-4 mr-1.5" />
+                Graceful Drain
+              </Button>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -632,7 +651,7 @@ function ServerDetailContent() {
                   <MoreHorizontal className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuContent align="end" className="w-52">
                 {!isGroupManaged && (
                   <>
                     <DropdownMenuItem onClick={() => setEditOpen(true)}>
@@ -641,9 +660,24 @@ function ServerDetailContent() {
                     </DropdownMenuItem>
                   </>
                 )}
-                {(displayStatus === ServerStatus.RUNNING || displayStatus === ServerStatus.STOPPING) && (
+                {displayStatus === ServerStatus.RUNNING && (
                   <>
                     {!isGroupManaged && <DropdownMenuSeparator />}
+                    <DropdownMenuItem onClick={() => setGracefulDialogAction('restart')}>
+                      <Droplets className="h-4 w-4 mr-2" />
+                      Graceful Restart (Drain)
+                    </DropdownMenuItem>
+                    {!isGroupManaged && (
+                      <DropdownMenuItem onClick={() => setGracefulDialogAction('stop')}>
+                        <Droplets className="h-4 w-4 mr-2" />
+                        Graceful Stop (Drain)
+                      </DropdownMenuItem>
+                    )}
+                  </>
+                )}
+                {(displayStatus === ServerStatus.RUNNING || displayStatus === ServerStatus.STOPPING) && (
+                  <>
+                    {(!isGroupManaged || displayStatus === ServerStatus.RUNNING) && <DropdownMenuSeparator />}
                     <DropdownMenuItem
                       className="text-destructive focus:text-destructive"
                       onClick={() => setKillConfirmOpen(true)}
@@ -809,6 +843,19 @@ function ServerDetailContent() {
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         onDeleted={() => router.push('/servers')}
+      />
+      <GracefulServerActionDialog
+        open={gracefulDialogAction !== null}
+        onOpenChange={(open) => {
+          if (!open) setGracefulDialogAction(null)
+        }}
+        serverName={server.name}
+        initialAction={gracefulDialogAction ?? 'restart'}
+        allowStop={!isGroupManaged}
+        loading={pendingAction !== null}
+        onConfirm={(action, payload) => {
+          void handleAction(action, payload)
+        }}
       />
 
       <AlertDialog open={killConfirmOpen} onOpenChange={setKillConfirmOpen}>

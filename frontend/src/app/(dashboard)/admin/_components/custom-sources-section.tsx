@@ -11,6 +11,7 @@ import {
   Trash2,
   Loader2,
   KeyRound,
+  RotateCcw,
   X,
 } from 'lucide-react'
 import { PanelShell, PanelToolbar, PanelBody, PanelEmpty } from '@/components/shell'
@@ -40,6 +41,14 @@ import { ConfirmDialog } from '@/components/dialogs/confirm-dialog'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import {
+  PluginScopeFields,
+  draftToScope,
+  formatPluginScopeSummary,
+  scopeToDraft,
+  type PluginScopeDraft,
+} from './plugin-scope-dialog'
+import type { PluginScope } from '@/types/api-responses'
 
 export type CustomPluginProvider = 'github' | 'forgejo' | 'maven'
 
@@ -64,6 +73,7 @@ export interface CustomPluginSourceView {
   cleanupPrefix?: Record<string, string>
   enabled: boolean
   autoInstall: boolean
+  scope?: PluginScope | null
 }
 
 export interface CustomPluginSourcePayload {
@@ -87,6 +97,7 @@ export interface CustomPluginSourcePayload {
   cleanupPrefix?: Record<string, string>
   enabled: boolean
   autoInstall: boolean
+  scope?: PluginScope
   clearToken?: boolean
   clearUsername?: boolean
 }
@@ -116,6 +127,7 @@ interface CustomSourceFormState {
   mappings: MappingRow[]
   enabled: boolean
   autoInstall: boolean
+  scopeDraft?: PluginScopeDraft
 }
 
 export const PROVIDER_OPTIONS: ReadonlyArray<{
@@ -252,6 +264,7 @@ function createEmptyFormState(provider: CustomPluginProvider = 'github'): Custom
     mappings: [{ software: 'PAPER', value: '' }],
     enabled: true,
     autoInstall: false,
+    scopeDraft: scopeToDraft({ mode: 'manual' }),
   }
 }
 
@@ -282,6 +295,9 @@ function formStateFromSource(source: CustomPluginSourceView): CustomSourceFormSt
         : [{ software: 'PAPER', value: '' }],
     enabled: source.enabled,
     autoInstall: source.autoInstall,
+    scopeDraft: scopeToDraft(
+      source.scope ?? { mode: source.autoInstall ? 'global' : 'manual' },
+    ),
   }
 }
 
@@ -344,13 +360,17 @@ function buildCustomSourcePayload(
     }
   }
 
+  const scope = draftToScope(
+    form.scopeDraft ?? scopeToDraft({ mode: form.autoInstall ? 'global' : 'manual' }),
+  )
   const base: CustomPluginSourcePayload = {
     id: form.id.trim(),
     displayName: form.displayName.trim(),
     provider: form.provider,
     softwares,
     enabled: form.enabled,
-    autoInstall: form.autoInstall,
+    autoInstall: scope.mode !== 'manual',
+    scope,
   }
 
   if (form.pinnedVersion.trim()) {
@@ -416,6 +436,8 @@ export function CustomSourcesSection({ enabled }: CustomSourcesSectionProps) {
   const [formError, setFormError] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<CustomPluginSourceView | null>(null)
   const [prefetchingId, setPrefetchingId] = useState<string | null>(null)
+  const [rollbackTarget, setRollbackTarget] = useState<CustomPluginSourceView | null>(null)
+  const [rollbackRolloutGroups, setRollbackRolloutGroups] = useState(true)
 
   const sourcesQuery = useQuery({
     queryKey: ['plugins', 'custom'],
@@ -500,6 +522,31 @@ export function CustomSourcesSection({ enabled }: CustomSourcesSectionProps) {
     },
     onSettled: () => {
       setPrefetchingId(null)
+    },
+  })
+
+  const rollbackMutation = useMutation({
+    mutationFn: async ({
+      sourceId,
+      rolloutAffectedGroups,
+    }: {
+      sourceId: string
+      rolloutAffectedGroups: boolean
+    }) => {
+      const response = await api.post(`/api/plugins/${encodeURIComponent(sourceId)}/rollback`, {
+        rolloutAffectedGroups,
+      })
+      return response.data?.data as { rolledBackTo?: string; targetVersion?: string; message?: string }
+    },
+    onSuccess: (data) => {
+      const ver = data?.rolledBackTo || data?.targetVersion
+      toast.success(data?.message || (ver ? `Rolled back custom plugin to v${ver}` : 'Rollback triggered'))
+      setRollbackTarget(null)
+      void queryClient.invalidateQueries({ queryKey: ['plugins', 'custom'] })
+      void queryClient.invalidateQueries({ queryKey: ['plugins', 'inventory'] })
+    },
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, 'Failed to roll back custom plugin'))
     },
   })
 
@@ -608,11 +655,11 @@ export function CustomSourcesSection({ enabled }: CustomSourcesSectionProps) {
                               Disabled
                             </Badge>
                           )}
-                          {src.autoInstall && (
-                            <Badge variant="outline" className="text-[11px]">
-                              Auto-install
-                            </Badge>
-                          )}
+                          <Badge variant="outline" className="text-[11px]">
+                            {formatPluginScopeSummary(
+                              src.scope ?? { mode: src.autoInstall ? 'global' : 'manual' },
+                            )}
+                          </Badge>
                         </div>
                         <p className="text-xs text-muted-foreground font-mono">
                           {src.id}
@@ -660,6 +707,19 @@ export function CustomSourcesSection({ enabled }: CustomSourcesSectionProps) {
                           </Button>
                           <Button
                             type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={!src.enabled || rollbackMutation.isPending}
+                            aria-label={`Rollback ${src.displayName || src.id}`}
+                            onClick={() => {
+                              setRollbackTarget(src)
+                              setRollbackRolloutGroups(true)
+                            }}
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8"
@@ -690,18 +750,18 @@ export function CustomSourcesSection({ enabled }: CustomSourcesSectionProps) {
       </PanelShell>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-[620px]">
-          <form onSubmit={handleSave}>
-            <DialogHeader>
-              <DialogTitle>
-                {isEditing ? 'Edit Custom Plugin Source' : 'Add Custom Plugin Source'}
-              </DialogTitle>
-              <DialogDescription>
-                Configure a GitHub Releases, Forgejo / Gitea, or Maven / Reposilite repository.
-              </DialogDescription>
-            </DialogHeader>
+        <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-[620px]">
+          <DialogHeader className="shrink-0">
+            <DialogTitle>
+              {isEditing ? 'Edit Custom Plugin Source' : 'Add Custom Plugin Source'}
+            </DialogTitle>
+            <DialogDescription>
+              Configure a GitHub Releases, Forgejo / Gitea, or Maven / Reposilite repository.
+            </DialogDescription>
+          </DialogHeader>
 
-            <div className="grid gap-3 py-3 max-h-[60vh] overflow-y-auto pr-2">
+          <form onSubmit={handleSave} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div className="flex-1 grid gap-3 overflow-y-auto py-3 pr-2">
               <div className="grid gap-2">
                 <Label>Provider</Label>
                 <div
@@ -995,11 +1055,38 @@ export function CustomSourcesSection({ enabled }: CustomSourcesSectionProps) {
                     id="custom-source-autoinstall"
                     checked={form.autoInstall}
                     onCheckedChange={(checked) =>
-                      setForm((prev) => ({ ...prev, autoInstall: checked }))
+                      setForm((prev) => {
+                        const currentDraft =
+                          prev.scopeDraft ?? scopeToDraft({ mode: prev.autoInstall ? 'global' : 'manual' })
+                        const nextMode = checked
+                          ? currentDraft.mode === 'manual'
+                            ? 'scoped'
+                            : currentDraft.mode
+                          : 'manual'
+                        return {
+                          ...prev,
+                          autoInstall: checked,
+                          scopeDraft: { ...currentDraft, mode: nextMode },
+                        }
+                      })
                     }
                   />
                 </div>
               </div>
+
+              <PluginScopeFields
+                draft={
+                  form.scopeDraft ?? scopeToDraft({ mode: form.autoInstall ? 'global' : 'manual' })
+                }
+                onChange={(scopeDraft) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    scopeDraft,
+                    autoInstall: scopeDraft.mode !== 'manual',
+                  }))
+                }
+                idPrefix="custom-source-scope"
+              />
 
               {formError && (
                 <p role="alert" className="text-xs text-destructive">
@@ -1008,7 +1095,7 @@ export function CustomSourcesSection({ enabled }: CustomSourcesSectionProps) {
               )}
             </div>
 
-            <DialogFooter>
+            <DialogFooter className="shrink-0 border-t pt-3">
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
                 Cancel
               </Button>
@@ -1044,6 +1131,63 @@ export function CustomSourcesSection({ enabled }: CustomSourcesSectionProps) {
           deleteMutation.mutate(deleteTarget.id)
         }}
       />
+
+      <Dialog
+        open={Boolean(rollbackTarget)}
+        onOpenChange={(open) => {
+          if (!open) setRollbackTarget(null)
+        }}
+      >
+        <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-[460px]">
+          <DialogHeader className="shrink-0">
+            <DialogTitle>
+              Rollback {rollbackTarget?.displayName || rollbackTarget?.id}
+            </DialogTitle>
+            <DialogDescription>
+              Re-pin this custom source to its previous cached version and optionally roll out
+              affected groups.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex-1 overflow-y-auto py-2">
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-xs">
+              <Checkbox
+                checked={rollbackRolloutGroups}
+                onCheckedChange={(checked) => setRollbackRolloutGroups(checked === true)}
+              />
+              <span className="leading-snug">
+                <span className="block font-medium text-foreground">
+                  Rollout affected groups
+                </span>
+                <span className="text-muted-foreground">
+                  Trigger gradual template rollout on groups matching this source&apos;s scope.
+                </span>
+              </span>
+            </label>
+          </div>
+          <DialogFooter className="shrink-0 border-t pt-3">
+            <Button type="button" variant="outline" onClick={() => setRollbackTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={!rollbackTarget || rollbackMutation.isPending}
+              onClick={() => {
+                if (!rollbackTarget) return
+                rollbackMutation.mutate({
+                  sourceId: rollbackTarget.id,
+                  rolloutAffectedGroups: rollbackRolloutGroups,
+                })
+              }}
+            >
+              {rollbackMutation.isPending ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : null}
+              Confirm Rollback
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }
