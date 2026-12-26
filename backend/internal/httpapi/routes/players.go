@@ -83,6 +83,10 @@ func (d *Deps) loadAccessibleAeroServers(ctx context.Context, userID string, lev
 // RegisterPlayers mounts live network player directory & action routes directly
 // on r (avoiding middleware-only chi groups).
 func (d *Deps) RegisterPlayers(r chi.Router) {
+	// GET /api/players/{uuid}/avatar — mounted before the Aero guard so
+	// console player heads work on all servers regardless of Aero config.
+	d.registerPlayerAvatar(r)
+
 	if d.Aero == nil {
 		return
 	}
