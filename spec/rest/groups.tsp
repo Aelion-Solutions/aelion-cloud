@@ -93,4 +93,16 @@ interface GroupRoutes {
   @useAuth(BearerAuth)
   @summary("Template rollout (gradual or full)")
   templateRollout(@path id: string, @body body: TemplateRolloutRequest): ApiSuccess<Record<unknown>> | ApiError;
+
+  @post
+  @route("/{id}/template-rollout/cancel")
+  @useAuth(BearerAuth)
+  @summary("Cancel an active gradual or full template rollout")
+  cancelTemplateRollout(@path id: string): ApiSuccess<RestGroup> | ApiError;
+
+  @post
+  @route("/{id}/heal-circuit/reset")
+  @useAuth(BearerAuth)
+  @summary("Reset the auto-heal circuit breaker for a server group")
+  resetHealCircuit(@path id: string): ApiSuccess<RestGroup> | ApiError;
 }

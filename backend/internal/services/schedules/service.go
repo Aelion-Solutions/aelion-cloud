@@ -21,6 +21,7 @@ import (
 	aerosvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/aero"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	groupssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/groups"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/notifications"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins"
@@ -179,9 +180,17 @@ type Service struct {
 	uploader  servers.OffsiteUploader
 	alerts    AlertEmitter
 	audit     *audit.Logger
+	leader    *ha.Manager
 	now       func() time.Time
 	sleep     func(ctx context.Context, d time.Duration) error
 	log       *slog.Logger
+}
+
+// SetLeader attaches an optional HA distributed leader manager.
+func (s *Service) SetLeader(leader *ha.Manager) {
+	if s != nil {
+		s.leader = leader
+	}
 }
 
 // NewService constructs a schedules Service.

@@ -33,6 +33,8 @@ type mockMetricsDB struct {
 	serverHourly       []db.ServerMetricsHourly
 	nodeSamples        []db.NodeMetricsSample
 	nodeHourly         []db.NodeMetricsHourly
+	fleetSamples       []db.ListFleetMetricsSamplesRow
+	fleetHourly        []db.ListFleetMetricsHourlyRow
 	lastServerBatch    []byte
 	lastNodeBatch      []byte
 	serverRollupCalled bool
@@ -178,6 +180,18 @@ func (m *mockMetricsDB) Query(_ context.Context, sql string, args ...any) (pgx.R
 	case "ListNodeMetricsHourly":
 		items := make([]func(...any) error, 0, len(m.nodeHourly))
 		for _, r := range m.nodeHourly {
+			items = append(items, scanStruct(r))
+		}
+		return &mRows{items: items}, nil
+	case "ListFleetMetricsSamples":
+		items := make([]func(...any) error, 0, len(m.fleetSamples))
+		for _, r := range m.fleetSamples {
+			items = append(items, scanStruct(r))
+		}
+		return &mRows{items: items}, nil
+	case "ListFleetMetricsHourly":
+		items := make([]func(...any) error, 0, len(m.fleetHourly))
+		for _, r := range m.fleetHourly {
 			items = append(items, scanStruct(r))
 		}
 		return &mRows{items: items}, nil

@@ -118,21 +118,3 @@ func (s *Service) writeProxyRegistryToDisk(ctx context.Context, proxy db.Server,
 	}
 	return nil
 }
-
-func (s *Service) readPreSyncProxyConfig(ctx context.Context, proxy db.Server) string {
-	sw := mappers.ServerSoftwareFromDb(string(proxy.Software))
-	var filename string
-	switch sw {
-	case types.ServerSoftware_SERVER_SOFTWARE_VELOCITY:
-		filename = "velocity.toml"
-	case types.ServerSoftware_SERVER_SOFTWARE_BUNGEECORD:
-		filename = "config.yml"
-	default:
-		return ""
-	}
-	content, err := s.readProxyConfigFile(ctx, proxy.NodeID, proxy.ID, filename)
-	if err != nil {
-		return ""
-	}
-	return content
-}

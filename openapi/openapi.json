@@ -73,6 +73,18 @@
     },
     {
       "name": "Settings"
+    },
+    {
+      "name": "Notifications"
+    },
+    {
+      "name": "Metrics"
+    },
+    {
+      "name": "Schedules"
+    },
+    {
+      "name": "System"
     }
   ],
   "paths": {
@@ -451,40 +463,46 @@
     "/api/aero/v1/groups": {
       "get": {
         "operationId": "AeroRoutes_aeroListGroups",
-        "summary": "Same-owner groups with live snapshots",
-        "parameters": [],
+        "summary": "Same-owner groups with live snapshots (supports ETag / If-None-Match 304)",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "The request has succeeded.",
+            "headers": {
+              "ETag": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    },
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/RestGroup"
-                      }
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "pagination": {
-                      "$ref": "#/components/schemas/PaginationMeta"
-                    }
-                  },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AeroGroupInfo"
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The client has made a conditional request and the resource has not been modified.",
+            "headers": {
+              "ETag": {
+                "required": true,
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -492,6 +510,11 @@
         },
         "tags": [
           "Aero"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
         ]
       },
       "post": {
@@ -499,34 +522,12 @@
         "summary": "Create group from Aero plugin",
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "The request has succeeded.",
+          "201": {
+            "description": "The request has succeeded and a new resource has been created as a result.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/RestGroup"
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "pagination": {
-                      "$ref": "#/components/schemas/PaginationMeta"
-                    }
-                  },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                  "$ref": "#/components/schemas/AeroGroupInfo"
                 }
               }
             }
@@ -544,7 +545,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
       }
     },
     "/api/aero/v1/health": {
@@ -558,29 +564,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/HealthStatusData"
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "pagination": {
-                      "$ref": "#/components/schemas/PaginationMeta"
-                    }
-                  },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                  "$ref": "#/components/schemas/AeroHealthData"
                 }
               }
             }
@@ -588,13 +572,18 @@
         },
         "tags": [
           "Aero"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
         ]
       }
     },
     "/api/aero/v1/self/status": {
       "post": {
         "operationId": "AeroRoutes_aeroSelfStatus",
-        "summary": "Push live MOTD/player counts",
+        "summary": "Push live MOTD, player counts, TPS/MSPT, customState, and localJoinable",
         "parameters": [],
         "responses": {
           "200": {
@@ -603,28 +592,14 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
                   "properties": {
-                    "success": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/EmptyData"
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "pagination": {
-                      "$ref": "#/components/schemas/PaginationMeta"
+                    "ok": {
+                      "type": "boolean"
                     }
                   },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                  "required": [
+                    "ok"
+                  ]
                 }
               }
             }
@@ -642,46 +617,57 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
       }
     },
     "/api/aero/v1/servers": {
       "get": {
         "operationId": "AeroRoutes_aeroListServers",
-        "summary": "Fleet list for same owner",
-        "parameters": [],
+        "summary": "Fleet list for same owner (supports ETag / If-None-Match 304)",
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "The request has succeeded.",
+            "headers": {
+              "ETag": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    },
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/RestServer"
-                      }
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "pagination": {
-                      "$ref": "#/components/schemas/PaginationMeta"
-                    }
-                  },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AeroServerInfo"
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The client has made a conditional request and the resource has not been modified.",
+            "headers": {
+              "ETag": {
+                "required": true,
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -689,6 +675,11 @@
         },
         "tags": [
           "Aero"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
         ]
       },
       "post": {
@@ -696,34 +687,12 @@
         "summary": "Create server from proxy Aero token",
         "parameters": [],
         "responses": {
-          "200": {
-            "description": "The request has succeeded.",
+          "201": {
+            "description": "The request has succeeded and a new resource has been created as a result.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/RestServer"
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "pagination": {
-                      "$ref": "#/components/schemas/PaginationMeta"
-                    }
-                  },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                  "$ref": "#/components/schemas/AeroServerInfo"
                 }
               }
             }
@@ -741,13 +710,18 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
       }
     },
     "/api/aero/v1/servers/{id}": {
       "get": {
         "operationId": "AeroRoutes_aeroGetServer",
-        "summary": "Server info (token must match server)",
+        "summary": "Server info (token must match server; supports ETag / If-None-Match 304)",
         "parameters": [
           {
             "name": "id",
@@ -756,37 +730,42 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "The request has succeeded.",
+            "headers": {
+              "ETag": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "required": [
-                    "success",
-                    "data"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/RestServer"
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "pagination": {
-                      "$ref": "#/components/schemas/PaginationMeta"
-                    }
-                  },
-                  "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                  "$ref": "#/components/schemas/AeroServerInfo"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The client has made a conditional request and the resource has not been modified.",
+            "headers": {
+              "ETag": {
+                "required": true,
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -794,6 +773,11 @@
         },
         "tags": [
           "Aero"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
         ]
       }
     },
@@ -2068,6 +2052,71 @@
         ]
       }
     },
+    "/api/groups/{id}/heal-circuit/reset": {
+      "post": {
+        "operationId": "GroupRoutes_resetHealCircuit",
+        "summary": "Reset the auto-heal circuit breaker for a server group",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/RestGroup"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Groups"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/groups/{id}/members": {
       "get": {
         "operationId": "GroupRoutes_listGroupMembers",
@@ -2571,6 +2620,71 @@
             }
           }
         },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/groups/{id}/template-rollout/cancel": {
+      "post": {
+        "operationId": "GroupRoutes_cancelTemplateRollout",
+        "summary": "Cancel an active gradual or full template rollout",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/RestGroup"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Groups"
+        ],
         "security": [
           {
             "BearerAuth": []
@@ -4022,6 +4136,78 @@
         ]
       }
     },
+    "/api/metrics/fleet": {
+      "get": {
+        "operationId": "FleetMetricsRoutes_getFleetMetrics",
+        "summary": "Fleet-wide historical metrics rollup (1m resolution for 1h/24h, 1h resolution for 7d/30d)",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1h",
+                "24h",
+                "7d",
+                "30d"
+              ]
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/FleetMetricsResponse"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Metrics"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/nodes": {
       "get": {
         "operationId": "NodeRoutes_listNodes",
@@ -4596,6 +4782,81 @@
         ]
       }
     },
+    "/api/nodes/{id}/cordon": {
+      "post": {
+        "operationId": "NodeRoutes_cordonNode",
+        "summary": "Cordon node (block new placements without evacuating running servers)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/RestNode"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Nodes"
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeCordonRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/nodes/{id}/daemon-health": {
       "post": {
         "operationId": "NodeRoutes_daemonHealth",
@@ -4733,10 +4994,10 @@
         ]
       }
     },
-    "/api/nodes/{id}/drain/start": {
+    "/api/nodes/{id}/drain": {
       "post": {
-        "operationId": "NodeRoutes_startDrain",
-        "summary": "Start node drain",
+        "operationId": "NodeRoutes_drainNode",
+        "summary": "Cordon node and actively evacuate group servers and players",
         "parameters": [
           {
             "name": "id",
@@ -4768,7 +5029,82 @@
                           ]
                         },
                         "data": {
-                          "$ref": "#/components/schemas/EmptyData"
+                          "$ref": "#/components/schemas/NodeDrainStatus"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Nodes"
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeDrainRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/nodes/{id}/drain-status": {
+      "get": {
+        "operationId": "NodeRoutes_getDrainStatus",
+        "summary": "Get live node drain progress and blocking standalone servers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/NodeDrainStatus"
                         },
                         "message": {
                           "type": "string"
@@ -4798,10 +5134,10 @@
         ]
       }
     },
-    "/api/nodes/{id}/drain/stop": {
+    "/api/nodes/{id}/drain/start": {
       "post": {
-        "operationId": "NodeRoutes_stopDrain",
-        "summary": "Stop node drain",
+        "operationId": "NodeRoutes_startDrain",
+        "summary": "Start node drain (legacy alias)",
         "parameters": [
           {
             "name": "id",
@@ -4833,7 +5169,82 @@
                           ]
                         },
                         "data": {
-                          "$ref": "#/components/schemas/EmptyData"
+                          "$ref": "#/components/schemas/RestNode"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Nodes"
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeCordonRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/nodes/{id}/drain/stop": {
+      "post": {
+        "operationId": "NodeRoutes_stopDrain",
+        "summary": "Uncordon / stop node drain",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/RestNode"
                         },
                         "message": {
                           "type": "string"
@@ -4903,6 +5314,86 @@
                             "type": "object",
                             "additionalProperties": {}
                           }
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Nodes"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/nodes/{id}/metrics": {
+      "get": {
+        "operationId": "NodeRoutes_getNodeMetrics",
+        "summary": "Get historical resource metrics for a node",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1h",
+                "24h",
+                "7d",
+                "30d"
+              ]
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/NodeMetricsResponse"
                         },
                         "message": {
                           "type": "string"
@@ -5408,6 +5899,485 @@
         ]
       }
     },
+    "/api/nodes/{id}/update": {
+      "post": {
+        "operationId": "NodeRoutes_triggerNodeUpdate",
+        "summary": "Trigger a remote daemon self-update (requires system.update permission)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/TriggerNodeUpdateResult"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Nodes"
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriggerNodeUpdateRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/notifications/channels": {
+      "get": {
+        "operationId": "NotificationRoutes_listNotificationChannels",
+        "summary": "List configured notification channels (secrets redacted)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/NotificationChannel"
+                          }
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Notifications"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "NotificationRoutes_createNotificationChannel",
+        "summary": "Create a notification webhook channel (Discord, Slack, or generic HMAC webhook)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/NotificationChannel"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Notifications"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNotificationChannelRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/notifications/channels/{id}": {
+      "patch": {
+        "operationId": "NotificationRoutes_updateNotificationChannel",
+        "summary": "Update a notification channel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/NotificationChannel"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Notifications"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNotificationChannelRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "NotificationRoutes_deleteNotificationChannel",
+        "summary": "Delete a notification channel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "deleted": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "deleted"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Notifications"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/notifications/channels/{id}/test": {
+      "post": {
+        "operationId": "NotificationRoutes_testNotificationChannel",
+        "summary": "Send a test alert to a notification channel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/NotificationTestResult"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Notifications"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/notifications/deliveries": {
+      "get": {
+        "operationId": "NotificationRoutes_listNotificationDeliveries",
+        "summary": "List recent notification delivery attempts",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/NotificationDelivery"
+                          }
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Notifications"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/plugins/aelion": {
       "get": {
         "operationId": "PluginRoutes_listPlugins",
@@ -5615,6 +6585,81 @@
         ]
       }
     },
+    "/api/plugins/aelion/{packageId}/pin": {
+      "put": {
+        "operationId": "PluginRoutes_pinPluginPackage",
+        "summary": "Pin or unpin an Aelion plugin package version",
+        "parameters": [
+          {
+            "name": "packageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/PluginPinResult"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Plugins"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginPinRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/plugins/aelion/{packageId}/prefetch": {
       "post": {
         "operationId": "PluginRoutes_prefetchPlugin",
@@ -5679,6 +6724,147 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PluginPrefetchRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/aelion/{packageId}/scope": {
+      "put": {
+        "operationId": "PluginRoutes_setPluginScope",
+        "summary": "Configure deployment scope for an Aelion plugin package",
+        "parameters": [
+          {
+            "name": "packageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/PluginScopeResult"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Plugins"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginScope"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/check-updates": {
+      "post": {
+        "operationId": "PluginRoutes_checkPluginUpdates",
+        "summary": "Check built-in and custom plugin sources for newer remote versions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/PluginUpdateCheckSummary"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Plugins"
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginUpdateCheckRequest"
               }
             }
           }
@@ -6113,6 +7299,229 @@
         "tags": [
           "Plugins"
         ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/custom/{sourceId}/sync-group/{groupId}": {
+      "post": {
+        "operationId": "PluginRoutes_syncCustomPluginToGroup",
+        "summary": "Sync a custom plugin source across all servers in a group",
+        "parameters": [
+          {
+            "name": "sourceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/CustomPluginSyncGroupResult"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Plugins"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/inventory": {
+      "get": {
+        "operationId": "PluginRoutes_getPluginInventory",
+        "summary": "Inspect installed plugins and version drift across servers",
+        "parameters": [
+          {
+            "name": "nodeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "serverId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/FleetPluginInventory"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Plugins"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/{id}/rollback": {
+      "post": {
+        "operationId": "PluginRoutes_rollbackPlugin",
+        "summary": "Roll back a built-in or custom plugin to a previous cached version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/PluginRollbackResult"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Plugins"
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginRollbackRequest"
+              }
+            }
+          }
+        },
         "security": [
           {
             "BearerAuth": []
@@ -6770,6 +8179,418 @@
             }
           }
         },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/schedules": {
+      "get": {
+        "operationId": "ScheduleRoutes_listSchedules",
+        "summary": "List scheduled cron tasks",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ScheduledTask"
+                          }
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Schedules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "ScheduleRoutes_createSchedule",
+        "summary": "Create a scheduled cron task",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ScheduledTask"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Schedules"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateScheduleRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/schedules/{id}": {
+      "patch": {
+        "operationId": "ScheduleRoutes_updateSchedule",
+        "summary": "Update a scheduled cron task",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ScheduledTask"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Schedules"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateScheduleRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "ScheduleRoutes_deleteSchedule",
+        "summary": "Delete a scheduled cron task",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "deleted": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "deleted"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Schedules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/schedules/{id}/run": {
+      "post": {
+        "operationId": "ScheduleRoutes_runScheduleNow",
+        "summary": "Trigger a scheduled task immediately",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ScheduledTaskRun"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Schedules"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/schedules/{id}/runs": {
+      "get": {
+        "operationId": "ScheduleRoutes_listScheduleRuns",
+        "summary": "List recent execution runs for a scheduled task",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ScheduledTaskRun"
+                          }
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Schedules"
+        ],
         "security": [
           {
             "BearerAuth": []
@@ -9356,6 +11177,86 @@
         ]
       }
     },
+    "/api/servers/{id}/metrics": {
+      "get": {
+        "operationId": "ServerRoutes_getServerMetrics",
+        "summary": "Get historical resource and TPS/MSPT metrics for a server",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1h",
+                "24h",
+                "7d",
+                "30d"
+              ]
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ServerMetricsResponse"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Servers"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/servers/{id}/ports": {
       "get": {
         "operationId": "ServerRoutes_listPorts",
@@ -10007,7 +11908,7 @@
     "/api/servers/{id}/restart": {
       "post": {
         "operationId": "ServerRoutes_restartServer",
-        "summary": "Restart server",
+        "summary": "Restart server (optionally with player-aware graceful drain)",
         "parameters": [
           {
             "name": "id",
@@ -10071,6 +11972,16 @@
         "tags": [
           "Servers"
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GracefulDrainRequest"
+              }
+            }
+          }
+        },
         "security": [
           {
             "BearerAuth": []
@@ -10220,7 +12131,7 @@
     "/api/servers/{id}/stop": {
       "post": {
         "operationId": "ServerRoutes_stopServer",
-        "summary": "Stop server",
+        "summary": "Stop server (optionally with player-aware graceful drain)",
         "parameters": [
           {
             "name": "id",
@@ -10284,6 +12195,16 @@
         "tags": [
           "Servers"
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GracefulDrainRequest"
+              }
+            }
+          }
+        },
         "security": [
           {
             "BearerAuth": []
@@ -11389,6 +13310,199 @@
         },
         "tags": [
           "Software Versions"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/system/health": {
+      "get": {
+        "operationId": "SystemRoutes_systemStatusHealth",
+        "summary": "System health summary including multi-panel HA leader lock state",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/SystemHealthData"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "System"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/system/update": {
+      "post": {
+        "operationId": "SystemRoutes_triggerPanelUpdate",
+        "summary": "Trigger a verified panel self-upgrade (requires system.update permission)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/PanelUpdateResult"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "System"
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanelUpdateRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/system/update-status": {
+      "get": {
+        "operationId": "SystemRoutes_getUpdateStatus",
+        "summary": "Check panel and daemon fleet update availability",
+        "parameters": [
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "stable",
+                "rc",
+                "nightly"
+              ]
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/FleetUpdateStatus"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "System"
         ],
         "security": [
           {
@@ -14565,6 +16679,41 @@
           }
         ]
       }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "PrometheusRoutes_prometheusMetrics",
+        "summary": "Prometheus OpenMetrics exposition endpoint (requires METRICS_PROMETHEUS_ENABLED=true and METRICS_TOKEN or system.metrics.read)",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              },
+              "text/plain; version=0.0.4; charset=utf-8": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Metrics"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -14597,6 +16746,116 @@
           }
         }
       },
+      "AeroGroupInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "currentPlayers",
+          "maxPlayers",
+          "memberCount",
+          "liveStatus",
+          "members"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "currentPlayers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxPlayers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "memberCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "liveStatus": {
+            "type": "string"
+          },
+          "playerDistribution": {
+            "type": "string"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AeroGroupMember"
+            }
+          }
+        }
+      },
+      "AeroGroupMember": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "proxyName",
+          "liveStatus",
+          "currentPlayers",
+          "maxPlayers",
+          "joinable",
+          "draining"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "proxyName": {
+            "type": "string"
+          },
+          "liveStatus": {
+            "type": "string"
+          },
+          "currentPlayers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxPlayers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "joinable": {
+            "type": "boolean"
+          },
+          "draining": {
+            "type": "boolean"
+          },
+          "motd": {
+            "type": "string"
+          },
+          "customState": {
+            "type": "string"
+          }
+        }
+      },
+      "AeroHealthData": {
+        "type": "object",
+        "required": [
+          "ok",
+          "version"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
       "AeroKickRequest": {
         "type": "object",
         "required": [
@@ -14611,19 +16870,106 @@
           }
         }
       },
-      "AeroStatusRequest": {
+      "AeroServerInfo": {
         "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "software",
+          "liveStatus",
+          "currentPlayers",
+          "maxPlayers",
+          "joinable",
+          "draining",
+          "proxyName"
+        ],
         "properties": {
-          "motd": {
+          "id": {
             "type": "string"
           },
-          "onlinePlayers": {
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "software": {
+            "type": "string"
+          },
+          "liveStatus": {
+            "type": "string"
+          },
+          "currentPlayers": {
             "type": "integer",
             "format": "int32"
           },
           "maxPlayers": {
             "type": "integer",
             "format": "int32"
+          },
+          "groupId": {
+            "type": "string",
+            "nullable": true
+          },
+          "groupName": {
+            "type": "string",
+            "nullable": true
+          },
+          "joinable": {
+            "type": "boolean"
+          },
+          "draining": {
+            "type": "boolean"
+          },
+          "proxyName": {
+            "type": "string"
+          },
+          "motd": {
+            "type": "string"
+          },
+          "tps": {
+            "type": "number",
+            "format": "double"
+          },
+          "mspt": {
+            "type": "number",
+            "format": "double"
+          },
+          "customState": {
+            "type": "string"
+          }
+        }
+      },
+      "AeroStatusRequest": {
+        "type": "object",
+        "properties": {
+          "motd": {
+            "type": "string"
+          },
+          "currentPlayers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxPlayers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tps": {
+            "type": "number",
+            "format": "double"
+          },
+          "mspt": {
+            "type": "number",
+            "format": "double"
+          },
+          "customState": {
+            "type": "string",
+            "description": "Optional plugin-reported game phase (e.g. LOBBY, STARTING, INGAME, ENDING, MAINTENANCE)."
+          },
+          "localJoinable": {
+            "type": "boolean",
+            "description": "When explicitly false, overrides fleet joinable to false for this server."
           }
         }
       },
@@ -14674,38 +17020,6 @@
         },
         "description": "Standard error envelope."
       },
-      "ApiKeyAuth": {
-        "type": "object",
-        "required": [
-          "type",
-          "in",
-          "name"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "apiKey"
-            ],
-            "description": "API key authentication"
-          },
-          "in": {
-            "type": "string",
-            "enum": [
-              "header"
-            ],
-            "description": "location of the API key"
-          },
-          "name": {
-            "type": "string",
-            "enum": [
-              "X-API-Key"
-            ],
-            "description": "name of the API key"
-          }
-        },
-        "description": "Panel API key in `X-API-Key` header."
-      },
       "BackupRestoreRequest": {
         "type": "object",
         "required": [
@@ -14742,6 +17056,30 @@
           "backup": {
             "type": "object",
             "additionalProperties": {}
+          }
+        }
+      },
+      "BlockingStandaloneServer": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "players"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "players": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -14902,6 +17240,55 @@
           }
         }
       },
+      "CreateNotificationChannelRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "type",
+          "url",
+          "events"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "discord",
+              "slack",
+              "webhook"
+            ]
+          },
+          "url": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "minSeverity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ]
+          },
+          "cooldownSec": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "CreateRoleRequest": {
         "type": "object",
         "required": [
@@ -14931,6 +17318,55 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "CreateScheduleRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "cronExpr",
+          "targetType",
+          "action"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "cronExpr": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "targetType": {
+            "type": "string",
+            "enum": [
+              "server",
+              "group",
+              "tag",
+              "fleet"
+            ]
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "graceful_restart",
+              "console_command",
+              "snapshot",
+              "template_rollout",
+              "plugin_update_check"
+            ]
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "enabled": {
+            "type": "boolean"
           }
         }
       },
@@ -15068,6 +17504,43 @@
           }
         }
       },
+      "CustomPluginSyncGroupResult": {
+        "type": "object",
+        "required": [
+          "sourceId",
+          "groupId",
+          "installed",
+          "skipped",
+          "failed"
+        ],
+        "properties": {
+          "sourceId": {
+            "type": "string"
+          },
+          "groupId": {
+            "type": "string"
+          },
+          "installed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          }
+        }
+      },
       "EmptyData": {
         "type": "object"
       },
@@ -15141,6 +17614,159 @@
           }
         }
       },
+      "FleetMetricPoint": {
+        "type": "object",
+        "required": [
+          "timestamp",
+          "totalPlayers",
+          "runningServers",
+          "totalCpuPercent",
+          "avgCpuPercent",
+          "totalMemoryBytes",
+          "totalMemoryCapacityBytes"
+        ],
+        "properties": {
+          "timestamp": {
+            "type": "string"
+          },
+          "totalPlayers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "runningServers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalCpuPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "avgCpuPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "totalMemoryBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalMemoryCapacityBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "avgTps": {
+            "type": "number",
+            "format": "double"
+          },
+          "avgMspt": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "FleetMetricsResponse": {
+        "type": "object",
+        "required": [
+          "range",
+          "resolution",
+          "points"
+        ],
+        "properties": {
+          "range": {
+            "type": "string",
+            "enum": [
+              "1h",
+              "24h",
+              "7d",
+              "30d"
+            ]
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "1m",
+              "1h"
+            ]
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FleetMetricPoint"
+            }
+          }
+        }
+      },
+      "FleetPluginInventory": {
+        "type": "object",
+        "required": [
+          "servers"
+        ],
+        "properties": {
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerPluginInventory"
+            }
+          }
+        }
+      },
+      "FleetUpdateStatus": {
+        "type": "object",
+        "required": [
+          "currentVersion",
+          "channel",
+          "updateAvailable",
+          "checkedAt"
+        ],
+        "properties": {
+          "currentVersion": {
+            "type": "string"
+          },
+          "latestVersion": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "stable",
+              "rc",
+              "nightly"
+            ]
+          },
+          "updateAvailable": {
+            "type": "boolean"
+          },
+          "releaseUrl": {
+            "type": "string"
+          },
+          "checkedAt": {
+            "type": "string"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeUpdateStatus"
+            }
+          }
+        }
+      },
+      "GracefulDrainRequest": {
+        "type": "object",
+        "properties": {
+          "gracefulDrain": {
+            "type": "boolean"
+          },
+          "countdownSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "transferGroupId": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "GroupMemberRequest": {
         "type": "object",
         "required": [
@@ -15149,6 +17775,28 @@
         "properties": {
           "level": {
             "type": "string"
+          }
+        }
+      },
+      "HaLeaderStatus": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "instanceId",
+          "activeLocks"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "instanceId": {
+            "type": "string"
+          },
+          "activeLocks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -15171,6 +17819,39 @@
         "properties": {
           "id": {
             "type": "string"
+          }
+        }
+      },
+      "InventoryPluginEntry": {
+        "type": "object",
+        "required": [
+          "filename",
+          "sha256",
+          "sizeBytes",
+          "drifted"
+        ],
+        "properties": {
+          "filename": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expectedVersion": {
+            "type": "string"
+          },
+          "drifted": {
+            "type": "boolean"
           }
         }
       },
@@ -15297,6 +17978,152 @@
           }
         }
       },
+      "NodeCordonRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "NodeDrainRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "stopStandalone": {
+            "type": "boolean"
+          },
+          "graceTimeoutSeconds": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "NodeDrainStatus": {
+        "type": "object",
+        "required": [
+          "nodeId",
+          "nodeName",
+          "isDraining",
+          "phase",
+          "remainingServers",
+          "remainingPlayers",
+          "blockingStandalone"
+        ],
+        "properties": {
+          "nodeId": {
+            "type": "string"
+          },
+          "nodeName": {
+            "type": "string"
+          },
+          "isDraining": {
+            "type": "boolean"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "remainingServers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "remainingPlayers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "blockingStandalone": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockingStandaloneServer"
+            }
+          },
+          "drainStartedAt": {},
+          "drainReason": {},
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "NodeMetricPoint": {
+        "type": "object",
+        "required": [
+          "timestamp",
+          "cpuPercent",
+          "memoryUsedMb",
+          "memoryTotalMb",
+          "diskUsedMb",
+          "diskTotalMb",
+          "serverCount",
+          "playerCount"
+        ],
+        "properties": {
+          "timestamp": {
+            "type": "string"
+          },
+          "cpuPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "memoryUsedMb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "memoryTotalMb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "diskUsedMb": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "diskTotalMb": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "serverCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "playerCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "NodeMetricsResponse": {
+        "type": "object",
+        "required": [
+          "range",
+          "resolution",
+          "points"
+        ],
+        "properties": {
+          "range": {
+            "type": "string",
+            "enum": [
+              "1h",
+              "24h",
+              "7d",
+              "30d"
+            ]
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "1m",
+              "1h"
+            ]
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeMetricPoint"
+            }
+          }
+        }
+      },
       "NodeRegisterData": {
         "type": "object",
         "required": [
@@ -15329,6 +18156,172 @@
           }
         }
       },
+      "NodeUpdateStatus": {
+        "type": "object",
+        "required": [
+          "nodeId",
+          "nodeName",
+          "connected",
+          "updateAvailable"
+        ],
+        "properties": {
+          "nodeId": {
+            "type": "string"
+          },
+          "nodeName": {
+            "type": "string"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "daemonVersion": {
+            "type": "string"
+          },
+          "updateAvailable": {
+            "type": "boolean"
+          },
+          "outdated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "NotificationChannel": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "type",
+          "urlDisplay",
+          "hasSecret",
+          "events",
+          "enabled",
+          "minSeverity",
+          "cooldownSec",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "discord",
+              "slack",
+              "webhook"
+            ]
+          },
+          "urlDisplay": {
+            "type": "string"
+          },
+          "hasSecret": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "minSeverity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ]
+          },
+          "cooldownSec": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "NotificationDelivery": {
+        "type": "object",
+        "required": [
+          "id",
+          "channelName",
+          "eventType",
+          "severity",
+          "payloadSummary",
+          "status",
+          "attempts",
+          "deliveredAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "channelName": {
+            "type": "string"
+          },
+          "eventType": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "payloadSummary": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "httpStatus": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "error": {
+            "type": "string"
+          },
+          "deliveredAt": {
+            "type": "string"
+          }
+        }
+      },
+      "NotificationTestResult": {
+        "type": "object",
+        "required": [
+          "delivered",
+          "statusCode"
+        ],
+        "properties": {
+          "delivered": {
+            "type": "boolean"
+          },
+          "statusCode": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
       "PaginationMeta": {
         "type": "object",
         "required": [
@@ -15356,10 +18349,317 @@
         },
         "description": "Sibling pagination metadata emitted on list endpoints."
       },
+      "PanelUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "stable",
+              "rc",
+              "nightly"
+            ]
+          },
+          "targetVersion": {
+            "type": "string"
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PanelUpdateResult": {
+        "type": "object",
+        "required": [
+          "currentVersion",
+          "targetVersion",
+          "channel",
+          "updateAvailable",
+          "verifiedSignature",
+          "verifiedChecksum",
+          "dryRun",
+          "applied",
+          "restartScheduled",
+          "status"
+        ],
+        "properties": {
+          "currentVersion": {
+            "type": "string"
+          },
+          "targetVersion": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "updateAvailable": {
+            "type": "boolean"
+          },
+          "releaseUrl": {
+            "type": "string"
+          },
+          "archiveName": {
+            "type": "string"
+          },
+          "verifiedSignature": {
+            "type": "boolean"
+          },
+          "verifiedChecksum": {
+            "type": "boolean"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "restartScheduled": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "PluginPinRequest": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "Target version string (empty string unpins to track latest)."
+          }
+        }
+      },
+      "PluginPinResult": {
+        "type": "object",
+        "required": [
+          "packageId",
+          "pinnedVersion",
+          "tracking"
+        ],
+        "properties": {
+          "packageId": {
+            "type": "string"
+          },
+          "pinnedVersion": {
+            "type": "string"
+          },
+          "tracking": {
+            "type": "string"
+          }
+        }
+      },
       "PluginPrefetchRequest": {
         "type": "object",
         "properties": {
           "version": {
+            "type": "string"
+          }
+        }
+      },
+      "PluginRollbackGroupAction": {
+        "type": "object",
+        "required": [
+          "groupId",
+          "action"
+        ],
+        "properties": {
+          "groupId": {
+            "type": "string"
+          },
+          "groupName": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "gradual_rollout",
+              "synced",
+              "skipped",
+              "failed"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "PluginRollbackRequest": {
+        "type": "object",
+        "properties": {
+          "targetVersion": {
+            "type": "string"
+          },
+          "rolloutAffectedGroups": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PluginRollbackResult": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "targetVersion",
+          "pinnedVersion",
+          "affectedGroups"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "custom"
+            ]
+          },
+          "previousVersion": {
+            "type": "string"
+          },
+          "targetVersion": {
+            "type": "string"
+          },
+          "pinnedVersion": {
+            "type": "string"
+          },
+          "affectedGroups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginRollbackGroupAction"
+            }
+          }
+        }
+      },
+      "PluginScope": {
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "all",
+              "include",
+              "exclude"
+            ]
+          },
+          "groupIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tagIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "serverIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PluginScopeResult": {
+        "type": "object",
+        "required": [
+          "packageId",
+          "scope"
+        ],
+        "properties": {
+          "packageId": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/PluginScope"
+          }
+        }
+      },
+      "PluginUpdateCheckRequest": {
+        "type": "object",
+        "properties": {
+          "autoPrefetch": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PluginUpdateCheckSummary": {
+        "type": "object",
+        "required": [
+          "checkedAt",
+          "updatesAvailable",
+          "packages",
+          "customSources"
+        ],
+        "properties": {
+          "checkedAt": {
+            "type": "string"
+          },
+          "updatesAvailable": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "packages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginUpdateRecord"
+            }
+          },
+          "customSources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginUpdateRecord"
+            }
+          }
+        }
+      },
+      "PluginUpdateRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "updateAvailable",
+          "lastCheckedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "custom"
+            ]
+          },
+          "currentVersion": {
+            "type": "string"
+          },
+          "pinnedVersion": {
+            "type": "string"
+          },
+          "latestRemoteVersion": {
+            "type": "string"
+          },
+          "updateAvailable": {
+            "type": "boolean"
+          },
+          "prefetched": {
+            "type": "boolean"
+          },
+          "lastCheckedAt": {
+            "type": "string"
+          },
+          "error": {
             "type": "string"
           }
         }
@@ -15838,6 +19138,133 @@
           }
         }
       },
+      "ScheduledTask": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "cronExpr",
+          "timezone",
+          "targetType",
+          "action",
+          "payload",
+          "enabled",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "cronExpr": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "targetType": {
+            "type": "string",
+            "enum": [
+              "server",
+              "group",
+              "tag",
+              "fleet"
+            ]
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "graceful_restart",
+              "console_command",
+              "snapshot",
+              "template_rollout",
+              "plugin_update_check"
+            ]
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "nextRunAt": {
+            "type": "string"
+          },
+          "lastRunAt": {
+            "type": "string"
+          },
+          "lastStatus": {
+            "type": "string"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "ScheduledTaskRun": {
+        "type": "object",
+        "required": [
+          "id",
+          "taskId",
+          "startedAt",
+          "status",
+          "targetsTotal",
+          "targetsSucceeded",
+          "targetsFailed",
+          "triggeredBy"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "targetsTotal": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "targetsSucceeded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "targetsFailed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "output": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "triggeredBy": {
+            "type": "string"
+          }
+        }
+      },
       "ServerActionRequest": {
         "type": "object"
       },
@@ -15849,6 +19276,98 @@
         "properties": {
           "level": {
             "type": "string"
+          }
+        }
+      },
+      "ServerMetricPoint": {
+        "type": "object",
+        "required": [
+          "timestamp",
+          "cpuPercent",
+          "memoryBytes",
+          "players"
+        ],
+        "properties": {
+          "timestamp": {
+            "type": "string"
+          },
+          "cpuPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "memoryBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "players": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tps": {
+            "type": "number",
+            "format": "double"
+          },
+          "mspt": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "ServerMetricsResponse": {
+        "type": "object",
+        "required": [
+          "range",
+          "resolution",
+          "points"
+        ],
+        "properties": {
+          "range": {
+            "type": "string",
+            "enum": [
+              "1h",
+              "24h",
+              "7d",
+              "30d"
+            ]
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "1m",
+              "1h"
+            ]
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerMetricPoint"
+            }
+          }
+        }
+      },
+      "ServerPluginInventory": {
+        "type": "object",
+        "required": [
+          "serverId",
+          "serverName",
+          "nodeId",
+          "plugins"
+        ],
+        "properties": {
+          "serverId": {
+            "type": "string"
+          },
+          "serverName": {
+            "type": "string"
+          },
+          "nodeId": {
+            "type": "string"
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InventoryPluginEntry"
+            }
           }
         }
       },
@@ -16057,6 +19576,59 @@
           }
         }
       },
+      "SystemHealthData": {
+        "type": "object",
+        "required": [
+          "status",
+          "version",
+          "ha"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "uptime": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "connectedNodes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalNodes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalServers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "database": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "statusIssues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "networkInterfaces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "ha": {
+            "$ref": "#/components/schemas/HaLeaderStatus"
+          }
+        }
+      },
       "TemplateEntrypointRequest": {
         "type": "object",
         "required": [
@@ -16127,6 +19699,67 @@
         ],
         "properties": {
           "to": {
+            "type": "string"
+          }
+        }
+      },
+      "TriggerNodeUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "stable",
+              "rc",
+              "nightly"
+            ]
+          },
+          "targetVersion": {
+            "type": "string"
+          },
+          "drainFirst": {
+            "type": "boolean"
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TriggerNodeUpdateResult": {
+        "type": "object",
+        "required": [
+          "nodeId",
+          "nodeName",
+          "channel",
+          "targetVersion",
+          "applied",
+          "dryRun",
+          "autoUndrainPending",
+          "status"
+        ],
+        "properties": {
+          "nodeId": {
+            "type": "string"
+          },
+          "nodeName": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "targetVersion": {
+            "type": "string"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "autoUndrainPending": {
+            "type": "boolean"
+          },
+          "status": {
             "type": "string"
           }
         }
@@ -16286,6 +19919,53 @@
           }
         }
       },
+      "UpdateNotificationChannelRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "discord",
+              "slack",
+              "webhook"
+            ]
+          },
+          "url": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string",
+            "nullable": true
+          },
+          "clearSecret": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "minSeverity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ]
+          },
+          "cooldownSec": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "UpdateRemoteConfigRequest": {
         "type": "object",
         "required": [
@@ -16331,6 +20011,51 @@
           "roles": {
             "type": "object",
             "additionalProperties": {}
+          }
+        }
+      },
+      "UpdateScheduleRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "cronExpr": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "targetType": {
+            "type": "string",
+            "enum": [
+              "server",
+              "group",
+              "tag",
+              "fleet"
+            ]
+          },
+          "targetId": {
+            "type": "string",
+            "nullable": true
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "graceful_restart",
+              "console_command",
+              "snapshot",
+              "template_rollout",
+              "plugin_update_check"
+            ]
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": {},
+            "nullable": true
+          },
+          "enabled": {
+            "type": "boolean"
           }
         }
       },
@@ -16451,6 +20176,12 @@
         "type": "http",
         "scheme": "Bearer",
         "description": "Session JWT in `Authorization: Bearer <token>`."
+      },
+      "ApiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key",
+        "description": "Panel API key in `X-API-Key` header."
       }
     }
   },

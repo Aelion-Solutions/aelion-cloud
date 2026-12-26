@@ -3,6 +3,7 @@ package rpc
 import (
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
@@ -119,6 +120,9 @@ func TestHandleUpdateProxyBackends_VelocityAppliesRegistry(t *testing.T) {
 	if m["count"] != 2 {
 		t.Fatalf("count = %v, want 2", m["count"])
 	}
+	if m["diskSynced"] != true {
+		t.Fatalf("diskSynced = %v, want true", m["diskSynced"])
+	}
 	if _, ok := m["aeroApplied"]; ok {
 		t.Fatalf("aeroApplied should be omitted when process not running, got %v", m["aeroApplied"])
 	}
@@ -127,15 +131,9 @@ func TestHandleUpdateProxyBackends_VelocityAppliesRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(data)
-	if strings.Contains(s, `lobby = "127.0.0.1:25565"`) || strings.Contains(s, `lobby = '127.0.0.1:25565'`) {
-		t.Fatalf("live backends must not be written to disk:\n%s", s)
-	}
-	if strings.Contains(s, `game = "127.0.0.1:25566"`) || strings.Contains(s, `game = '127.0.0.1:25566'`) {
-		t.Fatalf("live backends must not be written to disk:\n%s", s)
-	}
-	if !strings.Contains(s, "try = []") {
-		t.Fatalf("expected empty try on disk:\n%s", s)
-	}
+	mustContain(t, s, `lobby = "127.0.0.1:25565"`, "velocity lobby backend")
+	mustContain(t, s, `game = "127.0.0.1:25566"`, "velocity game backend")
+	mustContain(t, s, `try = ["lobby"]`, "velocity try list")
 	secret, err := paths.ReadFileUnder(serverPath, "forwarding.secret")
 	if err != nil {
 		t.Fatal(err)
@@ -216,14 +214,65 @@ ip_forward: false
 	}
 	s := string(data)
 	mustContain(t, s, "ip_forward: true", "ip_forward")
-	if strings.Contains(s, "paper-lobby:") || strings.Contains(s, "address: 127.0.0.1:25565") {
-		t.Fatalf("live backends must not be written to disk:\n%s", s)
-	}
+	mustContain(t, s, "paper-lobby:", "bungee backend entry")
+	mustContain(t, s, "address: 127.0.0.1:25565", "bungee backend address")
+	mustContain(t, s, "- paper-lobby", "bungee listener priority")
 	if strings.Contains(s, "localhost:25565") {
 		t.Fatalf("default lobby address still present:\n%s", s)
 	}
-	if strings.Contains(s, "- paper-lobby") || strings.Contains(s, "- lobby") {
-		t.Fatalf("priorities should be empty, not live backends:\n%s", s)
+}
+
+func TestHandleUpdateProxyBackends_SerializedWithEnsureVelocityForwarding(t *testing.T) {
+	setupServersRoot(t)
+	const id = "vel-race"
+	writeServerMeta(t, id, cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY, 25577)
+	serverPath := filepath.Join(config.C.Paths.Servers, id)
+	mustWriteServerFile(t, serverPath, "velocity.toml", "bind = \"0.0.0.0:25577\"\nmotd = \"race\"\n")
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			var res captureRespond
+			handleUpdateProxyBackends(&services.ControlEvent_UpdateProxyBackends{
+				UpdateProxyBackends: &cloudv2.UpdateProxyBackendsRequest{
+					ServerId: id,
+					Backends: []*cloudv2.ProxyBackend{
+						{Name: "lobby", Address: "127.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
+					},
+				},
+			}, res.fn)
+			if !res.ok {
+				t.Errorf("handleUpdateProxyBackends failed under contention: %s", res.errMsg)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			var res captureRespond
+			handleEnsureVelocityForwarding(&services.ControlEvent_EnsureVelocityForwarding{
+				EnsureVelocityForwarding: &cloudv2.EnsureVelocityForwardingRequest{ServerId: id},
+			}, res.fn)
+			if !res.ok {
+				t.Errorf("handleEnsureVelocityForwarding failed under contention: %s", res.errMsg)
+			}
+		}()
+	}
+	wg.Wait()
+
+	data, err := paths.ReadFileUnder(serverPath, "velocity.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(data)
+	mustContain(t, s, `lobby = "127.0.0.1:25565"`, "backend preserved after concurrent forwarding")
+	mustContain(t, s, `forwarding-secret-file = "forwarding.secret"`, "forwarding secret file preserved")
+
+	proxyConfigLocksMu.Lock()
+	remaining := len(proxyConfigLocks)
+	proxyConfigLocksMu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("expected proxyConfigLocks evicted to 0, got %d", remaining)
 	}
 }
 

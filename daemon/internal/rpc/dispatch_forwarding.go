@@ -24,7 +24,9 @@ func handleEnsureVelocityForwarding(ev *services.ControlEvent_EnsureVelocityForw
 		return
 	}
 	serverPath := filepath.Join(config.C.Paths.Servers, serverID)
+	unlock := acquireProxyConfigLock(serverID)
 	secret, err := profile.EnsureVelocityModernForwarding(serverPath)
+	unlock()
 	if err != nil {
 		respond(false, err.Error(), nil)
 		return

@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
@@ -22,7 +21,7 @@ func TestSyncTemplateStreamAndReadLock(t *testing.T) {
 
 	mgr := &Manager{
 		syncInProgress: make(map[string]struct{}),
-		keyLocks:       make(map[string]*sync.RWMutex),
+		keyLocks:       make(map[string]*refTemplateRWMutex),
 	}
 
 	payload := []byte("hello streaming template")
@@ -105,5 +104,13 @@ func TestSyncTemplateStreamAndReadLock(t *testing.T) {
 		return err
 	}); err != nil {
 		t.Fatalf("WithTemplateReadLock: %v", err)
+	}
+
+	// Ref-counted keyLocks must evict idle entries so map size stays bounded.
+	mgr.mu.Lock()
+	remainingLocks := len(mgr.keyLocks)
+	mgr.mu.Unlock()
+	if remainingLocks != 0 {
+		t.Fatalf("expected keyLocks evicted to 0 after operations, got %d", remainingLocks)
 	}
 }

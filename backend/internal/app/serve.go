@@ -323,6 +323,11 @@ func gracefulDrain(
 	if mods != nil && mods.Notifications != nil {
 		_ = mods.Notifications.Close(waitCtx)
 	}
+	if mods != nil && mods.Leader != nil {
+		if err := mods.Leader.ReleaseAll(waitCtx); err != nil {
+			logger.Warn("failed to release HA leader locks during shutdown", "error", err)
+		}
+	}
 }
 
 func resolveCanonicalRedirectHost(cfg *config.Config) string {

@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"path/filepath"
+	"sync"
 
 	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
 	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
@@ -12,6 +13,41 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/server"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/servermetadata"
 )
+
+type refProxyMutex struct {
+	mu   sync.Mutex
+	refs int
+}
+
+var (
+	proxyConfigLocksMu sync.Mutex
+	proxyConfigLocks   = make(map[string]*refProxyMutex)
+)
+
+// acquireProxyConfigLock returns a ref-counted per-server mutex used to
+// serialize proxy config writes across handleUpdateProxyBackends and
+// handleEnsureVelocityForwarding, evicting idle map entries automatically.
+func acquireProxyConfigLock(serverID string) func() {
+	proxyConfigLocksMu.Lock()
+	lk, ok := proxyConfigLocks[serverID]
+	if !ok {
+		lk = &refProxyMutex{}
+		proxyConfigLocks[serverID] = lk
+	}
+	lk.refs++
+	proxyConfigLocksMu.Unlock()
+
+	lk.mu.Lock()
+	return func() {
+		lk.mu.Unlock()
+		proxyConfigLocksMu.Lock()
+		lk.refs--
+		if lk.refs == 0 && proxyConfigLocks[serverID] == lk {
+			delete(proxyConfigLocks, serverID)
+		}
+		proxyConfigLocksMu.Unlock()
+	}
+}
 
 func convertProxyBackendEntries(backends []*cloudv2.ProxyBackend) []profile.BackendEntry {
 	entries := make([]profile.BackendEntry, 0, len(backends))
@@ -111,19 +147,23 @@ func handleUpdateProxyBackends(ev *services.ControlEvent_UpdateProxyBackends, re
 
 	entries := convertProxyBackendEntries(req.GetBackends())
 	serverPath := filepath.Join(config.C.Paths.Servers, serverID)
-	if err := ensureProxyServerReady(prof, meta, serverPath); err != nil {
-		respond(false, err.Error(), nil)
-		return
+
+	unlock := acquireProxyConfigLock(serverID)
+	err := ensureProxyServerReady(prof, meta, serverPath)
+	if err == nil {
+		// Atomically apply hygiene + full backend registry in a single write
+		// (no empty [servers] window between RPCs).
+		err = prof.SyncBackendRegistry(serverPath, entries)
 	}
-	// Clears on-disk servers maps (Aero owns live registry). Velocity also runs
-	// surgical property hygiene; missing/unparseable velocity.toml is an error.
-	if err := prof.ApplyBackendRegistry(serverPath, entries); err != nil {
+	unlock()
+	if err != nil {
 		respond(false, err.Error(), nil)
 		return
 	}
 
 	payload := map[string]any{
-		"count": len(entries),
+		"count":      len(entries),
+		"diskSynced": true,
 	}
 	// When the proxy process is active, the live registry must be updated through
 	// Aero. A failed hot-apply leaves the proxy with stale/empty backends, so the

@@ -20,20 +20,36 @@ import (
 
 const groupImageDir = "grim"
 
+type refCacheRWMutex struct {
+	mu   sync.RWMutex
+	refs int
+}
+
 var (
 	cacheLocksMu sync.Mutex
-	cacheLocks   = make(map[string]*sync.RWMutex)
+	cacheLocks   = make(map[string]*refCacheRWMutex)
 )
 
-func cacheKeyLock(key string) *sync.RWMutex {
+// acquireCacheLock returns a ref-counted per-key RWMutex and a release callback
+// that evicts the entry from cacheLocks once no holders/waiters remain.
+func acquireCacheLock(key string) (*refCacheRWMutex, func()) {
 	cacheLocksMu.Lock()
-	defer cacheLocksMu.Unlock()
 	lk, ok := cacheLocks[key]
 	if !ok {
-		lk = &sync.RWMutex{}
+		lk = &refCacheRWMutex{}
 		cacheLocks[key] = lk
 	}
-	return lk
+	lk.refs++
+	cacheLocksMu.Unlock()
+
+	return lk, func() {
+		cacheLocksMu.Lock()
+		lk.refs--
+		if lk.refs == 0 && cacheLocks[key] == lk {
+			delete(cacheLocks, key)
+		}
+		cacheLocksMu.Unlock()
+	}
 }
 
 // perInstanceFiles are overwritten after cache restore and excluded from cache copies.
@@ -112,16 +128,18 @@ func hasCachedImageUnlocked(key string) bool {
 }
 
 func hasCachedImage(key string) bool {
-	lk := cacheKeyLock(key)
-	lk.RLock()
-	defer lk.RUnlock()
+	lk, release := acquireCacheLock(key)
+	defer release()
+	lk.mu.RLock()
+	defer lk.mu.RUnlock()
 	return hasCachedImageUnlocked(key)
 }
 
 func restoreFromCache(key, destPath string) error {
-	lk := cacheKeyLock(key)
-	lk.RLock()
-	defer lk.RUnlock()
+	lk, release := acquireCacheLock(key)
+	defer release()
+	lk.mu.RLock()
+	defer lk.mu.RUnlock()
 
 	src := cachedImagePath(key)
 	if err := fsperm.MkdirAll(destPath); err != nil {
@@ -175,9 +193,10 @@ func saveToCache(key string, req SetupRequest, srcPath string) error {
 		}
 	}()
 
-	lk := cacheKeyLock(key)
-	lk.Lock()
-	defer lk.Unlock()
+	lk, release := acquireCacheLock(key)
+	defer release()
+	lk.mu.Lock()
+	defer lk.mu.Unlock()
 
 	dest := cachedImagePath(key)
 	oldDir, err := swapDirectoryAtomic(stageDir, dest, cacheDir, ".old-"+key+"-*")
@@ -319,11 +338,12 @@ func PurgeImageCacheForTemplate(templateID string) {
 		}
 		if meta.TemplateID == templateID {
 			key := strings.TrimSuffix(entry.Name(), ".ae")
-			lk := cacheKeyLock(key)
-			lk.Lock()
+			lk, release := acquireCacheLock(key)
+			lk.mu.Lock()
 			_ = os.RemoveAll(cachedImagePath(key))
 			_ = os.Remove(filepath.Join(dir, entry.Name()))
-			lk.Unlock()
+			lk.mu.Unlock()
+			release()
 			log.Info("purged cached group image for updated template", "key", key, "templateId", templateID)
 		}
 	}

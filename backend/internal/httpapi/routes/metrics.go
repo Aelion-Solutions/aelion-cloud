@@ -11,9 +11,8 @@ import (
 	serverssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 )
 
-// RegisterMetrics registers GET /api/servers/{id}/metrics and
-// GET /api/nodes/{id}/metrics via an exact-path router middleware so it never
-// collides with the /servers and /nodes subrouters in servers.go / nodes.go.
+// RegisterMetrics registers GET /api/metrics/fleet, GET /api/servers/{id}/metrics,
+// and GET /api/nodes/{id}/metrics.
 func (d *Deps) RegisterMetrics(r chi.Router) {
 	if d.Metrics == nil {
 		return
@@ -21,6 +20,15 @@ func (d *Deps) RegisterMetrics(r chi.Router) {
 	metricsMux := chi.NewRouter()
 	metricsMux.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
 		respond.Error(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+	})
+
+	metricsMux.With(d.Auth.Authenticate, d.Auth.Authorize("servers.read")).Get("/metrics/fleet", func(w http.ResponseWriter, r *http.Request) {
+		data, svcErr := d.Metrics.GetFleetMetrics(r.Context(), r.URL.Query().Get("range"))
+		if svcErr != nil {
+			handleServiceErr(w, svcErr)
+			return
+		}
+		respond.Success(w, data)
 	})
 
 	metricsMux.With(d.Auth.Authenticate, d.Auth.Authorize("servers.read")).Get("/servers/{id}/metrics", func(w http.ResponseWriter, r *http.Request) {
@@ -63,10 +71,13 @@ func (d *Deps) RegisterMetrics(r chi.Router) {
 }
 
 func isMetricsResourcePath(relPath string) bool {
+	trimmed := strings.Trim(relPath, "/")
+	if trimmed == "metrics/fleet" {
+		return true
+	}
 	if !strings.HasSuffix(relPath, "/metrics") {
 		return false
 	}
-	trimmed := strings.Trim(relPath, "/")
 	parts := strings.Split(trimmed, "/")
 	if len(parts) != 3 || parts[2] != "metrics" || parts[1] == "" {
 		return false

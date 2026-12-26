@@ -76,7 +76,33 @@ func (p *Profile) ApplyBackendRegistry(serverPath string, _ []BackendEntry) erro
 	if err != nil {
 		return err
 	}
-	return writeServerFile(serverPath, p.PrimaryConfig, []byte(next))
+	return writeServerFileAtomic(serverPath, p.PrimaryConfig, []byte(next))
+}
+
+// SyncBackendRegistry performs surgical proxy config hygiene and atomically
+// persists the full backend registry to velocity.toml or config.yml in a single
+// write so a crash or restart never observes an empty [servers] window.
+func (p *Profile) SyncBackendRegistry(serverPath string, entries []BackendEntry) error {
+	if p.Kind != KindProxy {
+		return fmt.Errorf("backend registry is only supported for proxy profiles")
+	}
+	existing, err := readServerFileOptional(serverPath, p.PrimaryConfig)
+	if err != nil {
+		return err
+	}
+	var next string
+	switch p.Software {
+	case cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY:
+		next, err = syncVelocityConfig(string(existing), entries)
+	case cloudv2.ServerSoftware_SERVER_SOFTWARE_BUNGEECORD:
+		next, err = mergeBungeeConfig(string(existing), entries)
+	default:
+		return fmt.Errorf("unsupported proxy software: %s", p.Software.String())
+	}
+	if err != nil {
+		return err
+	}
+	return writeServerFileAtomic(serverPath, p.PrimaryConfig, []byte(next))
 }
 
 // EnsureVelocityProxyConfig keeps velocity.toml boot-safe and panel-owned keys

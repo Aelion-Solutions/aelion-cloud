@@ -15,6 +15,10 @@ import "./logs.tsp";
 import "./health.tsp";
 import "./backup.tsp";
 import "./settings.tsp";
+import "./notifications.tsp";
+import "./metrics.tsp";
+import "./schedules.tsp";
+import "./system.tsp";
 
 using TypeSpec.Http;
 using TypeSpec.OpenAPI;

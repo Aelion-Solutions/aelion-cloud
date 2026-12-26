@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/groups"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 )
 
 const groupScalerInterval = 30 * time.Second
@@ -19,6 +20,12 @@ func NewGroupScaler(svc *groups.Service) *GroupScaler {
 	scaler := svc.Scaler()
 	svc.SetScaler(scaler)
 	return &GroupScaler{scaler: scaler}
+}
+
+func (g *GroupScaler) SetLeader(leader *ha.Manager) {
+	if g != nil && g.scaler != nil {
+		g.scaler.SetLeader(leader)
+	}
 }
 
 func (g *GroupScaler) StartLoop(ctx context.Context) {

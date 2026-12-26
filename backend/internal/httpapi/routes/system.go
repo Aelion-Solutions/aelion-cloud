@@ -25,6 +25,27 @@ func (d *Deps) RegisterSystem(r chi.Router) {
 	}
 
 	r.Route("/system", func(r chi.Router) {
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("settings.read")).Get("/health", func(w http.ResponseWriter, req *http.Request) {
+			payload := map[string]any{
+				"status":  "healthy",
+				"version": project.Version,
+				"ha":      d.Leader.Status(),
+			}
+			if d.Health != nil {
+				detailed := d.Health.Detailed(req.Context())
+				payload["status"] = detailed.Status
+				payload["statusIssues"] = detailed.StatusIssues
+				payload["uptime"] = detailed.Uptime
+				payload["version"] = detailed.Version
+				payload["database"] = detailed.Database
+				payload["connectedNodes"] = detailed.ConnectedNodes
+				payload["totalNodes"] = detailed.TotalNodes
+				payload["totalServers"] = detailed.TotalServers
+				payload["networkInterfaces"] = detailed.NetworkInterfaces
+			}
+			respond.Success(w, payload)
+		})
+
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("settings.read")).Get("/update-status", func(w http.ResponseWriter, req *http.Request) {
 			ch := checker.DefaultChannel()
 			if raw := strings.TrimSpace(req.URL.Query().Get("channel")); raw != "" {

@@ -52,31 +52,47 @@ type SyncProgress struct {
 
 type ProgressHandler func(SyncProgress)
 
+type refTemplateRWMutex struct {
+	mu   sync.RWMutex
+	refs int
+}
+
 type Manager struct {
 	mu             sync.Mutex
 	cbMu           sync.RWMutex
 	syncInProgress map[string]struct{}
-	keyLocks       map[string]*sync.RWMutex
+	keyLocks       map[string]*refTemplateRWMutex
 	onProgress     ProgressHandler
 }
 
 var Default = &Manager{
 	syncInProgress: make(map[string]struct{}),
-	keyLocks:       make(map[string]*sync.RWMutex),
+	keyLocks:       make(map[string]*refTemplateRWMutex),
 }
 
-func (m *Manager) templateLock(templateID string) *sync.RWMutex {
+// acquireTemplateLock returns a ref-counted per-template RWMutex and a release
+// callback that evicts idle entries from keyLocks so the map stays bounded.
+func (m *Manager) acquireTemplateLock(templateID string) (*refTemplateRWMutex, func()) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.keyLocks == nil {
-		m.keyLocks = make(map[string]*sync.RWMutex)
+		m.keyLocks = make(map[string]*refTemplateRWMutex)
 	}
 	lk, ok := m.keyLocks[templateID]
 	if !ok {
-		lk = &sync.RWMutex{}
+		lk = &refTemplateRWMutex{}
 		m.keyLocks[templateID] = lk
 	}
-	return lk
+	lk.refs++
+	m.mu.Unlock()
+
+	return lk, func() {
+		m.mu.Lock()
+		lk.refs--
+		if lk.refs == 0 && m.keyLocks[templateID] == lk {
+			delete(m.keyLocks, templateID)
+		}
+		m.mu.Unlock()
+	}
 }
 
 // WithTemplateReadLock runs fn while holding the per-template read lock so
@@ -87,9 +103,10 @@ func (m *Manager) WithTemplateReadLock(templateID string, fn func() error) error
 	if templateID == "" {
 		return fn()
 	}
-	lk := m.templateLock(templateID)
-	lk.RLock()
-	defer lk.RUnlock()
+	lk, release := m.acquireTemplateLock(templateID)
+	defer release()
+	lk.mu.RLock()
+	defer lk.mu.RUnlock()
 	return fn()
 }
 
@@ -102,10 +119,11 @@ func (m *Manager) SyncTemplateStream(manifest CachedTemplateManifest, fetchFile 
 
 		if len(manifest.Files) == 0 {
 			if st, err := os.Stat(templatePath); err == nil && st.IsDir() {
-				lk := m.templateLock(templateID)
-				lk.Lock()
+				lk, release := m.acquireTemplateLock(templateID)
+				lk.mu.Lock()
 				res := m.saveManifestAtomic(templateID, templatePath, manifest, 0)
-				lk.Unlock()
+				lk.mu.Unlock()
+				release()
 				return res
 			}
 		}
@@ -211,10 +229,11 @@ func (m *Manager) SyncTemplate(manifest CachedTemplateManifest, fileData map[str
 		// directory updates .manifest.ae atomically in-place without wiping files.
 		if len(manifest.Files) == 0 {
 			if st, err := os.Stat(templatePath); err == nil && st.IsDir() {
-				lk := m.templateLock(templateID)
-				lk.Lock()
+				lk, release := m.acquireTemplateLock(templateID)
+				lk.mu.Lock()
 				res := m.saveManifestAtomic(templateID, templatePath, manifest, 0)
-				lk.Unlock()
+				lk.mu.Unlock()
+				release()
 				return res
 			}
 		}
@@ -384,10 +403,11 @@ func (m *Manager) commitStagedTemplate(templateID, stageDir, templatePath string
 		return m.fail(templateID, err)
 	}
 
-	lk := m.templateLock(templateID)
-	lk.Lock()
+	lk, release := m.acquireTemplateLock(templateID)
+	lk.mu.Lock()
 	oldDir, swapErr := swapDirAtomic(stageDir, templatePath, config.C.Paths.Templates, ".old-"+templateID+"-*")
-	lk.Unlock()
+	lk.mu.Unlock()
+	release()
 	if swapErr != nil {
 		return m.fail(templateID, swapErr)
 	}
@@ -498,17 +518,19 @@ func (m *Manager) FailSync(templateID, message string) SyncResult {
 }
 
 func (m *Manager) HasTemplate(templateID string) bool {
-	lk := m.templateLock(templateID)
-	lk.RLock()
-	defer lk.RUnlock()
+	lk, release := m.acquireTemplateLock(templateID)
+	defer release()
+	lk.mu.RLock()
+	defer lk.mu.RUnlock()
 	_, err := os.Stat(filepath.Join(config.C.Paths.Templates, templateID, ".manifest.ae"))
 	return err == nil
 }
 
 func (m *Manager) GetManifest(templateID string) (*CachedTemplateManifest, error) {
-	lk := m.templateLock(templateID)
-	lk.RLock()
-	defer lk.RUnlock()
+	lk, release := m.acquireTemplateLock(templateID)
+	defer release()
+	lk.mu.RLock()
+	defer lk.mu.RUnlock()
 	path := filepath.Join(config.C.Paths.Templates, templateID, ".manifest.ae")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -537,9 +559,10 @@ func (m *Manager) DeleteTemplate(templateID string) SyncResult {
 	if strings.Contains(templateID, "..") || strings.ContainsAny(templateID, `/\`) {
 		return SyncResult{Success: false, Error: "invalid template id"}
 	}
-	lk := m.templateLock(templateID)
-	lk.Lock()
-	defer lk.Unlock()
+	lk, release := m.acquireTemplateLock(templateID)
+	defer release()
+	lk.mu.Lock()
+	defer lk.mu.Unlock()
 	templatePath := filepath.Join(config.C.Paths.Templates, templateID)
 	if err := os.RemoveAll(templatePath); err != nil {
 		log.Error("failed to delete template", "templateId", templateID, "error", err)
