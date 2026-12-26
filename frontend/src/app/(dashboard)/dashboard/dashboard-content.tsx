@@ -394,7 +394,7 @@ export default function DashboardContent() {
                     >
                       <span className="min-w-0 truncate">{formatAuditMessage(log)}</span>
                       <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                        {formatRelativeTime(log.createdAt)}
+                        {formatRelativeTime(log.createdAt ?? log.timestamp ?? '')}
                       </span>
                     </li>
                   ))}

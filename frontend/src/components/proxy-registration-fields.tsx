@@ -108,7 +108,7 @@ export function ProxyRegistrationFields({
             }
             disabled={isLoading || disabled}
           >
-            <SelectTrigger id="proxyServerId">
+            <SelectTrigger id="proxyServerId" className="w-full">
               <SelectValue placeholder={isLoading ? 'Loading…' : 'None'} />
             </SelectTrigger>
             <SelectContent>
@@ -136,7 +136,7 @@ export function ProxyRegistrationFields({
             }
             disabled={!value.proxyServerId || disabled}
           >
-            <SelectTrigger id="proxyRole">
+            <SelectTrigger id="proxyRole" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

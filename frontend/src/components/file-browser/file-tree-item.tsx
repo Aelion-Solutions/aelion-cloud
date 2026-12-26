@@ -155,8 +155,8 @@ export function FileTreeItem({
             }}
             onDrop={handleDrop}
             className={cn(
-              'flex items-center gap-1 py-1 px-2 rounded cursor-pointer hover:bg-accent',
-              isSelected && !isMultiSelectMode && 'bg-accent',
+              'flex items-center gap-1 py-1 px-2 rounded cursor-pointer hover:bg-muted/70',
+              isSelected && !isMultiSelectMode && 'bg-secondary text-secondary-foreground font-medium',
               isMultiSelected && 'bg-primary/20',
               isEntryPoint && 'bg-success/10 hover:bg-success/20',
               isDragging && 'opacity-50',

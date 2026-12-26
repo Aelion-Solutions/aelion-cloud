@@ -6,6 +6,7 @@ import {
   ServerSoftware,
   ServerType,
   TemplateCategory,
+  templateCategoryFromJSON,
 } from '@aelion/shared'
 
 export {
@@ -50,7 +51,20 @@ export function getServerTypeLabel(type: ServerType): string {
   return SERVER_TYPE_LABELS[type] ?? 'Unknown'
 }
 
-export function getTemplateCategoryLabel(category: TemplateCategory): string {
-  return TEMPLATE_CATEGORY_LABELS[category] ?? 'Unknown'
+export function getTemplateCategoryLabel(
+  category: TemplateCategory | string | null | undefined,
+): string {
+  if (typeof category === 'number') {
+    return TEMPLATE_CATEGORY_LABELS[category] ?? 'Unknown'
+  }
+  if (typeof category === 'string') {
+    const trimmed = category.trim()
+    if (!trimmed) return 'Unknown'
+    const normalized = templateCategoryFromJSON(trimmed)
+    const mapped = TEMPLATE_CATEGORY_LABELS[normalized]
+    if (mapped) return mapped
+    return `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1).toLowerCase()}`
+  }
+  return 'Unknown'
 }
 

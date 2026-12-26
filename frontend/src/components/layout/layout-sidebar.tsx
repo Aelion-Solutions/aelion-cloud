@@ -28,6 +28,7 @@ import {
   X,
   User,
   BookOpen,
+  Boxes,
   ChevronLeft,
   ChevronRight,
   Search,
@@ -37,8 +38,10 @@ import { cn } from '@/lib/utils'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { Badge } from '@/components/ui/badge'
 import { SystemHealthIndicator } from '@/components/layout/system-health-indicator'
+import { GlobalJobsDrawer } from '@/components/layout/global-jobs-drawer'
 import { BugReporter } from '@/components/bug-reporter'
 import { RecentServersNav } from '@/components/layout/recent-servers-nav'
+import { canReadJobs, openJobsDrawer } from '@/lib/jobs-ui'
 import {
   Tooltip,
   TooltipContent,
@@ -70,6 +73,7 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
 
   const showAdminAccess = hasAnyAdminPermission(user)
   const canReadServers = hasPermission(user, 'servers.read')
+  const showJobsAccess = canReadJobs(user)
   const recents = canReadServers && user?.id ? recentsByUser[user.id] ?? [] : []
   const recentsVisible = !compact
   const recentIds = recents.map((server) => server.id)
@@ -131,7 +135,7 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
           'ae-chrome-sidebar__nav-item',
           isActive
             ? 'bg-primary text-primary-foreground'
-            : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+            : 'text-muted-foreground hover:bg-muted hover:text-foreground',
         )}
       >
         <item.icon className="h-4 w-4 shrink-0" />
@@ -182,6 +186,17 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
             <AelionLogo size="sm" showSlogan={false} />
           )}
         </div>
+        {showJobsAccess && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="ml-auto h-8 w-8 shrink-0"
+            aria-label="Open background jobs"
+            onClick={() => openJobsDrawer()}
+          >
+            <Boxes className="h-4 w-4" />
+          </Button>
+        )}
       </header>
 
       <aside
@@ -306,6 +321,7 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
             <div className="ae-chrome-sidebar__footer-tools flex items-center justify-between mb-2 px-2">
               <SystemHealthIndicator />
               <div className="ae-chrome-sidebar__footer-actions flex items-center gap-1">
+                  <GlobalJobsDrawer variant="sidebar" />
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button variant="ghost" size="icon" className="h-8 w-8" asChild>

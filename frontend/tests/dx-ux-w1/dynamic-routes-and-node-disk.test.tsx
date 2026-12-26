@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
-import { ServerStatus } from '@aelion/shared'
+import { formatMemory, ServerStatus } from '@aelion/shared'
 import type { NodeApiResponse } from '@/types/api-responses'
 import { renderWithProviders } from '../utils/render'
 import { seedAuthUser } from '../utils/auth'
@@ -488,7 +488,7 @@ describe('Host disk visibility (node-capacity, NodeCard, DashboardSecondaryColum
     )
     expect(screen.getByText('Host disk')).toBeInTheDocument()
     expect(
-      screen.getByText(`${(100_000).toLocaleString()} / ${(200_000).toLocaleString()} MB used`),
+      screen.getByText(`${formatMemory(100_000)} / ${formatMemory(200_000)} used`),
     ).toBeInTheDocument()
     v1.unmount()
 
@@ -517,7 +517,7 @@ describe('Host disk visibility (node-capacity, NodeCard, DashboardSecondaryColum
       />,
     )
     expect(
-      screen.getByText(`${(100_000).toLocaleString()} MB · usage pending`),
+      screen.getByText(`${formatMemory(100_000)} · usage pending`),
     ).toBeInTheDocument()
   })
 })

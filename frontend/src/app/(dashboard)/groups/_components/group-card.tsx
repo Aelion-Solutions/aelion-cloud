@@ -356,12 +356,12 @@ export function GroupCard({ group, options }: GroupCardProps) {
         )}
 
         <div className="grid grid-cols-2 gap-3 text-sm">
-          <div className="flex items-center gap-2">
-            <Server className="h-4 w-4 text-muted-foreground" />
+          <div className="flex items-center gap-2 flex-wrap">
+            <Server className="h-4 w-4 text-muted-foreground shrink-0" />
             <span className="text-muted-foreground">Servers:</span>
             <span className="font-medium">{serverCount}</span>
             {unhealthyCount > 0 && (
-              <span className="text-destructive text-xs">({unhealthyLabel})</span>
+              <span className="text-destructive text-xs whitespace-nowrap">({unhealthyLabel})</span>
             )}
           </div>
           <div className="flex items-center gap-2">

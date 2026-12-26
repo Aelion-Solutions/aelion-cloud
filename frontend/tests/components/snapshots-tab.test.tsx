@@ -85,10 +85,16 @@ describe('SnapshotsTab', () => {
   it('lists snapshots, creates and deletes a snapshot, and edits schedule & offsite settings', async () => {
     renderWithProviders(<SnapshotsTab serverId="srv-1" />)
 
-    expect(await screen.findByText('completed')).toBeInTheDocument()
+    expect(await screen.findByText('Completed')).toBeInTheDocument()
+    expect(screen.getAllByText('Failed')).toHaveLength(2)
     expect(screen.getByText('Uploaded')).toBeInTheDocument()
     expect(screen.getAllByText('2.0 MB').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('Worlds')).toBeInTheDocument()
+
+    // Restore button is enabled for completed snapshots and disabled for failed snapshots
+    const initialRows = screen.getAllByRole('row')
+    expect(within(initialRows[1]!).getByRole('button', { name: 'Restore snapshot' })).toBeEnabled()
+    expect(within(initialRows[2]!).getByRole('button', { name: 'Restore snapshot' })).toBeDisabled()
 
     // Open Create dialog and create snapshot
     fireEvent.click(screen.getByRole('button', { name: /^Create$/i }))

@@ -35,9 +35,11 @@ interface AuditLogRow {
   resource: string
   resourceId?: string
   userId?: string
+  username?: string
   details?: Record<string, unknown>
   ipAddress?: string
-  createdAt: string
+  createdAt?: string
+  timestamp?: string
 }
 
 interface SystemLogRow {
@@ -45,7 +47,32 @@ interface SystemLogRow {
   source: string
   level: string
   message: string
-  createdAt: string
+  createdAt?: string
+  timestamp?: string
+}
+
+function formatAuditDetails(details?: Record<string, unknown>): string {
+  if (!details) return '-'
+  const entries = Object.entries(details).filter(([, v]) => v !== undefined && v !== null && v !== '')
+  if (entries.length === 0) return '-'
+  return entries
+    .map(([key, value]) => {
+      const label = key
+        .replace(/([a-z])([A-Z])/g, '$1 $2')
+        .replaceAll('_', ' ')
+        .toLowerCase()
+      const formattedValue =
+        typeof value === 'object' ? JSON.stringify(value) : String(value)
+      return `${label}: ${formattedValue}`
+    })
+    .join(' · ')
+}
+
+function formatLogTimestamp(row: { createdAt?: string; timestamp?: string }): string {
+  const raw = row.timestamp ?? row.createdAt
+  if (!raw) return '-'
+  const date = new Date(raw)
+  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString()
 }
 
 const LIMIT = 25
@@ -205,22 +232,28 @@ export function ActivityTab({ serverId }: ActivityTabProps) {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {auditLogs.map((log) => (
-                      <TableRow key={log.id}>
-                        <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
-                          {new Date(log.createdAt).toLocaleString()}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline">{log.action}</Badge>
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {log.userId ?? '-'}
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground max-w-md truncate">
-                          {log.details ? JSON.stringify(log.details) : '-'}
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {auditLogs.map((log) => {
+                      const formattedDetails = formatAuditDetails(log.details)
+                      return (
+                        <TableRow key={log.id}>
+                          <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
+                            {formatLogTimestamp(log)}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline">{log.action}</Badge>
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {log.username || log.userId || 'System'}
+                          </TableCell>
+                          <TableCell
+                            className="text-xs text-muted-foreground max-w-md truncate"
+                            title={formattedDetails !== '-' ? formattedDetails : undefined}
+                          >
+                            {formattedDetails}
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
                   </TableBody>
                 </Table>
               </div>
@@ -250,7 +283,7 @@ export function ActivityTab({ serverId }: ActivityTabProps) {
                     {systemLogs.map((log) => (
                       <TableRow key={log.id}>
                         <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
-                          {new Date(log.createdAt).toLocaleString()}
+                          {formatLogTimestamp(log)}
                         </TableCell>
                         <TableCell>
                           <Badge

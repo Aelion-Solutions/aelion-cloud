@@ -130,7 +130,7 @@ export function NodesTab({ enabled }: NodesTabProps) {
   const registeredCount = allNodes?.filter(n => n.isRegistered).length || 0
   const lockedCount = allNodes?.filter(n => n.isLocked).length || 0
   const totalNodes = allNodes?.length || 0
-  const connectedNodes = allNodes?.filter((node) => connectionInfo?.connectedNodeIds.includes(node.id)) || []
+  const connectedNodes = allNodes?.filter((node) => connectionInfo?.connectedNodeIds?.includes(node.id)) || []
 
   const executeOrphanCleanup = async (dryRun: boolean) => {
     try {
@@ -323,7 +323,7 @@ export function NodesTab({ enabled }: NodesTabProps) {
         </PanelBody>
       </PanelShell>
 
-      {connectionInfo && connectionInfo.connections.length > 0 && (
+      {connectionInfo && (connectionInfo.connections?.length ?? 0) > 0 && (
         <PanelShell>
           <PanelToolbar>
             <p className="flex items-center gap-2 text-sm font-medium">

@@ -88,10 +88,13 @@ export function useDashboardData(permissions: DashboardPermissions) {
   const activityQuery = useQuery({
     queryKey: ['dashboard-audit'],
     queryFn: async () => {
-      const response = await api.get<{ data?: import('./dashboard-helpers').AuditLogRow[] }>(
-        '/api/logs/audit?limit=12&offset=0',
-      )
-      return response.data.data || []
+      const response = await api.get<{
+        data?:
+          | import('./dashboard-helpers').AuditLogRow[]
+          | { logs?: import('./dashboard-helpers').AuditLogRow[] }
+      }>('/api/logs/audit?limit=12&offset=0')
+      const payload = response.data.data
+      return Array.isArray(payload) ? payload : (payload?.logs ?? [])
     },
     enabled: permissions.canReadAudit,
     refetchInterval: 30_000,

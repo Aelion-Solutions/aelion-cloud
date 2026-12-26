@@ -338,7 +338,7 @@ export function FileEditorDialog({
 
   const editorPane = (
     <>
-      <div className="px-4 py-3 border-b space-y-0">
+      <div className="px-4 py-3 border-b space-y-0 shrink-0">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <FileCode className="h-5 w-5 text-muted-foreground shrink-0" />
@@ -431,8 +431,8 @@ export function FileEditorDialog({
 
       <div
         className={cn(
-          'flex-1 overflow-hidden min-h-0',
-          !embedded && !isBinary && (isFullscreen ? 'grow' : 'min-h-[500px]'),
+          'flex-1 overflow-auto min-h-0 flex flex-col',
+          !embedded && !isBinary && !isFullscreen && !showDiff && 'min-h-[360px]',
         )}
       >
         {isPreviewMode && supportsTemplateVariables && (
@@ -488,9 +488,9 @@ export function FileEditorDialog({
             onChange={isPreviewMode ? undefined : setContent}
             language={selectedLanguage}
             readOnly={effectiveReadOnly || isPreviewMode}
-            height={embedded ? '100%' : isFullscreen ? 'calc(100vh - 180px)' : '60vh'}
+            height="100%"
             onSave={handleSave}
-            className="border-0 rounded-none h-full"
+            className="border-0 rounded-none flex-1 min-h-[220px] h-full"
             validationErrors={validation.errors}
             validationWarnings={validation.warnings}
           />
@@ -505,7 +505,7 @@ export function FileEditorDialog({
       )}
 
       {showDiff && hasChanges && !isNewFile && !isBinary && (
-        <div className="border-t px-4 py-3">
+        <div className="border-t px-4 py-3 shrink-0 max-h-[38vh] overflow-y-auto">
           <div className="flex items-center justify-between mb-2">
             <span className="text-sm font-medium flex items-center gap-2">
               <GitCompare className="h-4 w-4 text-muted-foreground" />
@@ -524,12 +524,12 @@ export function FileEditorDialog({
           <SimpleDiffView
             originalContent={originalContent}
             modifiedContent={content}
-            maxHeight={isFullscreen ? '250px' : '200px'}
+            maxHeight={isFullscreen ? '250px' : '180px'}
           />
         </div>
       )}
 
-      <div className="px-4 py-3 border-t flex flex-row justify-between">
+      <div className="px-4 py-3 border-t flex flex-row justify-between shrink-0">
         <div className="flex items-center gap-2">
           <Button type="button" variant="outline" size="sm" onClick={handleDownload}>
             <Download className="h-4 w-4 mr-2" />
@@ -584,11 +584,15 @@ export function FileEditorDialog({
         <Dialog open={open} onOpenChange={handleClose}>
           <DialogContent
             showCloseButton={false}
+            size="2xl"
             className={cn(
-              'flex flex-col gap-0 p-0 [&>button]:hidden',
+              'flex flex-col gap-0 p-0 overflow-hidden [&>button]:hidden',
               isFullscreen
                 ? 'max-w-none! w-screen! h-screen! max-h-screen! rounded-none! top-0! left-0! translate-x-0! translate-y-0!'
-                : 'max-w-5xl w-[90vw] max-h-[85vh]',
+                : cn(
+                    'w-[90vw] max-h-[85vh]',
+                    !isBinary && !isLoading && !loadError && 'h-[85vh]',
+                  ),
             )}
             onInteractOutside={(e) => {
               if (hasChanges) e.preventDefault()

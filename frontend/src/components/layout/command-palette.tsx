@@ -41,6 +41,8 @@ export function openCommandPalette(): void {
   window.dispatchEvent(new CustomEvent(OPEN_COMMAND_PALETTE_EVENT))
 }
 
+const INDEXED_PALETTE_QUERY_KEYS = new Set(['servers', 'nodes', 'groups', 'templates'])
+
 interface IndexedEntity {
   id: string
   name: string
@@ -110,8 +112,16 @@ export function CommandPalette() {
 
   useEffect(() => {
     if (!open || !queryClient) return
-    return queryClient.getQueryCache().subscribe(() => {
-      setCacheVersion((prev) => prev + 1)
+    return queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated' && event.type !== 'removed') return
+      const key = event.query.queryKey
+      if (
+        key.length === 1 &&
+        typeof key[0] === 'string' &&
+        INDEXED_PALETTE_QUERY_KEYS.has(key[0])
+      ) {
+        setCacheVersion((prev) => prev + 1)
+      }
     })
   }, [open, queryClient])
 

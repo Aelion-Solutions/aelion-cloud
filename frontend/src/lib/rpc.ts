@@ -34,6 +34,7 @@ import {
   type NodeLiveStatus,
 } from '@aelion/shared'
 import { config } from '@/config'
+import { stripAnsi } from '@/lib/ansi'
 import { useAuthStore } from '@/stores/auth'
 
 const activeAbortControllers = new Set<AbortController>()
@@ -143,18 +144,30 @@ function untrackAbort(controller: AbortController): void {
   activeAbortControllers.delete(controller)
 }
 
-function consoleLineMessageType(type: ConsoleLineType): ConsoleMessage['type'] {
+const CONSOLE_ERROR_PATTERN =
+  /(?:\[[^\]]*\b(?:ERROR|FATAL|SEVERE)\b[^\]]*\]|\b(?:ERROR|FATAL|SEVERE)\b\s*[:\]/])/i
+const CONSOLE_WARN_PATTERN =
+  /(?:\[[^\]]*\bWARN(?:ING)?\b[^\]]*\]|\bWARN(?:ING)?\b\s*[:\]/])/i
+
+export function inferConsoleLogLevel(content: string): 'error' | 'warn' | 'info' {
+  const plain = stripAnsi(content)
+  if (CONSOLE_ERROR_PATTERN.test(plain)) return 'error'
+  if (CONSOLE_WARN_PATTERN.test(plain)) return 'warn'
+  return 'info'
+}
+
+function consoleLineMessageType(type: ConsoleLineType, content: string): ConsoleMessage['type'] {
   switch (type) {
     case ConsoleLineType.CONSOLE_LINE_STDERR: return 'error'
     case ConsoleLineType.CONSOLE_LINE_SYSTEM: return 'system'
     case ConsoleLineType.CONSOLE_LINE_COMMAND: return 'command'
-    default: return 'info'
+    default: return inferConsoleLogLevel(content)
   }
 }
 
 function consoleLineToMessage(line: ConsoleLine): ConsoleMessage {
   return {
-    type: consoleLineMessageType(line.type),
+    type: consoleLineMessageType(line.type, line.content),
     content: line.content,
     timestamp: line.timestamp ? timestampDate(line.timestamp).toISOString() : new Date().toISOString(),
   }
@@ -361,13 +374,26 @@ async function consumePanelStream(
   request: PanelSubscribeRequest,
   getCallbacks: () => PanelSubscriptionCallbacks,
   signal: AbortSignal,
+  markHealthy: () => void,
 ): Promise<void> {
-  const stream = panelClient.subscribe(request, { signal })
+  let connected = false
+  const markConnected = () => {
+    if (connected || signal.aborted) return
+    connected = true
+    markHealthy()
+    getCallbacks().onConnect?.()
+  }
 
-  getCallbacks().onConnect?.()
+  const stream = panelClient.subscribe(request, {
+    signal,
+    onHeader: () => {
+      markConnected()
+    },
+  })
 
   for await (const event of stream) {
     if (signal.aborted) break
+    markConnected()
     try {
       demuxPanelEvent(event as PanelEvent, getCallbacks())
     } catch (error) {
@@ -404,14 +430,13 @@ export function usePanelSubscription(
     callbacksRef.current = callbacks
   })
 
+  const accessToken = useAuthStore((state) => state.accessToken)
   const serverIdsKey = (options.serverIds ?? []).join(',')
   const nodeIdsKey = (options.nodeIds ?? []).join(',')
 
   useEffect(() => {
     if (options.enabled === false) return
-
-    const token = useAuthStore.getState().accessToken
-    if (!token) return
+    if (!accessToken) return
 
     const abortController = new AbortController()
     trackAbort(abortController)
@@ -431,6 +456,9 @@ export function usePanelSubscription(
             request as PanelSubscribeRequest,
             () => callbacksRef.current,
             abortController.signal,
+            () => {
+              backoffMs = 500
+            },
           )
           if (abortController.signal.aborted) break
           // Stream ended (proxy idle timeout / server restart) - reconnect.
@@ -458,6 +486,7 @@ export function usePanelSubscription(
       untrackAbort(abortController)
     }
   }, [
+    accessToken,
     options.enabled,
     options.includeJobs,
     options.includeAllJobs,
@@ -563,17 +592,28 @@ export function useConsoleStream(
     trackAbort(abortController)
 
     const consume = async (markHealthy: () => void) => {
+      let connected = false
+      const markConnected = () => {
+        if (connected || abortController.signal.aborted) return
+        connected = true
+        markHealthy()
+        updateStatus('connected')
+        callbacksRef.current.onConnect?.()
+      }
+
       const stream = panelClient.openConsole(
         create(ConsoleOpenRequestSchema, { serverId }),
-        { signal: abortController.signal },
+        {
+          signal: abortController.signal,
+          onHeader: () => {
+            markConnected()
+          },
+        },
       )
-
-      updateStatus('connected')
-      callbacksRef.current.onConnect?.()
 
       for await (const event of stream) {
         if (abortController.signal.aborted) break
-        markHealthy()
+        markConnected()
 
         const consoleEvent = (event as ConsoleEvent).event
         switch (consoleEvent.case) {
@@ -669,17 +709,28 @@ export function useLogsSubscription(
     trackAbort(abortController)
 
     const consume = async (markHealthy: () => void) => {
+      let connected = false
+      const markConnected = () => {
+        if (connected || abortController.signal.aborted) return
+        connected = true
+        markHealthy()
+        updateStatus('connected')
+        callbacksRef.current.onConnect?.()
+      }
+
       const stream = panelClient.subscribeLogs(
         create(SubscribeLogsRequestSchema, {}),
-        { signal: abortController.signal },
+        {
+          signal: abortController.signal,
+          onHeader: () => {
+            markConnected()
+          },
+        },
       )
-
-      updateStatus('connected')
-      callbacksRef.current.onConnect?.()
 
       for await (const entry of stream) {
         if (abortController.signal.aborted) break
-        markHealthy()
+        markConnected()
         callbacksRef.current.onLog?.(logEntryToSystemLog(entry as LogEntry))
       }
     }

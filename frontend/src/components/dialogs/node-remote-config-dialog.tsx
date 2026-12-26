@@ -121,7 +121,7 @@ export function NodeRemoteConfigDialog({ node, open, onOpenChange }: NodeRemoteC
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl flex flex-col overflow-hidden">
+      <DialogContent size="lg" className="flex flex-col max-h-[90vh] overflow-hidden">
         <DialogHeader className="shrink-0">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -168,7 +168,7 @@ export function NodeRemoteConfigDialog({ node, open, onOpenChange }: NodeRemoteC
               <TabsTrigger value="features">Features</TabsTrigger>
             </TabsList>
 
-            <div className="h-80 overflow-y-auto mt-4 pr-1">
+            <div className="min-h-0 flex-1 max-h-[55vh] overflow-y-auto mt-4 pr-1">
               <TabsContent value="resources" className="mt-0">
                 <ResourcesTab config={configForTabs} onUpdate={updateConfig} />
               </TabsContent>

@@ -457,8 +457,8 @@ export default function ServersPage() {
       ) : (
         <>
       {/* Toolbar */}
-      <div className="flex items-center gap-4">
-        <div className="relative flex-1 max-w-sm">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:flex-wrap">
+        <div className="relative w-full sm:flex-1 sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Search servers..."
@@ -472,7 +472,7 @@ export default function ServersPage() {
             Clear filters
           </Button>
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant={viewMode === 'grouped' ? 'secondary' : 'ghost'}
             size="sm"

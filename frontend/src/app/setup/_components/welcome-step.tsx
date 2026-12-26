@@ -26,7 +26,7 @@ export function WelcomeStep({ onHealthCheck, onHealthLoading }: WelcomeStepProps
           <p className="mt-1.5 max-w-prose text-sm leading-relaxed text-muted-foreground">
             Configure this control plane: admin access, panel branding, public origin, and security defaults.
           </p>
-          <div className="mt-2">
+          <div className="mt-2 hidden md:block">
             <SetupDocsLink step="welcome" />
           </div>
         </div>

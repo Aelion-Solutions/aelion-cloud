@@ -381,16 +381,17 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="wide" className="max-h-[90vh] overflow-y-auto">
-        <form onSubmit={handleSubmit}>
-          <DialogHeader>
+      <DialogContent size="wide" className="flex flex-col max-h-[90vh] overflow-hidden p-0 gap-0">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <DialogHeader className="shrink-0 border-b border-border/60 px-4 pt-4 pb-3">
             <DialogTitle>Create Server</DialogTitle>
             <DialogDescription>
               Create a new Minecraft server instance.
             </DialogDescription>
           </DialogHeader>
           
-          <div className="grid gap-3 py-3">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+          <div className="grid gap-3">
             <div className="grid gap-2">
               <Label htmlFor="name">Server Name</Label>
               <Input
@@ -430,7 +431,7 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
                     })
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -461,7 +462,7 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
                     value={selectedVersion}
                     onValueChange={(value) => setFormData({ ...formData, version: value })}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger className="w-full">
                       <SelectValue placeholder="Select version" />
                     </SelectTrigger>
                     <SelectContent>
@@ -505,7 +506,7 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
                 value={formData.templateId || '__none__'}
                 onValueChange={(value) => setFormData({ ...formData, templateId: value === '__none__' ? '' : value })}
               >
-                <SelectTrigger>
+                <SelectTrigger className="w-full">
                   <SelectValue placeholder="Custom (No Template)" />
                 </SelectTrigger>
                 <SelectContent>
@@ -706,8 +707,9 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
             </div>
             </div>
           </div>
+          </div>
 
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter className="shrink-0 px-4 py-3 gap-2">
             <Button
               type="button"
               variant="outline"
@@ -728,7 +730,7 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
           </DialogFooter>
           
           {isOffline && (
-            <p className="text-sm text-center text-muted-foreground mt-2">
+            <p className="shrink-0 pb-3 px-4 text-sm text-center text-muted-foreground">
               Server creation is disabled while the API is offline.
             </p>
           )}

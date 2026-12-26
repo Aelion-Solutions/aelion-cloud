@@ -39,7 +39,7 @@ describe('NodeCard', () => {
     )
 
     expect(screen.getByText('Edge-01')).toBeInTheDocument()
-    expect(screen.getByText('online')).toBeInTheDocument()
+    expect(screen.getByText('Online')).toBeInTheDocument()
     expect(screen.getByText(/Session:/)).toBeInTheDocument()
     expect(screen.queryByText(/Daemon offline/)).not.toBeInTheDocument()
   })
@@ -54,7 +54,7 @@ describe('NodeCard', () => {
       }),
     )
 
-    expect(screen.getByText('offline')).toBeInTheDocument()
+    expect(screen.getByText('Offline')).toBeInTheDocument()
     expect(screen.getByText(/Daemon offline/)).toBeInTheDocument()
     expect(screen.queryByText(/Session:/)).not.toBeInTheDocument()
   })

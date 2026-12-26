@@ -65,7 +65,7 @@ export function RegistrationTokenPicker({
       </Select>
 
       <div className="relative min-w-0">
-        <pre className="max-h-48 overflow-auto rounded-lg bg-muted p-3 pr-12 font-mono text-xs break-all whitespace-pre-wrap">
+        <pre className="max-h-48 overflow-x-auto overflow-y-auto rounded-lg bg-muted p-3 pr-12 font-mono text-xs whitespace-pre">
           <code>{snippet}</code>
         </pre>
         <Button

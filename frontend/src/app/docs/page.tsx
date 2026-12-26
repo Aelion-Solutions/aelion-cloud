@@ -59,7 +59,7 @@ const sections = [
   },
   {
     title: 'Deployment',
-    description: 'Installation options for Node/Yarn or containerized panel deployments.',
+    description: 'Installation options for single-binary systemd or containerized panel deployments.',
     icon: Package,
     href: '/docs/deployment',
   },
@@ -160,17 +160,17 @@ export default function DocsPage() {
             <div className="space-y-2">
               <h4 className="font-medium text-foreground">Panel host</h4>
               <ul className="text-sm text-muted-foreground space-y-1">
-                <li>• Node.js 22+ and PostgreSQL</li>
+                <li>• Single Go binary (aelion-panel) with PostgreSQL</li>
                 <li>• 1 CPU / 512MB RAM minimum</li>
                 <li>• HTTPS reverse proxy in production</li>
               </ul>
             </div>
             <div className="space-y-2">
-              <h4 className="font-medium text-foreground">Frontend clients</h4>
+              <h4 className="font-medium text-foreground">Web UI</h4>
               <ul className="text-sm text-muted-foreground space-y-1">
-                <li>• Modern browser</li>
-                <li>• Panel is not a static export</li>
-                <li>• Needs Node or Docker to host</li>
+                <li>• Embedded static export served by aelion-panel</li>
+                <li>• Modern desktop or mobile browser</li>
+                <li>• No separate Node.js runtime required</li>
               </ul>
             </div>
             <div className="space-y-2">

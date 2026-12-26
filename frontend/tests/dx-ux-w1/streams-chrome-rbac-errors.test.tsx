@@ -164,6 +164,7 @@ describe('RPC stream reconnect resilience (useConsoleStream & useLogsSubscriptio
         if (current === 1) {
           throw new Error('dropped')
         }
+        opts?.onHeader?.(new Headers())
         await new Promise<void>((resolve) => {
           opts?.signal?.addEventListener('abort', () => resolve(), { once: true })
         })
@@ -178,6 +179,7 @@ describe('RPC stream reconnect resilience (useConsoleStream & useLogsSubscriptio
         if (current === 1) {
           throw new Error('logs dropped')
         }
+        opts?.onHeader?.(new Headers())
         await new Promise<void>((resolve) => {
           opts?.signal?.addEventListener('abort', () => resolve(), { once: true })
         })

@@ -360,7 +360,7 @@ describe('Root routes, NotFound, RootLayout, LegacyNodeDetailRedirect, and Dashb
       expect(navState.push).toHaveBeenCalledWith('/account?tab=security&setup2fa=true'),
     )
     expect(screen.getByText('Dashboard Body')).toBeInTheDocument()
-    expect(screen.getByTestId('global-jobs-drawer-mock')).toBeInTheDocument()
+    expect(screen.getByTestId('layout-sidebar-mock')).toBeInTheDocument()
     v4.unmount()
   })
 })

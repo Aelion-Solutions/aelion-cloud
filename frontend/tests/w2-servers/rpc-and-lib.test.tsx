@@ -337,7 +337,8 @@ describe('RPC streaming hooks, event demuxing, mappers, and command helpers', ()
     await waitFor(() => {
       expect(onLogErr).toHaveBeenCalled()
     })
-    expect(onConnect).toHaveBeenCalled()
+    // Immediate stream failure before headers/events must not trigger onConnect
+    expect(onConnect).not.toHaveBeenCalled()
     l2.unmount()
 
     // sendConsoleCommand success & failure

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
-import { JobStatus, JobType, ServerManagementType, ServerStatus } from '@aelion/shared'
+import { formatMemory, JobStatus, JobType, ServerManagementType, ServerStatus } from '@aelion/shared'
 import DashboardPage from '@/app/(dashboard)/dashboard/page'
 import { useConnectionStore } from '@/stores/connection'
 import { renderWithProviders } from '../utils/render'
@@ -244,7 +244,41 @@ describe('DashboardPage & DashboardContent', () => {
 
     expect(await screen.findByText('Disk allocated')).toBeInTheDocument()
     expect(
-      screen.getByText(`${(80_000).toLocaleString()} / ${(160_000).toLocaleString()} MB allocatable`),
+      screen.getByText(`${formatMemory(80_000)} / ${formatMemory(160_000)} allocatable`),
     ).toBeInTheDocument()
+  })
+
+  it('unwraps paginated { logs: [...] } payload for Dashboard Recent activity', async () => {
+    apiMocks.get.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/logs/audit')) {
+        return {
+          data: {
+            data: {
+              logs: [
+                {
+                  id: 'audit-wrapped-1',
+                  username: 'admin',
+                  action: 'restart',
+                  resource: 'servers',
+                  resourceId: 'srv-main',
+                  details: { serverName: 'Lobby-01' },
+                  timestamp: '2026-06-24T10:00:00.000Z',
+                },
+              ],
+              total: 1,
+              limit: 12,
+              offset: 0,
+              hasMore: false,
+            },
+          },
+        }
+      }
+      return { data: { data: [] } }
+    })
+
+    renderWithProviders(<DashboardPage />, { queryClient: createFastQueryClient() })
+
+    expect(await screen.findByText('restart: Lobby-01')).toBeInTheDocument()
+    expect(screen.queryByText('No recent audit events')).not.toBeInTheDocument()
   })
 })
