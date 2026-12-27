@@ -321,10 +321,7 @@ func TestLogsRoutes(t *testing.T) {
 	adminTok := env.adminToken()
 
 	t.Run("query helpers", func(t *testing.T) {
-		q := map[string][]string{"limit": {"25"}, "bad": {"abc"}, "multi": {"a,b"}, "arr": {"x", "y"}}
-		assert.Equal(t, 25, queryInt(q, "limit", 50))
-		assert.Equal(t, 50, queryInt(q, "bad", 50))
-		assert.Equal(t, 50, queryInt(q, "missing", 50))
+		q := map[string][]string{"multi": {"a,b"}, "arr": {"x", "y"}}
 		assert.Equal(t, []string{"a", "b"}, queryMulti(q, "multi"))
 		assert.Equal(t, []string{"x", "y"}, queryMulti(q, "arr"))
 		assert.Nil(t, queryMulti(q, "none"))

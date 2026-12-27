@@ -32,8 +32,8 @@ func TestW3TemplateErrorBranches(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.C.Paths.Templates = blocker
-	if res := mgr.SyncTemplate(CachedTemplateManifest{TemplateID: "t1"}, nil); res.Success {
-		t.Fatal("expected SyncTemplate MkdirAll failure")
+	if res := mgr.SyncTemplateStream(CachedTemplateManifest{TemplateID: "t1"}, nil); res.Success {
+		t.Fatal("expected SyncTemplateStream MkdirAll failure")
 	}
 	if res := mgr.SyncTemplateFromArchive(CachedTemplateManifest{TemplateID: "t1"}, bytes.NewReader(nil)); res.Success {
 		t.Fatal("expected SyncTemplateFromArchive failure")
@@ -50,8 +50,8 @@ func TestW3TemplateErrorBranches(t *testing.T) {
 	}
 	config.C.Paths.Templates = root
 
-	// 2. SyncTemplate directory entry MkdirAll error (manifest writes file "sub" then dir "sub/child").
-	res := mgr.SyncTemplate(CachedTemplateManifest{
+	// 2. SyncTemplateStream directory entry MkdirAll error (manifest writes file "sub" then dir "sub/child").
+	res := syncTemplateForTest(mgr, CachedTemplateManifest{
 		TemplateID: "t-dir-block",
 		Files: []CachedTemplateFile{
 			{Path: "sub", Checksum: sha256Hex([]byte("file"))},
@@ -62,8 +62,8 @@ func TestW3TemplateErrorBranches(t *testing.T) {
 		t.Fatal("expected dir entry MkdirAll failure")
 	}
 
-	// 3. SyncTemplate file parent MkdirAll error & WriteFile over directory in staged sync.
-	res = mgr.SyncTemplate(CachedTemplateManifest{
+	// 3. SyncTemplateStream file parent MkdirAll error & CreateFile over directory in staged sync.
+	res = syncTemplateForTest(mgr, CachedTemplateManifest{
 		TemplateID: "t-dir-block",
 		Files: []CachedTemplateFile{
 			{Path: "sub", Checksum: sha256Hex([]byte("file"))},
@@ -73,7 +73,7 @@ func TestW3TemplateErrorBranches(t *testing.T) {
 	if res.Success {
 		t.Fatal("expected file parent MkdirAll failure")
 	}
-	res = mgr.SyncTemplate(CachedTemplateManifest{
+	res = syncTemplateForTest(mgr, CachedTemplateManifest{
 		TemplateID: "t-dir-block",
 		Files: []CachedTemplateFile{
 			{Path: "asdir", IsDirectory: true},
@@ -81,7 +81,7 @@ func TestW3TemplateErrorBranches(t *testing.T) {
 		},
 	}, map[string][]byte{"asdir": []byte("hi")})
 	if res.Success {
-		t.Fatal("expected WriteFile over directory failure")
+		t.Fatal("expected CreateFile over directory failure")
 	}
 
 	// 4. SyncTemplateFromArchive: directory entry MkdirAll blocked by extracted file.
@@ -108,11 +108,11 @@ func TestW3TemplateErrorBranches(t *testing.T) {
 		t.Fatal("expected fileChecksum error on directory")
 	}
 
-	// 6. saveManifest WriteFile failure when .manifest.ae is a directory.
+	// 6. saveManifestAtomic rename failure when .manifest.ae is a directory.
 	mDir := filepath.Join(root, "t-manifest-dir")
 	_ = fsperm.MkdirAll(filepath.Join(mDir, ".manifest.ae"))
-	if res := mgr.saveManifest("t-manifest-dir", mDir, CachedTemplateManifest{TemplateID: "t-manifest-dir"}, 0); res.Success {
-		t.Fatal("expected saveManifest error when .manifest.ae is a directory")
+	if res := mgr.saveManifestAtomic("t-manifest-dir", mDir, CachedTemplateManifest{TemplateID: "t-manifest-dir"}, 0); res.Success {
+		t.Fatal("expected saveManifestAtomic error when .manifest.ae is a directory")
 	}
 
 	// 7. DeleteTemplate RemoveAll error via NUL byte in templateID.

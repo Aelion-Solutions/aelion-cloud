@@ -57,25 +57,12 @@ type canonicalConfigJSON struct {
 	} `json:"control"`
 }
 
-// OperatorConfigRelativePath returns the template-safe operator config.yml path.
-func OperatorConfigRelativePath(software cloudv2.ServerSoftware) string {
-	if software == cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY {
-		return filepath.Join("plugins", "aelionaero", "config.yml")
-	}
-	return filepath.Join("plugins", "AelionAero", "config.yml")
-}
-
 // IdentityRelativePath returns the plugin data-folder aero.ae path.
 func IdentityRelativePath(software cloudv2.ServerSoftware) string {
 	if software == cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY {
 		return filepath.Join("plugins", "aelionaero", IdentityName)
 	}
 	return filepath.Join("plugins", "AelionAero", IdentityName)
-}
-
-// ConfigRelativePath is kept for callers; it now points at identity (aero.ae).
-func ConfigRelativePath(software cloudv2.ServerSoftware) string {
-	return IdentityRelativePath(software)
 }
 
 // SidecarPath returns the daemon-private sidecar path for serverPath.
@@ -211,15 +198,6 @@ func ExtractFromEnv(environment map[string]string) (*Config, map[string]string) 
 // RenderIdentityJSON builds the identity document for aero.ae / sidecar.
 func RenderIdentityJSON(cfg Config) ([]byte, error) {
 	return json.MarshalIndent(cfg, "", "  ")
-}
-
-// Deprecated: identity is JSON only; kept as alias for callers.
-func RenderConfigYAML(cfg Config) string {
-	raw, err := RenderIdentityJSON(cfg)
-	if err != nil {
-		return ""
-	}
-	return string(raw) + "\n"
 }
 
 func fileEquals(path string, desired []byte) bool {

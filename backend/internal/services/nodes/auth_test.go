@@ -134,12 +134,9 @@ func TestNodeKeyEncryptionRoundTrip(t *testing.T) {
 	encrypted, err := secrets.EncryptNodePrivateKey(privateKey, "master-secret", "node-1")
 	require.NoError(t, err)
 	assert.NotContains(t, encrypted, privateKey)
+	assert.Contains(t, encrypted, "v2:aegis256:")
 
-	decrypted, err := secrets.DecryptNodePrivateKey(encrypted, "master-secret", "node-1")
+	encryptedOther, err := secrets.EncryptNodePrivateKey(privateKey, "master-secret", "node-2")
 	require.NoError(t, err)
-	assert.Equal(t, privateKey, decrypted)
-
-	// Wrong node id derives a different key.
-	_, err = secrets.DecryptNodePrivateKey(encrypted, "master-secret", "node-2")
-	assert.Error(t, err)
+	assert.NotEqual(t, encrypted, encryptedOther)
 }

@@ -186,18 +186,18 @@ func TestW3FileOperationsErrorAndEdgeBranches(t *testing.T) {
 	if err := m.CopyFile(srvID, "missing-src", "dst"); err == nil {
 		t.Fatal("expected CopyFile missing src error")
 	}
-	if err := copyDir(filepath.Join(srvRoot, "missing"), filepath.Join(srvRoot, "dst")); err == nil {
-		t.Fatal("expected copyDir missing src error")
+	if err := copyDirFiltered(filepath.Join(srvRoot, "missing"), filepath.Join(srvRoot, "dst"), "", false); err == nil {
+		t.Fatal("expected copyDirFiltered missing src error")
 	}
-	if err := copyDir(filepath.Join(srvRoot, "tree"), filepath.Join(srvRoot, "chunks.txt", "dst")); err == nil {
-		t.Fatal("expected copyDir MkdirAll error")
+	if err := copyDirFiltered(filepath.Join(srvRoot, "tree"), filepath.Join(srvRoot, "chunks.txt", "dst"), "", false); err == nil {
+		t.Fatal("expected copyDirFiltered MkdirAll error")
 	}
-	// Block nested file copy inside copyDir.
+	// Block nested file copy inside copyDirFiltered.
 	if err := fsperm.MkdirAll(filepath.Join(srvRoot, "tree-blocked", "nested", "f.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if err := copyDir(filepath.Join(srvRoot, "tree"), filepath.Join(srvRoot, "tree-blocked")); err == nil {
-		t.Fatal("expected copyDir nested file-over-dir error")
+	if err := copyDirFiltered(filepath.Join(srvRoot, "tree"), filepath.Join(srvRoot, "tree-blocked"), "", false); err == nil {
+		t.Fatal("expected copyDirFiltered nested file-over-dir error")
 	}
 	if err := copyFile(filepath.Join(srvRoot, "missing"), filepath.Join(srvRoot, "out")); err == nil {
 		t.Fatal("expected copyFile missing src error")
@@ -267,15 +267,6 @@ func TestW3ZipCompressAndExtractErrorBranches(t *testing.T) {
 	dotName, _, err := m.Compress(srvID, []string{"."})
 	if err != nil || dotName != "files.zip" {
 		t.Fatalf("Compress dot: name=%q err=%v", dotName, err)
-	}
-
-	// clearDirectoryContents on missing directory returns nil.
-	if err := m.clearDirectoryContents(srvRoot, filepath.Join(srvRoot, "does-not-exist")); err != nil {
-		t.Fatalf("clearDirectoryContents missing: %v", err)
-	}
-	// clearDirectoryContents on invalid path with NUL returns non-IsNotExist ReadDir error.
-	if err := m.clearDirectoryContents(srvRoot, filepath.Join(srvRoot, "bad\x00dir")); err == nil {
-		t.Fatal("expected clearDirectoryContents error on invalid path")
 	}
 
 	// ExtractZip: traversal targetPath, dest blocked by file, corrupt zip.

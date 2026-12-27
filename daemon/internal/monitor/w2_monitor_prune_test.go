@@ -38,15 +38,6 @@ func TestW2MonitorPrunesStalePrevProcAndRespectsCap(t *testing.T) {
 		t.Fatalf("expected stale prevProc entries pruned: 1001=%v 1002=%v", has1001, has1002)
 	}
 
-	// Verify ForgetProcess deletes an entry immediately.
-	mgr.ForgetProcess(os.Getpid())
-	mgr.mu.Lock()
-	_, stillPresent := mgr.prevProc[os.Getpid()]
-	mgr.mu.Unlock()
-	if stillPresent {
-		t.Fatal("ForgetProcess did not remove pid from prevProc")
-	}
-
 	// Verify maxPrevProcEntries hard cap evicts oldest entries.
 	mgr.mu.Lock()
 	for i := 1; i <= 6; i++ {

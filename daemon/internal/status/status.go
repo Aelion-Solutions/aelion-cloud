@@ -8,7 +8,6 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/admin"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/ctl"
-	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 )
 
 func formatTimestamp(iso string) string {
@@ -159,8 +158,4 @@ func CheckHealth() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	return admin.CheckHealth(ctx)
-}
-
-func DefaultDataDir() string {
-	return paths.DataDir()
 }

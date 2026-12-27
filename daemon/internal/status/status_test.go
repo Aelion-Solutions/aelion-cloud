@@ -49,10 +49,3 @@ func TestConnectionLabel(t *testing.T) {
 		})
 	}
 }
-
-func TestDefaultDataDir(t *testing.T) {
-	t.Setenv("AELION_DATA_DIR", t.TempDir())
-	if got := DefaultDataDir(); got == "" {
-		t.Fatal("DefaultDataDir empty")
-	}
-}

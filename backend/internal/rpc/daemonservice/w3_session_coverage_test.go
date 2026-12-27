@@ -292,7 +292,7 @@ func TestW3QueuesBlockingNotifyAndEdgeBranches(t *testing.T) {
 		t.Fatal("timed out waiting for controlQueue.take")
 	}
 
-	eq := newEventQueue()
+	eq := newBoundedEventQueue(0, false)
 	evGotCh := make(chan *services.DaemonEvent, 1)
 	go func() {
 		ev, ok := eq.take()

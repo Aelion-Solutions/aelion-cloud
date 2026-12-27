@@ -203,18 +203,6 @@ func parseOlderThanDays(q map[string][]string, defaultDays int) (int, bool) {
 	return n, true
 }
 
-func queryInt(q map[string][]string, key string, def int) int {
-	vals, ok := q[key]
-	if !ok || len(vals) == 0 {
-		return def
-	}
-	n, err := strconv.Atoi(vals[0])
-	if err != nil {
-		return def
-	}
-	return n
-}
-
 func queryMulti(q map[string][]string, key string) []string {
 	vals := q[key]
 	if len(vals) == 0 {

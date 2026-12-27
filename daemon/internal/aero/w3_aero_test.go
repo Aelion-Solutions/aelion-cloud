@@ -27,11 +27,6 @@ func TestW3AeroConfigErrorAndEdgeBranches(t *testing.T) {
 		t.Fatalf("ExtractFromEnv defaults: cfg=%+v rem=%v", cfg, rem)
 	}
 
-	// RenderConfigYAML alias.
-	if out := RenderConfigYAML(*cfg); out == "" {
-		t.Fatal("expected non-empty RenderConfigYAML")
-	}
-
 	// WriteConfig error branches: plugins blocked by file, aero.ae is dir, sidecar is dir.
 	d1 := t.TempDir()
 	_ = os.WriteFile(filepath.Join(d1, "plugins"), []byte("blocker"), 0o600)

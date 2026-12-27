@@ -220,10 +220,10 @@ func TestW2ExtractZipSecurityHardening(t *testing.T) {
 		if err := ExtractZipToTemplate(templateID, nestedZip, "nested-out"); err != nil {
 			t.Fatalf("ExtractZipToTemplate nested failed: %v", err)
 		}
-		if _, _, err := compressTemplatePaths(filepath.Join(StorageDir, templateID), "../bad", []string{"a"}); err == nil {
+		if _, _, err := compressTemplatePathsForTest(filepath.Join(StorageDir, templateID), "../bad", []string{"a"}); err == nil {
 			t.Fatal("expected invalid templateID error")
 		}
-		if _, _, err := compressTemplatePaths(filepath.Join(StorageDir, "nonexistent-dir"), templateID, []string{"a"}); err == nil {
+		if _, _, err := compressTemplatePathsForTest(filepath.Join(StorageDir, "nonexistent-dir"), templateID, []string{"a"}); err == nil {
 			t.Fatal("expected missing root dir error")
 		}
 	})
@@ -241,8 +241,8 @@ func TestW2ExtractZipSecurityHardening(t *testing.T) {
 		if err := os.Symlink(targetFile, linkPath); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := compressTemplatePaths(root, templateID, []string{"escape-link.txt"}); err == nil || !strings.Contains(err.Error(), "symlinks") {
-			t.Fatalf("expected symlink rejection in compressTemplatePaths, got %v", err)
+		if _, _, err := compressTemplatePathsForTest(root, templateID, []string{"escape-link.txt"}); err == nil || !strings.Contains(err.Error(), "symlinks") {
+			t.Fatalf("expected symlink rejection in compressTemplatePathsToFile, got %v", err)
 		}
 	})
 

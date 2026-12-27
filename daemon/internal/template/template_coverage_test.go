@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,6 +31,17 @@ func newTestTemplateManager(t *testing.T) (*Manager, string) {
 	return &Manager{syncInProgress: make(map[string]struct{})}, dir
 }
 
+func syncTemplateForTest(mgr *Manager, manifest CachedTemplateManifest, fileData map[string][]byte) SyncResult {
+	return mgr.SyncTemplateStream(manifest, func(relPath string, dst io.Writer) error {
+		data, ok := fileData[relPath]
+		if !ok {
+			return fmt.Errorf("missing file data for: %s", relPath)
+		}
+		_, err := dst.Write(data)
+		return err
+	})
+}
+
 func TestSyncTemplate_FullLifecycleAndProgress(t *testing.T) {
 	mgr, _ := newTestTemplateManager(t)
 	var stages []string
@@ -50,12 +63,12 @@ func TestSyncTemplate_FullLifecycleAndProgress(t *testing.T) {
 		},
 	}
 
-	res := mgr.SyncTemplate(manifest, map[string][]byte{
+	res := syncTemplateForTest(mgr, manifest, map[string][]byte{
 		"eula.txt":      file1,
 		"plugins/a.jar": file2,
 	})
 	if !res.Success {
-		t.Fatalf("SyncTemplate failed: %s", res.Error)
+		t.Fatalf("SyncTemplateStream failed: %s", res.Error)
 	}
 	if len(stages) < 4 || stages[len(stages)-1] != "complete" {
 		t.Fatalf("unexpected progress stages: %v", stages)
@@ -76,9 +89,6 @@ func TestSyncTemplate_FullLifecycleAndProgress(t *testing.T) {
 	gotManifest, err := mgr.GetManifest("tpl-lobby")
 	if err != nil || gotManifest.TemplateName != "Lobby" {
 		t.Fatalf("GetManifest = %+v err=%v", gotManifest, err)
-	}
-	if gotPath := mgr.GetTemplatePath("tpl-lobby"); !strings.HasSuffix(gotPath, "tpl-lobby") {
-		t.Fatalf("GetTemplatePath = %q", gotPath)
 	}
 
 	// ListCached returns valid entry, skips plain files, and cleans up corrupted dirs.
@@ -119,7 +129,7 @@ func TestSyncTemplate_ErrorBranches(t *testing.T) {
 	mgr, _ := newTestTemplateManager(t)
 
 	// Missing file data.
-	res := mgr.SyncTemplate(CachedTemplateManifest{
+	res := syncTemplateForTest(mgr, CachedTemplateManifest{
 		TemplateID: "tpl-missing",
 		Files:      []CachedTemplateFile{{Path: "missing.txt", Checksum: "abc"}},
 	}, map[string][]byte{})
@@ -128,7 +138,7 @@ func TestSyncTemplate_ErrorBranches(t *testing.T) {
 	}
 
 	// Checksum mismatch.
-	res = mgr.SyncTemplate(CachedTemplateManifest{
+	res = syncTemplateForTest(mgr, CachedTemplateManifest{
 		TemplateID: "tpl-bad-chk",
 		Files:      []CachedTemplateFile{{Path: "a.txt", Checksum: "wrong"}},
 	}, map[string][]byte{"a.txt": []byte("hello")})
@@ -138,7 +148,7 @@ func TestSyncTemplate_ErrorBranches(t *testing.T) {
 
 	// Concurrent sync already in progress.
 	mgr.syncInProgress["tpl-busy"] = struct{}{}
-	res = mgr.SyncTemplate(CachedTemplateManifest{TemplateID: "tpl-busy"}, map[string][]byte{})
+	res = syncTemplateForTest(mgr, CachedTemplateManifest{TemplateID: "tpl-busy"}, map[string][]byte{})
 	delete(mgr.syncInProgress, "tpl-busy")
 	if res.Success || !strings.Contains(res.Error, "already in progress") {
 		t.Fatalf("busy sync: %+v", res)

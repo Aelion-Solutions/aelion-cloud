@@ -222,26 +222,6 @@ func (m *Manager) ExtractZipFile(serverID, targetPath, zipRelativePath string, c
 	return m.extractZipReader(serverID, targetPath, f, info.Size(), clearExisting)
 }
 
-func (m *Manager) clearDirectoryContents(basePath, destDir string) error {
-	entries, err := os.ReadDir(destDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	for _, entry := range entries {
-		target := filepath.Join(destDir, entry.Name())
-		if _, err := validatePath(basePath, target); err != nil {
-			return err
-		}
-		if err := os.RemoveAll(target); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func validateZipEntryRel(targetPath, rawName string) (cleanRel string, skip bool, err error) {
 	if rawName == "" || strings.ContainsRune(rawName, '\x00') {
 		return "", false, fmt.Errorf("invalid path in ZIP: %q", rawName)

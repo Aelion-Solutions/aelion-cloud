@@ -11,6 +11,8 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
+func strPtr(s string) *string { return &s }
+
 func TestMapNodeToResponseJSONKeys(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	maintenance := db.PersistedNodeStatusMAINTENANCE

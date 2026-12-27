@@ -195,7 +195,6 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	backupSvc := &backups.PanelService{
 		Q: st.Queries, Settings: settingsSvc, Roles: rolesSvc,
 	}
-	templateApplier := templatessvc.Applier{Dispatcher: nil}
 	eventsImpl.SetTemplateSyncHandler(templatesSvc)
 	eventsImpl.SetTemplateReconciler(templatesSvc)
 	eventsImpl.SetPluginInstaller(pluginInstallerAdapter{pluginsSvc})
@@ -246,7 +245,6 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	}
 	dispatcher := jobs.NewDispatcher(st, riverClient)
 	dispatcher.SetPublisher(publisher)
-	templateApplier.Dispatcher = dispatcher
 	groupsSvc.SetJobs(dispatcher)
 
 	haLeader := ha.NewManager(rdb)

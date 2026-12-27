@@ -72,10 +72,6 @@ type Limiter struct {
 	trustedNets []*net.IPNet
 }
 
-func New(rdb *redis.Client) *Limiter {
-	return NewWithOptions(rdb, Options{})
-}
-
 // NewWithOptions creates a limiter with optional trusted-proxy IP extraction.
 // When TrustProxy is true and TrustedProxies is empty, only loopback proxies
 // are trusted to supply forwarded headers.

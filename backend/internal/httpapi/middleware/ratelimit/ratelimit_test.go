@@ -75,7 +75,7 @@ func TestLimiterHandlerAndPresets(t *testing.T) {
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
 
-	limiter := New(rdb)
+	limiter := NewWithOptions(rdb, Options{})
 	okNext := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -139,7 +139,7 @@ func TestLimiterHandlerAndPresets(t *testing.T) {
 
 	t.Run("trusted proxy IP extraction blocks X-Forwarded-For spoofing", func(t *testing.T) {
 		// Default limiter (TrustProxy=false) ignores X-Forwarded-For completely.
-		untrustedLimiter := New(rdb)
+		untrustedLimiter := NewWithOptions(rdb, Options{})
 		req := httptest.NewRequest(http.MethodGet, "/api/x", nil)
 		req.RemoteAddr = testIP("203", "0", "113", "77") + ":1234"
 		req.Header.Set("X-Forwarded-For", testIP("198", "51", "100", "1"))

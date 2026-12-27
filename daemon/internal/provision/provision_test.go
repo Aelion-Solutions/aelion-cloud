@@ -113,7 +113,10 @@ func TestSetupServer_ReleasesLockOnCompletion(t *testing.T) {
 		Software: cloudv2.ServerSoftware_SERVER_SOFTWARE_UNSPECIFIED,
 	})
 
-	if mgr.IsSetupInProgress("srv-lock") {
+	mgr.mu.Lock()
+	_, inProgress := mgr.inProgress["srv-lock"]
+	mgr.mu.Unlock()
+	if inProgress {
 		t.Fatal("server lock not released after failed setup")
 	}
 }
@@ -141,24 +144,11 @@ func TestSetupServer_ReleasesLockConcurrently(t *testing.T) {
 	}
 	wg.Wait()
 
-	if mgr.IsSetupInProgress("srv-concurrent") {
-		t.Fatal("server lock not released after concurrent setup attempts")
-	}
-}
-
-func TestIsSetupInProgress(t *testing.T) {
-	mgr := &Manager{inProgress: make(map[string]struct{})}
-
-	if mgr.IsSetupInProgress("srv-1") {
-		t.Fatal("expected false for untracked server")
-	}
-
 	mgr.mu.Lock()
-	mgr.inProgress["srv-1"] = struct{}{}
+	_, inProgress := mgr.inProgress["srv-concurrent"]
 	mgr.mu.Unlock()
-
-	if !mgr.IsSetupInProgress("srv-1") {
-		t.Fatal("expected true for tracked server")
+	if inProgress {
+		t.Fatal("server lock not released after concurrent setup attempts")
 	}
 }
 

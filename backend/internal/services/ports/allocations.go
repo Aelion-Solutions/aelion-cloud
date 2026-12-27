@@ -82,16 +82,6 @@ func FindAvailablePort(start, end int32, used map[int32]struct{}, extraUsed ...i
 	return 0, false
 }
 
-// CollectUsedPorts ports collectUsedPorts: Server.port + allocation rows +
-// reserved ports for a node.
-func CollectUsedPorts(ctx context.Context, q *db.Queries, nodeID string) (map[int32]struct{}, error) {
-	resources, err := q.GetNodeResourcesByNodeID(ctx, nodeID)
-	if err != nil {
-		return nil, fmt.Errorf("node or resources not found: %w", err)
-	}
-	return collectUsedPortsWithResources(ctx, q, nodeID, resources)
-}
-
 func collectUsedPortsWithResources(ctx context.Context, q *db.Queries, nodeID string, resources db.NodeResource) (map[int32]struct{}, error) {
 	used := map[int32]struct{}{}
 	for _, p := range common.Int32sFromJSON(resources.ReservedPorts) {

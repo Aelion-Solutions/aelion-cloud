@@ -11,14 +11,14 @@ import (
 type SandboxFS interface {
 	Root(serverID string) string
 	List(serverID, relativePath string) ([]Entry, error)
-	Read(serverID, relativePath string) (*Content, error)
-	Write(serverID, relativePath, content, encoding string) error
+	ReadFile(serverID, relativePath string) (*Content, error)
+	WriteFile(serverID, relativePath, content, encoding string) error
 	WriteChunk(serverID, relativePath string, offset int64, data []byte, final bool) error
 	ReadChunk(serverID, relativePath string, offset, length int64) (*Chunk, error)
 	Mkdir(serverID, relativePath string) error
 	Remove(serverID, relativePath string) error
 	Rename(serverID, source, dest string) error
-	Copy(serverID, source, dest string) error
+	CopyFile(serverID, sourcePath, destPath string) error
 	Compress(serverID string, paths []string) (filename string, zipBytes []byte, err error)
 	ExtractZip(serverID, targetPath string, zipData []byte, clearExisting bool) error
 	ExtractZipFile(serverID, targetPath, zipRelativePath string, clearExisting bool) error
