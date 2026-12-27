@@ -142,9 +142,11 @@ describe('@/ui console components', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Dark console' }))
     expect(onDarkConsole).toHaveBeenCalledWith(true)
 
-    // Mobile overflow menu opens & closes
+    // Mobile overflow popover opens & closes on Escape
     fireEvent.click(screen.getByRole('button', { name: 'Console view options' }))
-    expect(screen.getByRole('menu', { name: 'Console display options' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Console display options' })).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Console display options' })).not.toBeInTheDocument()
   })
 
   it('renders ConsolePresenceStrip with 20px PlayerHead chips, +N overflow, click callback, and empty state', () => {

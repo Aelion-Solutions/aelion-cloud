@@ -81,8 +81,7 @@ const darkBlock = extractMatchingBlock(tokensCss, /^\.dark\s*\{/m)
 const forceDarkConsoleBlock = extractMatchingBlock(tokensCss, /^\[data-console-theme="dark"\]\s*\{/m)
 const highContrastBlock = extractMatchingBlock(tokensCss, /@media\s*\(prefers-contrast:\s*more\)\s*\{/)
 const hcLightBlock = extractMatchingBlock(highContrastBlock, /:root\s*\{/)
-const hcDarkConsoleBlock = extractMatchingBlock(highContrastBlock, /\.dark,\s*\[data-console-theme="dark"\]\s*\{/)
-const hcDarkBlock = extractMatchingBlock(highContrastBlock, /\.dark\s*\{/)
+const hcDarkBlock = extractMatchingBlock(highContrastBlock, /\.dark,\s*\[data-console-theme="dark"\]\s*\{/)
 
 const lightTokens: TokenMap = extractDeclarations(lightBlock)
 const darkTokens: TokenMap = { ...lightTokens, ...extractDeclarations(darkBlock) }
@@ -90,7 +89,6 @@ const forceDarkConsoleTokens: TokenMap = { ...lightTokens, ...extractDeclaration
 const hcLightTokens: TokenMap = { ...lightTokens, ...extractDeclarations(hcLightBlock) }
 const hcDarkTokens: TokenMap = {
   ...darkTokens,
-  ...extractDeclarations(hcDarkConsoleBlock),
   ...extractDeclarations(hcDarkBlock),
 }
 

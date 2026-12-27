@@ -383,6 +383,7 @@ export function ConsoleTab({
   const t = useT()
   const viewportRef = useRef<HTMLDivElement>(null)
   const programmaticScrollRef = useRef(false)
+  const programmaticScrollTopRef = useRef(0)
   const programmaticScrollFrameRef = useRef<number | null>(null)
   const mobileOverflowRef = useRef<HTMLDivElement>(null)
   const autoScrollEnabledRef = useRef(autoScroll.enabled)
@@ -538,6 +539,7 @@ export function ConsoleTab({
     if (!viewport) return
     programmaticScrollRef.current = true
     viewport.scrollTop = viewport.scrollHeight
+    programmaticScrollTopRef.current = viewport.scrollTop
     if (programmaticScrollFrameRef.current !== null) {
       cancelAnimationFrame(programmaticScrollFrameRef.current)
     }
@@ -557,7 +559,12 @@ export function ConsoleTab({
     if (!viewport) return
 
     const handleScroll = () => {
-      if (programmaticScrollRef.current) return
+      if (programmaticScrollRef.current) {
+        if (Math.abs(viewport.scrollTop - programmaticScrollTopRef.current) <= 1) {
+          return
+        }
+        programmaticScrollRef.current = false
+      }
       const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
       const atBottom = distanceFromBottom <= SCROLL_BOTTOM_THRESHOLD_PX
       if (!atBottom && autoScrollEnabledRef.current) {

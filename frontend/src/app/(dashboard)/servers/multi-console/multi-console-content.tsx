@@ -187,6 +187,7 @@ export function MultiConsoleContent() {
   const seqRef = useRef(0)
   const viewportRef = useRef<HTMLDivElement>(null)
   const programmaticScrollRef = useRef(false)
+  const programmaticScrollTopRef = useRef(0)
   const programmaticScrollFrameRef = useRef<number | null>(null)
   const autoScrollRef = useRef(true)
   const truncatedToastShown = useRef(false)
@@ -362,6 +363,7 @@ export function MultiConsoleContent() {
     if (!viewport) return
     programmaticScrollRef.current = true
     viewport.scrollTop = viewport.scrollHeight
+    programmaticScrollTopRef.current = viewport.scrollTop
     if (programmaticScrollFrameRef.current !== null) {
       cancelAnimationFrame(programmaticScrollFrameRef.current)
     }
@@ -381,7 +383,12 @@ export function MultiConsoleContent() {
     if (!viewport) return
 
     const handleScroll = () => {
-      if (programmaticScrollRef.current) return
+      if (programmaticScrollRef.current) {
+        if (Math.abs(viewport.scrollTop - programmaticScrollTopRef.current) <= 1) {
+          return
+        }
+        programmaticScrollRef.current = false
+      }
       const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
       const atBottom = distanceFromBottom <= SCROLL_BOTTOM_THRESHOLD_PX
       if (!atBottom && autoScrollRef.current) {
