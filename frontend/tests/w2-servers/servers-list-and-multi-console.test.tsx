@@ -4,7 +4,8 @@ import { QueryClient } from '@tanstack/react-query'
 import { ServerStatus } from '@aelion/shared'
 import { getTestMocks } from '../vitest.mocks'
 import { renderWithProviders } from '../utils/render'
-import { makeServer } from '../utils/fixtures'
+import { seedAuthUser } from '../utils/auth'
+import { makeServer, testAdmin } from '../utils/fixtures'
 import {
   installRadixDomPolyfills,
   makeAxiosHttpError,
@@ -91,6 +92,7 @@ describe('ServersPage deep coverage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    seedAuthUser(testAdmin)
     installRadixDomPolyfills()
     useUIPreferencesStore.setState({ serversViewMode: 'grouped' })
     navigationMocks.searchParams = new URLSearchParams()

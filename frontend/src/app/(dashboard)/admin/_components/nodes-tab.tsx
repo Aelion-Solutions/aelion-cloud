@@ -77,7 +77,7 @@ interface AdminNodeSummary {
 export function NodesTab({ enabled }: NodesTabProps) {
   const { intlLocale, t } = useI18n()
   const { checkPermission } = usePermission()
-  const canCleanupOrphans = checkPermission('servers.delete')
+  const canCleanupOrphans = checkPermission('nodes.delete')
   const { data, isLoading, isError, refetch, isFetching } = useNodeSettings(enabled)
   const { settings, updateSettings, setOriginalSettings } = useSettingsContext()
   const nodeSettings = settings.nodes

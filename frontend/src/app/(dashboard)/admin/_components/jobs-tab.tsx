@@ -48,6 +48,7 @@ import {
 
 interface JobsTabProps {
   enabled: boolean
+  canManageJobs?: boolean
 }
 
 const STATUS_OPTIONS = [
@@ -112,7 +113,7 @@ function getJobRowStatus(status: number): LedgerRowStatus {
   }
 }
 
-export function JobsTab({ enabled }: JobsTabProps) {
+export function JobsTab({ enabled, canManageJobs = true }: JobsTabProps) {
   const queryClient = useQueryClient()
   const [selectedJob, setSelectedJob] = useState<JobData | null>(null)
   const [filterStatus, setFilterStatus] = useState<string>('all')
@@ -296,7 +297,7 @@ export function JobsTab({ enabled }: JobsTabProps) {
               >
                 <Eye size={15} strokeWidth={1.5} aria-hidden="true" />
               </ActionButton>
-              {(jobStatus === JobStatus.PENDING || jobStatus === JobStatus.PROCESSING) ? (
+              {canManageJobs && (jobStatus === JobStatus.PENDING || jobStatus === JobStatus.PROCESSING) ? (
                 <ActionButton
                   variant="ghost"
                   size="icon"
@@ -363,30 +364,34 @@ export function JobsTab({ enabled }: JobsTabProps) {
           title="Job queue"
           actions={
             <>
-              <ActionButton
-                variant="outline"
-                size="sm"
-                onClick={() => recoverStaleMutation.mutate()}
-                disabled={recoverStaleMutation.isPending}
-                leadingIcon={
-                  <RefreshCw
-                    size={14}
-                    strokeWidth={1.5}
-                    className={cn(recoverStaleMutation.isPending ? 'animate-spin' : undefined)}
-                  />
-                }
-              >
-                Recover Stale
-              </ActionButton>
-              <ActionButton
-                variant="outline"
-                size="sm"
-                loading={cleanupMutation.isPending}
-                onClick={() => cleanupMutation.mutate()}
-                leadingIcon={<Trash2 size={14} strokeWidth={1.5} />}
-              >
-                Clean Old Jobs
-              </ActionButton>
+              {canManageJobs ? (
+                <>
+                  <ActionButton
+                    variant="outline"
+                    size="sm"
+                    onClick={() => recoverStaleMutation.mutate()}
+                    disabled={recoverStaleMutation.isPending}
+                    leadingIcon={
+                      <RefreshCw
+                        size={14}
+                        strokeWidth={1.5}
+                        className={cn(recoverStaleMutation.isPending ? 'animate-spin' : undefined)}
+                      />
+                    }
+                  >
+                    Recover Stale
+                  </ActionButton>
+                  <ActionButton
+                    variant="outline"
+                    size="sm"
+                    loading={cleanupMutation.isPending}
+                    onClick={() => cleanupMutation.mutate()}
+                    leadingIcon={<Trash2 size={14} strokeWidth={1.5} />}
+                  >
+                    Clean Old Jobs
+                  </ActionButton>
+                </>
+              ) : null}
               <AdminRefreshButton
                 onRefresh={() => refetch()}
                 isRefreshing={isFetching}

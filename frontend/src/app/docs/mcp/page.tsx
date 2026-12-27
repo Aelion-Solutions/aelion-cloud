@@ -176,7 +176,7 @@ const MUTATING_TOOLS = [
   },
   {
     tool: 'prefetch_plugin',
-    scope: 'plugins.update',
+    scope: 'settings.update',
     detail: 'Prefetch a built-in plugin package or custom plugin source into the panel cache.',
   },
 ] as const

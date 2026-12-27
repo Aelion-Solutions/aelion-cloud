@@ -4,7 +4,8 @@ import '../utils/rpc-subscription-mock'
 import { getRpcSubscriptionMocks } from '../utils/rpc-subscription-mock'
 import { getTestMocks } from '../vitest.mocks'
 import { renderWithProviders } from '../utils/render'
-import { makeServer } from '../utils/fixtures'
+import { seedAuthUser } from '../utils/auth'
+import { makeServer, testAdmin } from '../utils/fixtures'
 import ServersPage from '@/app/(dashboard)/servers/page'
 
 const { apiMocks, toastMocks, navigationMocks } = getTestMocks()
@@ -28,6 +29,7 @@ function mockServersPageApi(servers: ReturnType<typeof makeServer>[]) {
 describe('ServersPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    seedAuthUser(testAdmin)
     rpcMocks.lastOptions = null
     rpcMocks.lastCallbacks = null
     apiMocks.get.mockReset()

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { useMemo, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   BookOpen,
   Boxes,
@@ -51,11 +52,12 @@ import {
   type MobileNavSheetSection,
 } from '@/ui'
 import { canReadJobs, openJobsDrawer } from '@/lib/jobs-ui'
+import { disconnectRpc } from '@/lib/rpc'
 import { useT, type MessageKey } from '@/lib/i18n'
 import { getUserRoleName } from '@/lib/user-role'
 import { getAssetUrl } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth'
-import { useBrandingStore } from '@/stores/branding'
+import { useBrandingSettings } from '@/stores/runtime-settings'
 import { useRecentServersStore } from '@/stores/recent-servers'
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes'
 
@@ -78,9 +80,11 @@ function isRouteActive(pathname: string, href: string): boolean {
 export function LayoutSidebar({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
+  const queryClient = useQueryClient()
   const t = useT()
-  const { user, logout } = useAuthStore()
-  const { branding } = useBrandingStore()
+  const user = useAuthStore((state) => state.user)
+  const logout = useAuthStore((state) => state.logout)
+  const branding = useBrandingSettings()
   const tryNavigate = useUnsavedChangesStore((state) => state.tryNavigate)
   const recentsByUser = useRecentServersStore((state) => state.byUserId)
   const { siteName, logoUrl } = branding
@@ -97,6 +101,8 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
   )
 
   const handleLogout = async () => {
+    disconnectRpc()
+    queryClient.clear()
     await logout()
     router.push('/login')
   }

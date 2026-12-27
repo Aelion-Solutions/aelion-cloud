@@ -8,6 +8,7 @@ import { api, getApiErrorMessage } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
 import { useI18n } from '@/lib/i18n'
 import { useJob } from '@/hooks/use-job'
+import { usePermission } from '@/hooks/use-permission'
 import { toast } from 'sonner'
 import {
   ActionButton,
@@ -52,6 +53,10 @@ interface TemplateSyncJobResponse {
 
 export default function TemplatesPage() {
   const { t } = useI18n()
+  const { checkPermission } = usePermission()
+  const canCreateTemplates = checkPermission('templates.create')
+  const canUpdateTemplates = checkPermission('templates.update')
+  const canDeleteTemplates = checkPermission('templates.delete')
   const queryClient = useQueryClient()
   const [viewMode, setViewMode] = useViewMode('aelion-templates-view-mode', 'cards')
   const [createOpen, setCreateOpen] = useState(false)
@@ -141,8 +146,10 @@ export default function TemplatesPage() {
       },
       onCheckDrift: setSelectedTemplateForDrift,
       onDelete: setDeleteTemplate,
+      canUpdate: canUpdateTemplates,
+      canDelete: canDeleteTemplates,
     }),
-    [handleSync],
+    [handleSync, canUpdateTemplates, canDeleteTemplates],
   )
 
   const categoryOptions = useMemo(
@@ -250,13 +257,15 @@ export default function TemplatesPage() {
               onRefresh={() => refetch()}
               isRefreshing={isFetching}
             />
-            <ActionButton
-              variant="primary"
-              leadingIcon={<Plus size={15} strokeWidth={1.5} />}
-              onClick={() => setCreateOpen(true)}
-            >
-              {t('templates.create')}
-            </ActionButton>
+            {canCreateTemplates ? (
+              <ActionButton
+                variant="primary"
+                leadingIcon={<Plus size={15} strokeWidth={1.5} />}
+                onClick={() => setCreateOpen(true)}
+              >
+                {t('templates.create')}
+              </ActionButton>
+            ) : null}
           </>
         }
       />
@@ -341,13 +350,15 @@ export default function TemplatesPage() {
           title={t('templates.emptyTitle')}
           description={t('templates.emptyDesc')}
           action={
-            <ActionButton
-              variant="primary"
-              leadingIcon={<Plus size={15} strokeWidth={1.5} />}
-              onClick={() => setCreateOpen(true)}
-            >
-              {t('templates.createFirst')}
-            </ActionButton>
+            canCreateTemplates ? (
+              <ActionButton
+                variant="primary"
+                leadingIcon={<Plus size={15} strokeWidth={1.5} />}
+                onClick={() => setCreateOpen(true)}
+              >
+                {t('templates.createFirst')}
+              </ActionButton>
+            ) : undefined
           }
         />
       ) : !filteredTemplates.length ? (

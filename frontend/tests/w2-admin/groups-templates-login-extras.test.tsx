@@ -273,6 +273,7 @@ describe('TemplatesPage sync job lifecycle & PluginsTab/HealthTab/BackupTab edge
   })
 
   it('handles TemplatesPage sync job completion, failure, and error toasts', async () => {
+    seedAuthUser(testAdmin)
     const sampleTpl = {
       id: 'tpl-1',
       name: 'Paper Base',

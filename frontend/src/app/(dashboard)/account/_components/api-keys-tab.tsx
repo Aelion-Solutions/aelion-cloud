@@ -37,6 +37,9 @@ interface ApiKeysTabProps {
   newlyCreatedKey: string | null
   setNewlyCreatedKey: (value: string | null) => void
   creatingKey: boolean
+  canRead?: boolean
+  canCreate?: boolean
+  canDelete?: boolean
   onCreateApiKey: () => void
   onDeleteApiKey: (keyId: string) => void
   copyToClipboard: (text: string) => void
@@ -56,14 +59,28 @@ export function ApiKeysTab({
   newlyCreatedKey,
   setNewlyCreatedKey,
   creatingKey,
+  canRead = true,
+  canCreate = true,
+  canDelete = true,
   onCreateApiKey,
   onDeleteApiKey,
   copyToClipboard,
 }: ApiKeysTabProps) {
   const [keyToDelete, setKeyToDelete] = useState<ApiKey | null>(null)
 
+  if (!canRead) {
+    return (
+      <EmptyView
+        icon={Key}
+        title="API keys unavailable"
+        description="You do not have permission to view or manage personal API keys"
+      />
+    )
+  }
+
   return (
     <div className="space-y-4">
+      {canCreate ? (
       <section
         aria-label="Create API key"
         className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]"
@@ -158,6 +175,7 @@ export function ApiKeysTab({
           </ActionButton>
         </div>
       </section>
+      ) : null}
 
       <section
         aria-label="Your API keys"
@@ -235,15 +253,17 @@ export function ApiKeysTab({
                     </div>
                   </div>
 
-                  <ActionButton
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Delete API key ${key.name}`}
-                    onClick={() => setKeyToDelete(key)}
-                    className="shrink-0 text-[var(--ae-status-fault)] hover:bg-[var(--ae-status-fault-soft)] hover:text-[var(--ae-status-fault)]"
-                  >
-                    <Trash2 size={15} strokeWidth={1.5} aria-hidden="true" />
-                  </ActionButton>
+                  {canDelete ? (
+                    <ActionButton
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Delete API key ${key.name}`}
+                      onClick={() => setKeyToDelete(key)}
+                      className="shrink-0 text-[var(--ae-status-fault)] hover:bg-[var(--ae-status-fault-soft)] hover:text-[var(--ae-status-fault)]"
+                    >
+                      <Trash2 size={15} strokeWidth={1.5} aria-hidden="true" />
+                    </ActionButton>
+                  ) : null}
                 </div>
               )
             })

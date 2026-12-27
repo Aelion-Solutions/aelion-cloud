@@ -3,15 +3,19 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuthStore } from '@/stores/auth'
+import { useAuthReady } from '@/components/providers'
 import { api } from '@/lib/api'
 import { AppLoader } from '@/components/app-loader'
 
 export default function HomePage() {
   const router = useRouter()
-  const { isAuthenticated } = useAuthStore()
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
+  const isHydrated = useAuthStore((state) => state.isHydrated)
+  const { isReady } = useAuthReady()
   const [checked, setChecked] = useState(false)
 
   useEffect(() => {
+    if (!isHydrated || !isReady) return
     let cancelled = false
 
     const route = async () => {
@@ -38,7 +42,7 @@ export default function HomePage() {
     return () => {
       cancelled = true
     }
-  }, [isAuthenticated, router])
+  }, [isAuthenticated, isHydrated, isReady, router])
 
   if (!checked) {
     return (

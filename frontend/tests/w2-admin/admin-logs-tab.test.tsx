@@ -101,9 +101,6 @@ describe('Admin LogsTab', () => {
           },
         }
       }
-      if (url.startsWith('/api/logs/system/export') || url.startsWith('/api/logs/audit/export')) {
-        return { data: JSON.stringify([{ id: 'export-1' }]) }
-      }
       if (url.startsWith('/api/logs/system')) {
         return { data: { data: { logs: sampleSystemLogs, total: 105 } } }
       }
@@ -112,7 +109,8 @@ describe('Admin LogsTab', () => {
       }
       return { data: { data: {} } }
     })
-    apiMocks.delete.mockResolvedValue({ data: { data: { deletedSystem: 14, deletedAudit: 9 } } })
+    apiMocks.post.mockResolvedValue({ data: { data: { exportedAt: '2026-12-20T00:00:00Z', systemLogs: [] } } })
+    apiMocks.delete.mockResolvedValue({ data: { data: { deleted: 14 } } })
   })
 
   afterEach(() => {
@@ -243,9 +241,9 @@ describe('Admin LogsTab', () => {
     // Export system logs
     fireEvent.click(screen.getByRole('button', { name: /Export/i }))
     await waitFor(() => {
-      expect(apiMocks.get).toHaveBeenCalledWith(
-        expect.stringContaining('/api/logs/system/export'),
-        { responseType: 'blob' },
+      expect(apiMocks.post).toHaveBeenCalledWith(
+        '/api/logs/export',
+        expect.objectContaining({ format: 'json', includeSystem: true, includeAudit: false }),
       )
       expect(toastMocks.success).toHaveBeenCalledWith('Logs exported successfully')
       expect(clickSpy).toHaveBeenCalled()
@@ -256,7 +254,7 @@ describe('Admin LogsTab', () => {
     expect(await screen.findByText('Delete old logs?')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Delete logs' }))
     await waitFor(() => {
-      expect(apiMocks.delete).toHaveBeenCalledWith('/api/logs/cleanup?type=system')
+      expect(apiMocks.delete).toHaveBeenCalledWith('/api/logs/system')
       expect(toastMocks.success).toHaveBeenCalledWith('Cleaned up 14 logs')
     })
 
@@ -286,9 +284,9 @@ describe('Admin LogsTab', () => {
     const exportBtns = screen.getAllByRole('button', { name: /Export/i })
     fireEvent.click(exportBtns[exportBtns.length - 1]!)
     await waitFor(() => {
-      expect(apiMocks.get).toHaveBeenCalledWith(
-        expect.stringContaining('/api/logs/audit/export'),
-        { responseType: 'blob' },
+      expect(apiMocks.post).toHaveBeenCalledWith(
+        '/api/logs/export',
+        expect.objectContaining({ format: 'json', includeAudit: true, includeSystem: false }),
       )
     })
 
@@ -307,8 +305,8 @@ describe('Admin LogsTab', () => {
     expect(apiMocks.get).not.toHaveBeenCalled()
     unmount()
 
+    apiMocks.post.mockRejectedValueOnce(new Error('export boom'))
     apiMocks.get.mockImplementation(async (url: string) => {
-      if (url.startsWith('/api/logs/system/export')) throw new Error('export boom')
       if (url.startsWith('/api/logs/system?')) throw new Error('sys boom')
       if (url.startsWith('/api/logs/audit?')) {
         return { data: { data: { logs: [], total: 0 } } }

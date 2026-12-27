@@ -18,46 +18,46 @@ export interface AnsiSegment {
   style: AnsiStyle
 }
 
-/** High-contrast foreground palette tuned for dark terminal viewports in both light and dark themes. */
+/** Theme-aware ANSI foreground palette (crisp dark ink on Light Chalk Slate, bright on Dark Obsidian). */
 const STANDARD_FG_CLASSES: Readonly<Record<number, string>> = {
-  30: 'text-zinc-500',
-  31: 'text-red-400',
-  32: 'text-emerald-400',
-  33: 'text-amber-300',
-  34: 'text-sky-400',
-  35: 'text-fuchsia-400',
-  36: 'text-cyan-400',
-  37: 'text-zinc-200',
+  30: 'text-[var(--ae-ansi-black)]',
+  31: 'text-[var(--ae-ansi-red)]',
+  32: 'text-[var(--ae-ansi-green)]',
+  33: 'text-[var(--ae-ansi-yellow)]',
+  34: 'text-[var(--ae-ansi-blue)]',
+  35: 'text-[var(--ae-ansi-magenta)]',
+  36: 'text-[var(--ae-ansi-cyan)]',
+  37: 'text-[var(--ae-ansi-white)]',
 }
 
 const BRIGHT_FG_CLASSES: Readonly<Record<number, string>> = {
-  90: 'text-zinc-400',
-  91: 'text-red-300',
-  92: 'text-emerald-300',
-  93: 'text-yellow-200',
-  94: 'text-blue-300',
-  95: 'text-fuchsia-300',
-  96: 'text-cyan-200',
-  97: 'text-white',
+  90: 'text-[var(--ae-ansi-bright-black)]',
+  91: 'text-[var(--ae-ansi-bright-red)]',
+  92: 'text-[var(--ae-ansi-bright-green)]',
+  93: 'text-[var(--ae-ansi-bright-yellow)]',
+  94: 'text-[var(--ae-ansi-bright-blue)]',
+  95: 'text-[var(--ae-ansi-bright-magenta)]',
+  96: 'text-[var(--ae-ansi-bright-cyan)]',
+  97: 'text-[var(--ae-ansi-bright-white)]',
 }
 
 const ANSI_256_BASE16: readonly string[] = [
-  '#71717a', // 0 black (legible on dark bg)
-  '#f87171', // 1 red
-  '#34d399', // 2 green
-  '#fcd34d', // 3 yellow
-  '#38bdf8', // 4 blue
-  '#e879f9', // 5 magenta
-  '#22d3ee', // 6 cyan
-  '#e4e4e7', // 7 white
-  '#a1a1aa', // 8 bright black
-  '#fca5a5', // 9 bright red
-  '#6ee7b7', // 10 bright green
-  '#fef08a', // 11 bright yellow
-  '#93c5fd', // 12 bright blue
-  '#f0abfc', // 13 bright magenta
-  '#a5f3fc', // 14 bright cyan
-  '#ffffff', // 15 bright white
+  'var(--ae-ansi-black)', // 0 black
+  'var(--ae-ansi-red)', // 1 red
+  'var(--ae-ansi-green)', // 2 green
+  'var(--ae-ansi-yellow)', // 3 yellow
+  'var(--ae-ansi-blue)', // 4 blue
+  'var(--ae-ansi-magenta)', // 5 magenta
+  'var(--ae-ansi-cyan)', // 6 cyan
+  'var(--ae-ansi-white)', // 7 white
+  'var(--ae-ansi-bright-black)', // 8 bright black
+  'var(--ae-ansi-bright-red)', // 9 bright red
+  'var(--ae-ansi-bright-green)', // 10 bright green
+  'var(--ae-ansi-bright-yellow)', // 11 bright yellow
+  'var(--ae-ansi-bright-blue)', // 12 bright blue
+  'var(--ae-ansi-bright-magenta)', // 13 bright magenta
+  'var(--ae-ansi-bright-cyan)', // 14 bright cyan
+  'var(--ae-ansi-bright-white)', // 15 bright white
 ]
 
 const ESC = 0x1b

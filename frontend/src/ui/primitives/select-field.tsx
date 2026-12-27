@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import * as SelectPrimitive from '@radix-ui/react-select'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export interface SelectOption {
@@ -108,10 +108,13 @@ export function SelectField({
             position="popper"
             sideOffset={4}
             className={cn(
-              'z-50 max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-1 text-[var(--ae-text-primary)] shadow-md',
+              'z-50 flex max-h-72 min-w-[var(--radix-select-trigger-width)] flex-col overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-1 text-[var(--ae-text-primary)] shadow-md',
             )}
           >
-            <SelectPrimitive.Viewport className="p-0.5">
+            <SelectPrimitive.ScrollUpButton className="flex cursor-default items-center justify-center py-0.5 text-[var(--ae-text-muted)]">
+              <ChevronUp size={14} strokeWidth={1.5} aria-hidden="true" />
+            </SelectPrimitive.ScrollUpButton>
+            <SelectPrimitive.Viewport className="min-h-0 flex-1 overflow-y-auto p-0.5">
               {options.map((option) => (
                 <SelectPrimitive.Item
                   key={option.value}
@@ -131,6 +134,9 @@ export function SelectField({
                 </SelectPrimitive.Item>
               ))}
             </SelectPrimitive.Viewport>
+            <SelectPrimitive.ScrollDownButton className="flex cursor-default items-center justify-center py-0.5 text-[var(--ae-text-muted)]">
+              <ChevronDown size={14} strokeWidth={1.5} aria-hidden="true" />
+            </SelectPrimitive.ScrollDownButton>
           </SelectPrimitive.Content>
         </SelectPrimitive.Portal>
       </SelectPrimitive.Root>

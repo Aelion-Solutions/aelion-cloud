@@ -1,8 +1,9 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAuthStore } from '@/stores/auth'
+import { hasPermission } from '@/components/layout/navigation-config'
 import { useSessionTab } from '@/hooks/use-session-tab'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
@@ -38,6 +39,10 @@ const TAB_ITEMS: ReadonlyArray<{
 function AccountSettingsContent() {
   const t = useT()
   const { user, setUser } = useAuthStore()
+  const canReadApiKeys = hasPermission(user, 'api_keys.read')
+  const canCreateApiKeys = hasPermission(user, 'api_keys.create')
+  const canDeleteApiKeys = hasPermission(user, 'api_keys.delete')
+  const hasInitializedPermissionsRef = useRef(false)
   const searchParams = useSearchParams()
   const [activeTab, setActiveTab] = useSessionTab('account-tab', '', 'profile', {
     allowedTabs: ACCOUNT_TABS,
@@ -141,24 +146,33 @@ function AccountSettingsContent() {
   }, [currentSessionId])
 
   useEffect(() => {
+    if (!canReadApiKeys) {
+      setApiKeysLoading(false)
+      return
+    }
     void fetchApiKeys()
-  }, [fetchApiKeys])
+  }, [canReadApiKeys, fetchApiKeys])
 
   useEffect(() => {
+    if (!canReadApiKeys) {
+      setPermissionCategoriesLoading(false)
+      return
+    }
     void fetchApiKeyPermissions()
-  }, [fetchApiKeyPermissions])
+  }, [canReadApiKeys, fetchApiKeyPermissions])
 
   useEffect(() => {
-    if (selectedApiKeyPermissions.length > 0 || permissionCategories.length === 0) {
+    if (hasInitializedPermissionsRef.current || permissionCategories.length === 0) {
       return
     }
 
+    hasInitializedPermissionsRef.current = true
     setSelectedApiKeyPermissions(
       permissionCategories.flatMap((category) =>
         category.permissions.map((permission) => permission.key),
       ),
     )
-  }, [permissionCategories, selectedApiKeyPermissions.length])
+  }, [permissionCategories])
 
   useEffect(() => {
     void fetchSessions()
@@ -182,7 +196,7 @@ function AccountSettingsContent() {
   const handleRevokeAllOtherSessions = async () => {
     setRevokingAllSessions(true)
     try {
-      await api.post('/api/auth/revoke-all-sessions')
+      await api.delete('/api/users/me/sessions')
       toast.success('All other sessions revoked')
       setSessions((prev) => prev.filter((s) => s.isCurrent))
     } catch (error: unknown) {
@@ -203,6 +217,9 @@ function AccountSettingsContent() {
       await api.put('/api/users/me', {
         email: profile.email,
       })
+      if (user) {
+        setUser({ ...user, email: profile.email })
+      }
       toast.success('Profile updated')
     } catch (error: unknown) {
       toast.error(
@@ -444,6 +461,9 @@ function AccountSettingsContent() {
             newlyCreatedKey={newlyCreatedKey}
             setNewlyCreatedKey={setNewlyCreatedKey}
             creatingKey={creatingKey}
+            canRead={canReadApiKeys}
+            canCreate={canCreateApiKeys}
+            canDelete={canDeleteApiKeys}
             onCreateApiKey={handleCreateApiKey}
             onDeleteApiKey={handleDeleteApiKey}
             copyToClipboard={copyToClipboard}

@@ -10,9 +10,10 @@ interface DeleteNodeDialogProps {
   node: Pick<Node, 'id' | 'name'> | null
   open: boolean
   onOpenChange: (open: boolean) => void
+  onDeleted?: () => void
 }
 
-export function DeleteNodeDialog({ node, open, onOpenChange }: DeleteNodeDialogProps) {
+export function DeleteNodeDialog({ node, open, onOpenChange, onDeleted }: DeleteNodeDialogProps) {
   const queryClient = useQueryClient()
 
   const deleteMutation = useMutation({
@@ -28,6 +29,7 @@ export function DeleteNodeDialog({ node, open, onOpenChange }: DeleteNodeDialogP
       toast.success('Node deleted successfully')
       void queryClient.invalidateQueries({ queryKey: ['nodes'] })
       onOpenChange(false)
+      onDeleted?.()
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to delete node'))

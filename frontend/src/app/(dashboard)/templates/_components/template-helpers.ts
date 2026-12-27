@@ -22,6 +22,8 @@ export interface TemplateItemActions {
   onOpenSyncStatus: (template: EditableTemplate) => void
   onCheckDrift: (template: EditableTemplate) => void
   onDelete: (template: EditableTemplate) => void
+  canUpdate?: boolean
+  canDelete?: boolean
 }
 
 export function getSyncSummary(nodeSync?: TemplateSyncStatus[]): SyncSummary {

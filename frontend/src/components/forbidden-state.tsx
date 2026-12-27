@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ShieldX, ArrowLeft, Home, Copy, Check } from 'lucide-react'
 import { ActionButton, EmptyView, Tag } from '@/ui'
@@ -32,20 +32,41 @@ export function ForbiddenState({
   showBackButton = true,
   showDashboardButton = true,
   compact = false,
-  timestamp = new Date(),
+  timestamp,
 }: ForbiddenStateProps) {
   const router = useRouter()
   const [copied, setCopied] = useState(false)
+  const [fallbackTimestamp, setFallbackTimestamp] = useState<Date | null>(null)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    if (timestamp) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Defer non-deterministic timestamp until client mount to prevent hydration mismatch
+    setFallbackTimestamp((prev) => prev ?? new Date())
+  }, [timestamp])
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
+
+  const effectiveTimestamp = timestamp ?? fallbackTimestamp
+  // Generate a stable base-36 reference code if no requestId provided
+  const referenceCode =
+    requestId ||
+    (effectiveTimestamp ? `ERR-${effectiveTimestamp.getTime().toString(36).toUpperCase()}` : 'ERR-PENDING')
 
   const handleCopyRef = () => {
-    const refText = requestId || `ERR-${timestamp.getTime()}`
-    void navigator.clipboard.writeText(refText)
+    void navigator.clipboard.writeText(referenceCode)
     setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current)
+    }
+    copyTimerRef.current = setTimeout(() => setCopied(false), 2000)
   }
-
-  // Generate a reference code if no requestId provided
-  const referenceCode = requestId || `ERR-${timestamp.getTime().toString(36).toUpperCase()}`
 
   if (compact) {
     return (

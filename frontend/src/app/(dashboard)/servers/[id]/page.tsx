@@ -336,6 +336,10 @@ function ServerDetailContent() {
   const router = useRouter()
   const { checkPermission } = usePermission()
   const canEditTags = checkPermission('tags.update')
+  const canExecuteServer = checkPermission('servers.execute')
+  const canUpdateServer = checkPermission('servers.update')
+  const canDeleteServer = checkPermission('servers.delete')
+  const canUseConsole = checkPermission('servers.console')
   const serverId = resolveDynamicRouteParam(params.id, pathname, 'servers')
   const hasServerId = Boolean(serverId)
   const userId = useAuthStore((state) => state.user?.id)
@@ -429,7 +433,7 @@ function ServerDetailContent() {
       },
       onHistory: (messages) => {
         setConsoleError(null)
-        setConsoleMessages(messages)
+        setConsoleMessages(messages.slice(-500))
       },
       onError: (streamErr) => {
         const detail =
@@ -443,7 +447,7 @@ function ServerDetailContent() {
         }
       },
     },
-    hasServerId,
+    hasServerId && canUseConsole,
   )
 
   usePanelSubscription(
@@ -522,6 +526,7 @@ function ServerDetailContent() {
       )
       setGracefulDialogAction(null)
       void refetch()
+      void queryClient.invalidateQueries({ queryKey: ['servers'] })
     } catch (err: unknown) {
       toast.error(
         `Failed to ${action} server: ${formatError(getApiErrorMessage(err, `Failed to ${action} server`))}`,
@@ -588,6 +593,7 @@ function ServerDetailContent() {
       })
       toast.success('Advanced settings updated')
       void refetch()
+      void queryClient.invalidateQueries({ queryKey: ['servers'] })
     } catch (err: unknown) {
       toast.error(
         `Failed to update advanced settings: ${formatError(getApiErrorMessage(err, 'Failed to update advanced settings'))}`,
@@ -850,15 +856,16 @@ function ServerDetailContent() {
 
           <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
             <RefreshButton iconOnly label={t('common.refresh')} onRefresh={() => refetch()} />
-            {renderLifecycleControls({
-              isGroupManaged,
-              displayStatus,
-              displayRaw,
-              pendingAction,
-              onAction: (action) => void handleAction(action),
-              t,
-            })}
-            {displayStatus === ServerStatus.RUNNING && (
+            {canExecuteServer &&
+              renderLifecycleControls({
+                isGroupManaged,
+                displayStatus,
+                displayRaw,
+                pendingAction,
+                onAction: (action) => void handleAction(action),
+                t,
+              })}
+            {canExecuteServer && displayStatus === ServerStatus.RUNNING && (
               <ActionButton
                 variant="secondary"
                 size="sm"
@@ -870,88 +877,91 @@ function ServerDetailContent() {
               </ActionButton>
             )}
 
-            <DropdownMenuPrimitive.Root>
-              <DropdownMenuPrimitive.Trigger asChild>
-                <ActionButton
-                  variant="secondary"
-                  size="sm"
-                  className="h-7 w-7 p-0"
-                  aria-label={t('serverDetail.action.moreActions')}
-                >
-                  <MoreHorizontal size={15} strokeWidth={1.5} aria-hidden="true" />
-                </ActionButton>
-              </DropdownMenuPrimitive.Trigger>
-              <DropdownMenuPrimitive.Portal>
-                <DropdownMenuPrimitive.Content
-                  align="end"
-                  sideOffset={4}
-                  className={DROPDOWN_CONTENT_CLASS}
-                >
-                  {!isGroupManaged && (
-                    <DropdownMenuPrimitive.Item
-                      className={DROPDOWN_ITEM_CLASS}
-                      onSelect={() => setEditOpen(true)}
-                    >
-                      <Pencil size={14} strokeWidth={1.5} aria-hidden="true" />
-                      {t('serverDetail.menu.edit')}
-                    </DropdownMenuPrimitive.Item>
-                  )}
-                  {displayStatus === ServerStatus.RUNNING && (
-                    <>
-                      {!isGroupManaged && (
-                        <DropdownMenuPrimitive.Separator className={DROPDOWN_SEPARATOR_CLASS} />
-                      )}
+            {(canUpdateServer || canExecuteServer || canDeleteServer) && (
+              <DropdownMenuPrimitive.Root>
+                <DropdownMenuPrimitive.Trigger asChild>
+                  <ActionButton
+                    variant="secondary"
+                    size="sm"
+                    className="h-7 w-7 p-0"
+                    aria-label={t('serverDetail.action.moreActions')}
+                  >
+                    <MoreHorizontal size={15} strokeWidth={1.5} aria-hidden="true" />
+                  </ActionButton>
+                </DropdownMenuPrimitive.Trigger>
+                <DropdownMenuPrimitive.Portal>
+                  <DropdownMenuPrimitive.Content
+                    align="end"
+                    sideOffset={4}
+                    className={DROPDOWN_CONTENT_CLASS}
+                  >
+                    {!isGroupManaged && canUpdateServer && (
                       <DropdownMenuPrimitive.Item
                         className={DROPDOWN_ITEM_CLASS}
-                        onSelect={() => setGracefulDialogAction('restart')}
+                        onSelect={() => setEditOpen(true)}
                       >
-                        <LogOut size={14} strokeWidth={1.5} aria-hidden="true" />
-                        {t('serverDetail.menu.gracefulRestart')}
+                        <Pencil size={14} strokeWidth={1.5} aria-hidden="true" />
+                        {t('serverDetail.menu.edit')}
                       </DropdownMenuPrimitive.Item>
-                      {!isGroupManaged && (
+                    )}
+                    {canExecuteServer && displayStatus === ServerStatus.RUNNING && (
+                      <>
+                        {!isGroupManaged && canUpdateServer && (
+                          <DropdownMenuPrimitive.Separator className={DROPDOWN_SEPARATOR_CLASS} />
+                        )}
                         <DropdownMenuPrimitive.Item
                           className={DROPDOWN_ITEM_CLASS}
-                          onSelect={() => setGracefulDialogAction('stop')}
+                          onSelect={() => setGracefulDialogAction('restart')}
                         >
                           <LogOut size={14} strokeWidth={1.5} aria-hidden="true" />
-                          {t('serverDetail.menu.gracefulStop')}
+                          {t('serverDetail.menu.gracefulRestart')}
                         </DropdownMenuPrimitive.Item>
-                      )}
-                    </>
-                  )}
-                  {(displayStatus === ServerStatus.RUNNING ||
-                    displayStatus === ServerStatus.STOPPING) && (
-                    <>
-                      {(!isGroupManaged || displayStatus === ServerStatus.RUNNING) && (
-                        <DropdownMenuPrimitive.Separator className={DROPDOWN_SEPARATOR_CLASS} />
-                      )}
-                      <DropdownMenuPrimitive.Item
-                        className={cn(
-                          DROPDOWN_ITEM_CLASS,
-                          'border border-[var(--ae-status-fault)]/40 text-[var(--ae-status-fault)]',
+                        {!isGroupManaged && (
+                          <DropdownMenuPrimitive.Item
+                            className={DROPDOWN_ITEM_CLASS}
+                            onSelect={() => setGracefulDialogAction('stop')}
+                          >
+                            <LogOut size={14} strokeWidth={1.5} aria-hidden="true" />
+                            {t('serverDetail.menu.gracefulStop')}
+                          </DropdownMenuPrimitive.Item>
                         )}
-                        onSelect={() => setKillConfirmOpen(true)}
-                      >
-                        <OctagonX size={14} strokeWidth={1.5} aria-hidden="true" />
-                        {t('serverDetail.menu.forceStop')}
-                      </DropdownMenuPrimitive.Item>
-                    </>
-                  )}
-                  {!isGroupManaged && (
-                    <>
-                      <DropdownMenuPrimitive.Separator className={DROPDOWN_SEPARATOR_CLASS} />
-                      <DropdownMenuPrimitive.Item
-                        className={cn(DROPDOWN_ITEM_CLASS, 'text-[var(--ae-status-fault)]')}
-                        onSelect={() => setDeleteOpen(true)}
-                      >
-                        <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
-                        {t('serverDetail.menu.delete')}
-                      </DropdownMenuPrimitive.Item>
-                    </>
-                  )}
-                </DropdownMenuPrimitive.Content>
-              </DropdownMenuPrimitive.Portal>
-            </DropdownMenuPrimitive.Root>
+                      </>
+                    )}
+                    {canExecuteServer &&
+                      (displayStatus === ServerStatus.RUNNING ||
+                        displayStatus === ServerStatus.STOPPING) && (
+                        <>
+                          {(!isGroupManaged || displayStatus === ServerStatus.RUNNING) && (
+                            <DropdownMenuPrimitive.Separator className={DROPDOWN_SEPARATOR_CLASS} />
+                          )}
+                          <DropdownMenuPrimitive.Item
+                            className={cn(
+                              DROPDOWN_ITEM_CLASS,
+                              'border border-[var(--ae-status-fault)]/40 text-[var(--ae-status-fault)]',
+                            )}
+                            onSelect={() => setKillConfirmOpen(true)}
+                          >
+                            <OctagonX size={14} strokeWidth={1.5} aria-hidden="true" />
+                            {t('serverDetail.menu.forceStop')}
+                          </DropdownMenuPrimitive.Item>
+                        </>
+                      )}
+                    {!isGroupManaged && canDeleteServer && (
+                      <>
+                        <DropdownMenuPrimitive.Separator className={DROPDOWN_SEPARATOR_CLASS} />
+                        <DropdownMenuPrimitive.Item
+                          className={cn(DROPDOWN_ITEM_CLASS, 'text-[var(--ae-status-fault)]')}
+                          onSelect={() => setDeleteOpen(true)}
+                        >
+                          <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
+                          {t('serverDetail.menu.delete')}
+                        </DropdownMenuPrimitive.Item>
+                      </>
+                    )}
+                  </DropdownMenuPrimitive.Content>
+                </DropdownMenuPrimitive.Portal>
+              </DropdownMenuPrimitive.Root>
+            )}
           </div>
         </div>
       </div>

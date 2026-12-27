@@ -20,6 +20,8 @@ interface TemplateActionsMenuProps {
 
 export function TemplateActionsMenu({ template, syncing, actions }: TemplateActionsMenuProps) {
   const t = useT()
+  const canUpdate = actions.canUpdate ?? true
+  const canDelete = actions.canDelete ?? true
 
   return (
     <DropdownMenuPrimitive.Root>
@@ -39,12 +41,14 @@ export function TemplateActionsMenu({ template, syncing, actions }: TemplateActi
           sideOffset={4}
           className="z-50 min-w-[172px] rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-1 text-[var(--ae-text-primary)] shadow-lg outline-none"
         >
-          <DropdownMenuPrimitive.Item
-            className={MENU_ITEM_CLASS}
-            onSelect={() => actions.onEdit(template)}
-          >
-            <span>{t('common.edit')}</span>
-          </DropdownMenuPrimitive.Item>
+          {canUpdate ? (
+            <DropdownMenuPrimitive.Item
+              className={MENU_ITEM_CLASS}
+              onSelect={() => actions.onEdit(template)}
+            >
+              <span>{t('common.edit')}</span>
+            </DropdownMenuPrimitive.Item>
+          ) : null}
           <DropdownMenuPrimitive.Item
             className={MENU_ITEM_CLASS}
             onSelect={() => actions.onManageFiles(template)}
@@ -57,21 +61,23 @@ export function TemplateActionsMenu({ template, syncing, actions }: TemplateActi
             />
             <span>{t('templates.action.manageFiles')}</span>
           </DropdownMenuPrimitive.Item>
-          <DropdownMenuPrimitive.Item
-            className={MENU_ITEM_CLASS}
-            disabled={syncing}
-            onSelect={() => actions.onSync(template.id)}
-          >
-            <CloudUpload
-              size={14}
-              strokeWidth={1.5}
-              className="text-[var(--ae-text-secondary)]"
-              aria-hidden="true"
-            />
-            <span>
-              {syncing ? t('templates.action.syncing') : t('templates.action.syncToNodes')}
-            </span>
-          </DropdownMenuPrimitive.Item>
+          {canUpdate ? (
+            <DropdownMenuPrimitive.Item
+              className={MENU_ITEM_CLASS}
+              disabled={syncing}
+              onSelect={() => actions.onSync(template.id)}
+            >
+              <CloudUpload
+                size={14}
+                strokeWidth={1.5}
+                className="text-[var(--ae-text-secondary)]"
+                aria-hidden="true"
+              />
+              <span>
+                {syncing ? t('templates.action.syncing') : t('templates.action.syncToNodes')}
+              </span>
+            </DropdownMenuPrimitive.Item>
+          ) : null}
           <DropdownMenuPrimitive.Item
             className={MENU_ITEM_CLASS}
             onSelect={() => actions.onCheckDrift(template)}
@@ -84,13 +90,17 @@ export function TemplateActionsMenu({ template, syncing, actions }: TemplateActi
             />
             <span>{t('templates.action.checkDrift')}</span>
           </DropdownMenuPrimitive.Item>
-          <DropdownMenuPrimitive.Separator className="my-1 h-px bg-[var(--ae-border-subtle)]" />
-          <DropdownMenuPrimitive.Item
-            className={MENU_DANGER_CLASS}
-            onSelect={() => actions.onDelete(template)}
-          >
-            <span>{t('common.delete')}</span>
-          </DropdownMenuPrimitive.Item>
+          {canDelete ? (
+            <>
+              <DropdownMenuPrimitive.Separator className="my-1 h-px bg-[var(--ae-border-subtle)]" />
+              <DropdownMenuPrimitive.Item
+                className={MENU_DANGER_CLASS}
+                onSelect={() => actions.onDelete(template)}
+              >
+                <span>{t('common.delete')}</span>
+              </DropdownMenuPrimitive.Item>
+            </>
+          ) : null}
         </DropdownMenuPrimitive.Content>
       </DropdownMenuPrimitive.Portal>
     </DropdownMenuPrimitive.Root>

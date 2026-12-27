@@ -47,16 +47,33 @@ export function toValidDate(input: DateInput): Date | null {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
+const MAX_FORMATTER_CACHE_SIZE = 128
+const formatterCache = new Map<string, Intl.DateTimeFormat>()
+
 function buildFormatter(
   locale: string,
   options: Intl.DateTimeFormatOptions,
   timeZone?: string,
 ): Intl.DateTimeFormat {
+  const cacheKey = `${locale}|${timeZone ?? ''}|${options.month ?? ''}|${options.day ?? ''}|${options.year ?? ''}|${options.hour ?? ''}|${options.minute ?? ''}|${options.second ?? ''}|${options.hour12 ? '1' : '0'}`
+  const cached = formatterCache.get(cacheKey)
+  if (cached) return cached
+
+  let formatter: Intl.DateTimeFormat
   try {
-    return new Intl.DateTimeFormat(locale, timeZone ? { ...options, timeZone } : options)
+    formatter = new Intl.DateTimeFormat(locale, timeZone ? { ...options, timeZone } : options)
   } catch {
-    return new Intl.DateTimeFormat(DEFAULT_LOCALE, options)
+    formatter = new Intl.DateTimeFormat(DEFAULT_LOCALE, options)
   }
+
+  if (formatterCache.size >= MAX_FORMATTER_CACHE_SIZE) {
+    const oldestKey = formatterCache.keys().next().value
+    if (oldestKey !== undefined) {
+      formatterCache.delete(oldestKey)
+    }
+  }
+  formatterCache.set(cacheKey, formatter)
+  return formatter
 }
 
 /**
@@ -187,7 +204,8 @@ export function formatRelativeTime(input: DateInput, options?: FormatRelativeOpt
   const absHours = Math.floor(absMin / 60)
   if (absHours < 24) return wrap(`${absHours}h`)
   const absDays = Math.floor(absHours / 24)
-  if (absDays <= 30) return wrap(`${absDays}d`)
+  const dayUnit = langPrefix === 'de' ? 'T' : langPrefix === 'fr' ? 'j' : 'd'
+  if (absDays <= 30) return wrap(`${absDays}${dayUnit}`)
 
   return formatDate(date, { locale: resolvedLocale, timeZone: options?.timeZone })
 }

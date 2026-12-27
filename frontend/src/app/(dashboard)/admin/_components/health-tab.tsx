@@ -96,7 +96,7 @@ function getEventSightlineTone(eventType: string): SightlineTone {
   return 'muted'
 }
 
-export function HealthTab({ enabled }: HealthTabProps) {
+export function HealthTab({ enabled, canCleanup = true }: HealthTabProps & { canCleanup?: boolean }) {
   const [stats, setStats] = useState<HealthStats | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -130,8 +130,9 @@ export function HealthTab({ enabled }: HealthTabProps) {
   )
 
   useEffect(() => {
+    if (!enabled) return
     void fetchStats()
-  }, [fetchStats])
+  }, [enabled, fetchStats])
 
   const handleCleanup = async (olderThan: string) => {
     setIsCleaning(true)
@@ -319,16 +320,18 @@ export function HealthTab({ enabled }: HealthTabProps) {
                       options={PERIOD_OPTIONS}
                     />
                   </div>
-                  <div className="w-44">
-                    <SelectField
-                      aria-label="Cleanup events"
-                      placeholder="Cleanup events"
-                      value={cleanupValue}
-                      onValueChange={(value) => void handleCleanup(value)}
-                      disabled={isCleaning}
-                      options={CLEANUP_OPTIONS}
-                    />
-                  </div>
+                  {canCleanup ? (
+                    <div className="w-44">
+                      <SelectField
+                        aria-label="Cleanup events"
+                        placeholder="Cleanup events"
+                        value={cleanupValue}
+                        onValueChange={(value) => void handleCleanup(value)}
+                        disabled={isCleaning}
+                        options={CLEANUP_OPTIONS}
+                      />
+                    </div>
+                  ) : null}
                   <AdminRefreshButton
                     onRefresh={() => fetchStats(true)}
                     isRefreshing={isRefreshing}

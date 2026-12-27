@@ -7,7 +7,10 @@ import { cn } from '@/lib/utils'
 import { LEGAL_INFO, VERSION_INFO, CREDITS_INFO } from '@/lib/constants'
 import { Info, ExternalLink, Heart, Code2 } from 'lucide-react'
 import { AelionLogo } from '@/components/aelion-logo'
+import { useMounted } from '@/hooks/use-mounted'
 import { Divider, Tag, VantageModal } from '@/ui'
+
+const FALLBACK_COPYRIGHT_YEAR = 2026
 
 interface CopyrightFooterProps {
   className?: string
@@ -125,7 +128,8 @@ export function CopyrightFooter({
   showInfoButton = false,
   showLogo = true,
 }: CopyrightFooterProps) {
-  const currentYear = new Date().getFullYear()
+  const mounted = useMounted()
+  const currentYear = mounted ? new Date().getFullYear() : FALLBACK_COPYRIGHT_YEAR
 
   if (variant === 'inline') {
     return (

@@ -18,32 +18,71 @@ interface SimpleDiffViewProps {
   maxHeight?: string
 }
 
-function computeDiff(original: string, modified: string): DiffLine[] {
+// Cap O(m * n) LCS DP matrix cells to ~1M (~4 MiB Int32Array) so huge configs/logs cannot freeze or OOM the tab.
+const MAX_LCS_CELLS = 1_000_000
+
+interface DiffComputation {
+  lines: DiffLine[]
+  tooLargeForInlineDiff: boolean
+}
+
+function computeDiff(original: string, modified: string): DiffComputation {
   const originalLines = original.split('\n')
   const modifiedLines = modified.split('\n')
+
+  // Strip shared prefix and suffix first to minimize the LCS problem size.
+  let prefixLen = 0
+  const minLen = Math.min(originalLines.length, modifiedLines.length)
+  while (prefixLen < minLen && originalLines[prefixLen] === modifiedLines[prefixLen]) {
+    prefixLen += 1
+  }
+
+  let suffixLen = 0
+  while (
+    suffixLen < minLen - prefixLen &&
+    originalLines[originalLines.length - 1 - suffixLen] ===
+      modifiedLines[modifiedLines.length - 1 - suffixLen]
+  ) {
+    suffixLen += 1
+  }
+
+  const midOriginal = originalLines.slice(prefixLen, originalLines.length - suffixLen)
+  const midModified = modifiedLines.slice(prefixLen, modifiedLines.length - suffixLen)
+
+  if (midOriginal.length * midModified.length > MAX_LCS_CELLS) {
+    return { lines: [], tooLargeForInlineDiff: true }
+  }
 
   const result: DiffLine[] = []
   let oldLineNum = 1
   let newLineNum = 1
 
-  const lcs = computeLCS(originalLines, modifiedLines)
+  for (let i = 0; i < prefixLen; i += 1) {
+    result.push({
+      type: 'unchanged',
+      content: originalLines[i],
+      lineNumber: { old: oldLineNum++, new: newLineNum++ },
+    })
+  }
+
+  const lcs = computeLCS(midOriginal, midModified)
 
   let oldIdx = 0
   let newIdx = 0
   let lcsIdx = 0
 
-  while (oldIdx < originalLines.length || newIdx < modifiedLines.length) {
+  while (oldIdx < midOriginal.length || newIdx < midModified.length) {
     const inLCS =
       lcsIdx < lcs.length &&
-      oldIdx < originalLines.length &&
-      newIdx < modifiedLines.length &&
-      originalLines[oldIdx] === lcs[lcsIdx] &&
-      modifiedLines[newIdx] === lcs[lcsIdx]
+      oldIdx < midOriginal.length &&
+      newIdx < midModified.length &&
+      midOriginal[oldIdx] === lcs[lcsIdx] &&
+      midModified[newIdx] === lcs[lcsIdx]
 
     if (inLCS) {
       result.push({
         type: 'unchanged',
-        content: originalLines[oldIdx],
+        content: midOriginal[oldIdx],
         lineNumber: { old: oldLineNum++, new: newLineNum++ },
       })
       oldIdx++
@@ -52,35 +91,35 @@ function computeDiff(original: string, modified: string): DiffLine[] {
     } else {
       const oldInLCS =
         lcsIdx < lcs.length &&
-        oldIdx < originalLines.length &&
-        originalLines[oldIdx] === lcs[lcsIdx]
+        oldIdx < midOriginal.length &&
+        midOriginal[oldIdx] === lcs[lcsIdx]
       const newInLCS =
         lcsIdx < lcs.length &&
-        newIdx < modifiedLines.length &&
-        modifiedLines[newIdx] === lcs[lcsIdx]
+        newIdx < midModified.length &&
+        midModified[newIdx] === lcs[lcsIdx]
 
       if (
-        oldIdx < originalLines.length &&
+        oldIdx < midOriginal.length &&
         !oldInLCS &&
-        (!newInLCS || newIdx >= modifiedLines.length)
+        (!newInLCS || newIdx >= midModified.length)
       ) {
         result.push({
           type: 'removed',
-          content: originalLines[oldIdx],
+          content: midOriginal[oldIdx],
           lineNumber: { old: oldLineNum++ },
         })
         oldIdx++
-      } else if (newIdx < modifiedLines.length) {
+      } else if (newIdx < midModified.length) {
         result.push({
           type: 'added',
-          content: modifiedLines[newIdx],
+          content: midModified[newIdx],
           lineNumber: { new: newLineNum++ },
         })
         newIdx++
-      } else if (oldIdx < originalLines.length) {
+      } else if (oldIdx < midOriginal.length) {
         result.push({
           type: 'removed',
-          content: originalLines[oldIdx],
+          content: midOriginal[oldIdx],
           lineNumber: { old: oldLineNum++ },
         })
         oldIdx++
@@ -88,21 +127,35 @@ function computeDiff(original: string, modified: string): DiffLine[] {
     }
   }
 
-  return result
+  for (let i = originalLines.length - suffixLen; i < originalLines.length; i += 1) {
+    result.push({
+      type: 'unchanged',
+      content: originalLines[i],
+      lineNumber: { old: oldLineNum++, new: newLineNum++ },
+    })
+  }
+
+  return { lines: result, tooLargeForInlineDiff: false }
 }
 
 function computeLCS(a: string[], b: string[]): string[] {
   const m = a.length
   const n = b.length
+  if (m === 0 || n === 0) return []
 
-  const dp: number[][] = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0))
+  const width = n + 1
+  const dp = new Int32Array((m + 1) * width)
 
   for (let i = 1; i <= m; i++) {
+    const rowOffset = i * width
+    const prevRowOffset = (i - 1) * width
     for (let j = 1; j <= n; j++) {
       if (a[i - 1] === b[j - 1]) {
-        dp[i][j] = dp[i - 1][j - 1] + 1
+        dp[rowOffset + j] = dp[prevRowOffset + j - 1] + 1
       } else {
-        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1])
+        const up = dp[prevRowOffset + j]
+        const left = dp[rowOffset + j - 1]
+        dp[rowOffset + j] = up > left ? up : left
       }
     }
   }
@@ -112,16 +165,17 @@ function computeLCS(a: string[], b: string[]): string[] {
   let j = n
   while (i > 0 && j > 0) {
     if (a[i - 1] === b[j - 1]) {
-      result.unshift(a[i - 1])
+      result.push(a[i - 1])
       i--
       j--
-    } else if (dp[i - 1][j] > dp[i][j - 1]) {
+    } else if (dp[(i - 1) * width + j] > dp[i * width + j - 1]) {
       i--
     } else {
       j--
     }
   }
 
+  result.reverse()
   return result
 }
 
@@ -131,7 +185,7 @@ export function SimpleDiffView({
   className,
   maxHeight = '300px',
 }: SimpleDiffViewProps) {
-  const diffLines = useMemo(
+  const { lines: diffLines, tooLargeForInlineDiff } = useMemo(
     () => computeDiff(originalContent, modifiedContent),
     [originalContent, modifiedContent],
   )
@@ -145,6 +199,19 @@ export function SimpleDiffView({
     })
     return { added, removed }
   }, [diffLines])
+
+  if (tooLargeForInlineDiff) {
+    return (
+      <div
+        className={cn(
+          'rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 px-4 py-6 text-center text-[0.875rem] text-[var(--ae-text-muted)]',
+          className,
+        )}
+      >
+        File changes are too large for inline diff preview
+      </div>
+    )
+  }
 
   if (stats.added === 0 && stats.removed === 0) {
     return (
