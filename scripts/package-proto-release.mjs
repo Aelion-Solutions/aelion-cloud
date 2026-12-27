@@ -7,7 +7,6 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import {
   cpSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -46,11 +45,13 @@ try {
   const hash = createHash('sha256').update(readFileSync(archivePath)).digest('hex');
   const sumsPath = join(outDir, 'SHA256SUMS');
   const byFile = new Map();
-  if (existsSync(sumsPath)) {
+  try {
     for (const line of readFileSync(sumsPath, 'utf8').split(/\r?\n/)) {
       const match = line.match(/^([0-9a-f]{64})\s{2}(.+)$/);
       if (match) byFile.set(match[2], match[1]);
     }
+  } catch (err) {
+    if (err?.code !== 'ENOENT') throw err;
   }
   byFile.set(basename(archivePath), hash);
   const sortedLines = [...byFile.entries()]
