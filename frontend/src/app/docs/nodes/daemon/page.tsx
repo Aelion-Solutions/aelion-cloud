@@ -1,311 +1,272 @@
-import { DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle, DocsCode } from '@/components/docs'
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+  DocsCode,
+  DocsTable,
+  DocsTableBody,
+  DocsTableCell,
+  DocsTableHead,
+  DocsTableHeader,
+  DocsTableRow,
+} from '@/components/docs'
 import { Metadata } from 'next'
-import { 
+import Link from 'next/link'
+import {
+  AlertCircle,
+  ArrowRight,
+  FolderKey,
+  RotateCcw,
   Settings,
   Terminal,
-  FileText,
-  AlertCircle,
-  Info,
-  RotateCcw,
-  Activity,
-  Shield,
-  Key,
-  FolderKey
 } from 'lucide-react'
 
 export const metadata: Metadata = {
   title: 'Daemon Configuration - Aelion Cloud',
-  description: 'Configure and manage the Aelion daemon service',
+  description: 'aelion-daemon architecture, systemd unit, daemonctl CLI, environment variables, and diagnostics',
 }
+
+const DAEMON_ENV_VARS = [
+  { name: 'AELION_PANEL_URL', defaultValue: '-', description: 'Panel origin used at registration (also passed via --panel-url).' },
+  { name: 'AELION_RPC_URL', defaultValue: '(derived)', description: 'Optional explicit Connect-RPC endpoint override (for example https://panel.example.com/rpc).' },
+  { name: 'AELION_RPC_HTTP2_PORT', defaultValue: '-', description: 'Rare HTTP-only port override; omit to reuse the panel origin port.' },
+  { name: 'AELION_RPC_TLS_CA', defaultValue: '-', description: 'Custom CA bundle path for self-signed or private PKI panel certificates.' },
+  { name: 'AELION_DATA_DIR', defaultValue: 'FHS / XDG', description: 'Compact root override (<dir>/{daemon,servers,logs}). Linux service defaults to /var/lib/aelion.' },
+  { name: 'SERVERS_PATH', defaultValue: '/var/lib/aelion/servers', description: 'Directory containing game server working directories.' },
+  { name: 'LOG_LEVEL', defaultValue: 'info (prod)', description: 'Log verbosity: debug, info, warn, error.' },
+  { name: 'CONSOLE_BUFFER_SIZE / CONSOLE_FLUSH_INTERVAL', defaultValue: '1000 / 100ms', description: 'Console line buffer and batch flush interval (also controllable via Remote Config).' },
+  { name: 'AELION_SFTP_ENABLED / AELION_SFTP_PORT', defaultValue: 'false / 2222', description: 'Opt-in per-node SFTP server for file access.' },
+  { name: 'AELION_PUBLIC_IP', defaultValue: '-', description: 'Public IP or DNS hostname advertised to SFTP clients.' },
+] as const
+
+const DIAGNOSTICS = [
+  { symptom: 'Connection refused / timeout', fix: 'Verify outbound TCP to panel :443 (or :80/:8080 on private networks) and confirm panel URL with daemonctl status.' },
+  { symptom: 'Authentication failed or revoked', fix: 'Keys were rotated, revoked, or corrupted. Generate a fresh registration token in the panel and run daemonctl register --force.' },
+  { symptom: 'Version rejected on connect', fix: 'Daemon is older than panel setting daemon.minVersion. Run sudo /opt/aelion/bin/daemonctl upgrade.' },
+  { symptom: 'Permission denied on servers or credentials', fix: 'Check ownership on /var/lib/aelion/daemon and /var/lib/aelion/servers, and verify SELinux bin_t context on /opt/aelion/bin.' },
+  { symptom: 'Telemetry drops under heavy console spam', fix: 'Daemon egress prioritizes control events over telemetry and drops oldest telemetry events when saturated; tune CONSOLE_FLUSH_INTERVAL or quiet noisy plugins.' },
+] as const
 
 export default function DaemonConfigPage() {
   return (
     <div className="space-y-8">
       <div>
-        <div className="flex items-center gap-3 mb-2">
-          <Settings strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
-          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Daemon Configuration</h1>
+        <div className="mb-2 flex items-center gap-3">
+          <Settings strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Daemon Reference</h1>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          Configure and manage the daemon service running on your nodes
+          Architecture, systemd unit, CLI commands, and host overrides for <code className="text-[var(--ae-text-primary)]">aelion-daemon</code> and <code className="text-[var(--ae-text-primary)]">daemonctl</code>.
         </p>
       </div>
 
-      {/* What is the Daemon */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      {/* Architecture */}
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">What is the Daemon?</DocsCardTitle>
-          <DocsCardDescription>Understanding the node agent</DocsCardDescription>
+          <DocsCardTitle>How aelion-daemon Operates</DocsCardTitle>
+          <DocsCardDescription>Outbound-only node agent supervising Minecraft JVM processes</DocsCardDescription>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <p className="text-[var(--ae-text-secondary)]">
-            The Aelion Daemon is a lightweight <strong className="text-[var(--ae-text-primary)]">outbound-only client</strong> that runs on each node machine.
-            It does not listen on any API port - it connects to the panel backend for commands and streams events back.
-            Authentication uses RSA key-based challenge-response.
+        <DocsCardContent className="space-y-3 text-sm text-[var(--ae-text-secondary)]">
+          <p>
+            <code className="text-[var(--ae-text-primary)]">aelion-daemon</code> listens on no external control port.
+            On startup it loads credentials from <code className="text-[var(--ae-text-primary)]">daemon-credentials.ae</code>, authenticates via RSA
+            challenge-response against the panel&apos;s <code className="text-[var(--ae-text-primary)]">/rpc</code> endpoint, reports host hardware
+            (CPU cores, Linux <code className="text-[var(--ae-text-primary)]">/proc/meminfo</code> <code className="text-[var(--ae-text-primary)]">MemAvailable</code>, disk capacity, OS, and Java runtimes),
+            and listens for lifecycle, file, template sync, snapshot, and upgrade commands.
           </p>
-          <p className="text-[var(--ae-text-secondary)] text-sm">
-            After a node connects, the daemon also reports its detected CPU, memory, disk, OS,
-            hostname, and runtime details back to the panel so node capacity and system info stay current.
+          <p>
+            The outbound RPC multiplexer splits traffic into separate control and telemetry queues: lifecycle commands and status transitions always take priority over console batches and stats frames so high console volume never stalls server stop/start controls.
           </p>
-          <ul className="grid gap-2 md:grid-cols-2 text-sm text-[var(--ae-text-secondary)]">
-            <li className="flex items-center gap-2">
-              <Activity strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" /> Starting/stopping servers
-            </li>
-            <li className="flex items-center gap-2">
-              <Terminal strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-secondary)]" /> Console streaming
-            </li>
-            <li className="flex items-center gap-2">
-              <FileText strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" /> File management
-            </li>
-            <li className="flex items-center gap-2">
-              <Activity strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-secondary)]" /> Resource monitoring
-            </li>
-            <li className="flex items-center gap-2">
-              <Shield strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-secondary)]" /> Secure authentication
-            </li>
-            <li className="flex items-center gap-2">
-              <Key strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" /> Key management
-            </li>
-          </ul>
-        </DocsCardContent>
-      </DocsCard>
 
-      {/* Configuration Options */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Configuration Options</DocsCardTitle>
-          <DocsCardDescription>Environment variables for the daemon (optional overrides)</DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent>
-          <p className="text-[var(--ae-text-secondary)] mb-4 text-sm">
-            Most configuration is handled automatically during registration. These environment 
-            variables can override defaults if needed:
-          </p>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <th className="text-left py-2 px-4 text-[var(--ae-text-secondary)]">Variable</th>
-                  <th className="text-left py-2 px-4 text-[var(--ae-text-secondary)]">Default</th>
-                  <th className="text-left py-2 px-4 text-[var(--ae-text-secondary)]">Description</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  { var: 'AELION_PANEL_URL / --panel-url', default: '-', desc: 'Panel origin (set at register)' },
-                  { var: 'AELION_RPC_HTTP2_PORT', default: '-', desc: 'Rare HTTP-only override; omit to use the same host and port as AELION_PANEL_URL' },
-                  { var: 'AELION_RPC_URL', default: '-', desc: 'Optional full RPC base override' },
-                  { var: 'AELION_DATA_DIR', default: '<repo>/data', desc: 'Data root (daemon state under <root>/daemon/)' },
-                  { var: 'SERVERS_PATH', default: '<repo>/data/servers', desc: 'Directory for server files' },
-                  { var: 'LOG_LEVEL', default: 'debug', desc: 'Logging verbosity (debug, info, warn, error)' },
-                  { var: 'AELION_SFTP_ENABLED', default: 'false', desc: 'Opt-in SFTP listener' },
-                  { var: 'AELION_SFTP_PORT', default: '2222', desc: 'SFTP listen port' },
-                  { var: 'AELION_PUBLIC_IP', default: '-', desc: 'Address advertised to SFTP clients' },
-                ].map((item) => (
-                  <tr key={item.var} className="border-b border-[var(--ae-border-subtle)]">
-                    <td className="py-2 px-4 font-mono text-[var(--ae-status-warn)]">{item.var}</td>
-                    <td className="py-2 px-4 text-[var(--ae-text-secondary)]">{item.default}</td>
-                    <td className="py-2 px-4 text-[var(--ae-text-secondary)]">{item.desc}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="mt-4 flex items-start gap-2 p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <Info strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-primary)] mt-0.5" />
-            <p className="text-sm text-[var(--ae-text-secondary)]">
-              <strong className="text-[var(--ae-text-primary)]">Note:</strong> NODE_ID and panel connection details
-              are stored automatically in <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">&lt;data-root&gt;/daemon/daemon-credentials.ae</code>
-              after registration. No SECRET_KEY is needed - authentication uses RSA keys.
-            </p>
+          <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+            <p className="mb-2 font-medium text-[var(--ae-text-primary)]">5-Step RSA Authentication Flow</p>
+            <ol className="list-decimal space-y-1.5 pl-5 text-sm text-[var(--ae-text-secondary)]">
+              <li><strong className="font-medium text-[var(--ae-text-primary)]">Local key generation:</strong> The daemon generates a 4096-bit RSA key pair on the node; the private key never leaves the host.</li>
+              <li><strong className="font-medium text-[var(--ae-text-primary)]">Registration token:</strong> An administrator issues a single-use JWT registration token from the panel.</li>
+              <li><strong className="font-medium text-[var(--ae-text-primary)]">Public key exchange:</strong> <code className="text-[var(--ae-text-primary)]">daemonctl register</code> submits the node public key and stores the panel&apos;s public key in <code className="text-[var(--ae-text-primary)]">daemon-credentials.ae</code>.</li>
+              <li><strong className="font-medium text-[var(--ae-text-primary)]">Challenge-response signing:</strong> Every Connect-RPC reconnect verifies both sides with signed RSA challenges rather than static shared secrets.</li>
+              <li><strong className="font-medium text-[var(--ae-text-primary)]">Key rotation:</strong> Keys rotate automatically on schedule or on demand via <code className="text-[var(--ae-text-primary)]">daemonctl rotate-keys</code> (90-day recommended cycle) without stopping running servers.</li>
+            </ol>
           </div>
         </DocsCardContent>
       </DocsCard>
 
-      {/* File Structure */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      {/* Directory Layout */}
+      <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <FolderKey strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">Configuration Files</DocsCardTitle>
+            <FolderKey strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <DocsCardTitle>On-Disk State</DocsCardTitle>
           </div>
-          <DocsCardDescription>Files created during registration</DocsCardDescription>
+          <DocsCardDescription>Default Linux systemd paths under /var/lib/aelion</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent>
-                    <DocsCode lang="text" code={`<AELION_DATA_DIR>/daemon/
-├── daemon-credentials.ae    # Node ID, backend URL, RSA keys (PEM)
-├── remote-config.json       # Cached remote config from panel
-└── daemon.pid               # Process ID when running`} />
+          <DocsCode
+            lang="text"
+            code={`/etc/aelion/daemon.env                 # Optional environment overrides (EnvironmentFile)
+/opt/aelion/bin/aelion-daemon          # Daemon executable
+/opt/aelion/bin/daemonctl              # Companion control & upgrade CLI
+/var/lib/aelion/daemon/
+├── daemon-credentials.ae              # Node ID, panel URL, RSA keypair (0600)
+├── remote-config.json                 # Cached NodeRemoteConfig pushed by panel
+└── daemon.pid                         # Active PID lock file
+/var/lib/aelion/servers/               # Per-server working directories and worlds
+/var/log/aelion/daemon/                # Rotating daemon log files`}
+          />
         </DocsCardContent>
       </DocsCard>
 
       {/* CLI Commands */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Terminal strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">Daemon CLI Commands</DocsCardTitle>
+            <Terminal strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" aria-hidden="true" />
+            <DocsCardTitle>CLI Commands (daemonctl and aelion-daemon)</DocsCardTitle>
           </div>
         </DocsCardHeader>
         <DocsCardContent>
-                    <DocsCode lang="bash" code={`# Register a new node with the panel
-daemonctl register --token <jwt-token> [--panel-url <url>] [--force]
+          <DocsCode
+            lang="bash"
+            code={`# Register with a one-time panel token
+daemonctl register --token <jwt-token> --panel-url https://panel.example.com
 
-# Show node info and registration status
+# Inspect registration state, key rotation window, and RPC connectivity
 daemonctl status
+daemonctl health                       # Exit 0 when RPC session is connected
 
-# Health check (exit 0 when RPC connected; used by Docker)
-daemonctl health
-
-# Rotate authentication keys
+# Rotate node RSA keys (online) or remove local registration
 daemonctl rotate-keys
+daemonctl unregister
 
-# Background lifecycle (bare metal)
-daemonctl start
-daemonctl stop
-daemonctl restart
-daemonctl logs --follow
+# Signed self-upgrade of both aelion-daemon and daemonctl
+sudo /opt/aelion/bin/daemonctl upgrade --check
+sudo /opt/aelion/bin/daemonctl upgrade --channel stable
 
-# Foreground / direct binary
-aelion-daemon`} />
-        </DocsCardContent>
-      </DocsCard>
+# Install or remove the OS service (systemd / Windows SCM)
+sudo /opt/aelion/bin/aelion-daemon install
+sudo /opt/aelion/bin/aelion-daemon uninstall
 
-      {/* Example Configuration */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <div className="flex items-center gap-2">
-            <FileText strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">Example .env File (Optional)</DocsCardTitle>
-          </div>
-        </DocsCardHeader>
-        <DocsCardContent>
-          <p className="text-[var(--ae-text-secondary)] mb-4 text-sm">
-            Environment variables are optional - most settings are auto-configured during registration:
-          </p>
-                    <DocsCode lang="env" code={`# Aelion Daemon Configuration (Optional Overrides)
-# ================================================
-
-# Panel connection (usually set by register)
-# AELION_RPC_HTTP2_PORT=
-
-# File System
-SERVERS_PATH=/var/lib/aelion/servers
-
-# Logging
-LOG_LEVEL=info
-
-# Note: NODE_ID, BACKEND_URL, and authentication keys
-# are stored in <data-root>/daemon/ after registration.
-# No SECRET_KEY needed - uses RSA key authentication.`} />
-        </DocsCardContent>
-      </DocsCard>
-
-      {/* Service Management */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Service Management</DocsCardTitle>
-          <DocsCardDescription>Managing the Go daemon with systemd or daemonctl</DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          {/* Systemd */}
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <h4 className="font-medium text-[var(--ae-text-primary)] mb-3">Using Systemd</h4>
-            <p className="text-sm text-[var(--ae-text-secondary)] mb-3">
-              Linux production is a systemd service. Put the binary in{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/opt/aelion/bin</code>; data and logs use{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/var/lib/aelion</code> and{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/var/log/aelion/daemon</code>.
-            </p>
-                        <DocsCode lang="bash" code={`sudo /opt/aelion/bin/aelion-daemon install
-sudo systemctl enable --now aelion-daemon
-sudo systemctl status aelion-daemon`} />
-          </div>
-        </DocsCardContent>
-      </DocsCard>
-
-      {/* Logs */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <div className="flex items-center gap-2">
-            <Terminal strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">Viewing Logs</DocsCardTitle>
-          </div>
-        </DocsCardHeader>
-        <DocsCardContent>
-          <p className="text-[var(--ae-text-secondary)] mb-4">
-            Daemon logs are essential for troubleshooting. Access them via systemd or daemonctl:
-          </p>
-                    <DocsCode lang="bash" code={`# Systemd
+# Logs and local foreground control
 journalctl -u aelion-daemon -f
-
-# File logs
-tail -f /var/log/aelion/daemon/daemon.log
-
-# daemonctl
-daemonctl logs --follow`} />
+daemonctl logs --follow`}
+          />
         </DocsCardContent>
       </DocsCard>
 
-      {/* Updating */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      {/* Systemd Unit */}
+      <DocsCard>
         <DocsCardHeader>
-          <div className="flex items-center gap-2">
-            <RotateCcw strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">Updating the Daemon</DocsCardTitle>
-          </div>
+          <DocsCardTitle>Systemd Unit Behavior</DocsCardTitle>
+          <DocsCardDescription>Installed by aelion-daemon install or scripts/install.sh --component daemon --install-service</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
-          <p className="text-[var(--ae-text-secondary)]">
-            To update the daemon to a new version:
-          </p>
-          <ol className="space-y-2 text-[var(--ae-text-secondary)] list-decimal list-inside">
-            <li>Stop the running daemon service</li>
-            <li>Download the latest daemon release for your platform</li>
-            <li>Replace the existing executable with the new one</li>
-            <li>Start the daemon service</li>
-          </ol>
+          <DocsCode
+            lang="properties"
+            filename="/etc/systemd/system/aelion-daemon.service"
+            code={`[Unit]
+Description=Aelion Cloud node agent (Minecraft process host)
+After=network-online.target aelion-panel.service
+Wants=network-online.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/opt/aelion/bin/aelion-daemon service
+WorkingDirectory=/var/lib/aelion/daemon
+WatchdogSec=30s
+TimeoutStartSec=60s
+TimeoutStopSec=90
+Restart=on-failure
+RestartSec=5s
+Environment=AELION_SYSTEM=1
+EnvironmentFile=-/etc/aelion/daemon.env
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target`}
+          />
+          <DocsAlert tone="neutral">
+            <RotateCcw strokeWidth={1.5} aria-hidden="true" />
+            <DocsAlertTitle>Prefer signed upgrades over manual binary swaps</DocsAlertTitle>
+            <DocsAlertDescription>
+              Use <code className="text-[var(--ae-text-primary)]">daemonctl upgrade</code> or{' '}
+              <strong className="font-medium text-[var(--ae-text-primary)]">Administration &rarr; Updates</strong> with{' '}
+              <code className="text-[var(--ae-text-primary)]">drainFirst: true</code>. Both verify Ed25519 signatures, preserve{' '}
+              <code className="text-[var(--ae-text-primary)]">.bak</code> backups, run <code className="text-[var(--ae-text-primary)]">restorecon -F</code>,
+              and roll back automatically if the upgraded daemon fails health checks.
+            </DocsAlertDescription>
+          </DocsAlert>
+        </DocsCardContent>
+      </DocsCard>
+
+      {/* Environment Overrides */}
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>Environment Overrides (/etc/aelion/daemon.env)</DocsCardTitle>
+          <DocsCardDescription>Most runtime settings can be managed centrally via Remote Configuration</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead>Variable</DocsTableHead>
+                <DocsTableHead>Default</DocsTableHead>
+                <DocsTableHead>Description</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {DAEMON_ENV_VARS.map((item) => (
+                <DocsTableRow key={item.name}>
+                  <DocsTableCell className="font-mono text-xs text-[var(--ae-text-primary)]">{item.name}</DocsTableCell>
+                  <DocsTableCell className="font-mono text-xs">{item.defaultValue}</DocsTableCell>
+                  <DocsTableCell>{item.description}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
+
           <p className="text-sm text-[var(--ae-text-secondary)]">
-            Note: Your configuration files will be preserved during updates.
+            For threshold, snapshot, heartbeat, console buffer, and feature flag tuning without editing host files, use{' '}
+            <Link
+              href="/docs/nodes/remote-config"
+              className="inline-flex items-center gap-1 text-[var(--ae-text-primary)] underline underline-offset-2"
+            >
+              Remote Configuration <ArrowRight strokeWidth={1.5} className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
           </p>
         </DocsCardContent>
       </DocsCard>
 
-      {/* Tips */}
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+      {/* Diagnostics */}
+      <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Info strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-primary)]" />
-            <DocsCardTitle className="text-[var(--ae-text-secondary)]">Tips</DocsCardTitle>
+            <AlertCircle strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" aria-hidden="true" />
+            <DocsCardTitle>Quick Diagnostics</DocsCardTitle>
           </div>
         </DocsCardHeader>
         <DocsCardContent>
-          <ul className="space-y-2 text-sm text-[var(--ae-text-secondary)]">
-            <li>• Create a dedicated user for running the daemon (avoid running as root)</li>
-            <li>• Use absolute paths in configuration for reliability</li>
-            <li>• Set appropriate file permissions on the servers directory</li>
-            <li>• Configure log rotation to prevent disk space issues</li>
-          </ul>
-        </DocsCardContent>
-      </DocsCard>
-
-      {/* Troubleshooting */}
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
-        <DocsCardHeader>
-          <div className="flex items-center gap-2">
-            <AlertCircle strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" />
-            <DocsCardTitle className="text-[var(--ae-status-warn)]">Troubleshooting</DocsCardTitle>
-          </div>
-        </DocsCardHeader>
-        <DocsCardContent>
-          <ul className="space-y-2 text-sm text-[var(--ae-text-secondary)]">
-            <li><strong className="text-[var(--ae-text-primary)]">Connection refused:</strong> Check that the port is not blocked by firewall</li>
-            <li><strong className="text-[var(--ae-text-primary)]">Authentication failed:</strong> Keys may be corrupted - try re-registering with a new token</li>
-            <li><strong className="text-[var(--ae-text-primary)]">Panel unreachable:</strong> Verify the panel URL in <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">daemon-credentials.ae</code> or run <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">daemonctl status</code></li>
-            <li><strong className="text-[var(--ae-text-primary)]">Permission denied:</strong> Check file ownership on <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">&lt;data-root&gt;/daemon/</code></li>
-            <li><strong className="text-[var(--ae-text-primary)]">Out of memory:</strong> Increase system swap or reduce server memory limits</li>
-            <li><strong className="text-[var(--ae-text-primary)]">Key rotation failed:</strong> Ensure the panel is reachable and try again</li>
-          </ul>
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead>Symptom</DocsTableHead>
+                <DocsTableHead>Action</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {DIAGNOSTICS.map((row) => (
+                <DocsTableRow key={row.symptom}>
+                  <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">{row.symptom}</DocsTableCell>
+                  <DocsTableCell>{row.fix}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
         </DocsCardContent>
       </DocsCard>
     </div>

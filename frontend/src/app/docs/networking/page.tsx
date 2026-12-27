@@ -1,410 +1,287 @@
-import { DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle, DocsCode } from '@/components/docs'
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+  DocsCode,
+  DocsTable,
+  DocsTableBody,
+  DocsTableCell,
+  DocsTableHead,
+  DocsTableHeader,
+  DocsTableRow,
+} from '@/components/docs'
 import { Tag } from '@/ui'
 import { Metadata } from 'next'
-import { 
-  Network,
-  Globe,
-  Shield,
-  Server,
-  Router,
-  Cloud,
-  Lock,
+import Link from 'next/link'
+import {
   AlertTriangle,
-  CheckCircle2,
-  ExternalLink
+  ArrowRight,
+  Globe,
+  Lock,
+  Network,
+  Router,
+  Server,
+  Shield,
 } from 'lucide-react'
 
 export const metadata: Metadata = {
-  title: 'Networking Guide - Aelion Cloud',
-  description: 'Configure networking, ports, proxies, and DNS for Aelion Cloud',
+  title: 'Networking - Aelion Cloud',
+  description: 'Port matrix, h2c vs TLS rules, proxy backend sync (SyncProxiesForChild), firewall rules, and DNS',
 }
+
+const PORT_TABLE = [
+  { service: 'Panel HTTPS (or reverse proxy)', port: '443', proto: 'TCP', direction: 'Inbound to panel', notes: 'Public dashboard UI, REST /api, and Connect-RPC /rpc (browsers + daemons).' },
+  { service: 'Panel HTTP / h2c', port: '80 (prod) / 8080 (dev)', proto: 'TCP', direction: 'Inbound or local upstream', notes: 'Redirects to 443 when TLS is active, or receives local h2c from Caddy/Nginx.' },
+  { service: 'Daemon Connect-RPC', port: 'None (outbound to 443)', proto: 'TCP (HTTP/2)', direction: 'Outbound from node', notes: 'Daemons dial the panel /rpc endpoint; zero inbound daemon RPC ports. Legacy DAEMON_RPC_PORT is removed.' },
+  { service: 'Daemon SFTP (optional)', port: '2222', proto: 'TCP', direction: 'Inbound to node', notes: 'Disabled by default. Enable with AELION_SFTP_ENABLED=true and advertise via AELION_PUBLIC_IP.' },
+  { service: 'Minecraft Proxy (Velocity/BungeeCord)', port: '25565', proto: 'TCP', direction: 'Inbound to proxy node', notes: 'Public player entry point.' },
+  { service: 'Minecraft Backend Servers', port: '25566+', proto: 'TCP', direction: 'Proxy node -> game node', notes: 'Keep firewalled to proxy node IPs only so players cannot bypass proxy forwarding.' },
+  { service: 'PostgreSQL / Redis', port: '5432 / 6379', proto: 'TCP', direction: 'Panel -> DB/Redis', notes: 'Bind to loopback or private network only.' },
+] as const
+
+const DNS_RECORDS = [
+  { type: 'A', name: 'panel', value: '203.0.113.10', purpose: 'Panel UI, REST /api, and daemon Connect-RPC origin' },
+  { type: 'A', name: 'proxy1', value: '203.0.113.20', purpose: 'Public Minecraft proxy host' },
+  { type: 'A', name: 'node1', value: '203.0.113.21', purpose: 'Game server host / SFTP target' },
+  { type: 'SRV', name: '_minecraft._tcp.play', value: '0 5 25565 proxy1.example.com', purpose: 'Lets players join play.example.com without specifying a port' },
+] as const
 
 export default function NetworkingPage() {
   return (
     <div className="space-y-8">
       <div>
-        <div className="flex items-center gap-3 mb-2">
-          <Network strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
-          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Networking Guide</h1>
+        <div className="mb-2 flex items-center gap-3">
+          <Network strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Networking</h1>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          Configure ports, proxies, DNS, and secure connections
+          Port matrix, HTTP/2 h2c vs TLS transport rules, automatic proxy backend synchronization, firewall policies, and DNS records.
         </p>
       </div>
 
-      {/* Port Requirements */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      {/* Exact Port Table */}
+      <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Router strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">Port Requirements</DocsCardTitle>
+            <Router strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <DocsCardTitle>Port Matrix</DocsCardTitle>
           </div>
-          <DocsCardDescription>Ports used by Aelion Cloud components</DocsCardDescription>
+          <DocsCardDescription>All TCP listeners and outbound flows across panel, daemon, and Minecraft hosts</DocsCardDescription>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Service</th>
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Port</th>
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Protocol</th>
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Description</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <td className="py-2 px-3 text-[var(--ae-text-primary)]">Panel</td>
-                  <td className="py-2 px-3"><code className="text-[var(--ae-status-live)]">80 / 443</code></td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">TCP</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">UI, REST /api, and Connect-RPC /rpc (browsers and daemons)</td>
-                </tr>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <td className="py-2 px-3 text-[var(--ae-text-primary)]">Panel (dev)</td>
-                  <td className="py-2 px-3"><code className="text-[var(--ae-status-live)]">8080</code></td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">TCP</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">yarn dev:backend - Next.js on :3000 rewrites here</td>
-                </tr>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <td className="py-2 px-3 text-[var(--ae-text-primary)]">Minecraft (Java)</td>
-                  <td className="py-2 px-3"><code className="text-[var(--ae-status-live)]">25565+</code></td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">TCP</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Game servers (configurable)</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <div className="flex items-start gap-2 p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <AlertTriangle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)] mt-0.5" />
-            <p className="text-sm text-[var(--ae-text-secondary)]">
-              <strong className="text-[var(--ae-status-warn)]">Security:</strong> In production, daemons should connect to <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">https://panel.example.com/rpc</code> on the same origin as the dashboard. Optional Caddy terminates TLS and reverse-proxies h2c to the panel on port 80.
-            </p>
-          </div>
+        <DocsCardContent>
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead>Component</DocsTableHead>
+                <DocsTableHead>Port</DocsTableHead>
+                <DocsTableHead>Protocol</DocsTableHead>
+                <DocsTableHead>Direction</DocsTableHead>
+                <DocsTableHead>Notes</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {PORT_TABLE.map((row) => (
+                <DocsTableRow key={row.service}>
+                  <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">{row.service}</DocsTableCell>
+                  <DocsTableCell className="font-mono text-xs text-[var(--ae-text-primary)]">{row.port}</DocsTableCell>
+                  <DocsTableCell className="font-mono text-xs">{row.proto}</DocsTableCell>
+                  <DocsTableCell className="text-xs">{row.direction}</DocsTableCell>
+                  <DocsTableCell>{row.notes}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
         </DocsCardContent>
       </DocsCard>
 
-      {/* Firewall Configuration */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      {/* h2c Cleartext vs TLS */}
+      <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Shield strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">Firewall Configuration</DocsCardTitle>
+            <Lock strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" aria-hidden="true" />
+            <DocsCardTitle>HTTP/2 h2c Cleartext vs TLS</DocsCardTitle>
           </div>
+          <DocsCardDescription>Connect-RPC requires HTTP/2 framing for bidirectional daemon sessions</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4 text-sm text-[var(--ae-text-secondary)]">
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <div className="mb-1.5 flex items-center gap-2">
+                <Tag tone="live">Production default</Tag>
+                <span className="font-medium text-[var(--ae-text-primary)]">TLS on :443 (ALPN h2)</span>
+              </div>
+              <p>
+                Terminate TLS either via Caddy/Nginx (<code className="text-[var(--ae-text-primary)]">TRUST_PROXY=true</code>, h2c over loopback to panel :80)
+                or directly in <code className="text-[var(--ae-text-primary)]">aelion-panel</code> using <code className="text-[var(--ae-text-primary)]">TLS_CERT</code> and{' '}
+                <code className="text-[var(--ae-text-primary)]">TLS_KEY</code>. Daemons connect to{' '}
+                <code className="text-[var(--ae-text-primary)]">https://panel.example.com/rpc</code>.
+              </p>
+            </div>
+            <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <div className="mb-1.5 flex items-center gap-2">
+                <Tag tone="warn">Isolated LAN / VPN only</Tag>
+                <span className="font-medium text-[var(--ae-text-primary)]">Cleartext h2c</span>
+              </div>
+              <p>
+                When <code className="text-[var(--ae-text-primary)]">AELION_ENV=production</code> and no TLS cert or reverse proxy is present,
+                startup fails closed unless <code className="text-[var(--ae-text-primary)]">DAEMON_RPC_ALLOW_CLEARTEXT=true</code> is explicitly set.
+                Use cleartext h2c only inside WireGuard/Tailscale/private VLANs or loopback container links.
+              </p>
+            </div>
+          </div>
+
+          <p>
+            For complete Caddyfile, Nginx <code className="text-[var(--ae-text-primary)]">grpc_pass</code> streaming timeout, and Cloudflare Tunnel configs, see{' '}
+            <Link
+              href="/docs/deployment/expose"
+              className="inline-flex items-center gap-1 text-[var(--ae-text-primary)] underline underline-offset-2"
+            >
+              Exposing to the Internet <ArrowRight strokeWidth={1.5} className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </p>
+        </DocsCardContent>
+      </DocsCard>
+
+      {/* Proxy Networks & SyncProxiesForChild */}
+      <DocsCard>
+        <DocsCardHeader>
+          <div className="flex items-center gap-2">
+            <Server strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <DocsCardTitle>Minecraft Proxy Networks and Automatic Backend Sync</DocsCardTitle>
+          </div>
+          <DocsCardDescription>Topology relations, forwarding configuration, and SyncProxiesForChild</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4 text-sm text-[var(--ae-text-secondary)]">
+          <div className="grid gap-3 md:grid-cols-3">
+            {[
+              { name: 'Velocity', badge: 'Recommended', detail: 'Modern forwarding (player-info-forwarding-mode = "modern") with shared secret.' },
+              { name: 'BungeeCord', badge: 'Legacy', detail: 'Classic proxy; requires ip_forward: true and firewalled backend ports.' },
+              { name: 'Waterfall', badge: 'Legacy fork', detail: 'BungeeCord-compatible proxy with lower memory overhead.' },
+            ].map((proxy) => (
+              <div key={proxy.name} className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="font-medium text-[var(--ae-text-primary)]">{proxy.name}</span>
+                  <Tag tone={proxy.name === 'Velocity' ? 'live' : 'neutral'}>{proxy.badge}</Tag>
+                </div>
+                <p className="text-xs">{proxy.detail}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+            <p className="mb-2 font-medium text-[var(--ae-text-primary)]">Aelion Aero Proxy Attachment Rules</p>
+            <ul className="list-disc space-y-1.5 pl-5 text-sm text-[var(--ae-text-secondary)]">
+              <li>
+                <strong className="font-medium text-[var(--ae-text-primary)]">Live in-memory registry:</strong> Attached backends are pushed directly into the proxy&apos;s live registry in memory, including stopped servers so named routes remain consistent.
+              </li>
+              <li>
+                <strong className="font-medium text-[var(--ae-text-primary)]">Auto-join eligibility:</strong> Only running or starting servers with the <code className="text-[var(--ae-text-primary)]">lobby</code> or <code className="text-[var(--ae-text-primary)]">try</code> role are added to the proxy&apos;s automatic join/fallback order.
+              </li>
+              <li>
+                <strong className="font-medium text-[var(--ae-text-primary)]">One proxy per backend:</strong> Each backend server attaches to at most one proxy at a time.
+              </li>
+              <li>
+                <strong className="font-medium text-[var(--ae-text-primary)]">Automatic and manual sync:</strong> Linking a child (<code className="text-[var(--ae-text-primary)]">LinkChildToProxy</code>) enables forwarding and pushes routes; state changes trigger <code className="text-[var(--ae-text-primary)]">SyncProxiesForChild</code> on every parent proxy. Use <strong className="font-medium text-[var(--ae-text-primary)]">Force resync</strong> (<code className="text-[var(--ae-text-primary)]">POST /api/servers/:id/proxy-resync</code>) to re-apply the full live registry immediately.
+              </li>
+              <li>
+                <strong className="font-medium text-[var(--ae-text-primary)]">Group attachment:</strong> Setting <code className="text-[var(--ae-text-primary)]">proxyServerId</code> on a server group automatically attaches scaled instances on creation and cleans them up on scale-down.
+              </li>
+              <li>
+                <strong className="font-medium text-[var(--ae-text-primary)]">Safe detach behavior:</strong> Detaching a backend from its last proxy automatically restores <code className="text-[var(--ae-text-primary)]">online-mode=true</code> on the backend server.
+              </li>
+            </ul>
+          </div>
+
+          <DocsAlert tone="warn">
+            <AlertTriangle strokeWidth={1.5} aria-hidden="true" />
+            <DocsAlertTitle>Firewall backend Minecraft ports from the public internet</DocsAlertTitle>
+            <DocsAlertDescription>
+              Backend servers behind Velocity or BungeeCord run with <code className="text-[var(--ae-text-primary)]">online-mode=false</code>.
+              Allow TCP <code className="text-[var(--ae-text-primary)]">25566+</code> only from your proxy host IP (or loopback/private VLAN) so attackers cannot join backend servers directly with spoofed UUIDs.
+            </DocsAlertDescription>
+          </DocsAlert>
+        </DocsCardContent>
+      </DocsCard>
+
+      {/* Firewall Rules */}
+      <DocsCard>
+        <DocsCardHeader>
+          <div className="flex items-center gap-2">
+            <Shield strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" aria-hidden="true" />
+            <DocsCardTitle>Firewall Rules</DocsCardTitle>
+          </div>
+          <DocsCardDescription>Least-privilege rules for panel, proxy, and backend node hosts</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
-            {/* UFW */}
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">UFW (Ubuntu/Debian)</h4>
-                              <DocsCode lang="bash" code={`# Panel server
-sudo ufw allow 80/tcp      # HTTP
-sudo ufw allow 443/tcp     # HTTPS
+            <DocsCode
+              lang="bash"
+              filename="UFW (Debian / Ubuntu)"
+              code={`# Panel host
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
 
-# Node server - outbound to panel HTTPS; game ports inbound for players
-sudo ufw allow out to PANEL_IP port 443
-sudo ufw allow 25565:25600/tcp   # Game ports`} />
-            </div>
+# Proxy host (public player entry)
+sudo ufw allow 25565/tcp
 
-            {/* firewalld */}
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">firewalld (CentOS/RHEL)</h4>
-                              <DocsCode lang="bash" code={`# Panel server
-firewall-cmd --permanent --add-service=http
-firewall-cmd --permanent --add-service=https
+# Backend game node (allow backends ONLY from proxy IP)
+sudo ufw allow from 203.0.113.20 to any port 25566:25650 proto tcp
+# Optional SFTP (only if AELION_SFTP_ENABLED=true)
+# sudo ufw allow 2222/tcp`}
+            />
+            <DocsCode
+              lang="bash"
+              filename="firewalld (RHEL / Rocky / AlmaLinux)"
+              code={`# Panel host
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --permanent --add-service=https
+sudo firewall-cmd --reload
 
-# Node server
-firewall-cmd --permanent --add-port=25565-25600/tcp
-firewall-cmd --reload`} />
-            </div>
-          </div>
-        </DocsCardContent>
-      </DocsCard>
-
-      {/* Reverse Proxy */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <div className="flex items-center gap-2">
-            <Server strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">Reverse Proxy Setup</DocsCardTitle>
-          </div>
-          <DocsCardDescription>Recommended for production deployments</DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <p className="text-[var(--ae-text-primary)]">
-            A reverse proxy handles SSL termination, load balancing, and provides an additional 
-            security layer between users and your application. In production, use <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">https://panel.example.com/rpc</code> for daemon connections; the repo&apos;s <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">docker/Caddyfile</code> is the routing source of truth.
-          </p>
-
-          {/* Nginx */}
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <div className="flex items-center gap-2 mb-3">
-              <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-status-live)] border-[var(--ae-border-subtle)]">Recommended</Tag>
-              <span className="font-semibold text-[var(--ae-text-primary)]">Nginx Configuration</span>
-            </div>
-                          <DocsCode lang="nginx" code={/* nosemgrep: javascript.lang.correctness.missing-template-string-indicator.missing-template-string-indicator */ `server {
-    listen 80;
-    listen 443 ssl http2;
-    server_name panel.example.com;
-
-    ssl_certificate /etc/ssl/certs/panel.crt;
-    ssl_certificate_key /etc/ssl/private/panel.key;
-
-    # Connect-RPC (panel streams + daemon sessions) needs HTTP/2 to the panel.
-    location /rpc/ {
-        grpc_pass grpc://127.0.0.1:80;
-        grpc_set_header Host $host;
-        grpc_set_header X-Real-IP $remote_addr;
-        grpc_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        grpc_set_header X-Forwarded-Proto $scheme;
-    }
-
-    location / {
-        proxy_pass http://127.0.0.1:80;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_cache_bypass $http_upgrade;
-    }
-}`} />
-          </div>
-
-          {/* Caddy */}
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <span className="font-semibold text-[var(--ae-text-primary)]">Caddy (Auto SSL)</span>
-                          <DocsCode lang="caddyfile" code={/* nosemgrep: javascript.lang.correctness.missing-template-string-indicator.missing-template-string-indicator */ `panel.example.com {
-    reverse_proxy localhost:80 {
-        transport http {
-            versions h2c
-        }
-    }
-}`} />
-          </div>
-        </DocsCardContent>
-      </DocsCard>
-
-      {/* Cloudflare Tunnel */}
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
-        <DocsCardHeader>
-          <div className="flex items-center gap-2">
-            <Cloud strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            <DocsCardTitle className="text-[var(--ae-text-secondary)]">Cloudflare Tunnel</DocsCardTitle>
-          </div>
-          <DocsCardDescription>Zero Trust access without port forwarding</DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <p className="text-[var(--ae-text-primary)]">
-            Cloudflare Tunnel creates an encrypted tunnel from your server to Cloudflare&apos;s edge, 
-            eliminating the need to expose ports to the internet.
-          </p>
-
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <CheckCircle2 strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)] mb-2" />
-              <span className="font-medium text-[var(--ae-text-primary)] block">Benefits</span>
-              <ul className="text-sm text-[var(--ae-text-secondary)] mt-1 space-y-1">
-                <li>• No open inbound ports</li>
-                <li>• Free automatic SSL</li>
-                <li>• DDoS protection</li>
-                <li>• Works behind NAT/CGNAT</li>
-              </ul>
-            </div>
-            <div className="p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <AlertTriangle strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)] mb-2" />
-              <span className="font-medium text-[var(--ae-text-primary)] block">Limitations</span>
-              <ul className="text-sm text-[var(--ae-text-secondary)] mt-1 space-y-1">
-                <li>• Web panel only (HTTP/HTTPS)</li>
-                <li>• Minecraft servers need separate solution</li>
-                <li>• Adds latency (~10-50ms)</li>
-              </ul>
-            </div>
-          </div>
-
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">Setup Steps</h4>
-            <ol className="list-decimal list-inside text-sm text-[var(--ae-text-secondary)] space-y-2">
-              <li>Install cloudflared: <code className="text-[var(--ae-text-primary)]">curl -L https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared</code></li>
-              <li>Login: <code className="text-[var(--ae-text-primary)]">cloudflared tunnel login</code></li>
-              <li>Create tunnel: <code className="text-[var(--ae-text-primary)]">cloudflared tunnel create aelion-panel</code></li>
-              <li>Point the tunnel at the panel listener (<code className="text-[var(--ae-text-primary)]">http://localhost:80</code> in production, or <code className="text-[var(--ae-text-primary)]">http://localhost:8080</code> in dev)</li>
-              <li>UI, <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/api</code>, and <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/rpc</code> share that origin - no separate daemon RPC port</li>
-              <li>Run as service: <code className="text-[var(--ae-text-primary)]">cloudflared service install</code></li>
-            </ol>
+# Backend game node (proxy-only rich rule)
+sudo firewall-cmd --permanent --add-rich-rule='
+  rule family="ipv4" source address="203.0.113.20/32"
+  port port="25566-25650" protocol="tcp" accept'
+sudo firewall-cmd --reload`}
+            />
           </div>
         </DocsCardContent>
       </DocsCard>
 
       {/* DNS Configuration */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Globe strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">DNS Configuration</DocsCardTitle>
+            <Globe strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <DocsCardTitle>DNS Records</DocsCardTitle>
           </div>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <p className="text-[var(--ae-text-primary)]">
-            Proper DNS setup enables users to connect using friendly domain names instead of IP addresses.
-          </p>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Type</th>
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Name</th>
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Value</th>
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Purpose</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <td className="py-2 px-3"><Tag tone="neutral" className="text-[var(--ae-text-secondary)]">A</Tag></td>
-                  <td className="py-2 px-3 text-[var(--ae-text-primary)]">panel</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">YOUR_IP</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Panel domain</td>
-                </tr>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <td className="py-2 px-3"><Tag tone="neutral" className="text-[var(--ae-text-secondary)]">SRV</Tag></td>
-                  <td className="py-2 px-3 text-[var(--ae-text-primary)]">_minecraft._tcp.play</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">0 5 25565 node1.example.com</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Java server</td>
-                </tr>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <td className="py-2 px-3"><Tag tone="neutral" className="text-[var(--ae-text-secondary)]">A</Tag></td>
-                  <td className="py-2 px-3 text-[var(--ae-text-primary)]">node1</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">NODE_IP</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Node domain</td>
-                </tr>
-                <tr>
-                  <td className="py-2 px-3"><Tag tone="neutral" className="text-[var(--ae-status-live)]">CNAME</Tag></td>
-                  <td className="py-2 px-3 text-[var(--ae-text-primary)]">mc</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">node1.example.com</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Friendly alias</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <div className="p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <p className="text-sm text-[var(--ae-text-secondary)]">
-              <strong className="text-[var(--ae-text-primary)]">SRV Records:</strong> Allow players to connect 
-              using <code className="text-[var(--ae-status-live)]">play.example.com</code> instead of 
-              <code className="text-[var(--ae-status-live)]">play.example.com:25565</code>
-            </p>
-          </div>
-        </DocsCardContent>
-      </DocsCard>
-
-      {/* SSL/TLS */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <div className="flex items-center gap-2">
-            <Lock strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">SSL/TLS Certificates</DocsCardTitle>
-          </div>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <h4 className="font-semibold text-[var(--ae-text-primary)] mb-2">Let&apos;s Encrypt (Free)</h4>
-                              <DocsCode lang="bash" code={`# Install certbot
-sudo apt install certbot
-
-# Standalone (stop web server first)
-certbot certonly --standalone -d panel.example.com
-
-# With Nginx
-certbot --nginx -d panel.example.com
-
-# Auto-renewal
-certbot renew --dry-run`} />
-            </div>
-
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <h4 className="font-semibold text-[var(--ae-text-primary)] mb-2">Self-Signed (Dev Only)</h4>
-                              <DocsCode lang="bash" code={`# Generate self-signed cert
-openssl req -x509 -nodes -days 365 \
-  -newkey rsa:2048 \
-  -keyout panel.key \
-  -out panel.crt \
-  -subj "/CN=panel.local"`} />
-              <p className="mt-2 flex items-center gap-1.5 text-xs text-[var(--ae-status-warn)]">
-                <AlertTriangle strokeWidth={1.5} className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Browsers will show warnings for self-signed certificates</span>
-              </p>
-            </div>
-          </div>
-        </DocsCardContent>
-      </DocsCard>
-
-      {/* Game Server Proxies */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <div className="flex items-center gap-2">
-            <Server strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">Minecraft Proxy Networks</DocsCardTitle>
-          </div>
-          <DocsCardDescription>Connect multiple servers under one domain</DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <p className="text-[var(--ae-text-primary)]">
-            Proxy software allows players to connect to a single address and be routed to different 
-            backend servers based on configuration.
-          </p>
-
-          <div className="grid gap-3 md:grid-cols-3">
-            {[
-              { name: 'Velocity', desc: 'Modern, high-performance (recommended)', color: 'emerald' },
-              { name: 'BungeeCord', desc: 'Original proxy, widely supported', color: 'amber' },
-              { name: 'Waterfall', desc: 'BungeeCord fork with improvements', color: 'blue' },
-            ].map((proxy) => (
-              <div key={proxy.name} className={`p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-${proxy.color}-500/20`}>
-                <span className={`font-medium text-${proxy.color}-400`}>{proxy.name}</span>
-                <p className="text-sm text-[var(--ae-text-secondary)] mt-1">{proxy.desc}</p>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex items-start gap-2 p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)] mt-0.5" />
-            <p className="text-sm text-[var(--ae-text-secondary)]">
-              <strong className="text-[var(--ae-status-live)]">Tip:</strong> Enable modern forwarding in Velocity 
-              for better security. Set <code className="text-[var(--ae-status-live)]">player-info-forwarding-mode = &quot;modern&quot;</code>
-            </p>
-          </div>
-        </DocsCardContent>
-      </DocsCard>
-
-      {/* Resources */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Additional Resources</DocsCardTitle>
+          <DocsCardDescription>Example zone records for panel, proxy, and node hosts</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent>
-          <div className="grid gap-3 md:grid-cols-2">
-            {[
-              { name: 'Cloudflare Tunnel Docs', url: 'https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/' },
-              { name: 'Let\'s Encrypt', url: 'https://letsencrypt.org/getting-started/' },
-              { name: 'Velocity Wiki', url: 'https://docs.papermc.io/velocity' },
-              { name: 'Nginx Docs', url: 'https://nginx.org/en/docs/' },
-            ].map((link) => (
-              <a
-                key={link.name}
-                href={link.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-2 p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)] hover:border-[var(--ae-border-control)] transition-[color,background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]"
-              >
-                <ExternalLink strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-secondary)]" />
-                <span className="text-[var(--ae-text-primary)]">{link.name}</span>
-              </a>
-            ))}
-          </div>
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead>Type</DocsTableHead>
+                <DocsTableHead>Name</DocsTableHead>
+                <DocsTableHead>Target / Value</DocsTableHead>
+                <DocsTableHead>Purpose</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {DNS_RECORDS.map((row) => (
+                <DocsTableRow key={`${row.type}-${row.name}`}>
+                  <DocsTableCell><Tag tone="mono">{row.type}</Tag></DocsTableCell>
+                  <DocsTableCell className="font-mono text-xs text-[var(--ae-text-primary)]">{row.name}</DocsTableCell>
+                  <DocsTableCell className="font-mono text-xs">{row.value}</DocsTableCell>
+                  <DocsTableCell>{row.purpose}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
         </DocsCardContent>
       </DocsCard>
     </div>
