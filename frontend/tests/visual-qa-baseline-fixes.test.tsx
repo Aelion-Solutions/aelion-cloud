@@ -199,7 +199,10 @@ describe('Visual QA baseline & Wave 3 frontend fixes', () => {
     themeState.resolvedTheme = 'light'
     const { container, rerender } = render(<OpenApiViewer />)
 
-    expect(container.firstChild).toHaveClass('border-border', 'bg-card')
+    expect(container.firstChild).toHaveClass(
+      'border-[var(--ae-border-subtle)]',
+      'bg-[var(--ae-bg-surface)]',
+    )
     expect(scalarMock.lastConfig).toMatchObject({
       darkMode: false,
       forceDarkModeState: 'light',

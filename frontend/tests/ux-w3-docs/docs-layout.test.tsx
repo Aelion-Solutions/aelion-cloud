@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { useAuthStore } from '@/stores/auth'
 
 const navState = vi.hoisted(() => ({
@@ -80,9 +80,10 @@ describe('DocsLayout', () => {
     fireEvent.change(searchInput, { target: { value: 'upgrading' } })
 
     expect(screen.queryByRole('navigation', { name: /documentation/i })).not.toBeInTheDocument()
-    expect(screen.getByRole('list', { name: /search results/i })).toBeInTheDocument()
-    expect(screen.getByText('Upgrading Aelion Cloud')).toBeInTheDocument()
-    expect(screen.getByText('Deployment')).toBeInTheDocument()
+    const resultsList = screen.getByRole('list', { name: /search results/i })
+    expect(resultsList).toBeInTheDocument()
+    expect(within(resultsList).getByText('Upgrading Aelion Cloud')).toBeInTheDocument()
+    expect(within(resultsList).getByText('Deployment')).toBeInTheDocument()
 
     const clearButton = screen.getByRole('button', { name: /clear search/i })
     fireEvent.click(clearButton)

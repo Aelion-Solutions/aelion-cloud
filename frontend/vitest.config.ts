@@ -19,7 +19,6 @@ export default defineConfig({
       exclude: [
         'src/**/*.d.ts',
         'src/**/index.ts',
-        'src/components/ui/**',
         'src/app/docs/**',
       ],
     },

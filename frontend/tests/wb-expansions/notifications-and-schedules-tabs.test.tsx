@@ -185,7 +185,7 @@ describe('F1 — Admin NotificationsTab', () => {
 
     // Delete channel
     fireEvent.click(within(channelsTable).getByRole('button', { name: 'Delete Ops Discord' }))
-    const alertDialog = await screen.findByRole('dialog')
+    const alertDialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(alertDialog).getByRole('button', { name: 'Delete' }))
     await waitFor(() => {
       expect(apiMocks.delete).toHaveBeenCalledWith('/api/notifications/channels/ch-1')
@@ -382,7 +382,7 @@ describe('F3 — Admin SchedulesTab', () => {
 
     // Delete schedule
     fireEvent.click(within(tasksTable).getByRole('button', { name: 'Delete Nightly Lobby Restart' }))
-    const confirmDialog = await screen.findByRole('dialog')
+    const confirmDialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete' }))
     await waitFor(() => {
       expect(apiMocks.delete).toHaveBeenCalledWith('/api/schedules/task-1')

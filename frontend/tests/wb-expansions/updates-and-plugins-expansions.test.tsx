@@ -396,7 +396,7 @@ describe('F7 & R3 — Plugin Updates, Pinning, Rollback, Scope & Drift Inventory
 
     // Rollback dialog -> Confirm Rollback with rolloutAffectedGroups: true
     fireEvent.click(within(catalogTable).getByRole('button', { name: 'Rollback Aelion Aero' }))
-    const rbDialog = await screen.findByRole('dialog')
+    const rbDialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(rbDialog).getByRole('button', { name: 'Confirm Rollback' }))
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith('/api/plugins/aero/rollback', {
@@ -409,7 +409,7 @@ describe('F7 & R3 — Plugin Updates, Pinning, Rollback, Scope & Drift Inventory
     const customTable = screen.getByRole('table', { name: 'Custom plugin sources' })
     const customRbBtn = within(customTable).getByRole('button', { name: 'Rollback My Plugin' })
     fireEvent.click(customRbBtn)
-    const customRbDialog = await screen.findByRole('dialog')
+    const customRbDialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(customRbDialog).getByRole('button', { name: 'Confirm Rollback' }))
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith('/api/plugins/my-plugin/rollback', {

@@ -20,7 +20,7 @@ export function AppLoader({ size = 'md', className, label }: AppLoaderProps) {
 
   return (
     <div
-      className={cn('inline-flex flex-col items-center gap-2 text-primary', className)}
+      className={cn('inline-flex flex-col items-center gap-2 text-[var(--ae-accent)]', className)}
       role="status"
       aria-label={label ?? 'Loading'}
     >
@@ -45,7 +45,7 @@ export function AppLoader({ size = 'md', className, label }: AppLoaderProps) {
           />
         ))}
       </div>
-      {label ? <span className="text-sm text-muted-foreground">{label}</span> : null}
+      {label ? <span className="text-[0.875rem] text-[var(--ae-text-muted)]">{label}</span> : null}
     </div>
   )
 }

@@ -34,10 +34,6 @@ const monacoMockState = vi.hoisted(() => ({
   savedCommandCallback: undefined as (() => void) | undefined,
 }))
 
-vi.mock('@/components/ui/sonner', () => ({
-  Toaster: () => null,
-}))
-
 vi.mock('@monaco-editor/react', () => ({
   default: ({
     beforeMount,
@@ -154,16 +150,17 @@ describe('Core shared components (BrandingStyles, DynamicHead, DevConsoleEasterE
       'Cloud control plane',
     )
 
-    // Flip isReady to true -> applies CSS variables and customCss
+    // Flip isReady to true -> applies Vantage --ae-* CSS variable overrides and customCss
     act(() => {
       useRuntimeSettingsStore.setState({ isReady: true })
     })
     rerender(<BrandingStyles />)
-    expect(document.documentElement.style.getPropertyValue('--primary')).toContain('oklch(')
-    expect(document.documentElement.style.getPropertyValue('--accent')).toContain('oklch(')
-    expect(document.documentElement.style.getPropertyValue('--success')).toContain('oklch(')
-    expect(document.documentElement.style.getPropertyValue('--warning')).toContain('oklch(')
-    expect(document.documentElement.style.getPropertyValue('--destructive')).toContain('oklch(')
+    const brandCss = document.getElementById('aelion-vantage-branding')?.textContent ?? ''
+    expect(brandCss).toContain('--ae-action-primary-bg:')
+    expect(brandCss).toContain('--ae-accent:')
+    expect(brandCss).toContain('--ae-status-live:')
+    expect(brandCss).toContain('--ae-status-warn:')
+    expect(brandCss).toContain('--ae-status-fault:')
     expect(document.getElementById('aelion-custom-css')?.textContent).toBe('.custom-rule { color: red; }')
 
     // Clearing customCss removes style element

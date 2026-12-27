@@ -97,31 +97,33 @@ export function tokenizeUrl(raw: string): UrlToken[] {
 function tokenClass(kind: UrlToken['kind']): string {
   switch (kind) {
     case 'scheme':
-      return 'docs-url__scheme'
+      return 'text-[var(--ae-status-live)]'
     case 'sep':
-      return 'docs-url__sep'
+      return 'text-[var(--ae-text-muted)]'
     case 'host':
-      return 'docs-url__host'
+      return 'font-medium text-[var(--ae-text-primary)]'
     case 'port':
-      return 'docs-url__port'
+      return 'text-[var(--ae-status-warn)]'
     case 'path':
-      return 'docs-url__path'
     case 'query':
-      return 'docs-url__query'
+      return 'text-[var(--ae-text-muted)]'
     default:
-      return 'docs-url__plain'
+      return 'text-[var(--ae-text-secondary)]'
   }
 }
 
-/** Highlighted URL sample for docs (scheme / host / port / path). */
+/** Highlighted URL sample for docs (scheme / host / port / path) using Vantage tokens. */
 export function DocsUrl({ children, variant = 'block', className }: DocsUrlProps) {
   const tokens = tokenizeUrl(children)
 
   return (
     <code
+      data-slot="docs-url"
       className={cn(
-        'docs-url',
-        variant === 'block' ? 'docs-url--block' : 'docs-url--inline',
+        'font-mono text-[0.8125rem] leading-relaxed break-all',
+        variant === 'block'
+          ? 'mt-2 block rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] px-3 py-2'
+          : 'inline rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5',
         className,
       )}
     >

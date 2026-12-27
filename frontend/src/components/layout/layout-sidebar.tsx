@@ -28,17 +28,17 @@ import {
   mobileDockNavigation,
   mobileSheetNavigation,
 } from '@/components/layout/navigation-config'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
+  ActionButton,
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import {
-  ActionButton,
   HorizonBar,
   MobileDock,
   MobileNavSheet,

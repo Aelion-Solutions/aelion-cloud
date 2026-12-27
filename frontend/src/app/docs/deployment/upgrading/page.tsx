@@ -1,8 +1,7 @@
+import { DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle, DocsCode } from '@/components/docs'
+import { Tag } from '@/ui'
 import { Metadata } from 'next'
 import Link from 'next/link'
-import { DocsCode } from '@/components/docs'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import {
   ArrowUpCircle,
   Database,
@@ -25,30 +24,30 @@ export default function UpgradingPage() {
     <div className="space-y-8">
       <div>
         <div className="flex items-center gap-3 mb-2">
-          <ArrowUpCircle className="h-8 w-8 text-muted-foreground" />
-          <h1 className="text-3xl font-bold text-foreground">Upgrading Aelion Cloud</h1>
+          <ArrowUpCircle strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
+          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Upgrading Aelion Cloud</h1>
         </div>
-        <p className="text-muted-foreground">
+        <p className="text-[var(--ae-text-secondary)]">
           Verified upgrade procedures for bare-metal binaries, the official installer script, and Docker Compose stacks
         </p>
       </div>
 
       {/* Pre-upgrade PostgreSQL Backup */}
-      <Card className="bg-muted/60 border-border">
-        <CardHeader>
+      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+        <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Database className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-            <CardTitle className="text-amber-600 dark:text-amber-400">1. Back Up PostgreSQL Before Upgrading</CardTitle>
+            <Database strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" />
+            <DocsCardTitle className="text-[var(--ae-status-warn)]">1. Back Up PostgreSQL Before Upgrading</DocsCardTitle>
           </div>
-          <CardDescription>
+          <DocsCardDescription>
             Always take a database snapshot before upgrading aelion-panel
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-sm text-foreground/90">
-            <code className="bg-muted text-foreground px-1 rounded">aelion-panel</code> applies Goose SQL and River queue migrations automatically at startup.
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <p className="text-sm text-[var(--ae-text-primary)]">
+            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">aelion-panel</code> applies Goose SQL and River queue migrations automatically at startup.
             Binary rollbacks restore the previous executable, but schema migrations are forward-only — keep a fresh{' '}
-            <code className="bg-muted text-foreground px-1 rounded">pg_dump</code> archive so you can downgrade cleanly if needed.
+            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">pg_dump</code> archive so you can downgrade cleanly if needed.
           </p>
           <DocsCode
             lang="bash"
@@ -67,94 +66,94 @@ docker compose -f docker/docker-compose.prod.yml exec -T postgres \
   pg_dump -U aelion -d aelion --format=custom \
   > "aelion-db-$(date +%Y%m%d-%H%M%S).dump"`}
           />
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Release Channels & Cryptographic Verification */}
-      <Card className="border-border bg-card">
-        <CardHeader>
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-            <CardTitle className="text-foreground">2. Release Channels &amp; Signature Verification</CardTitle>
+            <ShieldCheck strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" />
+            <DocsCardTitle className="text-[var(--ae-text-primary)]">2. Release Channels &amp; Signature Verification</DocsCardTitle>
           </div>
-          <CardDescription>How Aelion Cloud verifies release integrity</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+          <DocsCardDescription>How Aelion Cloud verifies release integrity</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border">
-                  <th className="text-left py-2 px-3 text-muted-foreground">Channel</th>
-                  <th className="text-left py-2 px-3 text-muted-foreground">Tag Pattern</th>
-                  <th className="text-left py-2 px-3 text-muted-foreground">Docker Tag</th>
-                  <th className="text-left py-2 px-3 text-muted-foreground">Recommended For</th>
+                <tr className="border-b border-[var(--ae-border-subtle)]">
+                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Channel</th>
+                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Tag Pattern</th>
+                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Docker Tag</th>
+                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Recommended For</th>
                 </tr>
               </thead>
               <tbody>
-                <tr className="border-b border-border/60">
-                  <td className="py-2 px-3 font-mono text-foreground">stable</td>
-                  <td className="py-2 px-3 font-mono text-foreground/90">vX.Y.Z</td>
-                  <td className="py-2 px-3 font-mono text-foreground/90">latest / X.Y.Z</td>
-                  <td className="py-2 px-3 text-muted-foreground">Production hosts</td>
+                <tr className="border-b border-[var(--ae-border-subtle)]">
+                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">stable</td>
+                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">vX.Y.Z</td>
+                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">latest / X.Y.Z</td>
+                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Production hosts</td>
                 </tr>
-                <tr className="border-b border-border/60">
-                  <td className="py-2 px-3 font-mono text-foreground">rc</td>
-                  <td className="py-2 px-3 font-mono text-foreground/90">vX.Y.Z-rc.N</td>
-                  <td className="py-2 px-3 font-mono text-foreground/90">rc</td>
-                  <td className="py-2 px-3 text-muted-foreground">Staging / pre-release testing</td>
+                <tr className="border-b border-[var(--ae-border-subtle)]">
+                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">rc</td>
+                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">vX.Y.Z-rc.N</td>
+                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">rc</td>
+                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Staging / pre-release testing</td>
                 </tr>
                 <tr>
-                  <td className="py-2 px-3 font-mono text-foreground">nightly</td>
-                  <td className="py-2 px-3 font-mono text-foreground/90">vX.Y.Z-nightly.N</td>
-                  <td className="py-2 px-3 font-mono text-foreground/90">nightly</td>
-                  <td className="py-2 px-3 text-muted-foreground">Development / early adopters</td>
+                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">nightly</td>
+                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">vX.Y.Z-nightly.N</td>
+                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">nightly</td>
+                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Development / early adopters</td>
                 </tr>
               </tbody>
             </table>
           </div>
 
-          <ul className="space-y-2 text-sm text-muted-foreground">
+          <ul className="space-y-2 text-sm text-[var(--ae-text-secondary)]">
             <li className="flex items-start gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
+              <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)] mt-0.5 shrink-0" />
               <span>
-                Every release ships <code className="bg-muted text-foreground px-1 rounded">SHA256SUMS</code>, an Ed25519 signature{' '}
-                <code className="bg-muted text-foreground px-1 rounded">SHA256SUMS.sig</code>, and GitHub SLSA build provenance attestations.
+                Every release ships <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">SHA256SUMS</code>, an Ed25519 signature{' '}
+                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">SHA256SUMS.sig</code>, and GitHub SLSA build provenance attestations.
               </span>
             </li>
             <li className="flex items-start gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
+              <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)] mt-0.5 shrink-0" />
               <span>
                 The built-in upgrader fails closed on missing or invalid Ed25519 signatures unless{' '}
-                <code className="bg-muted text-foreground px-1 rounded">--allow-unsigned</code> is explicitly passed, and always enforces SHA256 checksums.
+                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">--allow-unsigned</code> is explicitly passed, and always enforces SHA256 checksums.
               </span>
             </li>
             <li className="flex items-start gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
+              <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)] mt-0.5 shrink-0" />
               <span>
-                Administrators with <code className="bg-muted text-foreground px-1 rounded">settings.read</code> can query{' '}
-                <code className="bg-muted text-foreground px-1 rounded">GET /api/system/update-status</code> for a read-only, 1-hour cached update check (never auto-mutates).
+                Administrators with <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">settings.read</code> can query{' '}
+                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">GET /api/system/update-status</code> for a read-only, 1-hour cached update check (never auto-mutates).
               </span>
             </li>
           </ul>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Bare-Metal Built-in Self-Upgrade */}
-      <Card className="border-border bg-card">
-        <CardHeader>
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Terminal className="h-5 w-5 text-muted-foreground" />
-            <CardTitle className="text-foreground">3. Bare-Metal Upgrade (Built-in CLI)</CardTitle>
+            <Terminal strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            <DocsCardTitle className="text-[var(--ae-text-primary)]">3. Bare-Metal Upgrade (Built-in CLI)</DocsCardTitle>
           </div>
-          <CardDescription>
+          <DocsCardDescription>
             Atomic binary replacement with SELinux restorecon and automatic health-check rollback
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-6">
           <div className="space-y-3">
             <div className="flex items-center gap-2">
-              <Badge className="bg-muted text-emerald-600 dark:text-emerald-400 border-border">Panel</Badge>
-              <h4 className="font-semibold text-foreground">Upgrading aelion-panel</h4>
+              <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-status-live)] border-[var(--ae-border-subtle)]">Panel</Tag>
+              <h4 className="font-semibold text-[var(--ae-text-primary)]">Upgrading aelion-panel</h4>
             </div>
             <DocsCode
               lang="bash"
@@ -174,14 +173,14 @@ sudo /opt/aelion/bin/aelion-panel upgrade --version v0.8.0 --health-url http://1
 
           <div className="space-y-3">
             <div className="flex items-center gap-2">
-              <Badge className="bg-muted text-sky-600 dark:text-sky-400 border-border">Daemon</Badge>
-              <h4 className="font-semibold text-foreground">Upgrading aelion-daemon &amp; daemonctl</h4>
+              <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-status-active)] border-[var(--ae-border-subtle)]">Daemon</Tag>
+              <h4 className="font-semibold text-[var(--ae-text-primary)]">Upgrading aelion-daemon &amp; daemonctl</h4>
             </div>
-            <p className="text-sm text-muted-foreground">
-              <code className="bg-muted text-foreground px-1 rounded">daemonctl upgrade</code> replaces both{' '}
-              <code className="bg-muted text-foreground px-1 rounded">aelion-daemon</code> and{' '}
-              <code className="bg-muted text-foreground px-1 rounded">daemonctl</code> atomically from the signed{' '}
-              <code className="bg-muted text-foreground px-1 rounded">aelion-daemon</code> release archive and rolls both back if health verification fails.
+            <p className="text-sm text-[var(--ae-text-secondary)]">
+              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">daemonctl upgrade</code> replaces both{' '}
+              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">aelion-daemon</code> and{' '}
+              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">daemonctl</code> atomically from the signed{' '}
+              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">aelion-daemon</code> release archive and rolls both back if health verification fails.
             </p>
             <DocsCode
               lang="bash"
@@ -195,27 +194,27 @@ sudo /opt/aelion/bin/daemonctl upgrade --channel stable
 sudo /opt/aelion/bin/daemonctl upgrade --channel rc --no-restart`}
             />
           </div>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Remote Fleet Updates via Panel UI & API */}
-      <Card className="border-border bg-card">
-        <CardHeader>
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <ArrowUpCircle className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-            <CardTitle className="text-foreground">4. Remote Fleet Updates (Panel UI &amp; API)</CardTitle>
+            <ArrowUpCircle strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" />
+            <DocsCardTitle className="text-[var(--ae-text-primary)]">4. Remote Fleet Updates (Panel UI &amp; API)</DocsCardTitle>
           </div>
-          <CardDescription>
+          <DocsCardDescription>
             Check versions and trigger signed panel and node daemon upgrades directly from Admin → Updates
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Superadmins with <code className="bg-muted text-foreground px-1 rounded">system.update</code>{' '}
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <p className="text-sm text-[var(--ae-text-secondary)]">
+            Superadmins with <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">system.update</code>{' '}
             can orchestrate fleet-wide updates without SSH access. Navigate to{' '}
-            <strong className="text-foreground">Admin → Updates</strong> to view current vs. latest
+            <strong className="text-[var(--ae-text-primary)]">Admin → Updates</strong> to view current vs. latest
             versions across the panel and every connected node, dry-run releases, or trigger node
-            updates with optional automatic cordon-and-drain (<code className="bg-muted text-foreground px-1 rounded">drainFirst: true</code>).
+            updates with optional automatic cordon-and-drain (<code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">drainFirst: true</code>).
           </p>
           <DocsCode
             lang="bash"
@@ -233,18 +232,18 @@ curl -X POST -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/js
   -d '{"channel":"stable","drainFirst":true}' \\
   "https://panel.example.com/api/nodes/<node-id>/update"`}
           />
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Official install.sh Script */}
-      <Card className="border-border bg-card">
-        <CardHeader>
-          <CardTitle className="text-foreground">5. Official Installer &amp; Upgrader Script (install.sh)</CardTitle>
-          <CardDescription>
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
+          <DocsCardTitle className="text-[var(--ae-text-primary)]">5. Official Installer &amp; Upgrader Script (install.sh)</DocsCardTitle>
+          <DocsCardDescription>
             Automated installation and upgrades on Linux hosts (including Rocky Linux / RHEL with SELinux)
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
           <DocsCode
             lang="bash"
             code={`# Download and inspect the script first
@@ -260,10 +259,10 @@ sudo ./install.sh --component daemon --channel stable --upgrade --pubkey "<RELEA
 # Upgrade both components on an all-in-one host to a pinned tag
 sudo ./install.sh --component all --version v0.8.0 --upgrade --pubkey "<RELEASE_PUBLIC_KEY_BASE64>"`}
           />
-          <div className="p-3 rounded-lg bg-muted/50 border border-border text-sm text-muted-foreground">
-            <strong className="text-foreground">SELinux hosts (Rocky Linux / RHEL / Fedora):</strong>{' '}
-            Both the Go upgrader and <code className="bg-muted text-foreground px-1 rounded">install.sh</code> run{' '}
-            <code className="bg-muted text-foreground px-1 rounded">restorecon -F</code> after replacing binaries.
+          <div className="p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)] text-sm text-[var(--ae-text-secondary)]">
+            <strong className="text-[var(--ae-text-primary)]">SELinux hosts (Rocky Linux / RHEL / Fedora):</strong>{' '}
+            Both the Go upgrader and <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">install.sh</code> run{' '}
+            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">restorecon -F</code> after replacing binaries.
             On first-time setup, register the persistent file context once:
             <div className="mt-2">
               <DocsCode
@@ -273,25 +272,25 @@ sudo restorecon -Rv /opt/aelion/bin`}
               />
             </div>
           </div>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Docker Upgrade & Cosign / Attestation Verification */}
-      <Card className="border-border bg-card">
-        <CardHeader>
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Container className="h-5 w-5 text-muted-foreground" />
-            <CardTitle className="text-foreground">6. Docker Compose Upgrade &amp; Provenance Verification</CardTitle>
+            <Container strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            <DocsCardTitle className="text-[var(--ae-text-primary)]">6. Docker Compose Upgrade &amp; Provenance Verification</DocsCardTitle>
           </div>
-          <CardDescription>
+          <DocsCardDescription>
             Verify published GHCR image provenance with Sigstore / Cosign or GitHub CLI before pulling
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-sm text-muted-foreground">
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <p className="text-sm text-[var(--ae-text-secondary)]">
             Official images published to{' '}
-            <code className="bg-muted text-foreground px-1 rounded">ghcr.io/aelion-solutions/aelion-cloud/panel</code> and{' '}
-            <code className="bg-muted text-foreground px-1 rounded">ghcr.io/aelion-solutions/aelion-cloud/daemon</code> include
+            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">ghcr.io/aelion-solutions/aelion-cloud/panel</code> and{' '}
+            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">ghcr.io/aelion-solutions/aelion-cloud/daemon</code> include
             SLSA provenance and SBOM attestations.
           </p>
           <DocsCode
@@ -317,27 +316,27 @@ docker compose -f docker/docker-compose.prod.yml up -d
 curl -fsS http://127.0.0.1/api/health
 docker compose -f docker/docker-compose.prod.yml ps`}
           />
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Manual Rollback */}
-      <Card className="bg-muted/60 border-border">
-        <CardHeader>
+      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+        <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <RotateCcw className="h-5 w-5 text-foreground/90" />
-            <CardTitle className="text-foreground">7. Manual Rollback</CardTitle>
+            <RotateCcw strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-primary)]" />
+            <DocsCardTitle className="text-[var(--ae-text-primary)]">7. Manual Rollback</DocsCardTitle>
           </div>
-          <CardDescription>
+          <DocsCardDescription>
             Restore the preserved .bak binary and PostgreSQL dump if you ever need to downgrade manually
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-start gap-2 p-3 rounded-lg bg-muted/60 border border-border text-sm text-muted-foreground">
-            <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <div className="flex items-start gap-2 p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)] text-sm text-[var(--ae-text-secondary)]">
+            <AlertTriangle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)] mt-0.5 shrink-0" />
             <span>
               If an upgrade fails its 15-second post-restart health check, both{' '}
-              <code className="bg-muted text-foreground px-1 rounded">aelion-panel upgrade</code> and{' '}
-              <code className="bg-muted text-foreground px-1 rounded">daemonctl upgrade</code> roll back automatically.
+              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">aelion-panel upgrade</code> and{' '}
+              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">daemonctl upgrade</code> roll back automatically.
               Use the commands below only for manual downgrades after a successful start.
             </span>
           </div>
@@ -354,22 +353,22 @@ pg_restore --clean --if-exists --no-owner --dbname="$DATABASE_URL" "$BACKUP_FILE
 sudo systemctl start aelion-panel
 curl -fsS http://127.0.0.1/api/health`}
           />
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Navigation Footer */}
-      <Card className="bg-muted/60 border-border">
-        <CardContent className="pt-6">
+      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+        <DocsCardContent className="pt-6">
           <div className="flex items-center justify-between">
-            <Link href="/docs/deployment" className="flex items-center gap-1 text-muted-foreground hover:text-foreground text-sm">
-              <ArrowLeft className="h-4 w-4" /> Deployment overview
+            <Link href="/docs/deployment" className="flex items-center gap-1 text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] text-sm">
+              <ArrowLeft strokeWidth={1.5} className="h-4 w-4" /> Deployment overview
             </Link>
-            <Link href="/docs/deployment/docker" className="text-muted-foreground hover:text-foreground text-sm">
+            <Link href="/docs/deployment/docker" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] text-sm">
               Docker deployment guide
             </Link>
           </div>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
     </div>
   )
 }

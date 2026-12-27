@@ -1,8 +1,7 @@
+import { DocsAlert, DocsAlertDescription, DocsAlertTitle, DocsCard, DocsCardContent } from '@/components/docs'
+import { ActionButton } from '@/ui'
 import { Metadata } from 'next'
 import Link from 'next/link'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Card, CardContent } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
 import { 
   User,
   AlertTriangle,
@@ -11,6 +10,7 @@ import {
   ArrowRight,
   Shield,
   Key,
+  Check,
   Copy
 } from 'lucide-react'
 
@@ -21,166 +21,170 @@ export const metadata: Metadata = {
 
 export default function AdminAccountPage() {
   return (
-    <div className="docs-page">
-      <nav className="docs-breadcrumb" aria-label="Breadcrumb">
+    <div className="flex flex-col gap-8">
+      <nav className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-[var(--ae-text-muted)] [&_a]:transition-[color] [&_a]:hover:text-[var(--ae-text-primary)] [&_[aria-current='page']]:font-medium [&_[aria-current='page']]:text-[var(--ae-text-primary)]" aria-label="Breadcrumb">
         <Link href="/docs/setup">Setup Guide</Link>
         <span>/</span>
         <span aria-current="page">Admin Account</span>
       </nav>
 
-      <header className="docs-page-header">
-        <div className="docs-page-header__icon" aria-hidden>
-          <User className="text-muted-foreground" />
+      <header className="flex items-center gap-3">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)]" aria-hidden>
+          <User strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" />
         </div>
-        <div className="docs-page-header__text">
+        <div className="flex min-w-0 flex-col gap-1 [&_h1]:text-[1.5rem] [&_h1]:font-medium [&_h1]:leading-tight [&_h1]:tracking-[-0.015em] [&_h1]:text-[var(--ae-text-primary)] [&_p]:text-[0.875rem] [&_p]:text-[var(--ae-text-secondary)]">
           <h1>Admin Account</h1>
           <p>Create your administrator account</p>
         </div>
       </header>
 
-      <p className="docs-lead">
+      <p className="text-[1rem] leading-relaxed text-[var(--ae-text-secondary)]">
         The admin account is the first user account created during setup. This account has full 
         administrative privileges and cannot be deleted.
       </p>
 
-      <div className="docs-body">
-        <h2 className="docs-section__title">Required Fields</h2>
+      <div className="flex flex-col gap-6">
+        <h2 className="text-[1.125rem] font-medium leading-tight text-[var(--ae-text-primary)]">Required Fields</h2>
         
-        <Card className="border-border bg-card">
-          <CardContent className="p-4 space-y-4">
+        <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+          <DocsCardContent className="p-4 space-y-4">
             <div>
-              <h3 className="font-medium text-foreground flex items-center gap-2">
-                <User className="h-4 w-4 text-muted-foreground" />
+              <h3 className="font-medium text-[var(--ae-text-primary)] flex items-center gap-2">
+                <User strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-secondary)]" />
                 Username
               </h3>
-              <p className="text-sm text-muted-foreground mt-1">
-                The username you&apos;ll use to log in. Default is <code className="bg-muted text-foreground px-2 py-0.5 rounded">admin</code>.
+              <p className="text-sm text-[var(--ae-text-secondary)] mt-1">
+                The username you&apos;ll use to log in. Default is <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-2 py-0.5 rounded">admin</code>.
                 Choose something memorable but not easily guessable.
               </p>
             </div>
-          </CardContent>
-        </Card>
+          </DocsCardContent>
+        </DocsCard>
 
-        <Card className="border-border bg-card">
-          <CardContent className="p-4 space-y-4">
+        <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+          <DocsCardContent className="p-4 space-y-4">
             <div>
-              <h3 className="font-medium text-foreground flex items-center gap-2">
-                <span className="text-muted-foreground">@</span>
+              <h3 className="font-medium text-[var(--ae-text-primary)] flex items-center gap-2">
+                <span className="text-[var(--ae-text-secondary)]">@</span>
                 Email Address
               </h3>
-              <p className="text-sm text-muted-foreground mt-1">
+              <p className="text-sm text-[var(--ae-text-secondary)] mt-1">
                 A valid email address for account recovery and notifications. 
                 This will also be used for any email-based features in the future.
               </p>
             </div>
-          </CardContent>
-        </Card>
+          </DocsCardContent>
+        </DocsCard>
 
-        <h2 className="docs-section__title">Password Options</h2>
+        <h2 className="text-[1.125rem] font-medium leading-tight text-[var(--ae-text-primary)]">Password Options</h2>
         
-        <p className="text-foreground/90">
+        <p className="text-[var(--ae-text-primary)]">
           You have two options for setting your admin password:
         </p>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <Card className="border-border bg-card">
-            <CardContent className="p-4">
+          <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+            <DocsCardContent className="p-4">
               <div className="flex items-center gap-2 mb-2">
-                <Key className="h-5 w-5 text-muted-foreground" />
-                <h3 className="font-medium text-foreground">Auto-Generated (Recommended)</h3>
+                <Key strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+                <h3 className="font-medium text-[var(--ae-text-primary)]">Auto-Generated (Recommended)</h3>
               </div>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-[var(--ae-text-secondary)]">
                 Let the system generate a strong, random password for you. 
                 The password will be displayed on the completion screen for you to copy.
               </p>
-              <div className="mt-3 p-2 rounded bg-muted/60 border border-border">
-                <p className="text-xs text-foreground">
-                  ✓ Cryptographically secure
+              <div className="mt-3 space-y-1 rounded bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)] p-2">
+                <p className="flex items-center gap-1.5 text-xs text-[var(--ae-text-primary)]">
+                  <Check strokeWidth={1.5} className="h-3.5 w-3.5 shrink-0 text-[var(--ae-status-live)]" aria-hidden="true" />
+                  <span>Cryptographically secure</span>
                 </p>
-                <p className="text-xs text-foreground">
-                  ✓ Long and random
+                <p className="flex items-center gap-1.5 text-xs text-[var(--ae-text-primary)]">
+                  <Check strokeWidth={1.5} className="h-3.5 w-3.5 shrink-0 text-[var(--ae-status-live)]" aria-hidden="true" />
+                  <span>Long and random</span>
                 </p>
               </div>
-            </CardContent>
-          </Card>
+            </DocsCardContent>
+          </DocsCard>
 
-          <Card className="border-border bg-card">
-            <CardContent className="p-4">
+          <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+            <DocsCardContent className="p-4">
               <div className="flex items-center gap-2 mb-2">
-                <Shield className="h-5 w-5 text-foreground/90" />
-                <h3 className="font-medium text-foreground">Custom Password</h3>
+                <Shield strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-primary)]" />
+                <h3 className="font-medium text-[var(--ae-text-primary)]">Custom Password</h3>
               </div>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-[var(--ae-text-secondary)]">
                 Set your own password. Must be at least 8 characters long.
                 You&apos;ll need to confirm the password.
               </p>
-              <div className="mt-3 p-2 rounded bg-muted/60 border border-border">
-                <p className="text-xs text-foreground/90">
-                  ⚠ Choose a strong password
+              <div className="mt-3 space-y-1 rounded bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)] p-2">
+                <p className="flex items-center gap-1.5 text-xs text-[var(--ae-text-primary)]">
+                  <AlertTriangle strokeWidth={1.5} className="h-3.5 w-3.5 shrink-0 text-[var(--ae-status-warn)]" aria-hidden="true" />
+                  <span>Choose a strong password</span>
                 </p>
-                <p className="text-xs text-foreground/90">
-                  ⚠ Don&apos;t reuse passwords
+                <p className="flex items-center gap-1.5 text-xs text-[var(--ae-text-primary)]">
+                  <AlertTriangle strokeWidth={1.5} className="h-3.5 w-3.5 shrink-0 text-[var(--ae-status-warn)]" aria-hidden="true" />
+                  <span>Don&apos;t reuse passwords</span>
                 </p>
               </div>
-            </CardContent>
-          </Card>
+            </DocsCardContent>
+          </DocsCard>
         </div>
 
-        <Alert className="bg-muted/60 border-border mt-6">
-          <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-          <AlertTitle className="text-amber-600 dark:text-amber-400">Important</AlertTitle>
-          <AlertDescription className="text-muted-foreground">
+        <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)] mt-6">
+          <AlertTriangle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
+          <DocsAlertTitle className="text-[var(--ae-status-warn)]">Important</DocsAlertTitle>
+          <DocsAlertDescription className="text-[var(--ae-text-secondary)]">
             <p>
               <strong>Save your password immediately!</strong> The auto-generated password is only shown once 
               on the completion screen. If you lose it, you&apos;ll need to reset the database or use the 
               password recovery feature (if email is configured).
             </p>
-          </AlertDescription>
-        </Alert>
+          </DocsAlertDescription>
+        </DocsAlert>
 
-        <h2 className="docs-section__title">After Setup</h2>
+        <h2 className="text-[1.125rem] font-medium leading-tight text-[var(--ae-text-primary)]">After Setup</h2>
         
-        <Card className="border-border bg-card">
-          <CardContent className="p-4">
+        <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+          <DocsCardContent className="p-4">
             <div className="flex items-start gap-3">
-              <Copy className="h-5 w-5 text-muted-foreground mt-0.5" />
+              <Copy strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)] mt-0.5" />
               <div>
-                <h3 className="font-medium text-foreground">Copy Your Credentials</h3>
-                <p className="text-sm text-muted-foreground mt-1">
+                <h3 className="font-medium text-[var(--ae-text-primary)]">Copy Your Credentials</h3>
+                <p className="text-sm text-[var(--ae-text-secondary)] mt-1">
                   On the completion screen, you&apos;ll see your username and password. 
                   Use the copy buttons to save them to a secure location like a password manager.
                 </p>
               </div>
             </div>
-          </CardContent>
-        </Card>
+          </DocsCardContent>
+        </DocsCard>
 
-        <Alert className="bg-muted/60 border-border">
-          <Lightbulb className="h-4 w-4 text-foreground/90" />
-          <AlertTitle className="text-foreground">Best Practices</AlertTitle>
-          <AlertDescription className="text-muted-foreground">
+        <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+          <Lightbulb strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-primary)]" />
+          <DocsAlertTitle className="text-[var(--ae-text-primary)]">Best Practices</DocsAlertTitle>
+          <DocsAlertDescription className="text-[var(--ae-text-secondary)]">
             <ul className="mt-2 space-y-1">
               <li>• Use a password manager to store your credentials</li>
               <li>• Create additional admin accounts as backup</li>
               <li>• Consider setting up 2FA after initial login (if available)</li>
               <li>• Don&apos;t share admin credentials - create separate accounts for each administrator</li>
             </ul>
-          </AlertDescription>
-        </Alert>
+          </DocsAlertDescription>
+        </DocsAlert>
       </div>
 
-      <div className="docs-pager">
+      <div className="flex flex-col gap-8r">
         <Link href="/docs/setup">
-          <Button variant="ghost" className="text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="h-4 w-4 mr-2" />
+          <ActionButton variant="ghost" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]">
+            <ArrowLeft strokeWidth={1.5} className="h-4 w-4 mr-2" />
             Setup Overview
-          </Button>
+          </ActionButton>
         </Link>
         <Link href="/docs/setup/branding">
-          <Button variant="ghost" className="text-muted-foreground hover:text-foreground">
+          <ActionButton variant="ghost" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]">
             Branding
-            <ArrowRight className="h-4 w-4 ml-2" />
-          </Button>
+            <ArrowRight strokeWidth={1.5} className="h-4 w-4 ml-2" />
+          </ActionButton>
         </Link>
       </div>
     </div>

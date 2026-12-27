@@ -96,6 +96,8 @@ const noBoldHeadings = {
   },
 };
 
+const UPPERCASE_PROSE_REGEX = /\buppercase\s+(?:letter|letters|character|characters)\b/i;
+
 const noUppercaseTracked = {
   meta: {
     type: 'problem',
@@ -110,6 +112,7 @@ const noUppercaseTracked = {
   },
   create(context) {
     return inspectStringNodes(context, (node, value) => {
+      if (UPPERCASE_PROSE_REGEX.test(value)) return;
       if (extractUtilityTokens(value).some((t) => UPPERCASE_OR_TRACKING_TOKEN_REGEX.test(t.base))) {
         context.report({ node, messageId: 'avoidUppercaseTracked' });
       }

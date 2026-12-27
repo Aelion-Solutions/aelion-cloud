@@ -1,8 +1,7 @@
+import { DocsAlert, DocsAlertDescription, DocsAlertTitle, DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle } from '@/components/docs'
+import { Tag } from '@/ui'
 import { Metadata } from 'next'
 import Link from 'next/link'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Cpu, Server, Box, Cloud, Layers, AlertCircle, ArrowRight } from 'lucide-react'
 
 export const metadata: Metadata = {
@@ -42,61 +41,61 @@ export default function HypervisorsPage() {
     <div className="space-y-8">
       <div>
         <div className="flex items-center gap-3 mb-2">
-          <Cpu className="h-8 w-8 text-amber-600 dark:text-amber-400" />
-          <h1 className="text-3xl font-bold text-foreground">Hypervisors (Planned)</h1>
-          <Badge className="bg-muted text-amber-600 dark:text-amber-400 border-border">Not available</Badge>
+          <Cpu strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-status-warn)]" />
+          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Hypervisors (Planned)</h1>
+          <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-status-warn)] border-[var(--ae-border-subtle)]">Not available</Tag>
         </div>
-        <p className="text-muted-foreground">
+        <p className="text-[var(--ae-text-secondary)]">
           Hypervisor and infrastructure add-ons are planned, but no hypervisor integration ships today.
         </p>
       </div>
 
-      <Alert className="bg-muted/60 border-border">
-        <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-        <AlertTitle className="text-amber-600 dark:text-amber-400">Current product status</AlertTitle>
-        <AlertDescription className="text-muted-foreground">
+      <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+        <AlertCircle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
+        <DocsAlertTitle className="text-[var(--ae-status-warn)]">Current product status</DocsAlertTitle>
+        <DocsAlertDescription className="text-[var(--ae-text-secondary)]">
           Aelion Cloud currently manages Minecraft server processes through registered daemon nodes.
           It does not create VMs, talk to Proxmox or vSphere, or manage Docker containers as hypervisor plugins.
-        </AlertDescription>
-      </Alert>
+        </DocsAlertDescription>
+      </DocsAlert>
 
       <div className="grid gap-4 sm:grid-cols-2">
         {plannedHypervisors.map((item) => (
           <Link key={item.name} href={item.href}>
-            <Card className="border-border bg-card hover:border-foreground/30 transition-colors h-full">
-              <CardHeader>
+            <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] hover:border-[var(--ae-border-control)] transition-[color,background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] h-full">
+              <DocsCardHeader>
                 <div className="flex items-center justify-between gap-3">
-                  <CardTitle className="flex items-center gap-2 text-foreground">
-                    <item.icon className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+                  <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
+                    <item.icon className="h-5 w-5 text-[var(--ae-status-warn)]" />
                     {item.name}
-                  </CardTitle>
-                  <Badge className="bg-muted text-amber-600 dark:text-amber-400 border-border">Planned</Badge>
+                  </DocsCardTitle>
+                  <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-status-warn)] border-[var(--ae-border-subtle)]">Planned</Tag>
                 </div>
-                <CardDescription className="text-muted-foreground">{item.description}</CardDescription>
-              </CardHeader>
-              <CardContent className="flex items-center gap-1 text-sm text-amber-600 dark:text-amber-400">
-                Read status <ArrowRight className="h-4 w-4" />
-              </CardContent>
-            </Card>
+                <DocsCardDescription className="text-[var(--ae-text-secondary)]">{item.description}</DocsCardDescription>
+              </DocsCardHeader>
+              <DocsCardContent className="flex items-center gap-1 text-sm text-[var(--ae-status-warn)]">
+                Read status <ArrowRight strokeWidth={1.5} className="h-4 w-4" />
+              </DocsCardContent>
+            </DocsCard>
           </Link>
         ))}
       </div>
 
-      <Card className="border-border bg-card">
-        <CardHeader>
-          <CardTitle className="text-foreground">What to use today</CardTitle>
-          <CardDescription className="text-muted-foreground">Current deployment path</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3 text-muted-foreground">
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
+          <DocsCardTitle className="text-[var(--ae-text-primary)]">What to use today</DocsCardTitle>
+          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Current deployment path</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-3 text-[var(--ae-text-secondary)]">
           <p>
             Deploy the panel, backend, and daemon using the normal development or Docker deployment docs.
             Register each node with the panel, then create Minecraft servers on those nodes.
           </p>
           <p>
-            For containerized panel/daemon operations, use <Link href="/docs/deployment/docker" className="text-muted-foreground hover:text-foreground">Deployment - Docker</Link> and the repository&apos;s <code className="bg-muted text-foreground px-1 rounded">docker/README.md</code>.
+            For containerized panel/daemon operations, use <Link href="/docs/deployment/docker" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]">Deployment - Docker</Link> and the repository&apos;s <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">docker/README.md</code>.
           </p>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
     </div>
   )
 }

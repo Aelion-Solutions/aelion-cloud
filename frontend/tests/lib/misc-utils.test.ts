@@ -211,16 +211,16 @@ describe('registration-snippet, runtime-options, server-status-ui, template-vers
   })
 
   it('formats server status dots and connection addresses', () => {
-    expect(serverStatusDotClass(ServerStatus.RUNNING)).toBe('bg-success')
-    expect(serverStatusDotClass(ServerStatus.STOPPED)).toBe('bg-muted-foreground/50')
-    expect(serverStatusDotClass(ServerStatus.STARTING)).toBe('bg-warning')
-    expect(serverStatusDotClass(ServerStatus.CRASHED)).toBe('bg-destructive')
-    expect(serverStatusDotClass(ServerStatus.UNSPECIFIED)).toBe('bg-muted-foreground/50')
-    expect(serverStatusDotClass(ServerStatus.STARTING, 'provisioning')).toBe('bg-primary')
+    expect(serverStatusDotClass(ServerStatus.RUNNING)).toBe('bg-[var(--ae-status-live)]')
+    expect(serverStatusDotClass(ServerStatus.STOPPED)).toBe('bg-[var(--ae-text-muted)]/50')
+    expect(serverStatusDotClass(ServerStatus.STARTING)).toBe('bg-[var(--ae-status-warn)]')
+    expect(serverStatusDotClass(ServerStatus.CRASHED)).toBe('bg-[var(--ae-status-fault)]')
+    expect(serverStatusDotClass(ServerStatus.UNSPECIFIED)).toBe('bg-[var(--ae-text-muted)]/50')
+    expect(serverStatusDotClass(ServerStatus.STARTING, 'provisioning')).toBe('bg-[var(--ae-status-active)]')
 
-    expect(serverStatusDotFromRecord(ServerStatus.RUNNING)).toBe('bg-success')
-    expect(serverStatusDotFromRecord(ServerStatus.STARTING, 'provisioning')).toBe('bg-primary')
-    expect(serverStatusDotFromRecord(999)).toBe('bg-muted-foreground/50')
+    expect(serverStatusDotFromRecord(ServerStatus.RUNNING)).toBe('bg-[var(--ae-status-live)]')
+    expect(serverStatusDotFromRecord(ServerStatus.STARTING, 'provisioning')).toBe('bg-[var(--ae-status-active)]')
+    expect(serverStatusDotFromRecord(999)).toBe('bg-[var(--ae-text-muted)]/50')
 
     expect(
       serverStatusDotFromServer({
@@ -229,7 +229,7 @@ describe('registration-snippet, runtime-options, server-status-ui, template-vers
         liveStatus: ServerStatus.RUNNING,
         liveStatusRaw: 'running',
       }),
-    ).toBe('bg-success')
+    ).toBe('bg-[var(--ae-status-live)]')
 
     expect(formatServerConnectionAddress({ hostname: 'play.example.com', port: 25577 })).toBe(
       'play.example.com:25577',

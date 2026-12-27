@@ -10,6 +10,37 @@ import openapi from '@openapi/openapi.json'
 const TRANSPARENT_PIXEL_DATA_URI =
   'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
 
+const VANTAGE_SCALAR_CSS = `
+.openapi-viewer .scalar-app,
+.openapi-viewer {
+  --scalar-font: var(--ae-font-sans);
+  --scalar-font-code: var(--ae-font-mono);
+  --scalar-background-1: var(--ae-bg-surface);
+  --scalar-background-2: var(--ae-bg-recessed);
+  --scalar-background-3: var(--ae-bg-elevated);
+  --scalar-background-accent: var(--ae-accent-soft);
+  --scalar-color-1: var(--ae-text-primary);
+  --scalar-color-2: var(--ae-text-secondary);
+  --scalar-color-3: var(--ae-text-muted);
+  --scalar-color-accent: var(--ae-accent);
+  --scalar-border-color: var(--ae-border-subtle);
+  --scalar-radius: var(--ae-radius-sm);
+  --scalar-radius-lg: var(--ae-radius-md);
+  --scalar-button-1: var(--ae-action-primary-bg);
+  --scalar-button-1-color: var(--ae-action-primary-fg);
+  --scalar-button-1-hover: var(--ae-action-primary-hover);
+  --scalar-color-green: var(--ae-status-live);
+  --scalar-color-orange: var(--ae-status-warn);
+  --scalar-color-red: var(--ae-status-fault);
+  --scalar-color-blue: var(--ae-status-active);
+  --scalar-color-purple: var(--ae-accent);
+}
+.openapi-viewer pre,
+.openapi-viewer code {
+  font-family: var(--ae-font-mono);
+}
+`
+
 function patchEmptyPlaceholderImages(root: HTMLElement): void {
   const placeholders = root.querySelectorAll<HTMLImageElement>('img:not([src]), img[src=""]')
   for (const img of placeholders) {
@@ -40,13 +71,15 @@ export function OpenApiViewer() {
   return (
     <div
       ref={containerRef}
-      className="openapi-viewer rounded-lg border border-border bg-card overflow-hidden min-h-[720px]"
+      data-slot="openapi-viewer"
+      className="openapi-viewer min-h-[720px] overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)]"
     >
       <ApiReferenceReact
         key={isDark ? 'dark' : 'light'}
         configuration={{
           content: openapi,
           theme: 'kepler',
+          customCss: VANTAGE_SCALAR_CSS,
           darkMode: isDark,
           forceDarkModeState: isDark ? 'dark' : 'light',
           hideDarkModeToggle: true,

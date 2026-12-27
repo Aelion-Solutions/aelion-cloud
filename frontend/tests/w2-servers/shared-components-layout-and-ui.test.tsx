@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { Cpu, Server } from 'lucide-react'
+import { Server } from 'lucide-react'
 import { renderWithProviders } from '../utils/render'
 import { resetAuthStore, seedAuthUser } from '../utils/auth'
 import { makeServer, testAdmin, testUser } from '../utils/fixtures'
@@ -27,18 +27,26 @@ import {
 import { DocsUrl } from '@/components/docs/docs-url'
 import { DocsCode } from '@/components/docs/docs-code'
 import {
-  ContextMetric,
-  CopyButton,
-  CopyField,
-  DetailGrid,
-  DetailItem,
-  InlineEntityRow,
-  ResourceBar,
-  StatusBadge,
-  StatusPanel,
-  StatusStrip,
-} from '@/components/overview'
-import { NeedsAttentionList, QuickNav, SectionShell } from '@/components/shell'
+  ActionButton,
+  AllocationLedger,
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+  ContextRail,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+  PopoverTrigger,
+  StatusMark,
+  Tag,
+  VigilStrip,
+} from '@/ui'
 import { DashboardShellSkeleton } from '@/components/layout/dashboard-shell-skeleton'
 import {
   hasAnyAdminPermission,
@@ -358,7 +366,7 @@ describe('TemplateVariablesPanel, RegistrationTokenPicker, TwoFactorVerifyDialog
 })
 
 describe('Docs, Overview, Shell, Layout, and Form helper components', () => {
-  const { apiMocks, toastMocks } = getTestMocks()
+  const { apiMocks } = getTestMocks()
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -394,58 +402,70 @@ describe('Docs, Overview, Shell, Layout, and Form helper components', () => {
     expect(screen.getByText('plain text')).toBeInTheDocument()
   })
 
-  it('renders overview, shell, layout skeleton, navigation helpers, GroupNodeSelector, ProxyRegistrationFields, and ThemeToggle', async () => {
+  it('renders Vantage UI primitives, layout skeleton, navigation helpers, GroupNodeSelector, ProxyRegistrationFields, and ThemeToggle', async () => {
     const onAction = vi.fn()
     renderWithProviders(
       <div>
-        <ResourceBar label="CPU" percent={95} caption="95% peak" icon={Cpu} mode="utilization" />
-        <ResourceBar label="RAM" percent={75} mode="utilization" />
-        <ResourceBar label="Disk" percent={30} mode="utilization" />
-        <ResourceBar label="AvailHi" percent={95} mode="availability" />
-        <ResourceBar label="AvailMid" percent={65} mode="availability" />
-        <ResourceBar label="AvailLow" percent={20} mode="availability" />
-        <ContextMetric label="Nodes" value={4} detail="Online" icon={Server} tone="blue" variant="split" />
-        <ContextMetric label="RAM" value="8 GB" detail="Used" icon={Cpu} tone="green" variant="compact" />
-        <ContextMetric label="Load" value="0.5" icon={Cpu} tone="warning" variant="inline" />
-        <CopyField value={`${TEST_PUBLIC_IP}:25565`} label="Copy endpoint" />
-        <CopyButton value="copy-me" />
-        <DetailGrid compact>
-          <DetailItem label="Host" value={TEST_PUBLIC_HOST} mono copyable={TEST_PUBLIC_HOST} compact />
-          <DetailItem label="Node" value="Edge-01" href="/nodes/n1" />
-        </DetailGrid>
-        <StatusPanel status="healthy" title="All Good" description="Nominal" badge={<span>OK</span>} size="compact">
-          <span>Body</span>
-        </StatusPanel>
-        <StatusPanel status="unhealthy" title="Down" />
-        <StatusBadge variant="running" label="Running" pulse />
-        <StatusBadge variant="crashed" label="Crashed" />
-        <StatusStrip status="degraded" title="Degraded" metrics={<span>1 warn</span>} trailing={<span>Fix</span>} />
-        <InlineEntityRow href="/servers/s1" title="Lobby" meta="20 players" />
-        <NeedsAttentionList items={[]} emptyMessage="Clear" />
-        <NeedsAttentionList
+        <AllocationLedger
+          title="Capacity"
           items={[
-            { id: 'w1', message: 'Low disk', severity: 'warning', href: '#nodes', actionLabel: 'Inspect', onAction },
-            { id: 'c1', message: 'Node offline', severity: 'critical', href: '#nodes' },
+            { id: 'cpu', label: 'CPU', percent: 95, detail: '95% peak' },
+            { id: 'ram', label: 'RAM', percent: 75, detail: '12 / 16 GiB' },
           ]}
         />
-        <QuickNav items={[{ href: '/servers', label: 'Servers', icon: Server }]} />
-        <SectionShell title="Metrics" action={<span>Act</span>}>
-          <span>Inside</span>
-        </SectionShell>
-        <SectionShell>
-          <span>Untitled</span>
-        </SectionShell>
+        <VigilStrip
+          faultCount={1}
+          warnCount={1}
+          actions={[{ id: 'inspect', target: 'skyblock-02', actionLabel: 'Inspect', onAction }]}
+        />
+        <StatusMark tone="live" variant="tag" label="Running" />
+        <StatusMark tone="fault" variant="tag" label="Crashed" />
+        <Tag tone="mono">v1</Tag>
+        <Avatar>
+          <AvatarImage src="/logo.svg" alt="Aelion" />
+          <AvatarFallback>AE</AvatarFallback>
+        </Avatar>
+        <DropdownMenu defaultOpen modal={false}>
+          <DropdownMenuTrigger asChild>
+            <ActionButton variant="outline" size="sm">Open menu</ActionButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuLabel>Account</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem>Profile</DropdownMenuItem>
+            <DropdownMenuItem variant="destructive">Delete</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Popover open>
+          <PopoverAnchor asChild>
+            <span>Anchor</span>
+          </PopoverAnchor>
+          <PopoverTrigger asChild>
+            <ActionButton variant="ghost" size="sm">Popover</ActionButton>
+          </PopoverTrigger>
+          <PopoverContent>Popover details</PopoverContent>
+        </Popover>
+        <ContextRail
+          title="Rail"
+          headerSlot={<span>Rail search</span>}
+          sections={[
+            {
+              id: 's1',
+              title: 'Nodes',
+              items: [{ id: 'n1', label: 'eu-01', href: '/nodes/n1', icon: Server, active: true }],
+            },
+          ]}
+        />
         <DashboardShellSkeleton />
         <ThemeToggle />
       </div>,
     )
 
-    expect(screen.getAllByText('95.0%')).toHaveLength(2)
-    expect(screen.getByText('Clear')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('Inspect'))
+    expect(screen.getByText('95% peak')).toBeInTheDocument()
+    expect(screen.getByText('Rail search')).toBeInTheDocument()
+    expect(screen.getByText('Popover details')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Inspect/i }))
     expect(onAction).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByLabelText('Copy endpoint'))
-    expect(toastMocks.success).toHaveBeenCalledWith('Copied to clipboard')
 
     // navigation-config helpers
     expect(navigationSections.length).toBeGreaterThan(0)

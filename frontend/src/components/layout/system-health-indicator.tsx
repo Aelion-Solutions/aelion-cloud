@@ -7,13 +7,11 @@ import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import { useConnectionStore } from '@/stores/connection'
 import {
+  ActionButton,
+  Divider,
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from '@/components/ui/popover'
-import {
-  ActionButton,
-  Divider,
   StatusMark,
   VigilCapsule,
 } from '@/ui'

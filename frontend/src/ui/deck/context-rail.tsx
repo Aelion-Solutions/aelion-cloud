@@ -35,6 +35,8 @@ export interface ContextRailProps {
   defaultCollapsed?: boolean
   onCollapsedChange?: (collapsed: boolean) => void
   onNavigate?: (event: React.MouseEvent<HTMLAnchorElement>, href: string) => void
+  headerSlot?: React.ReactNode
+  contentSlot?: React.ReactNode
   footer?: React.ReactNode
   className?: string
 }
@@ -62,6 +64,8 @@ export function ContextRail({
   defaultCollapsed = false,
   onCollapsedChange,
   onNavigate,
+  headerSlot,
+  contentSlot,
   footer,
   className,
 }: ContextRailProps) {
@@ -111,8 +115,18 @@ export function ContextRail({
         </button>
       </div>
 
-      <nav className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 py-3">
-        {sections.map((section) => {
+      {headerSlot && !isCollapsed ? (
+        <div className="shrink-0 border-b border-[var(--ae-border-subtle)] p-2">{headerSlot}</div>
+      ) : null}
+
+      {contentSlot && !isCollapsed ? (
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3">{contentSlot}</div>
+      ) : (
+        <nav
+          aria-label={title ?? 'Context navigation'}
+          className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 py-3"
+        >
+          {sections.map((section) => {
           if (section.items.length === 0) return null
           return (
             <div key={section.id} className="space-y-0.5">
@@ -135,7 +149,9 @@ export function ContextRail({
                     ? 'justify-center px-0'
                     : hasStatus
                       ? 'pl-5 pr-2'
-                      : 'px-2.5',
+                      : item.active
+                        ? 'pl-5 pr-2.5'
+                        : 'px-2.5',
                   item.active
                     ? 'border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
                     : 'border-transparent text-[var(--ae-text-secondary)] hover:bg-[var(--ae-bg-hover)] hover:text-[var(--ae-text-primary)]',
@@ -230,7 +246,8 @@ export function ContextRail({
             </div>
           )
         })}
-      </nav>
+        </nav>
+      )}
 
       {footer && !isCollapsed ? (
         <div className="shrink-0 border-t border-[var(--ae-border-subtle)] p-2.5">{footer}</div>

@@ -1,7 +1,6 @@
+import { DocsAlert, DocsAlertDescription, DocsAlertTitle, DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle } from '@/components/docs'
+import { Tag } from '@/ui'
 import { Metadata } from 'next'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AlertCircle, Cloud, Wrench } from 'lucide-react'
 
 export const metadata: Metadata = {
@@ -14,32 +13,32 @@ export default function VMwarePage() {
     <div className="space-y-8">
       <div>
         <div className="flex items-center gap-3 mb-2">
-          <Cloud className="h-8 w-8 text-amber-600 dark:text-amber-400" />
-          <h1 className="text-3xl font-bold text-foreground">VMware ESXi</h1>
-          <Badge className="bg-muted text-amber-600 dark:text-amber-400 border-border">Planned / not available</Badge>
+          <Cloud strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-status-warn)]" />
+          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">VMware ESXi</h1>
+          <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-status-warn)] border-[var(--ae-border-subtle)]">Planned / not available</Tag>
         </div>
-        <p className="text-muted-foreground">
+        <p className="text-[var(--ae-text-secondary)]">
           VMware and vSphere integration is planned for a future add-on system, but it does not ship today.
         </p>
       </div>
 
-      <Alert className="bg-muted/60 border-border">
-        <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-        <AlertTitle className="text-amber-600 dark:text-amber-400">No current VMware integration</AlertTitle>
-        <AlertDescription className="text-muted-foreground">
+      <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+        <AlertCircle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
+        <DocsAlertTitle className="text-[var(--ae-status-warn)]">No current VMware integration</DocsAlertTitle>
+        <DocsAlertDescription className="text-[var(--ae-text-secondary)]">
           Aelion Cloud does not connect to vCenter or ESXi, clone templates, run vMotion, or manage VMware networking.
-        </AlertDescription>
-      </Alert>
+        </DocsAlertDescription>
+      </DocsAlert>
 
-      <Card className="border-border bg-card">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-foreground">
-            <Wrench className="h-5 w-5 text-muted-foreground" />
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
+          <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
+            <Wrench strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
             What to do today
-          </CardTitle>
-          <CardDescription className="text-muted-foreground">Treat VMware guests as normal nodes</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3 text-muted-foreground">
+          </DocsCardTitle>
+          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Treat VMware guests as normal nodes</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-3 text-[var(--ae-text-secondary)]">
           <p>
             If your infrastructure runs on VMware, provision the virtual machine yourself and install
             the Aelion daemon inside the guest operating system.
@@ -49,18 +48,18 @@ export default function VMwarePage() {
             <li>Install Java and the daemon on the guest.</li>
             <li>Register the node from the Aelion panel before creating servers.</li>
           </ul>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
-      <Card className="bg-muted/60 border-border">
-        <CardHeader>
-          <CardTitle className="text-muted-foreground">Future direction</CardTitle>
-        </CardHeader>
-        <CardContent className="text-muted-foreground">
+      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+        <DocsCardHeader>
+          <DocsCardTitle className="text-[var(--ae-text-secondary)]">Future direction</DocsCardTitle>
+        </DocsCardHeader>
+        <DocsCardContent className="text-[var(--ae-text-secondary)]">
           VMware support may arrive through a future add-on or hypervisor system. Until then,
           keep VMware lifecycle automation outside Aelion Cloud.
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
     </div>
   )
 }

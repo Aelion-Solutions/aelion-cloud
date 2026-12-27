@@ -11,6 +11,12 @@ export {
 } from './primitives/action-button'
 
 export {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+} from './primitives/avatar'
+
+export {
   CheckboxControl,
   type CheckboxControlProps,
 } from './primitives/checkbox-control'
@@ -26,6 +32,13 @@ export {
   type FieldProps,
   type TextAreaFieldProps,
 } from './primitives/field'
+
+export {
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSeparator,
+  InputOTPSlot,
+} from './primitives/otp-input'
 
 export {
   Keycap,
@@ -245,6 +258,22 @@ export {
   InlineToast,
   type InlineToastProps,
 } from './overlays/inline-toast'
+
+export {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from './overlays/dropdown-menu'
+
+export {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+  PopoverTrigger,
+} from './overlays/popover'
 
 /* Feedback */
 export {
