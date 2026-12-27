@@ -1,567 +1,330 @@
 # Code Conventions & Standards
 
-This document outlines the coding standards, patterns, and conventions used throughout the Aelion Cloud project.
+Coding standards, architectural patterns, and automated guardrails for the Aelion Cloud monorepo.
 
-Product names (panel, AEmon, node) are defined in [AGENTS.md](./AGENTS.md#terminology-use-these-names). In this file, `backend/` and `frontend/` mean **source trees**, not shipped services.
+Product terminology (**Panel**, **AEmon**, **Node**, **Dashboard / UI**) is defined in [`AGENTS.md`](../AGENTS.md#terminology-use-these-names). Throughout this document, `backend/`, `daemon/`, `frontend/`, `shared/`, and `spec/` refer to **source trees**, not separate shipped services.
 
 ---
 
 ## Table of Contents
 
 1. [Architecture Principles](#architecture-principles)
-2. [Backend Standards](#backend-standards)
-3. [Frontend Standards](#frontend-standards)
-4. [Shared Standards](#shared-standards)
-5. [Allowed Exceptions](#allowed-exceptions)
+2. [Backend & Daemon Standards (Go)](#backend--daemon-standards-go)
+3. [Frontend Standards (Aelion Vantage)](#frontend-standards-aelion-vantage)
+4. [Shared & TypeSpec Standards](#shared--typespec-standards)
+5. [Testing & Quality Standards](#testing--quality-standards)
+6. [Security Practices](#security-practices)
+7. [Allowed Exceptions](#allowed-exceptions)
+8. [Version Updates](#version-updates)
 
 ---
 
 ## Architecture Principles
 
-### Database Workflow
+### Single Source of Truth (`spec/`)
 
-**Current design**: The Go backend uses goose SQL migrations and sqlc-generated queries against PostgreSQL.
+Domain enums, protobuf messages, Connect-RPC services, OpenAPI REST contracts, and product/version metadata are defined once in **TypeSpec** (`spec/`):
 
-**Schema:**
-- `backend/internal/store/migrations/` - goose migrations (applied at backend startup)
-- `backend/internal/store/queries/` - sqlc query sources
-- `backend/internal/store/db/` - generated sqlc code (do not hand-edit)
+- `spec/types/*.tsp` and `spec/services/*.tsp` → protobuf definitions + Go/TS stubs (`yarn codegen`)
+- `spec/rest/*.tsp` → `openapi/openapi.{yaml,json}`
+- `spec/models/*.tsp` → desired PostgreSQL schema (evolved via incremental goose migrations)
+- `spec/project.tsp` → `shared/src/project.ts` and `backend/internal/project/project_gen.go`
 
-**Workflow:**
-```bash
-cd backend
-# 1. Add or edit a goose migration in internal/store/migrations/
-# 2. Add or edit queries in internal/store/queries/
-sqlc generate
-go test ./...
-```
-
-**Important**: Runtime behavior must match the checked-in migrations and queries. There is no ORM layer - use sqlc `Queries` methods from `internal/store`.
-
----
+Never hand-edit generated files. After modifying `spec/`, run `yarn codegen && yarn build:shared && yarn check:repo-hygiene`.
 
 ### Separation of Concerns
 
-**Primary Rule**: Always separate business logic from HTTP request handling.
+Keep transport layers thin and isolate business logic in dedicated service packages:
 
-#### Service Layer Pattern (Required for Complex Logic)
+- Put non-trivial queries, orchestration, validation, and state transitions in `backend/internal/services/`.
+- Keep HTTP route files in `backend/internal/httpapi/routes/` under ~400 lines.
+- Separate RPC/wire proto messages from REST JSON payloads and React form state.
 
-**When to Use:**
-- Route files exceeding ~400 lines
-- Business logic that could be reused
-- Complex operations with multiple database calls
-- Logic that benefits from unit testing in isolation
-- Any non-trivial data transformations or validations
-
-**Pattern (Go backend):**
 ```go
-// Service layer (internal/services/example/crud.go)
-func (s *Service) FindByID(ctx context.Context, id string) (Row, error) {
+// Service layer: backend/internal/services/example/crud.go
+func (s *Service) FindByID(ctx context.Context, id string) (db.Example, error) {
     row, err := s.q.GetExample(ctx, id)
     if errors.Is(err, pgx.ErrNoRows) {
-        return Row{}, ErrNotFound
+        return db.Example{}, ErrNotFound
     }
     return row, err
 }
 
-// Route handler (internal/httpapi/routes/example.go)
+// Route handler: backend/internal/httpapi/routes/example.go
 func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) {
     row, err := h.svc.FindByID(r.Context(), chi.URLParam(r, "id"))
     if errors.Is(err, example.ErrNotFound) {
         respond.NotFound(w, "Example")
         return
     }
+    if err != nil {
+        respond.InternalError(w, "Failed to load example")
+        return
+    }
     respond.Success(w, mapToREST(row))
 }
 ```
 
-**Benefits:**
-- Better testability (service functions can be unit tested)
-- Code reusability across different endpoints
-- Easier maintenance and refactoring
-- Clear separation between HTTP layer and business logic
-- Reduced route file sizes
+### Desired Status vs Live Status
+
+- **Desired status** (`servers.status` in Postgres) records operator or daemon intent (user actions, daemon `serverStatusChanged` events, and node-connect desired-sync).
+- **Live status** is computed at read time in `backend/internal/services/servers/livestatus` using the same rules as `computeServerLiveStatus` in `@aelion/shared`.
+- REST responses expose `liveStatus`; UI components must render live status rather than raw desired status (except provisioning/error badges).
+- Do not overwrite desired status on heartbeats or infer crashes from missing heartbeats — AEmon explicitly emits `CRASHED`, `STOPPED`, and `RUNNING` transitions.
+
+### Ephemeral Game Server Groups
+
+Servers with `managementType: 'group'` (auto-scaler members) are **strictly ephemeral**:
+
+- Created exclusively by the scaler from the group's template; never assign standalone servers into groups (use **tags** to organize standalone servers and groups).
+- On graceful AEmon shutdown, ephemeral server directories are wiped **while the RPC session is still connected** so `STOPPED` transitions reach the panel before disconnect.
+- On node disconnect, the panel schedules deferred purge of ephemeral DB rows (cancelled if the node reconnects in time); on reconnect, orphan cleanup deletes local directories for purged DB rows.
+- `.aelion-server.json` on disk records `managementType` so AEmon recognizes ephemeral servers without panel connectivity.
+- Provisioning copies from the golden image cache (`data/cache/group-images/`) keyed by `software+version+templateId+templateChecksum`.
+- Queued start failures emit `ERROR` with a reason rather than leaving instances stuck in `STARTING`.
 
 ---
 
-## Backend Standards (Go)
+## Backend & Daemon Standards (Go)
 
-The backend lives in `backend/` as a Go module (`github.com/Aelion-Solutions/aelion-cloud/backend`).
+Go modules (`go 1.26`) live in `backend/`, `daemon/`, and `pkg/updater/` under `github.com/Aelion-Solutions/aelion-cloud/...`.
 
-### Layout
+### Panel Layout (`backend/`)
 
-| Path | Role |
+| Path | Responsibility |
 | --- | --- |
-| `cmd/aelion-panel/` | Main entrypoint (`aelion-backend` is a thin alias) |
-| `internal/httpapi/routes/` | chi HTTP handlers (thin) |
-| `internal/httpapi/respond/` | Standard JSON envelopes |
-| `internal/services/` | Business logic (preferred home for non-trivial code) |
-| `internal/rpc/` | Connect-RPC panel + daemon services |
-| `internal/store/` | pgx pool, sqlc queries, goose migrations |
+| `cmd/aelion-panel/` | Main binary entrypoint (`aelion-backend` is a thin alias) |
+| `internal/httpapi/routes/` | Thin `chi` HTTP route handlers |
+| `internal/httpapi/respond/` | Standard JSON response envelopes |
+| `internal/services/` | Domain and orchestration services |
+| `internal/rpc/` | Connect-RPC panel and `DaemonService` handlers |
+| `internal/ui/` | Embedded static dashboard export |
+| `internal/store/` | `pgx` pool, `sqlc` queries (`queries/`), generated `db/`, goose `migrations/` |
 | `internal/jobs/` | River job client and workers |
-| `internal/audit/` | Centralized audit logging |
-| `internal/auth/` | JWT, CSRF, permission middleware |
-| `internal/config/` | Environment loading (single source of truth) |
-| `internal/log/` | Structured logging (`log/slog`) |
+| `internal/audit/` | Asynchronous audit logger |
+| `internal/auth/` | JWT, API keys, CSRF, and RBAC permission middleware |
+| `internal/config/` | Environment configuration (single source of truth) |
+| `internal/log/` | Structured logging via `log/slog` |
 
-### Server desired status vs live status
+### Daemon Layout (`daemon/`)
 
-**Desired status** (`servers.status` in Postgres) is operator/daemon intent: what the control plane last asked for or what the daemon reported via `serverStatusChanged`. Writers: user actions, daemon events, and desired-sync on node connect (autostart + orphan stop only).
+- Entrypoints: `cmd/aelion-daemon/` (AEmon node agent) and `cmd/daemonctl/` (local operator utility).
+- Connects **outbound** to the panel's `/rpc` endpoint over Connect-RPC (HTTP/2 `h2c` or TLS) using `AELION_PANEL_URL` / `aelion-daemon register --panel-url`.
+- Owns local process supervision, console streaming, golden image caching, template sync, snapshot archives, and loopback Aero control calls.
+- Daemon version is defined solely in `daemon/internal/version/version.go`; panel compatibility bounds live in `SUPPORTED_DAEMON_VERSIONS` (`spec/project.tsp`).
 
-**Live status** is computed at read time in `internal/services/servers/livestatus` using the same rules as `computeServerLiveStatus` in `@aelion/shared`. API responses expose it as `liveStatus`; the UI should display live status, not raw desired status, except for provisioning/error badges.
+### Required Go Rules
 
-Do not reconcile desired status on every heartbeat or infer crashes from heartbeat absence - the daemon emits `CRASHED`/`STOPPED`/`RUNNING` transitions; live status already surfaces offline/crashed/starting for display.
-
-### Game Server Groups (ephemeral only)
-
-**Game Server Groups** are ephemeral capacity fleets (lobbies, mini-games, temp game instances). Every group member is `managementType: 'group'`:
-
-- Created only by the scaler from the group template
-- Disk wiped on daemon shutdown; DB rows purged on node offline / scale-down / drain
-- Not for durable worlds - Survival/Creative/SMP/hubs that must keep disk stay **standalone**
-
-Organization of standalone servers (and of groups themselves) uses **tags** (custom name + color labels), not group membership. Do not assign standalone servers into groups.
-
-On node disconnect, deferred purge runs from group lifecycle code; reconnect cancels it. On daemon reconnect, ephemeral servers on still-offline nodes are purged before desired-sync. On node connect, desired-sync invokes orphan cleanup so local directories for deleted DB rows are removed.
-
-### 1. Audit logging (required)
-
-**Rule**: Use `internal/audit.Logger` - never insert into `audit_logs` directly from routes.
-
-```go
-audit.FromRequest(r, userID, username, "create", "servers", serverID, map[string]any{
-    "serverName": name,
-})
-```
-
-Background jobs without `*http.Request` use `audit.Log(audit.Entry{...})`. Writes are asynchronous and must not block the request path.
-
-### 2. API response helpers (required)
-
-**Rule**: Use `internal/httpapi/respond` for panel REST JSON (`Success`, `Created`, `OK`, `NotFound`, `ValidationError`, `Error`, …).
-
-Envelopes match the historical TypeScript shape: `{ success, data }` and `{ success: false, error: { code, message, details? } }`.
-
-### 3. Route handlers vs services
-
-Keep handlers in `internal/httpapi/routes` thin: parse input, read auth context, call `internal/services` or sqlc, map enums to REST wire strings, `respond.*` + audit.
-
-### 4. Database (sqlc + goose)
-
-- Schema: `internal/store/migrations/` (goose, applied at startup)
-- Queries: `internal/store/queries/*.sql` → `sqlc generate` → `internal/store/db/`
-- Postgres enums use SCREAMING proto names; convert at REST boundaries (`internal/protomap`, shared helpers).
-
-### 5. Jobs (River)
-
-Background work runs through River (`internal/jobs/`). Job rows in `jobs` link to `river_job_id` for execution tracking.
-
-### 6. Logging
-
-Use `internal/log` (`log/slog`). Do not use `fmt.Println` in production paths.
-
-### 7. Environment variables
-
-Read configuration only through `internal/config` - not `os.Getenv` in routes or services.
-
-### 8. Auth middleware
-
-Apply auth middleware before permission checks. See `internal/auth/middleware.go` and `internal/auth/permissions.go`.
-
-### 9. Error handling
-
-Return `respond.*` from handlers; log unexpected failures with context; do not leak internal details in production responses.
+1. **Audit logging (`internal/audit`)**: Every mutating route must log through `audit.FromRequest(...)` (or `audit.Log(...)` for background jobs). Never insert into `audit_logs` directly.
+2. **Response envelopes (`internal/httpapi/respond`)**: Return standard envelopes `{ success: true, data }` / `{ success: false, error: { code, message, details? } }` via `respond.Success`, `respond.Created`, `respond.NotFound`, `respond.ValidationError`, etc.
+3. **Database (`sqlc` + `goose`)**: No ORM. Author parameterized queries in `internal/store/queries/*.sql` and incremental migrations in `internal/store/migrations/00002+`, then run `sqlc generate`. Convert SCREAMING Postgres/proto enums at REST boundaries via `internal/protomap`.
+4. **Background jobs (River)**: Queue async work via `internal/jobs/` and link `jobs` rows to `river_job_id`.
+5. **Structured logging (`internal/log`)**: Use `log/slog` with structured fields. Do not use `fmt.Println` in production code.
+6. **Configuration (`internal/config`)**: Read environment variables only in `internal/config` (and daemon config loaders), never with scattered `os.Getenv` calls in handlers or services.
+7. **Auth & CSRF**: Apply authentication middleware before permission checks (`internal/auth/middleware.go`, `internal/auth/permissions.go`). Mutating browser routes enforce CSRF protection.
+8. **Lint & format**: Run `yarn lint:backend`, `yarn lint:daemon`, `yarn fmt:backend`, and `yarn fmt:daemon` (`golangci-lint` + `gofmt`).
 
 ---
 
-## Frontend Standards
+## Frontend Standards (Aelion Vantage)
 
-### 1. Version & Constants
+The dashboard (`frontend/`) is a statically exported Next.js 16 + React 19 application embedded into `aelion-panel`. All UI code follows the **Aelion Vantage** design system.
 
-**Rule**: SINGLE SOURCE OF TRUTH - Panel version, product names, legal info, and defaults are authored in `spec/project.tsp` and generated into `shared/src/project.ts` via `yarn spec:generate`.
+### 1. Version & Product Constants
 
-**Import:**
+Never hardcode version strings, product names, or default palette constants. Import them from `@aelion/shared` (generated from `spec/project.tsp`) or `@/lib/constants`:
+
 ```typescript
 import { VERSION, PRODUCT_NAME_SHORT, DEFAULT_COLORS, DEFAULT_UI } from '@aelion/shared';
-// Or from frontend convenience export:
-import { VERSION } from '@/lib/constants';
 ```
 
-**Available Defaults:**
-- `DEFAULT_COLORS` - Primary, secondary, accent colors
-- `DEFAULT_UI` - Layout preferences, theme settings
-- `DEFAULT_SECURITY` - Password policies, session timeouts
-- `DEFAULT_SERVER` - Server configuration defaults
+### 2. Aelion Vantage `@/ui` Component Library
 
-**FORBIDDEN:**
-```typescript
-// ❌ DO NOT duplicate version/name/description/color strings
-const version = '1.0.0';
-const productName = 'Aelion Cloud';
+All reusable UI components live under `frontend/src/ui/` and are re-exported from the single public barrel **`@/ui`** (`frontend/src/ui/index.ts`). Legacy `@/components/ui`, `@/components/shell`, `@/components/overview`, and `@/styles/*` directories have been removed and are blocked by ESLint.
+
+```text
+frontend/src/ui/
+├── index.ts          # Public barrel (`import { ... } from '@/ui'`)
+├── tokens.css        # Canonical --ae-* design tokens (Light, Dark, High-Contrast, Console)
+├── vantage.css       # Sightline, status-line, console well, focus rings, reduced-motion
+├── primitives/       # Atomic controls & indicators
+├── deck/             # Split-Horizon application shell & navigation chrome
+├── data/             # Operational ledgers, telemetry charts & detail layouts
+├── console/          # Live console instrument
+├── overlays/         # Modals, drawers, menus, popovers & inline toasts
+└── feedback/         # Alerts, notices, progress meters & skeletons
 ```
+
+| Layer | Exported Components (`@/ui`) |
+| --- | --- |
+| **`primitives/`** | `ActionButton`, `Avatar` (`AvatarImage`, `AvatarFallback`), `CheckboxControl`, `Divider`, `Field`, `TextAreaField`, `InputOTP` (`InputOTPGroup`, `InputOTPSlot`, `InputOTPSeparator`), `Keycap`, `PlayerHead`, `ResourceSlider`, `SelectField`, `Sightline`, `StatusMark`, `SwitchControl`, `Tag`, `Tooltip` / `VantageTooltip`, `VantageIcon` |
+| **`deck/`** | `VantageDeck` (`VantageDeckProvider`, `ContextRailSlot`, `useContextRail`), `HorizonBar`, `ContextRail`, `PageBand`, `VigilCapsule`, `MobileDock`, `MobileNavSheet`, `CommandDialog` (`CommandInput`, `CommandList`, `CommandGroup`, `CommandItem`, `CommandPlayerItem`, `CommandEmpty`, `CommandSeparator`, `CommandShortcut`) |
+| **`data/`** | `LedgerTable`, `AllocationLedger`, `TelemetryStage`, `SplitDetail`, `KeyValueRow`, `EmptyView` |
+| **`console/`** | `ConsoleViewport`, `ConsoleToolbar`, `ConsolePresenceStrip`, `ConsolePrompt` |
+| **`overlays/`** | `VantageModal`, `VantageDrawer`, `ConfirmModal`, `InlineToast`, `DropdownMenu*`, `Popover*` |
+| **`feedback/`** | `VigilStrip`, `InlineNotice`, `ProgressMeter`, `SkeletonBlock` |
+
+**Composition rules:**
+- Always import Vantage primitives from `@/ui` (never deep-import internal files across layers unless authoring inside `src/ui/`).
+- Use `LedgerTable` for operational tables rather than hand-rolled `<table>` markup.
+- Wrap Lucide icons in `VantageIcon` (fixed 20px alignment box, `1.5px` stroke weight) so icon spacing and optical weight stay uniform.
+- Use `Sightline` / `.ae-status-line` for active and row status indicators instead of redundant pulsing status dots.
+
+### 3. Canonical `--ae-*` Design Tokens (`tokens.css`)
+
+Root layout (`frontend/src/app/layout.tsx`) imports `@/ui/tokens.css`, `@/ui/vantage.css`, and `./globals.css` in that order. `globals.css` bridges canonical `--ae-*` variables into Tailwind v4 via `@theme inline` (`bg-ae-surface`, `text-ae-ink`, `border-ae-border-subtle`, `text-ae-live`, etc.).
+
+| Token Group | Canonical Variables | Usage & Discipline |
+| --- | --- | --- |
+| **Surfaces** | `--ae-bg-recessed`, `--ae-bg-canvas`, `--ae-bg-surface`, `--ae-bg-elevated`, `--ae-bg-hover`, `--ae-bg-overlay`, `--ae-bg-chrome` | Neutral Obsidian (dark) and Chalk-Slate (light) layering |
+| **Ink** | `--ae-text-primary`, `--ae-text-secondary`, `--ae-text-muted`, `--ae-text-placeholder` | WCAG 2.1 AA/AAA verified contrast across light, dark, and `prefers-contrast: more` |
+| **Borders & Elevation** | `--ae-border-subtle`, `--ae-border-control`, `--ae-border-control-hover`, `--ae-shadow-control` | Hairline structural dividers and crisp control outlines |
+| **Primary Action** | `--ae-action-primary-bg`, `--ae-action-primary-hover`, `--ae-action-primary-active`, `--ae-action-primary-fg` | Quiet neutral ink buttons — do not paint primary buttons with brand accent |
+| **Brand Accent (Quarantined)** | `--ae-accent`, `--ae-accent-hover`, `--ae-accent-fg`, `--ae-accent-soft`, `--ae-accent-soft-fg` | Aelion Iris kept under **< 2% viewport budget** (focus rings, sightlines, active markers, subtle soft highlights) |
+| **Semantic Status** | `--ae-status-live*`, `--ae-status-warn*`, `--ae-status-fault*`, `--ae-status-active*` | Operational health, warnings, destructive actions, and active transitions |
+| **Console Instrument** | `--ae-bg-console`, `--ae-bg-console-header`, `--ae-console-{bg,surface,presence,chip,border,text,ts,info,warn,err,ok}` | Harmonized Chalk Slate in light mode, Obsidian in dark mode, or opt-in dark console inside light mode via `[data-console-theme="dark"]` |
+| **Radii & Spacing** | `--ae-radius-{lg,md,seg,sm,xs,full}` (`16→12→10→6→4→9999px`), `--ae-space-{0..16}` (4px grid) | Nested radii match container hierarchy; all spacing stays on the 4px grid |
+| **Motion & Focus** | `--ae-ease` (`cubic-bezier(0.22, 1, 0.36, 1)`), `--ae-duration-{fast,base,slow}` (`140ms`/`200ms`/`320ms`), `--ae-focus-{width,offset}` | Single easing curve; full collapse under `prefers-reduced-motion: reduce`; translucent chrome falls back under `prefers-reduced-transparency: reduce` |
+
+Use Tailwind v4 syntax (`bg-linear-to-*`, `data-placeholder:`, standard spacing utilities) and canonical `--ae-*` / `@theme inline` classes. Never hardcode `#hex`, `rgb()`, or raw Tailwind palette hues (`bg-blue-500`, `text-slate-400`, etc.) in product UI.
+
+### 4. Typography Contract (Barlow + IBM Plex Mono)
+
+Loaded via `next/font/google` in `frontend/src/app/layout.tsx` and bound to `--ae-font-sans` and `--ae-font-mono`:
+
+- **UI Font (`--ae-font-sans`):** **Barlow** for all navigation, headings, tables, buttons, forms, and body copy.
+- **Console & Code Font (`--ae-font-mono`):** **IBM Plex Mono** strictly for live console streams, commands, code editors, file paths, IDs, keycaps, and tabular numeric telemetry (`font-mono tabular-nums`).
+- **Type Scale (`rem` only for 200% browser zoom):** `--ae-type-display` (`2rem`), `--ae-type-title` (`1.5rem`), `--ae-type-hero` (`1.75rem`), `--ae-type-section` (`1rem`), `--ae-type-body` (`0.875rem`), `--ae-type-compact` (`0.8125rem`), `--ae-type-console` (`0.8125rem` / `1.25rem` leading), `--ae-type-meta` (`0.75rem`), `--ae-type-kbd` (`0.6875rem`).
+- **Weight Discipline:** Use only weights **`400`** (regular), **`500`** (`font-medium`), and **`600`** (`font-semibold`). Bold weights (`700`/`800`/`900`) are forbidden in UI code.
+- **Copy Discipline:** Use **sentence case** everywhere. All-caps labels and wide letter-spacing (`uppercase`, `tracking-wider`, `tracking-widest`) are forbidden.
+
+### 5. Automated UI Guardrails (ESLint `vantage/*` & Stylelint)
+
+`yarn lint:frontend` runs both ESLint (`frontend/eslint.config.mjs`) and Stylelint (`stylelint.config.js`). Every guardrail below is an **error** in CI:
+
+**ESLint rules (`frontend/eslint/vantage-rules.mjs`, enforced on `frontend/src/**/*.{ts,tsx}`):**
+
+| Rule | Enforces |
+| --- | --- |
+| `vantage/no-transition-all` | Disallows `transition-all`; specify explicit properties (e.g. `transition-[color,background-color,border-color,opacity]`). |
+| `vantage/no-bold-headings` | Disallows `font-bold`, `font-extrabold`, `font-black`, and `font-[700\|800\|900]`; use `font-medium` or `font-semibold`. |
+| `vantage/no-uppercase-tracked` | Disallows `uppercase` and `tracking-wide\|wider\|widest` utility tokens (descriptive prose like `"uppercase letters"` is permitted). |
+| `vantage/no-hardcoded-tailwind-hues` | Disallows raw Tailwind color palette classes (`bg-slate-900`, `text-emerald-500`, etc.); use `--ae-*` semantic tokens. |
+| `no-restricted-imports` | Blocks purged legacy imports (`@/components/ui*`, `@/components/shell*`, `@/components/overview*`, `@/styles/*`). |
+
+**Stylelint rules (`stylelint.config.js`, enforced on `frontend/src/**/*.{css,scss}`):**
+
+- Uses `stylelint-config-standard-scss` with Tailwind v4 at-rules enabled (`@theme`, `@custom-variant`, `@layer`, `@utility`, etc.).
+- Inside `frontend/src/ui/**/*.css`:
+  - Custom properties must match `^(?:ae|font-ae)-[a-z0-9-]+$`.
+  - Disallows `transition: all`, `font-weight: 700|800|900|bold|bolder`, and `text-transform: uppercase`.
+
+### 6. Feature Component Organization & State
+
+```text
+frontend/src/
+├── ui/                           # Aelion Vantage design system (`@/ui`)
+├── components/                   # Domain/product components (dialogs/, file-browser/, layout/, tags/, docs/)
+├── stores/                       # Zustand client state stores
+├── hooks/                        # Shared React hooks & TanStack Query wrappers
+└── app/(dashboard)/<route>/
+    ├── page.tsx                  # Route entry (< 500 lines)
+    └── _components/              # Route-local tab/panel modules
+```
+
+**Zustand stores (`frontend/src/stores/`):**
+
+| Store | Scope |
+| --- | --- |
+| `auth.ts` | Authenticated session state, user profile, permissions |
+| `branding.ts` | Site branding configuration (logo, custom colors, product name) |
+| `ui-layout.ts` | Layout preferences (rail/shell state) |
+| `ui-preferences.ts` | Device-local list view modes, filters, and console theme (`localStorage`) |
+| `recent-servers.ts` | Recently opened servers per user (`localStorage`) |
+| `connection.ts` | Panel connectivity state |
+| `runtime-settings.ts` | Runtime panel settings |
+| `unsaved-changes.ts` | Unsaved form guard tracking |
+| `client-health.ts` | Client-side health telemetry |
+
+Use TanStack Query for server state and `useSessionTab` (`sessionStorage`) for per-tab detail view selection.
 
 ---
 
-### 2. Styling: Tailwind v4 + SASS brand layer (hybrid)
+## Shared & TypeSpec Standards
 
-**Architecture:**
-- **SASS** owns design tokens, theme colors, animations, and dashboard chrome: `frontend/src/styles/` (`_tokens.scss`, `_theme.scss`, `_base.scss`, `_animations.scss`, `_chrome.scss`, entry `index.scss`).
-- **Tailwind** owns component layout utilities. Entry: `frontend/src/app/globals.css` (`@import "tailwindcss"` + `@theme inline` bridge).
-- Root layout imports both: `@/styles/index.scss` then `./globals.css`.
+### TypeScript Rules (`shared/`, `frontend/`)
 
-**Rules:**
-- Use Tailwind v4 syntax for gradients: `bg-linear-to-*` (NOT `bg-gradient-to-*`)
-- Prefer standard utility classes over arbitrary values: `w-10` instead of `w-[40px]`
-- Use shorthand data attributes: `data-placeholder:` (NOT `data-[placeholder]:`)
-- Prefer shell primitives (`PanelShell`, `MetricStrip`, `PageHeader`, `DataTableFrame`) over ad-hoc cards for dashboard density
+- Strict mode enabled (`tsconfig.base.json`).
+- No `any` — use `unknown` plus explicit type guards or narrowed interfaces.
+- Annotate exported function parameters and return types.
+- Prefer `interface` for object shapes and `type` for unions/intersections.
+- Use path aliases (`@/ui`, `@/lib/api`, `@aelion/shared`) rather than deep relative traversals.
 
-**Data tables:**
-- Always use `@/components/ui/table` (dense ops defaults: compact header, `text-xs` cells, subtle row hover)
-- Frame list tables with `DataTableFrame` or `PanelShell` + `PanelBody className="p-0"`
-- Nested tables inside an existing panel use `ae-panel overflow-hidden` - avoid double borders
-- Do not hand-roll `<table>` markup in product UI; do not re-add row `hover:bg-*` (primitive already hovers)
+### Type Locations (`shared/src/types/`)
 
-**Color usage (product UI):**
-| Allowed | Forbidden in new product UI code |
-|---------|----------------------------------|
-| Semantic tokens: `bg-primary`, `text-muted-foreground`, `border-border`, `text-success`, `text-warning`, `text-destructive`, `text-accent` | Raw palette: `text-blue-500`, `bg-green-100`, `text-amber-600`, `bg-slate-900`, … |
-| CSS vars from theme / admin `BrandingStyles` | Hardcoded `#hex` / `rgb()` in JSX `className` (except intentional brand assets / loader block art) |
+Place cross-package REST and domain contracts in `@aelion/shared` (`api.ts`, `user.ts`, `server.ts`, `node.ts`, `group.ts`, `template.ts`, `daemon.ts`, `audit.ts`, `file.ts`, `logs.ts`). Keep backend-only SQL mapper helpers inside `backend/internal/`.
 
-Admin branding (`BrandingStyles`) overrides `--primary`, `--accent`, and status vars at runtime - keep using semantic classes so customization continues to work.
-
-**Chrome / density helpers (SASS):**
-- `.ae-chrome-sidebar`, `.ae-chrome-main__content` - layout gutters and nav density
-- `.ae-panel` - light bordered panel (used by `PanelShell`)
-- `.ae-metric-strip` - compact KPI row (used by `MetricStrip`)
-- `.ae-page` / `.ae-page__title` - page title density
-
-**Logo Component:**
-```tsx
-import { AelionLogo } from '@/components/aelion-logo';
-
-// Variants: 'full', 'icon', 'text'
-<AelionLogo variant="full" className="h-8" />
-```
+After changing `shared/src/` or running `yarn codegen`, run `yarn build:shared` so compiled outputs are up to date for downstream typecheck and tests.
 
 ---
 
-### 3. Component Organization
+## Testing & Quality Standards
 
-**Structure:**
-```
-frontend/src/components/
-├── ui/                     # shadcn/ui components (DO NOT EDIT directly)
-├── layout/                 # Layout components (sidebar chrome)
-├── dialogs/                # CRUD dialogs for entities
-└── ...                     # Other shared components
-```
+| Metric | Standard | Enforcement |
+| --- | --- | --- |
+| TypeScript compilation | 0 errors | CI blocking (`yarn typecheck`) |
+| ESLint (`vantage/*`) & Stylelint | 0 errors | CI blocking (`yarn lint:frontend`) |
+| Go lint (`golangci-lint`) | 0 errors | CI blocking (`yarn lint:backend`, `yarn lint:daemon`) |
+| Test pass rate | 100% | CI blocking (`yarn test:all`) |
+| Vitest coverage (`frontend/`, `shared/`) | **>= 90%** | Quality gate & `yarn test:coverage` |
+| Route handler file size | < 400 lines | Code review (extract to `internal/services/`) |
+| Audit logging for write routes | 100% | Code review (`internal/audit`) |
 
-**Page with Tabs Pattern:**
-```
-frontend/src/app/(dashboard)/mypage/
-├── page.tsx              # Main page with Tabs wrapper (< 500 lines)
-└── _components/          # Tab content components
-    ├── index.ts          # Barrel export
-    ├── overview-tab.tsx
-    ├── settings-tab.tsx
-    └── data-tab.tsx
-```
+### Test Philosophy
+
+Tests exist to lock in real behavior, contracts, and edge cases — not to game a metric:
+
+- **Frontend & Shared (`Vitest` + Testing Library + `jsdom`):** Live under `frontend/tests/` and `shared/tests/`. Test accessible roles, rendered states, error handling, and user interactions. Target **>= 90%** coverage on new and modified modules without padding coverage with tautological assertions.
+- **Go (`testing` + `testify`):** Co-located `*_test.go` files in `backend/`, `daemon/`, and `pkg/updater/`, plus `-tags=integration` suites where PostgreSQL/Redis behavior is under test.
+- **E2E (`Playwright`):** End-to-end flows under `frontend/tests/e2e/` (`yarn workspace @aelion/frontend test:e2e`).
 
 ---
 
-### 4. State Management (Zustand)
+## Security Practices
 
-**Stores Location:** `frontend/src/stores/`
-
-**Available Stores:**
-| Store | Purpose |
-|-------|---------|
-| `auth.ts` | Authentication state, user info, tokens |
-| `branding.ts` | Site branding (logo, colors, name) |
-| `ui-layout.ts` | Sidebar compact (icon rail) preference |
-| `recent-servers.ts` | Last five opened servers (localStorage; per user) |
-| `ui-preferences.ts` | List view modes and filters (localStorage; device-local, not synced) |
-| `connection.ts` | Backend connection status |
-| `runtime-settings.ts` | Runtime configuration |
-| `unsaved-changes.ts` | Tracks unsaved form changes |
-| `client-health.ts` | Client-side health metrics |
-
-Detail tabs on server/node pages use `sessionStorage` via `useSessionTab` (session-only; cleared when the browser tab closes).
-
----
-
-## Shared Standards
-
-### 1. TypeScript
-
-**Rules:**
-- Strict mode enabled
-- No `any` types (use `unknown` and type guards)
-- All function parameters and return types must be typed
-- Use interfaces for object shapes, types for unions/intersections
-
-**Pattern:**
-```typescript
-// ✅ Good
-interface User {
-  id: string;
-  username: string;
-  role: Role;
-}
-
-function getUser(id: string): Promise<User | null> {
-  // ...
-}
-
-// ❌ Bad
-function getUser(id): any {
-  // ...
-}
-```
-
----
-
-### 2. Type Definitions
-
-**Location:** `shared/src/types/`
-
-**Rules:**
-- Put canonical request/response and domain contracts in `@aelion/shared` when they are reused across packages.
-- Keep backend-only database mapper, log query, and service helper shapes local to the backend service that owns them.
-- For dynamic JSON or sqlc row payloads, prefer `unknown` plus small runtime guards or explicit interfaces instead of `any`.
-
-**Available Types:**
-- `api.ts` - API request/response types
-- `user.ts` - User types
-- `server.ts` - Server types
-- `node.ts` - Node types
-- `group.ts` - Group types
-- `template.ts` - Template types
-- `daemon.ts` - Daemon types
-- `audit.ts` - Audit log types
-- `file.ts` - File types
-- `logs.ts` - Log types
-
----
-
-### 3. Imports
-
-**Go backend/daemon:** use module paths under `github.com/Aelion-Solutions/aelion-cloud/...`.
-
-**TypeScript (frontend/shared):** use `.js` extensions for ESM imports in shared when required by `moduleResolution`.
-
-**Use path aliases in frontend:**
-```typescript
-// ✅ Correct
-import { api } from '@/lib/api';
-import { Button } from '@/components/ui/button';
-
-// ❌ Avoid relative paths when possible
-import { api } from '../../../lib/api';
-```
+1. **Boundary validation:** Validate all inputs at HTTP/RPC handlers and frontend forms.
+2. **Authentication & RBAC:** Protect routes via `internal/auth` middleware and explicit permission checks.
+3. **Parameterized SQL:** Use `sqlc` queries exclusively — never interpolate SQL strings.
+4. **CSRF & cookies:** Enforce httpOnly session cookies and CSRF tokens on mutating panel routes.
+5. **Rate limiting:** Apply Redis-backed rate limits on auth and sensitive endpoints.
+6. **Secrets hygiene:** Never commit secrets, tokens, or `.env` values; load via `internal/config`.
+7. **Audit trail:** Record every state-changing action via `internal/audit`.
+8. **Safe error responses:** Log detailed errors server-side with `log/slog`; return sanitized error envelopes to clients.
 
 ---
 
 ## Allowed Exceptions
 
-This section documents intentional deviations from standard patterns with their rationale.
+Intentional deviations from the rules above require documentation here:
 
-### Backend: Non-envelope HTTP responses
-
-**Standard rule**: Panel REST JSON MUST use `internal/httpapi/respond`.
-
-**Documented exceptions:**
-
-- **Public health** (`internal/httpapi/routes/health.go`) - minimal JSON for load balancers; no auth, no DB.
-- **File export** (`internal/httpapi/routes/logs.go`) - sets `Content-Disposition` for browser downloads.
+1. **Backend — Non-envelope HTTP responses:**
+   - `backend/internal/httpapi/routes/health.go`: minimal public JSON for load balancer health probes (no auth, no DB).
+   - `backend/internal/httpapi/routes/logs.go`: raw file download response with `Content-Disposition`.
+2. **Frontend — ANSI SGR terminal colors (`frontend/src/lib/ansi.ts`):**
+   - Exempted from `vantage/no-hardcoded-tailwind-hues` in `frontend/eslint.config.mjs` because standard 16-color ANSI SGR escape sequences intentionally map terminal color codes to palette foreground utilities.
 
 ---
 
 ## Version Updates
 
-**Process:**
-1. Edit `version` in `spec/project.tsp` (inside `globals`)
-2. Run `yarn spec:generate` then `yarn sync-versions`
-2. Run `yarn sync-versions` to update all package.json files
-3. Commit changes with message: `chore: bump version to X.Y.Z`
-
----
-
-## Code Quality Metrics
-
-**Targets:**
-| Metric | Target | Enforcement |
-|--------|--------|-------------|
-| TypeScript Compilation | 0 errors | CI/CD blocking |
-| Test Pass Rate | 100% | CI/CD blocking |
-| Route File Size | < 400 lines | Manual review (use service layer) |
-| Code Coverage | > 80% | CI/CD warning |
-| Audit Logging Coverage | 100% for write operations | Manual review |
-
----
-
-## Testing Standards
-
-**Framework**: Vitest (shared, frontend); Go `testing` + testify (backend, daemon)
-
-**Backend tests** live next to packages (`*_test.go`) and under `backend/internal/.../integration_test.go` with the `integration` build tag.
-If none cover the change, weigh adding appropriate ones. If tests already
-exist, update them when contracts or outcomes change. Prefer focused coverage
-over noise; skip for pure docs/config with no testable logic.
-
-**Quality over CI theater:** Tests exist to lock in the behavior we care about,
-not to satisfy a gate. Follow nearby suite patterns; assert concrete outcomes
-and error contracts (`success` / `code` / meaningful data), not vague
-“defined” checks or mocks that only prove the test harness ran. Do not add
-coverage-padding cases, brittle implementation spies, or weak assertions just
-to green CI or raise a percentage. If the right test is hard, fix testability
-or document why - do not ship a fake test.
-
-**Test structure (TypeScript):**
-```
-frontend/tests/
-shared/tests/
-```
-
-**Test structure (Go):**
-```
-backend/internal/**/**/*_test.go
-backend/internal/**/**/integration_test.go  # -tags=integration
-daemon/**/**/*_test.go
-```
-
-**Pattern:**
-```typescript
-import { describe, it, expect, beforeEach } from 'vitest';
-
-describe('ExampleService', () => {
-  beforeEach(() => {
-    // Setup
-  });
-
-  it('should return data when found', async () => {
-    const result = await exampleService.findById('123');
-    expect(result.success).toBe(true);
-    expect(result.data).toBeDefined();
-  });
-
-  it('should return error when not found', async () => {
-    const result = await exampleService.findById('nonexistent');
-    expect(result.success).toBe(false);
-    expect(result.code).toBe('NOT_FOUND');
-  });
-});
-```
-
----
-
-## Comments & Documentation
-
-**Philosophy**: Code should be self-documenting through clear naming. Use comments sparingly.
-
-**When to Use Comments:**
-- ✅ Complex algorithms that aren't immediately obvious
-- ✅ Business logic explanations
-- ✅ Documented exceptions (like those in this file)
-- ✅ JSDoc for public APIs/utilities
-- ✅ Security considerations
-- ✅ Performance optimizations
-
-**When NOT to Use Comments:**
-- ❌ Repeating what the code does
-- ❌ Outdated comments (worse than no comments)
-- ❌ Commented-out code (use git history instead)
-- ❌ Obvious statements
-
-**Example:**
-```typescript
-// ❌ Bad: Obvious, redundant
-// row, err := q.GetUser(ctx, id)
-
-// ✅ Good: Explains why/business logic
-// CRITICAL: Cache user for 5min to reduce DB load during high traffic.
-// Refresh interval based on session timeout (15min) analysis.
-const cachedUser = userCache.get(id);
-if (cachedUser) return cachedUser;
-```
-
----
-
-## Security Best Practices
-
-1. **Input Validation**: Validate user input at HTTP boundaries (Go handlers + shared REST types; frontend forms)
-2. **Authentication**: Auth middleware on protected backend routes
-3. **Authorization**: Permission checks via `internal/auth`
-4. **SQL Injection**: sqlc parameterized queries only (never string-concatenate SQL)
-5. **XSS**: Frontend automatically escapes JSX output
-6. **CSRF**: httpOnly cookies + CSRF middleware for mutating panel routes
-7. **Rate Limiting**: Redis-backed rate limiting in the Go backend
-8. **Secrets**: NEVER commit secrets - use environment variables via `internal/config`
-9. **Audit Logging**: Log user actions that modify data via `internal/audit`
-10. **Error Messages**: Don't expose internal details to clients
-
----
-
-## Git Commit Messages
-
-**Format:**
-```
-<type>(<scope>): <subject>
-
-<body>
-
-<footer>
-```
-
-**Types:**
-- `feat`: New feature
-- `fix`: Bug fix
-- `docs`: Documentation changes
-- `style`: Code style changes (formatting, no logic change)
-- `refactor`: Code refactoring
-- `perf`: Performance improvements
-- `test`: Test additions/changes
-- `chore`: Maintenance tasks (dependencies, build, etc.)
-
-**Example:**
-```
-feat(audit): centralize audit logging with utilities
-
-- Create auditFromRequest() helper for route handlers (1 line vs 11)
-- Create createAuditLog() for background operations
-- Refactor all routes to use new utilities
-- Add 5 missing audit logs in roles.ts
-
-Closes #123
-```
-
----
-
-## Server Lifecycle Rules
-
-### Group Servers Are Always Ephemeral
-
-Servers with `managementType: 'group'` (scaler-created Game Server Group members) are **always temporary**. They must be treated as disposable at every layer:
-
-- **Daemon shutdown**: Ephemeral server directories are deleted from disk during graceful shutdown **while the RPC session is still connected**, so STOPPED status events reach the panel before disconnect. Standalone server data is preserved across restarts. Queued start failures emit ERROR (with reason) so the panel cannot stay stuck on STARTING after an ACK'd start against a missing jar.
-- **Backend purge**: On node disconnect, the backend schedules `purgeEphemeralGroupServersOnNode` to remove DB records for group servers. Reconnect start failures in desired-sync mark the server ERROR (not sticky STARTING) so the group healer can replace them.
-- **On-disk metadata**: `.aelion-server.json` stores `managementType` so the daemon can identify ephemeral servers without backend connectivity.
-- **No static members**: Standalone servers cannot be assigned to groups; use tags for organization.
-- **Provisioning cache**: Group server provisioning uses a golden image cache (`data/cache/group-images/`) keyed by `software+version+templateId+templateChecksum`. Identical provisions copy from cache instead of re-downloading.
-- **Never persist runtime data**: Group servers should not store irreplaceable data. World saves, logs, and player data are discarded on cleanup.
+1. Edit `version` inside `globals` in `spec/project.tsp`.
+2. Run `yarn spec:generate && yarn sync-versions` to update `shared/src/project.ts`, `backend/internal/project/project_gen.go`, and workspace `package.json` files.
+3. Run `yarn check:repo-hygiene` and commit with `chore: bump version to X.Y.Z`.
 
 ---
 
 ## References
 
-- **Contributing / setup**: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
-- **AI agent orientation**: [`AGENTS.md`](../AGENTS.md) (commands, architecture overview; follows this document for standards)
-- **Proto / REST / DB enums**: `spec/` (`types/`, `services/`, `models/`, `rest/`) plus `yarn codegen`
-- **Database schema**: `backend/internal/store/migrations/` (`00001_init.sql` baseline + `00002+` incrementals)
-- **API Types**: `shared/src/types/`
-
----
-
-**Last Updated**: July 29, 2026  
-**Maintained By**: Development Team  
-**Questions?** Refer to the current project documentation and development workflow notes.
+- Contributing & CI workflow: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
+- Commit format & GPG signing: [`COMMIT_MESSAGE_FORMAT.md`](./COMMIT_MESSAGE_FORMAT.md)
+- Repository overview & terminology: [`AGENTS.md`](../AGENTS.md)
