@@ -311,5 +311,11 @@ func decodeAeroSelfStatusBody(r *http.Request) aerosvc.AeroSelfStatusBody {
 		v := lj
 		body.LocalJoinable = &v
 	}
+	if rs, ok := raw["readinessState"].(string); ok {
+		body.ReadinessState = &rs
+	}
+	if rr, ok := raw["readinessReason"].(string); ok {
+		body.ReadinessReason = &rr
+	}
 	return body
 }

@@ -2,6 +2,7 @@
 package groups
 
 import (
+	"context"
 	"log/slog"
 	"sync"
 
@@ -24,18 +25,19 @@ type groupScalingLock struct {
 
 // Service ports backend/services/groups/*.
 type Service struct {
-	q         *db.Queries
-	nodes     *nodes.Manager
-	servers   *servers.Service
-	access    *servers.AccessService
-	settings  *settings.Service
-	templates *templatessvc.Service
-	topology  *topology.Service
-	aero      *aero.Service
-	publisher events.Publisher
-	jobs      *jobs.Dispatcher
-	scaler    *AutoScaler
-	log       *slog.Logger
+	q               *db.Queries
+	nodes           *nodes.Manager
+	servers         *servers.Service
+	access          *servers.AccessService
+	settings        *settings.Service
+	templates       *templatessvc.Service
+	topology        *topology.Service
+	aero            *aero.Service
+	readinessLookup func(ctx context.Context, serverID string) (aero.ReadinessSnapshot, bool)
+	publisher       events.Publisher
+	jobs            *jobs.Dispatcher
+	scaler          *AutoScaler
+	log             *slog.Logger
 
 	scalingMu    sync.Mutex
 	scalingLocks map[string]*groupScalingLock

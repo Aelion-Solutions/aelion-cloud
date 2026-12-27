@@ -38,36 +38,40 @@ func GetAeroHealthPayload() AeroHealthPayload {
 
 // AeroServerInfoPayload ports AeroServerInfoPayload.
 type AeroServerInfoPayload struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name"`
-	Status         string   `json:"status"`
-	Software       string   `json:"software"`
-	LiveStatus     string   `json:"liveStatus"`
-	CurrentPlayers int32    `json:"currentPlayers"`
-	MaxPlayers     int32    `json:"maxPlayers"`
-	GroupID        *string  `json:"groupId"`
-	GroupName      *string  `json:"groupName"`
-	Joinable       bool     `json:"joinable"`
-	Draining       bool     `json:"draining"`
-	ProxyName      string   `json:"proxyName"`
-	Motd           *string  `json:"motd,omitempty"`
-	Tps            *float64 `json:"tps,omitempty"`
-	Mspt           *float64 `json:"mspt,omitempty"`
-	CustomState    *string  `json:"customState,omitempty"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Status          string   `json:"status"`
+	Software        string   `json:"software"`
+	LiveStatus      string   `json:"liveStatus"`
+	CurrentPlayers  int32    `json:"currentPlayers"`
+	MaxPlayers      int32    `json:"maxPlayers"`
+	GroupID         *string  `json:"groupId"`
+	GroupName       *string  `json:"groupName"`
+	Joinable        bool     `json:"joinable"`
+	Draining        bool     `json:"draining"`
+	ProxyName       string   `json:"proxyName"`
+	Motd            *string  `json:"motd,omitempty"`
+	Tps             *float64 `json:"tps,omitempty"`
+	Mspt            *float64 `json:"mspt,omitempty"`
+	CustomState     *string  `json:"customState,omitempty"`
+	ReadinessState  *string  `json:"readinessState,omitempty"`
+	ReadinessReason *string  `json:"readinessReason,omitempty"`
 }
 
 // AeroGroupMemberPayload ports AeroGroupMemberPayload.
 type AeroGroupMemberPayload struct {
-	ID             string  `json:"id"`
-	Name           string  `json:"name"`
-	ProxyName      string  `json:"proxyName"`
-	LiveStatus     string  `json:"liveStatus"`
-	CurrentPlayers int32   `json:"currentPlayers"`
-	MaxPlayers     int32   `json:"maxPlayers"`
-	Joinable       bool    `json:"joinable"`
-	Draining       bool    `json:"draining"`
-	Motd           *string `json:"motd,omitempty"`
-	CustomState    *string `json:"customState,omitempty"`
+	ID              string  `json:"id"`
+	Name            string  `json:"name"`
+	ProxyName       string  `json:"proxyName"`
+	LiveStatus      string  `json:"liveStatus"`
+	CurrentPlayers  int32   `json:"currentPlayers"`
+	MaxPlayers      int32   `json:"maxPlayers"`
+	Joinable        bool    `json:"joinable"`
+	Draining        bool    `json:"draining"`
+	Motd            *string `json:"motd,omitempty"`
+	CustomState     *string `json:"customState,omitempty"`
+	ReadinessState  *string `json:"readinessState,omitempty"`
+	ReadinessReason *string `json:"readinessReason,omitempty"`
 }
 
 // AeroGroupInfoPayload ports AeroGroupInfoPayload.
@@ -105,24 +109,25 @@ func (s *Service) resolvePlayers(serverID string, dbCurrent, dbMax int32) (curre
 }
 
 type serverPayloadInput struct {
-	ID               string
-	Name             string
-	Status           db.ServerStatus
-	Software         db.ServerSoftware
-	NodeID           string
-	MaxPlayers       int32
-	CurrentPlayers   int32
-	GroupID          *string
-	GroupName        *string
-	Draining         bool
-	SelfStatusLoaded bool
-	SelfStatus       aeroSelfStatus
-	RuntimeMap       livestatus.RuntimeMap
+	ID                   string
+	Name                 string
+	Status               db.ServerStatus
+	Software             db.ServerSoftware
+	NodeID               string
+	MaxPlayers           int32
+	CurrentPlayers       int32
+	GroupID              *string
+	GroupName            *string
+	Draining             bool
+	ReadinessGateEnabled bool
+	SelfStatusLoaded     bool
+	SelfStatus           aeroSelfStatus
+	RuntimeMap           livestatus.RuntimeMap
 }
 
 // toServerPayload constructs the Aero fleet payload for one server, respecting
 // drain-aware joinability (R2), plugin-reported customState / localJoinable,
-// and pre-batched self-status lookups when provided.
+// fail-closed readiness gates, and pre-batched self-status lookups when provided.
 func (s *Service) toServerPayload(ctx context.Context, in serverPayloadInput) AeroServerInfoPayload {
 	runtime := servers.RuntimeFor(in.RuntimeMap, in.NodeID)
 	liveStatusEnum := livestatus.Compute(livestatus.Input{
@@ -147,6 +152,13 @@ func (s *Service) toServerPayload(ctx context.Context, in serverPayloadInput) Ae
 		currentPlayers < maxPlayers &&
 		!in.Draining
 	if selfStatus.LocalJoinable != nil && !*selfStatus.LocalJoinable {
+		joinable = false
+	}
+	if selfStatus.ReadinessState == servers.ReadinessStatePending ||
+		selfStatus.ReadinessState == servers.ReadinessStateFailed {
+		joinable = false
+	}
+	if in.ReadinessGateEnabled && selfStatus.ReadinessState != servers.ReadinessStateReady {
 		joinable = false
 	}
 
@@ -180,21 +192,31 @@ func (s *Service) toServerPayload(ctx context.Context, in serverPayloadInput) Ae
 		cs := selfStatus.CustomState
 		payload.CustomState = &cs
 	}
+	if selfStatus.ReadinessState != "" {
+		rs := selfStatus.ReadinessState
+		payload.ReadinessState = &rs
+	}
+	if selfStatus.ReadinessReason != "" {
+		rr := selfStatus.ReadinessReason
+		payload.ReadinessReason = &rr
+	}
 	return payload
 }
 
 func toGroupMember(payload AeroServerInfoPayload) AeroGroupMemberPayload {
 	return AeroGroupMemberPayload{
-		ID:             payload.ID,
-		Name:           payload.Name,
-		ProxyName:      payload.ProxyName,
-		LiveStatus:     payload.LiveStatus,
-		CurrentPlayers: payload.CurrentPlayers,
-		MaxPlayers:     payload.MaxPlayers,
-		Joinable:       payload.Joinable,
-		Draining:       payload.Draining,
-		Motd:           payload.Motd,
-		CustomState:    payload.CustomState,
+		ID:              payload.ID,
+		Name:            payload.Name,
+		ProxyName:       payload.ProxyName,
+		LiveStatus:      payload.LiveStatus,
+		CurrentPlayers:  payload.CurrentPlayers,
+		MaxPlayers:      payload.MaxPlayers,
+		Joinable:        payload.Joinable,
+		Draining:        payload.Draining,
+		Motd:            payload.Motd,
+		CustomState:     payload.CustomState,
+		ReadinessState:  payload.ReadinessState,
+		ReadinessReason: payload.ReadinessReason,
 	}
 }
 
@@ -226,6 +248,11 @@ func (s *Service) FindJoinableLobbyGroupForOwner(ctx context.Context, ownerID, e
 		groupNames[row.ID] = row.Name
 	}
 	drainingNodes := s.loadDrainingNodeSet(ctx)
+	lobbyGroupIDs := make([]string, 0, len(byGroup))
+	for groupID := range byGroup {
+		lobbyGroupIDs = append(lobbyGroupIDs, groupID)
+	}
+	readinessGatedGroups := s.loadReadinessGatedGroupSet(ctx, lobbyGroupIDs)
 	var lobbyServerIDs []string
 	for _, row := range rows {
 		if row.ServerID != nil {
@@ -255,10 +282,11 @@ func (s *Service) FindJoinableLobbyGroupForOwner(ctx context.Context, ownerID, e
 				Status: *row.Status, Software: *row.Software,
 				NodeID: *row.NodeID, MaxPlayers: maxP,
 				CurrentPlayers: curP, GroupID: &groupID, GroupName: &gn,
-				Draining:         drainingNodes[*row.NodeID],
-				SelfStatusLoaded: true,
-				SelfStatus:       selfStatuses[*row.ServerID],
-				RuntimeMap:       runtimeMap,
+				Draining:             drainingNodes[*row.NodeID],
+				ReadinessGateEnabled: readinessGatedGroups[groupID],
+				SelfStatusLoaded:     true,
+				SelfStatus:           selfStatuses[*row.ServerID],
+				RuntimeMap:           runtimeMap,
 			})
 			if !snap.Joinable {
 				continue
@@ -342,6 +370,7 @@ func isNodeDrainingOrMaintenance(node db.Node) bool {
 type fleetDrainContext struct {
 	drainingNodes        map[string]bool
 	drainingGroups       map[string]bool
+	readinessGatedGroups map[string]bool
 	staleRolloutServers  map[string]bool
 	isGracefullyDraining func(serverID string) bool
 }
@@ -357,6 +386,30 @@ func (c fleetDrainContext) isServerDraining(serverID, nodeID string, groupID *st
 		return true
 	}
 	return c.staleRolloutServers[serverID]
+}
+
+func (c fleetDrainContext) isReadinessGateEnabled(groupID *string) bool {
+	if groupID == nil || *groupID == "" {
+		return false
+	}
+	return c.readinessGatedGroups[*groupID]
+}
+
+func (s *Service) loadReadinessGatedGroupSet(ctx context.Context, groupIDs []string) map[string]bool {
+	out := make(map[string]bool)
+	if len(groupIDs) == 0 {
+		return out
+	}
+	groups, err := s.q.ListServerGroups(ctx, groupIDs)
+	if err != nil {
+		return out
+	}
+	for _, g := range groups {
+		if servers.IsReadinessGateEnabled(g.ServerConfig) {
+			out[g.ID] = true
+		}
+	}
+	return out
 }
 
 func (s *Service) loadDrainingNodeSet(ctx context.Context) map[string]bool {
@@ -377,6 +430,7 @@ func (s *Service) loadFleetDrainContext(ctx context.Context, groupIDs []string) 
 	dc := fleetDrainContext{
 		drainingNodes:        s.loadDrainingNodeSet(ctx),
 		drainingGroups:       make(map[string]bool),
+		readinessGatedGroups: make(map[string]bool),
 		staleRolloutServers:  make(map[string]bool),
 		isGracefullyDraining: s.isGracefullyDraining,
 	}
@@ -388,6 +442,9 @@ func (s *Service) loadFleetDrainContext(ctx context.Context, groupIDs []string) 
 		return dc
 	}
 	for _, g := range groups {
+		if servers.IsReadinessGateEnabled(g.ServerConfig) {
+			dc.readinessGatedGroups[g.ID] = true
+		}
 		if hasActiveCapacityDrainJSON(g.Scaling) {
 			dc.drainingGroups[g.ID] = true
 			continue
@@ -410,32 +467,38 @@ func (s *Service) loadFleetDrainContext(ctx context.Context, groupIDs []string) 
 	return dc
 }
 
-func (s *Service) isSingleServerDraining(ctx context.Context, row db.GetServerByIDWithGroupRow) bool {
+func (s *Service) singleServerGroupFlags(ctx context.Context, row db.GetServerByIDWithGroupRow) (draining, readinessGateEnabled bool) {
 	if s.isGracefullyDraining != nil && s.isGracefullyDraining(row.ID) {
-		return true
+		draining = true
 	}
-	if node, err := s.q.GetNodeByID(ctx, row.NodeID); err == nil && isNodeDrainingOrMaintenance(node) {
-		return true
+	if !draining {
+		if node, err := s.q.GetNodeByID(ctx, row.NodeID); err == nil && isNodeDrainingOrMaintenance(node) {
+			draining = true
+		}
 	}
 	if row.GroupID == nil || *row.GroupID == "" {
-		return false
+		return draining, false
 	}
 	grp, err := s.q.GetServerGroupByID(ctx, *row.GroupID)
 	if err != nil {
-		return false
+		return draining, false
+	}
+	readinessGateEnabled = servers.IsReadinessGateEnabled(grp.ServerConfig)
+	if draining {
+		return true, readinessGateEnabled
 	}
 	if hasActiveCapacityDrainJSON(grp.Scaling) {
-		return true
+		return true, readinessGateEnabled
 	}
 	target, gradual := parseActiveGradualRollout(grp.TemplateDeploy)
 	if !gradual {
-		return false
+		return false, readinessGateEnabled
 	}
 	srv, err := s.q.GetServerByID(ctx, row.ID)
 	if err != nil {
-		return false
+		return false, readinessGateEnabled
 	}
-	return isRolloutServerStale(srv.TemplateID, srv.TemplateRevision, target)
+	return isRolloutServerStale(srv.TemplateID, srv.TemplateRevision, target), readinessGateEnabled
 }
 
 func aggregateGroupLiveStatus(members []AeroGroupMemberPayload) string {
@@ -491,19 +554,20 @@ func (s *Service) GetAeroServerInfo(ctx context.Context, serverID string) (*Aero
 	}
 
 	runtimeMap := servers.BuildRuntimeMap(s.nodes)
-	draining := s.isSingleServerDraining(ctx, row)
+	draining, readinessGateEnabled := s.singleServerGroupFlags(ctx, row)
 	payload := s.toServerPayload(ctx, serverPayloadInput{
-		ID:             row.ID,
-		Name:           row.Name,
-		Status:         row.Status,
-		Software:       row.Software,
-		NodeID:         row.NodeID,
-		MaxPlayers:     row.MaxPlayers,
-		CurrentPlayers: row.CurrentPlayers,
-		GroupID:        row.GroupID,
-		GroupName:      row.GroupName,
-		Draining:       draining,
-		RuntimeMap:     runtimeMap,
+		ID:                   row.ID,
+		Name:                 row.Name,
+		Status:               row.Status,
+		Software:             row.Software,
+		NodeID:               row.NodeID,
+		MaxPlayers:           row.MaxPlayers,
+		CurrentPlayers:       row.CurrentPlayers,
+		GroupID:              row.GroupID,
+		GroupName:            row.GroupName,
+		Draining:             draining,
+		ReadinessGateEnabled: readinessGateEnabled,
+		RuntimeMap:           runtimeMap,
 	})
 	return &payload, nil
 }
@@ -638,19 +702,20 @@ func (s *Service) fetchAeroServersForOwner(ctx context.Context, ownerID string) 
 	payload := make([]AeroServerInfoPayload, 0, len(rows))
 	for _, row := range rows {
 		payload = append(payload, s.toServerPayload(ctx, serverPayloadInput{
-			ID:               row.ID,
-			Name:             row.Name,
-			Status:           row.Status,
-			Software:         row.Software,
-			NodeID:           row.NodeID,
-			MaxPlayers:       row.MaxPlayers,
-			CurrentPlayers:   row.CurrentPlayers,
-			GroupID:          row.GroupID,
-			GroupName:        row.GroupName,
-			Draining:         drainCtx.isServerDraining(row.ID, row.NodeID, row.GroupID),
-			SelfStatusLoaded: true,
-			SelfStatus:       selfStatuses[row.ID],
-			RuntimeMap:       runtimeMap,
+			ID:                   row.ID,
+			Name:                 row.Name,
+			Status:               row.Status,
+			Software:             row.Software,
+			NodeID:               row.NodeID,
+			MaxPlayers:           row.MaxPlayers,
+			CurrentPlayers:       row.CurrentPlayers,
+			GroupID:              row.GroupID,
+			GroupName:            row.GroupName,
+			Draining:             drainCtx.isServerDraining(row.ID, row.NodeID, row.GroupID),
+			ReadinessGateEnabled: drainCtx.isReadinessGateEnabled(row.GroupID),
+			SelfStatusLoaded:     true,
+			SelfStatus:           selfStatuses[row.ID],
+			RuntimeMap:           runtimeMap,
 		}))
 	}
 	return payload, nil
@@ -736,19 +801,20 @@ func (s *Service) fetchAeroGroupsForOwner(ctx context.Context, ownerID string) (
 		var currentPlayers, maxPlayers int32
 		for _, row := range byGroup[group.ID] {
 			snap := s.toServerPayload(ctx, serverPayloadInput{
-				ID:               row.ID,
-				Name:             row.Name,
-				Status:           row.Status,
-				Software:         row.Software,
-				NodeID:           row.NodeID,
-				MaxPlayers:       row.MaxPlayers,
-				CurrentPlayers:   row.CurrentPlayers,
-				GroupID:          row.GroupID,
-				GroupName:        &groupName,
-				Draining:         drainCtx.isServerDraining(row.ID, row.NodeID, row.GroupID),
-				SelfStatusLoaded: true,
-				SelfStatus:       selfStatuses[row.ID],
-				RuntimeMap:       runtimeMap,
+				ID:                   row.ID,
+				Name:                 row.Name,
+				Status:               row.Status,
+				Software:             row.Software,
+				NodeID:               row.NodeID,
+				MaxPlayers:           row.MaxPlayers,
+				CurrentPlayers:       row.CurrentPlayers,
+				GroupID:              row.GroupID,
+				GroupName:            &groupName,
+				Draining:             drainCtx.isServerDraining(row.ID, row.NodeID, row.GroupID),
+				ReadinessGateEnabled: drainCtx.isReadinessGateEnabled(row.GroupID),
+				SelfStatusLoaded:     true,
+				SelfStatus:           selfStatuses[row.ID],
+				RuntimeMap:           runtimeMap,
 			})
 			member := toGroupMember(snap)
 			members = append(members, member)

@@ -27,6 +27,7 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
@@ -42,13 +43,25 @@ type AeroControlConfig struct {
 }
 
 // AeroPluginConfig ports AeroPluginConfig. Field order is contract-frozen -
-// see the package doc comment.
+// see the package doc comment. Optional readinessGate is omitted when nil so
+// servers without a readinessGate keep byte-identical legacy hashes.
 type AeroPluginConfig struct {
-	PanelURL         string            `json:"panelUrl"`
-	ServerID         string            `json:"serverId"`
-	Token            string            `json:"token"`
-	PanelInsecureSSL bool              `json:"panelInsecureSsl"`
-	Control          AeroControlConfig `json:"control"`
+	PanelURL         string                       `json:"panelUrl"`
+	ServerID         string                       `json:"serverId"`
+	Token            string                       `json:"token"`
+	PanelInsecureSSL bool                         `json:"panelInsecureSsl"`
+	Control          AeroControlConfig            `json:"control"`
+	ReadinessGate    *servers.ReadinessGateConfig `json:"readinessGate,omitempty"`
+}
+
+func canonicalJSONValue(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
 const (
@@ -117,7 +130,7 @@ func BuildAeroProvisionEnv(cfg AeroPluginConfig) map[string]string {
 		}
 		return "false"
 	}
-	return map[string]string{
+	env := map[string]string{
 		aeroEnvPrefix + "PANEL_URL":          cfg.PanelURL,
 		aeroEnvPrefix + "SERVER_ID":          cfg.ServerID,
 		aeroEnvPrefix + "TOKEN":              cfg.Token,
@@ -127,6 +140,12 @@ func BuildAeroProvisionEnv(cfg AeroPluginConfig) map[string]string {
 		aeroEnvPrefix + "CONTROL_PORT":       strconv.FormatInt(int64(cfg.Control.Port), 10),
 		aeroEnvPrefix + "CONTROL_TOKEN":      cfg.Control.Token,
 	}
+	if cfg.ReadinessGate != nil {
+		if raw, err := canonicalJSONValue(cfg.ReadinessGate); err == nil {
+			env[aeroEnvPrefix+"READINESS_GATE"] = string(raw)
+		}
+	}
+	return env
 }
 
 // BuildAeroPluginConfig ports buildAeroPluginConfig. Returns (nil, nil) when
@@ -155,6 +174,13 @@ func (s *Service) BuildAeroPluginConfig(ctx context.Context, serverID string) (*
 	panelInsecureSSL := s.ResolvePanelInsecureSsl(ctx)
 	controlEnabled := AeroControlEnabledForSoftware(server.Software)
 
+	var readinessGate *servers.ReadinessGateConfig
+	if server.GroupID != nil && *server.GroupID != "" {
+		if grp, grpErr := s.q.GetServerGroupByID(ctx, *server.GroupID); grpErr == nil {
+			readinessGate = servers.ParseReadinessGateFromServerConfig(grp.ServerConfig)
+		}
+	}
+
 	return &AeroPluginConfig{
 		PanelURL:         panelURL,
 		ServerID:         server.ID,
@@ -166,6 +192,7 @@ func (s *Service) BuildAeroPluginConfig(ctx context.Context, serverID string) (*
 			Port:    tokens.AeroControlPort,
 			Token:   tokens.AeroControlToken,
 		},
+		ReadinessGate: readinessGate,
 	}, nil
 }
 
@@ -220,6 +247,14 @@ func (s *Service) InjectAeroConfigOnDaemon(ctx context.Context, serverID string)
 		ControlBind:      built.Control.Bind,
 		ControlPort:      built.Control.Port,
 		ControlToken:     built.Control.Token,
+	}
+	if built.ReadinessGate != nil {
+		rawRG, err := canonicalJSONValue(built.ReadinessGate)
+		if err != nil {
+			return InjectAeroConfigResult{}, common.Err("Failed to serialize readinessGate", "AERO_INJECT_ERROR")
+		}
+		rgStr := string(rawRG)
+		req.ReadinessGateJson = &rgStr
 	}
 
 	result := s.nodes.RequestNodeControl(ctx, server.NodeID, controls.EnsureAeroConfig(req), 15*time.Second, true)
