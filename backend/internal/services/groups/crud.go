@@ -242,7 +242,7 @@ func (s *Service) applyGroupScalingUpdate(ctx context.Context, id string, existi
 	existingScaling := parseScalingJSON(existingScalingRaw)
 	if in.Scaling.CapacityDrain != nil && !in.ClearCapacityDrain {
 		return common.Err(
-			"Start capacity drain via POST /api/groups/:id/drain-capacity",
+			"Start capacity drain via POST /api/groups/:id/drain-capacity (or 'aecli groups drain <id>')",
 			"CAPACITY_DRAIN_VIA_UPDATE",
 		)
 	}
@@ -268,7 +268,7 @@ func (s *Service) applyGroupScalingUpdate(ctx context.Context, id string, existi
 	b := marshalScaling(merged)
 	if merged.Enabled && HasActiveCapacityDrain(b) {
 		return common.Err(
-			"Cancel capacity drain before resuming or enabling autoscaling",
+			"Cancel capacity drain via POST /api/groups/:id/drain-capacity/cancel (or 'aecli groups drain-cancel <id>') before resuming or enabling autoscaling",
 			"CAPACITY_DRAIN_IN_PROGRESS",
 		)
 	}
@@ -546,7 +546,7 @@ func applyGroupStatusUpdate(existingScaling []byte, statusJSON string, params *d
 	if mappers.GroupStatusFromJSON(statusJSON) == types.GroupStatus_GROUP_STATUS_ACTIVE &&
 		HasActiveCapacityDrain(scalingForGate) {
 		return common.Err(
-			"Cancel capacity drain before resuming scaling",
+			"Cancel capacity drain via POST /api/groups/:id/drain-capacity/cancel (or 'aecli groups drain-cancel <id>') before resuming scaling",
 			"CAPACITY_DRAIN_IN_PROGRESS",
 		)
 	}

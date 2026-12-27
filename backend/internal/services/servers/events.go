@@ -520,6 +520,9 @@ func (e *Events) persistStatusLifecycle(ctx context.Context, ev *types.ServerSta
 			e.log.Error("Failed to update server status:", "error", err)
 			return err
 		}
+		if e.stats != nil {
+			e.stats.Clear(serverID)
+		}
 	default: // STOPPING, RESTARTING
 		if err := e.q.UpdateServerStatusOnly(ctx, db.UpdateServerStatusOnlyParams{ID: serverID, Status: mappers.ServerStatusToDb(status)}); err != nil {
 			e.log.Error("Failed to update server status:", "error", err)

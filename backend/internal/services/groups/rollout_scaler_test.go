@@ -519,6 +519,11 @@ func TestAutoScalerEvaluationDrainHealAndScaleDown(t *testing.T) {
 		{ID: "s-stop", NodeID: "n1", Status: db.ServerStatusSTOPPED, CurrentPlayers: 0, ManagementType: db.ServerManagementTypeGROUP},
 	}
 	a.evaluateGroup(ctx, gDrain)
+	// Stopped with stale CurrentPlayers > 0 -> still reaps without deadlocking drain
+	stub.scalerSrvs = []db.ListGroupServersForScalerRow{
+		{ID: "s-stop-stale", NodeID: "n1", Status: db.ServerStatusSTOPPED, CurrentPlayers: 1, ManagementType: db.ServerManagementTypeGROUP},
+	}
+	a.evaluateGroup(ctx, gDrain)
 	// No group members left -> clears drain
 	stub.scalerSrvs = nil
 	a.evaluateGroup(ctx, gDrain)
