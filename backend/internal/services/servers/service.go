@@ -389,6 +389,9 @@ func (s *Service) resolveCreateInput(ctx context.Context, in CreateInput) (resol
 			serverArgs = []string{"nogui"}
 		}
 	}
+	if err := ValidateServerArgs(serverArgs); err != nil {
+		return resolvedCreateInput{}, common.Err(err.Error(), "VALIDATION_ERROR")
+	}
 	environment := in.Environment
 	if environment == nil {
 		environment = map[string]string{}
@@ -896,6 +899,9 @@ func (s *Service) Update(ctx context.Context, serverID string, in UpdateInput) (
 	}
 	serverArgs := existing.ServerArgs
 	if in.ServerArgs != nil {
+		if err := ValidateServerArgs(in.ServerArgs); err != nil {
+			return db.Server{}, common.Err(err.Error(), "VALIDATION_ERROR")
+		}
 		serverArgs = common.StringsToJSON(in.ServerArgs)
 	}
 	environment := existing.Environment

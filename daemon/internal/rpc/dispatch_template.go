@@ -17,6 +17,7 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/provision"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/server"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/snapshot"
@@ -24,6 +25,8 @@ import (
 	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
+
+const maxTemplateDownloadFileBytes = 500 * 1024 * 1024
 
 func handleSyncTemplate(ev *services.ControlEvent_SyncTemplate, dc *DispatchContext, respond respondFn) {
 	data := ev.SyncTemplate
@@ -33,6 +36,10 @@ func handleSyncTemplate(ev *services.ControlEvent_SyncTemplate, dc *DispatchCont
 	}
 	if strings.TrimSpace(manifest.TemplateID) == "" {
 		respond(false, "template id is required", nil)
+		return
+	}
+	if !template.IsValidTemplateID(strings.TrimSpace(manifest.TemplateID)) {
+		respond(false, "invalid template id", nil)
 		return
 	}
 	respond(true, "", nil)
@@ -89,6 +96,12 @@ type applyResult struct {
 }
 
 func applyTemplate(_ context.Context, req *cloudv2.ApplyTemplateRequest, dc *DispatchContext) (applyResult, error) {
+	if err := paths.ValidateResourceID(req.GetServerId()); err != nil {
+		return applyResult{success: false, errMsg: "invalid server_id"}, nil
+	}
+	if !template.IsValidTemplateID(req.GetTemplateId()) {
+		return applyResult{success: false, errMsg: "invalid template_id"}, nil
+	}
 	serverPath := filepath.Join(config.C.Paths.Servers, req.GetServerId())
 	emit := func(stage cloudv2.TemplateApplyStage, progress int32, message string, filesProcessed, totalFiles int32) {
 		p := &cloudv2.TemplateApplyProgress{
@@ -141,9 +154,10 @@ func applyTemplate(_ context.Context, req *cloudv2.ApplyTemplateRequest, dc *Dis
 		emit(cloudv2.TemplateApplyStage_TEMPLATE_APPLY_STAGE_FAILED, 0, err.Error(), 0, 0)
 		return applyResult{success: false, errMsg: err.Error()}, nil
 	}
+	safeEnv := stripAeroProcessEnv(req.GetEnvironment())
 	provision.InterpolateServerFiles(serverPath, provision.SetupRequest{
 		ServerID: req.GetServerId(), Name: req.GetServerName(), Memory: int(req.GetMemory()),
-		Port: int(req.GetPort()), Environment: req.GetEnvironment(), JvmArgs: req.GetJvmArgs(),
+		Port: int(req.GetPort()), Environment: safeEnv, JvmArgs: req.GetJvmArgs(),
 	})
 	restarted := false
 	if req.GetRestartAfterApply() && wasRunning {
@@ -251,6 +265,9 @@ func syncTemplateFilesStreaming(backendURL, nodeID, privateKey, templateID strin
 }
 
 func downloadTemplateFileToWriter(client *http.Client, backendURL, nodeID, privateKey, templateID, relPath string, dst io.Writer) error {
+	if !template.IsValidTemplateID(templateID) {
+		return fmt.Errorf("invalid template id")
+	}
 	if err := validateTemplatePath(relPath); err != nil {
 		return err
 	}
@@ -259,7 +276,7 @@ func downloadTemplateFileToWriter(client *http.Client, backendURL, nodeID, priva
 		return err
 	}
 	downloadURL := fmt.Sprintf("%s/api/daemon/templates/%s/files?path=%s",
-		strings.TrimRight(backendURL, "/"), templateID, url.QueryEscape(relPath))
+		strings.TrimRight(backendURL, "/"), url.PathEscape(templateID), url.QueryEscape(relPath))
 	req, err := http.NewRequest(http.MethodGet, downloadURL, nil)
 	if err != nil {
 		return err
@@ -275,16 +292,25 @@ func downloadTemplateFileToWriter(client *http.Client, backendURL, nodeID, priva
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("download failed for %s: %s", relPath, resp.Status)
 	}
-	_, err = io.Copy(dst, resp.Body)
-	return err
+	n, err := io.Copy(dst, io.LimitReader(resp.Body, maxTemplateDownloadFileBytes+1))
+	if err != nil {
+		return err
+	}
+	if n > maxTemplateDownloadFileBytes {
+		return fmt.Errorf("template file %s exceeds maximum allowed size", relPath)
+	}
+	return nil
 }
 
 func downloadTemplateArchive(backendURL, nodeID, privateKey, templateID string) (io.ReadCloser, int, error) {
+	if !template.IsValidTemplateID(templateID) {
+		return nil, 0, fmt.Errorf("invalid template id")
+	}
 	headers, err := buildAuthHeaders(nodeID, privateKey)
 	if err != nil {
 		return nil, 0, err
 	}
-	downloadURL := fmt.Sprintf("%s/api/daemon/templates/%s/archive", strings.TrimRight(backendURL, "/"), templateID)
+	downloadURL := fmt.Sprintf("%s/api/daemon/templates/%s/archive", strings.TrimRight(backendURL, "/"), url.PathEscape(templateID))
 	req, err := http.NewRequest(http.MethodGet, downloadURL, nil)
 	if err != nil {
 		return nil, 0, err

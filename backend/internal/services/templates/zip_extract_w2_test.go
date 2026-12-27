@@ -245,4 +245,36 @@ func TestW2ExtractZipSecurityHardening(t *testing.T) {
 			t.Fatalf("expected symlink rejection in compressTemplatePaths, got %v", err)
 		}
 	})
+
+	t.Run("rejects disallowed extensions and hidden internal template entries inside ZIP", func(t *testing.T) {
+		for _, badFile := range []string{
+			"index.html",
+			"page.htm",
+			"vector.svg",
+			"payload.exe",
+			"native.dll",
+			"libevil.so",
+		} {
+			zipPath := createZipFile(t, tmp, "bad-ext.zip", map[string]string{badFile: "bad"})
+			err := ExtractZipToTemplate(templateID, zipPath, "ext-check")
+			ze, ok := err.(*ZipSecurityError)
+			if !ok || ze.Code != "INVALID_FILE" {
+				t.Errorf("entry %q: expected INVALID_FILE, got %T %v", badFile, err, err)
+			}
+		}
+
+		for _, hiddenFile := range []string{
+			".manifest.json",
+			".archives/fake.txt",
+			".upload-tmp/x.txt",
+			".extract-staging-123/x.txt",
+		} {
+			zipPath := createZipFile(t, tmp, "hidden.zip", map[string]string{hiddenFile: "bad"})
+			err := ExtractZipToTemplate(templateID, zipPath, "hidden-check")
+			ze, ok := err.(*ZipSecurityError)
+			if !ok || ze.Code != "INVALID_PATH" {
+				t.Errorf("hidden entry %q: expected INVALID_PATH, got %T %v", hiddenFile, err, err)
+			}
+		}
+	})
 }

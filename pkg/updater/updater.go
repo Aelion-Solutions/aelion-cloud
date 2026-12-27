@@ -74,19 +74,42 @@ const (
 )
 
 var (
-	ErrNoReleaseFound     = errors.New("no matching release found")
-	ErrAssetNotFound      = errors.New("release asset not found")
-	ErrMissingPublicKey   = errors.New("release signing public key is not configured")
-	ErrMissingSignature   = errors.New("release is missing SHA256SUMS.sig")
-	ErrInvalidSignature   = errors.New("invalid Ed25519 signature on SHA256SUMS")
-	ErrChecksumNotFound   = errors.New("archive entry missing from SHA256SUMS")
-	ErrChecksumMismatch   = errors.New("archive SHA256 checksum mismatch")
-	ErrUnsafeArchivePath  = errors.New("archive contains unsafe path or link")
-	ErrUnsupportedArchive = errors.New("unsupported archive format")
-	ErrHealthCheckFailed  = errors.New("post-upgrade health check failed")
+	ErrNoReleaseFound      = errors.New("no matching release found")
+	ErrAssetNotFound       = errors.New("release asset not found")
+	ErrMissingPublicKey    = errors.New("release signing public key is not configured")
+	ErrMissingSignature    = errors.New("release is missing SHA256SUMS.sig")
+	ErrInvalidSignature    = errors.New("invalid Ed25519 signature on SHA256SUMS")
+	ErrChecksumNotFound    = errors.New("archive entry missing from SHA256SUMS")
+	ErrChecksumMismatch    = errors.New("archive SHA256 checksum mismatch")
+	ErrUnsafeArchivePath   = errors.New("archive contains unsafe path or link")
+	ErrUnsupportedArchive  = errors.New("unsupported archive format")
+	ErrHealthCheckFailed   = errors.New("post-upgrade health check failed")
+	ErrDowngradeNotAllowed = errors.New("refusing to downgrade release without AllowDowngrade")
+	ErrInvalidRepo         = errors.New("invalid repository format")
+	ErrInvalidReleaseTag   = errors.New("invalid release tag or asset name")
 )
 
-var validServiceNamePattern = regexp.MustCompile(`^[a-zA-Z0-9@._-]+$`)
+var (
+	validServiceNamePattern = regexp.MustCompile(`^[a-zA-Z0-9@._-]+$`)
+	validRepoPattern        = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+)
+
+// ValidateRepo verifies repo matches strict owner/repo syntax without traversal.
+func ValidateRepo(repo string) error {
+	r := strings.TrimSpace(repo)
+	if !validRepoPattern.MatchString(r) || strings.Contains(r, "..") {
+		return fmt.Errorf("%w: %q", ErrInvalidRepo, repo)
+	}
+	return nil
+}
+
+func isSafeReleaseSegment(name string) bool {
+	s := strings.TrimSpace(name)
+	if s == "" || len(s) > 255 || s == "." || s == ".." || strings.Contains(s, "..") {
+		return false
+	}
+	return !strings.ContainsAny(s, `/\`+"\x00")
+}
 
 // IsValidServiceName reports whether name is a safe systemd unit name.
 func IsValidServiceName(name string) bool {
@@ -129,6 +152,7 @@ type Options struct {
 	CheckOnly      bool
 	DryRun         bool
 	AllowUnsigned  bool
+	AllowDowngrade bool
 	NoRestart      bool
 	// AllowInsecureLoopback permits plain http:// URLs strictly on loopback hosts
 	// (127.0.0.1, ::1, localhost) and ONLY when running under `go test`.
@@ -784,7 +808,11 @@ func fetchReleasesWithUA(ctx context.Context, client *http.Client, apiBaseURL, r
 	if err := validateDownloadURL(base, allowLoopback); err != nil {
 		return nil, err
 	}
-	endpoint := fmt.Sprintf("%s/repos/%s/releases?per_page=30", base, FirstNonEmpty(repo, DefaultRepo))
+	effectiveRepo := FirstNonEmpty(repo, DefaultRepo)
+	if err := ValidateRepo(effectiveRepo); err != nil {
+		return nil, err
+	}
+	endpoint := fmt.Sprintf("%s/repos/%s/releases?per_page=30", base, effectiveRepo)
 	req, err := newGitHubRequest(ctx, endpoint, ua)
 	if err != nil {
 		return nil, err
@@ -818,9 +846,16 @@ func fetchReleaseByTagWithUA(ctx context.Context, client *http.Client, apiBaseUR
 	if err := validateDownloadURL(base, allowLoopback); err != nil {
 		return nil, err
 	}
+	effectiveRepo := FirstNonEmpty(repo, DefaultRepo)
+	if err := ValidateRepo(effectiveRepo); err != nil {
+		return nil, err
+	}
 	tag = strings.TrimSpace(tag)
 	if tag == "" {
 		return nil, errors.New("version tag is empty")
+	}
+	if !isSafeReleaseSegment(tag) {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidReleaseTag, tag)
 	}
 
 	candidates := []string{tag}
@@ -830,7 +865,7 @@ func fetchReleaseByTagWithUA(ctx context.Context, client *http.Client, apiBaseUR
 
 	var lastErr error
 	for _, candidate := range candidates {
-		rel, err := fetchSingleReleaseTag(ctx, httpClient, base, FirstNonEmpty(repo, DefaultRepo), candidate, ua)
+		rel, err := fetchSingleReleaseTag(ctx, httpClient, base, effectiveRepo, candidate, ua)
 		if err == nil {
 			return rel, nil
 		}
@@ -1172,6 +1207,9 @@ func verifyReleaseSignature(ctx context.Context, opts *Options, rel *Release, su
 }
 
 func downloadVerifyAndExtract(ctx context.Context, opts *Options, archiveAsset Asset, expectedHash, workDir string) (map[string]string, error) {
+	if !isSafeReleaseSegment(archiveAsset.Name) {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidReleaseTag, archiveAsset.Name)
+	}
 	archivePath := filepath.Join(workDir, archiveAsset.Name)
 	if err := downloadToFileWithPolicy(ctx, opts.HTTPClient, archiveAsset.BrowserDownloadURL, opts.UserAgent, archivePath, maxArchiveBytes, opts.AllowInsecureLoopback); err != nil {
 		return nil, fmt.Errorf("download %s: %w", archiveAsset.Name, err)
@@ -1280,10 +1318,16 @@ func restartAndCheckHealth(ctx context.Context, opts *Options, swapped []swapped
 // Run executes a check, dry-run, or full signed multi-binary upgrade.
 func Run(ctx context.Context, opts Options) (*Result, error) {
 	applyDefaultOptions(&opts)
+	if err := ValidateRepo(opts.Repo); err != nil {
+		return nil, err
+	}
 
 	rel, err := resolveRelease(ctx, &opts)
 	if err != nil {
 		return nil, err
+	}
+	if !isSafeReleaseSegment(rel.TagName) {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidReleaseTag, rel.TagName)
 	}
 
 	res := &Result{
@@ -1298,15 +1342,27 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	if opts.CheckOnly {
 		return res, nil
 	}
+	if !opts.AllowDowngrade && parseSemver(opts.CurrentVersion).valid && parseSemver(rel.TagName).valid && CompareSemver(rel.TagName, opts.CurrentVersion) < 0 {
+		return res, fmt.Errorf("%w: target %s is older than current %s", ErrDowngradeNotAllowed, rel.TagName, opts.CurrentVersion)
+	}
+	if !res.UpdateAvailable && strings.TrimSpace(opts.Version) == "" {
+		return res, nil
+	}
 	if opts.ArchiveNameFunc == nil {
 		return res, errors.New("ArchiveNameFunc is required")
 	}
 
 	archiveName := opts.ArchiveNameFunc(rel.TagName, opts.GOOS, opts.GOARCH)
+	if !isSafeReleaseSegment(archiveName) {
+		return res, fmt.Errorf("%w: %q", ErrInvalidReleaseTag, archiveName)
+	}
 	res.ArchiveName = archiveName
 	archiveAsset, ok := findAsset(rel, archiveName)
 	if !ok {
 		return res, fmt.Errorf("%w: %s", ErrAssetNotFound, archiveName)
+	}
+	if !isSafeReleaseSegment(archiveAsset.Name) {
+		return res, fmt.Errorf("%w: %q", ErrInvalidReleaseTag, archiveAsset.Name)
 	}
 
 	checksums, err := verifyChecksumsAndSignature(ctx, &opts, rel, res)

@@ -122,6 +122,29 @@ func IsFilenameValid(filename string) bool {
 	return true
 }
 
+// IsHiddenTemplatePath reports whether any path segment targets internal
+// template storage metadata (.manifest.json, .archives, .upload-tmp, or
+// .extract-staging-*).
+func IsHiddenTemplatePath(relativePath string) bool {
+	trimmed := strings.TrimSpace(relativePath)
+	if trimmed == "" {
+		return false
+	}
+	norm := filepath.ToSlash(filepath.Clean(strings.ReplaceAll(trimmed, "\\", "/")))
+	for _, seg := range strings.Split(norm, "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if _, hidden := HiddenTemplateEntries[seg]; hidden {
+			return true
+		}
+		if strings.HasPrefix(seg, ".extract-staging-") {
+			return true
+		}
+	}
+	return false
+}
+
 // IsPathSafe ports isPathSafe.
 func IsPathSafe(templateID, relativePath string) bool {
 	if templateID == "" || strings.Contains(templateID, "..") || strings.ContainsAny(templateID, `/\`+"\x00") || filepath.Base(templateID) != templateID {
@@ -134,6 +157,19 @@ func IsPathSafe(templateID, relativePath string) bool {
 	}
 	fullPath := filepath.Clean(filepath.Join(templateDir, relativePath))
 	return strings.HasPrefix(fullPath, templateDir+string(filepath.Separator)) || fullPath == templateDir
+}
+
+// IsPathSafeDescendant verifies that relativePath resolves strictly inside
+// templateID's directory (never the template root "." itself) and does not
+// target hidden internal storage entries (.manifest.json, .archives, .upload-tmp).
+func IsPathSafeDescendant(templateID, relativePath string) bool {
+	if !IsPathSafe(templateID, relativePath) || IsHiddenTemplatePath(relativePath) {
+		return false
+	}
+	storageRoot := filepath.Clean(StorageDir)
+	templateDir := filepath.Clean(filepath.Join(storageRoot, filepath.Base(templateID)))
+	fullPath := filepath.Clean(filepath.Join(templateDir, relativePath))
+	return fullPath != templateDir && strings.HasPrefix(fullPath, templateDir+string(filepath.Separator))
 }
 
 // IsRelativeUploadPathValid validates each segment of an upload path.

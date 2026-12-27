@@ -52,6 +52,14 @@ func TestIsPathSafe(t *testing.T) {
 	if IsPathSafe(templateID, "../outside.txt") {
 		t.Fatal("expected traversal to be rejected")
 	}
+	if !IsPathSafeDescendant(templateID, "plugins/config.yml") {
+		t.Fatal("expected safe descendant path allowed")
+	}
+	for _, blocked := range []string{"", ".", "./", ".manifest.json", ".archives", ".archives/a.tar.gz", ".upload-tmp/x", ".extract-staging-1/a.txt"} {
+		if IsPathSafeDescendant(templateID, blocked) {
+			t.Errorf("IsPathSafeDescendant(%q) = true, want false", blocked)
+		}
+	}
 }
 
 func TestComputeManifestChecksum(t *testing.T) {

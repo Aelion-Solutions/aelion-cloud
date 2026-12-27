@@ -16,6 +16,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 )
 
 var errSymlinkNotAllowed = errors.New("symlinks are not allowed in server snapshots")
@@ -173,6 +174,9 @@ func (m *Manager) StopAutoSnapshot(serverID string) {
 }
 
 func (m *Manager) CreateSnapshot(serverID, serverName string, opts *Options) (*Info, error) {
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		return nil, fmt.Errorf("invalid server id: %w", err)
+	}
 	m.mu.Lock()
 	if m.inProgress == nil {
 		m.inProgress = make(map[string]struct{})
@@ -580,6 +584,9 @@ func findExactSnapshotEntry(files []os.DirEntry, snapshotID string) (os.DirEntry
 // verifies full extraction succeeds, and only then swaps the live server
 // directory (with rollback if the swap fails).
 func (m *Manager) RestoreSnapshot(serverID, snapshotID string) error {
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		return fmt.Errorf("invalid server id: %w", err)
+	}
 	m.mu.Lock()
 	if m.inProgress == nil {
 		m.inProgress = make(map[string]struct{})
@@ -683,6 +690,9 @@ func extractTarGz(gzPath, destPath string) error {
 }
 
 func (m *Manager) ListSnapshots(serverID string) ([]Info, error) {
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		return nil, fmt.Errorf("invalid server id: %w", err)
+	}
 	snapshotDir := filepath.Join(config.C.Paths.Backups, serverID)
 	entries, err := os.ReadDir(snapshotDir)
 	if err != nil {
@@ -733,6 +743,9 @@ func (m *Manager) ListSnapshots(serverID string) ([]Info, error) {
 }
 
 func (m *Manager) DeleteSnapshot(serverID, snapshotID string) error {
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		return fmt.Errorf("invalid server id: %w", err)
+	}
 	snapshotDir := filepath.Join(config.C.Paths.Backups, serverID)
 	entries, err := os.ReadDir(snapshotDir)
 	if err != nil {

@@ -74,3 +74,80 @@ func TestVarsFromSetup_BuiltinsAndEnvExtras(t *testing.T) {
 		t.Fatalf("DATE = %q", vars["DATE"])
 	}
 }
+
+func TestInterpolateTextFiles_ExcludesAeroTokensSymlinksAndOversizedFiles(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	outsideDir := t.TempDir()
+
+	// Protected Aero secrets must never enter vars or expand in template files.
+	vars := varsFromSetup(SetupRequest{
+		ServerID: "srv-sec",
+		Name:     "Lobby",
+		Environment: map[string]string{
+			"AELION_AERO_TOKEN":         "super-secret-panel-token",
+			"AELION_AERO_CONTROL_TOKEN": "super-secret-control-token",
+			"AELION_INTERNAL_SECRET":    "internal-only",
+			"SAFE_PUBLIC_VAR":           "hello",
+		},
+	})
+	for _, secretKey := range []string{"AELION_AERO_TOKEN", "AELION_AERO_CONTROL_TOKEN", "AELION_INTERNAL_SECRET"} {
+		if _, exists := vars[secretKey]; exists {
+			t.Fatalf("varsFromSetup leaked protected key %q", secretKey)
+		}
+	}
+	if vars["SAFE_PUBLIC_VAR"] != "hello" {
+		t.Fatalf("expected SAFE_PUBLIC_VAR preserved, got %q", vars["SAFE_PUBLIC_VAR"])
+	}
+
+	propsPath := filepath.Join(dir, "server.properties")
+	propsBody := "a={{AELION_AERO_TOKEN}}\nb={{AELION_AERO_CONTROL_TOKEN}}\nc={{SAFE_PUBLIC_VAR}}\n"
+	if err := os.WriteFile(propsPath, []byte(propsBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Protected internal file must not be touched even if it matches an extension.
+	aeroDir := filepath.Join(dir, "plugins", "AelionAero")
+	if err := os.MkdirAll(aeroDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	aeroFile := filepath.Join(aeroDir, "aero.ae")
+	if err := os.WriteFile(aeroFile, []byte("{{SAFE_PUBLIC_VAR}}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Oversized file (>5 MiB) must be skipped cleanly.
+	oversized := filepath.Join(dir, "huge.txt")
+	bigPayload := strings.Repeat("A", maxInterpolateFileBytes+64) + "{{SAFE_PUBLIC_VAR}}"
+	if err := os.WriteFile(oversized, []byte(bigPayload), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Symlink pointing outside server root must never be followed or rewritten.
+	outsideTarget := filepath.Join(outsideDir, "secret.yml")
+	if err := os.WriteFile(outsideTarget, []byte("val: {{SAFE_PUBLIC_VAR}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(dir, "link.yml")
+	hasSymlink := os.Symlink(outsideTarget, linkPath) == nil
+
+	interpolateTextFiles(dir, vars)
+
+	gotProps, _ := os.ReadFile(propsPath)
+	if strings.Contains(string(gotProps), "super-secret") {
+		t.Fatalf("Aero token leaked into server.properties: %q", string(gotProps))
+	}
+	if !strings.Contains(string(gotProps), "a={{AELION_AERO_TOKEN}}") || !strings.Contains(string(gotProps), "c=hello") {
+		t.Fatalf("unexpected interpolated props: %q", string(gotProps))
+	}
+	gotBig, _ := os.ReadFile(oversized)
+	if !strings.HasSuffix(string(gotBig), "{{SAFE_PUBLIC_VAR}}") {
+		t.Fatal("oversized file should have been skipped")
+	}
+	if hasSymlink {
+		gotOutside, _ := os.ReadFile(outsideTarget)
+		if string(gotOutside) != "val: {{SAFE_PUBLIC_VAR}}\n" {
+			t.Fatalf("interpolateTextFiles followed symlink and modified external file: %q", string(gotOutside))
+		}
+	}
+}

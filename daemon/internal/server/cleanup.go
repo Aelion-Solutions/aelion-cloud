@@ -6,6 +6,7 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/servermetadata"
 	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
@@ -103,6 +104,9 @@ func (m *Manager) RemoveEphemeralServerData() error {
 }
 
 func (m *Manager) DeleteServer(serverID string, force bool) (bool, error) {
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		return false, err
+	}
 	serverPath := filepath.Join(config.C.Paths.Servers, serverID)
 	if _, err := os.Stat(serverPath); err != nil {
 		m.mu.RLock()

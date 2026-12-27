@@ -42,7 +42,7 @@ func (s *Service) UploadFiles(ctx context.Context, id string, files []UploadedFi
 		return UploadFilesResult{}, common.Err("No files provided", "NO_FILES")
 	}
 	targetBase := SanitizeFilename(opts.TargetPath)
-	if targetBase != "" && !IsPathSafe(id, targetBase) {
+	if targetBase != "" && !IsPathSafeDescendant(id, targetBase) {
 		return UploadFilesResult{}, common.Err("Invalid target path", "INVALID_PATH")
 	}
 
@@ -69,7 +69,7 @@ func (s *Service) UploadFiles(ctx context.Context, id string, files []UploadedFi
 		if targetBase != "" {
 			destRel = targetBase + "/" + relativePath
 		}
-		if !IsPathSafe(id, destRel) {
+		if !IsPathSafeDescendant(id, destRel) {
 			return UploadFilesResult{}, common.Err("Invalid target path", "INVALID_PATH")
 		}
 		dest := filepath.Join(StorageDir, id, filepath.FromSlash(destRel))
@@ -221,13 +221,22 @@ func (s *Service) GetFiles(ctx context.Context, id string) (UploadFilesResult, *
 // ReadFileContent returns editable text file content.
 func (s *Service) ReadFileContent(_ context.Context, id, filePath string) (map[string]any, *common.ServiceError) {
 	normalized := normalizeTemplatePath(filePath)
-	if !IsPathSafe(id, normalized) {
+	if !IsPathSafeDescendant(id, normalized) {
 		return nil, common.Err("Invalid file path", "INVALID_PATH")
 	}
-	full := filepath.Join(StorageDir, id, filepath.FromSlash(normalized))
-	info, err := os.Stat(full)
+	templateDir := filepath.Clean(filepath.Join(StorageDir, filepath.Base(id)))
+	tplRoot, err := os.OpenRoot(templateDir)
 	if err != nil {
 		return nil, common.Err("File not found", "NOT_FOUND")
+	}
+	defer func() { _ = tplRoot.Close() }()
+	rel := filepath.FromSlash(strings.TrimPrefix(normalized, "./"))
+	info, err := tplRoot.Lstat(rel)
+	if err != nil {
+		return nil, common.Err("File not found", "NOT_FOUND")
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, common.Err("Invalid file path", "INVALID_PATH")
 	}
 	ext := strings.ToLower(filepath.Ext(normalized))
 	if _, ok := EditableExtensions[ext]; !ok {
@@ -236,9 +245,17 @@ func (s *Service) ReadFileContent(_ context.Context, id, filePath string) (map[s
 	if info.Size() > MaxEditableFileSize {
 		return nil, common.Err("File is too large to edit (max 1MB)", "FILE_TOO_LARGE")
 	}
-	content, err := os.ReadFile(full)
+	f, err := tplRoot.Open(rel)
 	if err != nil {
 		return nil, common.Err("Failed to read file content", "READ_ERROR")
+	}
+	defer func() { _ = f.Close() }()
+	content, err := io.ReadAll(io.LimitReader(f, MaxEditableFileSize+1))
+	if err != nil {
+		return nil, common.Err("Failed to read file content", "READ_ERROR")
+	}
+	if int64(len(content)) > MaxEditableFileSize {
+		return nil, common.Err("File is too large to edit (max 1MB)", "FILE_TOO_LARGE")
 	}
 	return map[string]any{"content": string(content), "size": info.Size(), "path": normalized}, nil
 }
@@ -251,7 +268,7 @@ func (s *Service) WriteFileContent(ctx context.Context, id, filePath, content st
 		return nil, common.Err("Failed to save file content", "WRITE_ERROR")
 	}
 	normalized := normalizeTemplatePath(filePath)
-	if !IsPathSafe(id, normalized) {
+	if !IsPathSafeDescendant(id, normalized) {
 		return nil, common.Err("Invalid file path", "INVALID_PATH")
 	}
 	ext := strings.ToLower(filepath.Ext(normalized))
@@ -261,11 +278,31 @@ func (s *Service) WriteFileContent(ctx context.Context, id, filePath, content st
 	if int64(len(content)) > MaxEditableFileSize {
 		return nil, common.Err("Content is too large (max 1MB)", "CONTENT_TOO_LARGE")
 	}
-	full := filepath.Join(StorageDir, id, filepath.FromSlash(normalized))
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+	templateDir := filepath.Clean(filepath.Join(StorageDir, filepath.Base(id)))
+	if err := os.MkdirAll(templateDir, 0o755); err != nil {
 		return nil, common.Err("Failed to save file content", "WRITE_ERROR")
 	}
-	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+	tplRoot, err := os.OpenRoot(templateDir)
+	if err != nil {
+		return nil, common.Err("Failed to save file content", "WRITE_ERROR")
+	}
+	defer func() { _ = tplRoot.Close() }()
+	rel := filepath.FromSlash(strings.TrimPrefix(normalized, "./"))
+	if parent := filepath.Dir(rel); parent != "." && parent != "" {
+		if err := mkdirAllInRoot(tplRoot, parent); err != nil {
+			return nil, common.Err("Failed to save file content", "WRITE_ERROR")
+		}
+	}
+	if linfo, lerr := tplRoot.Lstat(rel); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
+		return nil, common.Err("Invalid file path", "INVALID_PATH")
+	}
+	out, err := tplRoot.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return nil, common.Err("Failed to save file content", "WRITE_ERROR")
+	}
+	_, writeErr := out.Write([]byte(content))
+	closeErr := out.Close()
+	if writeErr != nil || closeErr != nil {
 		return nil, common.Err("Failed to save file content", "WRITE_ERROR")
 	}
 	_, svcErr := s.finalizeFileMutation(ctx, id)
@@ -283,18 +320,26 @@ func (s *Service) DeleteFile(ctx context.Context, id, filePath string) *common.S
 		return common.Err("Failed to delete file", "DELETE_ERROR")
 	}
 	normalized := normalizeTemplatePath(filePath)
-	if !IsPathSafe(id, normalized) {
+	if !IsPathSafeDescendant(id, normalized) {
 		return common.Err("Invalid file path", "INVALID_PATH")
 	}
-	full := filepath.Join(StorageDir, id, filepath.FromSlash(normalized))
-	info, err := os.Stat(full)
+	templateDir := filepath.Clean(filepath.Join(StorageDir, filepath.Base(id)))
+	tplRoot, err := os.OpenRoot(templateDir)
 	if err != nil {
 		return common.Err("File not found", "NOT_FOUND")
 	}
-	if info.IsDir() {
-		err = os.RemoveAll(full)
+	defer func() { _ = tplRoot.Close() }()
+	rel := filepath.FromSlash(strings.TrimPrefix(normalized, "./"))
+	info, err := tplRoot.Lstat(rel)
+	if err != nil {
+		return common.Err("File not found", "NOT_FOUND")
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		err = tplRoot.Remove(rel)
+	} else if info.IsDir() {
+		err = tplRoot.RemoveAll(rel)
 	} else {
-		err = os.Remove(full)
+		err = tplRoot.Remove(rel)
 	}
 	if err != nil {
 		return common.Err("Failed to delete file", "DELETE_ERROR")
@@ -313,21 +358,33 @@ func (s *Service) MoveFile(ctx context.Context, id, sourcePath, targetPath strin
 	}
 	src := normalizeTemplatePath(sourcePath)
 	dst := normalizeTemplatePath(targetPath)
-	if !IsPathSafe(id, src) || !IsPathSafe(id, dst) {
+	if !IsPathSafeDescendant(id, src) || !IsPathSafeDescendant(id, dst) {
 		return common.Err("Invalid file path", "INVALID_PATH")
 	}
-	fullSrc := filepath.Join(StorageDir, id, filepath.FromSlash(src))
-	fullDst := filepath.Join(StorageDir, id, filepath.FromSlash(dst))
-	if _, err := os.Stat(fullSrc); err != nil {
+	templateDir := filepath.Clean(filepath.Join(StorageDir, filepath.Base(id)))
+	tplRoot, err := os.OpenRoot(templateDir)
+	if err != nil {
 		return common.Err("Source file not found", "NOT_FOUND")
 	}
-	if _, err := os.Stat(fullDst); err == nil {
+	defer func() { _ = tplRoot.Close() }()
+	relSrc := filepath.FromSlash(strings.TrimPrefix(src, "./"))
+	relDst := filepath.FromSlash(strings.TrimPrefix(dst, "./"))
+	srcInfo, err := tplRoot.Lstat(relSrc)
+	if err != nil {
+		return common.Err("Source file not found", "NOT_FOUND")
+	}
+	if srcInfo.Mode()&os.ModeSymlink != 0 {
+		return common.Err("Invalid file path", "INVALID_PATH")
+	}
+	if _, err := tplRoot.Lstat(relDst); err == nil {
 		return common.Err("Target path already exists", "CONFLICT")
 	}
-	if err := os.MkdirAll(filepath.Dir(fullDst), 0o755); err != nil {
-		return common.Err("Failed to move file", "MOVE_ERROR")
+	if parent := filepath.Dir(relDst); parent != "." && parent != "" {
+		if err := mkdirAllInRoot(tplRoot, parent); err != nil {
+			return common.Err("Failed to move file", "MOVE_ERROR")
+		}
 	}
-	if err := os.Rename(fullSrc, fullDst); err != nil {
+	if err := tplRoot.Rename(relSrc, relDst); err != nil {
 		return common.Err("Failed to move file", "MOVE_ERROR")
 	}
 	scan, err := ScanTemplateDirectory(id)
@@ -366,7 +423,7 @@ func (s *Service) CopyFile(ctx context.Context, id, sourcePath, destPath string)
 	}
 	src := normalizeTemplatePath(sourcePath)
 	dst := normalizeTemplatePath(destPath)
-	if !IsPathSafe(id, src) || !IsPathSafe(id, dst) {
+	if !IsPathSafeDescendant(id, src) || !IsPathSafeDescendant(id, dst) {
 		return common.Err("Invalid file path", "INVALID_PATH")
 	}
 	storageAbs, err := filepath.Abs(StorageDir)
@@ -515,11 +572,20 @@ func (s *Service) CreateFolder(ctx context.Context, id, folderPath string) *comm
 		return common.Err("Failed to create folder", "CREATE_ERROR")
 	}
 	normalized := normalizeTemplatePath(folderPath)
-	if !IsPathSafe(id, normalized) {
+	if !IsPathSafeDescendant(id, normalized) {
 		return common.Err("Invalid folder path", "INVALID_PATH")
 	}
-	full := filepath.Join(StorageDir, id, filepath.FromSlash(normalized))
-	if err := os.MkdirAll(full, 0o755); err != nil {
+	templateDir := filepath.Clean(filepath.Join(StorageDir, filepath.Base(id)))
+	if err := os.MkdirAll(templateDir, 0o755); err != nil {
+		return common.Err("Failed to create folder", "CREATE_ERROR")
+	}
+	tplRoot, err := os.OpenRoot(templateDir)
+	if err != nil {
+		return common.Err("Failed to create folder", "CREATE_ERROR")
+	}
+	defer func() { _ = tplRoot.Close() }()
+	rel := filepath.FromSlash(strings.TrimPrefix(normalized, "./"))
+	if err := mkdirAllInRoot(tplRoot, rel); err != nil {
 		return common.Err("Failed to create folder", "CREATE_ERROR")
 	}
 	_, svcErr := s.finalizeFileMutation(ctx, id)
@@ -528,19 +594,33 @@ func (s *Service) CreateFolder(ctx context.Context, id, folderPath string) *comm
 
 // GetDownloadPath resolves an on-disk path for streaming/download.
 func (s *Service) GetDownloadPath(_ context.Context, id, filePath string) (string, *common.ServiceError) {
-	if !IsPathSafe(id, filePath) {
+	if !IsPathSafeDescendant(id, filePath) {
 		return "", common.Err("Invalid file path", "INVALID_PATH")
 	}
 	rootAbs, err := filepath.Abs(StorageDir)
 	if err != nil {
 		return "", common.Err("Invalid file path", "INVALID_PATH")
 	}
-	full := filepath.Clean(filepath.Join(rootAbs, filepath.Base(id), filepath.FromSlash(filePath)))
-	if !strings.HasPrefix(full, rootAbs+string(filepath.Separator)) {
+	templateDir := filepath.Clean(filepath.Join(rootAbs, filepath.Base(id)))
+	full := filepath.Clean(filepath.Join(templateDir, filepath.FromSlash(filePath)))
+	if !strings.HasPrefix(full, templateDir+string(filepath.Separator)) {
 		return "", common.Err("Invalid file path", "INVALID_PATH")
 	}
-	if _, err := os.Stat(full); err != nil {
+	tplRoot, err := os.OpenRoot(templateDir)
+	if err != nil {
 		return "", common.Err("File not found", "NOT_FOUND")
+	}
+	defer func() { _ = tplRoot.Close() }()
+	rel, err := filepath.Rel(templateDir, full)
+	if err != nil {
+		return "", common.Err("Invalid file path", "INVALID_PATH")
+	}
+	info, err := tplRoot.Lstat(rel)
+	if err != nil {
+		return "", common.Err("File not found", "NOT_FOUND")
+	}
+	if info.Mode()&os.ModeSymlink != 0 || info.IsDir() {
+		return "", common.Err("Invalid file path", "INVALID_PATH")
 	}
 	return full, nil
 }

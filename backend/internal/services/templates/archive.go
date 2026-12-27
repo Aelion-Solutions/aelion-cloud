@@ -171,9 +171,12 @@ func writeArchiveEntries(tw *tar.Writer, templatePath string, entries []string, 
 		if !strings.HasPrefix(full, templatePath+string(filepath.Separator)) {
 			return fmt.Errorf("invalid archive entry path")
 		}
-		info, err := os.Stat(full)
+		info, err := os.Lstat(full)
 		if err != nil {
 			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			continue
 		}
 		hdr, err := tar.FileInfoHeader(info, "")
 		if err != nil {
@@ -320,7 +323,10 @@ func collectArchiveEntries(templatePath, relativePath string) ([]string, error) 
 	}
 	var out []string
 	for _, entry := range entries {
-		if _, hidden := HiddenTemplateEntries[entry.Name()]; hidden {
+		if entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		if _, hidden := HiddenTemplateEntries[entry.Name()]; hidden || strings.HasPrefix(entry.Name(), ".extract-staging-") {
 			continue
 		}
 		rel := entry.Name()

@@ -3,7 +3,9 @@ package updater
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -202,5 +204,105 @@ func TestW2PrintCLIResultRestartSkipped(t *testing.T) {
 	PrintCLIResult(&out, "aelion-panel", &Result{TargetVersion: "v1.0.0", RestartSkipped: true}, &CLIFlags{}, "backup: /tmp/a.bak", "Restart manually.")
 	if !strings.Contains(out.String(), "Restart manually.") {
 		t.Fatalf("expected restart hint when RestartSkipped=true, got %q", out.String())
+	}
+}
+
+type staticRoundTripper func(*http.Request) (*http.Response, error)
+
+func (f staticRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestAntiDowngradePreSwapGateAndRepoValidation(t *testing.T) {
+	// 1. Strict owner/repo validation.
+	for _, badRepo := range []string{"", "noslash", "a/b/c", "owner/../evil", "../bad", "owner/repo?x=1"} {
+		if err := ValidateRepo(badRepo); !errors.Is(err, ErrInvalidRepo) {
+			t.Errorf("ValidateRepo(%q) = %v, want ErrInvalidRepo", badRepo, err)
+		}
+	}
+	if err := ValidateRepo("Aelion-Solutions/aelion-cloud"); err != nil {
+		t.Fatalf("expected valid repo accepted: %v", err)
+	}
+
+	// 2. Downgrade and already-up-to-date releases must NOT download or overwrite disk binaries.
+	dir := t.TempDir()
+	target := filepath.Join(dir, "aelion-panel")
+	if err := os.WriteFile(target, []byte("current-v2-binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	makeClient := func(rel Release) *http.Client {
+		return &http.Client{
+			Transport: staticRoundTripper(func(r *http.Request) (*http.Response, error) {
+				var body []byte
+				if strings.Contains(r.URL.Path, "/releases/tags/") {
+					body, _ = json.Marshal(rel)
+				} else if strings.HasSuffix(r.URL.Path, "/releases") {
+					body, _ = json.Marshal([]Release{rel})
+				} else {
+					t.Fatalf("unexpected asset download request %s (should have gated before download)", r.URL.String())
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(bytes.NewReader(body)),
+				}, nil
+			}),
+		}
+	}
+
+	// 2a. Downgrade (v1.5.0 < 2.0.0) rejected before download/swap.
+	oldRel := Release{TagName: "v1.5.0", Assets: []Asset{{Name: "aelion-panel-v1.5.0-linux-amd64.tar.gz", BrowserDownloadURL: "https://github.com/x"}}}
+	_, err := Run(context.Background(), Options{
+		CurrentVersion:  "2.0.0",
+		Channel:         ChannelStable,
+		GOOS:            "linux",
+		GOARCH:          "amd64",
+		NoRestart:       true,
+		HTTPClient:      makeClient(oldRel),
+		ArchiveNameFunc: func(tag, g, a string) string { return ArchiveName("aelion-panel", tag, g, a) },
+		WantedBinaries:  []string{"aelion-panel"},
+		ResolveTargets: func(string) ([]BinarySpec, error) {
+			return []BinarySpec{{ArchiveName: "aelion-panel", TargetPath: target}}, nil
+		},
+	})
+	if !errors.Is(err, ErrDowngradeNotAllowed) {
+		t.Fatalf("expected ErrDowngradeNotAllowed, got %v", err)
+	}
+
+	// 2b. Up-to-date (v2.0.0 == 2.0.0, unpinned) returns early without download/swap.
+	sameRel := Release{TagName: "v2.0.0", Assets: []Asset{{Name: "aelion-panel-v2.0.0-linux-amd64.tar.gz", BrowserDownloadURL: "https://github.com/x"}}}
+	res, err := Run(context.Background(), Options{
+		CurrentVersion:  "2.0.0",
+		Channel:         ChannelStable,
+		GOOS:            "linux",
+		GOARCH:          "amd64",
+		NoRestart:       true,
+		HTTPClient:      makeClient(sameRel),
+		ArchiveNameFunc: func(tag, g, a string) string { return ArchiveName("aelion-panel", tag, g, a) },
+		WantedBinaries:  []string{"aelion-panel"},
+		ResolveTargets: func(string) ([]BinarySpec, error) {
+			return []BinarySpec{{ArchiveName: "aelion-panel", TargetPath: target}}, nil
+		},
+	})
+	if err != nil || res.Applied || res.UpdateAvailable {
+		t.Fatalf("expected up-to-date no-op, got res=%+v err=%v", res, err)
+	}
+
+	// 2c. Malformed tag_name with traversal rejected before download/swap.
+	badTagRel := Release{TagName: "../evil"}
+	if _, err := Run(context.Background(), Options{
+		CurrentVersion:  "1.0.0",
+		Channel:         ChannelStable,
+		GOOS:            "linux",
+		GOARCH:          "amd64",
+		NoRestart:       true,
+		HTTPClient:      makeClient(badTagRel),
+		ArchiveNameFunc: func(tag, g, a string) string { return ArchiveName("aelion-panel", tag, g, a) },
+	}); !errors.Is(err, ErrInvalidReleaseTag) {
+		t.Fatalf("expected ErrInvalidReleaseTag, got %v", err)
+	}
+
+	got, _ := os.ReadFile(target)
+	if string(got) != "current-v2-binary" {
+		t.Fatalf("binary on disk was modified: %q", string(got))
 	}
 }

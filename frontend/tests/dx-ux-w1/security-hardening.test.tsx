@@ -137,6 +137,33 @@ describe('sanitizeCustomCss (CSS injection & exfiltration hardening)', () => {
     }
   })
 
+  it('blocks HTML-breakout token reassembly and image-set()/src() raw-string URL bypasses', () => {
+    const bypasses = [
+      '.a { background: u<style>rl("https://evil.example/leak"); }',
+      '.b { background: u-->rl("https://evil.example/leak"); }',
+      '@im<!--x-->port "https://cdn.jsdelivr.net/npm/evil/x.css"; .ok { color: red; }',
+      '<sty<style>le>.c { background: u<scr<script>ipt>rl("https://evil.example/nested"); }',
+      '.d { background-image: image-set("https://evil.example/a.png" 1x); }',
+      '.e { background-image: -webkit-image-set("https://evil.example/b.png" 1x); }',
+      '.f { background-image: image-set(url("https://evil.example/c.png") 1x); }',
+      '.g { background-image: src("https://evil.example/d.png"); }',
+      '.h { background-image: cross-fade("https://evil.example/e.png", "https://evil.example/f.png"); }',
+    ]
+
+    for (const vector of bypasses) {
+      const result = sanitizeCustomCss(vector)
+      expect(result.toLowerCase()).not.toContain('evil.example')
+      expect(result.toLowerCase()).not.toContain('cdn.jsdelivr.net')
+      expect(result.toLowerCase()).not.toContain('@import')
+      expect(result.toLowerCase()).not.toContain('<style')
+      expect(result.toLowerCase()).not.toContain('<script')
+    }
+
+    // Safe local image-set() with valid MIME type remains allowed.
+    const safeImageSet = '.brand { background-image: image-set("/brand/a.png" 1x, "/brand/b.png" 2x type("image/png")); }'
+    expect(sanitizeCustomCss(safeImageSet)).toBe(safeImageSet)
+  })
+
   it('handles empty input, unterminated comments, NUL bytes, escape edge cases, and long input linearly', () => {
     expect(sanitizeCustomCss('')).toBe('')
     expect(sanitizeCustomCss('/* unterminated')).toBe('')

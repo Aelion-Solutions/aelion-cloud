@@ -95,11 +95,14 @@ func stripAnsi(s string) string {
 }
 
 func (p *Profile) BuildLaunchArgs(jar string, input LaunchInput) []string {
-	serverArgs := input.ServerArgs
+	serverArgs := make([]string, 0, len(input.ServerArgs))
+	for _, a := range input.ServerArgs {
+		if err := ValidateServerArg(a); err == nil {
+			serverArgs = append(serverArgs, a)
+		}
+	}
 	if p.AppendNogui {
 		serverArgs = ensureNogui(serverArgs)
-	} else {
-		serverArgs = append([]string(nil), serverArgs...)
 	}
 	xms := input.Memory
 	if xms > 512 {

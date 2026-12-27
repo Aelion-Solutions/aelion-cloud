@@ -262,6 +262,26 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
+// ValidateResourceID verifies that a server or template identifier is a single
+// safe directory component with no traversal, path separators, colons, leading
+// dots, or control characters.
+func ValidateResourceID(id string) error {
+	if id == "" || len(id) > 128 {
+		return errors.New("invalid resource id")
+	}
+	if strings.HasPrefix(id, ".") || strings.Contains(id, "..") {
+		return errors.New("invalid resource id")
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if !isAlphaNum && c != '-' && c != '_' && c != '.' {
+			return errors.New("invalid resource id")
+		}
+	}
+	return nil
+}
+
 // JoinUnder joins base with a single path element and ensures the result stays within base.
 func JoinUnder(base, elem string) (string, error) {
 	if elem == "" || elem == "." || elem == ".." || strings.Contains(elem, "/") || strings.Contains(elem, `\`) {

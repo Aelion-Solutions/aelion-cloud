@@ -88,10 +88,18 @@ func groupImageCacheDir() string {
 }
 
 // imageCacheKey produces a deterministic hash from the provisioning parameters
-// that determine the base server image (software, version, template content).
-func imageCacheKey(software cloudv2.ServerSoftware, version, templateID string) string {
+// that determine the base server image (software, version, template content,
+// and optional custom JAR URL).
+func imageCacheKey(software cloudv2.ServerSoftware, version, templateID string, customJarURL ...string) string {
 	templateChecksum := resolveTemplateChecksum(templateID)
+	jarURL := ""
+	if len(customJarURL) > 0 {
+		jarURL = strings.TrimSpace(customJarURL[0])
+	}
 	raw := fmt.Sprintf("%s|%s|%s|%s", software.String(), version, templateID, templateChecksum)
+	if jarURL != "" {
+		raw += "|" + jarURL
+	}
 	h := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(h[:16])
 }

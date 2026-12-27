@@ -13,6 +13,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/profile"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/servermetadata"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/template"
@@ -90,7 +91,7 @@ type SetupResult struct {
 }
 
 func (m *Manager) tryRestoreCachedGroupServer(req SetupRequest, serverPath string) (SetupResult, bool) {
-	cacheKey := imageCacheKey(req.Software, req.Version, req.TemplateID)
+	cacheKey := imageCacheKey(req.Software, req.Version, req.TemplateID, req.CustomJarURL)
 	if !hasCachedImage(cacheKey) {
 		return SetupResult{}, false
 	}
@@ -147,6 +148,12 @@ func (m *Manager) writeProfileAndMetadata(req SetupRequest, serverPath string) e
 }
 
 func (m *Manager) SetupServer(req SetupRequest) SetupResult {
+	if err := paths.ValidateResourceID(req.ServerID); err != nil {
+		return SetupResult{Success: false, Error: "invalid server_id"}
+	}
+	if req.TemplateID != "" && !template.IsValidTemplateID(req.TemplateID) {
+		return SetupResult{Success: false, Error: "invalid template_id"}
+	}
 	m.mu.Lock()
 	if _, ok := m.inProgress[req.ServerID]; ok {
 		m.mu.Unlock()
@@ -217,7 +224,7 @@ func (m *Manager) SetupServer(req SetupRequest) SetupResult {
 	m.writeEnvironmentAndAero(req, serverPath)
 
 	if isGroupServer {
-		cacheKey := imageCacheKey(req.Software, req.Version, req.TemplateID)
+		cacheKey := imageCacheKey(req.Software, req.Version, req.TemplateID, req.CustomJarURL)
 		if err := saveToCache(cacheKey, req, serverPath); err != nil {
 			log.Warn("failed to cache group server image", "error", err, "key", cacheKey)
 		} else {
@@ -286,6 +293,9 @@ func (m *Manager) writeEnvironmentAndAero(req SetupRequest, serverPath string) {
 }
 
 func (m *Manager) restoreTemplateWorldDirs(templateID, serverPath string) error {
+	if !template.IsValidTemplateID(templateID) {
+		return fmt.Errorf("invalid template id")
+	}
 	return template.Default.WithTemplateReadLock(templateID, func() error {
 		templatePath := filepath.Join(config.C.Paths.Templates, templateID)
 		entries, err := os.ReadDir(templatePath)
@@ -313,6 +323,9 @@ func (m *Manager) restoreTemplateWorldDirs(templateID, serverPath string) error 
 }
 
 func (m *Manager) ApplyTemplateToServer(templateID, serverPath string, overwrite, strict bool, onProgress func(TemplateApplyProgress)) error {
+	if !template.IsValidTemplateID(templateID) {
+		return fmt.Errorf("invalid template id")
+	}
 	return template.Default.WithTemplateReadLock(templateID, func() error {
 		templatePath := filepath.Join(config.C.Paths.Templates, templateID)
 		if _, err := os.Stat(templatePath); err != nil {
@@ -379,6 +392,9 @@ func (m *Manager) writeStartupConfig(serverPath, jar, source string) error {
 func (m *Manager) ReplaceServerJar(req SetupRequest) SetupResult {
 	if req.ServerID == "" {
 		return SetupResult{Success: false, Error: "server_id is required"}
+	}
+	if err := paths.ValidateResourceID(req.ServerID); err != nil {
+		return SetupResult{Success: false, Error: "invalid server_id"}
 	}
 	if strings.TrimSpace(req.Version) == "" && req.Software != cloudv2.ServerSoftware_SERVER_SOFTWARE_CUSTOM {
 		return SetupResult{Success: false, Error: "version is required"}

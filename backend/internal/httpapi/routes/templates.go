@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -186,6 +187,10 @@ func (d *Deps) RegisterTemplates(r chi.Router) {
 				handleTemplateServiceErr(w, err)
 				return
 			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", contentDispositionAttachment(filepath.Base(full)))
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 			http.ServeFile(w, r, full)
 		})
 

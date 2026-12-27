@@ -168,10 +168,11 @@ func (m *Manager) SyncTemplateStream(manifest CachedTemplateManifest, fetchFile 
 			if closeErr != nil {
 				return m.fail(templateID, closeErr)
 			}
-			if file.Checksum != "" {
-				if sum := hex.EncodeToString(hasher.Sum(nil)); sum != file.Checksum {
-					return m.fail(templateID, fmt.Errorf("checksum mismatch for %s", file.Path))
-				}
+			if strings.TrimSpace(file.Checksum) == "" {
+				return m.fail(templateID, fmt.Errorf("missing checksum for %s", file.Path))
+			}
+			if sum := hex.EncodeToString(hasher.Sum(nil)); sum != file.Checksum {
+				return m.fail(templateID, fmt.Errorf("checksum mismatch for %s", file.Path))
 			}
 			filesWritten++
 			progress := 10
@@ -351,6 +352,7 @@ func (m *Manager) SyncTemplateFromArchive(manifest CachedTemplateManifest, reade
 
 		m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "verifying", Progress: 80, Message: "Verifying files..."})
 		total := 0
+		manifestFiles := make(map[string]struct{}, len(manifest.Files))
 		for _, file := range manifest.Files {
 			targetPath, err := paths.JoinUnderPath(stageDir, file.Path)
 			if err != nil {
@@ -362,6 +364,9 @@ func (m *Manager) SyncTemplateFromArchive(manifest CachedTemplateManifest, reade
 				}
 				continue
 			}
+			if strings.TrimSpace(file.Checksum) == "" {
+				return m.fail(templateID, fmt.Errorf("missing checksum for %s", file.Path))
+			}
 			total++
 			if _, err := os.Stat(targetPath); err != nil {
 				return m.fail(templateID, fmt.Errorf("missing file after extract: %s", file.Path))
@@ -369,6 +374,12 @@ func (m *Manager) SyncTemplateFromArchive(manifest CachedTemplateManifest, reade
 			if err := m.verifyChecksum(templateID, targetPath, file.Checksum, file.Path); err != nil {
 				return *err
 			}
+			if rel, relErr := filepath.Rel(stageDir, targetPath); relErr == nil {
+				manifestFiles[filepath.ToSlash(rel)] = struct{}{}
+			}
+		}
+		if err := verifyNoUnmanifestedFiles(stageDir, manifestFiles); err != nil {
+			return m.fail(templateID, err)
 		}
 
 		res := m.commitStagedTemplate(templateID, stageDir, templatePath, manifest, total)
@@ -442,9 +453,33 @@ func swapDirAtomic(stageDir, dest, parentDir, oldPattern string) (string, error)
 	return oldDir, nil
 }
 
+func verifyNoUnmanifestedFiles(stageDir string, allowed map[string]struct{}) error {
+	return filepath.WalkDir(stageDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(stageDir, path)
+		if err != nil {
+			return err
+		}
+		norm := filepath.ToSlash(rel)
+		if _, ok := allowed[norm]; !ok {
+			return fmt.Errorf("archive contains unmanifested file: %s", norm)
+		}
+		return nil
+	})
+}
+
+// IsValidTemplateID reports whether id is a safe single-segment template identifier.
+func IsValidTemplateID(id string) bool {
+	return isValidTemplateID(id)
+}
+
 func isValidTemplateID(id string) bool {
-	return id != "" && !strings.HasPrefix(id, ".") &&
-		!strings.Contains(id, "..") && !strings.ContainsAny(id, `/\`+"\x00")
+	return paths.ValidateResourceID(id) == nil
 }
 
 func (m *Manager) withSyncLock(manifest CachedTemplateManifest, fn func(templateID, templatePath string) SyncResult) SyncResult {
@@ -518,6 +553,9 @@ func (m *Manager) FailSync(templateID, message string) SyncResult {
 }
 
 func (m *Manager) HasTemplate(templateID string) bool {
+	if !isValidTemplateID(templateID) {
+		return false
+	}
 	lk, release := m.acquireTemplateLock(templateID)
 	defer release()
 	lk.mu.RLock()
@@ -527,6 +565,9 @@ func (m *Manager) HasTemplate(templateID string) bool {
 }
 
 func (m *Manager) GetManifest(templateID string) (*CachedTemplateManifest, error) {
+	if !isValidTemplateID(templateID) {
+		return nil, errors.New("invalid template id")
+	}
 	lk, release := m.acquireTemplateLock(templateID)
 	defer release()
 	lk.mu.RLock()
@@ -556,7 +597,7 @@ func (m *Manager) DeleteTemplate(templateID string) SyncResult {
 	if templateID == "" {
 		return SyncResult{Success: false, Error: errEmptyTemplateID.Error()}
 	}
-	if strings.Contains(templateID, "..") || strings.ContainsAny(templateID, `/\`) {
+	if !isValidTemplateID(templateID) {
 		return SyncResult{Success: false, Error: "invalid template id"}
 	}
 	lk, release := m.acquireTemplateLock(templateID)
@@ -607,6 +648,9 @@ func (m *Manager) ListCached() []CachedEntry {
 }
 
 func (m *Manager) GetTemplatePath(templateID string) string {
+	if !isValidTemplateID(templateID) {
+		return ""
+	}
 	return filepath.Join(config.C.Paths.Templates, templateID)
 }
 

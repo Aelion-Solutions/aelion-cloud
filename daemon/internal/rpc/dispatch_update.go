@@ -103,6 +103,12 @@ func handleTriggerDaemonUpdate(ctx context.Context, ev *services.ControlEvent_Tr
 		respond(false, "invalid targetVersion format", nil)
 		return
 	}
+	if targetVer != "" && strings.TrimSpace(version.Version) != "" &&
+		strings.Contains(version.Version, ".") &&
+		pkgupdater.CompareSemver(targetVer, version.Version) < 0 {
+		respond(false, pkgupdater.ErrDowngradeNotAllowed.Error(), nil)
+		return
+	}
 
 	if !daemonUpdateInProgress.CompareAndSwap(false, true) {
 		respond(false, "daemon update already in progress", nil)
@@ -123,6 +129,7 @@ func handleTriggerDaemonUpdate(ctx context.Context, ev *services.ControlEvent_Tr
 		Channel:        ch,
 		Version:        targetVer,
 		DryRun:         req.GetDryRun(),
+		AllowDowngrade: false,
 		NoRestart:      true,
 		ServiceName:    daemonupdater.DefaultServiceName,
 		Stdout:         io.Discard,

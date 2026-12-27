@@ -830,6 +830,10 @@ func (m *Manager) startServerInternal(info Info, fromAutoRestart bool) (bool, er
 		}
 	}()
 
+	if err := paths.ValidateResourceID(info.ID); err != nil {
+		return false, fmt.Errorf("invalid server id: %w", err)
+	}
+
 	serverPath := filepath.Join(config.C.Paths.Servers, info.ID)
 	if _, err := os.Stat(serverPath); err != nil {
 		log.Error("server directory not found", "path", serverPath)
@@ -850,6 +854,9 @@ func (m *Manager) startServerInternal(info Info, fromAutoRestart bool) (bool, er
 		return false, fmt.Errorf("unsafe jvm argument rejected: %w", err)
 	}
 	info.JvmArgs = jvmArgs
+	if err := profile.ValidateServerArgs(info.ServerArgs); err != nil {
+		return false, fmt.Errorf("unsafe server argument rejected: %w", err)
+	}
 
 	meta := servermetadata.Load(info.ID, info.Port)
 	if info.Software == cloudv2.ServerSoftware_SERVER_SOFTWARE_UNSPECIFIED {

@@ -7,6 +7,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/aero"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/profile"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/server"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/servermetadata"
@@ -135,6 +136,10 @@ func handleUpdateProxyBackends(ev *services.ControlEvent_UpdateProxyBackends, re
 	serverID := req.GetServerId()
 	if serverID == "" {
 		respond(false, "server_id is required", nil)
+		return
+	}
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		respond(false, "invalid server_id", nil)
 		return
 	}
 

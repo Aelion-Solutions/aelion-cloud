@@ -13,6 +13,7 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 )
 
 const (
@@ -450,7 +451,53 @@ func mergeStageIntoDest(stageDir, destDir string) error {
 	})
 }
 
-func swapDirWithRollback(stageDir, destDir string) error {
+func restoreProtectedFilesFromBackup(backupDir, destDir, relPrefix string) error {
+	var walk func(curRel string) error
+	walk = func(curRel string) error {
+		curSrc := backupDir
+		if curRel != "" {
+			curSrc = filepath.Join(backupDir, curRel)
+		}
+		entries, err := os.ReadDir(curSrc)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		for _, e := range entries {
+			if e.Type()&os.ModeSymlink != 0 {
+				continue
+			}
+			entryRel := e.Name()
+			if curRel != "" {
+				entryRel = filepath.Join(curRel, e.Name())
+			}
+			logicalRel := filepath.ToSlash(filepath.Join(relPrefix, entryRel))
+			if e.IsDir() {
+				if err := walk(entryRel); err != nil {
+					return err
+				}
+				continue
+			}
+			if !IsProtectedInternalPath(logicalRel) {
+				continue
+			}
+			srcPath := filepath.Join(backupDir, entryRel)
+			dstPath := filepath.Join(destDir, entryRel)
+			if err := fsperm.MkdirAll(filepath.Dir(dstPath)); err != nil {
+				return err
+			}
+			if err := fsperm.CopyFile(srcPath, dstPath); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return walk("")
+}
+
+func swapDirWithRollback(stageDir, destDir, relPrefix string) error {
 	if err := fsperm.MkdirAll(filepath.Dir(destDir)); err != nil {
 		return err
 	}
@@ -466,6 +513,11 @@ func swapDirWithRollback(stageDir, destDir string) error {
 		return err
 	}
 	if err := os.Rename(stageDir, destDir); err != nil {
+		_ = os.Rename(backupDir, destDir)
+		return err
+	}
+	if err := restoreProtectedFilesFromBackup(backupDir, destDir, relPrefix); err != nil {
+		_ = os.RemoveAll(destDir)
 		_ = os.Rename(backupDir, destDir)
 		return err
 	}
@@ -522,10 +574,22 @@ func replaceRootContentsWithRollback(stageDir, destDir string) error {
 		}
 		placed = append(placed, name)
 	}
+	if err := restoreProtectedFilesFromBackup(backupDir, destDir, ""); err != nil {
+		for _, p := range placed {
+			_ = os.RemoveAll(filepath.Join(destDir, p))
+		}
+		for _, prev := range movedExisting {
+			_ = os.Rename(filepath.Join(backupDir, prev), filepath.Join(destDir, prev))
+		}
+		return err
+	}
 	return nil
 }
 
 func (m *Manager) extractZipReader(serverID, targetPath string, r io.ReaderAt, size int64, clearExisting bool) error {
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		return err
+	}
 	basePath := m.Root(serverID)
 	destDir := filepath.Join(basePath, filepath.FromSlash(targetPath))
 	validatedDest, err := validatePath(basePath, destDir)
@@ -597,7 +661,7 @@ func (m *Manager) extractZipReader(serverID, targetPath string, r io.ReaderAt, s
 				return err
 			}
 		} else {
-			if err := swapDirWithRollback(stageDir, validatedDest); err != nil {
+			if err := swapDirWithRollback(stageDir, validatedDest, filepath.ToSlash(targetPath)); err != nil {
 				return err
 			}
 		}
