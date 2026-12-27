@@ -13,6 +13,7 @@ export interface CommandDialogProps {
   onOpenChange: (open: boolean) => void
   title?: string
   description?: string
+  shouldFilter?: boolean
   children: React.ReactNode
   className?: string
 }
@@ -25,6 +26,7 @@ export function CommandDialog({
   onOpenChange,
   title = 'Command Palette',
   description = 'Search pages, servers, players, nodes, groups, templates, or actions',
+  shouldFilter = true,
   children,
   className,
 }: CommandDialogProps) {
@@ -45,7 +47,10 @@ export function CommandDialog({
         >
           <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">{description}</DialogPrimitive.Description>
-          <CommandPrimitive className="flex h-full w-full flex-col overflow-hidden bg-transparent text-[var(--ae-text-primary)]">
+          <CommandPrimitive
+            shouldFilter={shouldFilter}
+            className="flex h-full w-full flex-col overflow-hidden bg-transparent text-[var(--ae-text-primary)]"
+          >
             {children}
           </CommandPrimitive>
         </DialogPrimitive.Content>
@@ -66,9 +71,10 @@ export function CommandInput({
     >
       <Search size={16} strokeWidth={1.5} aria-hidden="true" className="shrink-0 text-[var(--ae-text-muted)]" />
       <CommandPrimitive.Input
+        data-slot="command-input"
         placeholder={placeholder}
         className={cn(
-          'flex h-11 w-full bg-transparent text-[0.875rem] text-[var(--ae-text-primary)] outline-none placeholder:text-[var(--ae-text-placeholder)] disabled:cursor-not-allowed disabled:opacity-50',
+          'flex h-11 w-full border-0 bg-transparent text-[0.875rem] text-[var(--ae-text-primary)] outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 placeholder:text-[var(--ae-text-placeholder)] disabled:cursor-not-allowed disabled:opacity-50',
           className,
         )}
         {...props}

@@ -245,6 +245,9 @@ export function ApiKeysManagerTab({ enabled = true }: ApiKeysManagerTabProps) {
         header: 'Status',
         render: (key) => {
           const status = getKeyStatusMeta(key)
+          if (status.tone === 'live') {
+            return <Tag tone="live">{status.label}</Tag>
+          }
           return <StatusMark tone={status.tone} variant="tag" label={status.label} />
         },
       },
@@ -334,7 +337,7 @@ export function ApiKeysManagerTab({ enabled = true }: ApiKeysManagerTabProps) {
           <AdminPanelHeader
             title="Admin API key created"
             description="Copy this key now — it cannot be displayed again"
-            badge={<StatusMark tone="live" variant="tag" label="Ready" />}
+            badge={<Tag tone="live">Ready</Tag>}
           />
           <AdminPanelBody className="space-y-3">
             <code className="block break-all rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-console)] p-3 font-mono text-[0.8125rem] text-[var(--ae-console-text)]">

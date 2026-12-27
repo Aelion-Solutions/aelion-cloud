@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { QueryClientContext } from '@tanstack/react-query'
 import { useTheme } from 'next-themes'
@@ -14,6 +14,7 @@ import {
   Sun,
   User,
   Wrench,
+  type LucideIcon,
 } from 'lucide-react'
 import {
   CommandDialog,
@@ -33,6 +34,7 @@ import {
   navigationSections,
 } from '@/components/layout/navigation-config'
 import { api } from '@/lib/api'
+import { createSearchIndex, type SearchDocument } from '@/lib/search-index'
 import { useAuthStore } from '@/stores/auth'
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes'
 import type { LivePlayer, LivePlayersResponse } from '@/types/api-responses'
@@ -60,6 +62,62 @@ interface IndexedPlayer {
   serverName: string
   subtitle?: string
 }
+
+type PaletteSectionId =
+  | 'navigation'
+  | 'players'
+  | 'servers'
+  | 'nodes'
+  | 'groups'
+  | 'templates'
+  | 'admin'
+  | 'actions'
+
+const SECTION_HEADINGS: Record<PaletteSectionId, string> = {
+  navigation: 'Navigation',
+  players: 'Players',
+  servers: 'Servers',
+  nodes: 'Nodes',
+  groups: 'Game Server Groups',
+  templates: 'Templates',
+  admin: 'Administration',
+  actions: 'Quick Actions',
+}
+
+const DEFAULT_SECTION_ORDER: readonly PaletteSectionId[] = [
+  'navigation',
+  'players',
+  'servers',
+  'nodes',
+  'groups',
+  'templates',
+  'admin',
+  'actions',
+]
+
+type PaletteItemEntry =
+  | {
+      kind: 'standard'
+      id: string
+      section: PaletteSectionId
+      value: string
+      label: string
+      subtitle?: string
+      subtitleMono?: boolean
+      shortcut?: string
+      icon: LucideIcon
+      onSelect: () => void
+    }
+  | {
+      kind: 'player'
+      id: string
+      section: 'players'
+      value: string
+      uuid: string
+      username: string
+      subtitle?: string
+      onSelect: () => void
+    }
 
 function extractPlayerList(raw: unknown): IndexedPlayer[] {
   let list: unknown[] = []
@@ -137,13 +195,25 @@ export function CommandPalette() {
   const user = useAuthStore((state) => state.user)
   const tryNavigate = useUnsavedChangesStore((state) => state.tryNavigate)
   const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
   const [cacheVersion, setCacheVersion] = useState(0)
+
+  const handleOpenChange = useCallback((nextOpen: boolean) => {
+    setOpen(nextOpen)
+    if (!nextOpen) {
+      setSearch('')
+    }
+  }, [])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        setOpen((prev) => !prev)
+        setOpen((prev) => {
+          const next = !prev
+          if (!next) setSearch('')
+          return next
+        })
       }
     }
 
@@ -177,6 +247,7 @@ export function CommandPalette() {
   const navigate = useCallback(
     (href: string) => {
       setOpen(false)
+      setSearch('')
       if (!tryNavigate(href)) {
         return
       }
@@ -246,219 +317,338 @@ export function CommandPalette() {
 
   const nextTheme = resolvedTheme === 'dark' ? 'light' : 'dark'
 
-  const handleToggleTheme = () => {
+  const handleToggleTheme = useCallback(() => {
     setTheme(nextTheme)
     setOpen(false)
-  }
+    setSearch('')
+  }, [nextTheme, setTheme])
+
+  const paletteDocuments = useMemo<SearchDocument<PaletteItemEntry>[]>(() => {
+    const docs: SearchDocument<PaletteItemEntry>[] = []
+
+    for (const item of navItems) {
+      const id = `nav:${item.href}`
+      docs.push({
+        id,
+        title: item.name,
+        subtitle: 'Navigation',
+        keywords: ['nav', 'page', item.href],
+        item: {
+          kind: 'standard',
+          id,
+          section: 'navigation',
+          value: id,
+          label: item.name,
+          icon: item.icon,
+          onSelect: () => navigate(item.href),
+        },
+      })
+    }
+
+    for (const player of cachedEntities.players) {
+      const playerId = `player:${player.uuid}`
+      docs.push({
+        id: playerId,
+        title: player.username,
+        subtitle: ['Players', player.subtitle].filter(Boolean).join(' · '),
+        keywords: ['player', player.uuid, player.serverName],
+        item: {
+          kind: 'player',
+          id: playerId,
+          section: 'players',
+          value: playerId,
+          uuid: player.uuid,
+          username: player.username,
+          subtitle: player.subtitle,
+          onSelect: () => navigate(`/players?search=${encodeURIComponent(player.username)}`),
+        },
+      })
+
+      if (player.serverId && player.serverName) {
+        const playerServerId = `player-server:${player.uuid}`
+        docs.push({
+          id: playerServerId,
+          title: `${player.username} → ${player.serverName}`,
+          subtitle: 'Players · Open server',
+          keywords: ['player', 'server', player.username, player.serverName, player.serverId],
+          item: {
+            kind: 'standard',
+            id: playerServerId,
+            section: 'players',
+            value: playerServerId,
+            label: `${player.username} → ${player.serverName}`,
+            subtitle: 'Open server',
+            icon: Server,
+            onSelect: () => navigate(`/servers/${player.serverId}`),
+          },
+        })
+      }
+    }
+
+    for (const server of cachedEntities.servers) {
+      const id = `server:${server.id}`
+      docs.push({
+        id,
+        title: server.name,
+        subtitle: ['Servers', server.subtitle].filter(Boolean).join(' · '),
+        keywords: ['server', server.id],
+        item: {
+          kind: 'standard',
+          id,
+          section: 'servers',
+          value: id,
+          label: server.name,
+          subtitle: server.subtitle,
+          subtitleMono: true,
+          icon: Server,
+          onSelect: () => navigate(`/servers/${server.id}`),
+        },
+      })
+    }
+
+    for (const node of cachedEntities.nodes) {
+      const id = `node:${node.id}`
+      docs.push({
+        id,
+        title: node.name,
+        subtitle: ['Nodes', node.subtitle].filter(Boolean).join(' · '),
+        keywords: ['node', node.id],
+        item: {
+          kind: 'standard',
+          id,
+          section: 'nodes',
+          value: id,
+          label: node.name,
+          subtitle: node.subtitle,
+          subtitleMono: true,
+          icon: Network,
+          onSelect: () => navigate(`/nodes/${node.id}`),
+        },
+      })
+    }
+
+    for (const group of cachedEntities.groups) {
+      const id = `group:${group.id}`
+      docs.push({
+        id,
+        title: group.name,
+        subtitle: ['Game Server Groups', group.subtitle].filter(Boolean).join(' · '),
+        keywords: ['group', group.id],
+        item: {
+          kind: 'standard',
+          id,
+          section: 'groups',
+          value: id,
+          label: group.name,
+          subtitle: group.subtitle,
+          icon: Layers,
+          onSelect: () => navigate(`/servers?groupId=${encodeURIComponent(group.id)}`),
+        },
+      })
+    }
+
+    for (const template of cachedEntities.templates) {
+      const id = `template:${template.id}`
+      docs.push({
+        id,
+        title: template.name,
+        subtitle: ['Templates', template.subtitle].filter(Boolean).join(' · '),
+        keywords: ['template', template.id],
+        item: {
+          kind: 'standard',
+          id,
+          section: 'templates',
+          value: id,
+          label: template.name,
+          subtitle: template.subtitle,
+          icon: FileCode,
+          onSelect: () => navigate('/templates'),
+        },
+      })
+    }
+
+    for (const tab of adminTabs) {
+      const id = `admin:${tab.id}`
+      docs.push({
+        id,
+        title: `Administration: ${tab.label}`,
+        subtitle: 'Administration',
+        keywords: ['admin', 'administration', tab.id, tab.label],
+        item: {
+          kind: 'standard',
+          id,
+          section: 'admin',
+          value: id,
+          label: `Administration: ${tab.label}`,
+          icon: Wrench,
+          onSelect: () => navigate(`/admin?tab=${encodeURIComponent(tab.id)}`),
+        },
+      })
+    }
+
+    docs.push(
+      {
+        id: 'action:toggle-theme',
+        title: 'Toggle Theme',
+        subtitle: 'Quick Actions',
+        keywords: ['action', 'dark', 'light', 'appearance', 'theme'],
+        item: {
+          kind: 'standard',
+          id: 'action:toggle-theme',
+          section: 'actions',
+          value: 'action:toggle-theme',
+          label: 'Toggle Theme',
+          shortcut: nextTheme === 'dark' ? 'Dark' : 'Light',
+          icon: resolvedTheme === 'dark' ? Sun : Moon,
+          onSelect: handleToggleTheme,
+        },
+      },
+      {
+        id: 'action:documentation',
+        title: 'Documentation',
+        subtitle: 'Quick Actions',
+        keywords: ['action', 'docs', 'help', 'guide'],
+        item: {
+          kind: 'standard',
+          id: 'action:documentation',
+          section: 'actions',
+          value: 'action:documentation',
+          label: 'Documentation',
+          icon: BookOpen,
+          onSelect: () => navigate('/docs'),
+        },
+      },
+      {
+        id: 'action:account-settings',
+        title: 'Account Settings',
+        subtitle: 'Quick Actions',
+        keywords: ['action', 'profile', 'security', '2fa', 'api keys'],
+        item: {
+          kind: 'standard',
+          id: 'action:account-settings',
+          section: 'actions',
+          value: 'action:account-settings',
+          label: 'Account Settings',
+          icon: User,
+          onSelect: () => navigate('/account'),
+        },
+      },
+    )
+
+    return docs
+  }, [
+    navItems,
+    cachedEntities,
+    adminTabs,
+    resolvedTheme,
+    nextTheme,
+    navigate,
+    handleToggleTheme,
+  ])
+
+  const searchIndex = useMemo(() => createSearchIndex(paletteDocuments), [paletteDocuments])
+
+  const visibleSections = useMemo(() => {
+    const trimmed = search.trim()
+    const grouped = new Map<PaletteSectionId, PaletteItemEntry[]>()
+
+    if (!trimmed) {
+      for (const doc of paletteDocuments) {
+        const list = grouped.get(doc.item.section)
+        if (list) {
+          list.push(doc.item)
+        } else {
+          grouped.set(doc.item.section, [doc.item])
+        }
+      }
+      return DEFAULT_SECTION_ORDER.flatMap((sectionId) => {
+        const items = grouped.get(sectionId)
+        return items && items.length > 0 ? [{ id: sectionId, items }] : []
+      })
+    }
+
+    const hits = searchIndex.search(trimmed)
+    const sectionOrder: PaletteSectionId[] = []
+
+    for (const hit of hits) {
+      const sectionId = hit.item.section
+      const list = grouped.get(sectionId)
+      if (list) {
+        list.push(hit.item)
+      } else {
+        grouped.set(sectionId, [hit.item])
+        sectionOrder.push(sectionId)
+      }
+    }
+
+    return sectionOrder.map((sectionId) => ({
+      id: sectionId,
+      items: grouped.get(sectionId)!,
+    }))
+  }, [search, paletteDocuments, searchIndex])
 
   return (
     <CommandDialog
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={handleOpenChange}
+      shouldFilter={false}
       title="Command Palette"
       description="Jump to pages, players, servers, nodes, groups, templates, or quick actions"
     >
-      <CommandInput placeholder="Search pages, players, servers, nodes, or actions" />
+      <CommandInput
+        value={search}
+        onValueChange={setSearch}
+        placeholder="Search pages, players, servers, nodes, or actions"
+      />
       <CommandList>
         <CommandEmpty>No matching results found</CommandEmpty>
 
-        {navItems.length > 0 ? (
-          <CommandGroup heading="Navigation">
-            {navItems.map((item) => {
-              const Icon = item.icon
-              return (
-                <CommandItem
-                  key={item.href}
-                  value={`nav ${item.name} ${item.href}`}
-                  onSelect={() => navigate(item.href)}
-                >
-                  <Icon size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
-                  <span>{item.name}</span>
-                </CommandItem>
-              )
-            })}
-          </CommandGroup>
-        ) : null}
-
-        {cachedEntities.players.length > 0 ? (
-          <>
-            <CommandSeparator />
-            <CommandGroup heading="Players">
-              {cachedEntities.players.flatMap((player) => {
-                const items = [
-                  <CommandPlayerItem
-                    key={`player-${player.uuid}`}
-                    uuid={player.uuid}
-                    username={player.username}
-                    subtitle={player.subtitle}
-                    value={`player ${player.username} ${player.uuid} ${player.subtitle ?? ''}`}
-                    onSelect={() =>
-                      navigate(`/players?search=${encodeURIComponent(player.username)}`)
-                    }
-                  />,
-                ]
-                if (player.serverId && player.serverName) {
-                  items.push(
-                    <CommandItem
-                      key={`player-server-${player.uuid}`}
-                      value={`player server ${player.username} ${player.serverName} ${player.serverId}`}
-                      onSelect={() => navigate(`/servers/${player.serverId}`)}
-                    >
-                      <Server size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
-                      <span className="truncate">
-                        {player.username} → {player.serverName}
-                      </span>
-                      <span className="ml-auto truncate text-[0.75rem] text-[var(--ae-text-muted)]">
-                        Open server
-                      </span>
-                    </CommandItem>,
+        {visibleSections.map((section, sectionIdx) => (
+          <Fragment key={section.id}>
+            {sectionIdx > 0 ? <CommandSeparator alwaysRender /> : null}
+            <CommandGroup heading={SECTION_HEADINGS[section.id]}>
+              {section.items.map((entry) => {
+                if (entry.kind === 'player') {
+                  return (
+                    <CommandPlayerItem
+                      key={entry.id}
+                      uuid={entry.uuid}
+                      username={entry.username}
+                      subtitle={entry.subtitle}
+                      value={entry.value}
+                      onSelect={entry.onSelect}
+                    />
                   )
                 }
-                return items
+
+                const Icon = entry.icon
+                return (
+                  <CommandItem key={entry.id} value={entry.value} onSelect={entry.onSelect}>
+                    <Icon
+                      size={16}
+                      strokeWidth={1.5}
+                      className="text-[var(--ae-text-secondary)]"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{entry.label}</span>
+                    {entry.shortcut ? <CommandShortcut>{entry.shortcut}</CommandShortcut> : null}
+                    {entry.subtitle ? (
+                      <span
+                        className={
+                          entry.subtitleMono
+                            ? 'ml-auto truncate font-mono text-[0.75rem] text-[var(--ae-text-muted)]'
+                            : 'ml-auto truncate text-[0.75rem] text-[var(--ae-text-muted)]'
+                        }
+                      >
+                        {entry.subtitle}
+                      </span>
+                    ) : null}
+                  </CommandItem>
+                )
               })}
             </CommandGroup>
-          </>
-        ) : null}
-
-        {cachedEntities.servers.length > 0 ? (
-          <>
-            <CommandSeparator />
-            <CommandGroup heading="Servers">
-              {cachedEntities.servers.map((server) => (
-                <CommandItem
-                  key={server.id}
-                  value={`server ${server.name} ${server.id} ${server.subtitle ?? ''}`}
-                  onSelect={() => navigate(`/servers/${server.id}`)}
-                >
-                  <Server size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
-                  <span className="truncate">{server.name}</span>
-                  {server.subtitle ? (
-                    <span className="ml-auto truncate font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
-                      {server.subtitle}
-                    </span>
-                  ) : null}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </>
-        ) : null}
-
-        {cachedEntities.nodes.length > 0 ? (
-          <>
-            <CommandSeparator />
-            <CommandGroup heading="Nodes">
-              {cachedEntities.nodes.map((node) => (
-                <CommandItem
-                  key={node.id}
-                  value={`node ${node.name} ${node.id} ${node.subtitle ?? ''}`}
-                  onSelect={() => navigate(`/nodes/${node.id}`)}
-                >
-                  <Network size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
-                  <span className="truncate">{node.name}</span>
-                  {node.subtitle ? (
-                    <span className="ml-auto truncate font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
-                      {node.subtitle}
-                    </span>
-                  ) : null}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </>
-        ) : null}
-
-        {cachedEntities.groups.length > 0 ? (
-          <>
-            <CommandSeparator />
-            <CommandGroup heading="Game Server Groups">
-              {cachedEntities.groups.map((group) => (
-                <CommandItem
-                  key={group.id}
-                  value={`group ${group.name} ${group.id} ${group.subtitle ?? ''}`}
-                  onSelect={() => navigate(`/servers?groupId=${encodeURIComponent(group.id)}`)}
-                >
-                  <Layers size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
-                  <span className="truncate">{group.name}</span>
-                  {group.subtitle ? (
-                    <span className="ml-auto truncate text-[0.75rem] text-[var(--ae-text-muted)]">
-                      {group.subtitle}
-                    </span>
-                  ) : null}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </>
-        ) : null}
-
-        {cachedEntities.templates.length > 0 ? (
-          <>
-            <CommandSeparator />
-            <CommandGroup heading="Templates">
-              {cachedEntities.templates.map((template) => (
-                <CommandItem
-                  key={template.id}
-                  value={`template ${template.name} ${template.id} ${template.subtitle ?? ''}`}
-                  onSelect={() => navigate('/templates')}
-                >
-                  <FileCode size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
-                  <span className="truncate">{template.name}</span>
-                  {template.subtitle ? (
-                    <span className="ml-auto truncate text-[0.75rem] text-[var(--ae-text-muted)]">
-                      {template.subtitle}
-                    </span>
-                  ) : null}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </>
-        ) : null}
-
-        {adminTabs.length > 0 ? (
-          <>
-            <CommandSeparator />
-            <CommandGroup heading="Administration">
-              {adminTabs.map((tab) => (
-                <CommandItem
-                  key={tab.id}
-                  value={`admin administration ${tab.label} ${tab.id}`}
-                  onSelect={() => navigate(`/admin?tab=${encodeURIComponent(tab.id)}`)}
-                >
-                  <Wrench size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
-                  <span>Administration: {tab.label}</span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </>
-        ) : null}
-
-        <CommandSeparator />
-        <CommandGroup heading="Quick Actions">
-          <CommandItem
-            value="action toggle theme dark light appearance"
-            onSelect={handleToggleTheme}
-          >
-            {resolvedTheme === 'dark' ? (
-              <Sun size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
-            ) : (
-              <Moon size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
-            )}
-            <span>Toggle Theme</span>
-            <CommandShortcut>{nextTheme === 'dark' ? 'Dark' : 'Light'}</CommandShortcut>
-          </CommandItem>
-          <CommandItem
-            value="action documentation docs help guide"
-            onSelect={() => navigate('/docs')}
-          >
-            <BookOpen size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
-            <span>Documentation</span>
-          </CommandItem>
-          <CommandItem
-            value="action account settings profile security 2fa api keys"
-            onSelect={() => navigate('/account')}
-          >
-            <User size={16} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
-            <span>Account Settings</span>
-          </CommandItem>
-        </CommandGroup>
+          </Fragment>
+        ))}
       </CommandList>
     </CommandDialog>
   )

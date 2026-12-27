@@ -28,7 +28,6 @@ import {
   ProgressMeter,
   SelectField,
   SkeletonBlock,
-  StatusMark,
   SwitchControl,
   Tag,
   VantageModal,
@@ -535,7 +534,7 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
           return (
             <div className="flex items-center gap-2">
               <span className="font-mono text-[0.8125rem]">v{summary.version}</span>
-              {isActive ? <StatusMark tone="live" variant="tag" label="Active" /> : null}
+              {isActive ? <Tag tone="live">Active</Tag> : null}
             </div>
           )
         },

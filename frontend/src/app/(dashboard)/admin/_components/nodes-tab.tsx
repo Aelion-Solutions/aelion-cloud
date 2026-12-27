@@ -6,11 +6,9 @@ import { useQuery } from '@tanstack/react-query'
 import {
   ArrowUpRight,
   BookOpen,
-  Network,
   Key,
   ShieldCheck,
   Clock,
-  AlertTriangle,
   Wifi,
   Trash2,
 } from 'lucide-react'
@@ -25,6 +23,7 @@ import {
   Field,
   InlineNotice,
   SelectField,
+  Sightline,
   SkeletonBlock,
   StatusMark,
   Tag,
@@ -33,7 +32,6 @@ import { useNodeSettings } from './hooks'
 import { BackendOfflineNotice } from './backend-offline-notice'
 import { useSettingsContext } from './settings-context'
 import {
-  AdminMetricRow,
   AdminPanel,
   AdminPanelBody,
   AdminPanelFooter,
@@ -65,6 +63,16 @@ interface OrphanCleanupResponse {
   results: OrphanCleanupResult[]
 }
 
+interface AdminNodeSummary {
+  id: string
+  name: string
+  hostname?: string
+  location?: string
+  isRegistered: boolean
+  isLocked: boolean
+  isConnected: boolean
+}
+
 export function NodesTab({ enabled }: NodesTabProps) {
   const { checkPermission } = usePermission()
   const canCleanupOrphans = checkPermission('servers.delete')
@@ -94,13 +102,7 @@ export function NodesTab({ enabled }: NodesTabProps) {
     queryKey: ['all-nodes'],
     queryFn: async () => {
       const response = await api.get('/api/nodes')
-      return response.data.data as Array<{
-        id: string
-        name: string
-        isRegistered: boolean
-        isLocked: boolean
-        isConnected: boolean
-      }>
+      return response.data.data as AdminNodeSummary[]
     },
     enabled,
   })
@@ -122,7 +124,7 @@ export function NodesTab({ enabled }: NodesTabProps) {
       { value: 'all', label: 'All connected nodes' },
       ...connectedNodes.map((node) => ({
         value: node.id,
-        label: `${node.name} (${node.id})`,
+        label: node.hostname ? `${node.name} (${node.hostname})` : node.name,
       })),
     ],
     [connectedNodes],
@@ -132,7 +134,6 @@ export function NodesTab({ enabled }: NodesTabProps) {
     return (
       <div className="space-y-4">
         <h2 className="sr-only">Node Authentication</h2>
-        <SkeletonBlock className="h-[72px] w-full" radius="md" />
         {[1, 2, 3].map((i) => (
           <AdminPanel key={i}>
             <AdminPanelHeader title={<SkeletonBlock className="h-4 w-40" />} />
@@ -150,7 +151,6 @@ export function NodesTab({ enabled }: NodesTabProps) {
     updateSettings('nodes', { [field]: value })
   }
 
-  const registeredCount = allNodes?.filter((n) => n.isRegistered).length || 0
   const lockedCount = allNodes?.filter((n) => n.isLocked).length || 0
   const totalNodes = allNodes?.length || 0
 
@@ -199,22 +199,6 @@ export function NodesTab({ enabled }: NodesTabProps) {
       {isError ? (
         <BackendOfflineNotice onRetry={() => void refetch()} isRetrying={isFetching} />
       ) : null}
-
-      <AdminMetricRow
-        items={[
-          { key: 'total', label: 'Total nodes', value: totalNodes, icon: Network, tone: 'neutral' },
-          { key: 'connected', label: 'Connected', value: connectionInfo?.totalConnected || 0, icon: Wifi, tone: 'live' },
-          { key: 'registered', label: 'Registered', value: registeredCount, icon: ShieldCheck, tone: 'neutral' },
-          {
-            key: 'locked',
-            label: 'Locked out',
-            value: lockedCount,
-            icon: AlertTriangle,
-            tone: 'fault',
-            hidden: lockedCount === 0,
-          },
-        ]}
-      />
 
       {lockedCount > 0 ? (
         <InlineNotice
@@ -308,21 +292,22 @@ export function NodesTab({ enabled }: NodesTabProps) {
             <div className="divide-y divide-[var(--ae-border-subtle)] rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)]">
               {connectionInfo.connections.map((conn) => {
                 const node = allNodes?.find((n) => n.id === conn.nodeId)
+                const metadata = [node?.hostname, node?.location].filter(Boolean).join(' · ')
                 return (
                   <div
                     key={conn.nodeId}
-                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                    className="ae-status-row relative flex flex-wrap items-center justify-between gap-2 py-2.5 pl-6 pr-3"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <StatusMark tone="live" />
-                      <div>
-                        <p className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
-                          {node?.name || 'Unknown Node'}
+                    <Sightline orientation="status-line" tone="live" />
+                    <div className="min-w-0">
+                      <p className="truncate text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                        {node?.name || 'Unknown Node'}
+                      </p>
+                      {metadata ? (
+                        <p className="truncate font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
+                          {metadata}
                         </p>
-                        <p className="font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
-                          {conn.nodeId}
-                        </p>
-                      </div>
+                      ) : null}
                     </div>
                     <div className="flex items-center gap-1.5 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
                       <Clock size={13} strokeWidth={1.5} aria-hidden="true" />
@@ -393,36 +378,38 @@ export function NodesTab({ enabled }: NodesTabProps) {
               </div>
 
               <div className="space-y-2">
-                {cleanupResult.results.map((result) => (
-                  <div
-                    key={result.nodeId}
-                    className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-2.5 text-[0.8125rem]"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-[var(--ae-text-primary)]">Node:</span>
-                      <span className="font-mono text-[0.75rem] text-[var(--ae-text-secondary)]">
-                        {result.nodeId}
-                      </span>
-                      <StatusMark
-                        tone={result.success ? 'live' : 'fault'}
-                        variant="tag"
-                        label={result.success ? 'OK' : 'Error'}
-                      />
+                {cleanupResult.results.map((result) => {
+                  const node = allNodes?.find((n) => n.id === result.nodeId)
+                  return (
+                    <div
+                      key={result.nodeId}
+                      className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-2.5 text-[0.8125rem]"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-[var(--ae-text-primary)]">
+                          {node?.name || result.nodeId}
+                        </span>
+                        {result.success ? (
+                          <Tag tone="live">OK</Tag>
+                        ) : (
+                          <StatusMark tone="fault" variant="tag" label="Error" />
+                        )}
+                      </div>
+
+                      {result.error ? (
+                        <p className="mt-1.5 text-[0.75rem] text-[var(--ae-status-fault)]">
+                          {result.error}
+                        </p>
+                      ) : null}
+
+                      {result.success ? (
+                        <p className="mt-1.5 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                          Found: {result.found.length} · Removed: {result.removed.length} · Failed: {result.failed.length}
+                        </p>
+                      ) : null}
                     </div>
-
-                    {result.error ? (
-                      <p className="mt-1.5 text-[0.75rem] text-[var(--ae-status-fault)]">
-                        {result.error}
-                      </p>
-                    ) : null}
-
-                    {result.success ? (
-                      <p className="mt-1.5 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
-                        Found: {result.found.length} · Removed: {result.removed.length} · Failed: {result.failed.length}
-                      </p>
-                    ) : null}
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             </div>
           ) : null}

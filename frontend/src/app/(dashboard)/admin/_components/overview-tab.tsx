@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { formatUptime } from '@aelion/shared'
 import { formatBytes } from '@/lib/format-memory'
+import { useSecurityNoticeStore } from '@/stores/security-notice'
 import {
   ActionButton,
   CheckboxControl,
@@ -12,6 +13,7 @@ import {
   InlineNotice,
   KeyValueRow,
   ProgressMeter,
+  Sightline,
   SkeletonBlock,
   StatusMark,
   Tag,
@@ -20,12 +22,8 @@ import {
 import {
   ArrowUpRight,
   BookOpen,
-  Server,
   Database,
   Cpu,
-  Clock,
-  Globe,
-  Users,
   Monitor,
   Network,
   Shield,
@@ -34,7 +32,6 @@ import {
 import { useSystemHealth, useSystemHaStatus, useDatabaseInfo } from './hooks'
 import { HighAvailabilityCard } from './ha-status-card'
 import {
-  AdminMetricRow,
   AdminPanel,
   AdminPanelBody,
   AdminPanelHeader,
@@ -119,15 +116,16 @@ interface PublicIPWarningProps {
   isBackendOffline: boolean
 }
 
-const SECURITY_NOTICE_DISMISSED_KEY = 'aelion-security-notice-dismissed'
-
 function PublicIPWarning({ networkInterfaces, isLoading, isBackendOffline }: PublicIPWarningProps) {
-  const [isDismissed, setIsDismissed] = useState(false)
-  const [isPermanentlyDismissed, setIsPermanentlyDismissed] = useState(false)
+  const dismissedForSession = useSecurityNoticeStore((state) => state.dismissedForSession)
+  const dismissedPermanently = useSecurityNoticeStore((state) => state.dismissedPermanently)
+  const dismissForSession = useSecurityNoticeStore((state) => state.dismissForSession)
+  const dismissPermanently = useSecurityNoticeStore((state) => state.dismissPermanently)
+  const syncFromStorage = useSecurityNoticeStore((state) => state.syncFromStorage)
 
   useEffect(() => {
-    setIsPermanentlyDismissed(localStorage.getItem(SECURITY_NOTICE_DISMISSED_KEY) === 'true')
-  }, [])
+    syncFromStorage()
+  }, [syncFromStorage])
 
   const publicIPs = useMemo(() => {
     if (!networkInterfaces) return []
@@ -136,7 +134,7 @@ function PublicIPWarning({ networkInterfaces, isLoading, isBackendOffline }: Pub
 
   const hasPublicIP = publicIPs.length > 0
 
-  if (isDismissed || isPermanentlyDismissed || isLoading || isBackendOffline || !hasPublicIP) {
+  if (dismissedForSession || dismissedPermanently || isLoading || isBackendOffline || !hasPublicIP) {
     return null
   }
 
@@ -173,15 +171,14 @@ function PublicIPWarning({ networkInterfaces, isLoading, isBackendOffline }: Pub
             label="Don't show again"
             onCheckedChange={(checked) => {
               if (checked === true) {
-                localStorage.setItem(SECURITY_NOTICE_DISMISSED_KEY, 'true')
-                setIsPermanentlyDismissed(true)
+                dismissPermanently()
               }
             }}
           />
           <ActionButton
             variant="outline"
             size="sm"
-            onClick={() => setIsDismissed(true)}
+            onClick={() => dismissForSession()}
           >
             Dismiss
           </ActionButton>
@@ -262,20 +259,32 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
       ) : null}
 
       {!isBackendOffline && showCompactStrip ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] px-4 py-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <StatusMark tone={getStatusTone(healthStatus)} label={statusTitle} />
+        <div className="ae-status-row relative flex flex-wrap items-center justify-between gap-3 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] py-3 pl-6 pr-4">
+          <Sightline
+            orientation="status-line"
+            tone={healthStatus === 'healthy' ? 'live' : 'warn'}
+          />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {healthStatus === 'degraded' ? (
+              <StatusMark tone="warn" label={statusTitle} />
+            ) : (
+              <span className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                {statusTitle}
+              </span>
+            )}
             <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
-              {health?.uptime ? formatUptime(health.uptime) : '—'} uptime ·{' '}
-              {health?.connectedNodes ?? 0}/{health?.totalNodes ?? 0} nodes ·{' '}
-              {health?.totalServers ?? 0} servers
+              {showLoading ? (
+                <SkeletonBlock className="inline-block h-3.5 w-52 align-middle" />
+              ) : (
+                <>
+                  {health?.uptime ? formatUptime(health.uptime) : '—'} uptime ·{' '}
+                  {health?.connectedNodes ?? 0}/{health?.totalNodes ?? 0} nodes ·{' '}
+                  {health?.activeServers ?? 0}/{health?.totalServers ?? 0} servers ·{' '}
+                  {dbInfo?.stats?.users ?? 0} users
+                </>
+              )}
             </span>
           </div>
-          <StatusMark
-            tone={getStatusTone(healthStatus)}
-            variant="tag"
-            label={getStatusLabel(healthStatus)}
-          />
         </div>
       ) : null}
 
@@ -317,58 +326,6 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
         networkInterfaces={health?.networkInterfaces}
         isLoading={showLoading}
         isBackendOffline={!!isBackendOffline}
-      />
-
-      <AdminMetricRow
-        className={isBackendOffline ? 'opacity-60' : undefined}
-        items={[
-          {
-            key: 'uptime',
-            label: 'Uptime',
-            icon: Clock,
-            tone: 'neutral',
-            value: showLoading ? (
-              <SkeletonBlock className="h-5 w-16" />
-            ) : health?.uptime ? (
-              formatUptime(health.uptime)
-            ) : (
-              '—'
-            ),
-          },
-          {
-            key: 'servers',
-            label: 'Servers',
-            icon: Server,
-            tone: 'live',
-            value: showLoading ? (
-              <SkeletonBlock className="h-5 w-14" />
-            ) : (
-              `${health?.activeServers ?? '—'} / ${health?.totalServers ?? '—'}`
-            ),
-          },
-          {
-            key: 'nodes',
-            label: 'Nodes',
-            icon: Globe,
-            tone: 'neutral',
-            value: showLoading ? (
-              <SkeletonBlock className="h-5 w-14" />
-            ) : (
-              `${health?.connectedNodes ?? '—'} / ${health?.totalNodes ?? '—'}`
-            ),
-          },
-          {
-            key: 'users',
-            label: 'Users',
-            icon: Users,
-            tone: 'neutral',
-            value: showLoading ? (
-              <SkeletonBlock className="h-5 w-10" />
-            ) : (
-              (dbInfo?.stats?.users ?? '—')
-            ),
-          },
-        ]}
       />
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -494,10 +451,11 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-3">
                   <div className="space-y-1">
-                    <StatusMark
-                      tone={health?.database?.connected ? 'live' : 'fault'}
-                      label={health?.database?.connected ? 'Connected' : 'Disconnected'}
-                    />
+                    {health?.database?.connected ? (
+                      <Tag tone="live">Connected</Tag>
+                    ) : (
+                      <StatusMark tone="fault" label="Disconnected" />
+                    )}
                     {health?.database?.responseTime !== undefined ? (
                       <p className="flex items-center gap-1 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
                         <Zap size={12} strokeWidth={1.5} aria-hidden="true" />

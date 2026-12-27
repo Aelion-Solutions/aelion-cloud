@@ -1,7 +1,8 @@
 'use client'
 
-import { Lock, ShieldCheck } from 'lucide-react'
-import { Divider, KeyValueRow, SkeletonBlock, StatusMark, Tag } from '@/ui'
+import Link from 'next/link'
+import { ArrowUpRight, ShieldCheck } from 'lucide-react'
+import { KeyValueRow, SkeletonBlock, Tag } from '@/ui'
 import type { SystemHaStatus } from '@/types/api-responses'
 import { AdminPanel, AdminPanelBody, AdminPanelHeader } from './admin-surface'
 
@@ -47,36 +48,72 @@ export function HighAvailabilityCard({
   isBackendOffline = false,
 }: HighAvailabilityCardProps) {
   const activeLocks = ha?.activeLocks ?? []
-  const isMultiPanel = Boolean(ha?.enabled)
+  const isRedisLocksEnabled = Boolean(ha?.enabled)
+  const reportedReplicas = ha?.replicaCount ?? ha?.activeReplicas ?? 1
+  const isMultiReplica = isRedisLocksEnabled && reportedReplicas > 1
+
+  const badgeLabel = isMultiReplica
+    ? `${reportedReplicas} panel instances`
+    : isRedisLocksEnabled
+      ? 'Redis locks active'
+      : 'Single instance'
 
   return (
     <AdminPanel muted={isBackendOffline}>
       <AdminPanelHeader
         icon={ShieldCheck}
-        title="High availability and leader locks"
-        actions={
-          !isLoading ? (
-            isMultiPanel ? (
-              <StatusMark tone="live" variant="tag" label="Multi-Panel HA" />
-            ) : (
-              <Tag tone="neutral">Single-Node</Tag>
-            )
-          ) : null
-        }
+        title="Panel coordination"
+        actions={!isLoading ? <Tag tone="neutral">{badgeLabel}</Tag> : null}
       />
 
       <AdminPanelBody className="space-y-3">
         {isLoading ? (
           <div className="space-y-2.5">
-            <SkeletonBlock className="h-4 w-48" />
+            <SkeletonBlock className="h-4 w-56" />
             <SkeletonBlock className="h-6 w-full" />
           </div>
-        ) : !isMultiPanel ? (
-          <div className="space-y-2">
-            <p className="text-[0.875rem] leading-5 text-[var(--ae-text-secondary)]">
-              Running in single-node mode — connect multiple panel replicas to a shared Redis
-              instance to enable distributed leader election for singleton background loops
-            </p>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+              <p>
+                Prevents background jobs from running twice when multiple panel instances share
+                Redis.
+              </p>
+              <Link
+                href="/docs/observability"
+                className="inline-flex shrink-0 items-center gap-1 text-[0.75rem] font-medium text-[var(--ae-text-secondary)] transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
+              >
+                <span>Learn more</span>
+                <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+              </Link>
+            </div>
+
+            {isRedisLocksEnabled ? (
+              <div className="space-y-2">
+                <p className="text-[0.8125rem] text-[var(--ae-text-muted)]">
+                  {activeLocks.length > 0
+                    ? `${activeLocks.length} background ${activeLocks.length === 1 ? 'task' : 'tasks'} coordinated`
+                    : 'Standby — another panel instance is running background tasks'}
+                </p>
+
+                {activeLocks.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeLocks.map((lockName) => {
+                      const displayLabel = humanizeHaLockName(lockName)
+                      return (
+                        <Tag key={lockName} tone="neutral" title={lockName}>
+                          <span>{displayLabel}</span>
+                          {displayLabel !== lockName ? (
+                            <span className="sr-only">{lockName}</span>
+                          ) : null}
+                        </Tag>
+                      )
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             {ha?.instanceId ? (
               <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 px-3">
                 <KeyValueRow
@@ -85,56 +122,8 @@ export function HighAvailabilityCard({
                   mono
                   copyValue={ha.instanceId}
                 />
-                <KeyValueRow label="Lock coordination" value="Local (always leader)" />
               </div>
             ) : null}
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 px-3">
-              <KeyValueRow
-                label="Instance ID"
-                value={ha?.instanceId || '—'}
-                mono
-                copyValue={ha?.instanceId || undefined}
-              />
-              <KeyValueRow
-                label="Owned leader locks"
-                value={
-                  activeLocks.length > 0
-                    ? `${activeLocks.length} active ${activeLocks.length === 1 ? 'lock' : 'locks'}`
-                    : 'Standby (0 locks held)'
-                }
-              />
-            </div>
-
-            <Divider />
-
-            <div className="space-y-2">
-              <p className="text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
-                Active lease ownership on this replica
-              </p>
-              {activeLocks.length === 0 ? (
-                <p className="text-[0.8125rem] text-[var(--ae-text-muted)]">
-                  Another panel replica currently holds the singleton loop leases
-                </p>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {activeLocks.map((lockName) => {
-                    const displayLabel = humanizeHaLockName(lockName)
-                    return (
-                      <Tag key={lockName} tone="live" title={lockName}>
-                        <Lock size={12} strokeWidth={1.5} aria-hidden="true" />
-                        <span>{displayLabel}</span>
-                        {displayLabel !== lockName ? (
-                          <span className="sr-only">{lockName}</span>
-                        ) : null}
-                      </Tag>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
           </div>
         )}
       </AdminPanelBody>

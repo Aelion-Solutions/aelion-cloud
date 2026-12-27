@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { VantageDeck, VantageDeckProvider } from '@/ui'
+import { useSecurityNoticeStore } from '@/stores/security-notice'
 import { OverviewTab } from '@/app/(dashboard)/admin/_components/overview-tab'
 import { HighAvailabilityCard, humanizeHaLockName } from '@/app/(dashboard)/admin/_components/ha-status-card'
 import {
@@ -36,10 +37,12 @@ describe('Admin OverviewTab', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+    useSecurityNoticeStore.getState().reset()
   })
 
   afterEach(() => {
     localStorage.clear()
+    useSecurityNoticeStore.getState().reset()
   })
 
   it('renders healthy strip, host/network/resource/DB metrics, public IP warning, and dismiss actions', async () => {
@@ -67,6 +70,9 @@ describe('Admin OverviewTab', () => {
     })
 
     expect(await screen.findByText('System healthy')).toBeInTheDocument()
+    // No duplicate Healthy pill or duplicated 4 KPI stat cards
+    expect(screen.queryByText('Healthy')).not.toBeInTheDocument()
+    expect(screen.getByText(/7 users/i)).toBeInTheDocument()
     expect(screen.getByText('panel.example.com')).toBeInTheDocument()
     expect(screen.getByText('Linux (amd64)')).toBeInTheDocument()
     expect(screen.getByText('AMD EPYC 7763')).toBeInTheDocument()
@@ -84,7 +90,8 @@ describe('Admin OverviewTab', () => {
     expect(screen.queryByText('Security Notice')).not.toBeInTheDocument()
     unmount()
 
-    // Re-mount -> checkbox permanently dismisses to localStorage
+    // Re-mount after fresh session -> checkbox permanently dismisses to localStorage
+    useSecurityNoticeStore.getState().reset()
     renderWithProviders(<OverviewTab enabled />, { queryClient: createFastQueryClient() })
     const checkbox = await screen.findByLabelText(/Don't show again/i)
     fireEvent.click(checkbox)

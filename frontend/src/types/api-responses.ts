@@ -322,6 +322,8 @@ export interface SystemHaStatus {
   enabled: boolean
   instanceId: string
   activeLocks: string[]
+  replicaCount?: number
+  activeReplicas?: number
 }
 
 // --- F3: Scheduled Tasks / Cron Engine ---
@@ -386,6 +388,8 @@ export interface NodeUpdateStatus {
   currentVersion?: string | null
   latestVersion?: string | null
   updateAvailable: boolean
+  isSourceBuild?: boolean
+  commitSha?: string | null
 }
 
 export interface SystemUpdateStatus {
@@ -393,6 +397,8 @@ export interface SystemUpdateStatus {
   currentVersion: string
   latestVersion?: string | null
   updateAvailable: boolean
+  isSourceBuild?: boolean
+  commitSha?: string | null
   releaseUrl?: string | null
   releaseNotes?: string | null
   publishedAt?: string | null

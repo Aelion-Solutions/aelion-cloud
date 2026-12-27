@@ -204,4 +204,35 @@ describe('HorizonBar discoverability, Administration nav, and CommandPalette wit
     fireEvent.click(screen.getByText('AllowedServer'))
     expect(navigationMocks.push).not.toHaveBeenCalled()
   })
+
+  it('filters with indexed search ("tog" matches Toggle Theme and never matches "chill" server) and uses frameless input', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    queryClient.setQueryData(['servers'], [
+      { id: 'srv-chill', name: 'chill', software: 'paper', statusRaw: 'running' },
+      { id: 'srv-lobby', name: 'lobby-eu-01', software: 'paper', statusRaw: 'running' },
+    ])
+
+    renderWithProviders(<CommandPalette />, { queryClient })
+    act(() => {
+      openCommandPalette()
+    })
+
+    const input = await screen.findByPlaceholderText(
+      /Search pages, players, servers, nodes, or actions/i,
+    )
+    expect(input).toHaveAttribute('data-slot', 'command-input')
+    expect(input.className).toContain('focus-visible:outline-none')
+
+    // Type "tog" -> Toggle Theme matches, "chill" server MUST NOT match
+    fireEvent.change(input, { target: { value: 'tog' } })
+    expect(screen.getByText('Toggle Theme')).toBeInTheDocument()
+    expect(screen.queryByText('chill')).not.toBeInTheDocument()
+    expect(screen.queryByText('lobby-eu-01')).not.toBeInTheDocument()
+
+    // Non-matching query displays empty state
+    fireEvent.change(input, { target: { value: 'xyzzynomatch999' } })
+    expect(screen.getByText('No matching results found')).toBeInTheDocument()
+  })
 })

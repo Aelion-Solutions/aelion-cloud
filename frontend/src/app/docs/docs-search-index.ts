@@ -1,3 +1,5 @@
+import { createSearchIndex } from '@/lib/search-index'
+
 export interface DocsSearchEntry {
   href: string
   title: string
@@ -811,87 +813,21 @@ export const DOCS_SEARCH_INDEX: readonly DocsSearchEntry[] = [
   },
 ]
 
-function scoreEntry(entry: DocsSearchEntry, rawQuery: string, tokens: string[]): number {
-  const title = entry.title.toLowerCase()
-  const section = entry.section.toLowerCase()
-  const description = entry.description.toLowerCase()
-  const href = entry.href.toLowerCase()
-  const keywords = entry.keywords.map((keyword) => keyword.toLowerCase())
-
-  let score = 0
-
-  if (title === rawQuery) {
-    score += 100
-  } else if (title.startsWith(rawQuery)) {
-    score += 60
-  } else if (title.includes(rawQuery)) {
-    score += 40
-  }
-
-  for (const token of tokens) {
-    let tokenMatched = false
-
-    if (title.includes(token)) {
-      score += 20
-      tokenMatched = true
-    }
-
-    if (keywords.includes(token)) {
-      score += 18
-      tokenMatched = true
-    } else if (keywords.some((keyword) => keyword.includes(token))) {
-      score += 10
-      tokenMatched = true
-    }
-
-    if (section.includes(token)) {
-      score += 8
-      tokenMatched = true
-    }
-
-    if (description.includes(token)) {
-      score += 5
-      tokenMatched = true
-    }
-
-    if (href.includes(token)) {
-      score += 4
-      tokenMatched = true
-    }
-
-    if (!tokenMatched) {
-      return 0
-    }
-  }
-
-  return score
-}
+const DOCS_INDEX = createSearchIndex(
+  DOCS_SEARCH_INDEX.map((entry) => ({
+    id: entry.href,
+    item: entry,
+    title: entry.title,
+    subtitle: `${entry.section} ${entry.description}`,
+    keywords: [entry.href, ...entry.keywords],
+  })),
+)
 
 /**
- * Search documentation pages across title, section, description, href, and keywords.
+ * Search documentation pages across title, section, description, href, and keywords
+ * using the shared BM25 + weighted prefix-token search index.
  * Multi-word queries require every token to match at least one field.
  */
 export function searchDocs(query: string): DocsSearchEntry[] {
-  const normalized = query.trim().toLowerCase()
-  if (!normalized) {
-    return []
-  }
-
-  const tokens = normalized.split(/\s+/).filter(Boolean)
-  if (tokens.length === 0) {
-    return []
-  }
-
-  const scored: Array<{ entry: DocsSearchEntry; score: number; index: number }> = []
-
-  for (let index = 0; index < DOCS_SEARCH_INDEX.length; index++) {
-    const entry = DOCS_SEARCH_INDEX[index]
-    const score = scoreEntry(entry, normalized, tokens)
-    if (score > 0) {
-      scored.push({ entry, score, index })
-    }
-  }
-
-  scored.sort((a, b) => (b.score === a.score ? a.index - b.index : b.score - a.score))
-  return scored.map((item) => item.entry)
+  return DOCS_INDEX.searchItems(query)
 }
