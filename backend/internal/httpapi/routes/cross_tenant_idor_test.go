@@ -3,12 +3,14 @@ package routes
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/heartbeats"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/roles"
 	serverssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
@@ -94,6 +96,12 @@ func TestCrossTenantDestinationAndProxyIDORBlocked(t *testing.T) {
 	// Mock daemon responding to AeroListPlayers so /api/players/{uuid}/transfer locates player on srv-a.
 	env.registerDaemon("node-1", func(_ *services.ControlEvent) (bool, string, []byte) {
 		return true, "", []byte(`{"players":[{"uuid":"player-1","name":"Steve"}]}`)
+	})
+	env.deps.Nodes.Manager().RegisterNode("node-1")
+	env.deps.Nodes.Manager().UpdateHeartbeat("node-1", &heartbeats.Snapshot{
+		NodeID:         "node-1",
+		Timestamp:      time.Now().UTC(),
+		RunningServers: []string{"srv-a"},
 	})
 
 	r := env.router(func(api chi.Router) {

@@ -211,7 +211,7 @@ func TestCustomSourceValidationParsingAndTokenResolution(t *testing.T) {
 		ID:            "private-guard",
 		DisplayName:   "Private Guard",
 		GithubRepo:    "example-org/private-guard",
-		TokenEnv:      "PRIVATE_GUARD_GITHUB_TOKEN",
+		TokenEnv:      "AELION_PLUGIN_SOURCE_GUARD_TOKEN",
 		Softwares:     []string{"PAPER", "VELOCITY"},
 		AssetPrefixes: map[string]string{"PAPER": "guard-paper-", "VELOCITY": "guard-proxy-"},
 		Enabled:       true,
@@ -220,7 +220,7 @@ func TestCustomSourceValidationParsingAndTokenResolution(t *testing.T) {
 		t.Fatalf("expected valid custom source, got %v", err)
 	}
 	tok := ResolveCustomToken(valid, "global-tok", func(k string) string {
-		if k == "PRIVATE_GUARD_GITHUB_TOKEN" {
+		if k == "AELION_PLUGIN_SOURCE_GUARD_TOKEN" {
 			return "scoped-pat"
 		}
 		return ""
