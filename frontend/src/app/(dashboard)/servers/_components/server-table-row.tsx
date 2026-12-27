@@ -28,14 +28,14 @@ const DROPDOWN_ITEM_CLASS =
   'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] ' +
   'data-[highlighted]:bg-[var(--ae-bg-elevated)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45'
 
-export interface ServerRowActionsProps {
+interface ServerRowActionsProps {
   server: NormalizedServer<CloudServer>
   onAction: (serverId: string, action: string) => void
   onEdit: () => void
   onDelete: () => void
 }
 
-export function ServerRowActions({ server, onAction, onEdit, onDelete }: ServerRowActionsProps) {
+function ServerRowActions({ server, onAction, onEdit, onDelete }: ServerRowActionsProps) {
   const isGroupManaged = server.managementType === ServerManagementType.GROUP
   const provisioning = isProvisioningServerStatus(server.status, server.statusRaw)
   const displayStatus = getServerDisplayStatus(server)
@@ -183,7 +183,7 @@ export function ServerRowActions({ server, onAction, onEdit, onDelete }: ServerR
   )
 }
 
-export interface BuildServerColumnsOptions {
+interface BuildServerColumnsOptions {
   selectedIds: ReadonlySet<string>
   onToggleSelected: (serverId: string, selected: boolean) => void
   onAction: (serverId: string, action: string) => void

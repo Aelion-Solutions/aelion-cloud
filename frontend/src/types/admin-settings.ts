@@ -56,11 +56,3 @@ export interface DatabaseInfo {
   type: string
   stats: DatabaseStats
 }
-
-export interface RuntimeSettings {
-  branding: BrandingSettings
-  mail: MailSettings
-  security: SecuritySettings
-  serverDefaults: ServerDefaultSettings
-  nodeAuth: NodeAuthSettings
-}

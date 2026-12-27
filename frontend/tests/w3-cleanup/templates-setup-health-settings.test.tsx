@@ -78,8 +78,7 @@ describe('TemplatesPage uncovered branches', () => {
     expect(screen.getByText(/No files uploaded/i)).toBeInTheDocument()
 
     // Open template dropdown and trigger Edit, Manage Files, Sync, Delete
-    const cardHeader = screen.getByText('Survival Base').closest('div')!.parentElement!
-    const triggerBtn = cardHeader.querySelector('button')!
+    const triggerBtn = screen.getByRole('button', { name: 'Actions for Survival Base' })
 
     fireEvent.pointerDown(triggerBtn, { button: 0, ctrlKey: false })
     fireEvent.click(await screen.findByRole('menuitem', { name: /^Edit$/i }))

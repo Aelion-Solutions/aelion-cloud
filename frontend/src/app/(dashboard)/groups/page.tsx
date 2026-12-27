@@ -17,14 +17,13 @@ import {
   SkeletonBlock,
   Tag,
   VantageTooltip,
+  ViewModeToggle,
 } from '@/ui'
 import {
   Plus,
   Layers,
   AlertCircle,
   Search,
-  LayoutGrid,
-  List,
   RefreshCw,
   ShieldX,
 } from 'lucide-react'
@@ -35,9 +34,9 @@ import { GroupAccessDialog } from '@/components/dialogs/group-access-dialog'
 import { TemplateRolloutDialog } from '@/components/dialogs/template-rollout-dialog'
 import { CapacityDrainDialog } from '@/components/dialogs/capacity-drain-dialog'
 import { RefreshButton } from '@/components/refresh-button'
+import { useMounted } from '@/hooks/use-mounted'
 import { usePermission } from '@/hooks/use-permission'
 import { toast } from 'sonner'
-import { cn } from '@/lib/utils'
 import {
   useUIPreferencesStore,
   type GroupsStatusFilter,
@@ -67,7 +66,9 @@ export default function GroupsPage() {
   const [accessGroup, setAccessGroup] = useState<GroupListItem | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
 
+  const mounted = useMounted()
   const viewMode = useUIPreferencesStore((s) => s.groupsViewMode)
+  const effectiveViewMode = mounted ? viewMode : 'grid'
   const setViewMode = useUIPreferencesStore((s) => s.setGroupsViewMode)
   const filterStatus = useUIPreferencesStore((s) => s.groupsStatusFilter)
   const setFilterStatus = useUIPreferencesStore((s) => s.setGroupsStatusFilter)
@@ -476,44 +477,11 @@ export default function GroupsPage() {
             </div>
 
             <div className="flex items-center justify-end gap-2">
-              <div
-                role="group"
-                aria-label={t('common.viewLayout')}
-                className="inline-flex items-center gap-0.5 rounded-[var(--ae-radius-seg)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-1"
-              >
-                <VantageTooltip content={t('common.cardGrid')}>
-                  <button
-                    type="button"
-                    aria-label={t('common.gridView')}
-                    aria-pressed={viewMode === 'grid'}
-                    onClick={() => setViewMode('grid')}
-                    className={cn(
-                      'ae-hit-target inline-flex h-7 w-8 items-center justify-center rounded-[var(--ae-radius-sm)] transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
-                      viewMode === 'grid'
-                        ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
-                        : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
-                    )}
-                  >
-                    <LayoutGrid size={14} strokeWidth={1.5} aria-hidden="true" />
-                  </button>
-                </VantageTooltip>
-                <VantageTooltip content={t('common.compactLedger')}>
-                  <button
-                    type="button"
-                    aria-label={t('common.listView')}
-                    aria-pressed={viewMode === 'list'}
-                    onClick={() => setViewMode('list')}
-                    className={cn(
-                      'ae-hit-target inline-flex h-7 w-8 items-center justify-center rounded-[var(--ae-radius-sm)] transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
-                      viewMode === 'list'
-                        ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
-                        : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
-                    )}
-                  >
-                    <List size={14} strokeWidth={1.5} aria-hidden="true" />
-                  </button>
-                </VantageTooltip>
-              </div>
+              <ViewModeToggle
+                value={effectiveViewMode === 'list' ? 'list' : 'cards'}
+                onChange={(mode) => setViewMode(mode === 'list' ? 'list' : 'grid')}
+                ariaLabel={t('common.viewLayout')}
+              />
             </div>
           </div>
 
@@ -547,7 +515,7 @@ export default function GroupsPage() {
                 </ActionButton>
               }
             />
-          ) : viewMode === 'list' ? (
+          ) : effectiveViewMode === 'list' ? (
             <GroupListTable
               groups={filteredGroups}
               options={{

@@ -2,14 +2,14 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { LayoutGrid, List, Plus, Search } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { createDebugHeaders } from '@/lib/debug-request-source'
 import { formatError } from '@/lib/format-error'
 import { useT } from '@/lib/i18n'
 import { normalizeServersFromApi } from '@/lib/server-normalize'
-import { cn } from '@/lib/utils'
+import { useMounted } from '@/hooks/use-mounted'
 import { usePermission } from '@/hooks/use-permission'
 import {
   useUIPreferencesStore,
@@ -32,6 +32,7 @@ import {
   SelectField,
   Tag,
   VantageTooltip,
+  ViewModeToggle,
 } from '@/ui'
 import {
   NodeCard,
@@ -73,7 +74,9 @@ export default function NodesPage() {
     },
   })
 
+  const mounted = useMounted()
   const viewMode = useUIPreferencesStore((s) => s.nodesViewMode)
+  const effectiveViewMode = mounted ? viewMode : 'grid'
   const setViewMode = useUIPreferencesStore((s) => s.setNodesViewMode)
   const filterStatus = useUIPreferencesStore((s) => s.nodesStatusFilter)
   const setFilterStatus = useUIPreferencesStore((s) => s.setNodesStatusFilter)
@@ -277,46 +280,10 @@ export default function NodesPage() {
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <div
-                role="group"
-                aria-label={t('common.viewMode')}
-                className="inline-flex items-center gap-0.5 rounded-[var(--ae-radius-seg)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-1"
-              >
-                <VantageTooltip content={t('common.cardGrid')}>
-                  <button
-                    type="button"
-                    aria-label={t('common.gridView')}
-                    aria-pressed={viewMode === 'grid'}
-                    onClick={() => setViewMode('grid')}
-                    className={cn(
-                      'ae-hit-target inline-flex h-7 w-7 items-center justify-center rounded-[var(--ae-radius-sm)]',
-                      'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
-                      viewMode === 'grid'
-                        ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
-                        : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
-                    )}
-                  >
-                    <LayoutGrid size={15} strokeWidth={1.5} aria-hidden="true" />
-                  </button>
-                </VantageTooltip>
-                <VantageTooltip content={t('common.compactList')}>
-                  <button
-                    type="button"
-                    aria-label={t('common.listView')}
-                    aria-pressed={viewMode === 'list'}
-                    onClick={() => setViewMode('list')}
-                    className={cn(
-                      'ae-hit-target inline-flex h-7 w-7 items-center justify-center rounded-[var(--ae-radius-sm)]',
-                      'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
-                      viewMode === 'list'
-                        ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
-                        : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
-                    )}
-                  >
-                    <List size={15} strokeWidth={1.5} aria-hidden="true" />
-                  </button>
-                </VantageTooltip>
-              </div>
+              <ViewModeToggle
+                value={effectiveViewMode === 'list' ? 'list' : 'cards'}
+                onChange={(mode) => setViewMode(mode === 'list' ? 'list' : 'grid')}
+              />
             </div>
           </div>
 
@@ -331,7 +298,7 @@ export default function NodesPage() {
                 </ActionButton>
               }
             />
-          ) : viewMode === 'list' ? (
+          ) : effectiveViewMode === 'list' ? (
             <NodeListTable
               nodes={filteredNodes}
               options={{

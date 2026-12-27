@@ -3,10 +3,10 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export type NodesViewMode = 'grid' | 'list'
+type NodesViewMode = 'grid' | 'list'
 export type NodesStatusFilter = 'all' | 'connected' | 'disconnected' | 'locked'
-export type ServersViewMode = 'grouped' | 'by-proxy' | 'list'
-export type GroupsViewMode = 'grid' | 'list'
+type ServersViewMode = 'grouped' | 'by-proxy' | 'list'
+type GroupsViewMode = 'grid' | 'list'
 export type GroupsStatusFilter = 'all' | 'active' | 'paused' | 'scaling' | 'error'
 export type GroupsModeFilter = 'all' | 'autoscaled' | 'static'
 

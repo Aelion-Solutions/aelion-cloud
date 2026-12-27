@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { VERSION, PRODUCT_NAME } from '../src/project.js'
-import PROJECT, {
+import {
+  PROJECT,
   getCopyrightNotice,
   getFullVersionString,
   getVersionString,

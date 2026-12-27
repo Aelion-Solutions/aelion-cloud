@@ -191,6 +191,3 @@ export function CopyrightFooter({
     </footer>
   )
 }
-
-export { ProductInfoModal }
-export default CopyrightFooter

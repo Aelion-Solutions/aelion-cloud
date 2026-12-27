@@ -60,7 +60,7 @@ const LOG_LEVEL_OPTIONS: ReadonlyArray<{ value: LogLevelFilter; labelKey: Messag
   { value: 'error', labelKey: 'console.level.error' },
 ]
 
-export const CONSOLE_QUICK_COMMANDS: ReadonlyArray<string> = [
+const CONSOLE_QUICK_COMMANDS: ReadonlyArray<string> = [
   'tps',
   'list',
   'save-all',

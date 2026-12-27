@@ -60,7 +60,7 @@ function readRetryAfterHeader(headers: unknown): unknown {
   return undefined
 }
 
-export function getRetryAfterSeconds(error: ApiRequestError): number {
+function getRetryAfterSeconds(error: ApiRequestError): number {
   const fromHeader = parsePositiveSeconds(readRetryAfterHeader(error.response?.headers))
   if (fromHeader !== null) {
     return fromHeader

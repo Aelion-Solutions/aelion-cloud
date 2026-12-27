@@ -21,7 +21,7 @@ export interface ProxyGroupBucket<T> {
   servers: T[]
 }
 
-export function serverIsProxySoftware(software: unknown): boolean {
+function serverIsProxySoftware(software: unknown): boolean {
   try {
     if (typeof software === 'number') {
       return isProxySoftware(software as ServerSoftware)

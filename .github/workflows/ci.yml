@@ -251,6 +251,10 @@ jobs:
       - name: Run repository hygiene check
         run: node scripts/check-repo-hygiene.mjs
 
+      - name: Check dead code and dependencies (fallow)
+        if: needs.changes.outputs.run_frontend == 'true' || needs.changes.outputs.run_shared == 'true' || needs.changes.outputs.run_proto == 'true'
+        run: yarn fallow dead-code --fail-on-issues --format github-annotations
+
       - name: Regenerate proto artifacts
         if: needs.changes.outputs.run_proto == 'true'
         run: yarn proto:generate

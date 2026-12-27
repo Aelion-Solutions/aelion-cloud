@@ -1,6 +1,6 @@
 import * as yaml from 'js-yaml'
 
-export const IMPORTANT_SERVER_PROPERTIES = [
+const IMPORTANT_SERVER_PROPERTIES = [
   'motd',
   'max-players',
   'gamemode',
@@ -126,10 +126,8 @@ export function playerListFileName(kind: PlayerListKind): string {
 }
 
 export {
-  VELOCITY_IMPORTANT_KEYS,
   mergeVelocityImportant,
   parseVelocityImportant,
-  type VelocityImportantKey,
   type VelocityImportantValues,
 } from './velocity'
 

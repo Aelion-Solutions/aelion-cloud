@@ -10,7 +10,7 @@ export function cn(...inputs: ClassValue[]) {
  * Base URL for the API server
  * Uses the centralized config system
  */
-export const API_BASE_URL = config.api.baseUrl
+const API_BASE_URL = config.api.baseUrl
 
 /**
  * Constructs a full URL for assets served by the API

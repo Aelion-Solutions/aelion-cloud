@@ -131,7 +131,7 @@ export function classifyBulkTargets<T extends BulkServerRef>(
   return { eligible, skipped }
 }
 
-export function countSkipReasons(skipped: BulkSkip[]): Record<BulkSkipReason, number> {
+function countSkipReasons(skipped: BulkSkip[]): Record<BulkSkipReason, number> {
   const counts: Record<BulkSkipReason, number> = {
     'group-managed': 0,
     'wrong-status': 0,

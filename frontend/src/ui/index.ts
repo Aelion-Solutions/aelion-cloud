@@ -76,7 +76,6 @@ export {
 } from './primitives/sightline'
 
 export {
-  STATUS_GLYPHS,
   StatusMark,
   type StatusMarkProps,
   type StatusMarkVariant,
@@ -109,6 +108,13 @@ export {
   type VantageIconSize,
   type VantageIconTone,
 } from './primitives/vantage-icon'
+
+export {
+  ViewModeToggle,
+  useViewMode,
+  type ViewMode,
+  type ViewModeToggleProps,
+} from './primitives/view-mode-toggle'
 
 /* Deck (Split-Horizon Shell & Chrome) */
 export {
