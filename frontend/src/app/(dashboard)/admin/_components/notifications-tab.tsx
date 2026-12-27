@@ -4,51 +4,34 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Bell,
-  CheckCircle2,
-  Loader2,
   Pencil,
   Plus,
   RefreshCw,
   Send,
   ShieldCheck,
   Trash2,
-  XCircle,
 } from 'lucide-react'
-import { PanelShell, PanelToolbar, PanelBody, PanelEmpty } from '@/components/shell'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { ConfirmDialog } from '@/components/dialogs/confirm-dialog'
-import { api, getApiErrorMessage } from '@/lib/api'
-import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { api } from '@/lib/api'
+import { formatDateTime } from '@/lib/format-date'
+import { cn } from '@/lib/utils'
+import {
+  ActionButton,
+  CheckboxControl,
+  ConfirmModal,
+  EmptyView,
+  Field,
+  LedgerTable,
+  SelectField,
+  SkeletonBlock,
+  StatusMark,
+  SwitchControl,
+  Tag,
+  VantageModal,
+  type LedgerColumn,
+  type LedgerRowStatus,
+  type TagTone,
+} from '@/ui'
 import type {
   NotificationChannel,
   NotificationChannelPayload,
@@ -57,6 +40,7 @@ import type {
   NotificationSeverity,
   NotificationTestResult,
 } from '@/types/api-responses'
+import { AdminPanel, AdminPanelBody, AdminPanelHeader, formatAdminError } from './admin-surface'
 
 export const NOTIFICATION_EVENTS: ReadonlyArray<{
   id: string
@@ -77,6 +61,18 @@ export const NOTIFICATION_EVENTS: ReadonlyArray<{
   { id: 'plugin.update_available', label: 'Plugin Update Available', group: 'Updates' },
   { id: 'system.update_available', label: 'System Update Available', group: 'Updates' },
 ]
+
+const CHANNEL_TYPE_OPTIONS = [
+  { value: 'discord', label: 'Discord webhook' },
+  { value: 'slack', label: 'Slack webhook' },
+  { value: 'webhook', label: 'Generic webhook' },
+] as const
+
+const SEVERITY_OPTIONS = [
+  { value: 'info', label: 'Info (All alerts)' },
+  { value: 'warning', label: 'Warning and critical' },
+  { value: 'critical', label: 'Critical only' },
+] as const
 
 interface NotificationsTabProps {
   enabled: boolean
@@ -125,27 +121,19 @@ function formFromChannel(channel: NotificationChannel): ChannelFormState {
 function getChannelTypeLabel(type: NotificationChannelType | string): string {
   if (type === 'discord') return 'Discord'
   if (type === 'slack') return 'Slack'
-  return 'Generic Webhook'
+  return 'Generic webhook'
 }
 
-function getChannelTypeBadgeClass(type: NotificationChannelType | string): string {
-  if (type === 'discord') {
-    return 'border-indigo-500/35 bg-indigo-500/15 text-indigo-800 dark:text-indigo-300'
-  }
-  if (type === 'slack') {
-    return 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-  }
-  return 'border-sky-500/35 bg-sky-500/15 text-sky-800 dark:text-sky-300'
+function getChannelTypeTone(type: NotificationChannelType | string): TagTone {
+  if (type === 'discord') return 'accent'
+  if (type === 'slack') return 'live'
+  return 'active'
 }
 
-function getSeverityBadgeClass(severity: string | undefined): string {
-  if (severity === 'critical') {
-    return 'border-destructive/40 bg-destructive/15 text-destructive'
-  }
-  if (severity === 'warning') {
-    return 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300'
-  }
-  return 'border-primary/30 bg-primary/15 text-primary'
+function getSeverityTone(severity: string | undefined): TagTone {
+  if (severity === 'critical') return 'fault'
+  if (severity === 'warning') return 'warn'
+  return 'active'
 }
 
 function isValidWebhookUrl(raw: string): boolean {
@@ -165,13 +153,6 @@ function extractArray<T>(raw: unknown, key?: string): T[] {
     return (raw as Record<string, unknown>)[key] as T[]
   }
   return []
-}
-
-function formatTimestamp(iso?: string | null): string {
-  if (!iso) return '-'
-  const parsed = new Date(iso)
-  if (Number.isNaN(parsed.getTime())) return iso
-  return parsed.toLocaleString()
 }
 
 export function NotificationsTab({ enabled }: NotificationsTabProps) {
@@ -239,7 +220,7 @@ export function NotificationsTab({ enabled }: NotificationsTabProps) {
       void queryClient.invalidateQueries({ queryKey: ['notifications', 'channels'] })
     },
     onError: (error) => {
-      toast.error(getApiErrorMessage(error, 'Failed to save notification channel'))
+      toast.error(formatAdminError(error, 'Failed to save notification channel'))
     },
   })
 
@@ -254,7 +235,7 @@ export function NotificationsTab({ enabled }: NotificationsTabProps) {
       void queryClient.invalidateQueries({ queryKey: ['notifications', 'deliveries'] })
     },
     onError: (error) => {
-      toast.error(getApiErrorMessage(error, 'Failed to delete notification channel'))
+      toast.error(formatAdminError(error, 'Failed to delete notification channel'))
     },
   })
 
@@ -279,7 +260,7 @@ export function NotificationsTab({ enabled }: NotificationsTabProps) {
       void queryClient.invalidateQueries({ queryKey: ['notifications', 'deliveries'] })
     },
     onError: (error, channelId) => {
-      const message = getApiErrorMessage(error, 'Failed to send test notification')
+      const message = formatAdminError(error, 'Failed to send test notification')
       setTestResults((prev) => ({
         ...prev,
         [channelId]: { delivered: false, error: message },
@@ -373,24 +354,219 @@ export function NotificationsTab({ enabled }: NotificationsTabProps) {
     saveMutation.mutate({ id: editingChannel?.id ?? null, payload })
   }
 
+  const channelColumns = useMemo<LedgerColumn<NotificationChannel>[]>(
+    () => [
+      {
+        id: 'channel',
+        header: 'Channel',
+        render: (channel) => {
+          const testResult = testResults[channel.id]
+          const maskedUrl = channel.urlMasked || channel.urlDisplay || channel.url
+          return (
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-medium text-[var(--ae-text-primary)]">{channel.name}</span>
+                <Tag tone={getChannelTypeTone(channel.type)}>
+                  {getChannelTypeLabel(channel.type)}
+                </Tag>
+                {!channel.enabled ? <Tag tone="neutral">Disabled</Tag> : null}
+                {channel.hasSecret ? (
+                  <Tag tone="live">
+                    <ShieldCheck size={12} strokeWidth={1.5} aria-hidden="true" />
+                    HMAC
+                  </Tag>
+                ) : null}
+                {testResult ? (
+                  <StatusMark
+                    tone={testResult.delivered ? 'live' : 'fault'}
+                    variant="tag"
+                    label={
+                      testResult.delivered
+                        ? `Delivered${testResult.statusCode ? ` (${testResult.statusCode})` : ''}`
+                        : `Failed${testResult.statusCode ? ` (${testResult.statusCode})` : ''}`
+                    }
+                  />
+                ) : null}
+              </div>
+              {maskedUrl ? (
+                <p
+                  className="max-w-[260px] truncate font-mono text-[0.75rem] text-[var(--ae-text-muted)]"
+                  title={maskedUrl}
+                >
+                  {maskedUrl}
+                </p>
+              ) : null}
+              {testResult && !testResult.delivered && testResult.error ? (
+                <p className="text-[0.75rem] text-[var(--ae-status-fault)]">{testResult.error}</p>
+              ) : null}
+            </div>
+          )
+        },
+      },
+      {
+        id: 'subscriptions',
+        header: 'Subscriptions',
+        className: 'max-w-[260px]',
+        render: (channel) => (
+          <div className="flex flex-wrap gap-1">
+            {(channel.events ?? []).slice(0, 3).map((ev) => (
+              <Tag key={ev} tone="mono">
+                {ev}
+              </Tag>
+            ))}
+            {(channel.events?.length ?? 0) > 3 ? (
+              <Tag tone="neutral">+{(channel.events?.length ?? 0) - 3} more</Tag>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        id: 'policy',
+        header: 'Severity and cooldown',
+        render: (channel) => (
+          <div className="flex flex-col gap-1">
+            <Tag tone={getSeverityTone(channel.minSeverity)} className="w-fit capitalize">
+              {channel.minSeverity || 'info'}
+            </Tag>
+            <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+              {channel.cooldownSec ?? 0}s cooldown
+            </span>
+          </div>
+        ),
+      },
+      {
+        id: 'actions',
+        header: 'Actions',
+        align: 'right',
+        render: (channel) => {
+          const isTesting = testingChannelId === channel.id && testMutation.isPending
+          return (
+            <div className="inline-flex items-center justify-end gap-1">
+              <ActionButton
+                variant="outline"
+                size="sm"
+                aria-label="Send test notification"
+                title="Send test notification"
+                loading={isTesting}
+                disabled={testMutation.isPending}
+                leadingIcon={<Send size={13} strokeWidth={1.5} />}
+                onClick={() => testMutation.mutate(channel.id)}
+              >
+                Test
+              </ActionButton>
+              <ActionButton
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                aria-label={`Edit ${channel.name}`}
+                onClick={() => openEditDialog(channel)}
+              >
+                <Pencil size={14} strokeWidth={1.5} aria-hidden="true" />
+              </ActionButton>
+              <ActionButton
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 hover:text-[var(--ae-status-fault)]"
+                aria-label={`Delete ${channel.name}`}
+                onClick={() => setDeleteTarget(channel)}
+              >
+                <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
+              </ActionButton>
+            </div>
+          )
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [testResults, testingChannelId, testMutation.isPending],
+  )
+
+  const deliveryColumns = useMemo<LedgerColumn<NotificationDelivery>[]>(
+    () => [
+      {
+        id: 'status',
+        header: 'Status',
+        render: (delivery) => {
+          const ok =
+            delivery.delivered ??
+            delivery.success ??
+            (typeof delivery.statusCode === 'number' &&
+              delivery.statusCode >= 200 &&
+              delivery.statusCode < 300)
+          return (
+            <StatusMark
+              tone={ok ? 'live' : 'fault'}
+              variant="tag"
+              label={`${ok ? 'OK' : 'Failed'}${delivery.statusCode ? ` · ${delivery.statusCode}` : ''}`}
+            />
+          )
+        },
+      },
+      {
+        id: 'event',
+        header: 'Event',
+        numeric: true,
+        render: (delivery) => <span className="font-mono text-[0.75rem]">{delivery.event}</span>,
+      },
+      {
+        id: 'channel',
+        header: 'Channel',
+        render: (delivery) => (
+          <span className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+            {delivery.channelName || channelNameById.get(delivery.channelId) || delivery.channelId}
+          </span>
+        ),
+      },
+      {
+        id: 'details',
+        header: 'Details',
+        className: 'max-w-[260px]',
+        render: (delivery) =>
+          delivery.error ? (
+            <span className="block truncate text-[0.75rem] text-[var(--ae-status-fault)]">
+              {delivery.error}
+            </span>
+          ) : delivery.resourceId ? (
+            <span className="font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
+              {delivery.resourceId}
+            </span>
+          ) : (
+            <span className="text-[var(--ae-text-muted)]">—</span>
+          ),
+      },
+      {
+        id: 'time',
+        header: 'Time',
+        align: 'right',
+        numeric: true,
+        render: (delivery) => (
+          <span className="text-[0.75rem] text-[var(--ae-text-muted)]">
+            {formatDateTime(delivery.createdAt, { includeSeconds: true })}
+          </span>
+        ),
+      },
+    ],
+    [channelNameById],
+  )
+
   if (!enabled) {
     return null
   }
 
   if (channelsQuery.isLoading) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-4">
         <h2 className="sr-only">Notification Channels</h2>
-        <PanelShell>
-          <PanelToolbar>
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-8 w-28" />
-          </PanelToolbar>
-          <PanelBody className="space-y-2">
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-          </PanelBody>
-        </PanelShell>
+        <AdminPanel>
+          <AdminPanelHeader
+            title={<SkeletonBlock className="h-4 w-40" />}
+            actions={<SkeletonBlock className="h-8 w-28" />}
+          />
+          <AdminPanelBody className="space-y-2">
+            <SkeletonBlock className="h-10 w-full" />
+            <SkeletonBlock className="h-10 w-full" />
+          </AdminPanelBody>
+        </AdminPanel>
       </div>
     )
   }
@@ -401,552 +577,326 @@ export function NotificationsTab({ enabled }: NotificationsTabProps) {
     <div className="space-y-4">
       <h2 className="sr-only">Notification Channels</h2>
 
-      <PanelShell>
-        <PanelToolbar className="flex-wrap gap-2">
-          <div className="flex items-center gap-2">
-            <Bell className="h-4 w-4 text-muted-foreground" />
-            <p className="text-sm font-medium">Alerting &amp; Webhook Channels</p>
-            {channels.length > 0 && (
-              <Badge variant="secondary" className="text-xs font-normal">
-                {channels.length}
-              </Badge>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={channelsQuery.isFetching}
-              onClick={() => void channelsQuery.refetch()}
-            >
-              <RefreshCw
-                className={cn('mr-1.5 h-3.5 w-3.5', channelsQuery.isFetching && 'animate-spin')}
-              />
-              Refresh
-            </Button>
-            <Button type="button" size="sm" onClick={openCreateDialog}>
-              <Plus className="mr-1.5 h-3.5 w-3.5" />
-              Add Channel
-            </Button>
-          </div>
-        </PanelToolbar>
-        <PanelBody className="p-0">
+      <AdminPanel>
+        <AdminPanelHeader
+          icon={Bell}
+          title="Alerting and webhook channels"
+          badge={channels.length > 0 ? <Tag tone="mono">{channels.length}</Tag> : undefined}
+          actions={
+            <>
+              <ActionButton
+                variant="outline"
+                size="sm"
+                disabled={channelsQuery.isFetching}
+                leadingIcon={
+                  <RefreshCw
+                    size={14}
+                    strokeWidth={1.5}
+                    className={cn(channelsQuery.isFetching ? 'animate-spin' : undefined)}
+                  />
+                }
+                onClick={() => void channelsQuery.refetch()}
+              >
+                Refresh
+              </ActionButton>
+              <ActionButton
+                variant="primary"
+                size="sm"
+                leadingIcon={<Plus size={14} strokeWidth={1.5} />}
+                onClick={openCreateDialog}
+              >
+                Add Channel
+              </ActionButton>
+            </>
+          }
+        />
+        <AdminPanelBody className="p-0">
           {channelsQuery.isError ? (
-            <PanelEmpty
+            <EmptyView
               icon={Bell}
               title="Notification channels unavailable"
-              description="Unable to load notification channels from the panel API."
+              description="Unable to load notification channels from the panel API"
+              className="rounded-none border-0 py-8"
               action={
-                <Button variant="outline" size="sm" onClick={() => void channelsQuery.refetch()}>
+                <ActionButton
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void channelsQuery.refetch()}
+                >
                   Retry
-                </Button>
-              }
-            />
-          ) : channels.length === 0 ? (
-            <PanelEmpty
-              icon={Bell}
-              title="No notification channels configured"
-              description="Route node, crash-loop, rollout, and backup alerts to Discord, Slack, or HMAC-signed webhooks."
-              action={
-                <Button size="sm" onClick={openCreateDialog}>
-                  <Plus className="mr-1.5 h-3.5 w-3.5" />
-                  Add your first channel
-                </Button>
+                </ActionButton>
               }
             />
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="px-2.5">Channel</TableHead>
-                    <TableHead className="hidden px-2.5 2xl:table-cell">Type</TableHead>
-                    <TableHead className="hidden px-2.5 md:table-cell">Subscriptions</TableHead>
-                    <TableHead className="hidden px-2.5 sm:table-cell">Severity &amp; Cooldown</TableHead>
-                    <TableHead className="px-2.5 text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {channels.map((channel) => {
-                    const testResult = testResults[channel.id]
-                    const isTesting = testingChannelId === channel.id && testMutation.isPending
-                    const maskedUrl = channel.urlMasked || channel.urlDisplay || channel.url
-                    return (
-                      <TableRow key={channel.id}>
-                        <TableCell className="h-auto whitespace-normal px-2.5 py-2.5 align-middle">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-sm font-medium">{channel.name}</span>
-                            <Badge
-                              variant="outline"
-                              className={cn(
-                                'text-[11px] 2xl:hidden',
-                                getChannelTypeBadgeClass(channel.type),
-                              )}
-                            >
-                              {getChannelTypeLabel(channel.type)}
-                            </Badge>
-                            {!channel.enabled && (
-                              <Badge variant="secondary" className="text-[11px]">
-                                Disabled
-                              </Badge>
-                            )}
-                            {channel.hasSecret && (
-                              <Badge
-                                variant="outline"
-                                className="border-emerald-500/30 bg-emerald-500/10 text-[11px] text-emerald-800 dark:text-emerald-300"
-                              >
-                                <ShieldCheck className="mr-1 h-3 w-3" />
-                                HMAC
-                              </Badge>
-                            )}
-                            {testResult && (
-                              <Badge
-                                variant="outline"
-                                className={cn(
-                                  'text-[11px]',
-                                  testResult.delivered
-                                    ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                                    : 'border-destructive/40 bg-destructive/15 text-destructive',
-                                )}
-                              >
-                                {testResult.delivered ? (
-                                  <>
-                                    <CheckCircle2 className="mr-1 h-3 w-3" />
-                                    Delivered
-                                    {testResult.statusCode ? ` (${testResult.statusCode})` : ''}
-                                  </>
-                                ) : (
-                                  <>
-                                    <XCircle className="mr-1 h-3 w-3" />
-                                    Failed
-                                    {testResult.statusCode ? ` (${testResult.statusCode})` : ''}
-                                  </>
-                                )}
-                              </Badge>
-                            )}
-                          </div>
-                          {maskedUrl && (
-                            <p
-                              className="mt-0.5 max-w-[190px] truncate font-mono text-xs text-muted-foreground"
-                              title={maskedUrl}
-                            >
-                              {maskedUrl}
-                            </p>
-                          )}
-                          {testResult && !testResult.delivered && testResult.error && (
-                            <p className="mt-0.5 text-xs text-destructive">{testResult.error}</p>
-                          )}
-                        </TableCell>
-                        <TableCell className="hidden px-2.5 align-middle 2xl:table-cell">
-                          <Badge
-                            variant="outline"
-                            className={cn('text-xs', getChannelTypeBadgeClass(channel.type))}
-                          >
-                            {getChannelTypeLabel(channel.type)}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="hidden h-auto max-w-[240px] whitespace-normal px-2.5 align-middle md:table-cell">
-                          <div className="flex flex-wrap gap-1">
-                            {(channel.events ?? []).slice(0, 3).map((ev) => (
-                              <Badge key={ev} variant="outline" className="font-mono text-[11px]">
-                                {ev}
-                              </Badge>
-                            ))}
-                            {(channel.events?.length ?? 0) > 3 && (
-                              <Badge variant="secondary" className="text-[11px]">
-                                +{(channel.events?.length ?? 0) - 3} more
-                              </Badge>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="hidden px-2.5 align-middle sm:table-cell">
-                          <div className="flex flex-col gap-1">
-                            <Badge
-                              variant="outline"
-                              className={cn(
-                                'w-fit text-[11px] capitalize',
-                                getSeverityBadgeClass(channel.minSeverity),
-                              )}
-                            >
-                              {channel.minSeverity || 'info'}
-                            </Badge>
-                            <span className="text-xs text-muted-foreground tabular-nums">
-                              {channel.cooldownSec ?? 0}s cooldown
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell className="px-2.5 align-middle text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="h-7 px-2.5 text-xs"
-                              aria-label="Send test notification"
-                              title="Send test notification"
-                              disabled={testMutation.isPending}
-                              onClick={() => testMutation.mutate(channel.id)}
-                            >
-                              {isTesting ? (
-                                <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Send className="mr-1 h-3.5 w-3.5" />
-                              )}
-                              Test
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7"
-                              aria-label={`Edit ${channel.name}`}
-                              onClick={() => openEditDialog(channel)}
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 text-destructive hover:text-destructive"
-                              aria-label={`Delete ${channel.name}`}
-                              onClick={() => setDeleteTarget(channel)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </PanelBody>
-      </PanelShell>
-
-      <PanelShell>
-        <PanelToolbar className="flex-wrap gap-2">
-          <div>
-            <p className="text-sm font-medium">Recent Deliveries</p>
-            <p className="text-xs text-muted-foreground">
-              Last 50 webhook dispatch attempts and HTTP status codes
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={deliveriesQuery.isFetching}
-            onClick={() => void deliveriesQuery.refetch()}
-          >
-            <RefreshCw
-              className={cn('mr-1.5 h-3.5 w-3.5', deliveriesQuery.isFetching && 'animate-spin')}
+            <LedgerTable
+              rows={channels}
+              columns={channelColumns}
+              getRowKey={(ch) => ch.id}
+              getRowStatus={(ch): LedgerRowStatus => {
+                const res = testResults[ch.id]
+                if (res && !res.delivered) return 'fault'
+                return ch.enabled ? 'live' : 'muted'
+              }}
+              getRowDegradedLabel={(ch) => {
+                const res = testResults[ch.id]
+                if (res && !res.delivered) return 'Failed'
+                return undefined
+              }}
+              caption="Notification channels"
+              className="rounded-none border-0"
+              emptyState={
+                <EmptyView
+                  icon={Bell}
+                  title="No notification channels configured"
+                  description="Route node, crash-loop, rollout, and backup alerts to Discord, Slack, or HMAC-signed webhooks"
+                  className="rounded-none border-0 py-8"
+                  action={
+                    <ActionButton
+                      variant="primary"
+                      size="sm"
+                      leadingIcon={<Plus size={14} strokeWidth={1.5} />}
+                      onClick={openCreateDialog}
+                    >
+                      Add your first channel
+                    </ActionButton>
+                  }
+                />
+              }
             />
-            Refresh
-          </Button>
-        </PanelToolbar>
-        <PanelBody className="p-0">
+          )}
+        </AdminPanelBody>
+      </AdminPanel>
+
+      <AdminPanel>
+        <AdminPanelHeader
+          title="Recent deliveries"
+          description="Last 50 webhook dispatch attempts and HTTP status codes"
+          actions={
+            <ActionButton
+              variant="outline"
+              size="sm"
+              disabled={deliveriesQuery.isFetching}
+              leadingIcon={
+                <RefreshCw
+                  size={14}
+                  strokeWidth={1.5}
+                  className={cn(deliveriesQuery.isFetching ? 'animate-spin' : undefined)}
+                />
+              }
+              onClick={() => void deliveriesQuery.refetch()}
+            >
+              Refresh
+            </ActionButton>
+          }
+        />
+        <AdminPanelBody className="p-0">
           {deliveriesQuery.isLoading ? (
             <div className="space-y-2 p-4">
-              <Skeleton className="h-8 w-full" />
-              <Skeleton className="h-8 w-full" />
+              <SkeletonBlock className="h-8 w-full" />
+              <SkeletonBlock className="h-8 w-full" />
             </div>
-          ) : deliveries.length === 0 ? (
-            <PanelEmpty
-              icon={Send}
-              title="No deliveries recorded yet"
-              description="Send a test alert or wait for a subscribed event to fire."
-              className="py-6"
-            />
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Event</TableHead>
-                    <TableHead className="hidden sm:table-cell">Channel</TableHead>
-                    <TableHead className="hidden md:table-cell">Details</TableHead>
-                    <TableHead className="text-right">Time</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {deliveries.map((delivery) => {
-                    const ok =
-                      delivery.delivered ??
-                      delivery.success ??
-                      (typeof delivery.statusCode === 'number' &&
-                        delivery.statusCode >= 200 &&
-                        delivery.statusCode < 300)
-                    return (
-                      <TableRow key={delivery.id}>
-                        <TableCell className="align-middle">
-                          <Badge
-                            variant="outline"
-                            className={cn(
-                              'text-xs tabular-nums',
-                              ok
-                                ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                                : 'border-destructive/40 bg-destructive/15 text-destructive',
-                            )}
-                          >
-                            {ok ? 'OK' : 'Failed'}
-                            {delivery.statusCode ? ` · ${delivery.statusCode}` : ''}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="align-middle font-mono text-xs">
-                          {delivery.event}
-                        </TableCell>
-                        <TableCell className="hidden align-middle text-xs sm:table-cell">
-                          {delivery.channelName || channelNameById.get(delivery.channelId) || delivery.channelId}
-                        </TableCell>
-                        <TableCell className="hidden max-w-xs truncate align-middle text-xs text-muted-foreground md:table-cell">
-                          {delivery.error ? (
-                            <span className="text-destructive">{delivery.error}</span>
-                          ) : delivery.resourceId ? (
-                            <span className="font-mono">{delivery.resourceId}</span>
-                          ) : (
-                            '-'
-                          )}
-                        </TableCell>
-                        <TableCell className="align-middle text-right text-xs text-muted-foreground tabular-nums">
-                          {formatTimestamp(delivery.createdAt)}
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
+            <LedgerTable
+              rows={deliveries}
+              columns={deliveryColumns}
+              getRowKey={(d) => d.id}
+              getRowStatus={(d) => {
+                const ok =
+                  d.delivered ??
+                  d.success ??
+                  (typeof d.statusCode === 'number' && d.statusCode >= 200 && d.statusCode < 300)
+                return ok ? 'live' : 'fault'
+              }}
+              getRowDegradedLabel={() => undefined}
+              caption="Recent webhook deliveries"
+              className="rounded-none border-0"
+              emptyState={
+                <EmptyView
+                  icon={Send}
+                  title="No deliveries recorded yet"
+                  description="Send a test alert or wait for a subscribed event to fire"
+                  className="rounded-none border-0 py-8"
+                />
+              }
+            />
           )}
-        </PanelBody>
-      </PanelShell>
+        </AdminPanelBody>
+      </AdminPanel>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-[600px]">
-          <DialogHeader className="shrink-0">
-            <DialogTitle>
-              {isEditing ? 'Edit Notification Channel' : 'Create Notification Channel'}
-            </DialogTitle>
-            <DialogDescription>
-              Configure a Discord, Slack, or generic HMAC-signed webhook endpoint for panel alerts.
-            </DialogDescription>
-          </DialogHeader>
+      <VantageModal
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        size="lg"
+        title={isEditing ? 'Edit Notification Channel' : 'Create Notification Channel'}
+        description="Configure a Discord, Slack, or generic HMAC-signed webhook endpoint for panel alerts"
+        footer={
+          <>
+            <ActionButton variant="outline" size="sm" onClick={() => setDialogOpen(false)}>
+              Cancel
+            </ActionButton>
+            <ActionButton
+              type="submit"
+              form="notification-channel-form"
+              variant="primary"
+              size="sm"
+              loading={saveMutation.isPending}
+            >
+              {saveMutation.isPending
+                ? 'Saving'
+                : isEditing
+                  ? 'Save Channel'
+                  : 'Create Channel'}
+            </ActionButton>
+          </>
+        }
+      >
+        <form id="notification-channel-form" onSubmit={handleSubmit} noValidate className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field
+              id="notif-channel-name"
+              label="Channel Name"
+              value={form.name}
+              placeholder="Ops Discord Alerts"
+              onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+            />
+            <SelectField
+              id="notif-channel-type"
+              label="Channel Type"
+              value={form.type}
+              onValueChange={(value) =>
+                setForm((prev) => ({ ...prev, type: value as NotificationChannelType }))
+              }
+              options={CHANNEL_TYPE_OPTIONS}
+            />
+          </div>
 
-          <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div className="flex-1 space-y-4 overflow-y-auto py-3 pr-2">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="grid gap-1.5">
-                  <Label htmlFor="notif-channel-name">Channel Name</Label>
-                  <Input
-                    id="notif-channel-name"
-                    value={form.name}
-                    placeholder="Ops Discord Alerts"
-                    onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                  />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label htmlFor="notif-channel-type">Channel Type</Label>
-                  <Select
-                    value={form.type}
-                    onValueChange={(value) =>
-                      setForm((prev) => ({ ...prev, type: value as NotificationChannelType }))
-                    }
-                  >
-                    <SelectTrigger id="notif-channel-type" className="w-full">
-                      <SelectValue placeholder="Select type" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="discord">Discord Webhook</SelectItem>
-                      <SelectItem value="slack">Slack Webhook</SelectItem>
-                      <SelectItem value="webhook">Generic Webhook</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
+          <Field
+            id="notif-channel-url"
+            label="Webhook URL"
+            type="url"
+            value={form.url}
+            placeholder={
+              isEditing
+                ? 'Leave blank to keep existing webhook URL'
+                : 'https://discord.com/api/webhooks/123456/token'
+            }
+            onChange={(e) => setForm((prev) => ({ ...prev, url: e.target.value }))}
+          />
 
-              <div className="grid gap-1.5">
-                <Label htmlFor="notif-channel-url">Webhook URL</Label>
-                <Input
-                  id="notif-channel-url"
-                  type="url"
-                  value={form.url}
-                  placeholder={
-                    isEditing
-                      ? 'Leave blank to keep existing webhook URL'
-                      : 'https://discord.com/api/webhooks/...'
+          <div className="space-y-2">
+            <Field
+              id="notif-channel-secret"
+              label="HMAC Signing Secret (Optional)"
+              type="password"
+              value={form.secret}
+              placeholder={
+                isEditing && editingChannel?.hasSecret
+                  ? 'Saved (leave blank to keep existing secret)'
+                  : 'Shared secret for X-Aelion-Signature-256'
+              }
+              onChange={(e) => setForm((prev) => ({ ...prev, secret: e.target.value }))}
+            />
+            {isEditing && editingChannel?.hasSecret && !form.secret ? (
+              <CheckboxControl
+                id="notif-clear-secret"
+                label="Clear saved HMAC secret"
+                checked={form.clearSecret}
+                onCheckedChange={(checked) =>
+                  setForm((prev) => ({ ...prev, clearSecret: checked === true }))
+                }
+              />
+            ) : null}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <SelectField
+              id="notif-min-severity"
+              label="Minimum Severity"
+              value={form.minSeverity}
+              onValueChange={(value) =>
+                setForm((prev) => ({ ...prev, minSeverity: value as NotificationSeverity }))
+              }
+              options={SEVERITY_OPTIONS}
+            />
+            <Field
+              id="notif-cooldown"
+              label="Deduplication Cooldown (sec)"
+              type="number"
+              min={0}
+              max={86400}
+              value={form.cooldownSec}
+              onChange={(e) => setForm((prev) => ({ ...prev, cooldownSec: e.target.value }))}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                Subscribed Events ({form.events.length})
+              </span>
+              <div className="flex items-center gap-1.5">
+                <ActionButton
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    setForm((prev) => ({
+                      ...prev,
+                      events: NOTIFICATION_EVENTS.map((ev) => ev.id),
+                    }))
                   }
-                  onChange={(e) => setForm((prev) => ({ ...prev, url: e.target.value }))}
-                />
+                >
+                  Select all
+                </ActionButton>
+                <ActionButton
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setForm((prev) => ({ ...prev, events: [] }))}
+                >
+                  Clear
+                </ActionButton>
               </div>
-
-              <div className="grid gap-1.5">
-                <Label htmlFor="notif-channel-secret">HMAC Signing Secret (Optional)</Label>
-                <Input
-                  id="notif-channel-secret"
-                  type="password"
-                  value={form.secret}
-                  placeholder={
-                    isEditing && editingChannel?.hasSecret
-                      ? 'Saved (leave blank to keep existing secret)'
-                      : 'Optional shared secret for X-Aelion-Signature-256'
-                  }
-                  onChange={(e) => setForm((prev) => ({ ...prev, secret: e.target.value }))}
-                />
-                {isEditing && editingChannel?.hasSecret && !form.secret && (
-                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Checkbox
-                      checked={form.clearSecret}
-                      onCheckedChange={(checked) =>
-                        setForm((prev) => ({ ...prev, clearSecret: checked === true }))
-                      }
-                    />
-                    Clear saved HMAC secret
-                  </label>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="grid gap-1.5">
-                  <Label htmlFor="notif-min-severity">Minimum Severity</Label>
-                  <Select
-                    value={form.minSeverity}
-                    onValueChange={(value) =>
-                      setForm((prev) => ({ ...prev, minSeverity: value as NotificationSeverity }))
-                    }
-                  >
-                    <SelectTrigger id="notif-min-severity" className="w-full">
-                      <SelectValue placeholder="Select severity" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="info">Info (All alerts)</SelectItem>
-                      <SelectItem value="warning">Warning &amp; Critical</SelectItem>
-                      <SelectItem value="critical">Critical Only</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="grid gap-1.5">
-                  <Label htmlFor="notif-cooldown">Deduplication Cooldown (sec)</Label>
-                  <Input
-                    id="notif-cooldown"
-                    type="number"
-                    min={0}
-                    max={86400}
-                    value={form.cooldownSec}
-                    onChange={(e) => setForm((prev) => ({ ...prev, cooldownSec: e.target.value }))}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <Label>Subscribed Events ({form.events.length})</Label>
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs"
-                      onClick={() =>
-                        setForm((prev) => ({
-                          ...prev,
-                          events: NOTIFICATION_EVENTS.map((ev) => ev.id),
-                        }))
-                      }
-                    >
-                      Select all
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs"
-                      onClick={() => setForm((prev) => ({ ...prev, events: [] }))}
-                    >
-                      Clear
-                    </Button>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 gap-2 rounded-md border p-3 sm:grid-cols-2">
-                  {NOTIFICATION_EVENTS.map((ev) => {
-                    const checked = form.events.includes(ev.id)
-                    return (
-                      <label
-                        key={ev.id}
-                        className="flex cursor-pointer items-start gap-2 text-xs"
-                      >
-                        <Checkbox
-                          checked={checked}
-                          onCheckedChange={(next) => toggleEvent(ev.id, next === true)}
-                        />
-                        <span className="leading-tight">
-                          <span className="font-medium text-foreground">{ev.label}</span>
-                          <span className="block font-mono text-[10px] text-muted-foreground">
-                            {ev.id}
-                          </span>
-                        </span>
-                      </label>
-                    )
-                  })}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between rounded-lg border p-3">
-                <div>
-                  <Label htmlFor="notif-channel-enabled" className="cursor-pointer text-sm">
-                    Channel Enabled
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    Pause alert delivery without deleting this channel
-                  </p>
-                </div>
-                <Switch
-                  id="notif-channel-enabled"
-                  checked={form.enabled}
-                  onCheckedChange={(checked) => setForm((prev) => ({ ...prev, enabled: checked }))}
-                />
-              </div>
-
-              {formError && (
-                <p role="alert" className="text-xs text-destructive">
-                  {formError}
-                </p>
-              )}
             </div>
+            <div className="grid grid-cols-1 gap-2 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 p-3 sm:grid-cols-2">
+              {NOTIFICATION_EVENTS.map((ev) => (
+                <CheckboxControl
+                  key={ev.id}
+                  id={`notif-ev-${ev.id}`}
+                  label={ev.label}
+                  description={ev.id}
+                  checked={form.events.includes(ev.id)}
+                  onCheckedChange={(next) => toggleEvent(ev.id, next === true)}
+                />
+              ))}
+            </div>
+          </div>
 
-            <DialogFooter className="shrink-0 border-t pt-3">
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Saving...
-                  </>
-                ) : isEditing ? (
-                  'Save Channel'
-                ) : (
-                  'Create Channel'
-                )}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+          <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 p-3">
+            <SwitchControl
+              id="notif-channel-enabled"
+              label="Channel enabled"
+              description="Pause alert delivery without deleting this channel"
+              checked={form.enabled}
+              onCheckedChange={(checked) => setForm((prev) => ({ ...prev, enabled: checked }))}
+            />
+          </div>
 
-      <ConfirmDialog
+          {formError ? (
+            <p role="alert" className="text-[0.75rem] font-medium text-[var(--ae-status-fault)]">
+              {formError}
+            </p>
+          ) : null}
+        </form>
+      </VantageModal>
+
+      <ConfirmModal
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null)
         }}
         title={`Delete channel "${deleteTarget?.name ?? ''}"?`}
-        description="Alerts will no longer be delivered to this webhook endpoint."
+        description="Alerts will no longer be delivered to this webhook endpoint"
         confirmLabel="Delete"
-        variant="destructive"
+        destructive
         loading={deleteMutation.isPending}
         onConfirm={() => {
           if (!deleteTarget) return

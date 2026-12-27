@@ -1,109 +1,91 @@
 'use client'
 
+import { Save, Undo2 } from 'lucide-react'
+import { ActionButton, ConfirmModal, StatusMark } from '@/ui'
 import { useSettingsContext } from './settings-context'
-import { Button } from '@/components/ui/button'
-import { Save, Undo2, AlertCircle, Loader2 } from 'lucide-react'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 
 export function SettingsSaveBar() {
-  const { 
-    isDirty, 
-    dirtyCategories, 
-    isSaving, 
-    saveAllSettings, 
+  const {
+    isDirty,
+    dirtyCategories,
+    isSaving,
+    saveAllSettings,
     discardChanges,
     showUnsavedWarning,
     confirmNavigation,
     cancelNavigation,
   } = useSettingsContext()
-  
+
   const categoryNames: Record<string, string> = {
     branding: 'Branding',
     mail: 'Mail',
     security: 'Security',
-    serverDefaults: 'Server Defaults',
+    serverDefaults: 'Server defaults',
+    nodes: 'Node defaults',
   }
-  
-  const changedList = Array.from(dirtyCategories).map(c => categoryNames[c] || c).join(', ')
-  
+
+  const changedList = Array.from(dirtyCategories)
+    .map((c) => categoryNames[c] || c)
+    .join(', ')
+
   return (
     <>
-      {/* Unsaved Changes Warning Dialog */}
-      <AlertDialog open={showUnsavedWarning} onOpenChange={(open) => !open && cancelNavigation()}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Unsaved Changes</AlertDialogTitle>
-            <AlertDialogDescription>
-              You have unsaved changes in: <span className="font-medium">{changedList}</span>
-              <br />
-              <br />
-              If you leave this page, your changes will be lost. Do you want to continue?
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={cancelNavigation}>
-              Stay on Page
-            </AlertDialogCancel>
-            <AlertDialogAction onClick={confirmNavigation} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              Discard Changes
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmModal
+        open={showUnsavedWarning}
+        onOpenChange={(open) => {
+          if (!open) cancelNavigation()
+        }}
+        title="Unsaved changes"
+        description={
+          <span>
+            You have unsaved changes in <span className="font-medium text-[var(--ae-text-primary)]">{changedList}</span>.
+            Leaving this page will discard them.
+          </span>
+        }
+        cancelLabel="Stay on page"
+        confirmLabel="Discard changes"
+        destructive
+        onConfirm={confirmNavigation}
+      />
 
-      {/* Save Bar */}
-      {isDirty && (
-        <div className="fixed bottom-0 left-0 right-0 z-50 border-t border-border/70 bg-card">
-          <div className="container mx-auto flex items-center justify-between gap-3 px-4 py-2.5">
-            <div className="flex items-center gap-2 text-sm">
-              <AlertCircle className="h-3.5 w-3.5 text-warning" />
-              <span className="text-xs text-muted-foreground">
-                Unsaved changes in: <span className="font-medium text-foreground">{changedList}</span>
+      {isDirty ? (
+        <div
+          role="region"
+          aria-label="Unsaved settings"
+          className="fixed bottom-0 left-0 right-0 z-40 border-t border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] shadow-lg"
+        >
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 lg:px-6">
+            <div className="flex min-w-0 items-center gap-2 text-[0.8125rem]">
+              <StatusMark tone="warn" />
+              <span className="truncate text-[var(--ae-text-secondary)]">
+                Unsaved changes in:{' '}
+                <span className="font-medium text-[var(--ae-text-primary)]">{changedList}</span>
               </span>
             </div>
-            
-            <div className="flex items-center gap-2">
-              <Button
+
+            <div className="flex shrink-0 items-center gap-2">
+              <ActionButton
                 variant="outline"
                 size="sm"
-                className="h-7"
                 onClick={discardChanges}
                 disabled={isSaving}
+                leadingIcon={<Undo2 size={14} strokeWidth={1.5} />}
               >
-                <Undo2 className="mr-1.5 h-3.5 w-3.5" />
                 Discard
-              </Button>
-              <Button
+              </ActionButton>
+              <ActionButton
+                variant="primary"
                 size="sm"
-                className="h-7"
-                onClick={saveAllSettings}
-                disabled={isSaving}
+                loading={isSaving}
+                onClick={() => void saveAllSettings()}
+                leadingIcon={<Save size={14} strokeWidth={1.5} />}
               >
-                {isSaving ? (
-                  <>
-                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                    Saving...
-                  </>
-                ) : (
-                  <>
-                    <Save className="mr-1.5 h-3.5 w-3.5" />
-                    Save changes
-                  </>
-                )}
-              </Button>
+                {isSaving ? 'Saving' : 'Save changes'}
+              </ActionButton>
             </div>
           </div>
         </div>
-      )}
+      ) : null}
     </>
   )
 }

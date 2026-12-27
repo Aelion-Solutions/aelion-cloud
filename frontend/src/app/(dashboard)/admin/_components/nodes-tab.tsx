@@ -1,16 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { PanelShell, PanelToolbar, PanelBody, MetricStrip } from '@/components/shell'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Separator } from '@/components/ui/separator'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Network,
   Key,
@@ -18,17 +9,33 @@ import {
   Clock,
   AlertTriangle,
   Wifi,
-  WifiOff,
   Trash2,
-  Loader2,
 } from 'lucide-react'
+import { toast } from 'sonner'
+import { api } from '@/lib/api'
+import { usePermission } from '@/hooks/use-permission'
+import { formatTime } from '@/lib/format-date'
+import { formatError } from '@/lib/format-error'
+import {
+  ActionButton,
+  ConfirmModal,
+  Divider,
+  Field,
+  InlineNotice,
+  SelectField,
+  SkeletonBlock,
+  StatusMark,
+  Tag,
+} from '@/ui'
 import { useNodeSettings } from './hooks'
 import { BackendOfflineNotice } from './backend-offline-notice'
 import { useSettingsContext } from './settings-context'
-import { api } from '@/lib/api'
-import { usePermission } from '@/hooks/use-permission'
-import { toast } from 'sonner'
-import { ConfirmDialog } from '@/components/dialogs/confirm-dialog'
+import {
+  AdminMetricRow,
+  AdminPanel,
+  AdminPanelBody,
+  AdminPanelHeader,
+} from './admin-surface'
 
 interface NodesTabProps {
   enabled: boolean
@@ -77,7 +84,7 @@ export function NodesTab({ enabled }: NodesTabProps) {
       }
     },
     enabled,
-    refetchInterval: 10000, // Refresh every 10 seconds
+    refetchInterval: 10000,
   })
 
   const { data: allNodes } = useQuery({
@@ -101,23 +108,36 @@ export function NodesTab({ enabled }: NodesTabProps) {
     }
   }, [data, setOriginalSettings])
 
+  const connectedNodes = useMemo(
+    () =>
+      allNodes?.filter((node) => connectionInfo?.connectedNodeIds?.includes(node.id)) ?? [],
+    [allNodes, connectionInfo?.connectedNodeIds],
+  )
+
+  const scopeOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All connected nodes' },
+      ...connectedNodes.map((node) => ({
+        value: node.id,
+        label: `${node.name} (${node.id})`,
+      })),
+    ],
+    [connectedNodes],
+  )
+
   if (isLoading) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-4">
         <h2 className="sr-only">Node Authentication</h2>
-        <Skeleton className="h-16 w-full" />
+        <SkeletonBlock className="h-[72px] w-full" radius="md" />
         {[1, 2, 3].map((i) => (
-          <PanelShell key={i}>
-            <PanelToolbar>
-              <Skeleton className="h-4 w-40" />
-            </PanelToolbar>
-            <PanelBody className="space-y-3">
-              <div className="grid gap-3 md:grid-cols-2">
-                <div className="space-y-2"><Skeleton className="h-3.5 w-36" /><Skeleton className="h-9 w-full" /></div>
-                <div className="space-y-2"><Skeleton className="h-3.5 w-32" /><Skeleton className="h-9 w-full" /></div>
-              </div>
-            </PanelBody>
-          </PanelShell>
+          <AdminPanel key={i}>
+            <AdminPanelHeader title={<SkeletonBlock className="h-4 w-40" />} />
+            <AdminPanelBody className="grid gap-3 md:grid-cols-2">
+              <SkeletonBlock className="h-14 w-full" />
+              <SkeletonBlock className="h-14 w-full" />
+            </AdminPanelBody>
+          </AdminPanel>
         ))}
       </div>
     )
@@ -127,10 +147,9 @@ export function NodesTab({ enabled }: NodesTabProps) {
     updateSettings('nodes', { [field]: value })
   }
 
-  const registeredCount = allNodes?.filter(n => n.isRegistered).length || 0
-  const lockedCount = allNodes?.filter(n => n.isLocked).length || 0
+  const registeredCount = allNodes?.filter((n) => n.isRegistered).length || 0
+  const lockedCount = allNodes?.filter((n) => n.isLocked).length || 0
   const totalNodes = allNodes?.length || 0
-  const connectedNodes = allNodes?.filter((node) => connectionInfo?.connectedNodeIds?.includes(node.id)) || []
 
   const executeOrphanCleanup = async (dryRun: boolean) => {
     try {
@@ -150,17 +169,7 @@ export function NodesTab({ enabled }: NodesTabProps) {
         toast.success(`Cleanup complete: removed ${result.summary.totalRemoved} orphan directories`)
       }
     } catch (error: unknown) {
-      const message =
-        typeof error === 'object' &&
-        error !== null &&
-        'response' in error &&
-        typeof (error as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message === 'string'
-          ? (error as { response: { data: { error: { message: string } } } }).response.data.error.message
-          : error instanceof Error
-            ? error.message
-            : 'Unknown error'
-
-      toast.error('Failed to run orphan cleanup: ' + message)
+      toast.error(`Failed to run orphan cleanup: ${formatError(error, 'Unknown error')}`)
     } finally {
       setIsCleanupLoading(false)
     }
@@ -181,286 +190,253 @@ export function NodesTab({ enabled }: NodesTabProps) {
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <h2 className="sr-only">Node Authentication</h2>
 
-      {isError && (
-        <BackendOfflineNotice onRetry={() => refetch()} isRetrying={isFetching} />
-      )}
+      {isError ? (
+        <BackendOfflineNotice onRetry={() => void refetch()} isRetrying={isFetching} />
+      ) : null}
 
-      <MetricStrip
+      <AdminMetricRow
         items={[
-          { key: 'total', label: 'Total Nodes', value: totalNodes, icon: Network, tone: 'default' },
-          { key: 'connected', label: 'Connected', value: connectionInfo?.totalConnected || 0, icon: Wifi, tone: 'success' },
-          { key: 'registered', label: 'Registered', value: registeredCount, icon: ShieldCheck, tone: 'primary' },
+          { key: 'total', label: 'Total nodes', value: totalNodes, icon: Network, tone: 'neutral' },
+          { key: 'connected', label: 'Connected', value: connectionInfo?.totalConnected || 0, icon: Wifi, tone: 'live' },
+          { key: 'registered', label: 'Registered', value: registeredCount, icon: ShieldCheck, tone: 'neutral' },
           {
             key: 'locked',
-            label: 'Locked Out',
+            label: 'Locked out',
             value: lockedCount,
             icon: AlertTriangle,
-            tone: 'destructive',
+            tone: 'fault',
             hidden: lockedCount === 0,
           },
         ]}
       />
 
-      {lockedCount > 0 && (
-        <Alert variant="destructive">
-          <AlertTriangle className="h-4 w-4" />
-          <AlertDescription>
-            {lockedCount} node{lockedCount > 1 ? 's are' : ' is'} currently locked out due to authentication failures.
-            You can unlock nodes from the Nodes page.
-          </AlertDescription>
-        </Alert>
-      )}
+      {lockedCount > 0 ? (
+        <InlineNotice
+          tone="fault"
+          title={`${lockedCount} node${lockedCount > 1 ? 's are' : ' is'} currently locked out`}
+          description="Locked due to repeated authentication failures — unlock affected nodes from the Nodes page"
+        />
+      ) : null}
 
-      {connectionInfo && connectionInfo.totalConnected < totalNodes && totalNodes > 0 && (
-        <Alert>
-          <WifiOff className="h-4 w-4" />
-          <AlertDescription>
-            {totalNodes - connectionInfo.totalConnected} of {totalNodes} nodes are not currently connected.
-            Ensure daemons are running and can reach the backend.
-          </AlertDescription>
-        </Alert>
-      )}
+      {connectionInfo && connectionInfo.totalConnected < totalNodes && totalNodes > 0 ? (
+        <InlineNotice
+          tone="warn"
+          title={`${totalNodes - connectionInfo.totalConnected} of ${totalNodes} nodes are not currently connected`}
+          description="Verify daemons are running and able to reach the control plane"
+        />
+      ) : null}
 
-      <PanelShell>
-        <PanelToolbar>
-          <p className="flex items-center gap-2 text-sm font-medium">
-            <Key className="h-4 w-4" />
-            Registration Settings
-          </p>
-        </PanelToolbar>
-        <PanelBody className="space-y-3">
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="registrationTokenExpiry">Registration Token Expiry (seconds)</Label>
-              <Input
-                id="registrationTokenExpiry"
-                type="number"
-                min={60}
-                max={86400}
-                value={nodeSettings.registrationTokenExpiry ?? 3600}
-                onChange={(e) => handleChange('registrationTokenExpiry', Number.parseInt(e.target.value) || 3600)}
-                placeholder="3600"
-              />
-              <p className="text-xs text-muted-foreground">
-                How long registration tokens remain valid (default: 1 hour)
-              </p>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="keyRotationDays">Key Rotation Period (days)</Label>
-              <Input
-                id="keyRotationDays"
-                type="number"
-                min={7}
-                max={365}
-                value={nodeSettings.keyRotationDays ?? 90}
-                onChange={(e) => handleChange('keyRotationDays', Number.parseInt(e.target.value) || 90)}
-                placeholder="90"
-              />
-              <p className="text-xs text-muted-foreground">
-                Days until key rotation is recommended (default: 90 days)
-              </p>
-            </div>
-          </div>
-        </PanelBody>
-      </PanelShell>
+      <AdminPanel>
+        <AdminPanelHeader icon={Key} title="Registration Settings" />
+        <AdminPanelBody className="grid gap-4 md:grid-cols-2">
+          <Field
+            id="registrationTokenExpiry"
+            label="Registration Token Expiry (seconds)"
+            type="number"
+            min={60}
+            max={86400}
+            value={nodeSettings.registrationTokenExpiry ?? 3600}
+            onChange={(e) => handleChange('registrationTokenExpiry', Number.parseInt(e.target.value, 10) || 3600)}
+            placeholder="3600"
+            hint="How long registration tokens remain valid (default: 1 hour)"
+          />
+          <Field
+            id="keyRotationDays"
+            label="Key Rotation Period (days)"
+            type="number"
+            min={7}
+            max={365}
+            value={nodeSettings.keyRotationDays ?? 90}
+            onChange={(e) => handleChange('keyRotationDays', Number.parseInt(e.target.value, 10) || 90)}
+            placeholder="90"
+            hint="Days until key rotation is recommended (default: 90 days)"
+          />
+        </AdminPanelBody>
+      </AdminPanel>
 
-      <PanelShell>
-        <PanelToolbar>
-          <p className="flex items-center gap-2 text-sm font-medium">
-            <ShieldCheck className="h-4 w-4" />
-            Authentication Security
-          </p>
-        </PanelToolbar>
-        <PanelBody className="space-y-3">
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="maxAuthFailures">Max Authentication Failures</Label>
-              <Input
-                id="maxAuthFailures"
-                type="number"
-                min={1}
-                max={20}
-                value={nodeSettings.maxAuthFailures ?? 5}
-                onChange={(e) => handleChange('maxAuthFailures', Number.parseInt(e.target.value) || 5)}
-                placeholder="5"
-              />
-              <p className="text-xs text-muted-foreground">
-                Number of failed attempts before node is locked out
-              </p>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="lockoutDuration">Lockout Duration (seconds)</Label>
-              <Input
-                id="lockoutDuration"
-                type="number"
-                min={60}
-                max={86400}
-                value={nodeSettings.lockoutDuration ?? 900}
-                onChange={(e) => handleChange('lockoutDuration', Number.parseInt(e.target.value) || 900)}
-                placeholder="900"
-              />
-              <p className="text-xs text-muted-foreground">
-                How long nodes are locked after max failures (default: 15 minutes)
-              </p>
-            </div>
+      <AdminPanel>
+        <AdminPanelHeader icon={ShieldCheck} title="Authentication security" />
+        <AdminPanelBody className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field
+              id="maxAuthFailures"
+              label="Max Authentication Failures"
+              type="number"
+              min={1}
+              max={20}
+              value={nodeSettings.maxAuthFailures ?? 5}
+              onChange={(e) => handleChange('maxAuthFailures', Number.parseInt(e.target.value, 10) || 5)}
+              placeholder="5"
+              hint="Failed attempts before a node is locked out"
+            />
+            <Field
+              id="lockoutDuration"
+              label="Lockout Duration (seconds)"
+              type="number"
+              min={60}
+              max={86400}
+              value={nodeSettings.lockoutDuration ?? 900}
+              onChange={(e) => handleChange('lockoutDuration', Number.parseInt(e.target.value, 10) || 900)}
+              placeholder="900"
+              hint="Lockout window after max failures (default: 15 minutes)"
+            />
           </div>
 
-          <Separator />
+          <Divider />
 
-          <div className="rounded-lg border p-3 bg-muted/30">
-            <h4 className="text-sm font-medium mb-1.5">RSA Authentication Flow</h4>
-            <ol className="text-xs text-muted-foreground space-y-0.5 list-decimal list-inside">
-              <li>Daemon generates 4096-bit RSA key pair locally</li>
-              <li>Admin creates registration token in panel</li>
-              <li>Daemon exchanges public key for backend&apos;s public key</li>
-              <li>All future connections use challenge-response RSA signing</li>
-              <li>Keys auto-rotate after configured period</li>
+          <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 p-3">
+            <h4 className="mb-1.5 text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+              RSA authentication flow
+            </h4>
+            <ol className="list-inside list-decimal space-y-1 text-[0.75rem] text-[var(--ae-text-secondary)]">
+              <li>Daemon generates a 4096-bit RSA key pair locally</li>
+              <li>Administrator creates a registration token in the panel</li>
+              <li>Daemon exchanges its public key for the control plane public key</li>
+              <li>All subsequent connections use challenge-response RSA signing</li>
+              <li>Keys rotate automatically after the configured interval</li>
             </ol>
           </div>
-        </PanelBody>
-      </PanelShell>
+        </AdminPanelBody>
+      </AdminPanel>
 
-      {connectionInfo && (connectionInfo.connections?.length ?? 0) > 0 && (
-        <PanelShell>
-          <PanelToolbar>
-            <p className="flex items-center gap-2 text-sm font-medium">
-              <Wifi className="h-4 w-4 text-success" />
-              Active Connections
-            </p>
-          </PanelToolbar>
-          <PanelBody>
-            <div className="space-y-1.5">
+      {connectionInfo && (connectionInfo.connections?.length ?? 0) > 0 ? (
+        <AdminPanel>
+          <AdminPanelHeader icon={Wifi} title="Active Connections" />
+          <AdminPanelBody>
+            <div className="divide-y divide-[var(--ae-border-subtle)] rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)]">
               {connectionInfo.connections.map((conn) => {
-                const node = allNodes?.find(n => n.id === conn.nodeId)
+                const node = allNodes?.find((n) => n.id === conn.nodeId)
                 return (
-                  <div key={conn.nodeId} className="flex items-center justify-between py-2 px-2 rounded-lg bg-muted/50">
+                  <div
+                    key={conn.nodeId}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                  >
                     <div className="flex items-center gap-2.5">
-                      <div className="h-2 w-2 rounded-full bg-success animate-pulse" />
+                      <StatusMark tone="live" />
                       <div>
-                        <p className="text-sm font-medium">{node?.name || 'Unknown Node'}</p>
-                        <p className="text-xs text-muted-foreground font-mono">{conn.nodeId}</p>
+                        <p className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                          {node?.name || 'Unknown Node'}
+                        </p>
+                        <p className="font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
+                          {conn.nodeId}
+                        </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Clock className="h-3 w-3 text-muted-foreground" />
-                      <span className="text-xs text-muted-foreground">
-                        Last heartbeat: {new Date(conn.lastHeartbeat).toLocaleTimeString()}
+                    <div className="flex items-center gap-1.5 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                      <Clock size={13} strokeWidth={1.5} aria-hidden="true" />
+                      <span>
+                        Last heartbeat: {formatTime(conn.lastHeartbeat, { includeSeconds: true })}
                       </span>
                     </div>
                   </div>
                 )
               })}
             </div>
-          </PanelBody>
-        </PanelShell>
-      )}
+          </AdminPanelBody>
+        </AdminPanel>
+      ) : null}
 
-      <PanelShell>
-        <PanelToolbar>
-          <p className="flex items-center gap-2 text-sm font-medium">
-            <Trash2 className="h-4 w-4" />
-            Orphan Server Cleanup
-          </p>
-        </PanelToolbar>
-        <PanelBody className="space-y-3">
-          {!canCleanupOrphans && (
-            <Alert>
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>
-                You need `servers.delete` permission to run orphan cleanup.
-              </AlertDescription>
-            </Alert>
-          )}
+      <AdminPanel>
+        <AdminPanelHeader icon={Trash2} title="Orphan server cleanup" />
+        <AdminPanelBody className="space-y-4">
+          {!canCleanupOrphans ? (
+            <InlineNotice
+              tone="warn"
+              title="Missing permission"
+              description="You need `servers.delete` permission to run orphan cleanup"
+            />
+          ) : null}
 
           <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-end">
-            <div className="space-y-2">
-              <Label htmlFor="orphan-cleanup-scope">Cleanup Scope</Label>
-              <Select value={cleanupScope} onValueChange={setCleanupScope}>
-                <SelectTrigger id="orphan-cleanup-scope" className="w-full">
-                  <SelectValue placeholder="Select cleanup scope" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All connected nodes</SelectItem>
-                  {connectedNodes.map((node) => (
-                    <SelectItem key={node.id} value={node.id}>
-                      {node.name} ({node.id})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <SelectField
+              id="orphan-cleanup-scope"
+              label="Cleanup scope"
+              placeholder="Select cleanup scope"
+              value={cleanupScope}
+              onValueChange={setCleanupScope}
+              options={scopeOptions}
+            />
 
-            <Button
+            <ActionButton
               type="button"
               variant="outline"
+              loading={isCleanupLoading}
               onClick={() => void runOrphanCleanup(true)}
               disabled={isCleanupLoading || !enabled || !canCleanupOrphans}
             >
-              {isCleanupLoading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
               Preview (Dry Run)
-            </Button>
+            </ActionButton>
 
-            <Button
+            <ActionButton
               type="button"
-              variant="destructive"
+              variant="danger-outline"
+              loading={isCleanupLoading}
               onClick={() => void runOrphanCleanup(false)}
               disabled={isCleanupLoading || !enabled || !canCleanupOrphans}
             >
-              {isCleanupLoading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
               Run Cleanup
-            </Button>
+            </ActionButton>
           </div>
 
-          {cleanupResult && (
-            <div className="space-y-3 rounded-lg border p-3">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge variant="outline">Nodes: {cleanupResult.summary.nodesProcessed}</Badge>
-                <Badge variant="secondary">Found: {cleanupResult.summary.totalFound}</Badge>
-                <Badge className="bg-success text-success-foreground hover:bg-success/90">Removed: {cleanupResult.summary.totalRemoved}</Badge>
-                <Badge variant={cleanupResult.summary.totalFailed > 0 ? 'destructive' : 'outline'}>
+          {cleanupResult ? (
+            <div className="space-y-3 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Tag tone="neutral">Nodes: {cleanupResult.summary.nodesProcessed}</Tag>
+                <Tag tone="mono">Found: {cleanupResult.summary.totalFound}</Tag>
+                <Tag tone="live">Removed: {cleanupResult.summary.totalRemoved}</Tag>
+                <Tag tone={cleanupResult.summary.totalFailed > 0 ? 'fault' : 'neutral'}>
                   Failed: {cleanupResult.summary.totalFailed}
-                </Badge>
-                <Badge variant="outline">Mode: {cleanupResult.dryRun ? 'Preview' : 'Execute'}</Badge>
+                </Tag>
+                <Tag tone="neutral">Mode: {cleanupResult.dryRun ? 'Preview' : 'Execute'}</Tag>
               </div>
 
               <div className="space-y-2">
                 {cleanupResult.results.map((result) => (
-                  <div key={result.nodeId} className="rounded-md border p-2 text-sm">
+                  <div
+                    key={result.nodeId}
+                    className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-2.5 text-[0.8125rem]"
+                  >
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">Node:</span>
-                      <span className="font-mono text-xs">{result.nodeId}</span>
-                      <Badge variant={result.success ? 'secondary' : 'destructive'}>
-                        {result.success ? 'OK' : 'Error'}
-                      </Badge>
+                      <span className="font-medium text-[var(--ae-text-primary)]">Node:</span>
+                      <span className="font-mono text-[0.75rem] text-[var(--ae-text-secondary)]">
+                        {result.nodeId}
+                      </span>
+                      <StatusMark
+                        tone={result.success ? 'live' : 'fault'}
+                        variant="tag"
+                        label={result.success ? 'OK' : 'Error'}
+                      />
                     </div>
 
-                    {result.error && (
-                      <p className="mt-2 text-destructive">{result.error}</p>
-                    )}
+                    {result.error ? (
+                      <p className="mt-1.5 text-[0.75rem] text-[var(--ae-status-fault)]">
+                        {result.error}
+                      </p>
+                    ) : null}
 
-                    {result.success && (
-                      <div className="mt-2 text-muted-foreground text-xs">
-                        Found: {result.found.length} | Removed: {result.removed.length} | Failed: {result.failed.length}
-                      </div>
-                    )}
+                    {result.success ? (
+                      <p className="mt-1.5 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                        Found: {result.found.length} · Removed: {result.removed.length} · Failed: {result.failed.length}
+                      </p>
+                    ) : null}
                   </div>
                 ))}
               </div>
             </div>
-          )}
-        </PanelBody>
-      </PanelShell>
+          ) : null}
+        </AdminPanelBody>
+      </AdminPanel>
 
-      <ConfirmDialog
+      <ConfirmModal
         open={orphanConfirmOpen}
         onOpenChange={setOrphanConfirmOpen}
         title="Run orphan cleanup?"
-        description="This will permanently remove orphan server directories on selected daemon nodes."
+        description="This will permanently remove orphan server directories on selected daemon nodes"
         confirmLabel="Run cleanup"
-        variant="destructive"
+        destructive
         loading={isCleanupLoading}
         onConfirm={async () => {
           setOrphanConfirmOpen(false)

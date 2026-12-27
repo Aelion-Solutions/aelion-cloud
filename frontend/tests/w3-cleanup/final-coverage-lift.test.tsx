@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useAuthStore } from '@/stores/auth'
 import { useUIPreferencesStore } from '@/stores/ui-preferences'
 import '../utils/rpc-subscription-mock'
@@ -333,7 +333,8 @@ describe('Final tail coverage lift (dialogs, plugins, groups, account, roles)', 
       )
     }
 
-    const cancelBtn = screen.queryByRole('button', { name: /Cancel/i })
+    const jobsTable = await screen.findByRole('table', { name: /Background jobs/i })
+    const cancelBtn = within(jobsTable).queryByRole('button', { name: /Cancel/i })
     if (cancelBtn) {
       fireEvent.click(cancelBtn)
       await waitFor(() => expect(toastMocks.error).toHaveBeenCalledWith('Failed to cancel job'))
@@ -514,7 +515,7 @@ describe('Final tail coverage lift (dialogs, plugins, groups, account, roles)', 
     const usersBtn = rowBtns.find((b) => b.getAttribute('title') === 'Assign users to role')
     if (usersBtn) {
       fireEvent.click(usersBtn)
-      const search = await screen.findByPlaceholderText('Search users...')
+      const search = await screen.findByPlaceholderText('Search users')
       fireEvent.change(search, { target: { value: 'alice' } })
       const userBtn = await screen.findByRole('button', { name: /Alice Doe/i })
       fireEvent.click(userBtn)
@@ -525,21 +526,21 @@ describe('Final tail coverage lift (dialogs, plugins, groups, account, roles)', 
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     }
 
-    const editBtn = rowBtns.find((b) => b.querySelector('svg.lucide-pencil, svg.lucide-pen'))
+    const editBtn = rowBtns.find((b) => b.getAttribute('aria-label') === 'Edit Operator')
     if (editBtn) {
       fireEvent.click(editBtn)
       const dlg = await screen.findByRole('dialog')
-      fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }))
+      fireEvent.click(within(dlg).getByRole('button', { name: /Save Changes/i }))
       await waitFor(() => expect(toastMocks.error).toHaveBeenCalledWith('Cannot update role'))
       fireEvent.keyDown(dlg, { key: 'Escape' })
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     }
 
-    const deleteBtn = rowBtns.find((b) => b.querySelector('svg.lucide-trash-2, svg.lucide-trash2'))
+    const deleteBtn = rowBtns.find((b) => b.getAttribute('aria-label') === 'Delete Operator')
     if (deleteBtn) {
       fireEvent.click(deleteBtn)
       const delDlg = await screen.findByRole('dialog')
-      fireEvent.click(screen.getByRole('button', { name: /^Delete/i }))
+      fireEvent.click(within(delDlg).getByRole('button', { name: /^Delete/i }))
       await waitFor(() => expect(toastMocks.error).toHaveBeenCalledWith('Failed to delete role'))
       fireEvent.keyDown(delDlg, { key: 'Escape' })
     }

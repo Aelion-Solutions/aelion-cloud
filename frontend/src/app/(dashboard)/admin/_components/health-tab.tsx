@@ -1,39 +1,54 @@
 'use client'
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
-import { PanelShell, PanelToolbar, PanelBody, PanelEmpty, MetricStrip } from '@/components/shell'
-import { Badge } from '@/components/ui/badge'
-import { Progress } from '@/components/ui/progress'
-import { Skeleton } from '@/components/ui/skeleton'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   AlertTriangle,
   Activity,
   Users,
-  AlertCircle,
   CheckCircle2,
   Clock,
   Server,
   Globe,
-  Trash2,
-  XCircle,
   BarChart3,
 } from 'lucide-react'
-import { api } from '@/lib/api'
 import { toast } from 'sonner'
-import { formatDistanceToNow } from 'date-fns'
-import { RefreshButton } from '@/components/refresh-button'
+import { api } from '@/lib/api'
+import { formatDateTime, formatRelativeTime } from '@/lib/format-date'
+import {
+  EmptyView,
+  ProgressMeter,
+  SelectField,
+  Sightline,
+  SkeletonBlock,
+  StatusMark,
+  Tag,
+  type SightlineTone,
+  type TagTone,
+} from '@/ui'
 import { BackendOfflineNotice } from './backend-offline-notice'
+import {
+  AdminMetricRow,
+  AdminPanel,
+  AdminPanelBody,
+  AdminPanelHeader,
+  AdminRefreshButton,
+  formatAdminError,
+} from './admin-surface'
 
 interface HealthTabProps {
   enabled: boolean
+}
+
+interface HealthEvent {
+  id: string
+  eventType: string
+  statusCode?: number
+  endpoint?: string
+  errorCode?: string
+  errorMessage?: string
+  pageUrl?: string
+  duration?: number
+  timestamp: string
 }
 
 interface HealthStats {
@@ -50,34 +65,35 @@ interface HealthStats {
   }
   statusCodeBreakdown: Array<{ statusCode: number; count: number }>
   topErrorEndpoints: Array<{ endpoint: string; count: number }>
-  recentEvents: Array<{
-    id: string
-    eventType: string
-    statusCode?: number
-    endpoint?: string
-    errorCode?: string
-    errorMessage?: string
-    pageUrl?: string
-    duration?: number
-    timestamp: string
-  }>
+  recentEvents: HealthEvent[]
   hourlyTrend: Array<{ hour: string; total: number; errors: number }>
 }
 
-function getStatusCodeBadge(code: number): string {
-  if (code >= 500) return 'bg-destructive/10 text-destructive border-destructive/20'
-  if (code >= 400) return 'bg-warning/10 text-warning border-warning/20'
-  if (code >= 300) return 'bg-primary/10 text-primary border-primary/20'
-  return 'bg-success/10 text-success border-success/20'
+const PERIOD_OPTIONS = [
+  { value: '1h', label: 'Last hour' },
+  { value: '24h', label: 'Last 24h' },
+  { value: '7d', label: 'Last 7 days' },
+  { value: '30d', label: 'Last 30 days' },
+] as const
+
+const CLEANUP_OPTIONS = [
+  { value: '7d', label: 'Older than 7 days' },
+  { value: '30d', label: 'Older than 30 days' },
+  { value: '90d', label: 'Older than 90 days' },
+] as const
+
+function getStatusCodeTone(code: number): TagTone {
+  if (code >= 500) return 'fault'
+  if (code >= 400) return 'warn'
+  if (code >= 300) return 'active'
+  return 'live'
 }
 
-function getEventTypeBadge(type: string): string {
-  switch (type) {
-    case 'error': return 'bg-destructive/10 text-destructive border-destructive/20'
-    case 'warning': return 'bg-warning/10 text-warning border-warning/20'
-    case 'network': return 'bg-accent/10 text-accent border-accent/20'
-    default: return 'bg-muted text-muted-foreground border-border'
-  }
+function getEventSightlineTone(eventType: string): SightlineTone {
+  if (eventType === 'error') return 'fault'
+  if (eventType === 'warning') return 'warn'
+  if (eventType === 'network') return 'active'
+  return 'muted'
 }
 
 export function HealthTab({ enabled }: HealthTabProps) {
@@ -86,28 +102,32 @@ export function HealthTab({ enabled }: HealthTabProps) {
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [isBackendOffline, setIsBackendOffline] = useState(false)
   const [period, setPeriod] = useState('24h')
+  const [cleanupValue, setCleanupValue] = useState<string | undefined>(undefined)
   const [isCleaning, setIsCleaning] = useState(false)
 
-  const fetchStats = useCallback(async (showRefreshing = false) => {
-    if (showRefreshing) setIsRefreshing(true)
-    try {
-      const response = await api.get(`/api/client-health/stats?period=${period}`)
-      if (response.data.success) {
-        setStats(response.data.data)
-        setIsBackendOffline(false)
+  const fetchStats = useCallback(
+    async (showRefreshing = false) => {
+      if (showRefreshing) setIsRefreshing(true)
+      try {
+        const response = await api.get(`/api/client-health/stats?period=${period}`)
+        if (response.data.success) {
+          setStats(response.data.data)
+          setIsBackendOffline(false)
+        }
+      } catch (error: unknown) {
+        const apiError = error as { response?: unknown }
+        if (!apiError.response) {
+          setIsBackendOffline(true)
+        } else {
+          toast.error(formatAdminError(error, 'Failed to fetch health stats'))
+        }
+      } finally {
+        setIsLoading(false)
+        setIsRefreshing(false)
       }
-    } catch (error: unknown) {
-      const apiError = error as { response?: unknown }
-      if (!apiError.response) {
-        setIsBackendOffline(true)
-      } else {
-        toast.error('Failed to fetch health stats')
-      }
-    } finally {
-      setIsLoading(false)
-      setIsRefreshing(false)
-    }
-  }, [period])
+    },
+    [period],
+  )
 
   useEffect(() => {
     void fetchStats()
@@ -115,6 +135,7 @@ export function HealthTab({ enabled }: HealthTabProps) {
 
   const handleCleanup = async (olderThan: string) => {
     setIsCleaning(true)
+    setCleanupValue(olderThan)
     try {
       const response = await api.delete(`/api/client-health/cleanup?olderThan=${olderThan}`)
       if (response.data.success) {
@@ -125,6 +146,7 @@ export function HealthTab({ enabled }: HealthTabProps) {
       toast.error('Failed to cleanup events')
     } finally {
       setIsCleaning(false)
+      setCleanupValue(undefined)
     }
   }
 
@@ -140,279 +162,251 @@ export function HealthTab({ enabled }: HealthTabProps) {
   if (!enabled) return null
 
   if (isBackendOffline) {
-    return <BackendOfflineNotice onRetry={() => fetchStats()} />
+    return <BackendOfflineNotice onRetry={() => void fetchStats()} />
   }
 
+  const scoreTone =
+    healthScore >= 95 ? 'live' : healthScore >= 85 ? 'active' : healthScore >= 70 ? 'warn' : 'fault'
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <h2 className="sr-only">Client Health</h2>
 
       {isLoading ? (
-        <div className="space-y-3">
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-16 w-full rounded-lg" />
+              <SkeletonBlock key={i} className="h-[72px] w-full" radius="md" />
             ))}
           </div>
-          <PanelShell>
-            <PanelToolbar>
-              <Skeleton className="h-4 w-40" />
-              <div className="flex items-center gap-2">
-                <Select value={period} onValueChange={setPeriod}>
-                  <SelectTrigger className="w-32 h-8">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="1h">Last Hour</SelectItem>
-                    <SelectItem value="24h">Last 24h</SelectItem>
-                    <SelectItem value="7d">Last 7 Days</SelectItem>
-                    <SelectItem value="30d">Last 30 Days</SelectItem>
-                  </SelectContent>
-                </Select>
-                <RefreshButton
-                  onRefresh={() => fetchStats(true)}
-                  isRefreshing={isRefreshing}
-                  iconOnly
-                  size="sm"
-                  className="h-7 w-7"
-                />
-              </div>
-            </PanelToolbar>
-            <PanelBody>
-              <Skeleton className="h-32 w-full" />
-            </PanelBody>
-          </PanelShell>
+          <AdminPanel>
+            <AdminPanelHeader title={<SkeletonBlock className="h-4 w-40" />} />
+            <AdminPanelBody>
+              <SkeletonBlock className="h-32 w-full" />
+            </AdminPanelBody>
+          </AdminPanel>
         </div>
       ) : stats ? (
         <>
-          <MetricStrip
+          <AdminMetricRow
             items={[
               {
                 key: 'score',
                 label: 'Health Score',
                 value: `${healthScore}%`,
                 icon: Activity,
-                tone: healthScore >= 95 ? 'success' : healthScore >= 85 ? 'primary' : healthScore >= 70 ? 'warning' : 'destructive',
+                tone: scoreTone,
               },
               {
                 key: 'server-errors',
-                label: 'Server Errors (5xx)',
+                label: 'Server errors (5xx)',
                 value: stats.summary.serverErrors,
                 icon: Server,
-                tone: 'destructive',
+                tone: stats.summary.serverErrors > 0 ? 'fault' : 'neutral',
               },
               {
                 key: 'client-errors',
-                label: 'Client Errors (4xx)',
+                label: 'Client errors (4xx)',
                 value: stats.summary.clientErrors,
                 icon: AlertTriangle,
-                tone: 'warning',
+                tone: stats.summary.clientErrors > 0 ? 'warn' : 'neutral',
               },
               {
                 key: 'clients',
-                label: 'Unique Clients',
+                label: 'Unique clients',
                 value: stats.summary.uniqueClients,
                 icon: Users,
-                tone: 'default',
+                tone: 'neutral',
               },
             ]}
           />
 
-          <div className="grid gap-3 lg:grid-cols-2">
-            <PanelShell>
-              <PanelToolbar>
-                <div>
-                  <p className="flex items-center gap-2 text-sm font-medium">
-                    <BarChart3 className="h-4 w-4" />
-                    Status Code Breakdown
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Distribution of HTTP status codes
-                  </p>
-                </div>
-              </PanelToolbar>
-              <PanelBody>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <AdminPanel>
+              <AdminPanelHeader
+                icon={BarChart3}
+                title="Status code breakdown"
+                description="Distribution of recorded HTTP status codes"
+              />
+              <AdminPanelBody>
                 {stats.statusCodeBreakdown.length === 0 ? (
-                  <PanelEmpty
+                  <EmptyView
                     icon={CheckCircle2}
                     title="No error status codes recorded"
-                    className="py-4"
+                    className="py-6"
                   />
                 ) : (
                   <div className="space-y-3">
                     {stats.statusCodeBreakdown.map(({ statusCode, count }) => {
-                      const percentage = (count / stats.summary.totalEvents) * 100
+                      const total = Math.max(1, stats.summary.totalEvents)
+                      const percentage = (count / total) * 100
+                      const tone = getStatusCodeTone(statusCode)
                       return (
-                        <div key={statusCode} className="space-y-1">
-                          <div className="flex items-center justify-between text-sm">
-                            <Badge className={getStatusCodeBadge(statusCode)}>
-                              {statusCode}
-                            </Badge>
-                            <span className="text-muted-foreground">
-                              {count} ({percentage.toFixed(1)}%)
-                            </span>
-                          </div>
-                          <Progress 
-                            value={percentage} 
-                            className="h-1.5" 
-                          />
-                        </div>
+                        <ProgressMeter
+                          key={statusCode}
+                          label={`HTTP ${statusCode}`}
+                          value={percentage}
+                          valueLabel={`${count} (${percentage.toFixed(1)}%)`}
+                          tone={
+                            tone === 'live'
+                              ? 'live'
+                              : tone === 'fault'
+                                ? 'fault'
+                                : tone === 'warn'
+                                  ? 'warn'
+                                  : 'neutral'
+                          }
+                          size="sm"
+                        />
                       )
                     })}
                   </div>
                 )}
-              </PanelBody>
-            </PanelShell>
+              </AdminPanelBody>
+            </AdminPanel>
 
-            <PanelShell>
-              <PanelToolbar>
-                <div>
-                  <p className="flex items-center gap-2 text-sm font-medium">
-                    <Globe className="h-4 w-4" />
-                    Top Error Endpoints
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Endpoints with most errors
-                  </p>
-                </div>
-              </PanelToolbar>
-              <PanelBody>
+            <AdminPanel>
+              <AdminPanelHeader
+                icon={Globe}
+                title="Top error endpoints"
+                description="API routes with the most recorded failures"
+              />
+              <AdminPanelBody>
                 {stats.topErrorEndpoints.length === 0 ? (
-                  <PanelEmpty
+                  <EmptyView
                     icon={CheckCircle2}
                     title="No endpoint errors recorded"
-                    className="py-4"
+                    className="py-6"
                   />
                 ) : (
-                  <div className="space-y-2">
+                  <div className="divide-y divide-[var(--ae-border-subtle)] rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)]">
                     {stats.topErrorEndpoints.map(({ endpoint, count }, index) => (
-                      <div 
-                        key={endpoint} 
-                        className="flex items-center justify-between p-2 rounded-lg bg-muted/50"
+                      <div
+                        key={endpoint}
+                        className="flex items-center justify-between gap-3 px-3 py-2"
                       >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-xs text-muted-foreground font-mono">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
                             {index + 1}.
                           </span>
-                          <code className="text-xs truncate">
+                          <code className="truncate font-mono text-[0.75rem] text-[var(--ae-text-primary)]">
                             {endpoint}
                           </code>
                         </div>
-                        <Badge variant="outline" className="shrink-0">
+                        <Tag tone="mono" className="shrink-0">
                           {count}
-                        </Badge>
+                        </Tag>
                       </div>
                     ))}
                   </div>
                 )}
-              </PanelBody>
-            </PanelShell>
+              </AdminPanelBody>
+            </AdminPanel>
           </div>
 
-          <PanelShell>
-            <PanelToolbar>
-              <div>
-                <p className="flex items-center gap-2 text-sm font-medium">
-                  <Clock className="h-4 w-4" />
-                  Recent Events
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Latest client health events
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Select value={period} onValueChange={setPeriod}>
-                  <SelectTrigger className="w-32 h-8">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="1h">Last Hour</SelectItem>
-                    <SelectItem value="24h">Last 24h</SelectItem>
-                    <SelectItem value="7d">Last 7 Days</SelectItem>
-                    <SelectItem value="30d">Last 30 Days</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Select onValueChange={handleCleanup} disabled={isCleaning}>
-                  <SelectTrigger className="w-40 h-8">
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    <SelectValue placeholder="Cleanup..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="7d">Older than 7 days</SelectItem>
-                    <SelectItem value="30d">Older than 30 days</SelectItem>
-                    <SelectItem value="90d">Older than 90 days</SelectItem>
-                  </SelectContent>
-                </Select>
-                <RefreshButton
-                  onRefresh={() => fetchStats(true)}
-                  isRefreshing={isRefreshing}
-                  iconOnly
-                  size="sm"
-                  className="h-7 w-7"
-                />
-              </div>
-            </PanelToolbar>
-            <PanelBody>
+          <AdminPanel>
+            <AdminPanelHeader
+              icon={Clock}
+              title="Recent events"
+              description="Latest client health telemetry records"
+              actions={
+                <>
+                  <div className="w-36">
+                    <SelectField
+                      aria-label="Time range"
+                      value={period}
+                      onValueChange={setPeriod}
+                      options={PERIOD_OPTIONS}
+                    />
+                  </div>
+                  <div className="w-44">
+                    <SelectField
+                      aria-label="Cleanup events"
+                      placeholder="Cleanup events"
+                      value={cleanupValue}
+                      onValueChange={(value) => void handleCleanup(value)}
+                      disabled={isCleaning}
+                      options={CLEANUP_OPTIONS}
+                    />
+                  </div>
+                  <AdminRefreshButton
+                    onRefresh={() => fetchStats(true)}
+                    isRefreshing={isRefreshing}
+                    iconOnly
+                  />
+                </>
+              }
+            />
+            <AdminPanelBody className="p-0">
               {stats.recentEvents.length === 0 ? (
-                <PanelEmpty
+                <EmptyView
                   icon={CheckCircle2}
                   title="No events recorded in this period"
-                  className="py-4"
+                  className="rounded-none border-0 py-8"
                 />
               ) : (
-                <ScrollArea className="h-[400px]">
-                  <div className="space-y-2">
-                    {stats.recentEvents.map((event) => (
-                      <div 
-                        key={event.id} 
-                        className="flex items-start gap-3 p-3 rounded-lg border bg-card hover:bg-muted/50 transition-colors"
-                      >
-                        <div className="shrink-0 mt-0.5">
-                          {event.eventType === 'error' ? (
-                            <XCircle className="h-4 w-4 text-destructive" />
-                          ) : event.eventType === 'warning' ? (
-                            <AlertTriangle className="h-4 w-4 text-warning" />
-                          ) : (
-                            <AlertCircle className="h-4 w-4 text-accent" />
-                          )}
+                <div className="max-h-[420px] divide-y divide-[var(--ae-border-subtle)] overflow-y-auto">
+                  {stats.recentEvents.map((event) => (
+                    <div
+                      key={event.id}
+                      className="ae-status-row relative flex flex-wrap items-start justify-between gap-3 py-3 pl-6 pr-4 transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]"
+                    >
+                      <Sightline
+                        orientation="status-line"
+                        tone={getEventSightlineTone(event.eventType)}
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusMark
+                            tone={
+                              event.eventType === 'error'
+                                ? 'fault'
+                                : event.eventType === 'warning'
+                                  ? 'warn'
+                                  : event.eventType === 'network'
+                                    ? 'active'
+                                    : 'neutral'
+                            }
+                            variant="tag"
+                            label={event.eventType}
+                          />
+                          {event.statusCode ? (
+                            <Tag
+                              tone={getStatusCodeTone(event.statusCode)}
+                              className="font-mono tabular-nums"
+                            >
+                              {event.statusCode}
+                            </Tag>
+                          ) : null}
+                          {event.duration !== undefined ? (
+                            <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                              {event.duration}ms
+                            </span>
+                          ) : null}
                         </div>
-                        <div className="flex-1 min-w-0 space-y-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <Badge className={getEventTypeBadge(event.eventType)}>
-                              {event.eventType}
-                            </Badge>
-                            {event.statusCode && (
-                              <Badge className={getStatusCodeBadge(event.statusCode)}>
-                                {event.statusCode}
-                              </Badge>
-                            )}
-                            {event.duration && (
-                              <span className="text-xs text-muted-foreground">
-                                {event.duration}ms
-                              </span>
-                            )}
-                          </div>
-                          {event.endpoint && (
-                            <code className="text-xs text-muted-foreground block truncate">
-                              {event.endpoint}
-                            </code>
-                          )}
-                          {event.errorMessage && (
-                            <p className="text-xs text-muted-foreground truncate">
-                              {event.errorMessage}
-                            </p>
-                          )}
-                        </div>
-                        <div className="shrink-0 text-xs text-muted-foreground">
-                          {formatDistanceToNow(new Date(event.timestamp), { addSuffix: true })}
-                        </div>
+                        {event.endpoint ? (
+                          <code className="block truncate font-mono text-[0.75rem] text-[var(--ae-text-primary)]">
+                            {event.endpoint}
+                          </code>
+                        ) : null}
+                        {event.errorMessage ? (
+                          <p className="truncate text-[0.75rem] text-[var(--ae-text-secondary)]">
+                            {event.errorMessage}
+                          </p>
+                        ) : null}
                       </div>
-                    ))}
-                  </div>
-                </ScrollArea>
+                      <span
+                        title={formatDateTime(event.timestamp, { includeSeconds: true })}
+                        className="shrink-0 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]"
+                      >
+                        {formatRelativeTime(event.timestamp)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               )}
-            </PanelBody>
-          </PanelShell>
+            </AdminPanelBody>
+          </AdminPanel>
         </>
       ) : null}
     </div>

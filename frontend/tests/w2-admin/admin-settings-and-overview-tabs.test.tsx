@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { VantageDeck, VantageDeckProvider } from '@/ui'
 import { OverviewTab } from '@/app/(dashboard)/admin/_components/overview-tab'
+import { HighAvailabilityCard, humanizeHaLockName } from '@/app/(dashboard)/admin/_components/ha-status-card'
+import {
+  AdminRefreshButton,
+  formatAdminError,
+} from '@/app/(dashboard)/admin/_components/admin-surface'
 import { BrandingTab } from '@/app/(dashboard)/admin/_components/branding-tab'
 import { MailTab } from '@/app/(dashboard)/admin/_components/mail-tab'
 import { SecurityTab } from '@/app/(dashboard)/admin/_components/security-tab'
@@ -152,17 +158,21 @@ describe('Admin Settings Tabs (Branding, Mail, Security, ServerDefaults) & SaveB
     fireEvent.change(screen.getByLabelText('Site Description'), { target: { value: 'Custom Cloud' } })
     fireEvent.change(screen.getByLabelText('Logo URL'), { target: { value: 'https://example.com/logo.png' } })
     fireEvent.change(screen.getByLabelText('Favicon URL'), { target: { value: 'https://example.com/fav.ico' } })
-    fireEvent.change(screen.getByPlaceholderText('#3b82f6'), { target: { value: '#112233' } })
+    fireEvent.change(screen.getByLabelText('Primary Color hex'), { target: { value: '#112233' } })
     fireEvent.change(screen.getByLabelText('Primary Color'), { target: { value: '#112233' } })
     fireEvent.change(screen.getByLabelText('Accent Color'), { target: { value: '#223344' } })
-    fireEvent.change(screen.getByPlaceholderText('#8b5cf6'), { target: { value: '#223344' } })
+    fireEvent.change(screen.getByLabelText('Accent Color hex'), { target: { value: '#223344' } })
     fireEvent.change(screen.getByLabelText('Success Color'), { target: { value: '#22c55e' } })
-    fireEvent.change(screen.getByPlaceholderText('#22c55e'), { target: { value: '#16a34a' } })
+    fireEvent.change(screen.getByLabelText('Success Color hex'), { target: { value: '#16a34a' } })
     fireEvent.change(screen.getByLabelText('Warning Color'), { target: { value: '#f59e0b' } })
-    fireEvent.change(screen.getByPlaceholderText('#f59e0b'), { target: { value: '#d97706' } })
+    fireEvent.change(screen.getByLabelText('Warning Color hex'), { target: { value: '#d97706' } })
     fireEvent.change(screen.getByLabelText('Danger Color'), { target: { value: '#ef4444' } })
-    fireEvent.change(screen.getByPlaceholderText('#ef4444'), { target: { value: '#dc2626' } })
+    fireEvent.change(screen.getByLabelText('Danger Color hex'), { target: { value: '#dc2626' } })
     fireEvent.change(screen.getByPlaceholderText(/Custom CSS styles/i), { target: { value: 'body{}' } })
+
+    expect(screen.getByText('Custom palette')).toBeInTheDocument()
+    expect(screen.getByText('Light preview')).toBeInTheDocument()
+    expect(screen.getByText('Dark preview')).toBeInTheDocument()
 
     expect(await screen.findByText(/Unsaved changes in:/i)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Save changes/i }))
@@ -340,20 +350,20 @@ describe('Admin SystemConfigurationPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Roles' }))
     expect(await screen.findByText('Select a role')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Servers' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Server defaults' }))
     expect(await screen.findByText('Resource Defaults')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Plugins' }))
     expect(await screen.findByText('Aelion Plugins')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Nodes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Node defaults' }))
     expect(await screen.findByText('Node Authentication')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'API Keys' }))
+    fireEvent.click(screen.getByRole('button', { name: 'API keys' }))
     expect(await screen.findByText('Create Admin Key')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Jobs' }))
-    expect(await screen.findByPlaceholderText('Search job type...')).toBeInTheDocument()
+    expect(await screen.findByPlaceholderText('Filter job type')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Logs' }))
     expect(await screen.findByRole('tab', { name: /Audit Trail/i })).toBeInTheDocument()
@@ -361,10 +371,125 @@ describe('Admin SystemConfigurationPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Health' }))
     expect(await screen.findByText('Client Health')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Backup' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Backups' }))
     expect(await screen.findByText('Create Full Backup')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Overview' }))
     expect(await screen.findByText('System healthy')).toBeInTheDocument()
+  })
+
+  it('mounts ONE grouped 224px ContextRail inside VantageDeck with 4 sentence-case groups and >=44px mobile picker', async () => {
+    seedAuthUser(testAdmin)
+    sessionStorage.clear()
+    renderWithProviders(
+      <VantageDeckProvider>
+        <VantageDeck horizonBar={<header>Top bar</header>}>
+          <SystemConfigurationPage />
+        </VantageDeck>
+      </VantageDeckProvider>,
+      { queryClient: createFastQueryClient() },
+    )
+
+    const railSlot = await waitFor(() => {
+      const el = document.querySelector('[data-slot="vantage-deck-rail"]')
+      expect(el).not.toBeNull()
+      return el as HTMLElement
+    })
+
+    // Exactly 1 ContextRail mounted with all 4 sentence-case groups
+    expect(railSlot.querySelectorAll('[data-slot="context-rail"]')).toHaveLength(1)
+    expect(within(railSlot).getByText('Cluster')).toBeInTheDocument()
+    expect(within(railSlot).getByText('Operations')).toBeInTheDocument()
+    expect(within(railSlot).getByText('Access & security')).toBeInTheDocument()
+    expect(within(railSlot).getByText('Platform')).toBeInTheDocument()
+
+    // Renamed platform tabs keep legacy ?tab= query param IDs, and every group tab renders
+    const tabSequence: Array<[string, string]> = [
+      ['Health', 'health'],
+      ['Updates', 'updates'],
+      ['Jobs', 'jobs'],
+      ['Plugins', 'plugins'],
+      ['Notifications', 'notifications'],
+      ['Schedules', 'schedules'],
+      ['Backups', 'backup'],
+      ['Logs', 'logs'],
+      ['Roles', 'roles'],
+      ['API keys', 'api-keys'],
+      ['Security', 'security'],
+      ['Server defaults', 'servers'],
+      ['Node defaults', 'nodes'],
+      ['Mail', 'mail'],
+      ['Branding', 'branding'],
+    ]
+    for (const [label, expectedId] of tabSequence) {
+      fireEvent.click(within(railSlot).getByRole('button', { name: label }))
+      expect(sessionStorage.getItem('settings-tab')).toBe(expectedId)
+    }
+
+    // Mobile (<1024px) section picker exposes >=44px targets
+    const mobileNav = screen.getByTestId('admin-mobile-nav')
+    const mobileButtons = within(mobileNav).getAllByRole('button')
+    expect(mobileButtons.length).toBeGreaterThanOrEqual(16)
+    expect(mobileButtons.some((btn) => btn.className.includes('min-h-[44px]'))).toBe(true)
+    fireEvent.click(within(mobileNav).getByRole('button', { name: 'Overview' }))
+    expect(sessionStorage.getItem('settings-tab')).toBe('overview')
+  })
+
+  it('exercises AdminRefreshButton spin lifecycle and icon-only mode', async () => {
+    const onRefresh = vi.fn().mockResolvedValue(undefined)
+    const { rerender } = renderWithProviders(
+      <AdminRefreshButton onRefresh={onRefresh} label="Reload data" />,
+    )
+    const btn = screen.getByRole('button', { name: 'Reload data' })
+    fireEvent.click(btn)
+    await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1))
+
+    rerender(<AdminRefreshButton onRefresh={onRefresh} iconOnly label="Reload icon" />)
+    expect(screen.getByRole('button', { name: 'Reload icon' })).toBeInTheDocument()
+  })
+
+  it('humanizes HA leader lock names, resets custom branding colors to Vantage defaults, and translates admin errors', async () => {
+    expect(humanizeHaLockName('autoscaler')).toBe('Auto-scaler')
+    expect(humanizeHaLockName('reconciliation')).toBe('Reconciliation')
+    expect(humanizeHaLockName('schedules')).toBe('Schedules')
+    expect(humanizeHaLockName('plugin-update-checker')).toBe('Plugin updates')
+    expect(humanizeHaLockName('metrics-collector')).toBe('Metrics collector')
+    expect(humanizeHaLockName('backup-scheduler')).toBe('Backup scheduler')
+    expect(humanizeHaLockName('console-log-pruner')).toBe('Log pruner')
+    expect(humanizeHaLockName('custom_loop-name')).toBe('Custom loop name')
+
+    expect(formatAdminError(new Error('plain err'), 'Fallback message')).toBe('Fallback message')
+    expect(
+      formatAdminError(new Error('[internal] unsupported content type'), 'Fallback message'),
+    ).toBe('Unexpected response format from control plane')
+
+    const { unmount } = renderWithProviders(
+      <HighAvailabilityCard
+        ha={{
+          enabled: true,
+          instanceId: 'panel-ha-1',
+          activeLocks: [
+            'autoscaler',
+            'plugin-update-checker',
+            'metrics-collector',
+            'backup-scheduler',
+            'console-log-pruner',
+          ],
+        }}
+      />,
+    )
+    expect(screen.getByText('Auto-scaler')).toBeInTheDocument()
+    expect(screen.getByText('Plugin updates')).toBeInTheDocument()
+    expect(screen.getByText('Metrics collector')).toBeInTheDocument()
+    expect(screen.getByText('Backup scheduler')).toBeInTheDocument()
+    expect(screen.getByText('Log pruner')).toBeInTheDocument()
+    unmount()
+
+    renderWithSettings(<BrandingTab enabled />)
+    expect(await screen.findByText('Vantage Iris default')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Accent Color hex'), { target: { value: '#0f6b73' } })
+    expect(screen.getByText('Custom palette')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Reset to Vantage defaults/i }))
+    expect(screen.getByText('Vantage Iris default')).toBeInTheDocument()
   })
 })

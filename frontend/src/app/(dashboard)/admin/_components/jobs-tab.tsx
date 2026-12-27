@@ -1,95 +1,115 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ApiResponse, JobData, JobStats } from '@aelion/shared'
 import { JobStatus, jobStatusToJSON, jobTypeToJSON } from '@aelion/shared'
-import { normalizeJobStatus } from '@/lib/jobs-ui'
-import { api } from '@/lib/api'
-import { PanelShell, PanelToolbar, PanelBody, PanelEmpty, MetricStrip } from '@/components/shell'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { 
   Boxes,
   RefreshCw,
   X,
   Clock,
   CheckCircle2,
-  XCircle,
   Loader2,
   Search,
   Trash2,
   Eye,
 } from 'lucide-react'
-import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
-import { Skeleton } from '@/components/ui/skeleton'
-import { RefreshButton } from '@/components/refresh-button'
+import { normalizeJobStatus } from '@/lib/jobs-ui'
+import { api } from '@/lib/api'
+import { formatDateTime, formatDuration } from '@/lib/format-date'
+import { cn } from '@/lib/utils'
+import {
+  ActionButton,
+  EmptyView,
+  Field,
+  KeyValueRow,
+  LedgerTable,
+  ProgressMeter,
+  SelectField,
+  SkeletonBlock,
+  StatusMark,
+  VantageModal,
+  type LedgerColumn,
+  type LedgerRowStatus,
+  type ProgressMeterTone,
+  type StatusTone,
+} from '@/ui'
 import { BackendOfflineNotice } from './backend-offline-notice'
+import {
+  AdminMetricRow,
+  AdminPanel,
+  AdminPanelBody,
+  AdminPanelHeader,
+  AdminRefreshButton,
+  formatAdminError,
+} from './admin-surface'
 
 interface JobsTabProps {
   enabled: boolean
 }
 
-const statusConfig: Record<number, { 
-  color: string
-  badgeClass: string
-  variant: 'default' | 'secondary' | 'destructive' | 'outline'
-  icon: React.ElementType
-}> = {
-  [JobStatus.PENDING]: {
-    color: 'text-warning',
-    badgeClass: 'border-warning/30 bg-warning/10 text-warning',
-    variant: 'outline',
-    icon: Clock,
-  },
-  [JobStatus.PROCESSING]: {
-    color: 'text-primary',
-    badgeClass: 'border-primary/30 bg-primary/15 text-primary',
-    variant: 'outline',
-    icon: Loader2,
-  },
-  [JobStatus.COMPLETED]: {
-    color: 'text-success',
-    badgeClass: 'border-success/30 bg-success/15 text-success',
-    variant: 'outline',
-    icon: CheckCircle2,
-  },
-  [JobStatus.FAILED]: {
-    color: 'text-current',
-    badgeClass: '',
-    variant: 'destructive',
-    icon: XCircle,
-  },
-  [JobStatus.CANCELLED]: {
-    color: 'text-muted-foreground',
-    badgeClass: '',
-    variant: 'secondary',
-    icon: X,
-  },
+const STATUS_OPTIONS = [
+  { value: 'all', label: 'All statuses' },
+  { value: 'pending', label: 'Pending' },
+  { value: 'processing', label: 'Processing' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'failed', label: 'Failed' },
+  { value: 'cancelled', label: 'Cancelled' },
+] as const
+
+const TYPE_OPTIONS = [
+  { value: 'all', label: 'All types' },
+  { value: 'server.start', label: 'Server start' },
+  { value: 'server.stop', label: 'Server stop' },
+  { value: 'server.restart', label: 'Server restart' },
+  { value: 'server.backup', label: 'Server backup' },
+  { value: 'system.cleanup', label: 'System cleanup' },
+  { value: 'template.sync', label: 'Template sync' },
+] as const
+
+function getJobStatusTone(status: number): StatusTone {
+  switch (status) {
+    case JobStatus.COMPLETED:
+      return 'live'
+    case JobStatus.PROCESSING:
+      return 'active'
+    case JobStatus.PENDING:
+      return 'warn'
+    case JobStatus.FAILED:
+      return 'fault'
+    default:
+      return 'neutral'
+  }
+}
+
+function getJobProgressTone(status: number): ProgressMeterTone {
+  switch (status) {
+    case JobStatus.COMPLETED:
+      return 'live'
+    case JobStatus.PROCESSING:
+      return 'active'
+    case JobStatus.FAILED:
+      return 'fault'
+    default:
+      return 'neutral'
+  }
+}
+
+function getJobRowStatus(status: number): LedgerRowStatus {
+  switch (status) {
+    case JobStatus.COMPLETED:
+      return 'live'
+    case JobStatus.PROCESSING:
+      return 'active'
+    case JobStatus.PENDING:
+      return 'warn'
+    case JobStatus.FAILED:
+      return 'fault'
+    default:
+      return 'muted'
+  }
 }
 
 export function JobsTab({ enabled }: JobsTabProps) {
@@ -117,7 +137,7 @@ export function JobsTab({ enabled }: JobsTabProps) {
       if (filterStatus !== 'all') params.append('status', filterStatus)
       if (filterType !== 'all') params.append('type', filterType)
       params.append('limit', '50')
-      
+
       const response = await api.get<ApiResponse<JobData[]>>(`/api/jobs?${params.toString()}`)
       return response.data.data || []
     },
@@ -135,8 +155,8 @@ export function JobsTab({ enabled }: JobsTabProps) {
       void queryClient.invalidateQueries({ queryKey: ['jobs'] })
       void queryClient.invalidateQueries({ queryKey: ['job-stats'] })
     },
-    onError: () => {
-      toast.error('Failed to cancel job')
+    onError: (error) => {
+      toast.error(formatAdminError(error, 'Failed to cancel job'))
     },
   })
 
@@ -149,8 +169,8 @@ export function JobsTab({ enabled }: JobsTabProps) {
       void queryClient.invalidateQueries({ queryKey: ['jobs'] })
       void queryClient.invalidateQueries({ queryKey: ['job-stats'] })
     },
-    onError: () => {
-      toast.error('Failed to cleanup jobs')
+    onError: (error) => {
+      toast.error(formatAdminError(error, 'Failed to cleanup jobs'))
     },
   })
 
@@ -168,328 +188,348 @@ export function JobsTab({ enabled }: JobsTabProps) {
       void queryClient.invalidateQueries({ queryKey: ['jobs'] })
       void queryClient.invalidateQueries({ queryKey: ['job-stats'] })
     },
-    onError: () => {
-      toast.error('Failed to recover stale jobs')
+    onError: (error) => {
+      toast.error(formatAdminError(error, 'Failed to recover stale jobs'))
     },
   })
 
+  const filteredJobs = useMemo(
+    () =>
+      (jobs ?? []).filter((job) => {
+        const typeLabel = typeof job.type === 'string' ? job.type : jobTypeToJSON(job.type)
+        if (searchQuery && !typeLabel.toLowerCase().includes(searchQuery.toLowerCase())) {
+          return false
+        }
+        return true
+      }),
+    [jobs, searchQuery],
+  )
+
+  const columns = useMemo<LedgerColumn<JobData>[]>(
+    () => [
+      {
+        id: 'type',
+        header: 'Type',
+        render: (job) => (
+          <span className="font-mono text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+            {typeof job.type === 'string' ? job.type : jobTypeToJSON(job.type)}
+          </span>
+        ),
+      },
+      {
+        id: 'status',
+        header: 'Status',
+        render: (job) => {
+          const jobStatus = normalizeJobStatus(job.status)
+          return (
+            <StatusMark
+              tone={getJobStatusTone(jobStatus)}
+              variant="tag"
+              label={jobStatusToJSON(jobStatus)}
+            />
+          )
+        },
+      },
+      {
+        id: 'progress',
+        header: 'Progress',
+        className: 'w-40',
+        render: (job) => {
+          const jobStatus = normalizeJobStatus(job.status)
+          return (
+            <div className="flex items-center gap-2">
+              <ProgressMeter
+                value={job.progress ?? 0}
+                tone={getJobProgressTone(jobStatus)}
+                size="sm"
+                className="w-24"
+              />
+              <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                {job.progress}%
+              </span>
+            </div>
+          )
+        },
+      },
+      {
+        id: 'created',
+        header: 'Created',
+        numeric: true,
+        render: (job) => (
+          <span className="text-[0.75rem] text-[var(--ae-text-muted)]">
+            {formatDateTime(job.createdAt)}
+          </span>
+        ),
+      },
+      {
+        id: 'duration',
+        header: 'Duration',
+        numeric: true,
+        render: (job) => {
+          const durationMs =
+            job.completedAt && job.createdAt
+              ? new Date(job.completedAt).getTime() - new Date(job.createdAt).getTime()
+              : null
+          const label =
+            durationMs !== null
+              ? formatDuration(durationMs)
+              : job.startedAt
+                ? 'In progress'
+                : '—'
+          return <span className="text-[0.75rem] text-[var(--ae-text-muted)]">{label}</span>
+        },
+      },
+      {
+        id: 'actions',
+        header: 'Actions',
+        align: 'right',
+        render: (job) => {
+          const jobStatus = normalizeJobStatus(job.status)
+          return (
+            <div className="inline-flex items-center justify-end gap-1">
+              <ActionButton
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                aria-label="Inspect job details"
+                onClick={() => setSelectedJob(job)}
+              >
+                <Eye size={15} strokeWidth={1.5} aria-hidden="true" />
+              </ActionButton>
+              {(jobStatus === JobStatus.PENDING || jobStatus === JobStatus.PROCESSING) ? (
+                <ActionButton
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  onClick={() => cancelJobMutation.mutate(job.id)}
+                  disabled={cancelJobMutation.isPending}
+                  title="Cancel job"
+                  aria-label="Cancel job"
+                >
+                  <X size={15} strokeWidth={1.5} aria-hidden="true" />
+                </ActionButton>
+              ) : null}
+            </div>
+          )
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cancelJobMutation.isPending],
+  )
+
   if (!enabled) {
     return (
-      <PanelShell>
-        <PanelBody>
-          <PanelEmpty title="Access denied" description="You don't have permission to view jobs." />
-        </PanelBody>
-      </PanelShell>
+      <EmptyView
+        title="Access denied"
+        description="You do not have permission to view background jobs"
+      />
     )
   }
 
-  const filteredJobs = jobs?.filter((job) => {
-    const typeLabel = typeof job.type === 'string' ? job.type : jobTypeToJSON(job.type)
-    if (searchQuery && !typeLabel.toLowerCase().includes(searchQuery.toLowerCase())) {
-      return false
-    }
-    return true
-  })
-
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <h2 className="sr-only">Background Jobs</h2>
 
-      {isError && (
-        <BackendOfflineNotice onRetry={() => refetch()} isRetrying={isFetching} />
-      )}
+      {isError ? (
+        <BackendOfflineNotice onRetry={() => void refetch()} isRetrying={isFetching} />
+      ) : null}
 
       {statsLoading ? (
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-16 w-full rounded-lg" />
+            <SkeletonBlock key={i} className="h-[72px] w-full" radius="md" />
           ))}
         </div>
       ) : (
-        <MetricStrip
+        <AdminMetricRow
           items={[
-            { key: 'total', label: 'Total Jobs', value: stats?.total || 0, icon: Boxes, tone: 'default' },
-            { key: 'pending', label: 'Pending', value: stats?.pending || 0, icon: Clock, tone: 'warning' },
+            { key: 'total', label: 'Total jobs', value: stats?.total || 0, icon: Boxes, tone: 'neutral' },
+            { key: 'pending', label: 'Pending', value: stats?.pending || 0, icon: Clock, tone: (stats?.pending ?? 0) > 0 ? 'warn' : 'neutral' },
             {
               key: 'processing',
               label: 'Processing',
               value: stats?.processing || 0,
-              icon: ({ className }) => <Loader2 className={cn(className, 'animate-spin')} />,
-              tone: 'primary',
+              icon: Loader2,
+              tone: (stats?.processing ?? 0) > 0 ? 'active' : 'neutral',
             },
-            { key: 'completed', label: 'Completed', value: stats?.completed || 0, icon: CheckCircle2, tone: 'success' },
+            { key: 'completed', label: 'Completed', value: stats?.completed || 0, icon: CheckCircle2, tone: 'live' },
           ]}
         />
       )}
 
-      <PanelShell>
-        <PanelToolbar>
-          <div className="flex flex-1 flex-wrap items-center gap-2">
-            <div className="relative flex-1 max-w-sm">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search job type..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9 h-8"
+      <AdminPanel>
+        <AdminPanelHeader
+          title="Job queue"
+          actions={
+            <>
+              <ActionButton
+                variant="outline"
+                size="sm"
+                onClick={() => recoverStaleMutation.mutate()}
+                disabled={recoverStaleMutation.isPending}
+                leadingIcon={
+                  <RefreshCw
+                    size={14}
+                    strokeWidth={1.5}
+                    className={cn(recoverStaleMutation.isPending ? 'animate-spin' : undefined)}
+                  />
+                }
+              >
+                Recover Stale
+              </ActionButton>
+              <ActionButton
+                variant="outline"
+                size="sm"
+                loading={cleanupMutation.isPending}
+                onClick={() => cleanupMutation.mutate()}
+                leadingIcon={<Trash2 size={14} strokeWidth={1.5} />}
+              >
+                Clean Old Jobs
+              </ActionButton>
+              <AdminRefreshButton
+                onRefresh={() => refetch()}
+                isRefreshing={isFetching}
+                iconOnly
               />
-            </div>
-            
-            <Select value={filterStatus} onValueChange={setFilterStatus}>
-              <SelectTrigger className="w-40 h-8">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value="pending">Pending</SelectItem>
-                <SelectItem value="processing">Processing</SelectItem>
-                <SelectItem value="completed">Completed</SelectItem>
-                <SelectItem value="failed">Failed</SelectItem>
-                <SelectItem value="cancelled">Cancelled</SelectItem>
-              </SelectContent>
-            </Select>
+            </>
+          }
+        />
 
-            <Select value={filterType} onValueChange={setFilterType}>
-              <SelectTrigger className="w-48 h-8">
-                <SelectValue placeholder="Type" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Types</SelectItem>
-                <SelectItem value="server.start">Server Start</SelectItem>
-                <SelectItem value="server.stop">Server Stop</SelectItem>
-                <SelectItem value="server.restart">Server Restart</SelectItem>
-                <SelectItem value="server.backup">Server Backup</SelectItem>
-                <SelectItem value="system.cleanup">System Cleanup</SelectItem>
-                <SelectItem value="template.sync">Template Sync</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 text-xs"
-              onClick={() => recoverStaleMutation.mutate()}
-              disabled={recoverStaleMutation.isPending}
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5 mr-1.5', recoverStaleMutation.isPending && 'animate-spin')} />
-              Recover Stale
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 text-xs"
-              onClick={() => cleanupMutation.mutate()}
-              disabled={cleanupMutation.isPending}
-            >
-              {cleanupMutation.isPending ? (
-                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-              ) : (
-                <Trash2 className="h-3.5 w-3.5 mr-1.5" />
-              )}
-              Clean Old Jobs
-            </Button>
-            <RefreshButton
-              onRefresh={() => refetch()}
-              isRefreshing={isFetching}
-              iconOnly
-              size="sm"
-              className="h-7 w-7"
+        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 px-4 py-3">
+          <Field
+            wrapperClassName="min-w-[200px] flex-1 max-w-sm"
+            leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+            placeholder="Filter job type"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          <div className="w-40">
+            <SelectField
+              aria-label="Filter job status"
+              value={filterStatus}
+              onValueChange={setFilterStatus}
+              options={STATUS_OPTIONS}
             />
           </div>
-        </PanelToolbar>
-        <PanelBody className="p-0">
+          <div className="w-48">
+            <SelectField
+              aria-label="Filter job type"
+              value={filterType}
+              onValueChange={setFilterType}
+              options={TYPE_OPTIONS}
+            />
+          </div>
+        </div>
+
+        <AdminPanelBody className="p-0">
           {jobsLoading ? (
-            <div className="space-y-2 p-3">
+            <div className="space-y-2 p-4">
               {Array.from({ length: 5 }).map((_, i) => (
-                <Skeleton key={i} className="h-10 w-full" />
+                <SkeletonBlock key={i} className="h-10 w-full" />
               ))}
             </div>
-          ) : !filteredJobs?.length ? (
-            <PanelEmpty icon={Boxes} title="No jobs found" className="py-4" />
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Progress</TableHead>
-                  <TableHead>Created</TableHead>
-                  <TableHead>Duration</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredJobs.map((job) => {
-                  const jobStatus = normalizeJobStatus(job.status)
-                  const config = statusConfig[jobStatus] || statusConfig[JobStatus.PENDING]
-                  const Icon = config.icon
-                  const typeLabel = typeof job.type === 'string' ? job.type : jobTypeToJSON(job.type)
-                  const duration = job.completedAt
-                    ? new Date(job.completedAt ?? '').getTime() - new Date(job.createdAt ?? '').getTime()
-                    : null
-                  const durationLabel = duration
-                    ? `${Math.floor(duration / 1000)}s`
-                    : job.startedAt
-                      ? 'In progress'
-                      : '-'
-
-                  return (
-                    <TableRow key={job.id}>
-                      <TableCell className="font-medium">{typeLabel}</TableCell>
-                      <TableCell>
-                        <Badge variant={config.variant} className={cn('gap-1', config.badgeClass)}>
-                          <Icon className={cn("h-3 w-3", config.color, jobStatus === JobStatus.PROCESSING && "animate-spin")} />
-                          {jobStatusToJSON(jobStatus)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <div className="w-24 h-2 bg-muted rounded-full overflow-hidden">
-                            <div 
-                              className={cn(
-                                "h-full transition-all",
-                                jobStatus === JobStatus.COMPLETED && "bg-success",
-                                jobStatus === JobStatus.PROCESSING && "bg-primary",
-                                jobStatus === JobStatus.FAILED && "bg-destructive",
-                                jobStatus === JobStatus.CANCELLED && "bg-gray-500",
-                              )}
-                              style={{ width: `${job.progress}%` }}
-                            />
-                          </div>
-                          <span className="text-xs text-muted-foreground">{job.progress}%</span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {new Date(job.createdAt ?? '').toLocaleString()}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {durationLabel}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7"
-                            onClick={() => setSelectedJob(job)}
-                          >
-                            <Eye className="h-4 w-4" />
-                          </Button>
-                          {(jobStatus === JobStatus.PENDING || jobStatus === JobStatus.PROCESSING) && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7"
-                              onClick={() => cancelJobMutation.mutate(job.id)}
-                              disabled={cancelJobMutation.isPending}
-                              title="Cancel job"
-                            >
-                              <X className="h-4 w-4" />
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
+            <LedgerTable
+              rows={filteredJobs}
+              columns={columns}
+              getRowKey={(job) => job.id}
+              getRowStatus={(job) => getJobRowStatus(normalizeJobStatus(job.status))}
+              getRowDegradedLabel={(job) => {
+                const s = normalizeJobStatus(job.status)
+                if (s === JobStatus.FAILED) return 'Failed'
+                return undefined
+              }}
+              caption="Background jobs"
+              className="rounded-none border-0"
+              emptyState={
+                <EmptyView
+                  icon={Boxes}
+                  title="No jobs found"
+                  className="rounded-none border-0 py-8"
+                />
+              }
+            />
           )}
-        </PanelBody>
-      </PanelShell>
+        </AdminPanelBody>
+      </AdminPanel>
 
-      {/* Job Details Dialog */}
-      <Dialog open={!!selectedJob} onOpenChange={(open) => !open && setSelectedJob(null)}>
-        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Job Details</DialogTitle>
-            <DialogDescription>ID: {selectedJob?.id}</DialogDescription>
-          </DialogHeader>
-          {selectedJob && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Type</p>
-                  <p className="text-sm">
-                    {typeof selectedJob.type === 'string' ? selectedJob.type : jobTypeToJSON(selectedJob.type)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Status</p>
-                  <Badge
-                    variant={statusConfig[normalizeJobStatus(selectedJob.status)]?.variant}
-                    className={statusConfig[normalizeJobStatus(selectedJob.status)]?.badgeClass}
-                  >
-                    {jobStatusToJSON(normalizeJobStatus(selectedJob.status))}
-                  </Badge>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Priority</p>
-                  <p className="text-sm">{selectedJob.priority}</p>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Progress</p>
-                  <p className="text-sm">{selectedJob.progress}%</p>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Attempts</p>
-                  <p className="text-sm">{selectedJob.attempts} / {selectedJob.maxAttempts}</p>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Queue</p>
-                  <p className="text-sm">{selectedJob.queueName}</p>
-                </div>
-              </div>
+      <VantageModal
+        open={!!selectedJob}
+        onOpenChange={(open) => {
+          if (!open) setSelectedJob(null)
+        }}
+        size="lg"
+        title="Job Details"
+        description={selectedJob ? `ID: ${selectedJob.id}` : undefined}
+        footer={
+          <ActionButton variant="outline" size="sm" onClick={() => setSelectedJob(null)}>
+            Close
+          </ActionButton>
+        }
+      >
+        {selectedJob ? (
+          <div className="space-y-4">
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 px-3">
+              <KeyValueRow
+                label="Type"
+                value={typeof selectedJob.type === 'string' ? selectedJob.type : jobTypeToJSON(selectedJob.type)}
+                mono
+              />
+              <KeyValueRow
+                label="Status"
+                value={
+                  <StatusMark
+                    tone={getJobStatusTone(normalizeJobStatus(selectedJob.status))}
+                    variant="tag"
+                    label={jobStatusToJSON(normalizeJobStatus(selectedJob.status))}
+                  />
+                }
+              />
+              <KeyValueRow label="Priority" value={selectedJob.priority} mono />
+              <KeyValueRow label="Progress" value={`${selectedJob.progress}%`} mono />
+              <KeyValueRow
+                label="Attempts"
+                value={`${selectedJob.attempts} / ${selectedJob.maxAttempts}`}
+                mono
+              />
+              <KeyValueRow label="Queue" value={selectedJob.queueName} mono />
+              <KeyValueRow label="Created" value={formatDateTime(selectedJob.createdAt, { includeSeconds: true })} mono />
+              {selectedJob.startedAt ? (
+                <KeyValueRow label="Started" value={formatDateTime(selectedJob.startedAt, { includeSeconds: true })} mono />
+              ) : null}
+              {selectedJob.completedAt ? (
+                <KeyValueRow label="Completed" value={formatDateTime(selectedJob.completedAt, { includeSeconds: true })} mono />
+              ) : null}
+            </div>
 
-              <div>
-                <p className="text-sm font-medium text-muted-foreground mb-2">Payload</p>
-                <pre className="text-xs bg-muted p-3 rounded-md overflow-x-auto">
-                  {JSON.stringify(selectedJob.payload, null, 2)}
+            <div className="space-y-1.5">
+              <p className="text-[0.8125rem] font-medium text-[var(--ae-text-secondary)]">Payload</p>
+              <pre className="overflow-x-auto rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-console)] p-3 font-mono text-[0.75rem] leading-5 text-[var(--ae-console-text)]">
+                {JSON.stringify(selectedJob.payload, null, 2)}
+              </pre>
+            </div>
+
+            {selectedJob.result !== undefined ? (
+              <div className="space-y-1.5">
+                <p className="text-[0.8125rem] font-medium text-[var(--ae-text-secondary)]">Result</p>
+                <pre className="overflow-x-auto rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-console)] p-3 font-mono text-[0.75rem] leading-5 text-[var(--ae-console-text)]">
+                  {JSON.stringify(selectedJob.result, null, 2)}
                 </pre>
               </div>
+            ) : null}
 
-              {selectedJob.result !== undefined && (
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground mb-2">Result</p>
-                  <pre className="text-xs bg-muted p-3 rounded-md overflow-x-auto">
-                    {JSON.stringify(selectedJob.result, null, 2)}
-                  </pre>
-                </div>
-              )}
-
-              {selectedJob.error && (
-                <div>
-                  <p className="text-sm font-medium text-destructive mb-2">Error</p>
-                  <pre className="text-xs bg-destructive/10 text-destructive p-3 rounded-md overflow-x-auto">
-                    {selectedJob.error}
-                  </pre>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-4 text-xs text-muted-foreground">
-                <div>
-                  <p className="font-medium">Created</p>
-                  <p>{new Date(selectedJob.createdAt ?? '').toLocaleString()}</p>
-                </div>
-                {selectedJob.startedAt && (
-                  <div>
-                    <p className="font-medium">Started</p>
-                    <p>{new Date(selectedJob.startedAt ?? '').toLocaleString()}</p>
-                  </div>
-                )}
-                {selectedJob.completedAt && (
-                  <div>
-                    <p className="font-medium">Completed</p>
-                    <p>{new Date(selectedJob.completedAt ?? '').toLocaleString()}</p>
-                  </div>
-                )}
+            {selectedJob.error ? (
+              <div className="space-y-1.5">
+                <p className="text-[0.8125rem] font-medium text-[var(--ae-status-fault)]">Error</p>
+                <pre className="overflow-x-auto rounded-[var(--ae-radius-sm)] border border-[var(--ae-status-fault)] bg-[var(--ae-status-fault-soft)] p-3 font-mono text-[0.75rem] leading-5 text-[var(--ae-status-fault-soft-fg)]">
+                  {selectedJob.error}
+                </pre>
               </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+            ) : null}
+          </div>
+        ) : null}
+      </VantageModal>
     </div>
   )
 }
-

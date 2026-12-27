@@ -1,31 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ApiResponse, Role, User } from '@aelion/shared'
-import { api, getApiErrorMessage } from '@/lib/api'
-import { PanelShell, PanelToolbar, PanelBody, PanelEmpty } from '@/components/shell'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Label } from '@/components/ui/label'
-import { Input } from '@/components/ui/input'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from '@/components/ui/accordion'
-import { 
   Shield,
   ShieldCheck,
   Users,
@@ -46,20 +24,33 @@ import {
   UserPlus,
   Search,
   Check,
+  ChevronDown,
   Loader2,
   type LucideIcon,
 } from 'lucide-react'
+import { toast } from 'sonner'
+import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { getUserRoleName } from '@/lib/user-role'
-import { toast } from 'sonner'
-import { Skeleton } from '@/components/ui/skeleton'
-import { ConfirmDialog } from '@/components/dialogs/confirm-dialog'
+import {
+  ActionButton,
+  CheckboxControl,
+  ConfirmModal,
+  EmptyView,
+  Field,
+  InlineNotice,
+  Sightline,
+  SkeletonBlock,
+  SplitDetail,
+  Tag,
+  VantageModal,
+} from '@/ui'
+import { AdminPanel, AdminPanelBody, AdminPanelHeader, formatAdminError } from './admin-surface'
 
 interface RolesTabProps {
   enabled: boolean
 }
 
-// Icon mapping for permission categories (icons are stored as strings in DB)
 const categoryIcons: Record<string, LucideIcon> = {
   Server,
   Layers,
@@ -102,7 +93,8 @@ export function RolesTab({ enabled }: RolesTabProps) {
   const [selectedRole, setSelectedRole] = useState<Role | null>(null)
   const [editedPermissions, setEditedPermissions] = useState<string[]>([])
   const [hasChanges, setHasChanges] = useState(false)
-  
+  const [expandedCategories, setExpandedCategories] = useState<string[]>([])
+
   const [dialogOpen, setDialogOpen] = useState(false)
   const [dialogMode, setDialogMode] = useState<'create' | 'edit'>('create')
   const [formData, setFormData] = useState({
@@ -111,10 +103,10 @@ export function RolesTab({ enabled }: RolesTabProps) {
     color: '#6b7280',
     hierarchy: 50,
   })
-  
+
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [roleToDelete, setRoleToDelete] = useState<Role | null>(null)
-  
+
   const [assignUsersDialogOpen, setAssignUsersDialogOpen] = useState(false)
   const [roleForAssignment, setRoleForAssignment] = useState<Role | null>(null)
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([])
@@ -128,8 +120,14 @@ export function RolesTab({ enabled }: RolesTabProps) {
       return response.data.data
     },
     enabled,
-    staleTime: Infinity, // Permissions are static, no need to refetch
+    staleTime: Infinity,
   })
+
+  useEffect(() => {
+    if (permissionCategories.length > 0 && expandedCategories.length === 0) {
+      setExpandedCategories(permissionCategories.map((c) => c.slug))
+    }
+  }, [permissionCategories, expandedCategories.length])
 
   const { data: roles, isLoading: rolesLoading } = useQuery<Role[]>({
     queryKey: ['roles'],
@@ -158,7 +156,13 @@ export function RolesTab({ enabled }: RolesTabProps) {
   })
 
   const createRoleMutation = useMutation({
-    mutationFn: async (data: { name: string; description?: string; color: string; hierarchy: number; permissions: string[] }) => {
+    mutationFn: async (data: {
+      name: string
+      description?: string
+      color: string
+      hierarchy: number
+      permissions: string[]
+    }) => {
       const response = await api.post('/api/roles', data)
       return response.data
     },
@@ -170,7 +174,7 @@ export function RolesTab({ enabled }: RolesTabProps) {
       setEditedPermissions(data.data.permissions)
     },
     onError: (error: unknown) => {
-      toast.error(getApiErrorMessage(error, 'Failed to create role'))
+      toast.error(formatAdminError(error, 'Failed to create role'))
     },
   })
 
@@ -190,7 +194,7 @@ export function RolesTab({ enabled }: RolesTabProps) {
       }
     },
     onError: (error: unknown) => {
-      toast.error(getApiErrorMessage(error, 'Failed to delete role'))
+      toast.error(formatAdminError(error, 'Failed to delete role'))
     },
   })
 
@@ -228,7 +232,7 @@ export function RolesTab({ enabled }: RolesTabProps) {
       setSelectedUserIds([])
     },
     onError: (error: unknown) => {
-      toast.error(getApiErrorMessage(error, 'Failed to assign users'))
+      toast.error(formatAdminError(error, 'Failed to assign users'))
     },
   })
 
@@ -239,6 +243,7 @@ export function RolesTab({ enabled }: RolesTabProps) {
   }
 
   const handleSelectRole = (role: Role) => {
+    if (selectedRole?.id === role.id) return
     if (hasChanges) {
       setPendingDiscardRole(role)
       return
@@ -248,33 +253,36 @@ export function RolesTab({ enabled }: RolesTabProps) {
 
   const handleTogglePermission = (permissionId: string) => {
     if (!selectedRole || selectedRole.slug === 'admin') return
-    
-    setEditedPermissions((prev) => {
-      const newPerms = prev.includes(permissionId)
+
+    setEditedPermissions((prev) =>
+      prev.includes(permissionId)
         ? prev.filter((p) => p !== permissionId)
-        : [...prev, permissionId]
-      return newPerms
-    })
+        : [...prev, permissionId],
+    )
     setHasChanges(true)
   }
 
   const handleToggleCategory = (categorySlug: string) => {
     if (!selectedRole || selectedRole.slug === 'admin') return
-    
+
     const category = permissionCategories.find((c) => c.slug === categorySlug)
     if (!category) return
-    
+
     const categoryPerms = category.permissions.map((p) => p.key)
     const allChecked = categoryPerms.every((p) => editedPermissions.includes(p))
-    
-    setEditedPermissions((prev) => {
-      if (allChecked) {
-        return prev.filter((p) => !categoryPerms.includes(p))
-      } else {
-        return [...new Set([...prev, ...categoryPerms])]
-      }
-    })
+
+    setEditedPermissions((prev) =>
+      allChecked
+        ? prev.filter((p) => !categoryPerms.includes(p))
+        : [...new Set([...prev, ...categoryPerms])],
+    )
     setHasChanges(true)
+  }
+
+  const toggleCategoryExpand = (slug: string) => {
+    setExpandedCategories((prev) =>
+      prev.includes(slug) ? prev.filter((item) => item !== slug) : [...prev, slug],
+    )
   }
 
   const handleSaveChanges = () => {
@@ -294,7 +302,6 @@ export function RolesTab({ enabled }: RolesTabProps) {
     setDialogOpen(true)
   }
 
-  // Open edit dialog (for role metadata, not permissions)
   const handleOpenEditDialog = (role: Role) => {
     setDialogMode('edit')
     setFormData({
@@ -310,21 +317,29 @@ export function RolesTab({ enabled }: RolesTabProps) {
     if (dialogMode === 'create') {
       createRoleMutation.mutate({
         ...formData,
-        permissions: [], // Start with no permissions
+        permissions: [],
       })
     } else if (selectedRole) {
-      api.put(`/api/roles/${selectedRole.id}`, {
-        name: formData.name,
-        description: formData.description,
-        color: formData.color,
-        hierarchy: formData.hierarchy,
-      }).then(() => {
-        void queryClient.invalidateQueries({ queryKey: ['roles'] })
-        toast.success('Role updated successfully')
-        setDialogOpen(false)
-      }).catch((error) => {
-        toast.error(error.response?.data?.error?.message || 'Failed to update role')
-      })
+      api
+        .put(`/api/roles/${selectedRole.id}`, {
+          name: formData.name,
+          description: formData.description,
+          color: formData.color,
+          hierarchy: formData.hierarchy,
+        })
+        .then(() => {
+          void queryClient.invalidateQueries({ queryKey: ['roles'] })
+          toast.success('Role updated successfully')
+          setDialogOpen(false)
+        })
+        .catch((error: { response?: { data?: { error?: { message?: string } } } }) => {
+          const serverMsg = error?.response?.data?.error?.message
+          toast.error(
+            serverMsg
+              ? formatAdminError(new Error(serverMsg), serverMsg)
+              : formatAdminError(error, 'Failed to update role'),
+          )
+        })
     }
   }
 
@@ -342,9 +357,7 @@ export function RolesTab({ enabled }: RolesTabProps) {
 
   const handleToggleUserSelection = (userId: string) => {
     setSelectedUserIds((prev) =>
-      prev.includes(userId)
-        ? prev.filter((id) => id !== userId)
-        : [...prev, userId]
+      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId],
     )
   }
 
@@ -356,496 +369,573 @@ export function RolesTab({ enabled }: RolesTabProps) {
     })
   }
 
-  const availableUsers = allUsers?.filter((user) => {
-    if (roleUsers?.some((roleUser) => roleUser.id === user.id)) return false
-    if (userSearchQuery) {
-      const query = userSearchQuery.toLowerCase()
-      return (
-        user.username.toLowerCase().includes(query) ||
-        user.email.toLowerCase().includes(query) ||
-        (user.firstName?.toLowerCase() || '').includes(query) ||
-        (user.lastName?.toLowerCase() || '').includes(query)
-      )
-    }
-    return true
-  }) || []
+  const availableUsers =
+    allUsers?.filter((user) => {
+      if (roleUsers?.some((roleUser) => roleUser.id === user.id)) return false
+      if (userSearchQuery) {
+        const query = userSearchQuery.toLowerCase()
+        return (
+          user.username.toLowerCase().includes(query) ||
+          user.email.toLowerCase().includes(query) ||
+          (user.firstName?.toLowerCase() || '').includes(query) ||
+          (user.lastName?.toLowerCase() || '').includes(query)
+        )
+      }
+      return true
+    }) || []
 
   if (!enabled) return null
 
   if (isLoading) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-4">
         <h2 className="sr-only">Role Management</h2>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-          <PanelShell className="lg:col-span-1">
-            <PanelToolbar>
-              <Skeleton className="h-4 w-16" />
-              <Skeleton className="h-8 w-24" />
-            </PanelToolbar>
-            <PanelBody className="space-y-2">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-12 w-full" />
-              ))}
-            </PanelBody>
-          </PanelShell>
-          <PanelShell className="lg:col-span-2">
-            <PanelToolbar>
-              <Skeleton className="h-4 w-32" />
-            </PanelToolbar>
-            <PanelBody className="space-y-3">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Skeleton key={i} className="h-10 w-full" />
-              ))}
-            </PanelBody>
-          </PanelShell>
-        </div>
+        <SplitDetail
+          ratio="sidebar"
+          primary={
+            <AdminPanel>
+              <AdminPanelHeader
+                title={<SkeletonBlock className="h-4 w-16" />}
+                actions={<SkeletonBlock className="h-8 w-20" />}
+              />
+              <AdminPanelBody className="space-y-2">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <SkeletonBlock key={i} className="h-12 w-full" />
+                ))}
+              </AdminPanelBody>
+            </AdminPanel>
+          }
+          secondary={
+            <AdminPanel>
+              <AdminPanelHeader title={<SkeletonBlock className="h-4 w-32" />} />
+              <AdminPanelBody className="space-y-3">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <SkeletonBlock key={i} className="h-10 w-full" />
+                ))}
+              </AdminPanelBody>
+            </AdminPanel>
+          }
+        />
       </div>
     )
   }
 
+  const hasAssignedUsers = (roleToDelete?.userCount ?? 0) > 0
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <h2 className="sr-only">Role Management</h2>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-        <PanelShell className="lg:col-span-1">
-          <PanelToolbar>
-            <p className="text-sm font-medium">Roles</p>
-            <Button size="sm" onClick={handleOpenCreateDialog}>
-              <Plus className="h-4 w-4 mr-1.5" />
-              Create
-            </Button>
-          </PanelToolbar>
-          <PanelBody className="space-y-1.5">
-            {roles?.map((role) => (
-              <div
-                key={role.id}
-                role="button"
-                tabIndex={0}
-                className={cn(
-                  'flex items-center justify-between py-2 px-2 rounded-lg border cursor-pointer transition-colors',
-                  selectedRole?.id === role.id
-                    ? 'border-primary bg-primary/5'
-                    : 'border-transparent hover:bg-muted/50'
-                )}
-                onClick={() => handleSelectRole(role)}
-                onKeyDown={(e) => {
-                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                    e.preventDefault()
-                    handleSelectRole(role)
-                  }
-                }}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
+      <SplitDetail
+        ratio="sidebar"
+        primary={
+          <AdminPanel>
+            <AdminPanelHeader
+              title="Roles"
+              actions={
+                <ActionButton
+                  variant="primary"
+                  size="sm"
+                  leadingIcon={<Plus size={14} strokeWidth={1.5} />}
+                  onClick={handleOpenCreateDialog}
+                >
+                  Create
+                </ActionButton>
+              }
+            />
+            <AdminPanelBody className="space-y-1 p-2">
+              {roles?.map((role) => {
+                const isSelected = selectedRole?.id === role.id
+                return (
                   <div
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: role.color }}
-                  />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-sm font-medium truncate">{role.name}</span>
-                      {role.slug === 'admin' && (
-                        <Crown className="h-3.5 w-3.5 text-warning shrink-0" />
-                      )}
-                      {role.isSystem && role.slug !== 'admin' && (
-                        <Lock className="h-3 w-3 text-muted-foreground shrink-0" />
-                      )}
-                    </div>
-                    <span className="text-xs text-muted-foreground">
-                      {role.userCount || 0} users
-                    </span>
-                  </div>
-                </div>
-                <div className="flex gap-0.5 shrink-0">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      handleOpenAssignUsersDialog(role)
+                    key={role.id}
+                    role="button"
+                    tabIndex={0}
+                    data-active={isSelected ? 'true' : undefined}
+                    className={cn(
+                      'ae-status-row relative flex items-center justify-between gap-2 rounded-[var(--ae-radius-sm)] border py-2 pl-4 pr-2 cursor-pointer',
+                      'transition-[background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                      isSelected
+                        ? 'border-[var(--ae-border-control)] bg-[var(--ae-bg-elevated)]'
+                        : 'border-transparent hover:bg-[var(--ae-bg-hover)]',
+                    )}
+                    onClick={() => handleSelectRole(role)}
+                    onKeyDown={(e) => {
+                      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault()
+                        handleSelectRole(role)
+                      }
                     }}
-                    title="Assign users to role"
                   >
-                    <UserPlus className="h-3.5 w-3.5" />
-                  </Button>
-                  {!role.isSystem && (
-                    <>
-                      <Button
+                    {isSelected ? <Sightline orientation="status-line" tone="accent" /> : null}
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: role.color }}
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                            {role.name}
+                          </span>
+                          {role.slug === 'admin' ? (
+                            <Crown
+                              size={13}
+                              strokeWidth={1.5}
+                              className="shrink-0 text-[var(--ae-status-warn)]"
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                          {role.isSystem && role.slug !== 'admin' ? (
+                            <Lock
+                              size={12}
+                              strokeWidth={1.5}
+                              className="shrink-0 text-[var(--ae-text-muted)]"
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                        </div>
+                        <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                          {role.userCount || 0} users
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <ActionButton
                         variant="ghost"
                         size="icon"
                         className="h-7 w-7"
                         onClick={(e) => {
                           e.stopPropagation()
-                          handleSelectRole(role)
-                          handleOpenEditDialog(role)
+                          handleOpenAssignUsersDialog(role)
                         }}
+                        title="Assign users to role"
+                        aria-label={`Assign users to ${role.name}`}
                       >
-                        <Edit2 className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 text-destructive"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleOpenDeleteDialog(role)
-                        }}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </>
-                  )}
-                </div>
-              </div>
-            ))}
-          </PanelBody>
-        </PanelShell>
-
-        <PanelShell className="lg:col-span-2">
-          <PanelToolbar>
-            <div className="flex flex-1 items-center justify-between gap-3">
-              <p className="text-sm font-medium">
-                {selectedRole ? (
-                  <span className="flex items-center gap-2">
+                        <UserPlus size={14} strokeWidth={1.5} aria-hidden="true" />
+                      </ActionButton>
+                      {!role.isSystem ? (
+                        <>
+                          <ActionButton
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7"
+                            aria-label={`Edit ${role.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleSelectRole(role)
+                              handleOpenEditDialog(role)
+                            }}
+                          >
+                            <Edit2 size={14} strokeWidth={1.5} aria-hidden="true" />
+                          </ActionButton>
+                          <ActionButton
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 hover:text-[var(--ae-status-fault)]"
+                            aria-label={`Delete ${role.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleOpenDeleteDialog(role)
+                            }}
+                          >
+                            <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
+                          </ActionButton>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                )
+              })}
+            </AdminPanelBody>
+          </AdminPanel>
+        }
+        secondary={
+          <AdminPanel>
+            <AdminPanelHeader
+              title={
+                selectedRole ? (
+                  <span className="inline-flex items-center gap-2">
                     <span
-                      className="inline-block w-2.5 h-2.5 rounded-full"
+                      className="inline-block h-2.5 w-2.5 rounded-full"
                       style={{ backgroundColor: selectedRole.color }}
+                      aria-hidden="true"
                     />
-                    {selectedRole.name} Permissions
+                    <span>{selectedRole.name} Permissions</span>
                   </span>
                 ) : (
                   'Permissions'
-                )}
-              </p>
-              {selectedRole && hasChanges && (
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={handleResetChanges}>
-                    <RotateCcw className="h-4 w-4 mr-1" />
-                    Reset
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={handleSaveChanges}
-                    disabled={updateRoleMutation.isPending}
-                  >
-                    {updateRoleMutation.isPending ? (
-                      <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-                    ) : (
-                      <Save className="h-4 w-4 mr-1" />
-                    )}
-                    Save
-                  </Button>
-                </div>
-              )}
-            </div>
-          </PanelToolbar>
-          <PanelBody>
-            {!selectedRole ? (
-              <PanelEmpty
-                icon={Shield}
-                title="Select a role"
-                description="Choose a role from the list to manage permissions"
-              />
-            ) : selectedRole.slug === 'admin' ? (
-              <PanelEmpty
-                icon={ShieldCheck}
-                title="Admin role"
-                description="Admin role has all permissions by default and cannot be modified for security reasons."
-              />
-            ) : (
-              <Accordion type="multiple" defaultValue={permissionCategories.map((c) => c.slug)}>
-                {permissionCategories.map((category) => {
-                  const CategoryIcon = categoryIcons[category.icon] || Shield
-                  const categoryPerms = category.permissions.map((p) => p.key)
-                  const checkedCount = categoryPerms.filter((p) =>
-                    editedPermissions.includes(p)
-                  ).length
-                  const allChecked = checkedCount === categoryPerms.length
-                  const someChecked = checkedCount > 0 && !allChecked
+                )
+              }
+              actions={
+                selectedRole && hasChanges ? (
+                  <>
+                    <ActionButton
+                      variant="outline"
+                      size="sm"
+                      leadingIcon={<RotateCcw size={14} strokeWidth={1.5} />}
+                      onClick={handleResetChanges}
+                    >
+                      Reset
+                    </ActionButton>
+                    <ActionButton
+                      variant="primary"
+                      size="sm"
+                      loading={updateRoleMutation.isPending}
+                      leadingIcon={<Save size={14} strokeWidth={1.5} />}
+                      onClick={handleSaveChanges}
+                    >
+                      Save
+                    </ActionButton>
+                  </>
+                ) : undefined
+              }
+            />
+            <AdminPanelBody>
+              {!selectedRole ? (
+                <EmptyView
+                  icon={Shield}
+                  title="Select a role"
+                  description="Choose a role from the list to manage permissions"
+                  className="border-0 py-8"
+                />
+              ) : selectedRole.slug === 'admin' ? (
+                <EmptyView
+                  icon={ShieldCheck}
+                  title="Admin role"
+                  description="Admin role has all permissions by default and cannot be modified for security reasons"
+                  className="border-0 py-8"
+                />
+              ) : (
+                <div className="divide-y divide-[var(--ae-border-subtle)] rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)]">
+                  {permissionCategories.map((category) => {
+                    const CategoryIcon = categoryIcons[category.icon] || Shield
+                    const categoryPerms = category.permissions.map((p) => p.key)
+                    const checkedCount = categoryPerms.filter((p) =>
+                      editedPermissions.includes(p),
+                    ).length
+                    const allChecked = checkedCount === categoryPerms.length
+                    const someChecked = checkedCount > 0 && !allChecked
+                    const isOpen = expandedCategories.includes(category.slug)
 
-                  return (
-                    <AccordionItem key={category.slug} value={category.slug}>
-                      <div className="flex items-center gap-3 py-4">
-                        <Checkbox
-                          checked={allChecked ? true : someChecked ? 'indeterminate' : false}
-                          onCheckedChange={() => handleToggleCategory(category.slug)}
-                        />
-                        <AccordionTrigger className="hover:no-underline flex-1 py-0">
-                          <div className="flex items-center gap-3">
-                            <CategoryIcon className="h-4 w-4" />
-                            <div className="flex flex-col items-start">
-                              <span>{category.name}</span>
-                              {category.description && (
-                                <span className="text-xs text-muted-foreground font-normal">
-                                  {category.description}
-                                </span>
-                              )}
-                            </div>
-                            <Badge variant="secondary" className="ml-auto">
-                              {checkedCount}/{categoryPerms.length}
-                            </Badge>
-                          </div>
-                        </AccordionTrigger>
-                      </div>
-                      <AccordionContent>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 pl-8">
-                          {category.permissions.map((permission) => (
-                            <div
-                              key={permission.key}
-                              className="flex items-start gap-2 p-2 rounded hover:bg-muted/50"
-                            >
-                              <Checkbox
-                                id={permission.key}
-                                checked={editedPermissions.includes(permission.key)}
-                                onCheckedChange={() => handleTogglePermission(permission.key)}
+                    return (
+                      <div key={category.slug}>
+                        <div className="flex items-center gap-3 px-4 py-3">
+                          <CheckboxControl
+                            aria-label={`Toggle all ${category.name} permissions`}
+                            checked={allChecked ? true : someChecked ? 'indeterminate' : false}
+                            onCheckedChange={() => handleToggleCategory(category.slug)}
+                          />
+                          <button
+                            type="button"
+                            aria-expanded={isOpen}
+                            onClick={() => toggleCategoryExpand(category.slug)}
+                            className="flex flex-1 items-center justify-between gap-3 text-left"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <CategoryIcon
+                                size={15}
+                                strokeWidth={1.5}
+                                className="shrink-0 text-[var(--ae-text-secondary)]"
+                                aria-hidden="true"
                               />
-                              <div className="grid gap-0.5">
-                                <Label
-                                  htmlFor={permission.key}
-                                  className="font-medium cursor-pointer"
-                                >
-                                  {permission.label}
-                                </Label>
-                                <span className="text-xs text-muted-foreground">
-                                  {permission.description}
+                              <div className="min-w-0">
+                                <span className="block text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                                  {category.name}
                                 </span>
+                                {category.description ? (
+                                  <span className="block text-[0.75rem] text-[var(--ae-text-muted)]">
+                                    {category.description}
+                                  </span>
+                                ) : null}
                               </div>
                             </div>
-                          ))}
+                            <div className="flex shrink-0 items-center gap-2">
+                              <Tag tone="mono">
+                                {checkedCount}/{categoryPerms.length}
+                              </Tag>
+                              <ChevronDown
+                                size={15}
+                                strokeWidth={1.5}
+                                aria-hidden="true"
+                                className={cn(
+                                  'text-[var(--ae-text-muted)] transition-[transform] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                                  isOpen ? 'rotate-180' : undefined,
+                                )}
+                              />
+                            </div>
+                          </button>
                         </div>
-                      </AccordionContent>
-                    </AccordionItem>
-                  )
-                })}
-              </Accordion>
-            )}
-          </PanelBody>
-        </PanelShell>
-      </div>
 
-      {/* Create/Edit Role Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {dialogMode === 'create' ? 'Create New Role' : 'Edit Role'}
-            </DialogTitle>
-            <DialogDescription>
-              {dialogMode === 'create'
-                ? 'Create a custom role with specific permissions.'
-                : 'Update role name, description, and appearance.'}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="role-name">Role Name</Label>
-              <Input
-                id="role-name"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                placeholder="e.g., Moderator"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="role-description">Description</Label>
-              <Input
-                id="role-description"
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                placeholder="Brief description of this role"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Color</Label>
-              <div className="flex flex-wrap gap-2">
-                {colorOptions.map((color) => (
+                        {isOpen ? (
+                          <div className="grid grid-cols-1 gap-2 border-t border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 px-4 py-3 sm:grid-cols-2">
+                            {category.permissions.map((permission) => (
+                              <div
+                                key={permission.key}
+                                className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-2.5"
+                              >
+                                <div className="pt-0.5">
+                                  <CheckboxControl
+                                    id={permission.key}
+                                    checked={editedPermissions.includes(permission.key)}
+                                    onCheckedChange={() => handleTogglePermission(permission.key)}
+                                  />
+                                </div>
+                                <div className="min-w-0">
+                                  <label
+                                    htmlFor={permission.key}
+                                    className="cursor-pointer text-[0.8125rem] font-medium text-[var(--ae-text-primary)]"
+                                  >
+                                    {permission.label}
+                                  </label>
+                                  <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
+                                    {permission.description}
+                                  </p>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </AdminPanelBody>
+          </AdminPanel>
+        }
+      />
+
+      <VantageModal
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        size="sm"
+        title={dialogMode === 'create' ? 'Create New Role' : 'Edit Role'}
+        description={
+          dialogMode === 'create'
+            ? 'Create a custom role with explicit permission grants'
+            : 'Update role name, description, and hierarchy level'
+        }
+        footer={
+          <>
+            <ActionButton variant="outline" size="sm" onClick={() => setDialogOpen(false)}>
+              Cancel
+            </ActionButton>
+            <ActionButton
+              variant="primary"
+              size="sm"
+              loading={createRoleMutation.isPending}
+              disabled={!formData.name.trim() || createRoleMutation.isPending}
+              onClick={handleSubmitDialog}
+            >
+              {dialogMode === 'create' ? 'Create Role' : 'Save Changes'}
+            </ActionButton>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field
+            id="role-name"
+            label="Role Name"
+            value={formData.name}
+            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+            placeholder="Moderator"
+          />
+          <Field
+            id="role-description"
+            label="Description"
+            value={formData.description}
+            onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+            placeholder="Brief description of this role"
+          />
+          <div className="space-y-1.5">
+            <span className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+              Color
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {colorOptions.map((color) => {
+                const selected = formData.color === color.value
+                return (
                   <button
                     key={color.value}
                     type="button"
+                    aria-pressed={selected}
                     className={cn(
-                      'w-8 h-8 rounded-full border-2 transition-all',
-                      formData.color === color.value
-                        ? 'border-primary scale-110'
-                        : 'border-transparent hover:scale-105'
+                      'h-8 w-8 rounded-full border-2 transition-[border-color,opacity] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                      selected
+                        ? 'border-[var(--ae-text-primary)] ring-2 ring-[var(--ae-accent)] ring-offset-2 ring-offset-[var(--ae-bg-overlay)]'
+                        : 'border-transparent opacity-85 hover:opacity-100',
                     )}
                     style={{ backgroundColor: color.value }}
                     onClick={() => setFormData({ ...formData, color: color.value })}
                     title={color.label}
                   />
-                ))}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="role-hierarchy">
-                Hierarchy Level ({formData.hierarchy})
-              </Label>
-              <p className="text-xs text-muted-foreground mb-2">
-                Higher values = more powerful. Admin is always 1000.
-              </p>
-              <Input
-                id="role-hierarchy"
-                type="range"
-                min={1}
-                max={999}
-                value={formData.hierarchy}
-                onChange={(e) => setFormData({ ...formData, hierarchy: Number.parseInt(e.target.value) })}
-                className="w-full"
-              />
+                )
+              })}
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleSubmitDialog}
-              disabled={!formData.name.trim() || createRoleMutation.isPending}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="role-hierarchy"
+              className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]"
             >
-              {dialogMode === 'create' ? 'Create Role' : 'Save Changes'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete Role</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete the role &quot;{roleToDelete?.name}&quot;?
-              This action cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          {roleToDelete && (roleToDelete.userCount ?? 0) > 0 && (
-            <Alert variant="destructive">
-              <AlertDescription>
-                This role has {roleToDelete.userCount} users assigned.
-                You must reassign them to another role before deleting.
-              </AlertDescription>
-            </Alert>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => roleToDelete && deleteRoleMutation.mutate(roleToDelete.id)}
-              disabled={deleteRoleMutation.isPending || (roleToDelete?.userCount ?? 0) > 0}
-            >
-              Delete Role
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Assign Users Dialog */}
-      <Dialog open={assignUsersDialogOpen} onOpenChange={setAssignUsersDialogOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <div
-                className="w-3 h-3 rounded-full"
-                style={{ backgroundColor: roleForAssignment?.color }}
-              />
-              Assign Users to {roleForAssignment?.name}
-            </DialogTitle>
-            <DialogDescription>
-              Select users to assign to this role. Users will be moved from their current role.
-            </DialogDescription>
-          </DialogHeader>
-          
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search users..."
-              value={userSearchQuery}
-              onChange={(e) => setUserSearchQuery(e.target.value)}
-              className="pl-9"
+              Hierarchy Level ({formData.hierarchy})
+            </label>
+            <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
+              Higher values grant greater precedence; Admin is fixed at 1000
+            </p>
+            <input
+              id="role-hierarchy"
+              type="range"
+              min={1}
+              max={999}
+              value={formData.hierarchy}
+              onChange={(e) =>
+                setFormData({ ...formData, hierarchy: Number.parseInt(e.target.value, 10) })
+              }
+              className="w-full accent-[var(--ae-accent)]"
             />
           </div>
-          
-          <div className="max-h-64 overflow-y-auto space-y-1 border rounded-md p-2">
+        </div>
+      </VantageModal>
+
+      <ConfirmModal
+        open={deleteDialogOpen}
+        onOpenChange={setDeleteDialogOpen}
+        title="Delete role"
+        description={`Delete the role "${roleToDelete?.name ?? ''}"? This action cannot be undone.`}
+        confirmLabel="Delete Role"
+        destructive
+        loading={deleteRoleMutation.isPending}
+        disabled={hasAssignedUsers}
+        onConfirm={() => {
+          if (roleToDelete) {
+            deleteRoleMutation.mutate(roleToDelete.id)
+          }
+        }}
+      >
+        {roleToDelete && hasAssignedUsers ? (
+          <InlineNotice
+            tone="fault"
+            title={`This role has ${roleToDelete.userCount} users assigned`}
+            description="Reassign those users to another role before deleting"
+          />
+        ) : null}
+      </ConfirmModal>
+
+      <VantageModal
+        open={assignUsersDialogOpen}
+        onOpenChange={setAssignUsersDialogOpen}
+        size="sm"
+        title={
+          <span className="inline-flex items-center gap-2">
+            <span
+              className="h-3 w-3 rounded-full"
+              style={{ backgroundColor: roleForAssignment?.color }}
+              aria-hidden="true"
+            />
+            <span>Assign Users to {roleForAssignment?.name}</span>
+          </span>
+        }
+        description="Select users to move from their current role to this role"
+        footer={
+          <>
+            <ActionButton
+              variant="outline"
+              size="sm"
+              onClick={() => setAssignUsersDialogOpen(false)}
+            >
+              Cancel
+            </ActionButton>
+            <ActionButton
+              variant="primary"
+              size="sm"
+              loading={assignUsersMutation.isPending}
+              disabled={selectedUserIds.length === 0 || assignUsersMutation.isPending}
+              leadingIcon={<UserPlus size={14} strokeWidth={1.5} />}
+              onClick={handleSubmitUserAssignments}
+            >
+              Assign {selectedUserIds.length > 0 ? `(${selectedUserIds.length})` : ''}
+            </ActionButton>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Field
+            leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+            placeholder="Search users"
+            value={userSearchQuery}
+            onChange={(e) => setUserSearchQuery(e.target.value)}
+          />
+
+          <div className="max-h-64 space-y-1 overflow-y-auto rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 p-2">
             {usersLoading ? (
-              <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Loading users...
+              <div className="flex items-center justify-center gap-2 py-8 text-[0.8125rem] text-[var(--ae-text-muted)]">
+                <Loader2 size={15} strokeWidth={1.5} className="animate-spin" aria-hidden="true" />
+                <span>Loading users</span>
               </div>
             ) : availableUsers.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground text-sm">
-                {userSearchQuery 
+              <div className="py-8 text-center text-[0.8125rem] text-[var(--ae-text-muted)]">
+                {userSearchQuery
                   ? 'No users match your search'
                   : 'No users available to assign'}
               </div>
             ) : (
-              availableUsers.map((user) => (
-                <button
-                  type="button"
-                  key={user.id}
-                  className={cn(
-                    'flex w-full text-left items-center gap-3 p-2 rounded-md cursor-pointer transition-colors',
-                    selectedUserIds.includes(user.id)
-                      ? 'bg-primary/10 border border-primary/30'
-                      : 'hover:bg-muted/50'
-                  )}
-                  onClick={() => handleToggleUserSelection(user.id)}
-                >
-                  <div className={cn(
-                    'w-5 h-5 rounded border-2 flex items-center justify-center transition-colors',
-                    selectedUserIds.includes(user.id)
-                      ? 'bg-primary border-primary'
-                      : 'border-muted-foreground/30'
-                  )}>
-                    {selectedUserIds.includes(user.id) && (
-                      <Check className="h-3 w-3 text-primary-foreground" />
+              availableUsers.map((user) => {
+                const selected = selectedUserIds.includes(user.id)
+                return (
+                  <button
+                    type="button"
+                    key={user.id}
+                    className={cn(
+                      'flex w-full items-center gap-3 rounded-[var(--ae-radius-sm)] border p-2 text-left',
+                      'transition-[background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                      selected
+                        ? 'border-[var(--ae-border-control)] bg-[var(--ae-bg-surface)]'
+                        : 'border-transparent hover:bg-[var(--ae-bg-hover)]',
                     )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="font-medium truncate">
-                      {user.firstName && user.lastName 
-                        ? `${user.firstName} ${user.lastName}`
-                        : user.username}
-                    </div>
-                    <div className="text-xs text-muted-foreground truncate">
-                      {user.email}
-                      {getUserRoleName(user) !== 'Unknown Role' && (
-                        <span className="ml-2">• Current: {getUserRoleName(user)}</span>
+                    onClick={() => handleToggleUserSelection(user.id)}
+                  >
+                    <span
+                      className={cn(
+                        'inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[var(--ae-radius-xs)] border',
+                        selected
+                          ? 'border-[var(--ae-action-primary-bg)] bg-[var(--ae-action-primary-bg)] text-[var(--ae-action-primary-fg)]'
+                          : 'border-[var(--ae-border-control)] bg-[var(--ae-bg-elevated)]',
                       )}
+                    >
+                      {selected ? <Check size={12} strokeWidth={1.5} aria-hidden="true" /> : null}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                        {user.firstName && user.lastName
+                          ? `${user.firstName} ${user.lastName}`
+                          : user.username}
+                      </div>
+                      <div className="truncate text-[0.75rem] text-[var(--ae-text-muted)]">
+                        {user.email}
+                        {getUserRoleName(user) !== 'Unknown Role' ? (
+                          <span className="ml-2">· Current: {getUserRoleName(user)}</span>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
-                </button>
-              ))
+                  </button>
+                )
+              })
             )}
           </div>
-          
-          {selectedUserIds.length > 0 && (
-            <div className="text-sm text-muted-foreground">
-              {selectedUserIds.length} user{selectedUserIds.length !== 1 ? 's' : ''} selected
-            </div>
-          )}
-          
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAssignUsersDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleSubmitUserAssignments}
-              disabled={selectedUserIds.length === 0 || assignUsersMutation.isPending}
-            >
-              {assignUsersMutation.isPending ? (
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-              ) : (
-                <UserPlus className="h-4 w-4 mr-2" />
-              )}
-              Assign {selectedUserIds.length > 0 ? `(${selectedUserIds.length})` : ''}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
-      <ConfirmDialog
+          {selectedUserIds.length > 0 ? (
+            <p className="text-[0.8125rem] tabular-nums text-[var(--ae-text-secondary)]">
+              {selectedUserIds.length} user{selectedUserIds.length !== 1 ? 's' : ''} selected
+            </p>
+          ) : null}
+        </div>
+      </VantageModal>
+
+      <ConfirmModal
         open={!!pendingDiscardRole}
         onOpenChange={(open) => {
           if (!open) setPendingDiscardRole(null)
@@ -853,7 +943,7 @@ export function RolesTab({ enabled }: RolesTabProps) {
         title="Discard unsaved changes?"
         description="You have unsaved permission changes. Discard them and switch roles?"
         confirmLabel="Discard"
-        variant="destructive"
+        destructive
         onConfirm={() => {
           if (!pendingDiscardRole) return
           applySelectedRole(pendingDiscardRole)

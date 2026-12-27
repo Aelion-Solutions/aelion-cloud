@@ -1,53 +1,38 @@
 'use client'
 
-import { Fragment, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CalendarClock,
   ChevronDown,
   ChevronRight,
   Clock,
-  Loader2,
   Pencil,
   Play,
   Plus,
   RefreshCw,
   Trash2,
 } from 'lucide-react'
-import { PanelShell, PanelToolbar, PanelBody, PanelEmpty } from '@/components/shell'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { ConfirmDialog } from '@/components/dialogs/confirm-dialog'
-import { api, getApiErrorMessage } from '@/lib/api'
-import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { api } from '@/lib/api'
+import { formatDateTime } from '@/lib/format-date'
+import { cn } from '@/lib/utils'
+import {
+  ActionButton,
+  ConfirmModal,
+  EmptyView,
+  Field,
+  LedgerTable,
+  SelectField,
+  SkeletonBlock,
+  StatusMark,
+  SwitchControl,
+  Tag,
+  VantageModal,
+  type LedgerColumn,
+  type LedgerRowStatus,
+  type StatusTone,
+} from '@/ui'
 import type {
   ScheduleActionType,
   ScheduledTask,
@@ -55,6 +40,7 @@ import type {
   ScheduledTaskRun,
   ScheduleTargetType,
 } from '@/types/api-responses'
+import { AdminPanel, AdminPanelBody, AdminPanelHeader, formatAdminError } from './admin-surface'
 
 export const CRON_PRESETS: ReadonlyArray<{ label: string; expr: string; description: string }> = [
   { label: 'Hourly', expr: '0 * * * *', description: 'At minute 0 of every hour' },
@@ -73,6 +59,26 @@ const COMMON_TIMEZONES = [
   'Asia/Tokyo',
   'Australia/Sydney',
 ]
+
+const TARGET_TYPE_OPTIONS = [
+  { value: 'server', label: 'Server' },
+  { value: 'group', label: 'Group' },
+  { value: 'tag', label: 'Tag' },
+  { value: 'fleet', label: 'Entire fleet' },
+] as const
+
+const ACTION_OPTIONS = [
+  { value: 'graceful_restart', label: 'Graceful Restart' },
+  { value: 'console_command', label: 'Console Command' },
+  { value: 'snapshot', label: 'Snapshot' },
+  { value: 'template_rollout', label: 'Template Rollout' },
+  { value: 'plugin_update_check', label: 'Plugin Update Check' },
+] as const
+
+const ROLLOUT_MODE_OPTIONS = [
+  { value: 'gradual', label: 'Gradual (Surge and drain)' },
+  { value: 'full', label: 'Full rollout' },
+] as const
 
 export function describeCronExpression(expr: string): string {
   const trimmed = expr.trim()
@@ -100,25 +106,18 @@ function formatActionLabel(action: ScheduleActionType | string): string {
   }
 }
 
-function getRunStatusBadgeClass(status: string | null | undefined): string {
+function getRunStatusTone(status: string | null | undefined): StatusTone {
   const normalized = (status ?? '').toLowerCase()
   if (normalized === 'completed' || normalized === 'success' || normalized === 'succeeded') {
-    return 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+    return 'live'
   }
   if (normalized === 'failed' || normalized === 'error') {
-    return 'border-destructive/40 bg-destructive/15 text-destructive'
+    return 'fault'
   }
   if (normalized === 'running' || normalized === 'processing') {
-    return 'border-primary/35 bg-primary/15 text-primary'
+    return 'active'
   }
-  return 'border-border bg-muted text-muted-foreground'
-}
-
-function formatTimestamp(iso?: string | null): string {
-  if (!iso) return '-'
-  const parsed = new Date(iso)
-  if (Number.isNaN(parsed.getTime())) return iso
-  return parsed.toLocaleString()
+  return 'neutral'
 }
 
 export function formatCompactTimestamp(iso?: string | null): string {
@@ -213,7 +212,7 @@ function createEmptyScheduleForm(): ScheduleFormState {
     targetId: '',
     action: 'graceful_restart',
     countdownSeconds: '30',
-    message: 'Scheduled maintenance restart in progress.',
+    message: 'Scheduled maintenance restart in progress',
     transferGroupId: '',
     command: '',
     snapshotDescription: 'Scheduled snapshot',
@@ -272,7 +271,7 @@ interface EntityOption {
   name: string
 }
 
-function TaskRunsPanel({ taskId }: { taskId: string }) {
+function TaskRunsPanel({ taskId, taskName }: { taskId: string; taskName: string }) {
   const runsQuery = useQuery({
     queryKey: ['schedules', taskId, 'runs'],
     retry: false,
@@ -289,67 +288,91 @@ function TaskRunsPanel({ taskId }: { taskId: string }) {
     },
   })
 
-  if (runsQuery.isLoading) {
-    return (
-      <div className="space-y-1.5 p-3">
-        <Skeleton className="h-6 w-full" />
-        <Skeleton className="h-6 w-full" />
-      </div>
-    )
-  }
-
-  const runs = runsQuery.data ?? []
-  if (runs.length === 0) {
-    return (
-      <p className="px-4 py-3 text-xs text-muted-foreground">
-        No execution history recorded for this schedule yet.
-      </p>
-    )
-  }
+  const runColumns = useMemo<LedgerColumn<ScheduledTaskRun>[]>(
+    () => [
+      {
+        id: 'status',
+        header: 'Status',
+        render: (run) => (
+          <StatusMark tone={getRunStatusTone(run.status)} variant="tag" label={run.status} />
+        ),
+      },
+      {
+        id: 'started',
+        header: 'Started',
+        numeric: true,
+        render: (run) => (
+          <span
+            title={formatDateTime(run.startedAt, { includeSeconds: true })}
+            className="text-[0.75rem] text-[var(--ae-text-muted)]"
+          >
+            {formatCompactTimestamp(run.startedAt)}
+          </span>
+        ),
+      },
+      {
+        id: 'duration',
+        header: 'Duration',
+        numeric: true,
+        render: (run) => (
+          <span className="text-[0.75rem] text-[var(--ae-text-muted)]">
+            {formatRunDuration(run.durationMs)}
+          </span>
+        ),
+      },
+      {
+        id: 'output',
+        header: 'Output or error',
+        className: 'max-w-md',
+        render: (run) =>
+          run.error ? (
+            <span className="block truncate text-[0.75rem] text-[var(--ae-status-fault)]">
+              {run.error}
+            </span>
+          ) : (
+            <span className="block truncate text-[0.75rem] text-[var(--ae-text-secondary)]">
+              {run.output || '—'}
+            </span>
+          ),
+      },
+    ],
+    [],
+  )
 
   return (
-    <div className="overflow-x-auto px-4 py-3">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Status</TableHead>
-            <TableHead>Started</TableHead>
-            <TableHead className="hidden sm:table-cell">Duration</TableHead>
-            <TableHead>Output / Error</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {runs.map((run) => (
-            <TableRow key={run.id}>
-              <TableCell className="py-2 align-middle">
-                <Badge
-                  variant="outline"
-                  className={cn('text-[11px] capitalize', getRunStatusBadgeClass(run.status))}
-                >
-                  {run.status}
-                </Badge>
-              </TableCell>
-              <TableCell
-                className="py-2 align-middle text-xs text-muted-foreground tabular-nums"
-                title={formatTimestamp(run.startedAt)}
-              >
-                {formatCompactTimestamp(run.startedAt)}
-              </TableCell>
-              <TableCell className="hidden py-2 align-middle text-xs text-muted-foreground tabular-nums sm:table-cell">
-                {formatRunDuration(run.durationMs)}
-              </TableCell>
-              <TableCell className="max-w-md truncate py-2 align-middle text-xs">
-                {run.error ? (
-                  <span className="text-destructive">{run.error}</span>
-                ) : (
-                  <span className="text-muted-foreground">{run.output || '-'}</span>
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <AdminPanel>
+      <AdminPanelHeader
+        icon={Clock}
+        title={`Execution history: ${taskName}`}
+        description="Latest 25 runs for the selected schedule"
+      />
+      <AdminPanelBody className="p-0">
+        {runsQuery.isLoading ? (
+          <div className="space-y-2 p-4">
+            <SkeletonBlock className="h-7 w-full" />
+            <SkeletonBlock className="h-7 w-full" />
+          </div>
+        ) : (
+          <LedgerTable
+            rows={runsQuery.data ?? []}
+            columns={runColumns}
+            getRowKey={(run) => run.id}
+            getRowStatus={(run): LedgerRowStatus => {
+              const tone = getRunStatusTone(run.status)
+              return tone === 'neutral' ? 'muted' : tone
+            }}
+            getRowDegradedLabel={() => undefined}
+            caption={`Execution history for ${taskName}`}
+            className="rounded-none border-0"
+            emptyState={
+              <p className="px-4 py-6 text-center text-[0.8125rem] text-[var(--ae-text-muted)]">
+                No execution history recorded for this schedule yet.
+              </p>
+            }
+          />
+        )}
+      </AdminPanelBody>
+    </AdminPanel>
   )
 }
 
@@ -475,7 +498,7 @@ export function SchedulesTab({ enabled }: SchedulesTabProps) {
       void queryClient.invalidateQueries({ queryKey: ['schedules'] })
     },
     onError: (error) => {
-      toast.error(getApiErrorMessage(error, 'Failed to save schedule'))
+      toast.error(formatAdminError(error, 'Failed to save schedule'))
     },
   })
 
@@ -490,7 +513,7 @@ export function SchedulesTab({ enabled }: SchedulesTabProps) {
       void queryClient.invalidateQueries({ queryKey: ['schedules'] })
     },
     onError: (error) => {
-      toast.error(getApiErrorMessage(error, 'Failed to delete schedule'))
+      toast.error(formatAdminError(error, 'Failed to delete schedule'))
     },
   })
 
@@ -507,7 +530,7 @@ export function SchedulesTab({ enabled }: SchedulesTabProps) {
       void queryClient.invalidateQueries({ queryKey: ['schedules', taskId, 'runs'] })
     },
     onError: (error) => {
-      toast.error(getApiErrorMessage(error, 'Failed to trigger schedule'))
+      toast.error(formatAdminError(error, 'Failed to trigger schedule'))
     },
     onSettled: () => {
       setRunningTaskId(null)
@@ -569,24 +592,160 @@ export function SchedulesTab({ enabled }: SchedulesTabProps) {
     saveMutation.mutate({ id: editingTask?.id ?? null, payload })
   }
 
+  const taskColumns = useMemo<LedgerColumn<ScheduledTask>[]>(
+    () => [
+      {
+        id: 'task',
+        header: 'Task',
+        render: (task) => {
+          const isExpanded = expandedTaskId === task.id
+          return (
+            <div className="flex items-start gap-2">
+              <ActionButton
+                variant="ghost"
+                size="icon"
+                className="mt-0.5 h-6 w-6 shrink-0"
+                aria-label={`${isExpanded ? 'Hide' : 'Show'} run history for ${task.name}`}
+                aria-expanded={isExpanded}
+                onClick={() => setExpandedTaskId(isExpanded ? null : task.id)}
+              >
+                {isExpanded ? (
+                  <ChevronDown size={14} strokeWidth={1.5} aria-hidden="true" />
+                ) : (
+                  <ChevronRight size={14} strokeWidth={1.5} aria-hidden="true" />
+                )}
+              </ActionButton>
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-medium text-[var(--ae-text-primary)]">{task.name}</span>
+                  <StatusMark
+                    tone={task.enabled ? 'live' : 'neutral'}
+                    variant="tag"
+                    label={task.enabled ? 'Enabled' : 'Paused'}
+                  />
+                  {task.lastStatus ? (
+                    <StatusMark
+                      tone={getRunStatusTone(task.lastStatus)}
+                      variant="tag"
+                      label={task.lastStatus}
+                    />
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[0.75rem] text-[var(--ae-text-muted)]">
+                  <Tag tone="mono">{task.cronExpr}</Tag>
+                  <span>{task.timezone || 'UTC'}</span>
+                </div>
+                {task.lastError ? (
+                  <p
+                    className="max-w-[260px] truncate text-[0.75rem] text-[var(--ae-status-fault)]"
+                    title={task.lastError}
+                  >
+                    {task.lastError}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          )
+        },
+      },
+      {
+        id: 'target',
+        header: 'Target and action',
+        render: (task) => {
+          const targetLabel = formatScheduleTarget(task.targetType, task.targetId, targetLookup)
+          return (
+            <div className="space-y-1">
+              <Tag tone="neutral">{formatActionLabel(task.action)}</Tag>
+              <p
+                className="max-w-[200px] truncate text-[0.75rem] text-[var(--ae-text-muted)]"
+                title={targetLabel}
+              >
+                {targetLabel}
+              </p>
+            </div>
+          )
+        },
+      },
+      {
+        id: 'schedule',
+        header: 'Next / last run',
+        numeric: true,
+        render: (task) => (
+          <div className="space-y-0.5 text-[0.75rem] text-[var(--ae-text-muted)]">
+            <p title={formatDateTime(task.nextRunAt, { includeSeconds: true })}>
+              Next: {formatCompactTimestamp(task.nextRunAt)}
+            </p>
+            <p title={formatDateTime(task.lastRunAt, { includeSeconds: true })}>
+              Last: {formatCompactTimestamp(task.lastRunAt)}
+            </p>
+          </div>
+        ),
+      },
+      {
+        id: 'actions',
+        header: 'Actions',
+        align: 'right',
+        render: (task) => {
+          const isRunning = runningTaskId === task.id && runNowMutation.isPending
+          return (
+            <div className="inline-flex items-center justify-end gap-1">
+              <ActionButton
+                variant="outline"
+                size="sm"
+                aria-label="Run now"
+                title="Run now"
+                loading={isRunning}
+                disabled={runNowMutation.isPending}
+                leadingIcon={<Play size={13} strokeWidth={1.5} />}
+                onClick={() => runNowMutation.mutate(task.id)}
+              >
+                Run
+              </ActionButton>
+              <ActionButton
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                aria-label={`Edit ${task.name}`}
+                onClick={() => openEditDialog(task)}
+              >
+                <Pencil size={14} strokeWidth={1.5} aria-hidden="true" />
+              </ActionButton>
+              <ActionButton
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 hover:text-[var(--ae-status-fault)]"
+                aria-label={`Delete ${task.name}`}
+                onClick={() => setDeleteTarget(task)}
+              >
+                <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
+              </ActionButton>
+            </div>
+          )
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [expandedTaskId, runningTaskId, runNowMutation.isPending, targetLookup],
+  )
+
   if (!enabled) {
     return null
   }
 
   if (schedulesQuery.isLoading) {
     return (
-      <div className="space-y-3">
+      <div className="space-y-4">
         <h2 className="sr-only">Scheduled Tasks</h2>
-        <PanelShell>
-          <PanelToolbar>
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-8 w-28" />
-          </PanelToolbar>
-          <PanelBody className="space-y-2">
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-          </PanelBody>
-        </PanelShell>
+        <AdminPanel>
+          <AdminPanelHeader
+            title={<SkeletonBlock className="h-4 w-40" />}
+            actions={<SkeletonBlock className="h-8 w-28" />}
+          />
+          <AdminPanelBody className="space-y-2">
+            <SkeletonBlock className="h-10 w-full" />
+            <SkeletonBlock className="h-10 w-full" />
+          </AdminPanelBody>
+        </AdminPanel>
       </div>
     )
   }
@@ -595,548 +754,342 @@ export function SchedulesTab({ enabled }: SchedulesTabProps) {
   const timezoneChoices = COMMON_TIMEZONES.includes(form.timezone)
     ? COMMON_TIMEZONES
     : [form.timezone, ...COMMON_TIMEZONES]
+  const expandedTask = tasks.find((t) => t.id === expandedTaskId) ?? null
 
   return (
     <div className="space-y-4">
       <h2 className="sr-only">Scheduled Tasks</h2>
 
-      <PanelShell>
-        <PanelToolbar className="flex-wrap gap-2">
-          <div className="flex items-center gap-2">
-            <CalendarClock className="h-4 w-4 text-muted-foreground" />
-            <p className="text-sm font-medium">Scheduled Tasks &amp; Cron Jobs</p>
-            {tasks.length > 0 && (
-              <Badge variant="secondary" className="text-xs font-normal">
-                {tasks.length}
-              </Badge>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={schedulesQuery.isFetching}
-              onClick={() => void schedulesQuery.refetch()}
-            >
-              <RefreshCw
-                className={cn('mr-1.5 h-3.5 w-3.5', schedulesQuery.isFetching && 'animate-spin')}
-              />
-              Refresh
-            </Button>
-            <Button type="button" size="sm" onClick={openCreateDialog}>
-              <Plus className="mr-1.5 h-3.5 w-3.5" />
-              New Schedule
-            </Button>
-          </div>
-        </PanelToolbar>
-        <PanelBody className="p-0">
+      <AdminPanel>
+        <AdminPanelHeader
+          icon={CalendarClock}
+          title="Scheduled tasks and cron jobs"
+          badge={tasks.length > 0 ? <Tag tone="mono">{tasks.length}</Tag> : undefined}
+          actions={
+            <>
+              <ActionButton
+                variant="outline"
+                size="sm"
+                disabled={schedulesQuery.isFetching}
+                leadingIcon={
+                  <RefreshCw
+                    size={14}
+                    strokeWidth={1.5}
+                    className={cn(schedulesQuery.isFetching ? 'animate-spin' : undefined)}
+                  />
+                }
+                onClick={() => void schedulesQuery.refetch()}
+              >
+                Refresh
+              </ActionButton>
+              <ActionButton
+                variant="primary"
+                size="sm"
+                leadingIcon={<Plus size={14} strokeWidth={1.5} />}
+                onClick={openCreateDialog}
+              >
+                New Schedule
+              </ActionButton>
+            </>
+          }
+        />
+        <AdminPanelBody className="p-0">
           {schedulesQuery.isError ? (
-            <PanelEmpty
+            <EmptyView
               icon={CalendarClock}
               title="Schedules unavailable"
-              description="Unable to load scheduled tasks from the panel API."
+              description="Unable to load scheduled tasks from the panel API"
+              className="rounded-none border-0 py-8"
               action={
-                <Button variant="outline" size="sm" onClick={() => void schedulesQuery.refetch()}>
+                <ActionButton
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void schedulesQuery.refetch()}
+                >
                   Retry
-                </Button>
-              }
-            />
-          ) : tasks.length === 0 ? (
-            <PanelEmpty
-              icon={CalendarClock}
-              title="No scheduled tasks configured"
-              description="Automate graceful restarts, console commands, snapshots, rollouts, and plugin update checks."
-              action={
-                <Button size="sm" onClick={openCreateDialog}>
-                  <Plus className="mr-1.5 h-3.5 w-3.5" />
-                  Create your first schedule
-                </Button>
+                </ActionButton>
               }
             />
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-8 px-1.5"></TableHead>
-                    <TableHead className="px-2.5">Task</TableHead>
-                    <TableHead className="hidden px-2.5 2xl:table-cell">Cron &amp; Timezone</TableHead>
-                    <TableHead className="hidden px-2.5 md:table-cell">Target &amp; Action</TableHead>
-                    <TableHead className="hidden px-2.5 sm:table-cell">Last / Next Run</TableHead>
-                    <TableHead className="px-2.5 text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {tasks.map((task) => {
-                    const isExpanded = expandedTaskId === task.id
-                    const isRunning = runningTaskId === task.id && runNowMutation.isPending
-                    const targetLabel = formatScheduleTarget(
-                      task.targetType,
-                      task.targetId,
-                      targetLookup,
-                    )
-                    return (
-                      <Fragment key={task.id}>
-                        <TableRow>
-                          <TableCell className="px-1.5 align-middle">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7"
-                              aria-label={`${isExpanded ? 'Hide' : 'Show'} run history for ${task.name}`}
-                              onClick={() => setExpandedTaskId(isExpanded ? null : task.id)}
-                            >
-                              {isExpanded ? (
-                                <ChevronDown className="h-4 w-4" />
-                              ) : (
-                                <ChevronRight className="h-4 w-4" />
-                              )}
-                            </Button>
-                          </TableCell>
-                          <TableCell className="h-auto whitespace-normal px-2.5 py-2.5 align-middle">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-sm font-medium">{task.name}</span>
-                              <Badge
-                                variant="outline"
-                                className={cn(
-                                  'text-[11px]',
-                                  task.enabled
-                                    ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                                    : 'border-border bg-muted text-muted-foreground',
-                                )}
-                              >
-                                {task.enabled ? 'Enabled' : 'Paused'}
-                              </Badge>
-                              {task.lastStatus && (
-                                <Badge
-                                  variant="outline"
-                                  className={cn(
-                                    'text-[11px] capitalize',
-                                    getRunStatusBadgeClass(task.lastStatus),
-                                  )}
-                                >
-                                  {task.lastStatus}
-                                </Badge>
-                              )}
-                            </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground 2xl:hidden">
-                              <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
-                                {task.cronExpr}
-                              </code>
-                              <span>{task.timezone || 'UTC'}</span>
-                            </div>
-                            {task.lastError && (
-                              <p className="mt-0.5 max-w-[220px] truncate text-xs text-destructive" title={task.lastError}>
-                                {task.lastError}
-                              </p>
-                            )}
-                          </TableCell>
-                          <TableCell className="hidden px-2.5 align-middle 2xl:table-cell">
-                            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
-                              {task.cronExpr}
-                            </code>
-                            <p className="mt-0.5 text-[11px] text-muted-foreground">
-                              {task.timezone || 'UTC'}
-                            </p>
-                          </TableCell>
-                          <TableCell className="hidden px-2.5 align-middle md:table-cell">
-                            <div className="space-y-1">
-                              <Badge variant="outline" className="text-xs">
-                                {formatActionLabel(task.action)}
-                              </Badge>
-                              <p
-                                className="max-w-[180px] truncate text-xs text-muted-foreground"
-                                title={targetLabel}
-                              >
-                                {targetLabel}
-                              </p>
-                            </div>
-                          </TableCell>
-                          <TableCell className="hidden px-2.5 align-middle text-xs text-muted-foreground sm:table-cell">
-                            <div className="space-y-0.5 tabular-nums">
-                              <p title={formatTimestamp(task.nextRunAt)}>
-                                Next: {formatCompactTimestamp(task.nextRunAt)}
-                              </p>
-                              <p title={formatTimestamp(task.lastRunAt)}>
-                                Last: {formatCompactTimestamp(task.lastRunAt)}
-                              </p>
-                            </div>
-                          </TableCell>
-                          <TableCell className="px-2.5 align-middle text-right">
-                            <div className="flex items-center justify-end gap-1">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="h-7 px-2.5 text-xs"
-                                aria-label="Run now"
-                                title="Run now"
-                                disabled={runNowMutation.isPending}
-                                onClick={() => runNowMutation.mutate(task.id)}
-                              >
-                                {isRunning ? (
-                                  <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Play className="mr-1 h-3.5 w-3.5" />
-                                )}
-                                Run
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="h-7 w-7"
-                                aria-label={`Edit ${task.name}`}
-                                onClick={() => openEditDialog(task)}
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="h-7 w-7 text-destructive hover:text-destructive"
-                                aria-label={`Delete ${task.name}`}
-                                onClick={() => setDeleteTarget(task)}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                        {isExpanded && (
-                          <TableRow className="bg-muted/20 hover:bg-muted/20">
-                            <TableCell colSpan={6} className="p-0">
-                              <TaskRunsPanel taskId={task.id} />
-                            </TableCell>
-                          </TableRow>
-                        )}
-                      </Fragment>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </PanelBody>
-      </PanelShell>
-
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-[600px]">
-          <DialogHeader className="shrink-0">
-            <DialogTitle>{isEditing ? 'Edit Scheduled Task' : 'Create Scheduled Task'}</DialogTitle>
-            <DialogDescription>
-              Schedule automated maintenance actions on servers, groups, tags, or the entire fleet.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div className="flex-1 space-y-4 overflow-y-auto py-3 pr-2">
-              <div className="grid gap-1.5">
-                <Label htmlFor="schedule-name">Task Name</Label>
-                <Input
-                  id="schedule-name"
-                  value={form.name}
-                  placeholder="Nightly Lobby Graceful Restart"
-                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="schedule-cron">Cron Expression (5 fields)</Label>
-                    <Input
-                      id="schedule-cron"
-                      value={form.cronExpr}
-                      className="font-mono"
-                      placeholder="0 4 * * *"
-                      onChange={(e) => setForm((prev) => ({ ...prev, cronExpr: e.target.value }))}
-                    />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="schedule-timezone">Timezone</Label>
-                    <Select
-                      value={form.timezone}
-                      onValueChange={(value) => setForm((prev) => ({ ...prev, timezone: value }))}
-                    >
-                      <SelectTrigger id="schedule-timezone" className="w-full">
-                        <SelectValue placeholder="Select timezone" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {timezoneChoices.map((tz) => (
-                          <SelectItem key={tz} value={tz}>
-                            {tz}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                    <Clock className="h-3 w-3" />
-                    Presets:
-                  </span>
-                  {CRON_PRESETS.map((preset) => (
-                    <Button
-                      key={preset.expr}
-                      type="button"
-                      variant={form.cronExpr.trim() === preset.expr ? 'secondary' : 'outline'}
+            <LedgerTable
+              rows={tasks}
+              columns={taskColumns}
+              getRowKey={(task) => task.id}
+              selectedRowKey={expandedTaskId}
+              getRowStatus={(task): LedgerRowStatus => {
+                if (task.lastStatus?.toLowerCase() === 'failed') return 'fault'
+                return task.enabled ? 'live' : 'muted'
+              }}
+              getRowDegradedLabel={() => undefined}
+              caption="Scheduled tasks"
+              className="rounded-none border-0"
+              emptyState={
+                <EmptyView
+                  icon={CalendarClock}
+                  title="No scheduled tasks configured"
+                  description="Automate graceful restarts, console commands, snapshots, rollouts, and plugin update checks"
+                  className="rounded-none border-0 py-8"
+                  action={
+                    <ActionButton
+                      variant="primary"
                       size="sm"
-                      className="h-6 px-2 text-xs"
-                      onClick={() => setForm((prev) => ({ ...prev, cronExpr: preset.expr }))}
+                      leadingIcon={<Plus size={14} strokeWidth={1.5} />}
+                      onClick={openCreateDialog}
                     >
-                      {preset.label}
-                    </Button>
-                  ))}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {describeCronExpression(form.cronExpr)}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="grid gap-1.5">
-                  <Label htmlFor="schedule-target-type">Target Scope</Label>
-                  <Select
-                    value={form.targetType}
-                    onValueChange={(value) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        targetType: value as ScheduleTargetType,
-                        targetId: '',
-                      }))
-                    }
-                  >
-                    <SelectTrigger id="schedule-target-type" className="w-full">
-                      <SelectValue placeholder="Select target type" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="server">Server</SelectItem>
-                      <SelectItem value="group">Group</SelectItem>
-                      <SelectItem value="tag">Tag</SelectItem>
-                      <SelectItem value="fleet">Entire Fleet</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {form.targetType !== 'fleet' && (
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="schedule-target-id" className="capitalize">
-                      Target {form.targetType}
-                    </Label>
-                    {targetOptions.length > 0 ? (
-                      <Select
-                        value={form.targetId}
-                        onValueChange={(value) => setForm((prev) => ({ ...prev, targetId: value }))}
-                      >
-                        <SelectTrigger id="schedule-target-id" className="w-full">
-                          <SelectValue placeholder={`Select ${form.targetType}`} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {targetOptions.map((opt) => (
-                            <SelectItem key={opt.id} value={opt.id}>
-                              {opt.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <Input
-                        id="schedule-target-id"
-                        value={form.targetId}
-                        placeholder={`Enter ${form.targetType} ID`}
-                        onChange={(e) => setForm((prev) => ({ ...prev, targetId: e.target.value }))}
-                      />
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="grid gap-1.5">
-                <Label htmlFor="schedule-action">Action</Label>
-                <Select
-                  value={form.action}
-                  onValueChange={(value) =>
-                    setForm((prev) => ({ ...prev, action: value as ScheduleActionType }))
+                      Create your first schedule
+                    </ActionButton>
                   }
-                >
-                  <SelectTrigger id="schedule-action" className="w-full">
-                    <SelectValue placeholder="Select action" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="graceful_restart">Graceful Restart</SelectItem>
-                    <SelectItem value="console_command">Console Command</SelectItem>
-                    <SelectItem value="snapshot">Snapshot</SelectItem>
-                    <SelectItem value="template_rollout">Template Rollout</SelectItem>
-                    <SelectItem value="plugin_update_check">Plugin Update Check</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {form.action === 'graceful_restart' && (
-                <div className="space-y-3 rounded-md border bg-muted/20 p-3">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="grid gap-1.5">
-                      <Label htmlFor="schedule-countdown">Countdown (seconds)</Label>
-                      <Input
-                        id="schedule-countdown"
-                        type="number"
-                        min={0}
-                        max={600}
-                        value={form.countdownSeconds}
-                        onChange={(e) =>
-                          setForm((prev) => ({ ...prev, countdownSeconds: e.target.value }))
-                        }
-                      />
-                    </div>
-                    <div className="grid gap-1.5">
-                      <Label htmlFor="schedule-transfer-group">Transfer Group ID (Optional)</Label>
-                      <Input
-                        id="schedule-transfer-group"
-                        value={form.transferGroupId}
-                        placeholder="Default fallback lobby"
-                        onChange={(e) =>
-                          setForm((prev) => ({ ...prev, transferGroupId: e.target.value }))
-                        }
-                      />
-                    </div>
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="schedule-broadcast-msg">Broadcast Message (Optional)</Label>
-                    <Input
-                      id="schedule-broadcast-msg"
-                      value={form.message}
-                      placeholder="Server restarting shortly..."
-                      onChange={(e) => setForm((prev) => ({ ...prev, message: e.target.value }))}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {form.action === 'console_command' && (
-                <div className="grid gap-1.5 rounded-md border bg-muted/20 p-3">
-                  <Label htmlFor="schedule-console-cmd">Console Command</Label>
-                  <Input
-                    id="schedule-console-cmd"
-                    value={form.command}
-                    className="font-mono"
-                    placeholder="save-all"
-                    onChange={(e) => setForm((prev) => ({ ...prev, command: e.target.value }))}
-                  />
-                </div>
-              )}
-
-              {form.action === 'snapshot' && (
-                <div className="grid gap-1.5 rounded-md border bg-muted/20 p-3">
-                  <Label htmlFor="schedule-snapshot-desc">Snapshot Description (Optional)</Label>
-                  <Input
-                    id="schedule-snapshot-desc"
-                    value={form.snapshotDescription}
-                    placeholder="Automated scheduled backup"
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, snapshotDescription: e.target.value }))
-                    }
-                  />
-                </div>
-              )}
-
-              {form.action === 'template_rollout' && (
-                <div className="grid gap-1.5 rounded-md border bg-muted/20 p-3">
-                  <Label htmlFor="schedule-rollout-mode">Rollout Strategy</Label>
-                  <Select
-                    value={form.rolloutMode}
-                    onValueChange={(value) =>
-                      setForm((prev) => ({ ...prev, rolloutMode: value as 'gradual' | 'full' }))
-                    }
-                  >
-                    <SelectTrigger id="schedule-rollout-mode" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="gradual">Gradual (Surge &amp; Drain)</SelectItem>
-                      <SelectItem value="full">Full Rollout</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-
-              {form.action === 'plugin_update_check' && (
-                <div className="flex items-center justify-between rounded-md border bg-muted/20 p-3">
-                  <div>
-                    <Label htmlFor="schedule-auto-prefetch" className="cursor-pointer text-xs">
-                      Auto-prefetch updates
-                    </Label>
-                    <p className="text-xs text-muted-foreground">
-                      Download new JAR artifacts into panel cache automatically
-                    </p>
-                  </div>
-                  <Switch
-                    id="schedule-auto-prefetch"
-                    checked={form.autoPrefetch}
-                    onCheckedChange={(checked) =>
-                      setForm((prev) => ({ ...prev, autoPrefetch: checked }))
-                    }
-                  />
-                </div>
-              )}
-
-              <div className="flex items-center justify-between rounded-lg border p-3">
-                <div>
-                  <Label htmlFor="schedule-enabled" className="cursor-pointer text-sm">
-                    Schedule Enabled
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    Enable automatic execution on the configured cron cadence
-                  </p>
-                </div>
-                <Switch
-                  id="schedule-enabled"
-                  checked={form.enabled}
-                  onCheckedChange={(checked) => setForm((prev) => ({ ...prev, enabled: checked }))}
                 />
-              </div>
+              }
+            />
+          )}
+        </AdminPanelBody>
+      </AdminPanel>
 
-              {formError && (
-                <p role="alert" className="text-xs text-destructive">
-                  {formError}
-                </p>
-              )}
+      {expandedTask ? (
+        <TaskRunsPanel taskId={expandedTask.id} taskName={expandedTask.name} />
+      ) : null}
+
+      <VantageModal
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        size="lg"
+        title={isEditing ? 'Edit Scheduled Task' : 'Create Scheduled Task'}
+        description="Schedule automated maintenance actions on servers, groups, tags, or the entire fleet"
+        footer={
+          <>
+            <ActionButton variant="outline" size="sm" onClick={() => setDialogOpen(false)}>
+              Cancel
+            </ActionButton>
+            <ActionButton
+              type="submit"
+              form="schedule-task-form"
+              variant="primary"
+              size="sm"
+              loading={saveMutation.isPending}
+            >
+              {saveMutation.isPending
+                ? 'Saving'
+                : isEditing
+                  ? 'Save Schedule'
+                  : 'Create Schedule'}
+            </ActionButton>
+          </>
+        }
+      >
+        <form id="schedule-task-form" onSubmit={handleSubmit} className="space-y-4">
+          <Field
+            id="schedule-name"
+            label="Task Name"
+            value={form.name}
+            placeholder="Nightly Lobby Graceful Restart"
+            onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+          />
+
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field
+                id="schedule-cron"
+                label="Cron Expression (5 fields)"
+                value={form.cronExpr}
+                className="font-mono"
+                placeholder="0 4 * * *"
+                onChange={(e) => setForm((prev) => ({ ...prev, cronExpr: e.target.value }))}
+              />
+              <SelectField
+                id="schedule-timezone"
+                label="Timezone"
+                value={form.timezone}
+                onValueChange={(value) => setForm((prev) => ({ ...prev, timezone: value }))}
+                options={timezoneChoices.map((tz) => ({ value: tz, label: tz }))}
+              />
             </div>
 
-            <DialogFooter className="shrink-0 border-t pt-3">
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Saving...
-                  </>
-                ) : isEditing ? (
-                  'Save Schedule'
-                ) : (
-                  'Create Schedule'
-                )}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[0.75rem] text-[var(--ae-text-muted)]">
+                <Clock size={12} strokeWidth={1.5} aria-hidden="true" />
+                Presets:
+              </span>
+              {CRON_PRESETS.map((preset) => (
+                <ActionButton
+                  key={preset.expr}
+                  type="button"
+                  variant={form.cronExpr.trim() === preset.expr ? 'secondary' : 'outline'}
+                  size="sm"
+                  onClick={() => setForm((prev) => ({ ...prev, cronExpr: preset.expr }))}
+                >
+                  {preset.label}
+                </ActionButton>
+              ))}
+            </div>
+            <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
+              {describeCronExpression(form.cronExpr)}
+            </p>
+          </div>
 
-      <ConfirmDialog
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <SelectField
+              id="schedule-target-type"
+              label="Target Scope"
+              value={form.targetType}
+              onValueChange={(value) =>
+                setForm((prev) => ({
+                  ...prev,
+                  targetType: value as ScheduleTargetType,
+                  targetId: '',
+                }))
+              }
+              options={TARGET_TYPE_OPTIONS}
+            />
+
+            {form.targetType !== 'fleet' ? (
+              targetOptions.length > 0 ? (
+                <SelectField
+                  id="schedule-target-id"
+                  label={`Target ${form.targetType}`}
+                  placeholder={`Select ${form.targetType}`}
+                  value={form.targetId}
+                  onValueChange={(value) => setForm((prev) => ({ ...prev, targetId: value }))}
+                  options={targetOptions.map((opt) => ({ value: opt.id, label: opt.name }))}
+                />
+              ) : (
+                <Field
+                  id="schedule-target-id"
+                  label={`Target ${form.targetType}`}
+                  value={form.targetId}
+                  placeholder={`Enter ${form.targetType} ID`}
+                  onChange={(e) => setForm((prev) => ({ ...prev, targetId: e.target.value }))}
+                />
+              )
+            ) : null}
+          </div>
+
+          <SelectField
+            id="schedule-action"
+            label="Action"
+            value={form.action}
+            onValueChange={(value) =>
+              setForm((prev) => ({ ...prev, action: value as ScheduleActionType }))
+            }
+            options={ACTION_OPTIONS}
+          />
+
+          {form.action === 'graceful_restart' ? (
+            <div className="space-y-3 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 p-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field
+                  id="schedule-countdown"
+                  label="Countdown (seconds)"
+                  type="number"
+                  min={0}
+                  max={600}
+                  value={form.countdownSeconds}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, countdownSeconds: e.target.value }))
+                  }
+                />
+                <Field
+                  id="schedule-transfer-group"
+                  label="Transfer Group ID (Optional)"
+                  value={form.transferGroupId}
+                  placeholder="Default fallback lobby"
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, transferGroupId: e.target.value }))
+                  }
+                />
+              </div>
+              <Field
+                id="schedule-broadcast-msg"
+                label="Broadcast Message (Optional)"
+                value={form.message}
+                placeholder="Server restarting shortly"
+                onChange={(e) => setForm((prev) => ({ ...prev, message: e.target.value }))}
+              />
+            </div>
+          ) : null}
+
+          {form.action === 'console_command' ? (
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 p-3">
+              <Field
+                id="schedule-console-cmd"
+                label="Console Command"
+                value={form.command}
+                className="font-mono"
+                placeholder="save-all"
+                onChange={(e) => setForm((prev) => ({ ...prev, command: e.target.value }))}
+              />
+            </div>
+          ) : null}
+
+          {form.action === 'snapshot' ? (
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 p-3">
+              <Field
+                id="schedule-snapshot-desc"
+                label="Snapshot Description (Optional)"
+                value={form.snapshotDescription}
+                placeholder="Automated scheduled backup"
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, snapshotDescription: e.target.value }))
+                }
+              />
+            </div>
+          ) : null}
+
+          {form.action === 'template_rollout' ? (
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 p-3">
+              <SelectField
+                id="schedule-rollout-mode"
+                label="Rollout Strategy"
+                value={form.rolloutMode}
+                onValueChange={(value) =>
+                  setForm((prev) => ({ ...prev, rolloutMode: value as 'gradual' | 'full' }))
+                }
+                options={ROLLOUT_MODE_OPTIONS}
+              />
+            </div>
+          ) : null}
+
+          {form.action === 'plugin_update_check' ? (
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 p-3">
+              <SwitchControl
+                id="schedule-auto-prefetch"
+                label="Auto-prefetch updates"
+                description="Download new JAR artifacts into panel cache automatically"
+                checked={form.autoPrefetch}
+                onCheckedChange={(checked) =>
+                  setForm((prev) => ({ ...prev, autoPrefetch: checked }))
+                }
+              />
+            </div>
+          ) : null}
+
+          <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 p-3">
+            <SwitchControl
+              id="schedule-enabled"
+              label="Schedule enabled"
+              description="Enable automatic execution on the configured cron cadence"
+              checked={form.enabled}
+              onCheckedChange={(checked) => setForm((prev) => ({ ...prev, enabled: checked }))}
+            />
+          </div>
+
+          {formError ? (
+            <p role="alert" className="text-[0.75rem] font-medium text-[var(--ae-status-fault)]">
+              {formError}
+            </p>
+          ) : null}
+        </form>
+      </VantageModal>
+
+      <ConfirmModal
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null)
         }}
         title={`Delete schedule "${deleteTarget?.name ?? ''}"?`}
-        description="This removes the scheduled task and stops future automated runs."
+        description="This removes the scheduled task and stops future automated runs"
         confirmLabel="Delete"
-        variant="destructive"
+        destructive
         loading={deleteMutation.isPending}
         onConfirm={() => {
           if (!deleteTarget) return

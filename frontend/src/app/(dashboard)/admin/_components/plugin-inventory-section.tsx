@@ -3,32 +3,36 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, CheckCircle2, PackageCheck, RefreshCw } from 'lucide-react'
-import { PanelShell, PanelToolbar, PanelBody, PanelEmpty } from '@/components/shell'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { PackageCheck, RefreshCw } from 'lucide-react'
 import { api } from '@/lib/api'
+import { formatBytes } from '@/lib/format-memory'
 import { cn } from '@/lib/utils'
+import {
+  ActionButton,
+  EmptyView,
+  LedgerTable,
+  SkeletonBlock,
+  StatusMark,
+  type LedgerColumn,
+} from '@/ui'
 import type { PluginInventoryResponse } from '@/types/api-responses'
+import { AdminPanel, AdminPanelBody, AdminPanelHeader } from './admin-surface'
 
 interface PluginInventorySectionProps {
   enabled: boolean
 }
 
-function formatSize(bytes?: number): string {
-  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) return '-'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+interface FlattenedPluginRow {
+  key: string
+  serverId: string
+  serverName: string
+  filename: string
+  name?: string
+  version?: string
+  expectedVersion?: string
+  sizeBytes?: number
+  sha256?: string
+  drifted: boolean
 }
 
 export function PluginInventorySection({ enabled }: PluginInventorySectionProps) {
@@ -50,20 +54,9 @@ export function PluginInventorySection({ enabled }: PluginInventorySectionProps)
     },
   })
 
-  const flattenedRows = useMemo(() => {
+  const flattenedRows = useMemo<FlattenedPluginRow[]>(() => {
     const servers = inventoryQuery.data?.servers ?? []
-    const rows: Array<{
-      key: string
-      serverId: string
-      serverName: string
-      filename: string
-      name?: string
-      version?: string
-      expectedVersion?: string
-      sizeBytes?: number
-      sha256?: string
-      drifted: boolean
-    }> = []
+    const rows: FlattenedPluginRow[] = []
 
     for (const srv of servers) {
       for (const plugin of srv.plugins ?? []) {
@@ -94,136 +87,149 @@ export function PluginInventorySection({ enabled }: PluginInventorySectionProps)
     [driftedOnly, flattenedRows],
   )
 
+  const columns = useMemo<LedgerColumn<FlattenedPluginRow>[]>(
+    () => [
+      {
+        id: 'server',
+        header: 'Server',
+        render: (row) => (
+          <Link
+            href={`/servers/${row.serverId}`}
+            className="font-medium text-[var(--ae-accent)] hover:underline underline-offset-2"
+          >
+            {row.serverName}
+          </Link>
+        ),
+      },
+      {
+        id: 'plugin',
+        header: 'Plugin / JAR',
+        render: (row) => (
+          <div className="min-w-0">
+            <p className="font-medium text-[var(--ae-text-primary)]">
+              {row.name || row.filename}
+            </p>
+            <p className="font-mono text-[0.75rem] text-[var(--ae-text-muted)]">{row.filename}</p>
+          </div>
+        ),
+      },
+      {
+        id: 'installed',
+        header: 'Installed',
+        numeric: true,
+        render: (row) => <span>{row.version ? `v${row.version}` : 'unknown'}</span>,
+      },
+      {
+        id: 'expected',
+        header: 'Expected',
+        numeric: true,
+        render: (row) => (
+          <span className="text-[var(--ae-text-muted)]">
+            {row.expectedVersion ? `v${row.expectedVersion}` : '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'drift',
+        header: 'Drift',
+        render: (row) =>
+          row.drifted ? (
+            <StatusMark tone="warn" variant="tag" label="Drifted" />
+          ) : (
+            <StatusMark tone="live" variant="tag" label="Synced" />
+          ),
+      },
+      {
+        id: 'size',
+        header: 'Size',
+        align: 'right',
+        numeric: true,
+        render: (row) => (
+          <span className="text-[0.75rem] text-[var(--ae-text-muted)]">
+            {typeof row.sizeBytes === 'number' && row.sizeBytes > 0
+              ? formatBytes(row.sizeBytes)
+              : '—'}
+          </span>
+        ),
+      },
+    ],
+    [],
+  )
+
   return (
-    <PanelShell>
-      <PanelToolbar className="flex-wrap gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <PackageCheck className="h-4 w-4 text-muted-foreground" />
-          <p className="text-sm font-medium">Fleet JAR Drift Inventory</p>
-          {driftedCount > 0 ? (
-            <Badge
-              variant="outline"
-              className="border-amber-500/40 bg-amber-500/15 text-xs text-amber-800 dark:text-amber-300"
-            >
-              <AlertTriangle className="mr-1 h-3 w-3" />
-              {driftedCount} drifted
-            </Badge>
+    <AdminPanel>
+      <AdminPanelHeader
+        icon={PackageCheck}
+        title="Fleet JAR drift inventory"
+        badge={
+          driftedCount > 0 ? (
+            <StatusMark tone="warn" variant="tag" label={`${driftedCount} drifted`} />
           ) : flattenedRows.length > 0 ? (
-            <Badge
-              variant="outline"
-              className="border-emerald-500/35 bg-emerald-500/15 text-xs text-emerald-800 dark:text-emerald-300"
+            <StatusMark tone="live" variant="tag" label="All synced" />
+          ) : undefined
+        }
+        actions={
+          <>
+            <ActionButton
+              variant={driftedOnly ? 'primary' : 'outline'}
+              size="sm"
+              aria-pressed={driftedOnly}
+              onClick={() => setDriftedOnly((prev) => !prev)}
             >
-              <CheckCircle2 className="mr-1 h-3 w-3" />
-              All synced
-            </Badge>
-          ) : null}
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant={driftedOnly ? 'default' : 'outline'}
-            size="sm"
-            aria-pressed={driftedOnly}
-            onClick={() => setDriftedOnly((prev) => !prev)}
-          >
-            {driftedOnly ? 'Showing drifted' : 'Drifted only'}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={inventoryQuery.isFetching}
-            onClick={() => void inventoryQuery.refetch()}
-          >
-            <RefreshCw
-              className={cn('mr-1.5 h-3.5 w-3.5', inventoryQuery.isFetching && 'animate-spin')}
-            />
-            Scan
-          </Button>
-        </div>
-      </PanelToolbar>
-      <PanelBody className="p-0">
+              {driftedOnly ? 'Showing drifted' : 'Drifted only'}
+            </ActionButton>
+            <ActionButton
+              variant="outline"
+              size="sm"
+              disabled={inventoryQuery.isFetching}
+              leadingIcon={
+                <RefreshCw
+                  size={14}
+                  strokeWidth={1.5}
+                  className={cn(inventoryQuery.isFetching ? 'animate-spin' : undefined)}
+                />
+              }
+              onClick={() => void inventoryQuery.refetch()}
+            >
+              Scan
+            </ActionButton>
+          </>
+        }
+      />
+      <AdminPanelBody className="p-0">
         {inventoryQuery.isLoading ? (
           <div className="space-y-2 p-4">
-            <Skeleton className="h-8 w-full" />
-            <Skeleton className="h-8 w-full" />
+            <SkeletonBlock className="h-8 w-full" />
+            <SkeletonBlock className="h-8 w-full" />
           </div>
-        ) : visibleRows.length === 0 ? (
-          <PanelEmpty
-            icon={PackageCheck}
-            title={
-              driftedOnly
-                ? 'No drifted plugin JARs detected'
-                : 'No plugin inventory reported'
-            }
-            description={
-              driftedOnly
-                ? 'Every scanned server matches the expected plugin version.'
-                : 'Connected daemons report installed plugin JARs and version drift here.'
-            }
-            className="py-6"
-          />
         ) : (
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Server</TableHead>
-                  <TableHead>Plugin / JAR</TableHead>
-                  <TableHead>Installed</TableHead>
-                  <TableHead className="hidden sm:table-cell">Expected</TableHead>
-                  <TableHead>Drift</TableHead>
-                  <TableHead className="hidden text-right md:table-cell">Size</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visibleRows.map((row) => (
-                  <TableRow
-                    key={row.key}
-                    className={row.drifted ? 'bg-amber-500/5' : undefined}
-                  >
-                    <TableCell className="align-middle font-medium">
-                      <Link href={`/servers/${row.serverId}`} className="hover:underline">
-                        {row.serverName}
-                      </Link>
-                    </TableCell>
-                    <TableCell className="h-auto whitespace-normal py-2.5 align-middle">
-                      <p className="text-sm font-medium">{row.name || row.filename}</p>
-                      <p className="font-mono text-xs text-muted-foreground">{row.filename}</p>
-                    </TableCell>
-                    <TableCell className="align-middle font-mono text-xs">
-                      {row.version ? `v${row.version}` : 'unknown'}
-                    </TableCell>
-                    <TableCell className="hidden align-middle font-mono text-xs text-muted-foreground sm:table-cell">
-                      {row.expectedVersion ? `v${row.expectedVersion}` : '-'}
-                    </TableCell>
-                    <TableCell className="align-middle">
-                      {row.drifted ? (
-                        <Badge
-                          variant="outline"
-                          className="border-amber-500/40 bg-amber-500/15 text-xs text-amber-800 dark:text-amber-300"
-                        >
-                          Drifted
-                        </Badge>
-                      ) : (
-                        <Badge
-                          variant="outline"
-                          className="border-emerald-500/35 bg-emerald-500/15 text-xs text-emerald-800 dark:text-emerald-300"
-                        >
-                          Synced
-                        </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="hidden align-middle text-right text-xs text-muted-foreground tabular-nums md:table-cell">
-                      {formatSize(row.sizeBytes)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+          <LedgerTable
+            rows={visibleRows}
+            columns={columns}
+            getRowKey={(row) => row.key}
+            getRowStatus={(row) => (row.drifted ? 'warn' : 'live')}
+            getRowDegradedLabel={(row) => (row.drifted ? 'Drift' : undefined)}
+            caption="Fleet plugin JAR inventory"
+            className="rounded-none border-0"
+            emptyState={
+              <EmptyView
+                icon={PackageCheck}
+                title={
+                  driftedOnly
+                    ? 'No drifted plugin JARs detected'
+                    : 'No plugin inventory reported'
+                }
+                description={
+                  driftedOnly
+                    ? 'Every scanned server matches the expected plugin version'
+                    : 'Connected daemons report installed plugin JARs and version drift here'
+                }
+                className="rounded-none border-0 py-8"
+              />
+            }
+          />
         )}
-      </PanelBody>
-    </PanelShell>
+      </AdminPanelBody>
+    </AdminPanel>
   )
 }

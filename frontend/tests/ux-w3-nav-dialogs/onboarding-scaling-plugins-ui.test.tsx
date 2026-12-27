@@ -412,15 +412,16 @@ describe('Custom Plugin Providers UI (GitHub, Forgejo/Gitea, Maven/Reposilite)',
 
     renderWithProviders(<CustomSourcesSection enabled />)
 
-    expect(await screen.findByText('GH Plugin')).toBeInTheDocument()
-    expect(screen.getByText('GitHub Releases')).toBeInTheDocument()
-    expect(screen.getByText('Forgejo / Gitea')).toBeInTheDocument()
-    expect(screen.getByText('Maven / Reposilite')).toBeInTheDocument()
-    expect(screen.getByText('https://git.example.com · team/fj-plugin')).toBeInTheDocument()
-    expect(screen.getByText('https://repo.example.com/releases · com.example.mc')).toBeInTheDocument()
+    const customTable = await screen.findByRole('table', { name: 'Custom plugin sources' })
+    expect(within(customTable).getByText('GH Plugin')).toBeInTheDocument()
+    expect(within(customTable).getByText('GitHub Releases')).toBeInTheDocument()
+    expect(within(customTable).getByText('Forgejo / Gitea')).toBeInTheDocument()
+    expect(within(customTable).getByText('Maven / Reposilite')).toBeInTheDocument()
+    expect(within(customTable).getByText('https://git.example.com · team/fj-plugin')).toBeInTheDocument()
+    expect(within(customTable).getByText('https://repo.example.com/releases · com.example.mc')).toBeInTheDocument()
 
     // Prefetch enabled source
-    const ghRow = screen.getByText('GH Plugin').closest('tr')!
+    const ghRow = within(customTable).getByText('GH Plugin').closest('tr')!
     fireEvent.click(within(ghRow).getByRole('button', { name: 'Prefetch' }))
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith('/api/plugins/custom/gh-plugin/prefetch')
@@ -428,7 +429,7 @@ describe('Custom Plugin Providers UI (GitHub, Forgejo/Gitea, Maven/Reposilite)',
     })
 
     // Edit Maven source & clear saved inline token/username
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Maven Plugin' }))
+    fireEvent.click(within(customTable).getByRole('button', { name: 'Edit Maven Plugin' }))
     expect(await screen.findByText('Edit Custom Plugin Source')).toBeInTheDocument()
     fireEvent.click(screen.getByLabelText(/Clear saved inline username/i))
     fireEvent.click(screen.getByLabelText(/Clear saved inline token/i))
@@ -451,9 +452,9 @@ describe('Custom Plugin Providers UI (GitHub, Forgejo/Gitea, Maven/Reposilite)',
       expect(toastMocks.success).toHaveBeenCalledWith('Custom plugin source updated')
     })
 
-    // Delete Forgejo source via ConfirmDialog
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Forgejo Plugin' }))
-    const confirmDialog = await screen.findByRole('alertdialog')
+    // Delete Forgejo source via ConfirmModal
+    fireEvent.click(within(customTable).getByRole('button', { name: 'Delete Forgejo Plugin' }))
+    const confirmDialog = await screen.findByRole('dialog')
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete' }))
 
     await waitFor(() => {
@@ -646,7 +647,8 @@ describe('Custom Plugin Providers UI (GitHub, Forgejo/Gitea, Maven/Reposilite)',
     apiMocks.delete.mockRejectedValueOnce(new Error('delete boom'))
 
     renderWithProviders(<CustomSourcesSection enabled />)
-    const row = (await screen.findByText('Err Source')).closest('tr')!
+    const errTable = await screen.findByRole('table', { name: 'Custom plugin sources' })
+    const row = within(errTable).getByText('Err Source').closest('tr')!
 
     // Partial prefetch failure toast
     fireEvent.click(within(row).getByRole('button', { name: 'Prefetch' }))
@@ -661,8 +663,8 @@ describe('Custom Plugin Providers UI (GitHub, Forgejo/Gitea, Maven/Reposilite)',
     })
 
     // Delete error toast
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Err Source' }))
-    const dialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(errTable).getByRole('button', { name: 'Delete Err Source' }))
+    const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
     await waitFor(() => {
       expect(toastMocks.error).toHaveBeenCalledWith('Failed to delete custom plugin source')

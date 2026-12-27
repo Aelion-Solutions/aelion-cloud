@@ -106,28 +106,29 @@ describe('F1 — Admin NotificationsTab', () => {
 
     const tables = await screen.findAllByRole('table')
     const channelsTable = tables[0]!
+    const deliveriesTable = tables[1]!
     expect(within(channelsTable).getByText('Ops Discord')).toBeInTheDocument()
-    expect(screen.getByText('+1 more')).toBeInTheDocument()
-    expect(screen.getByText('HMAC')).toBeInTheDocument()
-    expect(screen.getByText('Disabled')).toBeInTheDocument()
-    expect(screen.getByText('OK · 204')).toBeInTheDocument()
-    expect(screen.getByText('Failed · 502')).toBeInTheDocument()
-    expect(screen.getByText('upstream timeout')).toBeInTheDocument()
+    expect(within(channelsTable).getByText('+1 more')).toBeInTheDocument()
+    expect(within(channelsTable).getByText('HMAC')).toBeInTheDocument()
+    expect(within(channelsTable).getByText('Disabled')).toBeInTheDocument()
+    expect(within(deliveriesTable).getByText('OK · 204')).toBeInTheDocument()
+    expect(within(deliveriesTable).getByText('Failed · 502')).toBeInTheDocument()
+    expect(within(deliveriesTable).getByText('upstream timeout')).toBeInTheDocument()
 
     // Send test (delivered)
     const ch1Row = within(channelsTable).getByText('Ops Discord').closest('tr')!
     fireEvent.click(within(ch1Row).getByRole('button', { name: /Send Test/i }))
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith('/api/notifications/channels/ch-1/test')
-      expect(screen.getByText(/Delivered \(204\)/)).toBeInTheDocument()
+      expect(within(channelsTable).getByText(/Delivered \(204\)/)).toBeInTheDocument()
     })
 
     // Send test (failed response)
     const ch2Row = within(channelsTable).getByText('Signed Webhook').closest('tr')!
     fireEvent.click(within(ch2Row).getByRole('button', { name: /Send Test/i }))
     await waitFor(() => {
-      expect(screen.getByText(/Failed \(500\)/)).toBeInTheDocument()
-      expect(screen.getByText('HTTP 500')).toBeInTheDocument()
+      expect(within(channelsTable).getByText(/Failed \(500\)/)).toBeInTheDocument()
+      expect(within(channelsTable).getByText('HTTP 500')).toBeInTheDocument()
     })
 
     // Create channel dialog + validation
@@ -171,7 +172,7 @@ describe('F1 — Admin NotificationsTab', () => {
     })
 
     // Edit existing channel & clear secret
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Signed Webhook' }))
+    fireEvent.click(within(channelsTable).getByRole('button', { name: 'Edit Signed Webhook' }))
     expect(await screen.findByText('Edit Notification Channel')).toBeInTheDocument()
     fireEvent.click(screen.getByLabelText(/Clear saved HMAC secret/i))
     fireEvent.click(screen.getByRole('button', { name: 'Save Channel' }))
@@ -183,8 +184,8 @@ describe('F1 — Admin NotificationsTab', () => {
     })
 
     // Delete channel
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Ops Discord' }))
-    const alertDialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(channelsTable).getByRole('button', { name: 'Delete Ops Discord' }))
+    const alertDialog = await screen.findByRole('dialog')
     fireEvent.click(within(alertDialog).getByRole('button', { name: 'Delete' }))
     await waitFor(() => {
       expect(apiMocks.delete).toHaveBeenCalledWith('/api/notifications/channels/ch-1')
@@ -327,19 +328,21 @@ describe('F3 — Admin SchedulesTab', () => {
 
     renderWithProviders(<SchedulesTab enabled />, { queryClient: createFastQueryClient() })
 
-    expect(await screen.findByText('Nightly Lobby Restart')).toBeInTheDocument()
-    expect(screen.getByText('Graceful Restart')).toBeInTheDocument()
-    expect(screen.getByText('Node disconnected')).toBeInTheDocument()
-    expect(await screen.findByText('Group: Lobby Pool')).toBeInTheDocument()
+    const tasksTable = await screen.findByRole('table', { name: 'Scheduled tasks' })
+    expect(within(tasksTable).getByText('Nightly Lobby Restart')).toBeInTheDocument()
+    expect(within(tasksTable).getByText('Graceful Restart')).toBeInTheDocument()
+    expect(within(tasksTable).getByText('Node disconnected')).toBeInTheDocument()
+    expect(await within(tasksTable).findByText('Group: Lobby Pool')).toBeInTheDocument()
 
     // Expand run history
-    fireEvent.click(screen.getByRole('button', { name: 'Show run history for Nightly Lobby Restart' }))
-    expect(await screen.findByText('Restarted 2 servers')).toBeInTheDocument()
-    expect(screen.getByText('1.2s')).toBeInTheDocument()
-    expect(screen.getByText('Timeout draining')).toBeInTheDocument()
+    fireEvent.click(within(tasksTable).getByRole('button', { name: 'Show run history for Nightly Lobby Restart' }))
+    const runsTable = await screen.findByRole('table', { name: /Execution history for Nightly Lobby Restart/i })
+    expect(await within(runsTable).findByText('Restarted 2 servers')).toBeInTheDocument()
+    expect(within(runsTable).getByText('1.2s')).toBeInTheDocument()
+    expect(within(runsTable).getByText('Timeout draining')).toBeInTheDocument()
 
     // Trigger Run Now
-    const row1 = screen.getByText('Nightly Lobby Restart').closest('tr')!
+    const row1 = within(tasksTable).getByText('Nightly Lobby Restart').closest('tr')!
     fireEvent.click(within(row1).getByRole('button', { name: /Run Now/i }))
     await waitFor(() => {
       expect(apiMocks.post).toHaveBeenCalledWith('/api/schedules/task-1/run')
@@ -361,7 +364,7 @@ describe('F3 — Admin SchedulesTab', () => {
 
     // Edit existing fleet task (Save All) to exercise console_command + PATCH
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Save All' }))
+    fireEvent.click(within(tasksTable).getByRole('button', { name: 'Edit Save All' }))
     expect(await screen.findByText('Edit Scheduled Task')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Console Command'), { target: { value: 'save-all flush' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save Schedule' }))
@@ -378,8 +381,8 @@ describe('F3 — Admin SchedulesTab', () => {
     })
 
     // Delete schedule
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Nightly Lobby Restart' }))
-    const confirmDialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(tasksTable).getByRole('button', { name: 'Delete Nightly Lobby Restart' }))
+    const confirmDialog = await screen.findByRole('dialog')
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete' }))
     await waitFor(() => {
       expect(apiMocks.delete).toHaveBeenCalledWith('/api/schedules/task-1')
@@ -433,19 +436,20 @@ describe('F3 — Admin SchedulesTab', () => {
 
     renderWithProviders(<SchedulesTab enabled />, { queryClient: createFastQueryClient() })
 
-    expect(await screen.findByText('Daily Snapshot')).toBeInTheDocument()
-    expect(screen.getByText('Snapshot')).toBeInTheDocument()
-    expect(screen.getByText('Template Rollout')).toBeInTheDocument()
-    expect(screen.getByText('Plugin Update Check')).toBeInTheDocument()
+    const tasksTable = await screen.findByRole('table', { name: 'Scheduled tasks' })
+    expect(within(tasksTable).getByText('Daily Snapshot')).toBeInTheDocument()
+    expect(within(tasksTable).getByText('Snapshot')).toBeInTheDocument()
+    expect(within(tasksTable).getByText('Template Rollout')).toBeInTheDocument()
+    expect(within(tasksTable).getByText('Plugin Update Check')).toBeInTheDocument()
 
     // Empty run history message
-    fireEvent.click(screen.getByRole('button', { name: 'Show run history for Daily Snapshot' }))
+    fireEvent.click(within(tasksTable).getByRole('button', { name: 'Show run history for Daily Snapshot' }))
     expect(
       await screen.findByText('No execution history recorded for this schedule yet.'),
     ).toBeInTheDocument()
 
     // Edit each of the 3 action types to exercise their payload editors & builders
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Daily Snapshot' }))
+    fireEvent.click(within(tasksTable).getByRole('button', { name: 'Edit Daily Snapshot' }))
     fireEvent.change(screen.getByLabelText(/Snapshot Description/i), {
       target: { value: 'Updated backup' },
     })
@@ -457,7 +461,7 @@ describe('F3 — Admin SchedulesTab', () => {
       )
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Weekly Rollout' }))
+    fireEvent.click(within(tasksTable).getByRole('button', { name: 'Edit Weekly Rollout' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save Schedule' }))
     await waitFor(() => {
       expect(apiMocks.patch).toHaveBeenCalledWith(
@@ -466,7 +470,7 @@ describe('F3 — Admin SchedulesTab', () => {
       )
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Plugin Check' }))
+    fireEvent.click(within(tasksTable).getByRole('button', { name: 'Edit Plugin Check' }))
     fireEvent.click(screen.getByLabelText(/Auto-prefetch updates/i))
     fireEvent.click(screen.getByRole('button', { name: 'Save Schedule' }))
     await waitFor(() => {

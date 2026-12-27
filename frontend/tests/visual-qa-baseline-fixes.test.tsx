@@ -240,13 +240,20 @@ describe('Visual QA baseline & Wave 3 frontend fixes', () => {
 
     renderWithProviders(<JobsTab enabled />, { queryClient: createFastQueryClient() })
 
-    const processingBadge = await screen.findByText('processing')
-    expect(processingBadge.className).toContain('bg-primary/15')
-    expect(processingBadge.className).toContain('text-primary')
+    const jobsTable = await screen.findByRole('table', { name: /Background jobs/i })
+    const processingMark = within(jobsTable)
+      .getByText('processing')
+      .closest('[data-slot="status-mark"]')!
+    expect(processingMark).toHaveAttribute('data-tone', 'active')
+    expect(processingMark.className).toContain('bg-[var(--ae-status-active-soft)]')
+    expect(processingMark.className).toContain('text-[var(--ae-status-active-soft-fg)]')
 
-    const completedBadge = screen.getByText('completed')
-    expect(completedBadge.className).toContain('bg-success/15')
-    expect(completedBadge.className).toContain('text-success')
+    const completedMark = within(jobsTable)
+      .getByText('completed')
+      .closest('[data-slot="status-mark"]')!
+    expect(completedMark).toHaveAttribute('data-tone', 'live')
+    expect(completedMark.className).toContain('bg-[var(--ae-status-live-soft)]')
+    expect(completedMark.className).toContain('text-[var(--ae-status-live-soft-fg)]')
   })
 
   it('P1-12: UsersPage uses high-contrast theme-aware classes for Operator yellow role badge', async () => {
@@ -328,7 +335,7 @@ describe('Visual QA baseline & Wave 3 frontend fixes', () => {
     )
 
     expect(await screen.findByText('Registration Settings')).toBeInTheDocument()
-    expect(screen.getByText('Orphan Server Cleanup')).toBeInTheDocument()
+    expect(screen.getByText('Orphan server cleanup')).toBeInTheDocument()
   })
 
   it('P2-10: ActivityTab displays username and human-formatted details instead of raw JSON', async () => {

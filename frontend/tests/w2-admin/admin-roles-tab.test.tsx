@@ -177,7 +177,7 @@ describe('Admin RolesTab', () => {
     })
 
     // Edit Moderator metadata
-    const modRow = screen.getByText('Moderator').closest('div.flex.items-center.justify-between')!
+    const modRow = screen.getByText('Moderator').closest('[role="button"]')!
     const modButtons = modRow.querySelectorAll('button')
     fireEvent.click(modButtons[1]!) // Edit button
     expect(await screen.findByText('Edit Role')).toBeInTheDocument()
@@ -194,7 +194,7 @@ describe('Admin RolesTab', () => {
     })
 
     // Delete Operator -> blocked because userCount > 0
-    const busyRow = screen.getByText('Operator').closest('div.flex.items-center.justify-between')!
+    const busyRow = screen.getByText('Operator').closest('[role="button"]')!
     fireEvent.click(busyRow.querySelectorAll('button')[2]!)
     expect(await screen.findByText(/This role has 2 users assigned/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Delete Role' })).toBeDisabled()
@@ -216,7 +216,7 @@ describe('Admin RolesTab', () => {
     expect(await screen.findByText('Alice Smith')).toBeInTheDocument()
     expect(screen.queryByText('bob@example.com')).not.toBeInTheDocument()
 
-    const userSearch = screen.getByPlaceholderText('Search users...')
+    const userSearch = screen.getByPlaceholderText('Search users')
     fireEvent.change(userSearch, { target: { value: 'nomatch' } })
     expect(screen.getByText('No users match your search')).toBeInTheDocument()
     fireEvent.change(userSearch, { target: { value: 'alice' } })

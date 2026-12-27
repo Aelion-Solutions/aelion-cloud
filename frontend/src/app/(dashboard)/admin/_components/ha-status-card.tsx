@@ -1,12 +1,39 @@
 'use client'
 
-import { CheckCircle2, Lock, Server, ShieldCheck } from 'lucide-react'
-import { PanelBody, PanelShell, PanelToolbar } from '@/components/shell'
-import { DetailGrid, DetailItem } from '@/components/overview'
-import { Badge } from '@/components/ui/badge'
-import { Separator } from '@/components/ui/separator'
-import { Skeleton } from '@/components/ui/skeleton'
+import { Lock, ShieldCheck } from 'lucide-react'
+import { Divider, KeyValueRow, SkeletonBlock, StatusMark, Tag } from '@/ui'
 import type { SystemHaStatus } from '@/types/api-responses'
+import { AdminPanel, AdminPanelBody, AdminPanelHeader } from './admin-surface'
+
+const HA_LOCK_LABELS: Record<string, string> = {
+  autoscaler: 'Auto-scaler',
+  reconciliation: 'Reconciliation',
+  schedules: 'Schedules',
+  'plugin-update-checker': 'Plugin updates',
+  'metrics-collector': 'Metrics collector',
+  'backup-scheduler': 'Backup scheduler',
+  'console-log-pruner': 'Log pruner',
+}
+
+export function humanizeHaLockName(lockName: string): string {
+  const key = lockName.trim().toLowerCase()
+  if (HA_LOCK_LABELS[key]) {
+    return HA_LOCK_LABELS[key]
+  }
+  const words = lockName
+    .trim()
+    .replace(/[_-]+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+  if (words.length === 0) return lockName
+  return words
+    .map((word, index) =>
+      index === 0
+        ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+        : word.toLowerCase(),
+    )
+    .join(' ')
+}
 
 export interface HighAvailabilityCardProps {
   ha: SystemHaStatus | null | undefined
@@ -23,101 +50,94 @@ export function HighAvailabilityCard({
   const isMultiPanel = Boolean(ha?.enabled)
 
   return (
-    <PanelShell className={isBackendOffline ? 'opacity-60' : ''}>
-      <PanelToolbar className="flex-wrap gap-2">
-        <p className="flex items-center gap-2 text-sm font-medium">
-          <ShieldCheck className="h-4 w-4" />
-          High Availability &amp; Leader Locks
-        </p>
-        {!isLoading ? (
-          isMultiPanel ? (
-            <Badge
-              variant="outline"
-              className="border-emerald-500/35 bg-emerald-500/15 text-xs text-emerald-800 dark:text-emerald-300"
-            >
-              <CheckCircle2 className="mr-1 h-3 w-3" />
-              Multi-Panel HA
-            </Badge>
-          ) : (
-            <Badge variant="secondary" className="text-xs">
-              <Server className="mr-1 h-3 w-3" />
-              Single-Node
-            </Badge>
-          )
-        ) : null}
-      </PanelToolbar>
+    <AdminPanel muted={isBackendOffline}>
+      <AdminPanelHeader
+        icon={ShieldCheck}
+        title="High availability and leader locks"
+        actions={
+          !isLoading ? (
+            isMultiPanel ? (
+              <StatusMark tone="live" variant="tag" label="Multi-Panel HA" />
+            ) : (
+              <Tag tone="neutral">Single-Node</Tag>
+            )
+          ) : null
+        }
+      />
 
-      <PanelBody className="space-y-3">
+      <AdminPanelBody className="space-y-3">
         {isLoading ? (
           <div className="space-y-2.5">
-            <Skeleton className="h-4 w-48" />
-            <Skeleton className="h-6 w-full" />
+            <SkeletonBlock className="h-4 w-48" />
+            <SkeletonBlock className="h-6 w-full" />
           </div>
         ) : !isMultiPanel ? (
           <div className="space-y-2">
-            <p className="text-sm text-muted-foreground">
-              Running in single-node mode. Connect multiple panel replicas to a shared Redis
-              instance to enable distributed leader election for singleton background loops.
+            <p className="text-[0.875rem] leading-5 text-[var(--ae-text-secondary)]">
+              Running in single-node mode — connect multiple panel replicas to a shared Redis
+              instance to enable distributed leader election for singleton background loops
             </p>
             {ha?.instanceId ? (
-              <DetailGrid className="grid-cols-1 sm:grid-cols-2">
-                <DetailItem
+              <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 px-3">
+                <KeyValueRow
                   label="Instance ID"
                   value={ha.instanceId}
                   mono
-                  copyable={ha.instanceId}
+                  copyValue={ha.instanceId}
                 />
-                <DetailItem label="Lock coordination" value="Local (always leader)" />
-              </DetailGrid>
+                <KeyValueRow label="Lock coordination" value="Local (always leader)" />
+              </div>
             ) : null}
           </div>
         ) : (
           <div className="space-y-3">
-            <DetailGrid className="grid-cols-1 sm:grid-cols-2">
-              <DetailItem
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 px-3">
+              <KeyValueRow
                 label="Instance ID"
-                value={ha?.instanceId || '-'}
+                value={ha?.instanceId || '—'}
                 mono
-                copyable={ha?.instanceId || undefined}
+                copyValue={ha?.instanceId || undefined}
               />
-              <DetailItem
-                label="Owned Leader Locks"
+              <KeyValueRow
+                label="Owned leader locks"
                 value={
                   activeLocks.length > 0
                     ? `${activeLocks.length} active ${activeLocks.length === 1 ? 'lock' : 'locks'}`
                     : 'Standby (0 locks held)'
                 }
               />
-            </DetailGrid>
+            </div>
 
-            <Separator />
+            <Divider />
 
-            <div className="space-y-1.5">
-              <p className="text-xs font-medium text-muted-foreground">
+            <div className="space-y-2">
+              <p className="text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
                 Active lease ownership on this replica
               </p>
               {activeLocks.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  Another panel replica currently holds the singleton loop leases.
+                <p className="text-[0.8125rem] text-[var(--ae-text-muted)]">
+                  Another panel replica currently holds the singleton loop leases
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-1.5">
-                  {activeLocks.map((lockName) => (
-                    <Badge
-                      key={lockName}
-                      variant="outline"
-                      className="gap-1 border-emerald-500/35 bg-emerald-500/10 font-mono text-[11px] text-emerald-900 dark:text-emerald-200"
-                    >
-                      <Lock className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                      <span>{lockName}</span>
-                    </Badge>
-                  ))}
+                  {activeLocks.map((lockName) => {
+                    const displayLabel = humanizeHaLockName(lockName)
+                    return (
+                      <Tag key={lockName} tone="live" title={lockName}>
+                        <Lock size={12} strokeWidth={1.5} aria-hidden="true" />
+                        <span>{displayLabel}</span>
+                        {displayLabel !== lockName ? (
+                          <span className="sr-only">{lockName}</span>
+                        ) : null}
+                      </Tag>
+                    )
+                  })}
                 </div>
               )}
             </div>
           </div>
         )}
-      </PanelBody>
-    </PanelShell>
+      </AdminPanelBody>
+    </AdminPanel>
   )
 }

@@ -3,15 +3,7 @@
 import { useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { toast } from 'sonner'
-import { Label } from '@/components/ui/label'
-import { Button } from '@/components/ui/button'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { ActionButton, SelectField } from '@/ui'
 import {
   REGISTRATION_SNIPPET_OPTIONS,
   buildRegistrationSnippet,
@@ -46,42 +38,36 @@ export function RegistrationTokenPicker({
   }
 
   return (
-    <div className="min-w-0 space-y-2">
-      <Label htmlFor="registration-snippet-format">Copy as</Label>
-      <Select
+    <div className="min-w-0 space-y-2.5">
+      <SelectField
+        id="registration-snippet-format"
+        label="Copy as"
         value={format}
         onValueChange={(value) => setFormat(value as RegistrationSnippetFormat)}
-      >
-        <SelectTrigger id="registration-snippet-format" className="w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {REGISTRATION_SNIPPET_OPTIONS.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        options={REGISTRATION_SNIPPET_OPTIONS.map((option) => ({
+          value: option.value,
+          label: option.label,
+        }))}
+      />
 
       <div className="relative min-w-0">
-        <pre className="max-h-48 overflow-x-auto overflow-y-auto rounded-lg bg-muted p-3 pr-12 font-mono text-xs whitespace-pre">
+        <pre className="max-h-48 overflow-x-auto overflow-y-auto rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-console)] p-3 pr-12 font-mono text-[0.8125rem] leading-5 text-[var(--ae-console-text)] whitespace-pre">
           <code>{snippet}</code>
         </pre>
-        <Button
+        <ActionButton
           type="button"
           variant="ghost"
           size="icon"
-          className="absolute top-2 right-2 h-7 w-7"
-          onClick={copy}
+          className="absolute top-2 right-2 h-7 w-7 text-[var(--ae-console-muted)] hover:bg-[var(--ae-bg-elevated)] hover:text-[var(--ae-console-text)]"
+          onClick={() => void copy()}
           aria-label="Copy to clipboard"
         >
           {copied ? (
-            <Check className="h-4 w-4 text-success" />
+            <Check size={15} strokeWidth={1.5} className="text-[var(--ae-status-live)]" aria-hidden="true" />
           ) : (
-            <Copy className="h-4 w-4" />
+            <Copy size={15} strokeWidth={1.5} aria-hidden="true" />
           )}
-        </Button>
+        </ActionButton>
       </div>
     </div>
   )

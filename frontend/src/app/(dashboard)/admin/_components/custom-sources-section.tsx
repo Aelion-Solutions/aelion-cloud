@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   GitBranch,
@@ -9,38 +9,26 @@ import {
   Plus,
   RefreshCw,
   Trash2,
-  Loader2,
   KeyRound,
   RotateCcw,
   X,
 } from 'lucide-react'
-import { PanelShell, PanelToolbar, PanelBody, PanelEmpty } from '@/components/shell'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { ConfirmDialog } from '@/components/dialogs/confirm-dialog'
-import { api, getApiErrorMessage } from '@/lib/api'
-import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { api } from '@/lib/api'
+import { cn } from '@/lib/utils'
+import {
+  ActionButton,
+  CheckboxControl,
+  ConfirmModal,
+  EmptyView,
+  Field,
+  LedgerTable,
+  SwitchControl,
+  Tag,
+  VantageModal,
+  type LedgerColumn,
+  type TagTone,
+} from '@/ui'
 import {
   PluginScopeFields,
   draftToScope,
@@ -48,6 +36,7 @@ import {
   scopeToDraft,
   type PluginScopeDraft,
 } from './plugin-scope-dialog'
+import { AdminPanel, AdminPanelBody, AdminPanelHeader, formatAdminError } from './admin-surface'
 import type { PluginScope } from '@/types/api-responses'
 
 export type CustomPluginProvider = 'github' | 'forgejo' | 'maven'
@@ -140,19 +129,19 @@ export const PROVIDER_OPTIONS: ReadonlyArray<{
     id: 'github',
     label: 'GitHub Releases',
     shortLabel: 'GitHub',
-    description: 'Download release JARs from a public or private GitHub repository.',
+    description: 'Download release JARs from a public or private GitHub repository',
   },
   {
     id: 'forgejo',
     label: 'Forgejo / Gitea',
     shortLabel: 'Forgejo / Gitea',
-    description: 'Download release JARs from a self-hosted Forgejo or Gitea instance.',
+    description: 'Download release JARs from a self-hosted Forgejo or Gitea instance',
   },
   {
     id: 'maven',
     label: 'Maven / Reposilite',
     shortLabel: 'Maven / Reposilite',
-    description: 'Resolve versioned JARs from maven-metadata.xml on Reposilite or Maven.',
+    description: 'Resolve versioned JARs from maven-metadata.xml on Reposilite or Maven',
   },
 ]
 
@@ -166,15 +155,11 @@ export function getProviderLabel(provider?: string): string {
   return PROVIDER_OPTIONS.find((opt) => opt.id === normalized)?.label ?? 'GitHub Releases'
 }
 
-function getProviderBadgeClass(provider?: string): string {
+function getProviderTone(provider?: string): TagTone {
   const normalized = normalizeProvider(provider)
-  if (normalized === 'forgejo') {
-    return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-  }
-  if (normalized === 'maven') {
-    return 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-  }
-  return 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300'
+  if (normalized === 'forgejo') return 'live'
+  if (normalized === 'maven') return 'warn'
+  return 'active'
 }
 
 function isAsciiAlphaNum(code: number): boolean {
@@ -416,12 +401,12 @@ function formatSourceLocation(source: CustomPluginSourceView): string {
   const provider = normalizeProvider(source.provider)
   if (provider === 'forgejo') {
     const repo = source.repo || source.githubRepo || ''
-    return [source.baseUrl, repo].filter(Boolean).join(' · ') || '-'
+    return [source.baseUrl, repo].filter(Boolean).join(' · ') || '—'
   }
   if (provider === 'maven') {
-    return [source.mavenRepoUrl, source.groupId].filter(Boolean).join(' · ') || '-'
+    return [source.mavenRepoUrl, source.groupId].filter(Boolean).join(' · ') || '—'
   }
-  return source.githubRepo || '-'
+  return source.githubRepo || '—'
 }
 
 interface CustomSourcesSectionProps {
@@ -478,7 +463,7 @@ export function CustomSourcesSection({ enabled }: CustomSourcesSectionProps) {
       void queryClient.invalidateQueries({ queryKey: ['plugins', 'custom'] })
     },
     onError: (error) => {
-      toast.error(getApiErrorMessage(error, 'Failed to save custom plugin source'))
+      toast.error(formatAdminError(error, 'Failed to save custom plugin source'))
     },
   })
 
@@ -492,7 +477,7 @@ export function CustomSourcesSection({ enabled }: CustomSourcesSectionProps) {
       void queryClient.invalidateQueries({ queryKey: ['plugins', 'custom'] })
     },
     onError: (error) => {
-      toast.error(getApiErrorMessage(error, 'Failed to delete custom plugin source'))
+      toast.error(formatAdminError(error, 'Failed to delete custom plugin source'))
     },
   })
 
@@ -509,16 +494,14 @@ export function CustomSourcesSection({ enabled }: CustomSourcesSectionProps) {
       const results = data?.results ?? []
       const failed = results.filter((r) => !r.success)
       if (failed.length > 0) {
-        toast.error(
-          failed[0]?.error || `Prefetch completed with ${failed.length} failure(s)`,
-        )
+        toast.error(failed[0]?.error || `Prefetch completed with ${failed.length} failure(s)`)
       } else {
         toast.success('Custom plugin artifacts prefetched')
       }
       void queryClient.invalidateQueries({ queryKey: ['plugins', 'custom'] })
     },
     onError: (error) => {
-      toast.error(getApiErrorMessage(error, 'Failed to prefetch custom plugin'))
+      toast.error(formatAdminError(error, 'Failed to prefetch custom plugin'))
     },
     onSettled: () => {
       setPrefetchingId(null)
@@ -546,7 +529,7 @@ export function CustomSourcesSection({ enabled }: CustomSourcesSectionProps) {
       void queryClient.invalidateQueries({ queryKey: ['plugins', 'inventory'] })
     },
     onError: (error) => {
-      toast.error(getApiErrorMessage(error, 'Failed to roll back custom plugin'))
+      toast.error(formatAdminError(error, 'Failed to roll back custom plugin'))
     },
   })
 
@@ -605,518 +588,492 @@ export function CustomSourcesSection({ enabled }: CustomSourcesSectionProps) {
   const selectedProviderMeta =
     PROVIDER_OPTIONS.find((opt) => opt.id === form.provider) ?? PROVIDER_OPTIONS[0]!
 
+  const columns = useMemo<LedgerColumn<CustomPluginSourceView>[]>(
+    () => [
+      {
+        id: 'source',
+        header: 'Source',
+        render: (src) => (
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-medium text-[var(--ae-text-primary)]">
+                {src.displayName || src.id}
+              </span>
+              {!src.enabled ? <Tag tone="neutral">Disabled</Tag> : null}
+              <Tag tone="neutral">
+                {formatPluginScopeSummary(
+                  src.scope ?? { mode: src.autoInstall ? 'global' : 'manual' },
+                )}
+              </Tag>
+            </div>
+            <p className="font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
+              {src.id}
+              {src.softwares && src.softwares.length > 0 ? ` · ${src.softwares.join(', ')}` : ''}
+            </p>
+          </div>
+        ),
+      },
+      {
+        id: 'provider',
+        header: 'Provider',
+        render: (src) => {
+          const provider = normalizeProvider(src.provider)
+          return <Tag tone={getProviderTone(provider)}>{getProviderLabel(provider)}</Tag>
+        },
+      },
+      {
+        id: 'location',
+        header: 'Repository / endpoint',
+        className: 'max-w-[260px]',
+        render: (src) => (
+          <span className="block truncate font-mono text-[0.75rem] text-[var(--ae-text-secondary)]">
+            {formatSourceLocation(src)}
+          </span>
+        ),
+      },
+      {
+        id: 'version',
+        header: 'Version and auth',
+        render: (src) => (
+          <div className="space-y-0.5 text-[0.75rem] text-[var(--ae-text-muted)]">
+            <p className="font-mono">{src.pinnedVersion ? `v${src.pinnedVersion}` : 'latest'}</p>
+            {(src.tokenConfigured || src.tokenEnv || src.usernameConfigured || src.usernameEnv) ? (
+              <p className="inline-flex items-center gap-1">
+                <KeyRound size={12} strokeWidth={1.5} aria-hidden="true" />
+                <span>
+                  {src.tokenEnv || (src.tokenConfigured ? 'Token configured' : 'Auth configured')}
+                </span>
+              </p>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        id: 'actions',
+        header: 'Actions',
+        align: 'right',
+        render: (src) => {
+          const isPrefetching = prefetchingId === src.id && prefetchMutation.isPending
+          return (
+            <div className="inline-flex items-center justify-end gap-1">
+              <ActionButton
+                variant="outline"
+                size="sm"
+                disabled={!src.enabled || prefetchMutation.isPending}
+                onClick={() => prefetchMutation.mutate(src.id)}
+              >
+                {isPrefetching ? (
+                  <RefreshCw size={13} strokeWidth={1.5} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  'Prefetch'
+                )}
+              </ActionButton>
+              <ActionButton
+                variant="outline"
+                size="icon"
+                className="h-7 w-7"
+                disabled={!src.enabled || rollbackMutation.isPending}
+                aria-label={`Rollback ${src.displayName || src.id}`}
+                onClick={() => {
+                  setRollbackTarget(src)
+                  setRollbackRolloutGroups(true)
+                }}
+              >
+                <RotateCcw size={13} strokeWidth={1.5} aria-hidden="true" />
+              </ActionButton>
+              <ActionButton
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                aria-label={`Edit ${src.displayName || src.id}`}
+                onClick={() => openEditDialog(src)}
+              >
+                <Pencil size={13} strokeWidth={1.5} aria-hidden="true" />
+              </ActionButton>
+              <ActionButton
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 hover:text-[var(--ae-status-fault)]"
+                aria-label={`Delete ${src.displayName || src.id}`}
+                onClick={() => setDeleteTarget(src)}
+              >
+                <Trash2 size={13} strokeWidth={1.5} aria-hidden="true" />
+              </ActionButton>
+            </div>
+          )
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [prefetchingId, prefetchMutation.isPending, rollbackMutation.isPending],
+  )
+
   return (
     <>
-      <PanelShell>
-        <PanelToolbar>
-          <p className="flex items-center gap-2 text-sm font-medium">
-            <GitBranch className="h-4 w-4" />
-            Custom plugin sources
-            {sources.length > 0 && (
-              <Badge variant="secondary" className="text-xs font-normal">
-                {sources.length}
-              </Badge>
-            )}
-          </p>
-          <Button type="button" size="sm" onClick={openCreateDialog}>
-            <Plus className="mr-1.5 h-3.5 w-3.5" />
-            Add source
-          </Button>
-        </PanelToolbar>
-        <PanelBody className="p-0">
-          {sources.length === 0 ? (
-            <PanelEmpty
-              icon={Package}
-              title="No custom plugin sources"
-              description="Configure GitHub Releases, Forgejo / Gitea, or Maven / Reposilite sources for custom or private plugins."
-            />
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Source</TableHead>
-                  <TableHead>Provider</TableHead>
-                  <TableHead>Repository / Endpoint</TableHead>
-                  <TableHead>Version &amp; Auth</TableHead>
-                  <TableHead className="w-[1%] text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {sources.map((src) => {
-                  const provider = normalizeProvider(src.provider)
-                  const isPrefetching = prefetchingId === src.id && prefetchMutation.isPending
-                  return (
-                    <TableRow key={src.id}>
-                      <TableCell className="h-auto whitespace-normal align-middle py-3">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-medium">{src.displayName || src.id}</span>
-                          {!src.enabled && (
-                            <Badge variant="secondary" className="text-[11px]">
-                              Disabled
-                            </Badge>
-                          )}
-                          <Badge variant="outline" className="text-[11px]">
-                            {formatPluginScopeSummary(
-                              src.scope ?? { mode: src.autoInstall ? 'global' : 'manual' },
-                            )}
-                          </Badge>
-                        </div>
-                        <p className="text-xs text-muted-foreground font-mono">
-                          {src.id}
-                          {src.softwares && src.softwares.length > 0
-                            ? ` · ${src.softwares.join(', ')}`
-                            : ''}
-                        </p>
-                      </TableCell>
-                      <TableCell className="h-auto align-middle">
-                        <Badge
-                          variant="outline"
-                          className={cn('text-xs font-medium', getProviderBadgeClass(provider))}
-                        >
-                          {getProviderLabel(provider)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="h-auto whitespace-normal align-middle text-xs text-muted-foreground">
-                        {formatSourceLocation(src)}
-                      </TableCell>
-                      <TableCell className="h-auto whitespace-normal align-middle text-xs text-muted-foreground">
-                        <div className="space-y-0.5">
-                          <p>{src.pinnedVersion ? `v${src.pinnedVersion}` : 'latest'}</p>
-                          {(src.tokenConfigured || src.tokenEnv || src.usernameConfigured || src.usernameEnv) && (
-                            <p className="inline-flex items-center gap-1 text-[11px]">
-                              <KeyRound className="h-3 w-3" />
-                              {src.tokenEnv || (src.tokenConfigured ? 'Token configured' : 'Auth configured')}
-                            </p>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="h-auto align-middle text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={!src.enabled || prefetchMutation.isPending}
-                            onClick={() => prefetchMutation.mutate(src.id)}
-                          >
-                            {isPrefetching ? (
-                              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              'Prefetch'
-                            )}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={!src.enabled || rollbackMutation.isPending}
-                            aria-label={`Rollback ${src.displayName || src.id}`}
-                            onClick={() => {
-                              setRollbackTarget(src)
-                              setRollbackRolloutGroups(true)
-                            }}
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8"
-                            aria-label={`Edit ${src.displayName || src.id}`}
-                            onClick={() => openEditDialog(src)}
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-destructive hover:text-destructive"
-                            aria-label={`Delete ${src.displayName || src.id}`}
-                            onClick={() => setDeleteTarget(src)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          )}
-        </PanelBody>
-      </PanelShell>
-
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-[620px]">
-          <DialogHeader className="shrink-0">
-            <DialogTitle>
-              {isEditing ? 'Edit Custom Plugin Source' : 'Add Custom Plugin Source'}
-            </DialogTitle>
-            <DialogDescription>
-              Configure a GitHub Releases, Forgejo / Gitea, or Maven / Reposilite repository.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleSave} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div className="flex-1 grid gap-3 overflow-y-auto py-3 pr-2">
-              <div className="grid gap-2">
-                <Label>Provider</Label>
-                <div
-                  role="group"
-                  aria-label="Plugin provider"
-                  className="grid grid-cols-3 gap-2"
-                >
-                  {PROVIDER_OPTIONS.map((option) => {
-                    const active = form.provider === option.id
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          setForm((prev) => ({ ...prev, provider: option.id }))
-                          setFormError(null)
-                        }}
-                        className={cn(
-                          'rounded-md border px-3 py-2 text-left text-xs font-medium transition-colors',
-                          active
-                            ? 'border-primary bg-primary/10 text-foreground'
-                            : 'border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
-                        )}
-                      >
-                        {option.label}
-                      </button>
-                    )
-                  })}
-                </div>
-                <p className="text-xs text-muted-foreground">{selectedProviderMeta.description}</p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-1.5">
-                  <Label htmlFor="custom-source-id">Source ID</Label>
-                  <Input
-                    id="custom-source-id"
-                    value={form.id}
-                    disabled={isEditing}
-                    placeholder="my-custom-plugin"
-                    onChange={(e) => setForm((prev) => ({ ...prev, id: e.target.value }))}
-                  />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label htmlFor="custom-source-name">Display Name</Label>
-                  <Input
-                    id="custom-source-name"
-                    value={form.displayName}
-                    placeholder="My Custom Plugin"
-                    onChange={(e) => setForm((prev) => ({ ...prev, displayName: e.target.value }))}
-                  />
-                </div>
-              </div>
-
-              {form.provider === 'github' && (
-                <div className="grid gap-1.5">
-                  <Label htmlFor="custom-source-github-repo">GitHub Repository</Label>
-                  <Input
-                    id="custom-source-github-repo"
-                    value={form.githubRepo}
-                    placeholder="owner/repo"
-                    onChange={(e) => setForm((prev) => ({ ...prev, githubRepo: e.target.value }))}
-                  />
-                </div>
-              )}
-
-              {form.provider === 'forgejo' && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="custom-source-base-url">Forgejo / Gitea Base URL</Label>
-                    <Input
-                      id="custom-source-base-url"
-                      value={form.baseUrl}
-                      placeholder="https://git.example.com"
-                      onChange={(e) => setForm((prev) => ({ ...prev, baseUrl: e.target.value }))}
-                    />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="custom-source-forgejo-repo">Repository</Label>
-                    <Input
-                      id="custom-source-forgejo-repo"
-                      value={form.repo}
-                      placeholder="owner/repo"
-                      onChange={(e) => setForm((prev) => ({ ...prev, repo: e.target.value }))}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {form.provider === 'maven' && (
-                <>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="custom-source-maven-url">Maven / Reposilite URL</Label>
-                    <Input
-                      id="custom-source-maven-url"
-                      value={form.mavenRepoUrl}
-                      placeholder="https://repo.example.com/releases"
-                      onChange={(e) =>
-                        setForm((prev) => ({ ...prev, mavenRepoUrl: e.target.value }))
-                      }
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="grid gap-1.5">
-                      <Label htmlFor="custom-source-group-id">Group ID</Label>
-                      <Input
-                        id="custom-source-group-id"
-                        value={form.groupId}
-                        placeholder="com.example.plugins"
-                        onChange={(e) => setForm((prev) => ({ ...prev, groupId: e.target.value }))}
-                      />
-                    </div>
-                    <div className="grid gap-1.5">
-                      <Label htmlFor="custom-source-classifier">Classifier (Optional)</Label>
-                      <Input
-                        id="custom-source-classifier"
-                        value={form.classifier}
-                        placeholder="shaded"
-                        onChange={(e) =>
-                          setForm((prev) => ({ ...prev, classifier: e.target.value }))
-                        }
-                      />
-                    </div>
-                  </div>
-                </>
-              )}
-
-              <div className="grid gap-2">
-                <div className="flex items-center justify-between">
-                  <Label>
-                    {form.provider === 'maven'
-                      ? 'Artifacts by Software'
-                      : 'Asset Prefixes by Software'}
-                  </Label>
-                  <Button type="button" variant="outline" size="sm" onClick={handleAddMapping}>
-                    <Plus className="mr-1 h-3 w-3" />
-                    Add mapping
-                  </Button>
-                </div>
-                <div className="space-y-2">
-                  {form.mappings.map((row, idx) => (
-                    <div key={idx} className="flex items-center gap-2">
-                      <Input
-                        aria-label={`Software ${idx + 1}`}
-                        value={row.software}
-                        placeholder="PAPER"
-                        className="w-36"
-                        onChange={(e) => handleMappingChange(idx, 'software', e.target.value)}
-                      />
-                      <Input
-                        aria-label={
-                          form.provider === 'maven'
-                            ? `Artifact ID ${idx + 1}`
-                            : `Asset prefix ${idx + 1}`
-                        }
-                        value={row.value}
-                        placeholder={
-                          form.provider === 'maven' ? 'my-plugin-paper' : 'my-plugin-paper-'
-                        }
-                        onChange={(e) => handleMappingChange(idx, 'value', e.target.value)}
-                      />
-                      {form.mappings.length > 1 && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 shrink-0"
-                          aria-label={`Remove mapping ${idx + 1}`}
-                          onClick={() => handleRemoveMapping(idx)}
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-1.5">
-                  <Label htmlFor="custom-source-pinned-version">Pinned Version (Optional)</Label>
-                  <Input
-                    id="custom-source-pinned-version"
-                    value={form.pinnedVersion}
-                    placeholder="blank = latest (e.g. 1.2.0)"
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, pinnedVersion: e.target.value }))
-                    }
-                  />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label htmlFor="custom-source-token-env">Token Env Variable (Optional)</Label>
-                  <Input
-                    id="custom-source-token-env"
-                    value={form.tokenEnv}
-                    placeholder="CUSTOM_PLUGIN_TOKEN"
-                    onChange={(e) => setForm((prev) => ({ ...prev, tokenEnv: e.target.value }))}
-                  />
-                </div>
-              </div>
-
-              {form.provider === 'maven' && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="custom-source-username-env">
-                      Username Env Variable (Optional)
-                    </Label>
-                    <Input
-                      id="custom-source-username-env"
-                      value={form.usernameEnv}
-                      placeholder="MAVEN_REPO_USER"
-                      onChange={(e) =>
-                        setForm((prev) => ({ ...prev, usernameEnv: e.target.value }))
-                      }
-                    />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="custom-source-username">Inline Username (Optional)</Label>
-                    <Input
-                      id="custom-source-username"
-                      value={form.username}
-                      placeholder={
-                        editingSource?.usernameConfigured
-                          ? 'Saved (leave blank to keep)'
-                          : 'deploy-user'
-                      }
-                      onChange={(e) => setForm((prev) => ({ ...prev, username: e.target.value }))}
-                    />
-                    {isEditing && editingSource?.usernameConfigured && !form.username && (
-                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <Checkbox
-                          checked={form.clearUsername}
-                          onCheckedChange={(checked) =>
-                            setForm((prev) => ({ ...prev, clearUsername: checked === true }))
-                          }
-                        />
-                        Clear saved inline username
-                      </label>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <div className="grid gap-1.5">
-                <Label htmlFor="custom-source-token">
-                  {form.provider === 'maven'
-                    ? 'Inline Password / Token (Optional)'
-                    : 'Inline Token (Optional)'}
-                </Label>
-                <Input
-                  id="custom-source-token"
-                  type="password"
-                  value={form.token}
-                  placeholder={
-                    editingSource?.tokenConfigured
-                      ? 'Saved (leave blank to keep existing token)'
-                      : 'Prefer Token Env variable for production'
-                  }
-                  onChange={(e) => setForm((prev) => ({ ...prev, token: e.target.value }))}
-                />
-                {isEditing && editingSource?.tokenConfigured && !form.token && (
-                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Checkbox
-                      checked={form.clearToken}
-                      onCheckedChange={(checked) =>
-                        setForm((prev) => ({ ...prev, clearToken: checked === true }))
-                      }
-                    />
-                    Clear saved inline token
-                  </label>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 pt-1">
-                <div className="flex items-center justify-between rounded-lg border p-2.5">
-                  <Label htmlFor="custom-source-enabled" className="text-xs cursor-pointer">
-                    Enabled
-                  </Label>
-                  <Switch
-                    id="custom-source-enabled"
-                    checked={form.enabled}
-                    onCheckedChange={(checked) => setForm((prev) => ({ ...prev, enabled: checked }))}
-                  />
-                </div>
-                <div className="flex items-center justify-between rounded-lg border p-2.5">
-                  <Label htmlFor="custom-source-autoinstall" className="text-xs cursor-pointer">
-                    Auto-install
-                  </Label>
-                  <Switch
-                    id="custom-source-autoinstall"
-                    checked={form.autoInstall}
-                    onCheckedChange={(checked) =>
-                      setForm((prev) => {
-                        const currentDraft =
-                          prev.scopeDraft ?? scopeToDraft({ mode: prev.autoInstall ? 'global' : 'manual' })
-                        const nextMode = checked
-                          ? currentDraft.mode === 'manual'
-                            ? 'scoped'
-                            : currentDraft.mode
-                          : 'manual'
-                        return {
-                          ...prev,
-                          autoInstall: checked,
-                          scopeDraft: { ...currentDraft, mode: nextMode },
-                        }
-                      })
-                    }
-                  />
-                </div>
-              </div>
-
-              <PluginScopeFields
-                draft={
-                  form.scopeDraft ?? scopeToDraft({ mode: form.autoInstall ? 'global' : 'manual' })
-                }
-                onChange={(scopeDraft) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    scopeDraft,
-                    autoInstall: scopeDraft.mode !== 'manual',
-                  }))
-                }
-                idPrefix="custom-source-scope"
+      <AdminPanel>
+        <AdminPanelHeader
+          icon={GitBranch}
+          title="Custom plugin sources"
+          badge={sources.length > 0 ? <Tag tone="mono">{sources.length}</Tag> : undefined}
+          actions={
+            <ActionButton
+              variant="primary"
+              size="sm"
+              leadingIcon={<Plus size={14} strokeWidth={1.5} />}
+              onClick={openCreateDialog}
+            >
+              Add source
+            </ActionButton>
+          }
+        />
+        <AdminPanelBody className="p-0">
+          <LedgerTable
+            rows={sources}
+            columns={columns}
+            getRowKey={(src) => src.id}
+            getRowStatus={(src) => (src.enabled ? 'live' : 'muted')}
+            getRowDegradedLabel={() => undefined}
+            caption="Custom plugin sources"
+            className="rounded-none border-0"
+            emptyState={
+              <EmptyView
+                icon={Package}
+                title="No custom plugin sources"
+                description="Configure GitHub Releases, Forgejo / Gitea, or Maven / Reposilite sources for custom or private plugins"
+                className="rounded-none border-0 py-8"
               />
+            }
+          />
+        </AdminPanelBody>
+      </AdminPanel>
 
-              {formError && (
-                <p role="alert" className="text-xs text-destructive">
-                  {formError}
-                </p>
-              )}
+      <VantageModal
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        size="lg"
+        title={isEditing ? 'Edit Custom Plugin Source' : 'Add Custom Plugin Source'}
+        description="Configure a GitHub Releases, Forgejo / Gitea, or Maven / Reposilite repository"
+        footer={
+          <>
+            <ActionButton variant="outline" size="sm" onClick={() => setDialogOpen(false)}>
+              Cancel
+            </ActionButton>
+            <ActionButton
+              type="submit"
+              form="custom-source-form"
+              variant="primary"
+              size="sm"
+              loading={saveMutation.isPending}
+            >
+              {saveMutation.isPending ? 'Saving' : isEditing ? 'Save Source' : 'Add Source'}
+            </ActionButton>
+          </>
+        }
+      >
+        <form id="custom-source-form" onSubmit={handleSave} className="space-y-4">
+          <div className="space-y-2">
+            <span className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+              Provider
+            </span>
+            <div role="group" aria-label="Plugin provider" className="grid grid-cols-3 gap-2">
+              {PROVIDER_OPTIONS.map((option) => {
+                const active = form.provider === option.id
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setForm((prev) => ({ ...prev, provider: option.id }))
+                      setFormError(null)
+                    }}
+                    className={cn(
+                      'rounded-[var(--ae-radius-sm)] border px-3 py-2 text-left text-[0.75rem] font-medium',
+                      'transition-[background-color,border-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                      active
+                        ? 'border-[var(--ae-accent)] bg-[var(--ae-accent-soft)] text-[var(--ae-text-primary)]'
+                        : 'border-[var(--ae-border-control)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)] hover:bg-[var(--ae-bg-hover)] hover:text-[var(--ae-text-primary)]',
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                )
+              })}
             </div>
+            <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
+              {selectedProviderMeta.description}
+            </p>
+          </div>
 
-            <DialogFooter className="shrink-0 border-t pt-3">
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Saving...
-                  </>
-                ) : isEditing ? (
-                  'Save Source'
-                ) : (
-                  'Add Source'
-                )}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field
+              id="custom-source-id"
+              label="Source ID"
+              value={form.id}
+              disabled={isEditing}
+              placeholder="my-custom-plugin"
+              onChange={(e) => setForm((prev) => ({ ...prev, id: e.target.value }))}
+            />
+            <Field
+              id="custom-source-name"
+              label="Display Name"
+              value={form.displayName}
+              placeholder="My Custom Plugin"
+              onChange={(e) => setForm((prev) => ({ ...prev, displayName: e.target.value }))}
+            />
+          </div>
 
-      <ConfirmDialog
+          {form.provider === 'github' ? (
+            <Field
+              id="custom-source-github-repo"
+              label="GitHub Repository"
+              value={form.githubRepo}
+              placeholder="owner/repo"
+              onChange={(e) => setForm((prev) => ({ ...prev, githubRepo: e.target.value }))}
+            />
+          ) : null}
+
+          {form.provider === 'forgejo' ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field
+                id="custom-source-base-url"
+                label="Forgejo / Gitea Base URL"
+                value={form.baseUrl}
+                placeholder="https://git.example.com"
+                onChange={(e) => setForm((prev) => ({ ...prev, baseUrl: e.target.value }))}
+              />
+              <Field
+                id="custom-source-forgejo-repo"
+                label="Repository"
+                value={form.repo}
+                placeholder="owner/repo"
+                onChange={(e) => setForm((prev) => ({ ...prev, repo: e.target.value }))}
+              />
+            </div>
+          ) : null}
+
+          {form.provider === 'maven' ? (
+            <div className="space-y-3">
+              <Field
+                id="custom-source-maven-url"
+                label="Maven / Reposilite URL"
+                value={form.mavenRepoUrl}
+                placeholder="https://repo.example.com/releases"
+                onChange={(e) => setForm((prev) => ({ ...prev, mavenRepoUrl: e.target.value }))}
+              />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field
+                  id="custom-source-group-id"
+                  label="Group ID"
+                  value={form.groupId}
+                  placeholder="com.example.plugins"
+                  onChange={(e) => setForm((prev) => ({ ...prev, groupId: e.target.value }))}
+                />
+                <Field
+                  id="custom-source-classifier"
+                  label="Classifier (Optional)"
+                  value={form.classifier}
+                  placeholder="shaded"
+                  onChange={(e) => setForm((prev) => ({ ...prev, classifier: e.target.value }))}
+                />
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                {form.provider === 'maven'
+                  ? 'Artifacts by software'
+                  : 'Asset prefixes by software'}
+              </span>
+              <ActionButton
+                variant="outline"
+                size="sm"
+                leadingIcon={<Plus size={13} strokeWidth={1.5} />}
+                onClick={handleAddMapping}
+              >
+                Add mapping
+              </ActionButton>
+            </div>
+            <div className="space-y-2">
+              {form.mappings.map((row, idx) => (
+                <div key={idx} className="flex items-center gap-2">
+                  <Field
+                    aria-label={`Software ${idx + 1}`}
+                    wrapperClassName="w-36"
+                    value={row.software}
+                    placeholder="PAPER"
+                    onChange={(e) => handleMappingChange(idx, 'software', e.target.value)}
+                  />
+                  <Field
+                    aria-label={
+                      form.provider === 'maven'
+                        ? `Artifact ID ${idx + 1}`
+                        : `Asset prefix ${idx + 1}`
+                    }
+                    wrapperClassName="flex-1"
+                    value={row.value}
+                    placeholder={
+                      form.provider === 'maven' ? 'my-plugin-paper' : 'my-plugin-paper-'
+                    }
+                    onChange={(e) => handleMappingChange(idx, 'value', e.target.value)}
+                  />
+                  {form.mappings.length > 1 ? (
+                    <ActionButton
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0"
+                      aria-label={`Remove mapping ${idx + 1}`}
+                      onClick={() => handleRemoveMapping(idx)}
+                    >
+                      <X size={14} strokeWidth={1.5} aria-hidden="true" />
+                    </ActionButton>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field
+              id="custom-source-pinned-version"
+              label="Pinned Version (Optional)"
+              value={form.pinnedVersion}
+              placeholder="Blank tracks latest (e.g. 1.2.0)"
+              onChange={(e) => setForm((prev) => ({ ...prev, pinnedVersion: e.target.value }))}
+            />
+            <Field
+              id="custom-source-token-env"
+              label="Token Env Variable (Optional)"
+              value={form.tokenEnv}
+              placeholder="CUSTOM_PLUGIN_TOKEN"
+              onChange={(e) => setForm((prev) => ({ ...prev, tokenEnv: e.target.value }))}
+            />
+          </div>
+
+          {form.provider === 'maven' ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field
+                id="custom-source-username-env"
+                label="Username Env Variable (Optional)"
+                value={form.usernameEnv}
+                placeholder="MAVEN_REPO_USER"
+                onChange={(e) => setForm((prev) => ({ ...prev, usernameEnv: e.target.value }))}
+              />
+              <div className="space-y-2">
+                <Field
+                  id="custom-source-username"
+                  label="Inline Username (Optional)"
+                  value={form.username}
+                  placeholder={
+                    editingSource?.usernameConfigured
+                      ? 'Saved (leave blank to keep)'
+                      : 'deploy-user'
+                  }
+                  onChange={(e) => setForm((prev) => ({ ...prev, username: e.target.value }))}
+                />
+                {isEditing && editingSource?.usernameConfigured && !form.username ? (
+                  <CheckboxControl
+                    id="custom-source-clear-user"
+                    label="Clear saved inline username"
+                    checked={form.clearUsername}
+                    onCheckedChange={(checked) =>
+                      setForm((prev) => ({ ...prev, clearUsername: checked === true }))
+                    }
+                  />
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-2">
+            <Field
+              id="custom-source-token"
+              label={
+                form.provider === 'maven'
+                  ? 'Inline Password / Token (Optional)'
+                  : 'Inline Token (Optional)'
+              }
+              type="password"
+              value={form.token}
+              placeholder={
+                editingSource?.tokenConfigured
+                  ? 'Saved (leave blank to keep existing token)'
+                  : 'Prefer Token Env variable for production'
+              }
+              onChange={(e) => setForm((prev) => ({ ...prev, token: e.target.value }))}
+            />
+            {isEditing && editingSource?.tokenConfigured && !form.token ? (
+              <CheckboxControl
+                id="custom-source-clear-token"
+                label="Clear saved inline token"
+                checked={form.clearToken}
+                onCheckedChange={(checked) =>
+                  setForm((prev) => ({ ...prev, clearToken: checked === true }))
+                }
+              />
+            ) : null}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 p-3">
+              <SwitchControl
+                id="custom-source-enabled"
+                label="Enabled"
+                checked={form.enabled}
+                onCheckedChange={(checked) => setForm((prev) => ({ ...prev, enabled: checked }))}
+              />
+            </div>
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 p-3">
+              <SwitchControl
+                id="custom-source-autoinstall"
+                label="Auto-install"
+                checked={form.autoInstall}
+                onCheckedChange={(checked) =>
+                  setForm((prev) => {
+                    const currentDraft =
+                      prev.scopeDraft ??
+                      scopeToDraft({ mode: prev.autoInstall ? 'global' : 'manual' })
+                    const nextMode = checked
+                      ? currentDraft.mode === 'manual'
+                        ? 'scoped'
+                        : currentDraft.mode
+                      : 'manual'
+                    return {
+                      ...prev,
+                      autoInstall: checked,
+                      scopeDraft: { ...currentDraft, mode: nextMode },
+                    }
+                  })
+                }
+              />
+            </div>
+          </div>
+
+          <PluginScopeFields
+            draft={
+              form.scopeDraft ?? scopeToDraft({ mode: form.autoInstall ? 'global' : 'manual' })
+            }
+            onChange={(scopeDraft) =>
+              setForm((prev) => ({
+                ...prev,
+                scopeDraft,
+                autoInstall: scopeDraft.mode !== 'manual',
+              }))
+            }
+            idPrefix="custom-source-scope"
+          />
+
+          {formError ? (
+            <p role="alert" className="text-[0.75rem] font-medium text-[var(--ae-status-fault)]">
+              {formError}
+            </p>
+          ) : null}
+        </form>
+      </VantageModal>
+
+      <ConfirmModal
         open={Boolean(deleteTarget)}
         onOpenChange={(next) => {
           if (!next) setDeleteTarget(null)
@@ -1124,7 +1081,7 @@ export function CustomSourcesSection({ enabled }: CustomSourcesSectionProps) {
         title={`Delete custom source "${deleteTarget?.displayName || deleteTarget?.id || ''}"?`}
         description="This removes the custom plugin source configuration. Already installed JARs on servers are not removed."
         confirmLabel="Delete"
-        variant="destructive"
+        destructive
         loading={deleteMutation.isPending}
         onConfirm={() => {
           if (!deleteTarget) return
@@ -1132,62 +1089,34 @@ export function CustomSourcesSection({ enabled }: CustomSourcesSectionProps) {
         }}
       />
 
-      <Dialog
+      <ConfirmModal
         open={Boolean(rollbackTarget)}
         onOpenChange={(open) => {
           if (!open) setRollbackTarget(null)
         }}
+        title={`Rollback ${rollbackTarget?.displayName || rollbackTarget?.id || ''}`}
+        description="Re-pin this custom source to its previous cached version and optionally roll out affected groups"
+        confirmLabel="Confirm Rollback"
+        destructive
+        loading={rollbackMutation.isPending}
+        onConfirm={() => {
+          if (!rollbackTarget) return
+          rollbackMutation.mutate({
+            sourceId: rollbackTarget.id,
+            rolloutAffectedGroups: rollbackRolloutGroups,
+          })
+        }}
       >
-        <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-[460px]">
-          <DialogHeader className="shrink-0">
-            <DialogTitle>
-              Rollback {rollbackTarget?.displayName || rollbackTarget?.id}
-            </DialogTitle>
-            <DialogDescription>
-              Re-pin this custom source to its previous cached version and optionally roll out
-              affected groups.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex-1 overflow-y-auto py-2">
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-xs">
-              <Checkbox
-                checked={rollbackRolloutGroups}
-                onCheckedChange={(checked) => setRollbackRolloutGroups(checked === true)}
-              />
-              <span className="leading-snug">
-                <span className="block font-medium text-foreground">
-                  Rollout affected groups
-                </span>
-                <span className="text-muted-foreground">
-                  Trigger gradual template rollout on groups matching this source&apos;s scope.
-                </span>
-              </span>
-            </label>
-          </div>
-          <DialogFooter className="shrink-0 border-t pt-3">
-            <Button type="button" variant="outline" onClick={() => setRollbackTarget(null)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={!rollbackTarget || rollbackMutation.isPending}
-              onClick={() => {
-                if (!rollbackTarget) return
-                rollbackMutation.mutate({
-                  sourceId: rollbackTarget.id,
-                  rolloutAffectedGroups: rollbackRolloutGroups,
-                })
-              }}
-            >
-              {rollbackMutation.isPending ? (
-                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-              ) : null}
-              Confirm Rollback
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 p-3">
+          <CheckboxControl
+            id="custom-rollback-rollout"
+            label="Rollout affected groups"
+            description="Trigger gradual template rollout on groups matching this source's scope"
+            checked={rollbackRolloutGroups}
+            onCheckedChange={(checked) => setRollbackRolloutGroups(checked === true)}
+          />
+        </div>
+      </ConfirmModal>
     </>
   )
 }

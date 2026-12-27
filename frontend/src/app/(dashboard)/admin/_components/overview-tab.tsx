@@ -1,40 +1,44 @@
 'use client'
 
 import { useState, useMemo, useEffect, useCallback } from 'react'
-import { formatBytes, formatUptime } from '@aelion/shared'
-import { PanelShell, PanelToolbar, PanelBody, PanelEmpty, MetricStrip } from '@/components/shell'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Separator } from '@/components/ui/separator'
-import { Skeleton } from '@/components/ui/skeleton'
+import { formatUptime } from '@aelion/shared'
+import { formatBytes } from '@/lib/format-memory'
 import {
-  StatusPanel,
-  StatusStrip,
-  DetailGrid,
-  DetailItem,
-  ResourceBar,
-} from '@/components/overview'
-import { RefreshButton } from '@/components/refresh-button'
+  ActionButton,
+  CheckboxControl,
+  Divider,
+  EmptyView,
+  InlineNotice,
+  KeyValueRow,
+  ProgressMeter,
+  SkeletonBlock,
+  StatusMark,
+  Tag,
+  type StatusTone,
+} from '@/ui'
 import {
   Server,
   Database,
   Cpu,
   Clock,
-  CheckCircle2,
-  XCircle,
   AlertTriangle,
-  Zap,
   Globe,
   Users,
-  HardDrive,
   Monitor,
-  AlertCircle,
   Network,
   Shield,
   Lock,
+  Zap,
 } from 'lucide-react'
 import { useSystemHealth, useSystemHaStatus, useDatabaseInfo } from './hooks'
 import { HighAvailabilityCard } from './ha-status-card'
+import {
+  AdminMetricRow,
+  AdminPanel,
+  AdminPanelBody,
+  AdminPanelHeader,
+  AdminRefreshButton,
+} from './admin-surface'
 
 function isPublicIP(ip: string): boolean {
   const privateRanges = [
@@ -80,18 +84,31 @@ function getPlatformName(platform: string): string {
   return names[platform] || platform
 }
 
-function getStatusBadge(status: string) {
+function getStatusTone(status: string): StatusTone {
   switch (status) {
     case 'healthy':
-      return <Badge className="bg-success/10 text-success border-success/20">Healthy</Badge>
+      return 'live'
     case 'degraded':
-      return <Badge className="bg-warning/10 text-warning border-warning/20">Degraded</Badge>
+      return 'warn'
     case 'unhealthy':
-      return <Badge variant="destructive">Unhealthy</Badge>
-    case 'offline':
-      return <Badge variant="secondary" className="bg-muted text-muted-foreground">Offline</Badge>
+      return 'fault'
     default:
-      return <Badge variant="secondary">Unknown</Badge>
+      return 'neutral'
+  }
+}
+
+function getStatusLabel(status: string): string {
+  switch (status) {
+    case 'healthy':
+      return 'Healthy'
+    case 'degraded':
+      return 'Degraded'
+    case 'unhealthy':
+      return 'Unhealthy'
+    case 'offline':
+      return 'Offline'
+    default:
+      return 'Unknown'
   }
 }
 
@@ -123,85 +140,92 @@ function PublicIPWarning({ networkInterfaces, isLoading, isBackendOffline }: Pub
   }
 
   return (
-    <StatusPanel
-      status="warning"
-      title="Security Notice"
-      description={`Panel reachable via public IP${publicIPs.length > 1 ? 's' : ''}.`}
-      badge={
-        <Badge className="bg-warning/10 text-warning border-warning/20">
-          Public IP Detected
-        </Badge>
-      }
-    >
-      <p className="text-sm text-muted-foreground mb-2">
-        Detected:{' '}
-        <code className="bg-warning/10 px-1.5 py-0.5 rounded text-warning text-xs font-mono">
-          {publicIPs.map((ip) => ip.address).join(', ')}
-        </code>
-      </p>
-      <div className="grid gap-2 md:grid-cols-2">
-        <div className="flex items-start gap-2 rounded-md border border-warning/20 bg-warning/8 px-2.5 py-2">
-          <Lock className="h-3.5 w-3.5 text-warning shrink-0 mt-0.5" />
-          <div>
-            <p className="text-sm font-medium text-warning">VPN or private network</p>
-            <p className="text-xs text-muted-foreground">Prefer WireGuard, Tailscale, or LAN-only access.</p>
-          </div>
-        </div>
-        <div className="flex items-start gap-2 rounded-md border border-warning/20 bg-warning/8 px-2.5 py-2">
-          <Shield className="h-3.5 w-3.5 text-warning shrink-0 mt-0.5" />
-          <div>
-            <p className="text-sm font-medium text-warning">Firewall rules</p>
-            <p className="text-xs text-muted-foreground">Restrict ports 80/443 to trusted sources, or put the panel behind a VPN.</p>
-          </div>
-        </div>
-        <div className="flex items-start gap-2 rounded-md border border-warning/20 bg-warning/8 px-2.5 py-2">
-          <Globe className="h-3.5 w-3.5 text-warning shrink-0 mt-0.5" />
-          <div>
-            <p className="text-sm font-medium text-warning">Reverse proxy</p>
-            <p className="text-xs text-muted-foreground">Terminate TLS at nginx or Cloudflare Tunnel.</p>
-          </div>
-        </div>
-        <div className="flex items-start gap-2 rounded-md border border-warning/20 bg-warning/8 px-2.5 py-2">
-          <AlertTriangle className="h-3.5 w-3.5 text-warning shrink-0 mt-0.5" />
-          <div>
-            <p className="text-sm font-medium text-warning">2FA & strong passwords</p>
-            <p className="text-xs text-muted-foreground">Require MFA for all admin accounts.</p>
-          </div>
-        </div>
-      </div>
+    <AdminPanel className="border-[var(--ae-status-warn)]">
+      <AdminPanelHeader
+        icon={Shield}
+        title="Security Notice"
+        description={`Panel reachable via public IP${publicIPs.length > 1 ? 's' : ''}`}
+        actions={<StatusMark tone="warn" variant="tag" label="Public IP Detected" />}
+      />
+      <AdminPanelBody className="space-y-3">
+        <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+          Detected:{' '}
+          <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-status-warn-soft)] px-1.5 py-0.5 font-mono text-[0.75rem] text-[var(--ae-status-warn-soft-fg)]">
+            {publicIPs.map((ip) => ip.address).join(', ')}
+          </code>
+        </p>
 
-      <div className="mt-3 flex items-center justify-between gap-4">
-        <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer hover:text-foreground">
-          <input
-            type="checkbox"
-            className="rounded border-warning/50 text-warning focus:ring-warning"
-            onChange={(e) => {
-              if (e.target.checked) {
+        <div className="grid gap-2 md:grid-cols-2">
+          <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 px-3 py-2">
+            <Lock size={15} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[var(--ae-status-warn)]" aria-hidden="true" />
+            <div>
+              <p className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">VPN or private network</p>
+              <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Prefer WireGuard, Tailscale, or LAN-only access</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 px-3 py-2">
+            <Shield size={15} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[var(--ae-status-warn)]" aria-hidden="true" />
+            <div>
+              <p className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">Firewall rules</p>
+              <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Restrict ports 80/443 to trusted sources or keep behind a VPN</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 px-3 py-2">
+            <Globe size={15} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[var(--ae-status-warn)]" aria-hidden="true" />
+            <div>
+              <p className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">Reverse proxy</p>
+              <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Terminate TLS at nginx or Cloudflare Tunnel</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 px-3 py-2">
+            <AlertTriangle size={15} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[var(--ae-status-warn)]" aria-hidden="true" />
+            <div>
+              <p className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">2FA and strong passwords</p>
+              <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Require MFA for all administrator accounts</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <CheckboxControl
+            id="security-notice-dismiss-forever"
+            label="Don't show again"
+            onCheckedChange={(checked) => {
+              if (checked === true) {
                 localStorage.setItem(SECURITY_NOTICE_DISMISSED_KEY, 'true')
                 setIsPermanentlyDismissed(true)
               }
             }}
           />
-          Don&apos;t show again
-        </label>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-7 text-xs border-warning/30 text-warning hover:bg-warning/10"
-          onClick={() => setIsDismissed(true)}
-        >
-          Dismiss
-        </Button>
-      </div>
-    </StatusPanel>
+          <ActionButton
+            variant="outline"
+            size="sm"
+            onClick={() => setIsDismissed(true)}
+          >
+            Dismiss
+          </ActionButton>
+        </div>
+      </AdminPanelBody>
+    </AdminPanel>
   )
 }
 
 export function OverviewTab({ enabled }: OverviewTabProps) {
   const [hasMounted, setHasMounted] = useState(false)
-  const { data: health, isLoading: healthLoading, isError: healthError, error: healthErrorData, refetch: refetchHealth } = useSystemHealth(enabled)
+  const {
+    data: health,
+    isLoading: healthLoading,
+    isError: healthError,
+    error: healthErrorData,
+    refetch: refetchHealth,
+  } = useSystemHealth(enabled)
   const { data: systemHa, refetch: refetchHa } = useSystemHaStatus(enabled)
-  const { data: dbInfo, isLoading: dbLoading, isError: dbError, refetch: refetchDb } = useDatabaseInfo(enabled)
+  const {
+    data: dbInfo,
+    isLoading: dbLoading,
+    isError: dbError,
+    refetch: refetchDb,
+  } = useDatabaseInfo(enabled)
 
   useEffect(() => {
     setHasMounted(true)
@@ -234,114 +258,79 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
   const showCompactStrip =
     !isBackendOffline && (healthStatus === 'healthy' || (healthStatus === 'degraded' && !hasIssues))
 
+  const sysMemPercent = health?.memoryUsage?.system?.percentage || 0
+  const procMemPercent = health?.memoryUsage?.process?.percentage || 0
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className="flex items-center justify-end">
-        <RefreshButton onRefresh={refreshAll} isRefreshing={showLoading} size="sm" className="h-7 text-xs" />
+        <AdminRefreshButton onRefresh={refreshAll} isRefreshing={showLoading} />
       </div>
 
-      {isBackendOffline && (
-        <StatusPanel
-          status="offline"
+      {isBackendOffline ? (
+        <InlineNotice
+          tone="fault"
           title="Backend Unavailable"
           description={
             isNetworkError
-              ? 'Cannot connect to the backend. Check network connectivity or that the panel process is running.'
-              : 'The backend returned an error. Check server logs for details.'
+              ? 'Cannot connect to the backend — check network connectivity or verify the panel process is running'
+              : 'The backend returned an error — inspect server logs for details'
           }
-          badge={getStatusBadge('offline')}
-        >
-          <Separator />
-          <div className="pt-2 space-y-1.5">
-            <div className="flex items-start gap-2 rounded-md border border-border/50 bg-muted/40 px-2.5 py-2">
-              <AlertTriangle className="h-3.5 w-3.5 text-muted-foreground shrink-0 mt-0.5" />
-              <p className="text-sm text-muted-foreground">
-                Statistics and resource metrics are unavailable while offline.
-              </p>
-            </div>
-            <div className="flex items-start gap-2 rounded-md border border-primary/20 bg-primary/5 px-2.5 py-2">
-              <AlertCircle className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
-              <p className="text-sm text-muted-foreground">
-                Branding and UI settings may still load from cache.
-              </p>
-            </div>
-          </div>
-        </StatusPanel>
-      )}
-
-      {!isBackendOffline && showCompactStrip && (
-        <StatusStrip
-          status={healthStatus === 'degraded' ? 'degraded' : 'healthy'}
-          title={statusTitle}
-          metrics={
-            <>
-              <span className="tabular-nums">{health?.uptime ? formatUptime(health.uptime) : '-'} uptime</span>
-              <span className="tabular-nums">
-                {health?.connectedNodes ?? 0}/{health?.totalNodes ?? 0} nodes
-              </span>
-              <span className="tabular-nums">
-                {health?.totalServers ?? 0} servers
-              </span>
-            </>
-          }
-          trailing={getStatusBadge(healthStatus)}
+          action={<StatusMark tone="neutral" variant="tag" label="Offline" />}
         />
-      )}
+      ) : null}
 
-      {!isBackendOffline && !showCompactStrip && (
-        <StatusPanel
-          status={
-            healthStatus === 'healthy' || healthStatus === 'degraded' || healthStatus === 'unhealthy'
-              ? healthStatus
-              : 'offline'
-          }
-          title={statusTitle}
-          description={
-            healthStatus === 'unhealthy'
-              ? 'Critical issues require attention'
-              : healthStatus === 'degraded'
-                ? 'Some issues detected'
-                : undefined
-          }
-          badge={getStatusBadge(healthStatus)}
-        >
+      {!isBackendOffline && showCompactStrip ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] px-4 py-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <StatusMark tone={getStatusTone(healthStatus)} label={statusTitle} />
+            <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+              {health?.uptime ? formatUptime(health.uptime) : '—'} uptime ·{' '}
+              {health?.connectedNodes ?? 0}/{health?.totalNodes ?? 0} nodes ·{' '}
+              {health?.totalServers ?? 0} servers
+            </span>
+          </div>
+          <StatusMark
+            tone={getStatusTone(healthStatus)}
+            variant="tag"
+            label={getStatusLabel(healthStatus)}
+          />
+        </div>
+      ) : null}
+
+      {!isBackendOffline && !showCompactStrip ? (
+        <AdminPanel className={healthStatus === 'unhealthy' ? 'border-[var(--ae-status-fault)]' : 'border-[var(--ae-status-warn)]'}>
+          <AdminPanelHeader
+            title={statusTitle}
+            description={
+              healthStatus === 'unhealthy'
+                ? 'Critical issues require operator attention'
+                : healthStatus === 'degraded'
+                  ? 'Degraded subsystem checks detected'
+                  : undefined
+            }
+            actions={
+              <StatusMark
+                tone={getStatusTone(healthStatus)}
+                variant="tag"
+                label={getStatusLabel(healthStatus)}
+              />
+            }
+          />
           {hasIssues ? (
-            <>
-              <Separator />
-              <div className="pt-2 space-y-1.5">
-                {health!.statusIssues.map((issue, index) => (
-                  <div
-                    key={index}
-                    className={`flex items-start gap-2 rounded-md px-2.5 py-2 border ${
-                      issue.severity === 'critical'
-                        ? 'bg-destructive/10 border-destructive/20'
-                        : 'bg-warning/10 border-warning/20'
-                    }`}
-                  >
-                    {issue.severity === 'critical' ? (
-                      <XCircle className="h-3.5 w-3.5 text-destructive shrink-0 mt-0.5" />
-                    ) : (
-                      <AlertTriangle className="h-3.5 w-3.5 text-warning shrink-0 mt-0.5" />
-                    )}
-                    <div>
-                      <p
-                        className={`text-sm font-medium ${
-                          issue.severity === 'critical' ? 'text-destructive' : 'text-warning'
-                        }`}
-                      >
-                        {issue.message}
-                      </p>
-                      {issue.detail ? (
-                        <p className="text-xs text-muted-foreground">{issue.detail}</p>
-                      ) : null}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
+            <AdminPanelBody className="space-y-2">
+              {health!.statusIssues.map((issue, index) => (
+                <InlineNotice
+                  key={index}
+                  tone={issue.severity === 'critical' ? 'fault' : 'warn'}
+                  title={issue.message}
+                  description={issue.detail}
+                />
+              ))}
+            </AdminPanelBody>
           ) : null}
-        </StatusPanel>
-      )}
+        </AdminPanel>
+      ) : null}
 
       <PublicIPWarning
         networkInterfaces={health?.networkInterfaces}
@@ -349,184 +338,155 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
         isBackendOffline={!!isBackendOffline}
       />
 
-      <MetricStrip
+      <AdminMetricRow
         className={isBackendOffline ? 'opacity-60' : undefined}
         items={[
           {
             key: 'uptime',
             label: 'Uptime',
             icon: Clock,
-            tone: 'primary',
-            value: showLoading ? <Skeleton className="h-4 w-14" /> : health?.uptime ? formatUptime(health.uptime) : '-',
+            tone: 'neutral',
+            value: showLoading ? (
+              <SkeletonBlock className="h-5 w-16" />
+            ) : health?.uptime ? (
+              formatUptime(health.uptime)
+            ) : (
+              '—'
+            ),
           },
           {
             key: 'servers',
             label: 'Servers',
             icon: Server,
-            tone: 'success',
+            tone: 'live',
             value: showLoading ? (
-              <Skeleton className="h-4 w-12" />
+              <SkeletonBlock className="h-5 w-14" />
             ) : (
-              `${health?.activeServers ?? '-'} / ${health?.totalServers ?? '-'}`
+              `${health?.activeServers ?? '—'} / ${health?.totalServers ?? '—'}`
             ),
           },
           {
             key: 'nodes',
             label: 'Nodes',
             icon: Globe,
-            tone: 'default',
+            tone: 'neutral',
             value: showLoading ? (
-              <Skeleton className="h-4 w-12" />
+              <SkeletonBlock className="h-5 w-14" />
             ) : (
-              `${health?.connectedNodes ?? '-'} / ${health?.totalNodes ?? '-'}`
+              `${health?.connectedNodes ?? '—'} / ${health?.totalNodes ?? '—'}`
             ),
           },
           {
             key: 'users',
             label: 'Users',
             icon: Users,
-            tone: 'accent',
-            value: showLoading ? <Skeleton className="h-4 w-8" /> : (dbInfo?.stats?.users ?? '-'),
+            tone: 'neutral',
+            value: showLoading ? (
+              <SkeletonBlock className="h-5 w-10" />
+            ) : (
+              (dbInfo?.stats?.users ?? '—')
+            ),
           },
         ]}
       />
 
-      <div className="grid gap-3 md:grid-cols-2">
-        <PanelShell className={isBackendOffline ? 'opacity-60' : ''}>
-          <PanelToolbar>
-            <p className="flex items-center gap-2 text-sm font-medium">
-              <Monitor className="h-4 w-4" />
-              Panel Host
-            </p>
-          </PanelToolbar>
-          <PanelBody className="space-y-3">
+      <div className="grid gap-4 md:grid-cols-2">
+        <AdminPanel muted={isBackendOffline}>
+          <AdminPanelHeader icon={Monitor} title="Panel host" />
+          <AdminPanelBody>
             {showLoading ? (
               <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-2"><Skeleton className="h-4 w-16" /><Skeleton className="h-5 w-24" /></div>
-                  <div className="space-y-2"><Skeleton className="h-4 w-16" /><Skeleton className="h-5 w-28" /></div>
-                  <div className="space-y-2"><Skeleton className="h-4 w-16" /><Skeleton className="h-5 w-32" /></div>
-                  <div className="space-y-2"><Skeleton className="h-4 w-16" /><Skeleton className="h-5 w-12" /></div>
-                </div>
-                <Separator />
-                <div className="space-y-2"><Skeleton className="h-4 w-20" /><Skeleton className="h-5 w-48" /></div>
+                <SkeletonBlock className="h-5 w-full" />
+                <SkeletonBlock className="h-5 w-full" />
+                <SkeletonBlock className="h-5 w-3/4" />
               </div>
             ) : (
-              <>
-                <DetailGrid>
-                  <DetailItem
-                    label="Hostname"
-                    value={health?.serverInfo?.hostname || '-'}
-                    mono
-                    copyable={health?.serverInfo?.hostname}
-                  />
-                  <DetailItem
-                    label="Platform"
-                    value={
-                      health?.serverInfo
-                        ? `${getPlatformName(health.serverInfo.platform)} (${health.serverInfo.arch})`
-                        : '-'
-                    }
-                  />
-                  <DetailItem label="OS Version" value={health?.serverInfo?.osRelease || '-'} />
-                  <DetailItem label="CPU Cores" value={health?.serverInfo?.cpus ?? '-'} />
-                </DetailGrid>
-
-                <Separator />
-
-                <DetailItem label="CPU Model" value={health?.serverInfo?.cpuModel || '-'} />
-
-                <DetailGrid>
-                  <DetailItem label="App Version" value={health?.version || '-'} />
-                  <DetailItem label="Go runtime" value={health?.nodeVersion || '-'} mono />
-                </DetailGrid>
-              </>
+              <div>
+                <KeyValueRow
+                  label="Hostname"
+                  value={health?.serverInfo?.hostname || '—'}
+                  mono
+                  copyValue={health?.serverInfo?.hostname}
+                />
+                <KeyValueRow
+                  label="Platform"
+                  value={
+                    health?.serverInfo
+                      ? `${getPlatformName(health.serverInfo.platform)} (${health.serverInfo.arch})`
+                      : '—'
+                  }
+                />
+                <KeyValueRow label="OS version" value={health?.serverInfo?.osRelease || '—'} />
+                <KeyValueRow label="CPU cores" value={health?.serverInfo?.cpus ?? '—'} mono />
+                <KeyValueRow label="CPU model" value={health?.serverInfo?.cpuModel || '—'} />
+                <KeyValueRow label="App version" value={health?.version || '—'} mono />
+                <KeyValueRow label="Go runtime" value={health?.nodeVersion || '—'} mono />
+              </div>
             )}
-          </PanelBody>
-        </PanelShell>
+          </AdminPanelBody>
+        </AdminPanel>
 
-        <PanelShell className={isBackendOffline ? 'opacity-60' : ''}>
-          <PanelToolbar>
-            <p className="flex items-center gap-2 text-sm font-medium">
-              <Network className="h-4 w-4" />
-              Network Interfaces
-            </p>
-          </PanelToolbar>
-          <PanelBody>
+        <AdminPanel muted={isBackendOffline}>
+          <AdminPanelHeader icon={Network} title="Network interfaces" />
+          <AdminPanelBody>
             {showLoading ? (
-              <div className="space-y-2">
-                {[1, 2, 3].map((i) => (
-                  <div key={i} className="flex items-center justify-between py-1.5">
-                    <div className="space-y-1">
-                      <Skeleton className="h-4 w-20" />
-                      <Skeleton className="h-3 w-12" />
-                    </div>
-                    <Skeleton className="h-5 w-32" />
-                  </div>
-                ))}
+              <div className="space-y-2.5">
+                <SkeletonBlock className="h-5 w-full" />
+                <SkeletonBlock className="h-5 w-full" />
+                <SkeletonBlock className="h-5 w-2/3" />
               </div>
             ) : health?.networkInterfaces && health.networkInterfaces.length > 0 ? (
-              <DetailGrid className="grid-cols-1">
+              <div>
                 {health.networkInterfaces.map((iface, index) => (
-                  <DetailItem
-                    key={index}
+                  <KeyValueRow
+                    key={`${iface.name}-${iface.address}-${index}`}
                     label={`${iface.name} (${iface.family})`}
                     value={iface.address}
                     mono
-                    copyable={iface.address}
+                    copyValue={iface.address}
                   />
                 ))}
-              </DetailGrid>
+              </div>
             ) : (
-              <PanelEmpty
+              <EmptyView
                 icon={Network}
                 title="No network interfaces detected"
-                className="py-4"
+                className="py-6"
               />
             )}
-          </PanelBody>
-        </PanelShell>
+          </AdminPanelBody>
+        </AdminPanel>
 
-        <PanelShell className={isBackendOffline ? 'opacity-60' : ''}>
-          <PanelToolbar>
-            <p className="flex items-center gap-2 text-sm font-medium">
-              <Cpu className="h-4 w-4" />
-              Resource Usage
-            </p>
-          </PanelToolbar>
-          <PanelBody className="space-y-3">
+        <AdminPanel muted={isBackendOffline}>
+          <AdminPanelHeader icon={Cpu} title="Resource usage" />
+          <AdminPanelBody className="space-y-4">
             {showLoading ? (
               <div className="space-y-3">
-                <div className="space-y-2">
-                  <Skeleton className="h-4 w-28" />
-                  <Skeleton className="h-1.5 w-full" />
-                  <Skeleton className="h-3 w-40" />
-                </div>
-                <Separator />
-                <div className="space-y-2">
-                  <Skeleton className="h-4 w-28" />
-                  <Skeleton className="h-1.5 w-full" />
-                  <Skeleton className="h-3 w-36" />
-                </div>
+                <SkeletonBlock className="h-4 w-32" />
+                <SkeletonBlock className="h-2 w-full" />
+                <SkeletonBlock className="h-4 w-32" />
+                <SkeletonBlock className="h-2 w-full" />
               </div>
             ) : (
               <>
-                <ResourceBar
-                  label="System Memory"
-                  icon={HardDrive}
-                  percent={health?.memoryUsage?.system?.percentage || 0}
-                  caption={
+                <ProgressMeter
+                  label="System memory"
+                  value={sysMemPercent}
+                  valueLabel={`${sysMemPercent.toFixed(1)}%`}
+                  tone={sysMemPercent >= 90 ? 'fault' : sysMemPercent >= 75 ? 'warn' : 'neutral'}
+                  detail={
                     health?.memoryUsage?.system
                       ? `${formatBytes(health.memoryUsage.system.used)} / ${formatBytes(health.memoryUsage.system.total)}`
                       : undefined
                   }
                 />
-                <Separator />
-                <ResourceBar
-                  label="Backend Process"
-                  icon={Cpu}
-                  percent={health?.memoryUsage?.process?.percentage || 0}
-                  caption={
+                <Divider />
+                <ProgressMeter
+                  label="Backend process"
+                  value={procMemPercent}
+                  valueLabel={`${procMemPercent.toFixed(1)}%`}
+                  tone={procMemPercent >= 90 ? 'fault' : procMemPercent >= 75 ? 'warn' : 'neutral'}
+                  detail={
                     health?.memoryUsage?.process
                       ? `${formatBytes(health.memoryUsage.process.used)} / ${formatBytes(health.memoryUsage.process.total)} Go heap`
                       : undefined
@@ -534,84 +494,62 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
                 />
               </>
             )}
-          </PanelBody>
-        </PanelShell>
+          </AdminPanelBody>
+        </AdminPanel>
 
-        <PanelShell className={isBackendOffline ? 'opacity-60' : ''}>
-          <PanelToolbar>
-            <p className="flex items-center gap-2 text-sm font-medium">
-              <Database className="h-4 w-4" />
-              Database Status
-            </p>
-          </PanelToolbar>
-          <PanelBody>
+        <AdminPanel muted={isBackendOffline}>
+          <AdminPanelHeader icon={Database} title="Database status" />
+          <AdminPanelBody>
             {showLoading ? (
               <div className="space-y-3">
-                <div className="flex items-center justify-between py-1.5">
-                  <Skeleton className="h-4 w-28" />
-                  <Skeleton className="h-5 w-16" />
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {[...Array(5)].map((_, i) => (
-                    <div key={i} className="p-2 border border-border/60 rounded-md text-center space-y-2">
-                      <Skeleton className="h-5 w-8 mx-auto" />
-                      <Skeleton className="h-3 w-12 mx-auto" />
-                    </div>
+                <SkeletonBlock className="h-5 w-40" />
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <SkeletonBlock key={i} className="h-14 w-full" />
                   ))}
                 </div>
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 min-w-0">
-                    {health?.database?.connected ? (
-                      <CheckCircle2 className="h-4 w-4 text-success shrink-0" />
-                    ) : (
-                      <XCircle className="h-4 w-4 text-destructive shrink-0" />
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium">
-                        {health?.database?.connected ? 'Connected' : 'Disconnected'}
+                  <div className="space-y-1">
+                    <StatusMark
+                      tone={health?.database?.connected ? 'live' : 'fault'}
+                      label={health?.database?.connected ? 'Connected' : 'Disconnected'}
+                    />
+                    {health?.database?.responseTime !== undefined ? (
+                      <p className="flex items-center gap-1 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                        <Zap size={12} strokeWidth={1.5} aria-hidden="true" />
+                        <span>{health.database.responseTime}ms</span>
                       </p>
-                      {health?.database?.responseTime !== undefined ? (
-                        <p className="text-xs text-muted-foreground flex items-center gap-1">
-                          <Zap className="h-3 w-3 text-warning" />
-                          <span className="tabular-nums font-mono">{health.database.responseTime}ms</span>
-                        </p>
-                      ) : null}
-                    </div>
+                    ) : null}
                   </div>
-                  <Badge variant="secondary" className="capitalize shrink-0">
-                    {dbInfo?.type || 'PostgreSQL'}
-                  </Badge>
+                  <Tag tone="neutral">{dbInfo?.type || 'PostgreSQL'}</Tag>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                  <div className="p-2 border border-border/60 rounded-md text-center">
-                    <p className="text-sm font-semibold tabular-nums">{dbInfo?.stats?.servers || 0}</p>
-                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Servers</p>
-                  </div>
-                  <div className="p-2 border border-border/60 rounded-md text-center">
-                    <p className="text-sm font-semibold tabular-nums">{dbInfo?.stats?.nodes || 0}</p>
-                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Nodes</p>
-                  </div>
-                  <div className="p-2 border border-border/60 rounded-md text-center">
-                    <p className="text-sm font-semibold tabular-nums">{dbInfo?.stats?.templates || 0}</p>
-                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Templates</p>
-                  </div>
-                  <div className="p-2 border border-border/60 rounded-md text-center">
-                    <p className="text-sm font-semibold tabular-nums">{dbInfo?.stats?.users || 0}</p>
-                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Users</p>
-                  </div>
-                  <div className="p-2 border border-border/60 rounded-md text-center">
-                    <p className="text-sm font-semibold tabular-nums">{dbInfo?.stats?.groups || 0}</p>
-                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Game Server Groups</p>
-                  </div>
+                  {[
+                    { label: 'Servers', value: dbInfo?.stats?.servers || 0 },
+                    { label: 'Nodes', value: dbInfo?.stats?.nodes || 0 },
+                    { label: 'Templates', value: dbInfo?.stats?.templates || 0 },
+                    { label: 'Users', value: dbInfo?.stats?.users || 0 },
+                    { label: 'Groups', value: dbInfo?.stats?.groups || 0 },
+                  ].map((stat) => (
+                    <div
+                      key={stat.label}
+                      className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 px-2 py-2 text-center"
+                    >
+                      <p className="text-[0.9375rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
+                        {stat.value}
+                      </p>
+                      <p className="text-[0.75rem] text-[var(--ae-text-muted)]">{stat.label}</p>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
-          </PanelBody>
-        </PanelShell>
+          </AdminPanelBody>
+        </AdminPanel>
       </div>
 
       <HighAvailabilityCard
