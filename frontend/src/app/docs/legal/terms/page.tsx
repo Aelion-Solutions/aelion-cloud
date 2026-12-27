@@ -1,144 +1,139 @@
 'use client'
 
-import { DocsCard, DocsCardContent } from '@/components/docs'
-import { ActionButton } from '@/ui'
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardHeader,
+  DocsCardTitle,
+} from '@/components/docs'
+import { ActionButton, Tag } from '@/ui'
 import { LEGAL_INFO } from '@/lib/constants'
-import { FileText, ArrowLeft } from 'lucide-react'
+import { ArrowLeft, FileText, Info } from 'lucide-react'
 import Link from 'next/link'
 
 export default function TermsOfServicePage() {
-  const lastUpdated = 'November 30, 2025'
-  
   return (
     <div className="space-y-8">
-      {/* Header */}
       <div>
-        <Link href="/docs/legal">
-          <ActionButton variant="ghost" size="sm" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] mb-4 -ml-2">
-            <ArrowLeft strokeWidth={1.5} className="h-4 w-4 mr-1" />
+        <ActionButton variant="ghost" size="sm" className="-ml-2 mb-4" asChild>
+          <Link href="/docs/legal">
+            <ArrowLeft strokeWidth={1.5} aria-hidden="true" className="mr-1 h-4 w-4" />
             Back to Legal
-          </ActionButton>
-        </Link>
-        <div className="flex items-center gap-3 mb-2">
-          <FileText strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
+          </Link>
+        </ActionButton>
+        <div className="mb-2 flex items-center gap-3">
+          <FileText strokeWidth={1.5} aria-hidden="true" className="h-8 w-8 text-[var(--ae-text-secondary)]" />
           <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Terms of Service</h1>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          Last updated: {lastUpdated}
+          Software usage terms for {LEGAL_INFO.productName}.
         </p>
       </div>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardContent className="prose prose-invert max-w-none pt-6">
-          <section className="space-y-4">
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)] mb-6">
-              <p className="text-[var(--ae-text-primary)] text-sm">
-                <strong>Note:</strong> These Terms govern your use of the {LEGAL_INFO.productName} software. 
-                The operator of this instance may have additional terms of service for using their specific deployment.
-              </p>
-            </div>
-            
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">1. Acceptance of Terms</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              By accessing or using {LEGAL_INFO.productName} (&quot;the Software&quot;), developed and owned by {LEGAL_INFO.company.name} (&quot;the Software Vendor&quot;), you agree to be bound by these Terms of Service (&quot;Terms&quot;). These Terms apply to the software itself. The operator running this instance (&quot;the Operator&quot;) may have additional terms that also apply to your use.
-            </p>
-          </section>
+      <DocsAlert tone="neutral">
+        <Info strokeWidth={1.5} aria-hidden="true" className="h-4 w-4" />
+        <DocsAlertTitle>Software terms vs. deployment terms</DocsAlertTitle>
+        <DocsAlertDescription>
+          These terms cover the {LEGAL_INFO.productName} software distributed by {LEGAL_INFO.company.name}.
+          The operator hosting this specific installation may enforce additional terms for their users.
+        </DocsAlertDescription>
+      </DocsAlert>
 
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">2. License Grant</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              Subject to your compliance with these Terms, the Software Vendor grants a limited, non-exclusive, non-transferable license to use the Software. End users access the Software through licensed Operators. This license does not include the right to:
-            </p>
-            <ul className="list-disc pl-6 text-[var(--ae-text-primary)] space-y-2">
-              <li>Modify, adapt, or create derivative works based on the Software</li>
-              <li>Reverse engineer, disassemble, or decompile the Software</li>
-              <li>Redistribute or resell the Software without authorization</li>
-              <li>Remove or alter any proprietary notices or labels on the Software</li>
-              <li>Use the Software for any unlawful purpose or in violation of any applicable laws</li>
-            </ul>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">3. Proprietary Rights</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              The Software, including all intellectual property rights therein, is and shall remain the exclusive property of {LEGAL_INFO.company.name}. These Terms do not convey to you any rights of ownership in or related to the Software. All rights not expressly granted herein are reserved by the Software Vendor.
-            </p>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">4. User Responsibilities</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              You are responsible for:
-            </p>
-            <ul className="list-disc pl-6 text-[var(--ae-text-primary)] space-y-2">
-              <li>Maintaining the confidentiality of your account credentials</li>
-              <li>All activities that occur under your account</li>
-              <li>Ensuring that your use of the Software complies with all applicable laws and regulations</li>
-              <li>Obtaining and maintaining all hardware, software, and network connections necessary to access the Software</li>
-              <li>The security and proper configuration of servers managed through the Software</li>
-            </ul>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">5. Disclaimer of Warranties</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              THE SOFTWARE IS PROVIDED &quot;AS IS&quot; AND &quot;AS AVAILABLE&quot; WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, INCLUDING, BUT NOT LIMITED TO, IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, AND NON-INFRINGEMENT. WE DO NOT WARRANT THAT THE SOFTWARE WILL BE UNINTERRUPTED, ERROR-FREE, OR COMPLETELY SECURE.
-            </p>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">6. Limitation of Liability</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL {LEGAL_INFO.company.name.toUpperCase()}, ITS OFFICERS, DIRECTORS, EMPLOYEES, OR AGENTS BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, INCLUDING WITHOUT LIMITATION, LOSS OF PROFITS, DATA, USE, GOODWILL, OR OTHER INTANGIBLE LOSSES, RESULTING FROM YOUR ACCESS TO OR USE OF OR INABILITY TO ACCESS OR USE THE SOFTWARE.
-            </p>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">7. Indemnification</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              You agree to indemnify, defend, and hold harmless {LEGAL_INFO.company.name} and its officers, directors, employees, agents, and successors from and against any claims, liabilities, damages, losses, and expenses, including reasonable attorneys&apos; fees, arising out of or in any way connected with your access to or use of the Software or your violation of these Terms.
-            </p>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">8. Termination</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              We may terminate or suspend your access to the Software immediately, without prior notice or liability, for any reason whatsoever, including without limitation if you breach these Terms. Upon termination, your right to use the Software will immediately cease.
-            </p>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">9. Governing Law</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              These Terms shall be governed by and construed in accordance with the laws of {LEGAL_INFO.company.country}, without regard to its conflict of law provisions. Any disputes arising under or in connection with these Terms shall be subject to the exclusive jurisdiction of the courts located in {LEGAL_INFO.company.country}.
-            </p>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">10. Changes to Terms</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              We reserve the right to modify or replace these Terms at any time at our sole discretion. If a revision is material, we will provide at least 30 days&apos; notice prior to any new terms taking effect. What constitutes a material change will be determined at our sole discretion. Your continued use of the Software after any such changes constitutes your acceptance of the new Terms.
-            </p>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">11. Contact Information</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              If you have any questions about these Terms, please contact us at:
-            </p>
-            <p className="text-[var(--ae-text-primary)]">
-              <strong>{LEGAL_INFO.company.name}</strong><br />
-              Website: <a href={LEGAL_INFO.company.website} target="_blank" rel="noopener noreferrer" className="text-[var(--ae-text-primary)] underline-offset-2 hover:text-[var(--ae-text-primary)] hover:underline">{LEGAL_INFO.company.website}</a>
-            </p>
-          </section>
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle className="flex flex-wrap items-center gap-2">
+            <span>1. Licensing ({LEGAL_INFO.license.spdx})</span>
+            <Tag tone="neutral">{LEGAL_INFO.license.type}</Tag>
+          </DocsCardTitle>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-3">
+          <p>{LEGAL_INFO.distributionNotice}</p>
+          <ul className="list-disc space-y-1.5 pl-5">
+            {LEGAL_INFO.license.eulaHighlights.map((highlight) => (
+              <li key={highlight}>{highlight}</li>
+            ))}
+          </ul>
+          <p className="text-xs text-[var(--ae-text-muted)]">
+            If anything on this page conflicts with the repository{' '}
+            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">LICENSE</code>{' '}
+            file or a signed commercial license agreement, the license agreement governs.
+          </p>
         </DocsCardContent>
       </DocsCard>
 
-      {/* Copyright */}
-      <div className="text-center pt-4 border-t border-[var(--ae-border-subtle)]">
-        <p className="text-sm text-[var(--ae-text-secondary)]">
-          {LEGAL_INFO.getCopyrightNotice()}
-        </p>
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>2. Trademarks &amp; attribution</DocsCardTitle>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-3">
+          <p>{LEGAL_INFO.trademarkNotice}</p>
+          <p>
+            Open-source licensing grants rights to the source code under {LEGAL_INFO.license.spdx}, not a
+            trademark license to represent modified builds as official {LEGAL_INFO.productNameShort} releases.
+          </p>
+        </DocsCardContent>
+      </DocsCard>
+
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>3. Operator &amp; user responsibilities</DocsCardTitle>
+        </DocsCardHeader>
+        <DocsCardContent>
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li>Keep account passwords, 2FA secrets, API keys, and recovery keys confidential.</li>
+            <li>Maintain backups, TLS certificates, firewall rules, and OS patches on self-hosted servers and daemon nodes.</li>
+            <li>Comply with Minecraft&apos;s EULA and all applicable local laws when operating game servers.</li>
+            <li>Do not use the software to conduct unauthorized network access or abuse third-party services.</li>
+          </ul>
+        </DocsCardContent>
+      </DocsCard>
+
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>4. Warranty disclaimer &amp; liability</DocsCardTitle>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-3">
+          <p>
+            {LEGAL_INFO.productName} is provided &ldquo;as is&rdquo; and &ldquo;as available&rdquo;, without
+            express or implied warranties of merchantability, fitness for a particular purpose, or
+            non-infringement.
+          </p>
+          <p>
+            To the maximum extent permitted by applicable law, {LEGAL_INFO.company.name} and contributors are not
+            liable for indirect, incidental, special, or consequential damages — including lost profits, server
+            downtime, or data loss — arising from running or being unable to run the software.
+          </p>
+        </DocsCardContent>
+      </DocsCard>
+
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>5. Governing law &amp; contact</DocsCardTitle>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-2">
+          <p>
+            These terms are governed by the laws of {LEGAL_INFO.company.country}, without regard to conflict of
+            law principles.
+          </p>
+          <p>
+            Project repository and contact:{' '}
+            <a
+              href={LEGAL_INFO.company.website}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[var(--ae-text-primary)] underline underline-offset-2"
+            >
+              {LEGAL_INFO.company.website}
+            </a>
+          </p>
+        </DocsCardContent>
+      </DocsCard>
+
+      <div className="border-t border-[var(--ae-border-subtle)] pt-4 text-center">
+        <p className="text-sm text-[var(--ae-text-muted)]">{LEGAL_INFO.getCopyrightNotice()}</p>
       </div>
     </div>
   )

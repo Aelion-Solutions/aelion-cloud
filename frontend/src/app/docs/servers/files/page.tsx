@@ -1,44 +1,97 @@
-import { DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle } from '@/components/docs'
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+  DocsTable,
+  DocsTableBody,
+  DocsTableCell,
+  DocsTableHead,
+  DocsTableHeader,
+  DocsTableRow,
+} from '@/components/docs'
 import { Metadata } from 'next'
-import { AlertCircle, Copy, FileText, FolderOpen, FolderPlus, Info, Move, Pencil, Trash2 } from 'lucide-react'
+import Link from 'next/link'
+import {
+  AlertCircle,
+  Copy,
+  FileCode,
+  FileText,
+  FolderOpen,
+  FolderPlus,
+  HardDrive,
+  KeyRound,
+  Move,
+  Pencil,
+  Trash2,
+} from 'lucide-react'
 
 export const metadata: Metadata = {
   title: 'File Manager - Aelion Cloud',
-  description: 'Manage Minecraft server files in Aelion Cloud',
+  description: 'Browse, edit, upload, and transfer Minecraft server files via the panel and SFTP',
 }
+
+const COMMON_FILES = [
+  ['server.properties', 'Core Minecraft server settings (also editable in the Config tab).'],
+  ['eula.txt', 'Minecraft EULA acceptance file.'],
+  ['ops.json', 'Server operator list (also editable in the Config tab).'],
+  ['whitelist.json', 'Allowed player list (also editable in the Config tab).'],
+  ['banned-players.json', 'Banned player records (also editable in the Config tab).'],
+  ['plugins/', 'Paper, Spigot, Velocity, or BungeeCord plugin JARs and config folders.'],
+  ['mods/', 'Mod JARs when running modded server software.'],
+  ['logs/latest.log', 'Current Minecraft session log output.'],
+] as const
+
+const TRANSFER_LIMITS = [
+  ['File upload & ZIP import', '512 MiB per request (archives over 16 MiB stream in 512 KiB chunks).'],
+  ['Text editor save', '16 MiB per file edit.'],
+  ['ZIP extraction safety caps', 'Up to 10,000 files, 512 MiB total uncompressed size, 100:1 max compression ratio, 5-minute timeout. Symlinks are rejected.'],
+  ['ZIP download', 'Up to 100 MiB compressed output or 10,000 files. Use Snapshots for large worlds.'],
+] as const
 
 export default function FileManagerPage() {
   return (
     <div className="space-y-8">
       <div>
-        <div className="flex items-center gap-3 mb-2">
-          <FolderOpen strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-status-warn)]" />
+        <div className="mb-2 flex items-center gap-3">
+          <FolderOpen strokeWidth={1.5} aria-hidden="true" className="h-8 w-8 text-[var(--ae-text-secondary)]" />
           <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">File Manager</h1>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          Browse and edit Minecraft server files from the panel.
+          Browse server directories, edit configs with inline validation and diff review, upload archives, or connect over SFTP.
         </p>
       </div>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Supported operations</DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Current daemon-backed file actions</DocsCardDescription>
+          <DocsCardTitle>Supported operations</DocsCardTitle>
+          <DocsCardDescription>Daemon-backed actions inside the server Files tab</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent>
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {[
-              { icon: FolderOpen, title: 'List', desc: 'Browse directories and file metadata in a shared tree UI.' },
-              { icon: FileText, title: 'Read / edit', desc: 'Open text files and save edits from the panel.' },
-              { icon: Pencil, title: 'Rename', desc: 'Rename files and folders in place.' },
-              { icon: FolderPlus, title: 'Create', desc: 'Create files and folders, including “here” on a folder.' },
-              { icon: Move, title: 'Move / upload', desc: 'Move paths, upload files/folders, and drag-and-drop.' },
-              { icon: Copy, title: 'Copy / ZIP', desc: 'Copy paths, download files, and download or import ZIP archives.' },
-              { icon: Trash2, title: 'Delete', desc: 'Remove files or folders permanently.' },
+              { icon: FolderOpen, title: 'Browse', desc: 'Navigate directories and inspect sizes and timestamps.' },
+              { icon: FileText, title: 'Edit text', desc: 'Open config files in the built-in code editor drawer.' },
+              { icon: Pencil, title: 'Rename', desc: 'Rename files and directories in place.' },
+              { icon: FolderPlus, title: 'Create', desc: 'Create new files or folders directly inside any directory.' },
+              { icon: Move, title: 'Move & upload', desc: 'Move paths or drag-and-drop files and folders from your computer.' },
+              { icon: Copy, title: 'Copy & ZIP', desc: 'Duplicate files, download single files, or import and download ZIP archives.' },
+              { icon: Trash2, title: 'Delete', desc: 'Permanently remove files or folders from the daemon.' },
             ].map((item) => (
-              <div key={item.title} className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-                <div className="flex items-center gap-2 mb-2">
-                  <item.icon className="h-4 w-4 text-[var(--ae-text-secondary)]" />
+              <div
+                key={item.title}
+                className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4"
+              >
+                <div className="mb-1.5 flex items-center gap-2">
+                  <item.icon
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                    className="h-4 w-4 text-[var(--ae-text-secondary)]"
+                  />
                   <span className="font-medium text-[var(--ae-text-primary)]">{item.title}</span>
                 </div>
                 <p className="text-sm text-[var(--ae-text-secondary)]">{item.desc}</p>
@@ -48,123 +101,137 @@ export default function FileManagerPage() {
         </DocsCardContent>
       </DocsCard>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Config tab vs Files</DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">When to use each surface</DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-3 text-[var(--ae-text-secondary)]">
-          <p>
-            The server <strong className="text-[var(--ae-text-primary)]">Config</strong> tab provides form editors for the most common
-            runtime files (<code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">server.properties</code>, ops, whitelist,
-            banned players, and Velocity/BungeeCord primary config). Use the Files tab for everything else
-            (plugins, worlds, secondary YAML, raw edits).
-          </p>
-          <p>
-            Panel fields such as memory, port, and max players live under <strong className="text-[var(--ae-text-primary)]">Edit Server</strong>.
-            JVM args and auto-start / restart-on-crash live under <strong className="text-[var(--ae-text-primary)]">Advanced</strong>.
-          </p>
-        </DocsCardContent>
-      </DocsCard>
-
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">SFTP access</DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">External clients</DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-3 text-[var(--ae-text-secondary)]">
-          <p>
-            Each daemon exposes <strong className="text-[var(--ae-text-primary)]">one SFTP port</strong> (default{' '}
-            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">2222</code>, env{' '}
-            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">AELION_SFTP_PORT</code>). Enable a password under{' '}
-            <strong className="text-[var(--ae-text-primary)]">Account → SFTP</strong>. Connecting to a node lists your
-            servers on that node as folders.
-          </p>
-          <p>
-            Connection host prefers <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">AELION_PUBLIC_IP</code> on
-            the daemon when set; otherwise the node hostname is used. Viewer access is read-only;
-            operator and above can write.
-          </p>
-          <p>
-            Set <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">AELION_SFTP_ENABLED=true</code> on the daemon
-            and restart it so the listener starts. Connection details live under{' '}
-            <strong className="text-[var(--ae-text-primary)]">Account → SFTP</strong>.
-          </p>
-        </DocsCardContent>
-      </DocsCard>
-
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Common Minecraft files</DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Files you may edit directly</DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <tbody>
-                {[
-                  ['server.properties', 'Main Minecraft server configuration.'],
-                  ['eula.txt', 'Minecraft EULA acceptance.'],
-                  ['ops.json', 'Server operators.'],
-                  ['whitelist.json', 'Minecraft whitelist file.'],
-                  ['banned-players.json', 'Minecraft banned players file.'],
-                  ['plugins/', 'Paper/Spigot plugin JARs and plugin data.'],
-                  ['mods/', 'Forge/Fabric mods when using modded software.'],
-                  ['logs/latest.log', 'Current server log file.'],
-                ].map(([file, desc]) => (
-                  <tr key={file} className="border-b border-[var(--ae-border-subtle)]">
-                    <td className="py-2 px-4 font-mono text-[var(--ae-status-warn)]">{file}</td>
-                    <td className="py-2 px-4 text-[var(--ae-text-secondary)]">{desc}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </DocsCardContent>
-      </DocsCard>
-
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Plugin workflow</DocsCardTitle>
-        </DocsCardHeader>
-        <DocsCardContent>
-          <ol className="list-decimal list-inside space-y-2 text-sm text-[var(--ae-text-secondary)]">
-            <li>Use Paper or another plugin-capable server software.</li>
-            <li>Create or open <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">plugins/</code>.</li>
-            <li>Write or upload plugin JAR files into that folder.</li>
-            <li>Restart the server so Minecraft loads the plugins.</li>
-          </ol>
-        </DocsCardContent>
-      </DocsCard>
-
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
-        <DocsCardHeader>
-          <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-secondary)]">
-            <Info strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-primary)]" />
-            Archives and large trees
+          <DocsCardTitle className="flex items-center gap-2">
+            <FileCode strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            Built-in Monaco code editor
           </DocsCardTitle>
+          <DocsCardDescription>Offline syntax highlighting, validation, and diff review</DocsCardDescription>
         </DocsCardHeader>
-        <DocsCardContent className="text-sm text-[var(--ae-text-secondary)]">
-          Upload/import ZIP and download folders as ZIP are supported with size and entry limits.
-          Prefer Snapshots for very large world trees rather than ZIP download.
-        </DocsCardContent>
-      </DocsCard>
-
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
-        <DocsCardHeader>
-          <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-status-warn)]">
-            <AlertCircle strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" />
-            Caution
-          </DocsCardTitle>
-        </DocsCardHeader>
-        <DocsCardContent>
-          <ul className="space-y-2 text-sm text-[var(--ae-text-secondary)]">
-            <li>- Deleted files are not moved to a recycle bin.</li>
-            <li>- Stop the server or create a Snapshot before risky file changes.</li>
-            <li>- Invalid config syntax can prevent Minecraft startup.</li>
+        <DocsCardContent className="space-y-3">
+          <p>
+            Clicking a text file opens the slide-over editor drawer powered by a locally bundled Monaco
+            editor (no external CDN requests required).
+          </p>
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li><strong className="font-medium text-[var(--ae-text-primary)]">Language modes:</strong> YAML, JSON, Properties, XML, TOML, INI/Config, Shell, Batch, Markdown, and Plain Text.</li>
+            <li><strong className="font-medium text-[var(--ae-text-primary)]">Live validation:</strong> flags syntax errors and warnings inline before you save.</li>
+            <li><strong className="font-medium text-[var(--ae-text-primary)]">Diff review:</strong> click <strong className="font-medium text-[var(--ae-text-primary)]">Review</strong> in the drawer footer to inspect line-by-line changes before saving, or press <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">Ctrl+S</code> / <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">Cmd+S</code> to save.</li>
+            <li><strong className="font-medium text-[var(--ae-text-primary)]">Safe binary handling:</strong> binary files such as JARs or region files display a download action instead of raw text.</li>
+            <li><strong className="font-medium text-[var(--ae-text-primary)]">Read-only enforcement:</strong> viewers and group-managed servers open files in read-only mode.</li>
           </ul>
         </DocsCardContent>
       </DocsCard>
+
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle className="flex items-center gap-2">
+            <HardDrive strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            Upload and archive limits
+          </DocsCardTitle>
+          <DocsCardDescription>Built-in guardrails for browser transfers</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent>
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead className="w-52">Operation</DocsTableHead>
+                <DocsTableHead>Limit</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {TRANSFER_LIMITS.map(([op, limit]) => (
+                <DocsTableRow key={op}>
+                  <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">{op}</DocsTableCell>
+                  <DocsTableCell>{limit}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
+        </DocsCardContent>
+      </DocsCard>
+
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle className="flex items-center gap-2">
+            <KeyRound strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            SFTP access
+          </DocsCardTitle>
+          <DocsCardDescription>Use FileZilla, WinSCP, or any standard SFTP client</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-3">
+          <p>
+            Each daemon exposes a single SFTP port (default{' '}
+            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">2222</code>,
+            configured via{' '}
+            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">AELION_SFTP_PORT</code>).
+            Set{' '}
+            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">AELION_SFTP_ENABLED=true</code>{' '}
+            on the daemon and restart it to start the SFTP listener.
+          </p>
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li>Generate, rotate, or revoke your SFTP password under <strong className="font-medium text-[var(--ae-text-primary)]">Account → SFTP</strong>. Passwords are shown once when created or rotated.</li>
+            <li>Each connected node displays its host (prefers <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">AELION_PUBLIC_IP</code> when set), port, username, and SHA-256 host key fingerprint.</li>
+            <li>Connecting to a node mounts every server you can access on that node as a top-level folder.</li>
+            <li>Permissions match your server ACL: <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">viewer</code> is read-only; <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">operator</code> and <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">owner</code> have read/write access.</li>
+          </ul>
+        </DocsCardContent>
+      </DocsCard>
+
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>Config tab vs Files tab</DocsCardTitle>
+          <DocsCardDescription>Pick the right editor for the job</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-3">
+          <p>
+            Use the server <strong className="font-medium text-[var(--ae-text-primary)]">Config</strong> tab for
+            structured form editing of{' '}
+            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">server.properties</code>,
+            ops, whitelist, bans, and Velocity/BungeeCord configs. Use the{' '}
+            <strong className="font-medium text-[var(--ae-text-primary)]">Files</strong> tab for plugin configs,
+            worlds, and custom files.
+          </p>
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead className="w-48">Path</DocsTableHead>
+                <DocsTableHead>Description</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {COMMON_FILES.map(([file, desc]) => (
+                <DocsTableRow key={file}>
+                  <DocsTableCell className="font-mono text-[var(--ae-text-primary)]">{file}</DocsTableCell>
+                  <DocsTableCell>{desc}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
+        </DocsCardContent>
+      </DocsCard>
+
+      <DocsAlert tone="warn">
+        <AlertCircle strokeWidth={1.5} aria-hidden="true" className="h-4 w-4" />
+        <DocsAlertTitle>Before making risky edits</DocsAlertTitle>
+        <DocsAlertDescription>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>Deleted files are removed immediately and do not go to a recycle bin.</li>
+            <li>
+              Take a{' '}
+              <Link
+                href="/docs/backups"
+                className="text-[var(--ae-text-primary)] underline underline-offset-2"
+              >
+                server snapshot
+              </Link>{' '}
+              or stop the server before modifying worlds or core configuration files.
+            </li>
+            <li>Invalid YAML, JSON, or TOML syntax can stop Minecraft or a plugin from booting.</li>
+          </ul>
+        </DocsAlertDescription>
+      </DocsAlert>
     </div>
   )
 }

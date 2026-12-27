@@ -1,114 +1,113 @@
 'use client'
 
-import { DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle } from '@/components/docs'
+import {
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+} from '@/components/docs'
 import { Tag } from '@/ui'
 import { LEGAL_INFO, VERSION_INFO } from '@/lib/constants'
-import { Scale, FileText, ScrollText, Shield } from 'lucide-react'
+import { ArrowRight, FileText, Scale, ScrollText, Shield } from 'lucide-react'
 import Link from 'next/link'
 
 const legalPages = [
   {
     title: 'Terms of Service',
-    description: 'Terms and conditions for using Aelion Cloud System',
+    description: 'Licensing terms, software usage boundaries, and warranty disclaimers.',
     href: '/docs/legal/terms',
     icon: FileText,
   },
   {
     title: 'Privacy Policy',
-    description: 'How we collect, use, and protect your data',
+    description: 'What data the self-hosted software stores locally and who acts as data controller.',
     href: '/docs/legal/privacy',
     icon: Shield,
   },
   {
     title: 'Licenses',
-    description: 'Open source licenses and third-party attributions',
+    description: 'GNU AGPL-3.0-only licensing and third-party open-source attributions.',
     href: '/docs/legal/licenses',
     icon: ScrollText,
   },
-]
+] as const
 
 export default function LegalPage() {
   return (
     <div className="space-y-8">
-      {/* Header */}
       <div>
-        <div className="flex items-center gap-3 mb-2">
-          <Scale strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
+        <div className="mb-2 flex items-center gap-3">
+          <Scale strokeWidth={1.5} aria-hidden="true" className="h-8 w-8 text-[var(--ae-text-secondary)]" />
           <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Legal Information</h1>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          Legal documents, terms of service, and licensing information for {LEGAL_INFO.productName}.
+          Licensing, terms of service, and privacy notices for {LEGAL_INFO.productName}.
         </p>
       </div>
 
-      {/* Important Distinction */}
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Software Vendor vs. Instance Operator</DocsCardTitle>
-          <DocsCardDescription>Understanding who is responsible for what</DocsCardDescription>
+          <DocsCardTitle>Software vendor vs. instance operator</DocsCardTitle>
+          <DocsCardDescription>Who is responsible for the software and your deployment</DocsCardDescription>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-4 text-sm">
+        <DocsCardContent className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-surface)] border border-[var(--ae-border-subtle)]">
-              <h4 className="font-medium text-[var(--ae-text-primary)] mb-2">Software Vendor</h4>
-              <p className="text-[var(--ae-text-secondary)] mb-2">
-                <strong className="text-[var(--ae-text-primary)]">{LEGAL_INFO.company.name}</strong> develops and distributes {LEGAL_INFO.productName}.
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <h3 className="mb-1.5 font-medium text-[var(--ae-text-primary)]">Software vendor</h3>
+              <p className="mb-2 text-sm text-[var(--ae-text-secondary)]">
+                <strong className="font-medium text-[var(--ae-text-primary)]">{LEGAL_INFO.company.name}</strong>{' '}
+                develops and distributes {LEGAL_INFO.productName}.
               </p>
-              <p className="text-[var(--ae-text-secondary)] text-xs">
-                Responsible for: Software licensing, intellectual property, open source compliance, software warranties.
+              <p className="text-xs text-[var(--ae-text-muted)]">
+                Covers software licensing, intellectual property, and open-source compliance.
               </p>
             </div>
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-surface)] border border-[var(--ae-border-subtle)]">
-              <h4 className="font-medium text-[var(--ae-text-primary)] mb-2">Instance Operator</h4>
-              <p className="text-[var(--ae-text-secondary)] mb-2">
-                The organization or individual running this specific installation.
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <h3 className="mb-1.5 font-medium text-[var(--ae-text-primary)]">Instance operator</h3>
+              <p className="mb-2 text-sm text-[var(--ae-text-secondary)]">
+                The person or organization hosting and administering this installation.
               </p>
-              <p className="text-[var(--ae-text-secondary)] text-xs">
-                Responsible for: Data handling, user management, server security, compliance with local laws, their own terms of service.
+              <p className="text-xs text-[var(--ae-text-muted)]">
+                Covers user data handling, backups, server security, local legal compliance, and deployment-specific terms.
               </p>
             </div>
           </div>
-          <p className="text-[var(--ae-text-secondary)]">
-            The legal documents below pertain to the <strong className="text-[var(--ae-text-primary)]">software itself</strong>. 
-            Your instance operator may have additional policies that apply to your use of this installation.
+          <p className="text-sm text-[var(--ae-text-secondary)]">
+            The documents below apply to the software itself. Your instance operator may publish additional
+            policies that govern this specific deployment.
           </p>
         </DocsCardContent>
       </DocsCard>
 
-      {/* Software Vendor Info */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Software Vendor Information</DocsCardTitle>
-          <DocsCardDescription>About the company behind {LEGAL_INFO.productNameShort}</DocsCardDescription>
+          <DocsCardTitle>Distribution details</DocsCardTitle>
+          <DocsCardDescription>License and project information for {LEGAL_INFO.productNameShort}</DocsCardDescription>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <div className="flex items-center gap-2">
-            <Tag tone="neutral">{LEGAL_INFO.license.type}</Tag>
-            <Tag tone="neutral">v{VERSION_INFO.version} {VERSION_INFO.label}</Tag>
+        <DocsCardContent className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Tag tone="neutral">{LEGAL_INFO.license.spdx}</Tag>
+            <Tag tone="mono">v{VERSION_INFO.version}</Tag>
           </div>
-          
-          <p className="text-sm text-[var(--ae-text-primary)]">
-            {LEGAL_INFO.disclaimer}
-          </p>
-          
-          <p className="text-sm text-[var(--ae-text-secondary)] italic">
-            {LEGAL_INFO.trademarkNotice}
-          </p>
-          
-          <div className="pt-4 border-t border-[var(--ae-border-subtle)]">
-            <p className="text-sm text-[var(--ae-text-secondary)]">
-              <strong className="text-[var(--ae-text-primary)]">Company:</strong> {LEGAL_INFO.company.name}
+          <p className="text-sm text-[var(--ae-text-primary)]">{LEGAL_INFO.disclaimer}</p>
+          <p className="text-sm text-[var(--ae-text-secondary)]">{LEGAL_INFO.trademarkNotice}</p>
+          <div className="space-y-1 border-t border-[var(--ae-border-subtle)] pt-3 text-sm text-[var(--ae-text-secondary)]">
+            <p>
+              <strong className="font-medium text-[var(--ae-text-primary)]">Author:</strong>{' '}
+              {LEGAL_INFO.company.name}
             </p>
-            <p className="text-sm text-[var(--ae-text-secondary)]">
-              <strong className="text-[var(--ae-text-primary)]">Country:</strong> {LEGAL_INFO.company.country}
+            <p>
+              <strong className="font-medium text-[var(--ae-text-primary)]">Country:</strong>{' '}
+              {LEGAL_INFO.company.country}
             </p>
-            <p className="text-sm text-[var(--ae-text-secondary)]">
-              <strong className="text-[var(--ae-text-primary)]">Website:</strong>{' '}
-              <a 
-                href={LEGAL_INFO.company.website} 
-                target="_blank" 
+            <p>
+              <strong className="font-medium text-[var(--ae-text-primary)]">Repository:</strong>{' '}
+              <a
+                href={LEGAL_INFO.company.website}
+                target="_blank"
                 rel="noopener noreferrer"
-                className="text-[var(--ae-text-primary)] underline-offset-2 hover:text-[var(--ae-text-primary)] hover:underline"
+                className="text-[var(--ae-text-primary)] underline underline-offset-2"
               >
                 {LEGAL_INFO.company.website}
               </a>
@@ -117,32 +116,35 @@ export default function LegalPage() {
         </DocsCardContent>
       </DocsCard>
 
-      {/* Legal Pages Grid */}
       <div className="grid gap-4 md:grid-cols-3">
         {legalPages.map((page) => (
           <Link key={page.href} href={page.href}>
-            <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] hover:bg-[var(--ae-bg-hover)] transition-[color,background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] cursor-pointer h-full">
+            <DocsCard className="group h-full cursor-pointer transition-[color,background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]">
               <DocsCardHeader>
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-[var(--ae-bg-elevated)]">
-                    <page.icon className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-                  </div>
-                  <DocsCardTitle className="text-[var(--ae-text-primary)] text-lg">{page.title}</DocsCardTitle>
+                <div className="flex items-center justify-between">
+                  <page.icon
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                    className="h-5 w-5 text-[var(--ae-text-secondary)]"
+                  />
+                  <ArrowRight
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                    className="h-4 w-4 text-[var(--ae-text-secondary)] group-hover:text-[var(--ae-text-primary)]"
+                  />
                 </div>
+                <DocsCardTitle>{page.title}</DocsCardTitle>
               </DocsCardHeader>
               <DocsCardContent>
-                <p className="text-sm text-[var(--ae-text-secondary)]">{page.description}</p>
+                <DocsCardDescription>{page.description}</DocsCardDescription>
               </DocsCardContent>
             </DocsCard>
           </Link>
         ))}
       </div>
 
-      {/* Copyright */}
-      <div className="text-center pt-8 border-t border-[var(--ae-border-subtle)]">
-        <p className="text-sm text-[var(--ae-text-secondary)]">
-          {LEGAL_INFO.getCopyrightNotice()}
-        </p>
+      <div className="border-t border-[var(--ae-border-subtle)] pt-6 text-center">
+        <p className="text-sm text-[var(--ae-text-muted)]">{LEGAL_INFO.getCopyrightNotice()}</p>
       </div>
     </div>
   )

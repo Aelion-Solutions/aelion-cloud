@@ -1,45 +1,132 @@
-import { DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle } from '@/components/docs'
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+} from '@/components/docs'
 import { Tag } from '@/ui'
 import { Metadata } from 'next'
-import { CheckCircle2, FileText, HardDrive, Info, Network, Package, Plus, Server, Users } from 'lucide-react'
+import Link from 'next/link'
+import {
+  CheckCircle2,
+  FileText,
+  HardDrive,
+  Info,
+  Network,
+  Package,
+  Plus,
+  Server,
+  Sliders,
+  Users,
+} from 'lucide-react'
 
 export const metadata: Metadata = {
   title: 'Creating Servers - Aelion Cloud',
-  description: 'Create Minecraft servers with Aelion Cloud',
+  description: 'Create standalone Minecraft servers using the Create Server drawer',
 }
+
+const CREATE_FIELDS = [
+  {
+    icon: FileText,
+    title: 'Server name',
+    desc: '2 to 50 characters using letters, numbers, spaces, hyphens, or underscores.',
+  },
+  {
+    icon: Package,
+    title: 'Software & version',
+    desc: 'Pick Paper, Vanilla, Spigot, Velocity, BungeeCord, or Custom JAR with a direct download URL.',
+  },
+  {
+    icon: Package,
+    title: 'Template (optional)',
+    desc: 'Copies a template file set once during provisioning. Later template edits do not alter standalone servers.',
+  },
+  {
+    icon: Server,
+    title: 'Node placement',
+    desc: 'Choose Auto-select or a specific daemon node. Selecting a node previews available RAM and an estimated free port.',
+  },
+  {
+    icon: Network,
+    title: 'Proxy registration',
+    desc: 'For backend servers, optionally attach the server to an existing Velocity or BungeeCord proxy and assign a role.',
+  },
+  {
+    icon: HardDrive,
+    title: 'Memory allocation',
+    desc: 'Set JVM RAM from 512 MiB up to the limit configured in Administration → Platform → Server defaults.',
+  },
+  {
+    icon: Users,
+    title: 'Max players',
+    desc: 'Set the concurrent player slot limit from 1 to 1,000 using the slider or quick presets.',
+  },
+  {
+    icon: Sliders,
+    title: 'Port & lifecycle',
+    desc: 'Leave port automatic or set a fixed port (1024–65535), and toggle Start after provision, Auto-start on daemon boot, and Restart on crash.',
+  },
+] as const
 
 export default function CreatingServersPage() {
   return (
     <div className="space-y-8">
       <div>
-        <div className="flex items-center gap-3 mb-2">
-          <Plus strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
+        <div className="mb-2 flex items-center gap-3">
+          <Plus strokeWidth={1.5} aria-hidden="true" className="h-8 w-8 text-[var(--ae-text-secondary)]" />
           <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Creating Servers</h1>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          Create Minecraft server instances on registered daemon nodes.
+          Provision standalone Minecraft servers on your daemon nodes using the Create Server drawer.
         </p>
       </div>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <div className="space-y-3">
+        <h2 className="text-xl font-medium text-[var(--ae-text-primary)]">Step-by-step flow</h2>
+        {[
+          ['1', 'Open the Create Server drawer', 'Go to Servers in the top navigation bar and click Create Server.'],
+          ['2', 'Pick software and placement', 'Name the server, choose Minecraft software and version, and select a node or Auto-select.'],
+          ['3', 'Attach a template or proxy (optional)', 'Copy starting files from a template, or register a backend server under an existing proxy.'],
+          ['4', 'Set resources and submit', 'Adjust RAM, max players, port, and startup switches, then click Create Server. Track progress in the Jobs drawer.'],
+        ].map(([step, title, desc]) => (
+          <DocsCard key={step}>
+            <DocsCardContent className="pt-4">
+              <div className="flex items-start gap-3">
+                <Tag tone="mono" className="mt-0.5 shrink-0">
+                  {step}
+                </Tag>
+                <div>
+                  <h3 className="font-medium text-[var(--ae-text-primary)]">{title}</h3>
+                  <p className="mt-0.5 text-sm text-[var(--ae-text-secondary)]">{desc}</p>
+                </div>
+              </div>
+            </DocsCardContent>
+          </DocsCard>
+        ))}
+      </div>
+
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Create form fields</DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Current fields used by the shipped create flow</DocsCardDescription>
+          <DocsCardTitle>Create drawer fields</DocsCardTitle>
+          <DocsCardDescription>Options available when provisioning a standalone server</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent>
           <div className="grid gap-4 md:grid-cols-2">
-            {[
-              { icon: FileText, title: 'Name', desc: 'Friendly server name shown in the panel.' },
-              { icon: Server, title: 'Node', desc: 'Registered daemon node that will host the server.' },
-              { icon: Package, title: 'Software', desc: 'Minecraft software such as Vanilla, Paper, Velocity, BungeeCord, or custom JAR.' },
-              { icon: HardDrive, title: 'Memory', desc: 'RAM allocation used for the Java process.' },
-              { icon: Users, title: 'Max players', desc: 'Player slot count used by server configuration and status.' },
-              { icon: Network, title: 'Port', desc: 'Auto-assigned or manually selected primary Minecraft port.' },
-              { icon: Package, title: 'Template', desc: 'Optional file bundle copied once at create time. The server is not linked afterward.' },
-            ].map((item) => (
-              <div key={item.title} className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-                <div className="flex items-center gap-2 mb-2">
-                  <item.icon className="h-4 w-4 text-[var(--ae-text-secondary)]" />
+            {CREATE_FIELDS.map((item) => (
+              <div
+                key={item.title}
+                className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4"
+              >
+                <div className="mb-1.5 flex items-center gap-2">
+                  <item.icon
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                    className="h-4 w-4 text-[var(--ae-text-secondary)]"
+                  />
                   <span className="font-medium text-[var(--ae-text-primary)]">{item.title}</span>
                 </div>
                 <p className="text-sm text-[var(--ae-text-secondary)]">{item.desc}</p>
@@ -49,74 +136,56 @@ export default function CreatingServersPage() {
         </DocsCardContent>
       </DocsCard>
 
-      <div className="space-y-4">
-        <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">Creation flow</h2>
-        {[
-          ['1', 'Open Servers', 'Go to Servers and choose Create Server.'],
-          ['2', 'Choose placement', 'Select the node and optional template.'],
-          ['3', 'Configure Minecraft', 'Choose software, memory, max players, port behavior, and related server settings.'],
-          ['4', 'Create', 'Submit the form. Provisioning runs through backend jobs and daemon actions.'],
-        ].map(([step, title, desc]) => (
-          <DocsCard key={step} className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-            <DocsCardContent className="p-4">
-              <div className="flex items-start gap-3">
-                <Tag className="h-8 w-8 flex items-center justify-center rounded-full bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] shrink-0">{step}</Tag>
-                <div>
-                  <h3 className="font-medium text-[var(--ae-text-primary)]">{title}</h3>
-                  <p className="text-sm text-[var(--ae-text-secondary)]">{desc}</p>
-                </div>
-              </div>
-            </DocsCardContent>
-          </DocsCard>
-        ))}
-      </div>
-
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Templates</DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Reusable Minecraft server files</DocsCardDescription>
+          <DocsCardTitle>Templates and custom JARs</DocsCardTitle>
+          <DocsCardDescription>How starting files are applied</DocsCardDescription>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-3 text-[var(--ae-text-secondary)]">
+        <DocsCardContent className="space-y-3">
           <p>
-            Templates can include server configs, plugin folders, custom JARs, and an entry point JAR.
-            When a template entry point is configured, provisioning starts that JAR instead of downloading default software.
-            For standalone servers the copy happens once at create time; later template edits do not update that server.
+            Templates can bundle plugin directories, server configs, and a custom entry point JAR. When a
+            template defines an entry point JAR, the daemon starts that JAR instead of downloading a default
+            build.
           </p>
-          <div className="flex items-start gap-2 p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <Info strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-primary)] mt-0.5" />
-            <p className="text-sm">
-              Template files are copied to the daemon node as part of provisioning and job progress is shown in the Jobs drawer.
-            </p>
-          </div>
-        </DocsCardContent>
-      </DocsCard>
-
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Game server groups</DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Auto-scaled ephemeral capacity</DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-3 text-[var(--ae-text-secondary)]">
           <p>
-            Game Server Groups create ephemeral group-managed servers from a template for elastic capacity.
-            Standalone servers are created separately and are not assigned into groups from the create form.
-            Bulk Stop and Delete from the Servers list skip group-managed members; Restart and Multi Console
-            remain available when those instances are running.
+            For standalone servers, template files are copied once at creation time. If you want multiple
+            instances to stay synchronized with a template and update via rollouts, use{' '}
+            <Link
+              href="/docs/auto-scaling"
+              className="text-[var(--ae-text-primary)] underline underline-offset-2"
+            >
+              Server Groups
+            </Link>{' '}
+            instead.
           </p>
         </DocsCardContent>
       </DocsCard>
 
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
-        <DocsCardContent className="pt-6">
-          <div className="flex items-start gap-2 text-sm text-[var(--ae-text-secondary)]">
-            <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)] mt-0.5" />
-            <span>
-              There is no CPU percentage field in the current create docs. Size CPU at the node/host level and use memory,
-              player count, ports, software, node, and template settings in the create flow.
-            </span>
-          </div>
-        </DocsCardContent>
-      </DocsCard>
+      <DocsAlert tone="neutral">
+        <Info strokeWidth={1.5} aria-hidden="true" className="h-4 w-4" />
+        <DocsAlertTitle>Software starting defaults</DocsAlertTitle>
+        <DocsAlertDescription>
+          Until you move the memory slider manually, switching software automatically applies the
+          recommended starting memory configured under{' '}
+          <strong className="font-medium text-[var(--ae-text-primary)]">
+            Administration → Platform → Server defaults
+          </strong>
+          .
+        </DocsAlertDescription>
+      </DocsAlert>
+
+      <DocsAlert tone="live">
+        <CheckCircle2 strokeWidth={1.5} aria-hidden="true" className="h-4 w-4" />
+        <DocsAlertTitle>CPU sizing</DocsAlertTitle>
+        <DocsAlertDescription>
+          Server creation sets memory, player slots, and ports rather than a CPU percentage cap. Manage
+          overall host CPU capacity through node allocation and{' '}
+          <strong className="font-medium text-[var(--ae-text-primary)]">
+            Administration → Platform → Node defaults
+          </strong>
+          .
+        </DocsAlertDescription>
+      </DocsAlert>
     </div>
   )
 }

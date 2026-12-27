@@ -1,64 +1,82 @@
-import { DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle, DocsCode } from '@/components/docs'
+import {
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+  DocsCode,
+} from '@/components/docs'
 import { Tag } from '@/ui'
 import { Metadata } from 'next'
+import Link from 'next/link'
 import { OpenApiViewer } from '@/components/docs/openapi-viewer'
-import { AlertCircle, CheckCircle2, Clock, Code, Globe, Key, Lock, Server, Zap } from 'lucide-react'
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Code,
+  Cpu,
+  Globe,
+  Key,
+  Lock,
+  Server,
+  Zap,
+} from 'lucide-react'
 import { VERSION } from '@aelion/shared'
 
 export const metadata: Metadata = {
   title: 'API Reference - Aelion Cloud',
-  description: 'REST and Connect-RPC reference notes for Aelion Cloud',
+  description: 'Interactive OpenAPI specification, Connect-RPC methods, authentication, and rate limits for Aelion Cloud',
 }
 
-const SUCCESS_RESPONSE_EXAMPLE = [
-  '{',
-  '  "success": true,',
-  '  "data": { ... }',
-  '}',
-].join('\n')
+const SUCCESS_RESPONSE_EXAMPLE = `{
+  "success": true,
+  "data": { ... }
+}`
 
-const ERROR_RESPONSE_EXAMPLE = [
-  '{',
-  '  "success": false,',
-  '  "error": {',
-  '    "code": "NOT_FOUND",',
-  '    "message": "Server not found"',
-  '  }',
-  '}',
-].join('\n')
+const ERROR_RESPONSE_EXAMPLE = `{
+  "success": false,
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "Server not found",
+    "requestId": "req-01..."
+  }
+}`
 
 export default function APIReferencePage() {
   return (
     <div className="space-y-8">
       <div>
-        <div className="flex items-center gap-3 mb-2">
-          <Code strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
+        <div className="mb-2 flex items-center gap-3">
+          <Code strokeWidth={1.5} aria-hidden="true" className="h-8 w-8 text-[var(--ae-text-secondary)]" />
           <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">API Reference</h1>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          Aelion uses REST for resource APIs and Connect-RPC for console, realtime, and daemon session flows.
+          Aelion Cloud exposes JSON REST APIs at <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">/api</code>,
+          Connect-RPC streams at <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">/rpc</code>,
+          and an optional remote MCP endpoint at <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">/mcp</code>.
         </p>
       </div>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">OpenAPI specification</DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">
-            Generated from TypeSpec ({VERSION}). Documentation-only - Go handlers remain the runtime source of truth.
+          <DocsCardTitle>Interactive OpenAPI specification</DocsCardTitle>
+          <DocsCardDescription>
+            Generated from TypeSpec ({VERSION}). Go HTTP handlers remain the runtime source of truth.
           </DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
-          <div className="flex flex-wrap gap-3 text-sm">
+          <div className="flex flex-wrap gap-4 text-sm">
             <a
               href="/openapi/openapi.yaml"
-              className="text-[var(--ae-accent)] hover:text-[var(--ae-accent-hover)] underline underline-offset-2"
+              className="text-[var(--ae-accent)] underline underline-offset-2 hover:text-[var(--ae-accent-hover)]"
               download
             >
               Download openapi.yaml
             </a>
             <a
               href="/openapi/openapi.json"
-              className="text-[var(--ae-accent)] hover:text-[var(--ae-accent-hover)] underline underline-offset-2"
+              className="text-[var(--ae-accent)] underline underline-offset-2 hover:text-[var(--ae-accent-hover)]"
               download
             >
               Download openapi.json
@@ -68,89 +86,112 @@ export default function APIReferencePage() {
         </DocsCardContent>
       </DocsCard>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">API surfaces</DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">REST is not the only transport</DocsCardDescription>
+          <DocsCardTitle>API surfaces</DocsCardTitle>
+          <DocsCardDescription>Transports served by the panel</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent>
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <div className="flex items-center gap-2 mb-2">
-                <Globe strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-secondary)]" />
-                <span className="font-medium text-[var(--ae-text-primary)]">REST</span>
+          <div className="grid gap-4 md:grid-cols-3">
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <div className="mb-1.5 flex items-center gap-2">
+                <Globe strokeWidth={1.5} aria-hidden="true" className="h-4 w-4 text-[var(--ae-text-secondary)]" />
+                <span className="font-medium text-[var(--ae-text-primary)]">REST (<code className="font-mono">/api</code>)</span>
               </div>
               <p className="text-sm text-[var(--ae-text-secondary)]">
-                JSON APIs under <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/api</code> for auth, servers, nodes,
-                settings, backups, templates, groups, and users.
+                Resource endpoints for auth, servers, files, snapshots, nodes, groups, templates, plugins, schedules, and users.
               </p>
             </div>
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <div className="flex items-center gap-2 mb-2">
-                <Zap strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
-                <span className="font-medium text-[var(--ae-text-primary)]">Connect-RPC</span>
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <div className="mb-1.5 flex items-center gap-2">
+                <Zap strokeWidth={1.5} aria-hidden="true" className="h-4 w-4 text-[var(--ae-status-warn)]" />
+                <span className="font-medium text-[var(--ae-text-primary)]">Connect-RPC (<code className="font-mono">/rpc</code>)</span>
               </div>
               <p className="text-sm text-[var(--ae-text-secondary)]">
-                Panel streams and console commands use <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/rpc</code>.
-                Daemon sessions use the same panel <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/rpc</code> origin.
+                Real-time panel subscriptions, live server consoles, admin log streams, and outbound daemon sessions.
+              </p>
+            </div>
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <div className="mb-1.5 flex items-center gap-2">
+                <Cpu strokeWidth={1.5} aria-hidden="true" className="h-4 w-4 text-[var(--ae-status-active)]" />
+                <span className="font-medium text-[var(--ae-text-primary)]">Remote MCP (<code className="font-mono">/mcp</code>)</span>
+              </div>
+              <p className="text-sm text-[var(--ae-text-secondary)]">
+                Optional Model Context Protocol endpoint (disabled by default via <code className="font-mono">MCP_ENABLED</code>; read-only unless <code className="font-mono">MCP_ALLOW_MUTATIONS=true</code>).
               </p>
             </div>
           </div>
         </DocsCardContent>
       </DocsCard>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
-            <Lock strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" />
+          <DocsCardTitle className="flex items-center gap-2">
+            <Lock strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-status-warn)]" />
             Authentication
           </DocsCardTitle>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <h4 className="font-semibold text-[var(--ae-text-primary)] mb-2">Session JWT</h4>
-            <p className="text-sm text-[var(--ae-text-secondary)]">
-              Browser sessions use login, short-lived access JWTs, httpOnly refresh cookies, and CSRF tokens for
-              state-changing auth requests.
-            </p>
-          </div>
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <div className="flex items-center gap-2 mb-2">
-              <Key strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" />
-              <h4 className="font-semibold text-[var(--ae-text-primary)]">API keys</h4>
+        <DocsCardContent>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <h3 className="mb-1.5 font-medium text-[var(--ae-text-primary)]">Session JWT</h3>
+              <p className="text-sm text-[var(--ae-text-secondary)]">
+                Browser sessions authenticate with short-lived Bearer access tokens, <code className="font-mono">httpOnly</code> refresh
+                cookies, and CSRF tokens on state-changing requests.
+              </p>
             </div>
-            <p className="text-sm text-[var(--ae-text-secondary)]">
-              API keys are created in the admin panel, sent with <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">X-API-Key</code>,
-              and checked against their assigned dot-style permissions.
-            </p>
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <div className="mb-1.5 flex items-center gap-2">
+                <Key strokeWidth={1.5} aria-hidden="true" className="h-4 w-4 text-[var(--ae-status-live)]" />
+                <h3 className="font-medium text-[var(--ae-text-primary)]">Scoped API keys</h3>
+              </div>
+              <p className="text-sm text-[var(--ae-text-secondary)]">
+                Create keys under <strong className="font-medium text-[var(--ae-text-primary)]">Account → API keys</strong> or{' '}
+                <strong className="font-medium text-[var(--ae-text-primary)]">Administration → Access &amp; security → API keys</strong>.
+                Send <code className="font-mono">X-API-Key: ael_...</code> on REST, Connect-RPC, or <code className="font-mono">/mcp</code>.
+                Keys are strictly limited to their explicitly selected dot-notation permissions.
+              </p>
+            </div>
           </div>
         </DocsCardContent>
       </DocsCard>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
-            <Clock strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+          <DocsCardTitle className="flex items-center gap-2">
+            <Clock strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
             Rate limiting
           </DocsCardTitle>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-3 text-[var(--ae-text-secondary)]">
+        <DocsCardContent className="space-y-2">
           <p>
-            Rate limiting applies in production mode or when <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">RATE_LIMIT_ENABLED</code>
-            is set. Check response headers such as <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">X-RateLimit-Limit</code>,
-            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded mx-1">X-RateLimit-Remaining</code>, and
-            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded ml-1">X-RateLimit-Reset</code>.
+            Rate limiting runs in production mode or when{' '}
+            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">RATE_LIMIT_ENABLED=true</code>.
+            Inspect <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">X-RateLimit-Limit</code>,{' '}
+            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">X-RateLimit-Remaining</code>,{' '}
+            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">X-RateLimit-Reset</code>, and{' '}
+            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">Retry-After</code> headers on
+            every response. See{' '}
+            <Link
+              href="/docs/security"
+              className="text-[var(--ae-text-primary)] underline underline-offset-2"
+            >
+              Security
+            </Link>{' '}
+            for exact per-route limits.
           </p>
         </DocsCardContent>
       </DocsCard>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
-            <Server strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" />
-            REST endpoint examples
+          <DocsCardTitle className="flex items-center gap-2">
+            <Server strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-status-live)]" />
+            Common REST endpoints
           </DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Representative endpoints - see the OpenAPI viewer above for the full contract</DocsCardDescription>
+          <DocsCardDescription>
+            Representative routes — browse the interactive OpenAPI viewer above for full request and response schemas
+          </DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
           {[
@@ -158,46 +199,42 @@ export default function APIReferencePage() {
               title: 'Servers',
               rows: [
                 ['GET', '/api/servers', 'List accessible servers'],
-                ['GET', '/api/servers/:id', 'Get server details'],
-                ['POST', '/api/servers', 'Create server'],
-                ['PUT', '/api/servers/:id', 'Update server'],
-                ['DELETE', '/api/servers/:id', 'Delete server'],
-                ['POST', '/api/servers/:id/start', 'Start server'],
-                ['POST', '/api/servers/:id/stop', 'Stop server'],
-                ['POST', '/api/servers/:id/restart', 'Restart server'],
-                ['GET', '/api/servers/:id/members', 'List ServerMember ACL rows'],
-                ['PUT', '/api/servers/:id/members/:userId', 'Set server ACL level'],
+                ['POST', '/api/servers', 'Create a standalone server'],
+                ['POST', '/api/servers/:id/start', 'Start a server'],
+                ['POST', '/api/servers/:id/stop', 'Stop (or graceful drain) a server'],
+                ['POST', '/api/servers/:id/restart', 'Restart (or graceful drain) a server'],
+                ['POST', '/api/servers/:id/broadcast', 'Send chat, title, or action bar broadcast'],
+                ['GET', '/api/servers/:id/members', 'List ServerMember ACL entries'],
               ],
             },
             {
-              title: 'Nodes',
+              title: 'Nodes, Groups & Templates',
               rows: [
-                ['GET', '/api/nodes', 'List nodes'],
-                ['POST', '/api/nodes', 'Create node'],
-                ['POST', '/api/nodes/:id/registration-token', 'Generate daemon registration token'],
-                ['GET', '/api/nodes/:id/remote-config', 'Get remote config (nodes.read)'],
-                ['PUT', '/api/nodes/:id/remote-config', 'Update remote config (nodes.update)'],
-                ['POST', '/api/nodes/:id/remote-config/push', 'Push saved config to daemon'],
-              ],
-            },
-            {
-              title: 'Templates and Groups',
-              rows: [
-                ['GET', '/api/templates', 'List templates; see OpenAPI for full template routes'],
-                ['GET', '/api/groups', 'List groups; see OpenAPI for full group routes and member ACLs'],
+                ['GET', '/api/nodes', 'List registered daemon nodes'],
+                ['POST', '/api/nodes/:id/registration-token', 'Generate a daemon registration token'],
+                ['PUT', '/api/nodes/:id/remote-config', 'Update node remote config'],
+                ['GET', '/api/groups', 'List server groups and scaling configs'],
+                ['POST', '/api/groups/:id/heal-circuit/reset', 'Reset a tripped heal circuit breaker'],
+                ['GET', '/api/templates', 'List reusable server templates'],
               ],
             },
           ].map((section) => (
-            <div key={section.title} className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">{section.title}</h4>
+            <div
+              key={section.title}
+              className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4"
+            >
+              <h3 className="mb-3 font-medium text-[var(--ae-text-primary)]">{section.title}</h3>
               <div className="space-y-2 text-sm">
                 {section.rows.map(([method, path, desc]) => (
                   <div key={`${method}-${path}`} className="flex flex-wrap items-center gap-2">
-                    <Tag className={method === 'GET' ? 'bg-[var(--ae-bg-elevated)] text-[var(--ae-status-live)] border-[var(--ae-border-subtle)] w-16 justify-center' : method === 'DELETE' ? 'bg-[var(--ae-bg-elevated)] text-[var(--ae-status-fault)] border-[var(--ae-border-subtle)] w-16 justify-center' : 'bg-[var(--ae-bg-elevated)] text-[var(--ae-accent)] border-[var(--ae-border-subtle)] w-16 justify-center'}>
+                    <Tag
+                      tone={method === 'GET' ? 'live' : method === 'DELETE' ? 'fault' : 'active'}
+                      className="w-16 justify-center font-mono"
+                    >
                       {method}
                     </Tag>
-                    <code className="text-[var(--ae-text-primary)]">{path}</code>
-                    <span className="text-[var(--ae-text-secondary)]">- {desc}</span>
+                    <code className="font-mono text-[var(--ae-text-primary)]">{path}</code>
+                    <span className="text-[var(--ae-text-secondary)]">— {desc}</span>
                   </div>
                 ))}
               </div>
@@ -206,47 +243,51 @@ export default function APIReferencePage() {
         </DocsCardContent>
       </DocsCard>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
-            <Zap strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" />
-            Connect-RPC examples
+          <DocsCardTitle className="flex items-center gap-2">
+            <Zap strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-status-warn)]" />
+            Connect-RPC methods
           </DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">PanelService at /rpc</DocsCardDescription>
+          <DocsCardDescription>PanelService mounted at <code className="font-mono">/rpc</code></DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent>
           <div className="grid gap-3 md:grid-cols-2">
             {[
-              ['Subscribe', 'Panel event stream for status, jobs, and nodes.'],
-              ['OpenConsole', 'Server console output stream.'],
-              ['SendConsoleCommand', 'Send a command to a server console.'],
-              ['SubscribeLogs', 'Admin log stream.'],
+              ['Subscribe', 'Stream live server status, resource stats, jobs, and node events.'],
+              ['OpenConsole', 'Stream real-time console output and buffered history for a server.'],
+              ['SendConsoleCommand', 'Send a command line to a running Minecraft server.'],
+              ['SubscribeLogs', 'Stream live panel system logs for authorized admins.'],
             ].map(([name, desc]) => (
-              <div key={name} className="p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-                <code className="text-[var(--ae-status-warn)]">{name}</code>
-                <p className="text-sm text-[var(--ae-text-secondary)] mt-1">{desc}</p>
+              <div
+                key={name}
+                className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5"
+              >
+                <code className="font-mono font-medium text-[var(--ae-text-primary)]">{name}</code>
+                <p className="mt-1 text-sm text-[var(--ae-text-secondary)]">{desc}</p>
               </div>
             ))}
           </div>
         </DocsCardContent>
       </DocsCard>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Response format</DocsCardTitle>
+          <DocsCardTitle>Response envelope</DocsCardTitle>
+          <DocsCardDescription>Every JSON error includes an <code className="font-mono">X-Request-Id</code> correlation ID</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent>
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <div className="flex items-center gap-2 mb-2">
-                <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" />
+            <div className="space-y-2 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 strokeWidth={1.5} aria-hidden="true" className="h-4 w-4 text-[var(--ae-status-live)]" />
                 <span className="font-medium text-[var(--ae-text-primary)]">Success</span>
               </div>
               <DocsCode lang="json" code={SUCCESS_RESPONSE_EXAMPLE} />
             </div>
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <div className="flex items-center gap-2 mb-2">
-                <AlertCircle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-fault)]" />
+            <div className="space-y-2 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <div className="flex items-center gap-2">
+                <AlertCircle strokeWidth={1.5} aria-hidden="true" className="h-4 w-4 text-[var(--ae-status-fault)]" />
                 <span className="font-medium text-[var(--ae-text-primary)]">Error</span>
               </div>
               <DocsCode lang="json" code={ERROR_RESPONSE_EXAMPLE} />

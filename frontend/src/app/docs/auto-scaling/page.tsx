@@ -1,80 +1,127 @@
-import { DocsAlert, DocsAlertDescription, DocsAlertTitle, DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle, DocsCode } from '@/components/docs'
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+  DocsCode,
+} from '@/components/docs'
 import { Metadata } from 'next'
-import { AlertCircle, CheckCircle2, Clock, Layers, Pause, Scale, Server, TrendingUp, Users } from 'lucide-react'
+import Link from 'next/link'
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Layers,
+  Lock,
+  Pause,
+  Scale,
+  Server,
+  ShieldAlert,
+  TrendingUp,
+  Users,
+} from 'lucide-react'
 
 export const metadata: Metadata = {
   title: 'Auto-Scaling Guide - Aelion Cloud',
-  description: 'Configure server group auto-scaling',
+  description: 'Configure server group bounds, thresholds, gradual rollouts, circuit breakers, and HA locks',
 }
 
-const SCALING_CONFIG_EXAMPLE = [
-  '{',
-  '  "minInstances": 1,',
-  '  "maxInstances": 6,',
-  '  "scalingMetric": "utilization",',
-  '  "scaleUpThreshold": 75,',
-  '  "scaleDownThreshold": 25,',
-  '  "evaluationPeriod": 60,',
-  '  "cooldownPeriod": 60,',
-  '  "minNonEmpty": 0',
-  '}',
-].join('\n')
+const SCALING_CONFIG_EXAMPLE = `{
+  "minInstances": 1,
+  "maxInstances": 6,
+  "scalingMetric": "utilization",
+  "scaleUpThreshold": 75,
+  "scaleDownThreshold": 25,
+  "evaluationPeriod": 60,
+  "cooldownPeriod": 60,
+  "minNonEmpty": 0
+}`
 
 export default function AutoScalingPage() {
   return (
     <div className="space-y-8">
       <div>
-        <div className="flex items-center gap-3 mb-2">
-          <Scale strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
+        <div className="mb-2 flex items-center gap-3">
+          <Scale strokeWidth={1.5} aria-hidden="true" className="h-8 w-8 text-[var(--ae-text-secondary)]" />
           <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Auto-Scaling</h1>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          Scale server groups with player utilization thresholds, cooldowns, and optional schedules.
+          Automatically add or remove ephemeral Minecraft servers in a Server Group based on player load or schedules.
         </p>
       </div>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
-            <Layers strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            Server groups
+          <DocsCardTitle className="flex items-center gap-2">
+            <Layers strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            How server groups scale
           </DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Auto-scaling belongs to groups</DocsCardDescription>
+          <DocsCardDescription>Configure under Groups in the top navigation bar</DocsCardDescription>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-4 text-[var(--ae-text-secondary)]">
+        <DocsCardContent className="space-y-3">
           <p>
-            Server groups can create temporary group-managed servers from a template. These servers are
-            intended for elastic capacity and should not be treated as durable storage.
+            Auto-scaling lives on <strong className="font-medium text-[var(--ae-text-primary)]">Server Groups</strong>.
+            Each group provisions disposable instances from a shared template so you can absorb player spikes
+            without manually spinning up servers.
           </p>
-          <ul className="list-disc list-inside space-y-2">
-            <li>Set minimum and maximum instance counts.</li>
-            <li>Choose the template used for new instances.</li>
-            <li>Configure scaling only after the template has been tested.</li>
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li>Set minimum and maximum instance bounds to guarantee baseline capacity and cap host spend.</li>
+            <li>Attach a tested template before turning scaling on.</li>
+            <li>Treat group-managed instances as stateless; keep persistent configs and worlds in templates or external databases.</li>
           </ul>
         </DocsCardContent>
       </DocsCard>
 
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-secondary)]">
-            <TrendingUp strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            Scaling policy
+          <DocsCardTitle className="flex items-center gap-2">
+            <TrendingUp strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            Scaling policy inputs
           </DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Current shipped inputs</DocsCardDescription>
+          <DocsCardDescription>Controls used by the autoscaler loop</DocsCardDescription>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
+        <DocsCardContent>
           <div className="grid gap-4 md:grid-cols-2">
             {[
-              { title: 'Scale up threshold', desc: 'Player utilization percentage that can trigger adding instances.' },
-              { title: 'Scale down threshold', desc: 'Lower utilization percentage that can trigger removing idle capacity.' },
-              { title: 'Evaluation period', desc: 'Seconds of sustained threshold breach before a scaling decision.' },
-              { title: 'Cooldown period', desc: 'Minimum seconds between scaling actions to reduce thrashing.' },
-              { title: 'Minimum non-empty servers', desc: 'Optional minimum count of servers that should have players.' },
-              { title: 'TIME_BASED schedule', desc: 'Optional schedule metric for planned time windows.' },
+              {
+                title: 'Min & max instances',
+                desc: 'Hard floor and ceiling for how many group-managed servers can run at once.',
+              },
+              {
+                title: 'Scale up threshold',
+                desc: 'Player utilization percentage that triggers provisioning new instances.',
+              },
+              {
+                title: 'Scale down threshold',
+                desc: 'Lower utilization percentage that triggers removing idle capacity.',
+              },
+              {
+                title: 'Evaluation period',
+                desc: 'How many seconds a threshold breach must persist before scaling acts.',
+              },
+              {
+                title: 'Cooldown period',
+                desc: 'Minimum wait in seconds between consecutive scaling actions to avoid thrashing.',
+              },
+              {
+                title: 'Minimum non-empty & TIME_BASED',
+                desc: 'Optionally keep a floor of populated servers or pre-scale on planned time windows.',
+              },
             ].map((item) => (
-              <div key={item.title} className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-                <div className="flex items-center gap-2 mb-2">
-                  <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" />
+              <div
+                key={item.title}
+                className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4"
+              >
+                <div className="mb-1.5 flex items-center gap-2">
+                  <CheckCircle2
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                    className="h-4 w-4 text-[var(--ae-status-live)]"
+                  />
                   <span className="font-medium text-[var(--ae-text-primary)]">{item.title}</span>
                 </div>
                 <p className="text-sm text-[var(--ae-text-secondary)]">{item.desc}</p>
@@ -84,138 +131,166 @@ export default function AutoScalingPage() {
         </DocsCardContent>
       </DocsCard>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+      <div className="grid gap-4 md:grid-cols-2">
+        <DocsCard>
           <DocsCardHeader>
-            <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
-              <Users strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" />
-              Scale up
+            <DocsCardTitle className="flex items-center gap-2">
+              <Users strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-status-live)]" />
+              Scaling up
             </DocsCardTitle>
           </DocsCardHeader>
           <DocsCardContent>
-            <ol className="list-decimal list-inside text-sm text-[var(--ae-text-secondary)] space-y-2">
-              <li>The group&apos;s player utilization exceeds the configured threshold.</li>
-              <li>The scaler checks min/max limits and cooldown state.</li>
-              <li>A new group-managed server is created from the group template when allowed.</li>
-              <li>The cooldown period starts after the action.</li>
+            <ol className="list-decimal space-y-1.5 pl-5">
+              <li>Group player utilization stays above the scale-up threshold for the evaluation period.</li>
+              <li>The autoscaler checks max bounds, cooldown state, and the heal circuit breaker.</li>
+              <li>A new group-managed instance provisions from the group template on an eligible node.</li>
+              <li>The cooldown timer begins immediately after the action.</li>
             </ol>
           </DocsCardContent>
         </DocsCard>
 
-        <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+        <DocsCard>
           <DocsCardHeader>
-            <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-status-warn)]">
-              <Clock strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" />
-              Scale down
+            <DocsCardTitle className="flex items-center gap-2">
+              <Clock strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-status-warn)]" />
+              Scaling down
             </DocsCardTitle>
           </DocsCardHeader>
           <DocsCardContent>
-            <ol className="list-decimal list-inside text-sm text-[var(--ae-text-secondary)] space-y-2">
-              <li>Utilization falls below the configured threshold.</li>
-              <li>The scaler respects minimum instance and cooldown settings.</li>
-              <li>An eligible group-managed server is removed from the pool.</li>
-              <li>Durable servers and standalone server data are not used as disposable capacity.</li>
+            <ol className="list-decimal space-y-1.5 pl-5">
+              <li>Utilization stays below the scale-down threshold for the evaluation period.</li>
+              <li>The autoscaler respects minimum instances and cooldown timing.</li>
+              <li>An eligible idle group-managed instance is drained and removed.</li>
+              <li>Standalone servers are never touched by group scale-down.</li>
             </ol>
           </DocsCardContent>
         </DocsCard>
       </div>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
-            <Pause strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            Pause and drain capacity
+          <DocsCardTitle className="flex items-center gap-2">
+            <ShieldAlert strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-status-warn)]" />
+            Gradual rollouts &amp; crash circuit breaker
           </DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">
-            Tear down ephemeral group servers
-          </DocsCardDescription>
+          <DocsCardDescription>Safe template updates and crash-loop protection</DocsCardDescription>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-3 text-[var(--ae-text-secondary)] text-sm">
-          <ol className="list-decimal list-inside space-y-2">
-            <li>Pause scaling on the group so the autoscaler stops creating capacity.</li>
-            <li>Start <span className="text-[var(--ae-text-primary)]">Drain capacity</span> from the group card or actions menu.</li>
-            <li>
-              Online players are cleared actively: lobby groups kick with a configurable message;
-              other groups transfer to a joinable same-owner lobby when one exists.
-            </li>
-            <li>Group-managed servers stop accepting new players, then stop and delete as they empty.</li>
-            <li>Cancel the drain anytime to leave remaining servers running.</li>
-          </ol>
-          <p>
-            Resume is blocked while a drain is active. Finish or cancel the drain before turning scaling back on.
-          </p>
-        </DocsCardContent>
-      </DocsCard>
-
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
-            <Layers strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            Gradual template rollouts &amp; heal circuit breaker
-          </DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">
-            Zero-downtime template updates and crash-loop protection
-          </DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-4 text-sm text-[var(--ae-text-secondary)]">
+        <DocsCardContent>
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <p className="font-medium text-[var(--ae-text-primary)] mb-1.5">Gradual &amp; cancellable rollouts</p>
-              <p>
-                When a group&apos;s template changes, launch a <strong className="text-[var(--ae-text-primary)]">Gradual Rollout</strong>{' '}
-                to replace instances in waves as players drain instead of restarting the entire pool
-                at once. You can halt an in-progress rollout anytime via{' '}
-                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">POST /api/groups/:id/template-rollout/cancel</code>{' '}
-                or the Cancel Rollout control on the Groups page.
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <h3 className="mb-1.5 font-medium text-[var(--ae-text-primary)]">Gradual template rollouts</h3>
+              <p className="text-sm text-[var(--ae-text-secondary)]">
+                After editing a template, start a <strong className="font-medium text-[var(--ae-text-primary)]">Gradual rollout</strong> to
+                replace instances in batches as players drain rather than restarting every server at once.
+                Cancel an active rollout anytime from the Groups page or via{' '}
+                <code className="rounded bg-[var(--ae-bg-surface)] px-1 text-[var(--ae-text-primary)]">
+                  POST /api/groups/:id/template-rollout/cancel
+                </code>
+                .
               </p>
             </div>
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <p className="font-medium text-[var(--ae-text-primary)] mb-1.5">Heal circuit breaker</p>
-              <p>
-                If newly provisioned instances crash repeatedly (for example due to a broken plugin
-                config), the autoscaler trips the group&apos;s <strong className="text-[var(--ae-text-primary)]">heal circuit breaker</strong>{' '}
-                to prevent infinite replacement loops. After fixing the template, clear the breaker
-                from the Dashboard incident strip, the Groups page, or{' '}
-                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">POST /api/groups/:id/heal-circuit/reset</code>.
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <h3 className="mb-1.5 font-medium text-[var(--ae-text-primary)]">Heal circuit breaker</h3>
+              <p className="text-sm text-[var(--ae-text-secondary)]">
+                If new instances keep crashing (for example after a bad plugin update), the autoscaler trips
+                the group&apos;s circuit breaker to stop endless replacement loops. Fix the template, then
+                click <strong className="font-medium text-[var(--ae-text-primary)]">Reset circuit</strong> in the
+                Dashboard incident strip (<code className="rounded bg-[var(--ae-bg-surface)] px-1 text-[var(--ae-text-primary)]">VigilStrip</code>),
+                on the Groups page, or call{' '}
+                <code className="rounded bg-[var(--ae-bg-surface)] px-1 text-[var(--ae-text-primary)]">
+                  POST /api/groups/:id/heal-circuit/reset
+                </code>
+                .
               </p>
             </div>
           </div>
         </DocsCardContent>
       </DocsCard>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Example configuration shape</DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Representative group scaling fields</DocsCardDescription>
+          <DocsCardTitle className="flex items-center gap-2">
+            <Pause strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            Pause and drain capacity
+          </DocsCardTitle>
+          <DocsCardDescription>Cleanly empty a group before maintenance</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-3">
+          <ol className="list-decimal space-y-1.5 pl-5">
+            <li>Pause scaling on the group so the autoscaler stops provisioning replacements.</li>
+            <li>Choose <strong className="font-medium text-[var(--ae-text-primary)]">Drain capacity</strong> from the group card or actions menu.</li>
+            <li>Online players are cleared: lobby groups kick with a configurable message, while game groups transfer players to a joinable same-owner lobby when available.</li>
+            <li>Draining instances stop accepting new joins, then stop and delete once empty.</li>
+            <li>Cancel the drain anytime to keep remaining instances running. Resume stays blocked until the drain finishes or is cancelled.</li>
+          </ol>
+        </DocsCardContent>
+      </DocsCard>
+
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle className="flex items-center gap-2">
+            <Lock strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            High availability &amp; Redis leader locks
+          </DocsCardTitle>
+          <DocsCardDescription>Preventing duplicate scaling in multi-panel deployments</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-3">
+          <p>
+            When multiple panel replicas share a Redis instance, singleton background loops — including{' '}
+            <strong className="font-medium text-[var(--ae-text-primary)]">Auto-scaler</strong> and{' '}
+            <strong className="font-medium text-[var(--ae-text-primary)]">Reconciliation</strong> — acquire
+            distributed Redis leader leases so only one replica evaluates scaling and reconciles capacity
+            at a time.
+          </p>
+          <p>
+            You can inspect which replica currently holds each leader lock under{' '}
+            <strong className="font-medium text-[var(--ae-text-primary)]">
+              Administration → Cluster → Overview
+            </strong>
+            . See{' '}
+            <Link
+              href="/docs/observability"
+              className="text-[var(--ae-text-primary)] underline underline-offset-2"
+            >
+              Observability &amp; Automation
+            </Link>{' '}
+            for the full list of HA locks.
+          </p>
+        </DocsCardContent>
+      </DocsCard>
+
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>Example scaling configuration</DocsCardTitle>
+          <DocsCardDescription>Representative group scaling fields</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent>
           <DocsCode lang="json" code={SCALING_CONFIG_EXAMPLE} />
         </DocsCardContent>
       </DocsCard>
 
-      <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
-        <AlertCircle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-primary)]" />
-        <DocsAlertTitle className="text-[var(--ae-text-secondary)]">Scope note</DocsAlertTitle>
-        <DocsAlertDescription className="text-[var(--ae-text-secondary)]">
-          The current scaler is not four independent peer metric engines. Avoid assuming CPU or memory
-          engines unless they appear in the shipped UI/API. Player distribution (including lowest ping
-          with balance fallback) is configured on the group.
+      <DocsAlert tone="neutral">
+        <AlertCircle strokeWidth={1.5} aria-hidden="true" className="h-4 w-4" />
+        <DocsAlertTitle>Scope note</DocsAlertTitle>
+        <DocsAlertDescription>
+          Auto-scaling evaluates player utilization and optional <code className="rounded bg-[var(--ae-bg-surface)] px-1 text-[var(--ae-text-primary)]">TIME_BASED</code> schedules
+          rather than independent CPU or memory metric engines. Player routing (including lowest ping with
+          balanced fallback) is configured directly on the group.
         </DocsAlertDescription>
       </DocsAlert>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
-            <Server strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            Best practices
+          <DocsCardTitle className="flex items-center gap-2">
+            <Server strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            Practical guidelines
           </DocsCardTitle>
         </DocsCardHeader>
         <DocsCardContent>
-          <ul className="space-y-2 text-sm text-[var(--ae-text-secondary)]">
-            <li>- Keep group-managed instances stateless; put reusable files in templates.</li>
-            <li>- Use conservative thresholds until you observe real player patterns.</li>
-            <li>- Set a max instance count to cap resource usage.</li>
-            <li>- Use TIME_BASED schedules for known peak periods instead of relying only on reactive scaling.</li>
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li>Start with conservative thresholds and tune them after watching real player traffic.</li>
+            <li>Always set a realistic max instance limit so a traffic spike cannot exhaust host RAM.</li>
+            <li>Use <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">TIME_BASED</code> schedules to warm up capacity ahead of scheduled events.</li>
           </ul>
         </DocsCardContent>
       </DocsCard>
