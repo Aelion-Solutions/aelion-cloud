@@ -1,5 +1,4 @@
 import { create } from 'zustand'
-import { api } from '@/lib/api'
 import { buildApiUrl } from '@/lib/api-url'
 import { randomUuid } from '@/lib/random-uuid'
 import { useAuthStore } from '@/stores/auth'
@@ -147,15 +146,27 @@ export const useClientHealthStore = create<ClientHealthState>((set, get) => {
       if (pendingEvents.length === 0 || isFlushing) return
 
       // Ingest endpoints require auth - skip until the session has a token
-      if (!useAuthStore.getState().accessToken) return
+      const accessToken = useAuthStore.getState().accessToken
+      if (!accessToken) return
 
       const eventsToSend = [...pendingEvents]
       set({ pendingEvents: [], lastFlush: Date.now(), isFlushing: true })
 
       try {
-        await api.post('/api/client-health/batch', {
-          events: eventsToSend.map(e => ({ ...e, sessionId })),
+        const response = await fetch(buildApiUrl('/api/client-health/batch'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            events: eventsToSend.map(e => ({ ...e, sessionId })),
+          }),
+          credentials: 'include',
         })
+        if (!response.ok) {
+          throw new Error(`Client health batch failed with status ${response.status}`)
+        }
       } catch {
         set(state => ({
           pendingEvents: [...eventsToSend, ...state.pendingEvents].slice(-MAX_PENDING_EVENTS),

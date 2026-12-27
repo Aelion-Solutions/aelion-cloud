@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getTestMocks } from '../vitest.mocks'
 
 const authState = vi.hoisted(() => ({
   accessToken: null as string | null,
@@ -14,8 +13,6 @@ vi.mock('@/stores/auth', () => ({
 vi.mock('@/lib/api-url', () => ({
   buildApiUrl: (path: string) => path,
 }))
-
-const { apiMocks } = getTestMocks()
 
 describe('client-health store', () => {
   let beforeUnloadHandler: EventListener | null = null
@@ -61,7 +58,7 @@ describe('client-health store', () => {
 
     expect(useClientHealthStore.getState().pendingEvents).toHaveLength(1)
     await useClientHealthStore.getState().flush()
-    expect(apiMocks.post).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(useClientHealthStore.getState().pendingEvents).toHaveLength(1)
   })
 
@@ -78,7 +75,7 @@ describe('client-health store', () => {
 
   it('flushes pending events with sessionId when authenticated', async () => {
     authState.accessToken = 'access-token'
-    apiMocks.post.mockResolvedValue({ data: { success: true } })
+    fetchMock.mockResolvedValue(new Response(null, { status: 201 }))
     const { useClientHealthStore } = await import('@/stores/client-health')
 
     useClientHealthStore.getState().trackWarning({
@@ -89,7 +86,19 @@ describe('client-health store', () => {
 
     await useClientHealthStore.getState().flush()
 
-    expect(apiMocks.post).toHaveBeenCalledWith('/api/client-health/batch', {
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/client-health/batch',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer access-token',
+        },
+      }),
+    )
+    const sentPayload = JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit).body))
+    expect(sentPayload).toEqual({
       events: [
         expect.objectContaining({
           eventType: 'warning',
@@ -104,7 +113,7 @@ describe('client-health store', () => {
 
   it('auto-flushes once 10 pending errors are queued while authenticated', async () => {
     authState.accessToken = 'access-token'
-    apiMocks.post.mockResolvedValue({ data: { success: true } })
+    fetchMock.mockResolvedValue(new Response(null, { status: 201 }))
     const { useClientHealthStore } = await import('@/stores/client-health')
 
     for (let i = 0; i < 10; i += 1) {
@@ -115,14 +124,14 @@ describe('client-health store', () => {
     }
 
     await vi.waitFor(() => {
-      expect(apiMocks.post).toHaveBeenCalled()
+      expect(fetchMock).toHaveBeenCalled()
     })
     expect(useClientHealthStore.getState().pendingEvents).toHaveLength(0)
   })
 
   it('requeues events when the flush request fails', async () => {
     authState.accessToken = 'access-token'
-    apiMocks.post.mockRejectedValue(new Error('network'))
+    fetchMock.mockRejectedValue(new Error('network'))
     const { useClientHealthStore } = await import('@/stores/client-health')
 
     useClientHealthStore.getState().trackNetworkError({
@@ -132,7 +141,7 @@ describe('client-health store', () => {
 
     await useClientHealthStore.getState().flush()
 
-    expect(apiMocks.post).toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalled()
     expect(useClientHealthStore.getState().pendingEvents).toEqual([
       expect.objectContaining({
         eventType: 'network',

@@ -41,7 +41,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes'
 import type { LivePlayer, LivePlayersResponse } from '@/types/api-responses'
 
-export const OPEN_COMMAND_PALETTE_EVENT = 'aelion:open-command-palette'
+const OPEN_COMMAND_PALETTE_EVENT = 'aelion:open-command-palette'
 
 export function openCommandPalette(): void {
   if (typeof window === 'undefined') return

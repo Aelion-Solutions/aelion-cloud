@@ -9,7 +9,7 @@ import { getIntlLocale } from '@/lib/i18n/types'
 
 export const DEFAULT_LOCALE = 'en-US'
 
-export function getActiveDateLocale(): string {
+function getActiveDateLocale(): string {
   return getIntlLocale(useLocaleStore.getState().locale)
 }
 

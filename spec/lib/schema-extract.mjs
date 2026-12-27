@@ -69,7 +69,7 @@ export function getDecoratorString(decorators, shortName) {
  * @param {string} shortName
  * @returns {string[]}
  */
-export function getDecoratorStringArgs(decorators, shortName) {
+function getDecoratorStringArgs(decorators, shortName) {
   const dec = findDecorator(decorators, shortName);
   if (!dec?.args?.length) {
     return [];
@@ -81,7 +81,7 @@ export function getDecoratorStringArgs(decorators, shortName) {
  * @param {import("@typespec/compiler").Decorator[]} decorators
  * @param {string} shortName
  */
-export function hasDecorator(decorators, shortName) {
+function hasDecorator(decorators, shortName) {
   return findDecorator(decorators, shortName) !== undefined;
 }
 

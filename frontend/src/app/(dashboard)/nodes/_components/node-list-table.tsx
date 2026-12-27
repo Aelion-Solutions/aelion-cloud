@@ -52,5 +52,3 @@ export function NodeListTable({ nodes, options }: NodeListTableProps) {
     </div>
   )
 }
-
-export type { NodeListTableActions, NodeListTableOptions } from './node-list-table-row'

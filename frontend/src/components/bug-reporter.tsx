@@ -275,5 +275,3 @@ export function BugReporter({
     </VantageModal>
   )
 }
-
-export default BugReporter

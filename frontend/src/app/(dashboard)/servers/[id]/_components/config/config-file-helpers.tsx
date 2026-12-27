@@ -6,7 +6,7 @@ import { formatError } from '@/lib/format-error'
 import { validateConfigFile } from '@/lib/config-validation'
 import { loadServerFileContent, saveServerFileContent } from './load-server-file'
 
-export { loadServerFileContent, saveServerFileContent } from './load-server-file'
+export { loadServerFileContent } from './load-server-file'
 import { ActionButton, InlineNotice, TextAreaField } from '@/ui'
 import { AlertTriangle } from 'lucide-react'
 import { toast } from 'sonner'
@@ -139,7 +139,7 @@ interface ConfigNoticeProps {
   children: ReactNode
 }
 
-export function ConfigNotice({ variant = 'info', children }: ConfigNoticeProps) {
+function ConfigNotice({ variant = 'info', children }: ConfigNoticeProps) {
   return <InlineNotice tone={variant === 'warning' ? 'warn' : 'active'} title={children} />
 }
 

@@ -147,7 +147,7 @@ const noHardcodedTailwindHues = {
   },
 };
 
-export const vantagePlugin = {
+const vantagePlugin = {
   meta: {
     name: 'vantage',
     version: '1.0.0',

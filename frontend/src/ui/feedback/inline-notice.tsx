@@ -43,16 +43,12 @@ export function InlineNotice({
       )}
       {...props}
     >
-      <div className="flex min-w-0 items-start gap-2">
-        <span className="pt-0.5 shrink-0">
-          <StatusMark tone={tone} />
-        </span>
-        <div className="min-w-0">
-          <p className="font-medium leading-5">{title}</p>
-          {description ? (
-            <p className="mt-0.5 text-[0.75rem] leading-4 opacity-90">{description}</p>
-          ) : null}
-        </div>
+      <div className="min-w-0">
+        <StatusMark tone={tone} className="sr-only" />
+        <p className="font-medium leading-5">{title}</p>
+        {description ? (
+          <p className="mt-0.5 text-[0.75rem] leading-4 opacity-90">{description}</p>
+        ) : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
     </div>

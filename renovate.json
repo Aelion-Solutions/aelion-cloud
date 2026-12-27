@@ -86,8 +86,7 @@
     {
       "matchPackageNames": [
         "typescript",
-        "eslint",
-        "eslint-formatter-compact"
+        "eslint"
       ],
       "matchUpdateTypes": [
         "major"

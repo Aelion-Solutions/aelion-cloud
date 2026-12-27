@@ -18,8 +18,3 @@ export interface SnapshotOffsiteFormData {
   accessKeyId: string
   secretAccessKey: string
 }
-
-export interface RestoreSnapshotFormData {
-  createSnapshot: boolean
-  autoStart: boolean
-}

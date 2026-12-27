@@ -248,15 +248,15 @@ describe('Visual QA baseline & Wave 3 frontend fixes', () => {
       .getByText('processing')
       .closest('[data-slot="status-mark"]')!
     expect(processingMark).toHaveAttribute('data-tone', 'active')
-    expect(processingMark.className).toContain('bg-[var(--ae-status-active-soft)]')
-    expect(processingMark.className).toContain('text-[var(--ae-status-active-soft-fg)]')
+    expect(processingMark.className).toContain('text-[var(--ae-status-active)]')
+    expect(processingMark.className).not.toContain('bg-[')
 
     const completedMark = within(jobsTable)
       .getByText('completed')
       .closest('[data-slot="status-mark"]')!
     expect(completedMark).toHaveAttribute('data-tone', 'live')
-    expect(completedMark.className).toContain('bg-[var(--ae-status-live-soft)]')
-    expect(completedMark.className).toContain('text-[var(--ae-status-live-soft-fg)]')
+    expect(completedMark.className).toContain('text-[var(--ae-status-live)]')
+    expect(completedMark.className).not.toContain('bg-[')
   })
 
   it('P1-12: UsersPage uses high-contrast theme-aware classes for Operator yellow role badge', async () => {
