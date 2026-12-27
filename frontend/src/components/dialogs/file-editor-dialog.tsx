@@ -70,6 +70,7 @@ const LANGUAGE_OPTIONS: { value: SupportedLanguage; label: string }[] = [
   { value: 'shell', label: 'Shell' },
   { value: 'bat', label: 'Batch' },
   { value: 'markdown', label: 'Markdown' },
+  { value: 'log', label: 'Log' },
   { value: 'plaintext', label: 'Plain Text' },
 ]
 

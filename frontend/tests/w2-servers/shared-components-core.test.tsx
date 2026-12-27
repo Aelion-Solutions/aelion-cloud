@@ -34,6 +34,11 @@ const monacoMockState = vi.hoisted(() => ({
   savedCommandCallback: undefined as (() => void) | undefined,
 }))
 
+vi.mock('@/lib/monaco-loader', () => ({
+  isLocalMonacoReady: () => true,
+  ensureLocalMonaco: vi.fn().mockResolvedValue({}),
+}))
+
 vi.mock('@monaco-editor/react', () => ({
   default: ({
     beforeMount,
@@ -285,6 +290,7 @@ describe('CodeEditor, PermissionChecklist, BugReporter, UIErrorBoundary, Resourc
     expect(getLanguageFromFilename('ops.json')).toBe('json')
     expect(getLanguageFromFilename('velocity.toml')).toBe('toml')
     expect(getLanguageFromFilename('start.sh')).toBe('shell')
+    expect(getLanguageFromFilename('latest.log')).toBe('log')
     expect(getLanguageFromFilename('unknown.xyz')).toBe('plaintext')
     expect(getEditorInstance()).toBeNull()
 
