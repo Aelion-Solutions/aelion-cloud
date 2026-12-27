@@ -186,8 +186,23 @@ describe('Admin NodesTab', () => {
         return {
           data: {
             data: [
-              { id: 'node-1', name: 'Edge-01', isRegistered: true, isLocked: false, isConnected: true },
-              { id: 'node-2', name: 'Edge-02', isRegistered: true, isLocked: true, isConnected: false },
+              {
+                id: 'node-1',
+                name: 'Edge-01',
+                hostname: 'edge1.example.com',
+                location: 'EU-Central',
+                isRegistered: true,
+                isLocked: false,
+                isConnected: true,
+              },
+              {
+                id: 'node-2',
+                name: 'Edge-02',
+                hostname: 'edge2.example.com',
+                isRegistered: true,
+                isLocked: true,
+                isConnected: false,
+              },
             ],
           },
         }
@@ -233,6 +248,10 @@ describe('Admin NodesTab', () => {
     expect(screen.getByText(/1 of 2 nodes are not currently connected/i)).toBeInTheDocument()
     expect(screen.getByText('Active Connections')).toBeInTheDocument()
     expect(screen.getByText('Edge-01')).toBeInTheDocument()
+    expect(screen.getByText('edge1.example.com · EU-Central')).toBeInTheDocument()
+    // Redundant top KPI cards removed and raw CUID is not shown in Active Connections
+    expect(screen.queryByText('Total nodes')).not.toBeInTheDocument()
+    expect(screen.queryByText('node-1')).not.toBeInTheDocument()
 
     // Edit settings fields
     fireEvent.change(screen.getByLabelText(/Registration Token Expiry/i), { target: { value: '7200' } })

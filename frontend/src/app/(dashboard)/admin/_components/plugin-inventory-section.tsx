@@ -13,6 +13,7 @@ import {
   LedgerTable,
   SkeletonBlock,
   StatusMark,
+  Tag,
   type LedgerColumn,
 } from '@/ui'
 import type { PluginInventoryResponse } from '@/types/api-responses'
@@ -136,7 +137,7 @@ export function PluginInventorySection({ enabled }: PluginInventorySectionProps)
           row.drifted ? (
             <StatusMark tone="warn" variant="tag" label="Drifted" />
           ) : (
-            <StatusMark tone="live" variant="tag" label="Synced" />
+            <Tag tone="live">Synced</Tag>
           ),
       },
       {
@@ -165,7 +166,7 @@ export function PluginInventorySection({ enabled }: PluginInventorySectionProps)
           driftedCount > 0 ? (
             <StatusMark tone="warn" variant="tag" label={`${driftedCount} drifted`} />
           ) : flattenedRows.length > 0 ? (
-            <StatusMark tone="live" variant="tag" label="All synced" />
+            <Tag tone="live">All synced</Tag>
           ) : undefined
         }
         actions={

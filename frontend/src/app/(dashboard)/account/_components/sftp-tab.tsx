@@ -11,7 +11,7 @@ import {
   Divider,
   EmptyView,
   SkeletonBlock,
-  StatusMark,
+  Tag,
 } from '@/ui'
 import { toast } from 'sonner'
 import { AlertCircle, Copy, FolderOpen, KeyRound, Power, PowerOff } from 'lucide-react'
@@ -241,11 +241,9 @@ export function SftpTab() {
             <h3 className="text-[0.9375rem] font-medium text-[var(--ae-text-primary)]">
               {node.nodeName}
             </h3>
-            <StatusMark
-              tone={node.listening ? 'live' : 'neutral'}
-              variant="tag"
-              label={node.listening ? 'Online' : 'Offline'}
-            />
+            <Tag tone={node.listening ? 'live' : 'neutral'}>
+              {node.listening ? 'Online' : 'Offline'}
+            </Tag>
           </div>
 
           <div className="space-y-4 p-5">

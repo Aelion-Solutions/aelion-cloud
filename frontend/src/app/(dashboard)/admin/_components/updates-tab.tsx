@@ -23,6 +23,7 @@ import {
   SwitchControl,
   Tag,
   VantageModal,
+  VantageTooltip,
   type LedgerColumn,
   type LedgerRowStatus,
   type StatusTone,
@@ -46,9 +47,75 @@ const CHANNEL_OPTIONS = [
   { value: 'nightly', label: 'Nightly' },
 ] as const
 
+const NO_RELEASE_TOOLTIP = 'No published release found for this channel'
+
 function formatVersion(version?: string | null): string {
   if (!version) return 'Unknown'
   return version.startsWith('v') ? version : `v${version}`
+}
+
+function hasPublishedLatest(version?: string | null): boolean {
+  if (!version) return false
+  const normalized = version.trim().toLowerCase()
+  return normalized.length > 0 && normalized !== 'unknown'
+}
+
+function isHexChar(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 70) ||
+    (code >= 97 && code <= 102)
+  )
+}
+
+function extractHexPrefix(raw: string): string | undefined {
+  let start = 0
+  if (raw.length > 1 && (raw[0] === 'g' || raw[0] === 'G')) {
+    start = 1
+  }
+  let end = start
+  while (end < raw.length && isHexChar(raw.charCodeAt(end))) {
+    end++
+  }
+  const candidate = raw.slice(start, end)
+  return candidate.length >= 6 ? candidate.slice(0, 7).toLowerCase() : undefined
+}
+
+interface SourceBuildMeta {
+  isSourceBuild: boolean
+  shortSha?: string
+}
+
+function getSourceBuildMeta(
+  version?: string | null,
+  isSourceFlag?: boolean,
+  commitSha?: string | null,
+): SourceBuildMeta {
+  const normalized = (version ?? '').trim()
+  const lower = normalized.toLowerCase()
+  const plusIndex = normalized.indexOf('+')
+  const metadata = plusIndex >= 0 ? normalized.slice(plusIndex + 1) : ''
+
+  const hasDevMarker =
+    lower === 'dev' ||
+    lower === 'source' ||
+    lower.includes('-dev') ||
+    lower.includes('-dirty') ||
+    lower.includes('-local') ||
+    plusIndex >= 0
+
+  const isSourceBuild = Boolean(isSourceFlag || hasDevMarker)
+  if (!isSourceBuild) {
+    return { isSourceBuild: false }
+  }
+
+  const shaFromField = commitSha ? extractHexPrefix(commitSha.trim()) : undefined
+  const shaFromMeta = metadata ? extractHexPrefix(metadata.split('.')[0] ?? '') : undefined
+
+  return {
+    isSourceBuild: true,
+    shortSha: shaFromField ?? shaFromMeta,
+  }
 }
 
 function getNodeTone(status: string): StatusTone {
@@ -60,8 +127,9 @@ function getNodeTone(status: string): StatusTone {
 
 function getNodeRowStatus(node: NodeUpdateStatus): LedgerRowStatus {
   const normalized = node.status.toLowerCase()
+  const hasLatest = hasPublishedLatest(node.latestVersion)
   if (normalized === 'online' || normalized === 'connected') {
-    return node.updateAvailable ? 'warn' : 'live'
+    return hasLatest && node.updateAvailable ? 'warn' : 'live'
   }
   if (normalized === 'maintenance' || normalized === 'draining') return 'warn'
   return 'muted'
@@ -175,49 +243,107 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
       {
         id: 'status',
         header: 'Status',
-        render: (node) => (
-          <StatusMark tone={getNodeTone(node.status)} variant="tag" label={node.status} />
-        ),
+        render: (node) => {
+          const tone = getNodeTone(node.status)
+          if (tone === 'live' || tone === 'neutral') {
+            return <Tag tone={tone}>{node.status}</Tag>
+          }
+          return <StatusMark tone={tone} variant="tag" label={node.status} />
+        },
       },
       {
         id: 'current',
         header: 'Current',
         numeric: true,
-        render: (node) => <span>{formatVersion(node.currentVersion)}</span>,
+        render: (node) => {
+          const sourceMeta = getSourceBuildMeta(
+            node.currentVersion,
+            node.isSourceBuild,
+            node.commitSha,
+          )
+          return (
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              <span>{formatVersion(node.currentVersion)}</span>
+              {sourceMeta.isSourceBuild ? (
+                <Tag tone="neutral">
+                  {sourceMeta.shortSha ? `Source build · ${sourceMeta.shortSha}` : 'Source build'}
+                </Tag>
+              ) : null}
+            </span>
+          )
+        },
       },
       {
         id: 'latest',
         header: 'Latest',
         numeric: true,
         render: (node) => (
-          <span className="text-[var(--ae-text-muted)]">{formatVersion(node.latestVersion)}</span>
+          <span className="text-[var(--ae-text-muted)]">
+            {hasPublishedLatest(node.latestVersion) ? formatVersion(node.latestVersion) : '—'}
+          </span>
         ),
       },
       {
         id: 'state',
         header: 'State',
-        render: (node) =>
-          node.updateAvailable ? (
-            <StatusMark tone="warn" variant="tag" label="Update available" />
-          ) : (
-            <StatusMark tone="live" variant="tag" label="Up to date" />
-          ),
+        render: (node) => {
+          if (!hasPublishedLatest(node.latestVersion)) {
+            return <Tag tone="neutral">No release on channel</Tag>
+          }
+          if (node.updateAvailable) {
+            return <StatusMark tone="warn" variant="tag" label="Update available" />
+          }
+          return <Tag tone="live">Up to date</Tag>
+        },
       },
       {
         id: 'action',
         header: 'Action',
         align: 'right',
         render: (node) => {
+          if (!canTriggerUpdate) return null
+          const hasLatest = hasPublishedLatest(node.latestVersion)
           const isOnline =
             node.status.toLowerCase() === 'online' ||
             node.status.toLowerCase() === 'connected'
-          if (!canTriggerUpdate) return null
+
+          if (!hasLatest) {
+            return (
+              <VantageTooltip content={NO_RELEASE_TOOLTIP}>
+                <span className="inline-flex">
+                  <ActionButton type="button" size="sm" variant="outline" disabled>
+                    Update Daemon
+                  </ActionButton>
+                </span>
+              </VantageTooltip>
+            )
+          }
+
+          if (!node.updateAvailable) {
+            return (
+              <ActionButton type="button" size="sm" variant="outline" disabled>
+                Up to date
+              </ActionButton>
+            )
+          }
+
+          if (!isOnline) {
+            return (
+              <VantageTooltip content="Node is offline">
+                <span className="inline-flex">
+                  <ActionButton type="button" size="sm" variant="outline" disabled>
+                    Update Daemon
+                  </ActionButton>
+                </span>
+              </VantageTooltip>
+            )
+          }
+
           return (
             <ActionButton
               type="button"
               size="sm"
-              variant={node.updateAvailable ? 'primary' : 'outline'}
-              disabled={!isOnline}
+              variant="primary"
               onClick={() => openNodeUpdateDialog(node)}
             >
               Update Daemon
@@ -254,6 +380,12 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
 
   const status = statusQuery.data
   const nodes = status?.nodes ?? []
+  const panelHasLatest = hasPublishedLatest(status?.latestVersion)
+  const panelSourceMeta = getSourceBuildMeta(
+    status?.currentVersion,
+    status?.isSourceBuild,
+    status?.commitSha,
+  )
 
   return (
     <div className="space-y-4">
@@ -319,19 +451,31 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
                     Aelion Panel
                   </span>
                   <Tag tone="mono">{formatVersion(status.currentVersion)}</Tag>
-                  {status.updateAvailable ? (
+                  {panelSourceMeta.isSourceBuild ? (
+                    <Tag tone="neutral">
+                      {panelSourceMeta.shortSha
+                        ? `Source build · ${panelSourceMeta.shortSha}`
+                        : 'Source build'}
+                    </Tag>
+                  ) : null}
+                  {!panelHasLatest ? (
+                    <Tag tone="neutral">No release on channel</Tag>
+                  ) : status.updateAvailable ? (
                     <StatusMark
                       tone="warn"
                       variant="tag"
                       label={`Update available: ${formatVersion(status.latestVersion)}`}
                     />
                   ) : (
-                    <StatusMark tone="live" variant="tag" label="Up to date" />
+                    <Tag tone="live">Up to date</Tag>
                   )}
                 </div>
                 <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
-                  Channel: <span className="font-medium text-[var(--ae-text-secondary)]">{status.channel || channel}</span>
-                  {status.latestVersion ? ` · Latest: ${formatVersion(status.latestVersion)}` : ''}
+                  Channel:{' '}
+                  <span className="font-medium text-[var(--ae-text-secondary)]">
+                    {status.channel || channel}
+                  </span>
+                  {panelHasLatest ? ` · Latest: ${formatVersion(status.latestVersion)}` : ''}
                 </p>
                 {status.error ? (
                   <p className="text-[0.75rem] text-[var(--ae-status-warn)]">{status.error}</p>
@@ -339,15 +483,35 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
               </div>
 
               {canTriggerUpdate ? (
-                <ActionButton
-                  type="button"
-                  size="sm"
-                  variant={status.updateAvailable ? 'primary' : 'outline'}
-                  leadingIcon={<ArrowUpCircle size={15} strokeWidth={1.5} />}
-                  onClick={openPanelUpdateDialog}
-                >
-                  Update Panel
-                </ActionButton>
+                !panelHasLatest ? (
+                  <VantageTooltip content={NO_RELEASE_TOOLTIP}>
+                    <span className="inline-flex">
+                      <ActionButton
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled
+                        leadingIcon={<ArrowUpCircle size={15} strokeWidth={1.5} />}
+                      >
+                        Update Panel
+                      </ActionButton>
+                    </span>
+                  </VantageTooltip>
+                ) : !status.updateAvailable ? (
+                  <ActionButton type="button" size="sm" variant="outline" disabled>
+                    Up to date
+                  </ActionButton>
+                ) : (
+                  <ActionButton
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    leadingIcon={<ArrowUpCircle size={15} strokeWidth={1.5} />}
+                    onClick={openPanelUpdateDialog}
+                  >
+                    Update Panel
+                  </ActionButton>
+                )
               ) : null}
             </div>
           )}
@@ -366,7 +530,7 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
             columns={nodeColumns}
             getRowKey={(node) => node.nodeId}
             getRowStatus={getNodeRowStatus}
-            getRowDegradedLabel={(node) => (node.updateAvailable ? 'Update' : undefined)}
+            getRowDegradedLabel={() => ''}
             caption="Daemon fleet version matrix"
             className="rounded-none border-0"
             emptyState={
@@ -417,8 +581,8 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
           <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 px-3">
             <KeyValueRow label="Current version" value={formatVersion(status?.currentVersion)} mono />
             <KeyValueRow label="Target channel" value={channel} />
-            {status?.latestVersion ? (
-              <KeyValueRow label="Latest available" value={formatVersion(status.latestVersion)} mono />
+            {panelHasLatest ? (
+              <KeyValueRow label="Latest available" value={formatVersion(status?.latestVersion)} mono />
             ) : null}
           </div>
 

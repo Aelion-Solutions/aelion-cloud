@@ -412,7 +412,7 @@ describe('HighAvailabilityCard & Admin OverviewTab HA integration', () => {
     localStorage.clear()
   })
 
-  it('renders Multi-Panel HA instance ID and active leader locks from GET /api/system/health', async () => {
+  it('renders Panel coordination card with Redis locks active, humanized tasks, docs link, and copyable instance ID', async () => {
     apiMocks.get.mockImplementation(async (url: string) => {
       if (url === '/api/health/detailed') {
         return { data: { data: makeSystemHealthData() } }
@@ -439,37 +439,57 @@ describe('HighAvailabilityCard & Admin OverviewTab HA integration', () => {
 
     renderWithProviders(<OverviewTab enabled />, { queryClient: createFastQueryClient() })
 
-    expect(await screen.findByText('Multi-Panel HA')).toBeInTheDocument()
+    expect(await screen.findByText('Redis locks active')).toBeInTheDocument()
+    expect(screen.getByText('Panel coordination')).toBeInTheDocument()
+    expect(screen.queryByText('Multi-Panel HA')).not.toBeInTheDocument()
     expect(screen.getByText('panel-replica-eu-01')).toBeInTheDocument()
-    expect(screen.getByText('3 active locks')).toBeInTheDocument()
+    expect(screen.getByText('3 background tasks coordinated')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Learn more/i })).toHaveAttribute(
+      'href',
+      '/docs/observability',
+    )
     expect(screen.getByText('autoscaler')).toBeInTheDocument()
     expect(screen.getByText('reconciliation')).toBeInTheDocument()
     expect(screen.getByText('schedules')).toBeInTheDocument()
   })
 
-  it('renders Single-Node fallback gracefully when /api/system/health returns 404 or standby when 0 locks held', async () => {
+  it('renders Single instance, standby, and multi-instance replica count badges cleanly', async () => {
     const { rerender } = renderWithProviders(<HighAvailabilityCard ha={null} />)
-    expect(screen.getByText('Single-Node')).toBeInTheDocument()
-    expect(screen.getByText(/Running in single-node mode/i)).toBeInTheDocument()
+    expect(screen.getByText('Single instance')).toBeInTheDocument()
+    expect(
+      screen.getByText(/Prevents background jobs from running twice when multiple panel instances share Redis/i),
+    ).toBeInTheDocument()
 
     rerender(
       <HighAvailabilityCard
         ha={{ enabled: false, instanceId: 'panel-solo-1', activeLocks: [] }}
       />,
     )
+    expect(screen.getByText('Single instance')).toBeInTheDocument()
     expect(screen.getByText('panel-solo-1')).toBeInTheDocument()
-    expect(screen.getByText('Local (always leader)')).toBeInTheDocument()
 
     rerender(
       <HighAvailabilityCard
         ha={{ enabled: true, instanceId: 'panel-standby-2', activeLocks: [] }}
       />,
     )
-    expect(screen.getByText('Multi-Panel HA')).toBeInTheDocument()
-    expect(screen.getByText('Standby (0 locks held)')).toBeInTheDocument()
+    expect(screen.getByText('Redis locks active')).toBeInTheDocument()
     expect(
-      screen.getByText(/Another panel replica currently holds the singleton loop leases/i),
+      screen.getByText(/Standby — another panel instance is running background tasks/i),
     ).toBeInTheDocument()
+
+    rerender(
+      <HighAvailabilityCard
+        ha={{
+          enabled: true,
+          instanceId: 'panel-ha-2',
+          activeLocks: ['schedules'],
+          replicaCount: 2,
+        }}
+      />,
+    )
+    expect(screen.getByText('2 panel instances')).toBeInTheDocument()
+    expect(screen.getByText('1 background task coordinated')).toBeInTheDocument()
   })
 })
 

@@ -8,7 +8,11 @@ import { getTestMocks } from '../vitest.mocks'
 import { TEST_PUBLIC_HOST, TEST_PUBLIC_IP, installRadixDomPolyfills } from './helpers'
 import { useConnectionStore } from '@/stores/connection'
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes'
-import { SystemHealthIndicator } from '@/components/layout/system-health-indicator'
+import {
+  SystemHealthIndicator,
+  sumFallbackOnlinePlayers,
+} from '@/components/layout/system-health-indicator'
+import { useSecurityNoticeStore } from '@/stores/security-notice'
 import {
   ConnectionMonitor,
   ConnectionStatusIndicator,
@@ -71,6 +75,8 @@ describe('SystemHealthIndicator and Connection components', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
+    useSecurityNoticeStore.getState().reset()
     installRadixDomPolyfills()
     resetAuthStore()
     useConnectionStore.setState({
@@ -84,6 +90,8 @@ describe('SystemHealthIndicator and Connection components', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+    localStorage.clear()
+    useSecurityNoticeStore.getState().reset()
   })
 
   it('hides SystemHealthIndicator for non-privileged users, shows healthy state, and opens popover for critical/warning/public-IP issues', async () => {
@@ -185,6 +193,67 @@ describe('SystemHealthIndicator and Connection components', () => {
     renderWithProviders(<SystemHealthIndicator />)
     fireEvent.click(await screen.findByTitle(/1 Critical Issue/i))
     expect(await screen.findByText('Server Offline')).toBeInTheDocument()
+  })
+
+  it('clears Public IP warning from VigilCapsule immediately when dismissed and excludes proxy servers from fallback player count', async () => {
+    // Proxy exclusion check on fallback sum
+    expect(
+      sumFallbackOnlinePlayers([
+        { id: 'proxy-1', isProxy: true, software: 'velocity', currentPlayers: 12 },
+        { id: 'proxy-2', type: 'proxy', currentPlayers: 5 },
+        { id: 'proxy-3', software: 'bungeecord', currentPlayers: 7 },
+        { id: 'lobby-1', software: 'paper', currentPlayers: 8 },
+        { id: 'survival-1', software: 'paper', currentPlayers: 4 },
+      ]),
+    ).toBe(12)
+
+    seedAuthUser(testAdmin)
+    apiMocks.get.mockImplementation((url: string) => {
+      if (url === '/api/health/system') {
+        return Promise.resolve({
+          data: {
+            data: {
+              status: 'healthy',
+              networkInterfaces: [{ name: 'eth0', address: TEST_PUBLIC_IP, family: 'IPv4' }],
+            },
+          },
+        })
+      }
+      if (url === '/api/players') {
+        return Promise.reject(new Error('players unavailable'))
+      }
+      if (url === '/api/servers') {
+        return Promise.resolve({
+          data: {
+            data: [
+              makeServer({ id: 'p-1', name: 'Velocity', software: 'velocity', currentPlayers: 10 }),
+              makeServer({ id: 'b-1', name: 'Lobby', software: 'paper', currentPlayers: 10 }),
+            ],
+          },
+        })
+      }
+      if (url === '/api/nodes') {
+        return Promise.resolve({
+          data: { data: [{ id: 'n1', isConnected: true }] },
+        })
+      }
+      return Promise.resolve({ data: { data: [] } })
+    })
+
+    renderWithProviders(<SystemHealthIndicator />)
+    const warnBtn = await screen.findByTitle('1 Warning')
+    // Fallback player count is 10 (backend only), NOT 20 (proxy + backend)
+    await waitFor(() => {
+      expect(warnBtn.textContent).toContain('10')
+      expect(warnBtn.textContent).not.toContain('20')
+    })
+
+    // Dismissing via popover Ignore clears warning immediately and persists to localStorage
+    fireEvent.click(warnBtn)
+    fireEvent.click(await screen.findByRole('button', { name: 'Ignore' }))
+
+    expect(localStorage.getItem('aelion-security-notice-dismissed')).toBe('true')
+    expect(await screen.findByTitle('System Healthy')).toBeInTheDocument()
   })
 
   it('monitors health via ConnectionMonitor and toggles ConnectionToast & ConnectionStatusIndicator', async () => {

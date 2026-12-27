@@ -60,6 +60,14 @@ describe('F5 — Admin UpdatesTab', () => {
               nodeId: 'node-2',
               nodeName: 'US-East-01',
               status: 'offline',
+              currentVersion: '0.8.0',
+              latestVersion: '0.9.0',
+              updateAvailable: true,
+            },
+            {
+              nodeId: 'node-3',
+              nodeName: 'AP-South-01',
+              status: 'online',
               currentVersion: '0.9.0',
               latestVersion: '0.9.0',
               updateAvailable: false,
@@ -101,10 +109,19 @@ describe('F5 — Admin UpdatesTab', () => {
     const matrixTable = screen.getByRole('table', { name: 'Daemon fleet version matrix' })
     expect(within(matrixTable).getByText('EU-West-01')).toBeInTheDocument()
     expect(within(matrixTable).getByText('US-East-01')).toBeInTheDocument()
+    expect(within(matrixTable).getByText('AP-South-01')).toBeInTheDocument()
 
-    // Offline node update button is disabled
+    // Node cell has NO duplicate amber "Update" word next to node name
+    const euRow = within(matrixTable).getByText('EU-West-01').closest('tr')!
+    expect(euRow.querySelector('td')?.textContent).toBe('EU-West-01')
+
+    // Offline node with available update has disabled Update Daemon button
     const offlineRow = within(matrixTable).getByText('US-East-01').closest('tr')!
     expect(within(offlineRow).getByRole('button', { name: 'Update Daemon' })).toBeDisabled()
+
+    // Up-to-date node has disabled Up to date button
+    const upToDateRow = within(matrixTable).getByText('AP-South-01').closest('tr')!
+    expect(within(upToDateRow).getByRole('button', { name: 'Up to date' })).toBeDisabled()
 
     // Open Panel update confirmation dialog -> dry-run preview -> confirm
     fireEvent.click(screen.getByRole('button', { name: /Update Panel/i }))
@@ -155,8 +172,8 @@ describe('F5 — Admin UpdatesTab', () => {
     })
   })
 
-  it('renders up-to-date panel and empty daemon matrix cleanly', async () => {
-    apiMocks.get.mockResolvedValue({
+  it('renders up-to-date panel with disabled button, no-release channel state, and source build badges', async () => {
+    apiMocks.get.mockResolvedValueOnce({
       data: {
         data: {
           channel: 'stable',
@@ -167,11 +184,46 @@ describe('F5 — Admin UpdatesTab', () => {
         },
       },
     })
-    renderWithProviders(<UpdatesTab enabled canTriggerUpdate={false} />, {
+    const upToDateView = renderWithProviders(<UpdatesTab enabled canTriggerUpdate />, {
       queryClient: createFastQueryClient(),
     })
-    expect(await screen.findByText('Up to date')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Up to date' })).toBeDisabled()
     expect(screen.getByText('No daemon version data available')).toBeInTheDocument()
+    upToDateView.unmount()
+
+    // Empty / unknown latestVersion must NOT show false green "Up to date"
+    apiMocks.get.mockResolvedValueOnce({
+      data: {
+        data: {
+          channel: 'stable',
+          currentVersion: '0.1.0-dev+a1b2c3d4',
+          latestVersion: '',
+          updateAvailable: false,
+          nodes: [
+            {
+              nodeId: 'node-dev',
+              nodeName: 'staging-01',
+              status: 'online',
+              currentVersion: '0.1.0-dev+feedbeef',
+              latestVersion: null,
+              updateAvailable: false,
+            },
+          ],
+        },
+      },
+    })
+    renderWithProviders(<UpdatesTab enabled canTriggerUpdate />, {
+      queryClient: createFastQueryClient(),
+    })
+
+    expect(await screen.findByText('Source build · a1b2c3d')).toBeInTheDocument()
+    expect(screen.queryByText('Up to date')).not.toBeInTheDocument()
+    expect(screen.getAllByText('No release on channel').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByRole('button', { name: 'Update Panel' })).toBeDisabled()
+    const matrixTable = screen.getByRole('table', { name: 'Daemon fleet version matrix' })
+    expect(within(matrixTable).getByText('No release on channel')).toBeInTheDocument()
+    expect(within(matrixTable).getByText('Source build · feedbee')).toBeInTheDocument()
+    expect(within(matrixTable).getByRole('button', { name: 'Update Daemon' })).toBeDisabled()
   })
 })
 
