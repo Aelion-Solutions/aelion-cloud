@@ -8,7 +8,7 @@ import { api, getApiErrorMessage } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
 import type { PermissionCategory } from '@/components/permission-checklist'
 import { PageBand, Sightline } from '@/ui'
-import { User, Key, Shield, FolderOpen } from 'lucide-react'
+import { User, Key, Shield, FolderOpen, Bell } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { TwoFactorSetupDialog } from '@/components/two-factor-setup-dialog'
@@ -17,17 +17,19 @@ import {
   SecurityTab,
   ApiKeysTab,
   SftpTab,
+  NotificationsTab,
   type Session,
   type ApiKey,
 } from './_components'
 
-const ACCOUNT_TABS = ['profile', 'security', 'api-keys', 'sftp'] as const
+const ACCOUNT_TABS = ['profile', 'security', 'api-keys', 'sftp', 'notifications'] as const
 
 const TAB_ITEMS = [
   { id: 'profile', label: 'Profile', icon: User },
   { id: 'security', label: 'Security', icon: Shield },
   { id: 'api-keys', label: 'API keys', icon: Key },
   { id: 'sftp', label: 'SFTP', icon: FolderOpen },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
 ] as const
 
 function AccountSettingsContent() {
@@ -445,6 +447,8 @@ function AccountSettingsContent() {
         ) : null}
 
         {activeTab === 'sftp' ? <SftpTab /> : null}
+
+        {activeTab === 'notifications' ? <NotificationsTab /> : null}
       </div>
 
       {/* Two-Factor Authentication Setup Dialog (single mount) */}

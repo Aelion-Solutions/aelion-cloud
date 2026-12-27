@@ -1,5 +1,6 @@
 'use client'
 
+import { useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { RestServerGroup, Server as CloudServer } from '@aelion/shared'
 import {
@@ -7,10 +8,21 @@ import {
   mapProtoNodeToRest,
   mapProtoServerGroupToRest,
   mapProtoServerToRest,
+  nodeLiveStatusFromJSON,
   nodeLiveStatusToJSON,
+  type NodeLiveStatus,
+  NodeLiveStatus as NodeLiveStatusEnum,
+  type ServerStatus,
 } from '@aelion/shared'
 import { timestampDate } from '@bufbuild/protobuf/wkt'
 import { usePanelSubscription } from '@/lib/rpc'
+import {
+  classifyNodeStatusNotification,
+  classifyServerStatusNotification,
+  emitBrowserNotification,
+  formatNodeStatusNotification,
+  formatServerStatusNotification,
+} from '@/lib/browser-notifications'
 import {
   buildHeartbeatAllocatedResourcesPatch,
   invalidateDashboardEntityQueries,
@@ -25,7 +37,11 @@ import {
   upsertNodeInList,
   upsertServerInList,
 } from '@/lib/dashboard-panel-cache'
-import { normalizeServerFromApi, type NormalizedServer } from '@/lib/server-normalize'
+import {
+  getServerDisplayStatus,
+  normalizeServerFromApi,
+  type NormalizedServer,
+} from '@/lib/server-normalize'
 import type { NodeCardApiData } from '@/types/api-responses'
 
 function mapProtoNodeToPanelNode(
@@ -131,6 +147,40 @@ function findNodeMatchingHardware(
 
 export function useDashboardPanelSync(enabled = true): void {
   const queryClient = useQueryClient()
+  const serverStatusRef = useRef<Map<string, ServerStatus>>(new Map())
+  const nodeStatusRef = useRef<Map<string, NodeLiveStatus>>(new Map())
+
+  const resolveCachedServer = (serverId: string) => {
+    const detail = queryClient.getQueryData<NormalizedServer<CloudServer>>(['server', serverId])
+    if (detail) return detail
+    return queryClient
+      .getQueryData<NormalizedServer<CloudServer>[]>(['servers'])
+      ?.find((item) => item.id === serverId)
+  }
+
+  const resolveCachedNode = (nodeId: string) => {
+    const detail = queryClient.getQueryData<NodeCardApiData>(['node', nodeId])
+    if (detail) return detail
+    return queryClient
+      .getQueryData<NodeCardApiData[]>(['nodes'])
+      ?.find((item) => item.id === nodeId)
+  }
+
+  const notifyNodeStatusTransition = (nodeId: string, next: NodeLiveStatus) => {
+    const cachedNode = resolveCachedNode(nodeId)
+    const prev =
+      nodeStatusRef.current.get(nodeId) ??
+      (cachedNode?.liveStatus ? nodeLiveStatusFromJSON(cachedNode.liveStatus) : undefined)
+    nodeStatusRef.current.set(nodeId, next)
+    const eventKey = classifyNodeStatusNotification(prev, next)
+    if (!eventKey) return
+    const nodeName = cachedNode?.name || nodeId
+    emitBrowserNotification(eventKey, {
+      ...formatNodeStatusNotification(nodeName, next),
+      tag: `aelion-node-${nodeId}`,
+      href: `/nodes/${encodeURIComponent(nodeId)}`,
+    })
+  }
 
   usePanelSubscription(
     { enabled, includeJobs: false },
@@ -142,6 +192,7 @@ export function useDashboardPanelSync(enabled = true): void {
         const normalized = normalizeServerFromApi(
           restoreProvisioningSnapshot(mapProtoServerToRest(server)) as unknown as CloudServer,
         )
+        serverStatusRef.current.set(normalized.id, getServerDisplayStatus(normalized))
         queryClient.setQueryData<NormalizedServer<CloudServer>[]>(['servers'], (current) =>
           upsertServerInList(current, normalized),
         )
@@ -152,6 +203,7 @@ export function useDashboardPanelSync(enabled = true): void {
       onServerUpdated: (server) => {
         const rest = mapProtoServerToRest(server)
         const normalized = normalizeServerFromApi(rest as unknown as CloudServer)
+        serverStatusRef.current.set(normalized.id, getServerDisplayStatus(normalized))
         let previousMembership: NormalizedServer<CloudServer> | undefined
         queryClient.setQueryData<NormalizedServer<CloudServer>[]>(['servers'], (current) => {
           previousMembership = current?.find((item) => item.id === rest.id)
@@ -166,6 +218,7 @@ export function useDashboardPanelSync(enabled = true): void {
         )
       },
       onServerDeleted: (serverId) => {
+        serverStatusRef.current.delete(serverId)
         let previousMembership: NormalizedServer<CloudServer> | undefined
         queryClient.setQueryData<NormalizedServer<CloudServer>[]>(['servers'], (current) => {
           previousMembership = current?.find((item) => item.id === serverId)
@@ -177,7 +230,20 @@ export function useDashboardPanelSync(enabled = true): void {
         queryClient.removeQueries({ queryKey: ['server', serverId] })
       },
       onServerStatus: ({ serverId, status }) => {
+        const cachedServer = resolveCachedServer(serverId)
+        const prev =
+          serverStatusRef.current.get(serverId) ??
+          (cachedServer ? getServerDisplayStatus(cachedServer) : undefined)
+        serverStatusRef.current.set(serverId, status)
         patchDashboardServerStatus(queryClient, serverId, status)
+        const eventKey = classifyServerStatusNotification(prev, status)
+        if (!eventKey) return
+        const serverName = cachedServer?.name || serverId
+        emitBrowserNotification(eventKey, {
+          ...formatServerStatusNotification(serverName, status),
+          tag: `aelion-server-${serverId}`,
+          href: `/servers/${encodeURIComponent(serverId)}`,
+        })
       },
       onGroupCreated: (group) => {
         const restGroup = mapProtoServerGroupToRest(group) as RestServerGroup
@@ -202,6 +268,8 @@ export function useDashboardPanelSync(enabled = true): void {
       },
       onNodeUpdated: (node) => {
         const rest = mapProtoNodeToRest(node)
+        const mappedLiveStatus = nodeLiveStatusFromJSON(rest.liveStatus ?? 'offline')
+        nodeStatusRef.current.set(rest.id, mappedLiveStatus)
         queryClient.setQueryData<NodeCardApiData[]>(['nodes'], (current) => {
           const existing = current?.find((item) => item.id === rest.id)
           return upsertNodeInList(current, mapProtoNodeToPanelNode(rest, existing))
@@ -212,18 +280,21 @@ export function useDashboardPanelSync(enabled = true): void {
         })
       },
       onNodeConnected: (nodeId) => {
+        notifyNodeStatusTransition(nodeId, NodeLiveStatusEnum.ONLINE)
         patchDashboardNodeLiveFields(queryClient, nodeId, {
           isConnected: true,
           liveStatus: 'online',
         })
       },
       onNodeDisconnected: (nodeId) => {
+        notifyNodeStatusTransition(nodeId, NodeLiveStatusEnum.OFFLINE)
         patchDashboardNodeLiveFields(queryClient, nodeId, {
           isConnected: false,
           liveStatus: 'offline',
         })
       },
       onNodeStatus: ({ nodeId, status }) => {
+        notifyNodeStatusTransition(nodeId, status)
         patchDashboardNodeLiveFields(queryClient, nodeId, {
           liveStatus: nodeLiveStatusToJSON(status) as NodeCardApiData['liveStatus'],
         })
