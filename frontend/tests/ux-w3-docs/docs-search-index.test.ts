@@ -67,6 +67,14 @@ describe('docs-search-index', () => {
 
     const hrefResults = searchDocs('/docs/setup/urls')
     expect(hrefResults[0]?.href).toBe('/docs/setup/urls')
+
+    expect(searchDocs('avatar')[0]?.href).toBe('/docs/players')
+    expect(searchDocs('template variables')[0]?.href).toBe('/docs/templates')
+    expect(searchDocs('proxy registration')[0]?.href).toBe('/docs/groups')
+    expect(searchDocs('graceful_restart')[0]?.href).toBe('/docs/schedules')
+    expect(searchDocs('leader lock').some((item) => item.href === '/docs/schedules')).toBe(true)
+    expect(searchDocs('aecli')[0]?.href).toBe('/docs/cli')
+    expect(searchDocs('claude desktop')[0]?.href).toBe('/docs/mcp')
   })
 
   it('ranks exact and prefix title matches ahead of incidental matches', () => {

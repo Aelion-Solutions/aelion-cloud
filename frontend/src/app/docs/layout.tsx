@@ -24,13 +24,18 @@ import { searchDocs } from './docs-search-index'
 import {
   Activity,
   BookOpen,
+  Bot,
+  Boxes,
+  CalendarClock,
   ChevronLeft,
   Cpu,
   FileText,
+  Gamepad2,
   Gauge,
   Globe,
   HardDrive,
   HelpCircle,
+  Layers,
   Network,
   Package,
   Palette,
@@ -40,6 +45,7 @@ import {
   Server,
   Settings,
   Shield,
+  Terminal,
   Users,
   Wrench,
   X,
@@ -88,6 +94,9 @@ const navigation: NavItem[] = [
       { title: 'Creating Servers', href: '/docs/servers/creating' },
       { title: 'Server Console', href: '/docs/servers/console' },
       { title: 'File Manager', href: '/docs/servers/files' },
+      { title: 'Templates & Drift', href: '/docs/templates' },
+      { title: 'Server Groups', href: '/docs/groups' },
+      { title: 'Live Players & Avatars', href: '/docs/players' },
     ],
   },
   {
@@ -121,7 +130,7 @@ const navigation: NavItem[] = [
       { title: 'Security', href: '/docs/security' },
       { title: 'Customization', href: '/docs/customization' },
       { title: 'Minecraft Plugins', href: '/docs/plugins' },
-      { title: 'API Reference', href: '/docs/api' },
+      { title: 'Schedules & Alerts', href: '/docs/schedules' },
       { title: 'Snapshots & Recovery', href: '/docs/backups' },
       { title: 'Performance Tuning', href: '/docs/performance' },
       { title: 'Networking Guide', href: '/docs/networking' },
@@ -129,6 +138,16 @@ const navigation: NavItem[] = [
       { title: 'Observability & Cron', href: '/docs/observability' },
       { title: 'Troubleshooting', href: '/docs/troubleshooting' },
       { title: 'FAQ', href: '/docs/faq' },
+    ],
+  },
+  {
+    title: 'Developer & Automation',
+    href: '/docs/api',
+    icon: Terminal,
+    children: [
+      { title: 'API Reference', href: '/docs/api' },
+      { title: 'CLI (aecli)', href: '/docs/cli' },
+      { title: 'MCP Integration', href: '/docs/mcp' },
     ],
   },
   {
@@ -158,11 +177,17 @@ const navigation: NavItem[] = [
 ]
 
 const ICON_BY_HREF: Record<string, LucideIcon> = {
+  '/docs/templates': Layers,
+  '/docs/groups': Boxes,
+  '/docs/players': Gamepad2,
   '/docs/users': Users,
   '/docs/security': Shield,
   '/docs/customization': Palette,
   '/docs/plugins': Puzzle,
+  '/docs/schedules': CalendarClock,
   '/docs/api': FileText,
+  '/docs/cli': Terminal,
+  '/docs/mcp': Bot,
   '/docs/backups': HardDrive,
   '/docs/performance': Gauge,
   '/docs/networking': Network,
@@ -396,7 +421,11 @@ export default function DocsLayout({ children }: { children: React.ReactNode }) 
         id: 'servers',
         label: 'Servers',
         href: '/docs/servers',
-        active: current.startsWith('/docs/servers'),
+        active:
+          current.startsWith('/docs/servers') ||
+          current === '/docs/templates' ||
+          current === '/docs/groups' ||
+          current === '/docs/players',
       },
       {
         id: 'nodes',
@@ -414,7 +443,10 @@ export default function DocsLayout({ children }: { children: React.ReactNode }) 
         id: 'api',
         label: 'API',
         href: '/docs/api',
-        active: current.startsWith('/docs/api'),
+        active:
+          current.startsWith('/docs/api') ||
+          current === '/docs/cli' ||
+          current === '/docs/mcp',
       },
     ]
   }, [pathname])
