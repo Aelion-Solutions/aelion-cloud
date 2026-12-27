@@ -1,43 +1,82 @@
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+} from '@/components/docs'
 import { Metadata } from 'next'
 import Link from 'next/link'
 import {
-  Settings,
-  Globe,
-  User,
-  Palette,
-  Shield,
+  Activity,
   ArrowRight,
-  Lightbulb,
   CheckCircle2,
+  Globe,
+  KeyRound,
+  Lightbulb,
+  Palette,
+  Settings,
+  Shield,
+  User,
+  type LucideIcon,
 } from 'lucide-react'
 
 export const metadata: Metadata = {
   title: 'Setup Guide - Aelion Cloud Documentation',
-  description: 'Complete guide to setting up Aelion Cloud',
+  description: 'Walkthrough of the 6-step initial setup wizard at /setup.',
 }
 
-const steps = [
+interface WizardStepDoc {
+  number: string
+  title: string
+  description: string
+  icon: LucideIcon
+  href: string
+}
+
+const steps: readonly WizardStepDoc[] = [
   {
-    title: 'Admin Account',
-    description: 'Create your administrator account',
+    number: '1',
+    title: 'Environment check',
+    description: 'Confirm the panel can reach PostgreSQL and Redis before continuing.',
+    icon: Activity,
+    href: '/docs/setup/backend-connection',
+  },
+  {
+    number: '2',
+    title: 'Verify access (Setup token)',
+    description: 'Paste the one-time setup token printed to the panel startup logs.',
+    icon: KeyRound,
+    href: '/docs/setup/admin-account',
+  },
+  {
+    number: '3',
+    title: 'Admin account',
+    description: 'Create the first administrator account with an auto-generated or custom password.',
     icon: User,
     href: '/docs/setup/admin-account',
   },
   {
+    number: '4',
     title: 'Branding',
-    description: 'Customize your panel appearance',
+    description: 'Set the site name and short description shown across the Vantage UI.',
     icon: Palette,
     href: '/docs/setup/branding',
   },
   {
-    title: 'Public Panel URL',
-    description: 'Set the origin this instance will advertise',
+    number: '5',
+    title: 'Public panel URL',
+    description: 'Set the public origin advertised to daemons, plugins, and generated links.',
     icon: Globe,
     href: '/docs/setup/urls',
   },
   {
-    title: 'Security Settings',
-    description: 'Configure authentication and security options',
+    number: '6',
+    title: 'Security defaults',
+    description: 'Configure registration, TOTP 2FA, session timeout, and login lockout limits.',
     icon: Shield,
     href: '/docs/setup/security',
   },
@@ -46,96 +85,158 @@ const steps = [
 export default function SetupPage() {
   return (
     <div className="flex flex-col gap-8">
-      <header className="flex items-center gap-3">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)]" aria-hidden>
-          <Settings strokeWidth={1.5} />
+      <header className="flex items-start gap-3">
+        <div
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)]"
+          aria-hidden="true"
+        >
+          <Settings size={20} strokeWidth={1.5} />
         </div>
-        <div className="flex min-w-0 flex-col gap-1 [&_h1]:text-[1.5rem] [&_h1]:font-medium [&_h1]:leading-tight [&_h1]:tracking-[-0.015em] [&_h1]:text-[var(--ae-text-primary)] [&_p]:text-[0.875rem] [&_p]:text-[var(--ae-text-secondary)]">
-          <h1>Setup Guide</h1>
-          <p>Complete walkthrough of the initial setup wizard</p>
+        <div className="flex min-w-0 flex-col gap-1">
+          <h1 className="text-[1.5rem] font-medium leading-tight tracking-[-0.015em] text-[var(--ae-text-primary)]">
+            Setup Guide
+          </h1>
+          <p className="text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
+            Initialize a new Aelion Cloud panel with the one-time 6-step wizard at <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">/setup</code>.
+          </p>
         </div>
       </header>
 
-      <p className="text-[1rem] leading-relaxed text-[var(--ae-text-secondary)]">
-        The setup wizard guides you through configuring Aelion Cloud for first use.
-        This process only needs to be completed once when you first install the panel.
-      </p>
+      <DocsAlert>
+        <Lightbulb size={16} strokeWidth={1.5} aria-hidden="true" />
+        <DocsAlertTitle>Reversible after setup</DocsAlertTitle>
+        <DocsAlertDescription>
+          Branding, public URL, and security settings configured here can be updated later under{' '}
+          <strong className="font-medium text-[var(--ae-text-primary)]">Admin → Settings</strong>. Once setup finishes, <code className="font-mono text-[var(--ae-text-primary)]">/setup</code> redirects to <code className="font-mono text-[var(--ae-text-primary)]">/login</code>.
+        </DocsAlertDescription>
+      </DocsAlert>
 
-      <aside className="grid w-full grid-cols-[1rem_1fr] items-start gap-x-3 gap-y-1 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] px-4 py-3 text-[0.875rem] text-[var(--ae-text-secondary)] [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:text-[var(--ae-accent)]" role="note">
-        <Lightbulb strokeWidth={1.5} aria-hidden />
-        <p className="col-start-2 font-medium text-[var(--ae-text-primary)]">Tip</p>
-        <p className="col-start-2 text-[0.875rem] text-[var(--ae-text-secondary)]">
-          All settings configured during setup can be changed later in the System Configuration panel
-          (accessible to administrators).
-        </p>
-      </aside>
-
-      <section className="flex flex-col gap-4" aria-labelledby="setup-steps-heading">
-        <h2 id="setup-steps-heading" className="text-[1.125rem] font-medium leading-tight text-[var(--ae-text-primary)]">
-          Setup Steps
+      <section className="flex flex-col gap-3" aria-labelledby="setup-steps-heading">
+        <h2
+          id="setup-steps-heading"
+          className="text-[1.125rem] font-medium leading-tight text-[var(--ae-text-primary)]"
+        >
+          The 6 Setup Steps
         </h2>
-        <div className="flex flex-col gap-3">
-          {steps.map((step, index) => (
-            <Link key={step.href} href={step.href} className="group grid min-h-14 w-full grid-cols-[2rem_1.25rem_minmax(0,1fr)_1rem] items-center gap-x-4 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] px-4 py-3 transition-[background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:border-[var(--ae-border-control)] hover:bg-[var(--ae-bg-hover)]">
-              <span className="flex h-8 w-8 items-center justify-center rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-elevated)] font-mono text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">{index + 1}</span>
-              <step.icon strokeWidth={1.5} className="h-5 w-5 justify-self-center text-[var(--ae-text-secondary)]" aria-hidden />
-              <div className="flex min-w-0 flex-col gap-0.5 [&_h3]:text-[0.875rem] [&_h3]:font-medium [&_h3]:text-[var(--ae-text-primary)] [&_p]:text-[0.8125rem] [&_p]:text-[var(--ae-text-secondary)]">
-                <h3>{step.title}</h3>
-                <p>{step.description}</p>
-              </div>
-              <ArrowRight strokeWidth={1.5} className="h-4 w-4 justify-self-end text-[var(--ae-text-muted)] transition-[color] duration-[var(--ae-duration-fast)] group-hover:text-[var(--ae-text-primary)]" aria-hidden />
-            </Link>
-          ))}
+        <div className="flex flex-col gap-2.5">
+          {steps.map((step) => {
+            const Icon = step.icon
+            return (
+              <Link
+                key={step.number}
+                href={step.href}
+                className="group grid min-h-14 w-full grid-cols-[2rem_1.25rem_minmax(0,1fr)_1rem] items-center gap-x-4 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] px-4 py-3 transition-[background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:border-[var(--ae-border-control)] hover:bg-[var(--ae-bg-hover)]"
+              >
+                <span className="flex h-8 w-8 items-center justify-center rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-elevated)] font-mono text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                  {step.number}
+                </span>
+                <Icon
+                  size={18}
+                  strokeWidth={1.5}
+                  className="justify-self-center text-[var(--ae-text-secondary)]"
+                  aria-hidden="true"
+                />
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <h3 className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                    {step.title}
+                  </h3>
+                  <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                    {step.description}
+                  </p>
+                </div>
+                <ArrowRight
+                  size={15}
+                  strokeWidth={1.5}
+                  className="justify-self-end text-[var(--ae-text-muted)] transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] group-hover:text-[var(--ae-text-primary)]"
+                  aria-hidden="true"
+                />
+              </Link>
+            )
+          })}
         </div>
       </section>
 
-      <section className="flex flex-col gap-3 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-5" aria-labelledby="before-you-begin-heading">
-        <h2 id="before-you-begin-heading" className="flex items-center gap-2 text-[0.9375rem] font-medium text-[var(--ae-text-primary)] [&>svg]:size-4 [&>svg]:text-[var(--ae-status-live)]">
-          <CheckCircle2 strokeWidth={1.5} aria-hidden />
-          Before You Begin
-        </h2>
-        <p className="text-[0.8125rem] text-[var(--ae-text-muted)]">Make sure you have the following ready</p>
-        <ul className="flex flex-col gap-2 text-[0.875rem] text-[var(--ae-text-secondary)] [&_li]:flex [&_li]:items-start [&_li]:gap-2 [&_li]:before:content-['•'] [&_li]:before:text-[var(--ae-status-live)]">
-          <li>Panel running and accessible (production: 80/443; local dev: :8080)</li>
-          <li>An email address for the admin account</li>
-          <li>Knowledge of your panel&apos;s public URL (if using a custom domain)</li>
-          <li>A secure location to store your admin password</li>
-          <li>
-            If the wizard says the panel is not ready, see{' '}
-            <Link href="/docs/setup/backend-connection" className="text-[var(--ae-text-primary)] underline-offset-2 hover:underline">
-              Panel not ready
-            </Link>
-          </li>
-        </ul>
-      </section>
+      <DocsCard>
+        <DocsCardHeader>
+          <div className="flex items-center gap-2">
+            <CheckCircle2 size={18} strokeWidth={1.5} aria-hidden="true" className="text-[var(--ae-status-live)]" />
+            <DocsCardTitle>Before You Begin</DocsCardTitle>
+          </div>
+          <DocsCardDescription>Have these ready before opening /setup.</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent>
+          <ul className="space-y-2 text-[0.875rem] text-[var(--ae-text-secondary)]">
+            <li>
+              <strong className="font-medium text-[var(--ae-text-primary)]">Panel running:</strong>{' '}
+              Accessible on port <code className="font-mono text-[var(--ae-text-primary)]">80</code>/<code className="font-mono text-[var(--ae-text-primary)]">443</code> in production or <code className="font-mono text-[var(--ae-text-primary)]">:8080</code> locally. If the wizard shows Panel not ready, see{' '}
+              <Link
+                href="/docs/setup/backend-connection"
+                className="text-[var(--ae-text-primary)] underline underline-offset-2"
+              >
+                Environment &amp; Connection
+              </Link>
+              .
+            </li>
+            <li>
+              <strong className="font-medium text-[var(--ae-text-primary)]">PostgreSQL &amp; Redis online:</strong>{' '}
+              Both <code className="font-mono text-[var(--ae-text-primary)]">DATABASE_URL</code> and <code className="font-mono text-[var(--ae-text-primary)]">REDIS_URL</code> must be reachable.
+            </li>
+            <li>
+              <strong className="font-medium text-[var(--ae-text-primary)]">Terminal or log access:</strong>{' '}
+              Needed to copy the one-time setup token printed when the panel starts.
+            </li>
+            <li>
+              <strong className="font-medium text-[var(--ae-text-primary)]">Admin email &amp; public URL:</strong>{' '}
+              An email address for the initial admin account and the HTTPS domain (or LAN IP) clients and daemons will use.
+            </li>
+          </ul>
+        </DocsCardContent>
+      </DocsCard>
 
-      <section className="flex flex-col gap-4" aria-labelledby="after-setup-heading">
-        <h2 id="after-setup-heading" className="text-[1.125rem] font-medium leading-tight text-[var(--ae-text-primary)]">
-          After setup
-        </h2>
-        <p className="text-[var(--ae-text-secondary)] mb-4">
-          The wizard only configures the panel. To run Minecraft you still need a node and a server:
-        </p>
-        <ol className="list-decimal list-inside space-y-2 text-[var(--ae-text-primary)]">
-          <li>
-            <Link href="/docs/nodes/setup" className="text-[var(--ae-text-primary)] underline-offset-2 hover:underline">
-              Add a node and register the daemon
-            </Link>
-          </li>
-          <li>
-            <Link href="/docs/servers/creating" className="text-[var(--ae-text-primary)] underline-offset-2 hover:underline">
-              Create your first server
-            </Link>
-          </li>
-          <li>
-            Open the game port on the node (
-            <Link href="/docs/networking" className="text-[var(--ae-text-primary)] underline-offset-2 hover:underline">
-              networking
-            </Link>
-            )
-          </li>
-        </ol>
-      </section>
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>After Setup Completes</DocsCardTitle>
+          <DocsCardDescription>
+            The wizard initializes the control plane only. Bring up your first Minecraft server next.
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent>
+          <ol className="list-decimal space-y-2 pl-5 text-[0.875rem] text-[var(--ae-text-secondary)]">
+            <li>
+              Sign in with your new admin account and save the one-time{' '}
+              <strong className="font-medium text-[var(--ae-text-primary)]">recovery key</strong> shown on first login.
+            </li>
+            <li>
+              <Link
+                href="/docs/nodes/setup"
+                className="text-[var(--ae-text-primary)] underline underline-offset-2"
+              >
+                Add a node and register AEmon
+              </Link>{' '}
+              with the registration token.
+            </li>
+            <li>
+              <Link
+                href="/docs/servers/creating"
+                className="text-[var(--ae-text-primary)] underline underline-offset-2"
+              >
+                Create your first server
+              </Link>{' '}
+              on that online node.
+            </li>
+            <li>
+              Open the game port on the node firewall (
+              <Link
+                href="/docs/networking"
+                className="text-[var(--ae-text-primary)] underline underline-offset-2"
+              >
+                Networking guide
+              </Link>
+              ).
+            </li>
+          </ol>
+        </DocsCardContent>
+      </DocsCard>
     </div>
   )
 }

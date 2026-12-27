@@ -1,165 +1,184 @@
-import { DocsAlert, DocsAlertDescription, DocsAlertTitle, DocsCard, DocsCardContent, DocsUrl } from '@/components/docs'
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+  DocsCode,
+  DocsTable,
+  DocsTableBody,
+  DocsTableCell,
+  DocsTableHead,
+  DocsTableHeader,
+  DocsTableRow,
+  DocsUrl,
+} from '@/components/docs'
 import { ActionButton } from '@/ui'
 import { Metadata } from 'next'
 import Link from 'next/link'
 import {
-  Globe,
   AlertTriangle,
-  Lightbulb,
   ArrowLeft,
   ArrowRight,
-  Lock
+  Globe,
+  Lock,
 } from 'lucide-react'
 
 export const metadata: Metadata = {
   title: 'Public Panel URL - Setup Guide - Aelion Cloud Documentation',
-  description: 'Set the public origin this panel instance will advertise',
+  description: 'Set the public origin advertised to daemons, plugins, and links, plus CORS and reverse proxy configuration.',
 }
+
+const environments = [
+  {
+    scenario: 'Local development',
+    url: 'http://localhost:8080',
+    notes: 'Opening the wizard on Next.js HMR (:3000) automatically prefills :8080 so daemons reach aelion-panel instead of the dev server.',
+  },
+  {
+    scenario: 'LAN / private network',
+    url: 'http://192.168.1.50:8080',
+    notes: 'Use the host LAN IP or internal DNS name. Cookie login allows HTTP on localhost and RFC 1918 private networks.',
+  },
+  {
+    scenario: 'Production (HTTPS)',
+    url: 'https://panel.example.com',
+    notes: 'One HTTPS origin serves the Vantage UI, REST /api, and ConnectRPC /rpc (including daemon sessions).',
+  },
+] as const
 
 export default function UrlsPage() {
   return (
     <div className="flex flex-col gap-8">
-      <nav className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-[var(--ae-text-muted)] [&_a]:transition-[color] [&_a]:hover:text-[var(--ae-text-primary)] [&_[aria-current='page']]:font-medium [&_[aria-current='page']]:text-[var(--ae-text-primary)]" aria-label="Breadcrumb">
+      <nav
+        className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-[var(--ae-text-muted)] [&_a]:transition-[color] [&_a]:hover:text-[var(--ae-text-primary)]"
+        aria-label="Breadcrumb"
+      >
         <Link href="/docs/setup">Setup Guide</Link>
-        <span>/</span>
-        <span aria-current="page">Public Panel URL</span>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page" className="font-medium text-[var(--ae-text-primary)]">
+          Public Panel URL
+        </span>
       </nav>
 
-      <header className="flex items-center gap-3">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)]" aria-hidden>
-          <Globe strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" />
+      <header className="flex items-start gap-3">
+        <div
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)]"
+          aria-hidden="true"
+        >
+          <Globe size={20} strokeWidth={1.5} />
         </div>
-        <div className="flex min-w-0 flex-col gap-1 [&_h1]:text-[1.5rem] [&_h1]:font-medium [&_h1]:leading-tight [&_h1]:tracking-[-0.015em] [&_h1]:text-[var(--ae-text-primary)] [&_p]:text-[0.875rem] [&_p]:text-[var(--ae-text-secondary)]">
-          <h1>Public panel URL</h1>
-          <p>The origin daemons, plugins, and generated links should use</p>
+        <div className="flex min-w-0 flex-col gap-1">
+          <h1 className="text-[1.5rem] font-medium leading-tight tracking-[-0.015em] text-[var(--ae-text-primary)]">
+            Public Panel URL
+          </h1>
+          <p className="text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
+            Step 5 sets the single public origin advertised to daemon registration commands, AelionAero configs, and panel links.
+          </p>
         </div>
       </header>
 
-      <p className="text-[1rem] leading-relaxed text-[var(--ae-text-secondary)]">
-        The dashboard, REST <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/api</code>, and Connect-RPC{' '}
-        <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/rpc</code> share one origin. Setup asks for that
-        public URL so the panel can advertise it - not so the browser can find a separate API host.
-      </p>
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>One Shared Origin</DocsCardTitle>
+          <DocsCardDescription>
+            Dashboard UI, REST <code className="font-mono text-[var(--ae-text-primary)]">/api</code>, and ConnectRPC{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">/rpc</code> share the same origin.
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent>
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead>Environment</DocsTableHead>
+                <DocsTableHead>Example Public URL</DocsTableHead>
+                <DocsTableHead>Notes</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {environments.map((env) => (
+                <DocsTableRow key={env.scenario}>
+                  <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">
+                    {env.scenario}
+                  </DocsTableCell>
+                  <DocsTableCell>
+                    <DocsUrl variant="inline">{env.url}</DocsUrl>
+                  </DocsTableCell>
+                  <DocsTableCell>{env.notes}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
+        </DocsCardContent>
+      </DocsCard>
 
-      <div className="flex flex-col gap-6">
-        <h2 className="text-[1.125rem] font-medium leading-tight text-[var(--ae-text-primary)]">What to enter</h2>
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>Reverse Proxy &amp; CORS Environment Settings</DocsCardTitle>
+          <DocsCardDescription>
+            Set these in <code className="font-mono text-[var(--ae-text-primary)]">/etc/aelion/panel.env</code> or your Docker <code className="font-mono text-[var(--ae-text-primary)]">.env</code> when terminating TLS at Caddy, Nginx, or Traefik.
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <DocsCode
+            lang="env"
+            code={`# Public origin advertised by the panel
+AELION_PUBLIC_URL=https://panel.example.com
 
-        <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-          <DocsCardContent className="p-4 space-y-4">
-            <div>
-              <h3 className="font-medium text-[var(--ae-text-primary)]">Public panel URL</h3>
-              <p className="text-sm text-[var(--ae-text-secondary)] mt-1">
-                Prefill comes from the address in your browser. Local dashboard HMR on{' '}
-                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">:3000</code> maps to the panel on{' '}
-                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">:8080</code> because daemons cannot reach
-                the Next.js port.
-              </p>
-              <div className="mt-2 space-y-1">
-                <DocsUrl>http://localhost:8080</DocsUrl>
-                <DocsUrl>https://panel.example.com</DocsUrl>
-              </div>
-            </div>
-          </DocsCardContent>
-        </DocsCard>
+# Required when a TLS reverse proxy forwards HTTP/h2c to aelion-panel
+TRUST_PROXY=true
 
-        <h2 className="text-[1.125rem] font-medium leading-tight text-[var(--ae-text-primary)]">Common configurations</h2>
+# Optional: only needed if external browser origins call /api directly
+# Never use '*' when CORS_CREDENTIALS=true
+CORS_ORIGINS=https://panel.example.com`}
+          />
+          <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+            For full Caddy and Nginx reverse-proxy templates (including HTTP/2 h2c support for ConnectRPC streams), see{' '}
+            <Link
+              href="/docs/deployment/expose"
+              className="text-[var(--ae-text-primary)] underline underline-offset-2"
+            >
+              Exposing to Internet
+            </Link>
+            .
+          </p>
+        </DocsCardContent>
+      </DocsCard>
 
-        <h3 className="text-lg font-medium text-[var(--ae-text-primary)] mt-4">Local development</h3>
-        <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-          <DocsCardContent className="p-4">
-            <div className="grid gap-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-[var(--ae-text-secondary)]">Dashboard HMR:</span>
-                <DocsUrl variant="inline">http://localhost:3000</DocsUrl>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--ae-text-secondary)]">Advertised panel:</span>
-                <DocsUrl variant="inline">http://localhost:8080</DocsUrl>
-              </div>
-            </div>
-            <p className="text-xs text-[var(--ae-text-secondary)] mt-3">
-              Cookie login works over HTTP on localhost and private-network hosts (RFC1918). Use HTTPS when the panel is on a public hostname.
-            </p>
-          </DocsCardContent>
-        </DocsCard>
+      <DocsAlert tone="warn">
+        <Lock size={16} strokeWidth={1.5} aria-hidden="true" />
+        <DocsAlertTitle>HTTPS required on public hostnames</DocsAlertTitle>
+        <DocsAlertDescription>
+          Cookie-authenticated routes require HTTPS on any public domain or public IP. The wizard warns automatically if you leave <code className="font-mono text-[var(--ae-text-primary)]">localhost</code> on a remote host or enter <code className="font-mono text-[var(--ae-text-primary)]">http://</code> for a public hostname.
+        </DocsAlertDescription>
+      </DocsAlert>
 
-        <h3 className="text-lg font-medium text-[var(--ae-text-primary)] mt-4">LAN / remote IP</h3>
-        <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-          <DocsCardContent className="p-4">
-            <div className="grid gap-2 text-sm">
-              <div className="flex justify-between gap-4">
-                <span className="text-[var(--ae-text-secondary)] shrink-0">Panel:</span>
-                <DocsUrl variant="inline">http://192.168.1.50:8080</DocsUrl>
-              </div>
-            </div>
-            <p className="text-xs text-[var(--ae-text-secondary)] mt-3">
-              Replace with your host IP. Do not leave <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">localhost</code> if you open the panel from another device.
-            </p>
-          </DocsCardContent>
-        </DocsCard>
+      <DocsAlert>
+        <AlertTriangle size={16} strokeWidth={1.5} aria-hidden="true" />
+        <DocsAlertTitle>Changing the URL later</DocsAlertTitle>
+        <DocsAlertDescription>
+          If your domain changes later, update the public URL under{' '}
+          <strong className="font-medium text-[var(--ae-text-primary)]">Admin → Settings</strong> and{' '}
+          <code className="font-mono text-[var(--ae-text-primary)]">AELION_PUBLIC_URL</code>, then re-register or update each daemon&apos;s panel URL.
+        </DocsAlertDescription>
+      </DocsAlert>
 
-        <h3 className="text-lg font-medium text-[var(--ae-text-primary)] mt-4">Production</h3>
-        <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-          <DocsCardContent className="p-4">
-            <div className="grid gap-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-[var(--ae-text-secondary)]">Panel:</span>
-                <DocsUrl variant="inline">https://panel.example.com</DocsUrl>
-              </div>
-            </div>
-            <p className="text-xs text-[var(--ae-text-secondary)] mt-2">
-              One origin serves the dashboard, <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/api</code>, and <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/rpc</code>.
-            </p>
-          </DocsCardContent>
-        </DocsCard>
-
-        <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)] mt-6">
-          <Lock strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
-          <DocsAlertTitle className="text-[var(--ae-status-warn)]">HTTPS on public hosts</DocsAlertTitle>
-          <DocsAlertDescription className="text-[var(--ae-text-secondary)]">
-            <p>
-              Cookie-authenticated routes require HTTPS on public hostnames. Localhost and private-network
-              HTTP are allowed. For production TLS and reverse proxy layout, see{' '}
-              <Link href="/docs/deployment/expose" className="text-[var(--ae-text-primary)] underline-offset-2 hover:text-[var(--ae-text-primary)] hover:underline">
-                Expose the panel
-              </Link>
-              . Free certificates are available from Let&apos;s Encrypt.
-            </p>
-          </DocsAlertDescription>
-        </DocsAlert>
-
-        <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
-          <Lightbulb strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-primary)]" />
-          <DocsAlertTitle className="text-[var(--ae-text-primary)]">Tip</DocsAlertTitle>
-          <DocsAlertDescription className="text-[var(--ae-text-secondary)]">
-            The wizard auto-detects the origin from how you open the page. That is fine for localhost;
-            on a VPS or LAN hostname, confirm the field matches the address clients will use.
-          </DocsAlertDescription>
-        </DocsAlert>
-
-        <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)] mt-6">
-          <AlertTriangle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
-          <DocsAlertTitle className="text-[var(--ae-status-warn)]">Wrong value</DocsAlertTitle>
-          <DocsAlertDescription className="text-[var(--ae-text-secondary)]">
-            A localhost URL on a public host, or HTTP on a public hostname, breaks daemon registration
-            and cookie login. Fix it here or later in System Configuration.
-          </DocsAlertDescription>
-        </DocsAlert>
-      </div>
-
-      <div className="flex flex-col gap-8r">
-        <Link href="/docs/setup/branding">
-          <ActionButton variant="ghost" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]">
-            <ArrowLeft strokeWidth={1.5} className="h-4 w-4 mr-2" />
-            Branding
-          </ActionButton>
-        </Link>
-        <Link href="/docs/setup/security">
-          <ActionButton variant="ghost" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]">
-            Security Settings
-            <ArrowRight strokeWidth={1.5} className="h-4 w-4 ml-2" />
-          </ActionButton>
-        </Link>
+      <div className="flex items-center justify-between gap-4 border-t border-[var(--ae-border-subtle)] pt-4">
+        <ActionButton variant="ghost" asChild>
+          <Link href="/docs/setup/branding">
+            <ArrowLeft size={15} strokeWidth={1.5} aria-hidden="true" />
+            <span>Branding</span>
+          </Link>
+        </ActionButton>
+        <ActionButton variant="ghost" asChild>
+          <Link href="/docs/setup/security">
+            <span>Security Settings</span>
+            <ArrowRight size={15} strokeWidth={1.5} aria-hidden="true" />
+          </Link>
+        </ActionButton>
       </div>
     </div>
   )

@@ -1,45 +1,115 @@
-import { DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle, DocsCode } from '@/components/docs'
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+  DocsCode,
+} from '@/components/docs'
 import { Tag } from '@/ui'
 import { Metadata } from 'next'
 import Link from 'next/link'
-import { Rocket, CheckCircle2, ArrowRight, Database, Server, Terminal } from 'lucide-react'
+import {
+  ArrowRight,
+  CheckCircle2,
+  Container,
+  Info,
+  Rocket,
+  Server,
+  Terminal,
+} from 'lucide-react'
 
 export const metadata: Metadata = {
   title: 'Quick Start - Aelion Cloud',
-  description: 'Start Aelion Cloud from source or Docker during alpha',
+  description: 'Install Aelion Cloud with the Linux installer, Docker Compose, or local source and launch your first server.',
 }
+
+const firstRunSteps = [
+  {
+    step: '1',
+    title: 'Complete the 6-step /setup wizard',
+    body: 'Open the panel in your browser and follow /setup: verify PostgreSQL and Redis, paste the startup setup token from panel logs, create the admin account, set branding, confirm the public panel URL, and review security defaults.',
+    href: '/docs/setup',
+    linkLabel: 'Setup wizard guide',
+  },
+  {
+    step: '2',
+    title: 'Connect your first daemon node',
+    body: 'Sign in, open Nodes, create a node, and copy its one-time registration token. Run aelion-daemon register (or daemonctl register) on the target machine and enable aelion-daemon.service.',
+    href: '/docs/nodes/setup',
+    linkLabel: 'Node setup guide',
+  },
+  {
+    step: '3',
+    title: 'Create a template and first server',
+    body: 'Upload or build a reusable template for configs and plugins (optional), then create a Vanilla, Paper, Velocity, BungeeCord, or custom JAR server on your online node.',
+    href: '/docs/servers/creating',
+    linkLabel: 'Creating servers',
+  },
+  {
+    step: '4',
+    title: 'Open the game port on the node',
+    body: 'Players connect directly to the daemon node IP on the Minecraft port (25565+ by default), not to the panel origin.',
+    href: '/docs/networking',
+    linkLabel: 'Networking guide',
+  },
+] as const
 
 export default function QuickStartPage() {
   return (
-    <div className="space-y-8">
-      <div>
-        <div className="flex items-center gap-3 mb-2">
-          <Rocket strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
-          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Quick Start</h1>
-          <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-status-warn)] border-[var(--ae-border-subtle)]">Alpha</Tag>
+    <div className="flex flex-col gap-8">
+      <header className="flex items-start gap-3">
+        <div
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)]"
+          aria-hidden="true"
+        >
+          <Rocket size={20} strokeWidth={1.5} />
         </div>
-        <p className="text-[var(--ae-text-secondary)]">
-          Aelion Cloud currently runs from the monorepo or Docker images. Release binaries are not the primary path.
-        </p>
-      </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-[1.5rem] font-medium leading-tight tracking-[-0.015em] text-[var(--ae-text-primary)]">
+              Quick Start
+            </h1>
+            <Tag tone="warn">Alpha</Tag>
+          </div>
+          <p className="text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
+            Install Aelion Cloud on a Linux host, run it with Docker Compose, or develop from source, then connect your first node and start a Minecraft server.
+          </p>
+        </div>
+      </header>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Prerequisites</DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Install these before starting locally</DocsCardDescription>
+          <DocsCardTitle>Before You Start</DocsCardTitle>
+          <DocsCardDescription>
+            Verify these prerequisites for your chosen install method. Full matrix on{' '}
+            <Link
+              href="/docs/requirements"
+              className="text-[var(--ae-text-primary)] underline underline-offset-2"
+            >
+              Requirements
+            </Link>
+            .
+          </DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent>
-          <ul className="space-y-3 text-[var(--ae-text-secondary)]">
+          <ul className="space-y-2 text-[0.875rem] text-[var(--ae-text-secondary)]">
             {[
-              'Node.js 22+ (24+ recommended) with Corepack enabled',
-              'Yarn 4 from the pinned packageManager field',
-              'Go 1.26+ for the panel backend (or use the panel Docker image)',
-              'PostgreSQL and Redis for the panel',
-              'Java on daemon nodes for Minecraft servers',
-              'Docker if you want the local dependency stack or container deployment',
+              'PostgreSQL 14+ and Redis 6+ reachable by the panel (bundled automatically in Docker Compose).',
+              'Linux x86_64/arm64 (recommended for production systemd) or Windows host. macOS is not a supported host OS.',
+              'Java 17+ (Java 21+ recommended for Minecraft 1.20.5+) installed on every daemon node.',
+              'For source development only: Node.js 22+ (24+ recommended), Corepack (Yarn 4), and Go 1.26+.',
             ].map((item) => (
               <li key={item} className="flex items-start gap-2">
-                <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)] mt-0.5" />
+                <CheckCircle2
+                  size={15}
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                  className="mt-0.5 shrink-0 text-[var(--ae-status-live)]"
+                />
                 <span>{item}</span>
               </li>
             ))}
@@ -47,104 +117,175 @@ export default function QuickStartPage() {
         </DocsCardContent>
       </DocsCard>
 
-      <div className="space-y-4">
-        <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">Local development path</h2>
-
-        <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-          <DocsCardHeader>
-            <div className="flex items-center gap-3">
-              <Tag className="h-8 w-8 flex items-center justify-center rounded-full bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)]">1</Tag>
-              <div>
-                <DocsCardTitle className="text-[var(--ae-text-primary)]">Install dependencies</DocsCardTitle>
-                <DocsCardDescription className="text-[var(--ae-text-secondary)]">Run from the repository root</DocsCardDescription>
-              </div>
-            </div>
-          </DocsCardHeader>
-          <DocsCardContent>
-            <DocsCode lang="bash" code={`corepack enable
-yarn install`} />
-          </DocsCardContent>
-        </DocsCard>
-
-        <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-          <DocsCardHeader>
-            <div className="flex items-center gap-3">
-              <Tag className="h-8 w-8 flex items-center justify-center rounded-full bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)]">2</Tag>
-              <div>
-                <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
-                  <Database strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-                  Start local dependencies
-                </DocsCardTitle>
-                <DocsCardDescription className="text-[var(--ae-text-secondary)]">PostgreSQL and Redis are required; MinIO is optional for offsite snapshot work</DocsCardDescription>
-              </div>
-            </div>
-          </DocsCardHeader>
-          <DocsCardContent className="space-y-3">
-            <DocsCode lang="bash" code={`cd docker
-docker compose -f docker-compose.local.yml up -d`} />
-            <p className="text-sm text-[var(--ae-text-secondary)]">
-              Copy the root <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">.env.example</code> to <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">.env</code> and adjust URLs, secrets, and <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">DATABASE_URL</code>.
-            </p>
-          </DocsCardContent>
-        </DocsCard>
-
-        <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-          <DocsCardHeader>
-            <div className="flex items-center gap-3">
-              <Tag className="h-8 w-8 flex items-center justify-center rounded-full bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)]">3</Tag>
-              <div>
-                <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
-                  <Terminal strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-                  Run services
-                </DocsCardTitle>
-                <DocsCardDescription className="text-[var(--ae-text-secondary)]">Use separate terminals for the services you need</DocsCardDescription>
-              </div>
-            </div>
-          </DocsCardHeader>
-          <DocsCardContent>
-            <DocsCode lang="bash" code={`yarn dev:backend
-yarn dev:ui
-yarn dev:daemon`} />
-          </DocsCardContent>
-        </DocsCard>
-
-        <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-          <DocsCardHeader>
-            <div className="flex items-center gap-3">
-              <Tag className="h-8 w-8 flex items-center justify-center rounded-full bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)]">4</Tag>
-              <div>
-                <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
-                  <Server strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" />
-                  Open the panel
-                </DocsCardTitle>
-                <DocsCardDescription className="text-[var(--ae-text-secondary)]">Complete setup and register nodes</DocsCardDescription>
-              </div>
-            </div>
-          </DocsCardHeader>
-          <DocsCardContent className="space-y-3 text-[var(--ae-text-secondary)]">
-            <p>
-              Open <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">http://localhost:3000</code>, complete setup,
-              then add daemon nodes and create Minecraft servers.
-            </p>
-            <p>
-              The panel defaults to port <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">8080</code> in development
-              (UI, REST, and daemon RPC on one listener). Production uses <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">80</code>/<code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">443</code>.
-            </p>
-          </DocsCardContent>
-        </DocsCard>
-      </div>
-
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+      {/* Option 1: Official Linux Installer */}
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-secondary)]">Docker deployment</DocsCardTitle>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Server size={18} strokeWidth={1.5} aria-hidden="true" className="text-[var(--ae-text-secondary)]" />
+              <DocsCardTitle>Option 1: Official Linux Installer (systemd)</DocsCardTitle>
+            </div>
+            <Tag tone="live">Production</Tag>
+          </div>
+          <DocsCardDescription>
+            Downloads Ed25519-signed release binaries to <code className="font-mono text-[var(--ae-text-primary)]">/opt/aelion/bin</code>, creates <code className="font-mono text-[var(--ae-text-primary)]">/etc/aelion/*.env</code> templates, and registers systemd units.
+          </DocsCardDescription>
         </DocsCardHeader>
-        <DocsCardContent className="text-[var(--ae-text-secondary)]">
-          For containerized panel and daemon deployment, use <Link href="/docs/deployment/docker" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]">Deployment - Docker</Link> and the repository&apos;s <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">docker/README.md</code>.
-          <Link href="/docs/setup" className="mt-4 flex items-center gap-2 text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]">
-            Continue to setup guide <ArrowRight strokeWidth={1.5} className="h-4 w-4" />
-          </Link>
+        <DocsCardContent className="space-y-4">
+          <DocsCode
+            lang="bash"
+            code={`# 1. Download and inspect the official installer
+curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/master/scripts/install.sh -o install.sh
+chmod +x install.sh
+
+# 2. Install aelion-panel and register aelion-panel.service
+sudo ./install.sh --component panel --channel stable --install-service
+
+# 3. Edit /etc/aelion/panel.env (set DATABASE_URL, REDIS_URL, JWT_SECRET, JWT_REFRESH_SECRET)
+sudo $EDITOR /etc/aelion/panel.env
+
+# 4. Enable and start the panel, then read the one-time setup token
+sudo systemctl enable --now aelion-panel
+sudo journalctl -u aelion-panel -n 40 --no-pager`}
+          />
+          <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+            To install the daemon on a game node (or on the same host), run{' '}
+            <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">
+              sudo ./install.sh --component daemon --channel stable --install-service
+            </code>{' '}
+            and register it with the node token from the panel. Pass{' '}
+            <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">
+              --component all
+            </code>{' '}
+            for a single-host install.
+          </p>
         </DocsCardContent>
       </DocsCard>
+
+      {/* Option 2: Docker Compose */}
+      <DocsCard>
+        <DocsCardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Container size={18} strokeWidth={1.5} aria-hidden="true" className="text-[var(--ae-text-secondary)]" />
+              <DocsCardTitle>Option 2: Docker Compose (2-Minute Stack)</DocsCardTitle>
+            </div>
+            <Tag tone="neutral">Containers</Tag>
+          </div>
+          <DocsCardDescription>
+            Runs PostgreSQL, Redis, <code className="font-mono text-[var(--ae-text-primary)]">aelion-panel</code>, and <code className="font-mono text-[var(--ae-text-primary)]">aelion-daemon</code> using prebuilt GHCR images.
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <DocsCode
+            lang="bash"
+            code={`cd examples/docker
+cp .env.example .env
+# Edit .env and set strong POSTGRES_PASSWORD, REDIS_PASSWORD, JWT_SECRET, and JWT_REFRESH_SECRET
+
+docker compose -f docker-compose.full.yml --env-file .env up -d
+
+# Read the one-time setup token printed by the panel container
+docker compose -f docker-compose.full.yml --env-file .env logs -f panel`}
+          />
+          <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+            Need external PostgreSQL/Redis or Caddy TLS? Use{' '}
+            <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">
+              docker-compose.external.yml
+            </code>{' '}
+            or read the{' '}
+            <Link
+              href="/docs/deployment/docker"
+              className="text-[var(--ae-text-primary)] underline underline-offset-2"
+            >
+              Docker deployment guide
+            </Link>
+            .
+          </p>
+        </DocsCardContent>
+      </DocsCard>
+
+      {/* Option 3: Local Source Development */}
+      <DocsCard>
+        <DocsCardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Terminal size={18} strokeWidth={1.5} aria-hidden="true" className="text-[var(--ae-text-secondary)]" />
+              <DocsCardTitle>Option 3: Local Development from Source</DocsCardTitle>
+            </div>
+            <Tag tone="neutral">Contributors</Tag>
+          </div>
+          <DocsCardDescription>
+            Run the Go panel, optional Next.js HMR server, and daemon directly from the monorepo.
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <DocsCode
+            lang="bash"
+            code={`# 1. Copy shared environment defaults and start local Postgres (:5432), Redis (:6380), and MinIO
+cp .env.example .env
+yarn dev:infra
+
+# 2. Install workspace dependencies
+corepack enable
+yarn install
+
+# 3. Start services in separate terminals
+yarn dev:panel    # Go panel (UI + /api + /rpc) on http://localhost:8080
+yarn dev:ui       # Optional Next.js HMR on http://localhost:3000 (proxies /api and /rpc to :8080)
+yarn dev:daemon   # Local AEmon node agent`}
+          />
+          <DocsAlert>
+            <Info size={16} strokeWidth={1.5} aria-hidden="true" />
+            <DocsAlertTitle>Single listener in production</DocsAlertTitle>
+            <DocsAlertDescription>
+              In development, <code className="font-mono text-[var(--ae-text-primary)]">yarn dev:panel</code> listens on port <code className="font-mono text-[var(--ae-text-primary)]">8080</code> and Next.js HMR runs on <code className="font-mono text-[var(--ae-text-primary)]">3000</code>. Production embeds the static UI directly inside <code className="font-mono text-[var(--ae-text-primary)]">aelion-panel</code> on ports <code className="font-mono text-[var(--ae-text-primary)]">80</code>/<code className="font-mono text-[var(--ae-text-primary)]">443</code> with no Node.js runtime.
+            </DocsAlertDescription>
+          </DocsAlert>
+        </DocsCardContent>
+      </DocsCard>
+
+      {/* First-Run Walkthrough */}
+      <section className="flex flex-col gap-3" aria-labelledby="first-run-heading">
+        <div className="flex flex-col gap-0.5">
+          <h2
+            id="first-run-heading"
+            className="text-[1.125rem] font-medium leading-tight text-[var(--ae-text-primary)]"
+          >
+            First-Run Checklist
+          </h2>
+          <p className="text-[0.875rem] text-[var(--ae-text-secondary)]">
+            Once the panel is running, go from a blank install to a playable Minecraft server in four steps.
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-3">
+          {firstRunSteps.map((item) => (
+            <DocsCard key={item.step}>
+              <DocsCardContent className="flex items-start gap-3.5 pt-4">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] font-mono text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+                  {item.step}
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <h3 className="text-[0.9375rem] font-medium text-[var(--ae-text-primary)]">
+                    {item.title}
+                  </h3>
+                  <p className="text-[0.8125rem] leading-relaxed text-[var(--ae-text-secondary)]">
+                    {item.body}
+                  </p>
+                  <Link
+                    href={item.href}
+                    className="inline-flex w-fit items-center gap-1 text-[0.8125rem] font-medium text-[var(--ae-accent)] underline-offset-2 hover:underline"
+                  >
+                    <span>{item.linkLabel}</span>
+                    <ArrowRight size={13} strokeWidth={1.5} aria-hidden="true" />
+                  </Link>
+                </div>
+              </DocsCardContent>
+            </DocsCard>
+          ))}
+        </div>
+      </section>
     </div>
   )
 }

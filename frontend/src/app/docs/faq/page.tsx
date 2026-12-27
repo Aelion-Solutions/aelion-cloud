@@ -1,12 +1,26 @@
-import { DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle } from '@/components/docs'
+import {
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+} from '@/components/docs'
 import { Metadata } from 'next'
 import Link from 'next/link'
-import { ChevronDown, Globe, HelpCircle, Server, Settings, Shield, Users } from 'lucide-react'
+import {
+  ArrowUpCircle,
+  Bot,
+  HelpCircle,
+  Network,
+  Scale,
+  Shield,
+  type LucideIcon,
+} from 'lucide-react'
 import type { ReactNode } from 'react'
 
 export const metadata: Metadata = {
   title: 'FAQ - Aelion Cloud',
-  description: 'Frequently asked questions about Aelion Cloud',
+  description: 'Operator FAQ covering licensing, panel upgrades without downtime, offline mode, proxy integration, RBAC, aecli, and MCP.',
 }
 
 interface FAQItem {
@@ -16,32 +30,32 @@ interface FAQItem {
 
 interface FAQSection {
   title: string
-  icon: React.ElementType
-  items: FAQItem[]
+  icon: LucideIcon
+  items: readonly FAQItem[]
 }
 
-const faqSections: FAQSection[] = [
+const faqSections: readonly FAQSection[] = [
   {
-    title: 'General',
-    icon: HelpCircle,
+    title: 'Licensing & Platforms',
+    icon: Scale,
     items: [
       {
-        question: 'What is Aelion Cloud?',
-        answer:
-          'Aelion Cloud is a panel for running Minecraft servers across one or more machines. You manage servers from the web UI; a small daemon on each node starts processes and handles files.',
-      },
-      {
-        question: 'Is Aelion Cloud free to use?',
-        answer:
-          'Yes for self-hosting: Aelion Cloud Community Edition is open source under the GNU AGPL-3.0 license (see LICENSE in the repo). Commercial and hosting licenses for closed-source modifications or white-labeling may be offered separately.',
-      },
-      {
-        question: 'What operating systems are supported?',
+        question: 'Is Aelion Cloud free to self-host?',
         answer: (
           <>
-            Linux systemd is the production path for the panel and AEmon. Windows services are supported. macOS
-            is not a supported host OS. For the full platform matrix and sizing, see{' '}
-            <Link href="/docs/requirements" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] underline">
+            Yes. Aelion Cloud Community Edition is open source under the{' '}
+            <strong className="font-medium text-[var(--ae-text-primary)]">GNU AGPL-3.0-only</strong> license. You can self-host, inspect, and modify it freely; if you run a modified version over a network, AGPL-3.0 requires disclosing those changes. Commercial and hosting licenses for closed-source modifications or white-labeling are available separately.
+          </>
+        ),
+      },
+      {
+        question: 'Which operating systems are supported?',
+        answer: (
+          <>
+            Linux with systemd is the primary production path for both{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">aelion-panel</code> and{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">aelion-daemon</code>. Windows services are supported. macOS is not a supported host OS, though the web UI and <code className="font-mono text-[var(--ae-text-primary)]">aecli</code> work from macOS clients. See{' '}
+            <Link href="/docs/requirements" className="text-[var(--ae-text-primary)] underline underline-offset-2">
               System Requirements
             </Link>
             .
@@ -51,138 +65,134 @@ const faqSections: FAQSection[] = [
     ],
   },
   {
-    title: 'Servers',
-    icon: Server,
+    title: 'Upgrades & Offline Operation',
+    icon: ArrowUpCircle,
     items: [
       {
-        question: 'What Minecraft server types are supported?',
-        answer:
-          'You can create Vanilla, Paper, Velocity, BungeeCord, and custom JAR servers from the create dialog.',
+        question: 'Can I upgrade the panel without stopping running Minecraft servers?',
+        answer: (
+          <>
+            Yes. Minecraft servers run on daemon nodes managed by{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">aelion-daemon</code>, not inside the panel process. Restarting or upgrading{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">aelion-panel</code> briefly interrupts the web UI and control streams while active game servers stay online for players; daemons reconnect automatically when the panel returns. When upgrading a daemon node itself, cordon and drain the node (or pass{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">drainFirst: true</code>) so players move cleanly before restart. See{' '}
+            <Link href="/docs/deployment/upgrading" className="text-[var(--ae-text-primary)] underline underline-offset-2">
+              Upgrading
+            </Link>
+            .
+          </>
+        ),
       },
       {
-        question: 'How many servers can I run?',
+        question: 'Can Aelion Cloud run in an air-gapped or offline environment?',
         answer:
-          'There is no hard product limit. It depends on each node’s CPU, RAM, disk, and open ports - and how heavy each Minecraft world is.',
+          'Yes for core control-plane and server operations once release binaries or container images, Java, and Minecraft JARs/templates are staged locally. Features that reach external APIs — software version catalogs, plugin marketplace downloads, GitHub update checks, and external avatar lookups — require outbound internet, so supply custom JARs and local templates on offline networks.',
       },
       {
-        question: 'Can I import existing servers?',
-        answer:
-          'Yes. Copy the server files onto a node (file manager or direct disk access), then point the panel server at the right JAR and settings.',
-      },
-      {
-        question: 'How do I update server software?',
-        answer:
-          'There is no one-click updater yet. Replace the JAR in the file manager, or ship a new JAR through a template for the next deploy.',
-      },
-      {
-        question: 'What are Server Templates?',
-        answer:
-          'Reusable file packs for new servers - configs, plugins folders, custom JARs, and which JAR should start.',
-      },
-      {
-        question: 'What are Server Groups?',
-        answer:
-          'Groups let you organize servers, share access with members of the group, and optionally auto-scale instances from a template.',
+        question: 'How do I back up my installation?',
+        answer: (
+          <>
+            Back up PostgreSQL with <code className="font-mono text-[var(--ae-text-primary)]">pg_dump</code>, export panel configuration via Admin → Backups, and protect world data with server Snapshots (with optional S3 offsite uploads). See{' '}
+            <Link href="/docs/backups" className="text-[var(--ae-text-primary)] underline underline-offset-2">
+              Backups &amp; Recovery
+            </Link>
+            .
+          </>
+        ),
       },
     ],
   },
   {
-    title: 'Users & Permissions',
-    icon: Users,
+    title: 'Servers & Proxy Integration',
+    icon: Network,
     items: [
       {
-        question: 'Can users only see assigned servers?',
+        question: 'Which Minecraft server and proxy types are supported?',
         answer:
-          'Yes. Admins see everything; other users only see servers (or group servers) they were given access to on the server Access tab.',
+          'You can provision Vanilla, Paper, Velocity, BungeeCord, and custom JAR servers, package reusable file bundles as Templates, and scale fleets with Server Groups.',
       },
       {
-        question: 'What access levels exist for server ACLs?',
-        answer: 'viewer, operator, and owner - on a single server or inherited from a Server Group.',
-      },
-      {
-        question: 'Are there User Groups?',
-        answer:
-          'Not as a separate “org group” feature. Access is per server or per Server Group membership under Management → Users and each server’s Access tab.',
-      },
-    ],
-  },
-  {
-    title: 'Security',
-    icon: Shield,
-    items: [
-      {
-        question: 'Is HTTPS required?',
-        answer: 'Strongly recommended in production so logins, cookies, and API traffic stay encrypted.',
-      },
-      {
-        question: 'How are passwords and API keys stored?',
-        answer:
-          'Passwords and API keys are hashed. A separate master secret protects node private keys - not API keys.',
-      },
-      {
-        question: 'When is the recovery key shown?',
-        answer:
-          'Once, on the first admin login. Save it somewhere safe off the server. Hardware migration with that key is not implemented yet.',
-      },
-    ],
-  },
-  {
-    title: 'Technical',
-    icon: Settings,
-    items: [
-      {
-        question: 'What database does Aelion Cloud use?',
-        answer: 'PostgreSQL. Set DATABASE_URL before starting the panel.',
-      },
-      {
-        question: 'How does the live console work?',
-        answer:
-          'The browser streams console output through the panel; the panel talks to the daemon on the node. There is no Socket.IO layer.',
+        question: 'How does proxy integration work with Velocity or BungeeCord?',
+        answer: (
+          <>
+            Aelion Cloud integrates with proxies through the{' '}
+            <strong className="font-medium text-[var(--ae-text-primary)]">AelionAero</strong> companion plugin. The panel and daemon automatically provision{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">aero.ae</code> identity and config files into proxy and backend servers to keep backend server lists synced, report live player counts and TPS, and transfer players cleanly during graceful drains. See{' '}
+            <Link href="/docs/architecture" className="text-[var(--ae-text-primary)] underline underline-offset-2">
+              Architecture
+            </Link>{' '}
+            and{' '}
+            <Link href="/docs/networking" className="text-[var(--ae-text-primary)] underline underline-offset-2">
+              Networking
+            </Link>
+            .
+          </>
+        ),
       },
       {
         question: 'Can I run the panel and daemon on the same machine?',
         answer:
-          'Yes for small setups. Give the machine enough RAM for PostgreSQL, the panel, and your Minecraft servers.',
+          'Yes for small deployments or testing. Size the machine with enough RAM and disk I/O for PostgreSQL, Redis, the panel, and your Minecraft JVMs.',
       },
     ],
   },
   {
-    title: 'Deployment',
-    icon: Globe,
+    title: 'Security & RBAC',
+    icon: Shield,
     items: [
       {
-        question: 'How do I deploy to production?',
+        question: 'How do roles and server permissions (RBAC) work?',
         answer: (
           <>
-            Follow{' '}
-            <Link href="/docs/deployment" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] underline">
-              Deployment
+            Aelion Cloud combines global roles with per-server and per-group access control. Four system roles ship out of the box (<code className="font-mono text-[var(--ae-text-primary)]">Administrator</code>, <code className="font-mono text-[var(--ae-text-primary)]">Developer</code>, <code className="font-mono text-[var(--ae-text-primary)]">Operator</code>, <code className="font-mono text-[var(--ae-text-primary)]">Viewer</code>), and admins can create custom roles with granular permissions. Non-admin users only see servers assigned via Server ACLs (<code className="font-mono text-[var(--ae-text-primary)]">viewer</code>, <code className="font-mono text-[var(--ae-text-primary)]">operator</code>, <code className="font-mono text-[var(--ae-text-primary)]">owner</code>) or Server Group membership. See{' '}
+            <Link href="/docs/users" className="text-[var(--ae-text-primary)] underline underline-offset-2">
+              Users &amp; Permissions
             </Link>
-            : PostgreSQL, env files, HTTPS reverse proxy, and keep the daemon running on each node.
+            .
           </>
         ),
       },
       {
-        question: 'Can I use Docker?',
+        question: 'When is the recovery key shown and what does it protect?',
+        answer:
+          'The recovery key is displayed once on the first admin login when the panel generates its master secrets file. That master secret encrypts stored node private keys and webhook secrets; keep the recovery key offline in case you migrate the panel to a host with a different hardware ID.',
+      },
+      {
+        question: 'Is HTTPS required?',
+        answer:
+          'HTTPS is required for cookie-authenticated logins on public hostnames. HTTP is permitted on localhost and RFC 1918 private networks for local development or LAN deployments.',
+      },
+    ],
+  },
+  {
+    title: 'CLI (aecli) & MCP',
+    icon: Bot,
+    items: [
+      {
+        question: 'How do I manage Aelion Cloud from the command line?',
         answer: (
           <>
-            Yes - see{' '}
-            <Link href="/docs/deployment/docker" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] underline">
-              Docker deployment
-            </Link>{' '}
-            and <code className="bg-[var(--ae-bg-elevated)] px-1 rounded text-xs">docker/README.md</code> in the repo. That is
-            container packaging, not a hypervisor plugin.
+            Use <code className="font-mono text-[var(--ae-text-primary)]">aecli</code> (from{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">Aelion-Solutions/aelioncloud-cli</code>) with a panel API key to inspect nodes, start or stop servers, push templates, and automate maintenance from shell scripts or CI pipelines. See the{' '}
+            <Link href="/docs/cli" className="text-[var(--ae-text-primary)] underline underline-offset-2">
+              CLI guide
+            </Link>
+            .
           </>
         ),
       },
       {
-        question: 'How do I back up my data?',
+        question: 'How does the built-in MCP server work?',
         answer: (
           <>
-            Database with <code className="bg-[var(--ae-bg-elevated)] px-1 rounded text-xs">pg_dump</code>, panel metadata via the
-            backup API, and Minecraft files via server Snapshots. Details are on{' '}
-            <Link href="/docs/backups" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] underline">
-              Snapshots &amp; Recovery
+            Enable <code className="font-mono text-[var(--ae-text-primary)]">MCP_ENABLED=true</code> on{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">aelion-panel</code> to mount the Model Context Protocol endpoint at{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">/mcp</code>. Clients authenticate with{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">X-API-Key</code> or{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">Authorization: Bearer</code> headers and inherit the caller&apos;s RBAC permissions. By default, <code className="font-mono text-[var(--ae-text-primary)]">/mcp</code> is read-only (26 read-only tools and 6 <code className="font-mono text-[var(--ae-text-primary)]">aelion://*</code> resources); write operations require setting{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">MCP_ALLOW_MUTATIONS=true</code>. See the{' '}
+            <Link href="/docs/mcp" className="text-[var(--ae-text-primary)] underline underline-offset-2">
+              MCP guide
             </Link>
             .
           </>
@@ -194,54 +204,68 @@ const faqSections: FAQSection[] = [
 
 export default function FAQPage() {
   return (
-    <div className="space-y-8">
-      <div>
-        <div className="flex items-center gap-3 mb-2">
-          <HelpCircle strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
-          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">FAQ</h1>
+    <div className="flex flex-col gap-8">
+      <header className="flex items-start gap-3">
+        <div
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)]"
+          aria-hidden="true"
+        >
+          <HelpCircle size={20} strokeWidth={1.5} />
         </div>
-        <p className="text-[var(--ae-text-secondary)]">Short answers. Deep detail lives on the linked docs pages.</p>
-      </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <h1 className="text-[1.5rem] font-medium leading-tight tracking-[-0.015em] text-[var(--ae-text-primary)]">
+            Frequently Asked Questions
+          </h1>
+          <p className="text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
+            Direct answers to common operator questions. Follow the linked guides for full procedures.
+          </p>
+        </div>
+      </header>
 
-      {faqSections.map((section) => (
-        <DocsCard key={section.title} className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-          <DocsCardHeader>
-            <div className="flex items-center gap-2">
-              <section.icon className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-              <DocsCardTitle className="text-[var(--ae-text-primary)]">{section.title}</DocsCardTitle>
-            </div>
-          </DocsCardHeader>
-          <DocsCardContent className="space-y-4">
-            {section.items.map((item) => (
-              <div key={item.question} className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-                <div className="flex items-start gap-2">
-                  <ChevronDown strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)] mt-0.5 shrink-0" />
-                  <div>
-                    <h4 className="font-medium text-[var(--ae-text-primary)] mb-2">{item.question}</h4>
-                    <div className="text-sm text-[var(--ae-text-secondary)]">{item.answer}</div>
-                  </div>
-                </div>
+      {faqSections.map((section) => {
+        const Icon = section.icon
+        return (
+          <DocsCard key={section.title}>
+            <DocsCardHeader>
+              <div className="flex items-center gap-2">
+                <Icon size={18} strokeWidth={1.5} aria-hidden="true" className="text-[var(--ae-text-secondary)]" />
+                <DocsCardTitle>{section.title}</DocsCardTitle>
               </div>
-            ))}
-          </DocsCardContent>
-        </DocsCard>
-      ))}
+            </DocsCardHeader>
+            <DocsCardContent className="space-y-3">
+              {section.items.map((item) => (
+                <div
+                  key={item.question}
+                  className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4"
+                >
+                  <h3 className="text-[0.9375rem] font-medium text-[var(--ae-text-primary)]">
+                    {item.question}
+                  </h3>
+                  <p className="mt-1.5 text-[0.8125rem] leading-relaxed text-[var(--ae-text-secondary)]">
+                    {item.answer}
+                  </p>
+                </div>
+              ))}
+            </DocsCardContent>
+          </DocsCard>
+        )
+      })}
 
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-secondary)]">Still have questions?</DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">
-            Start with{' '}
-            <Link href="/docs/requirements" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] underline">
-              Requirements
-            </Link>
-            ,{' '}
-            <Link href="/docs/quick-start" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] underline">
+          <DocsCardTitle>Need more detail?</DocsCardTitle>
+          <DocsCardDescription>
+            Continue to{' '}
+            <Link href="/docs/quick-start" className="text-[var(--ae-text-primary)] underline underline-offset-2">
               Quick Start
             </Link>
+            ,{' '}
+            <Link href="/docs/setup" className="text-[var(--ae-text-primary)] underline underline-offset-2">
+              Setup Guide
+            </Link>
             , or{' '}
-            <Link href="/docs/deployment" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] underline">
-              Deployment
+            <Link href="/docs/troubleshooting" className="text-[var(--ae-text-primary)] underline underline-offset-2">
+              Troubleshooting
             </Link>
             .
           </DocsCardDescription>
