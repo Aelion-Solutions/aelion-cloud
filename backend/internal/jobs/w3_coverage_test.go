@@ -441,14 +441,15 @@ func TestW3JobsClientEnqueueCreateFromRESTAndCancel(t *testing.T) {
 		{db.JobTypeOFFSITEBACKUPUPLOAD, map[string]any{}},
 		{db.JobTypeLOGRETENTIONCLEANUP, map[string]any{}},
 		{db.JobTypeEMAILRETRY, map[string]any{}},
+		{db.JobTypeSERVERDEPLOY, map[string]any{}},
 	}
 	for _, tc := range restTypes {
 		if _, err := d.CreateFromREST(ctx, tc.jt, tc.payload, DispatchOptions{ResourceID: &resID}); err != nil {
 			t.Fatalf("CreateFromREST(%s) failed: %v", tc.jt, err)
 		}
 	}
-	if _, err := d.CreateFromREST(ctx, db.JobTypeSERVERDEPLOY, map[string]any{}, DispatchOptions{ResourceID: &resID}); !errors.Is(err, ErrInvalidPayload) {
-		t.Fatalf("CreateFromREST(SERVER_DEPLOY) = %v, want ErrInvalidPayload", err)
+	if _, err := d.CreateFromREST(ctx, db.JobType("UNKNOWN_CUSTOM_TYPE"), map[string]any{}, DispatchOptions{ResourceID: &resID}); !errors.Is(err, ErrInvalidPayload) {
+		t.Fatalf("CreateFromREST(UNKNOWN_CUSTOM_TYPE) = %v, want ErrInvalidPayload", err)
 	}
 
 	// CreateFromREST invalid payload unmarshal errors for each JSON-unmarshaled type.

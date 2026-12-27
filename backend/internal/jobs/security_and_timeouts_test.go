@@ -167,15 +167,16 @@ func TestCreateFromRESTSecurityAndResourceBounds(t *testing.T) {
 	}
 	disp := NewDispatcher(&store.Store{Queries: db.New(stub)}, nil)
 
-	// 1. Unknown / tracking-only job type rejected on REST creation.
-	_, err := disp.CreateFromREST(context.Background(), db.JobTypeNODESYNC, map[string]any{"k": "v"}, DispatchOptions{})
-	if !errors.Is(err, ErrInvalidPayload) {
-		t.Fatalf("unknown/tracking job type err = %v, want ErrInvalidPayload", err)
+	// 1. Unknown / arbitrary tracking-only job types rejected on REST creation.
+	for _, badType := range []db.JobType{db.JobType("CUSTOM_TRACKING"), db.JobTypeUNSPECIFIED, db.JobType("")} {
+		if _, err := disp.CreateFromREST(context.Background(), badType, map[string]any{"k": "v"}, DispatchOptions{}); !errors.Is(err, ErrInvalidPayload) {
+			t.Fatalf("unknown job type %q err = %v, want ErrInvalidPayload", badType, err)
+		}
 	}
 
 	// 2. Payload > 64 KiB rejected.
 	hugePayload := map[string]any{"blob": strings.Repeat("x", MaxRESTJobPayloadBytes+1024)}
-	_, err = disp.CreateFromREST(context.Background(), db.JobTypeSERVERBACKUP, hugePayload, DispatchOptions{})
+	_, err := disp.CreateFromREST(context.Background(), db.JobTypeSERVERBACKUP, hugePayload, DispatchOptions{})
 	if !errors.Is(err, ErrInvalidPayload) {
 		t.Fatalf("oversized payload err = %v, want ErrInvalidPayload", err)
 	}

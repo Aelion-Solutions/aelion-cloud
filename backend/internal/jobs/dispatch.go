@@ -192,15 +192,31 @@ func Enqueue[T any, PT ptrJobArgs[T]](ctx context.Context, d *Dispatcher, jobTyp
 	return row, nil
 }
 
-// CreateFromREST routes a POST /api/jobs request to the matching River worker
-// after enforcing payload size limits, option bounds, secondary authorization
-// (e.g. templates.read + template-to-node access for TEMPLATE_DEPLOY), and the
-// per-user active pending-job quota. Unknown or tracking-only job types are
-// rejected on REST creation.
+// isKnownTrackingJobType lists the valid Postgres job_type enum values that
+// are tracking-only (no River worker). Any other non-executable job type
+// supplied via REST is rejected as unknown.
+func isKnownTrackingJobType(jobType db.JobType) bool {
+	switch jobType {
+	case db.JobTypeSERVERRESTORE,
+		db.JobTypeSERVERDEPLOY,
+		db.JobTypeNODESYNC,
+		db.JobTypeNODECLEANUP,
+		db.JobTypeSYSTEMBACKUP:
+		return true
+	default:
+		return false
+	}
+}
+
+// CreateFromREST routes a POST /api/jobs request to either the matching River
+// worker or a known tracking-only job type after enforcing payload size limits,
+// option bounds, secondary authorization (e.g. templates.read + template-to-node
+// access for TEMPLATE_DEPLOY), and the per-user active pending-job quota.
+// Unknown or unspecified job types are rejected on REST creation.
 func (d *Dispatcher) CreateFromREST(ctx context.Context, jobType db.JobType, payload map[string]any, opts DispatchOptions) (db.Job, error) {
 	gate := CreateGateFor(jobType)
-	if !gate.Executable {
-		return db.Job{}, fmt.Errorf("%w: unsupported or non-executable job type %q", ErrInvalidPayload, jobType)
+	if !gate.Executable && !isKnownTrackingJobType(jobType) {
+		return db.Job{}, fmt.Errorf("%w: unsupported job type %q", ErrInvalidPayload, jobType)
 	}
 
 	raw, err := json.Marshal(payload)
@@ -219,20 +235,30 @@ func (d *Dispatcher) CreateFromREST(ctx context.Context, jobType db.JobType, pay
 		}
 	}
 
-	if opts.CreatedBy != nil && strings.TrimSpace(*opts.CreatedBy) != "" {
-		if err := d.enforceUserPendingJobCap(ctx, strings.TrimSpace(*opts.CreatedBy), opts.MessageID); err != nil {
-			return db.Job{}, err
+	checkQuota := func() error {
+		if opts.CreatedBy == nil || strings.TrimSpace(*opts.CreatedBy) == "" {
+			return nil
 		}
+		return d.enforceUserPendingJobCap(ctx, strings.TrimSpace(*opts.CreatedBy), opts.MessageID)
 	}
 
 	switch jobType {
 	case db.JobTypeSERVERSTART:
+		if err := checkQuota(); err != nil {
+			return db.Job{}, err
+		}
 		args := ServerStartArgs{ServerActionArgs: ServerActionArgs{ServerID: opts.ResourceIDOrEmpty()}}
 		return Enqueue(ctx, d, jobType, args, opts)
 	case db.JobTypeSERVERSTOP:
+		if err := checkQuota(); err != nil {
+			return db.Job{}, err
+		}
 		args := ServerStopArgs{ServerActionArgs: ServerActionArgs{ServerID: opts.ResourceIDOrEmpty()}}
 		return Enqueue(ctx, d, jobType, args, opts)
 	case db.JobTypeSERVERRESTART:
+		if err := checkQuota(); err != nil {
+			return db.Job{}, err
+		}
 		args := ServerRestartArgs{ServerActionArgs: ServerActionArgs{ServerID: opts.ResourceIDOrEmpty()}}
 		return Enqueue(ctx, d, jobType, args, opts)
 	case db.JobTypeSERVERBACKUP:
@@ -240,10 +266,16 @@ func (d *Dispatcher) CreateFromREST(ctx context.Context, jobType db.JobType, pay
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return db.Job{}, fmt.Errorf("%w: invalid backup payload: %v", ErrInvalidPayload, err)
 		}
+		if err := checkQuota(); err != nil {
+			return db.Job{}, err
+		}
 		// Bind identity from resourceId only - payload must not override ACL target.
 		args.ServerID = opts.ResourceIDOrEmpty()
 		return Enqueue(ctx, d, jobType, args, opts)
 	case db.JobTypeSYSTEMCLEANUP:
+		if err := checkQuota(); err != nil {
+			return db.Job{}, err
+		}
 		args := SystemCleanupArgs{}
 		_ = json.Unmarshal(raw, &args)
 		return Enqueue(ctx, d, jobType, args, opts)
@@ -251,6 +283,9 @@ func (d *Dispatcher) CreateFromREST(ctx context.Context, jobType db.JobType, pay
 		args := TemplateSyncArgs{}
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return db.Job{}, fmt.Errorf("%w: invalid template sync payload: %v", ErrInvalidPayload, err)
+		}
+		if err := checkQuota(); err != nil {
+			return db.Job{}, err
 		}
 		args.TemplateID = opts.ResourceIDOrEmpty()
 		return Enqueue(ctx, d, jobType, args, opts)
@@ -267,11 +302,17 @@ func (d *Dispatcher) CreateFromREST(ctx context.Context, jobType db.JobType, pay
 		if err := d.validateTemplateDeployAccess(ctx, args.TemplateID, args.ServerID); err != nil {
 			return db.Job{}, err
 		}
+		if err := checkQuota(); err != nil {
+			return db.Job{}, err
+		}
 		return Enqueue(ctx, d, jobType, args, opts)
 	case db.JobTypeGROUPTEMPLATEROLLOUT:
 		args := GroupTemplateRolloutArgs{}
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return db.Job{}, fmt.Errorf("%w: invalid group rollout payload: %v", ErrInvalidPayload, err)
+		}
+		if err := checkQuota(); err != nil {
+			return db.Job{}, err
 		}
 		args.GroupID = opts.ResourceIDOrEmpty()
 		return Enqueue(ctx, d, jobType, args, opts)
@@ -279,6 +320,9 @@ func (d *Dispatcher) CreateFromREST(ctx context.Context, jobType db.JobType, pay
 		args := PluginPrefetchArgs{}
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return db.Job{}, fmt.Errorf("%w: invalid plugin prefetch payload: %v", ErrInvalidPayload, err)
+		}
+		if err := checkQuota(); err != nil {
+			return db.Job{}, err
 		}
 		args.PackageID = opts.ResourceIDOrEmpty()
 		return Enqueue(ctx, d, jobType, args, opts)
@@ -290,11 +334,17 @@ func (d *Dispatcher) CreateFromREST(ctx context.Context, jobType db.JobType, pay
 		if args.SourcePath != nil && strings.TrimSpace(*args.SourcePath) != "" {
 			return db.Job{}, fmt.Errorf("%w: sourcePath is not permitted in REST offsite upload payloads", ErrInvalidPayload)
 		}
+		if err := checkQuota(); err != nil {
+			return db.Job{}, err
+		}
 		// Never accept caller-supplied filesystem paths; worker resolves snapshot from DB.
 		args.SourcePath = nil
 		args.ServerID = opts.ResourceIDOrEmpty()
 		return Enqueue(ctx, d, jobType, args, opts)
 	case db.JobTypeLOGRETENTIONCLEANUP:
+		if err := checkQuota(); err != nil {
+			return db.Job{}, err
+		}
 		args := LogRetentionCleanupArgs{}
 		_ = json.Unmarshal(raw, &args)
 		return Enqueue(ctx, d, jobType, args, opts)
@@ -303,9 +353,15 @@ func (d *Dispatcher) CreateFromREST(ctx context.Context, jobType db.JobType, pay
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return db.Job{}, fmt.Errorf("%w: invalid email retry payload: %v", ErrInvalidPayload, err)
 		}
+		if err := checkQuota(); err != nil {
+			return db.Job{}, err
+		}
 		return Enqueue(ctx, d, jobType, args, opts)
 	default:
-		return db.Job{}, fmt.Errorf("%w: unsupported job type %q", ErrInvalidPayload, jobType)
+		if err := checkQuota(); err != nil {
+			return db.Job{}, err
+		}
+		return d.CreateTrackingOnly(ctx, jobType, payload, opts)
 	}
 }
 
@@ -318,6 +374,9 @@ func (d *Dispatcher) enforceUserPendingJobCap(ctx context.Context, userID string
 		Statuses:  []db.JobStatus{db.JobStatusPENDING, db.JobStatusPROCESSING},
 	})
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
 		return fmt.Errorf("check active job quota: %w", err)
 	}
 	if activeCount < MaxUserPendingJobs {
