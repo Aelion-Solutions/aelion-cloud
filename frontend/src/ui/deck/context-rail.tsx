@@ -172,7 +172,7 @@ export function ContextRail({
                       Icon ? (
                         <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
                       ) : (
-                        <span className="font-mono text-[0.75rem] font-medium">
+                        <span className="text-[0.75rem] font-medium">
                           {item.label.slice(0, 2)}
                         </span>
                       )
@@ -194,7 +194,7 @@ export function ContextRail({
                           {degradedWord ? (
                             <span
                               className={cn(
-                                'font-mono text-[0.75rem] font-medium',
+                                'text-[0.75rem] font-medium',
                                 (item.status && DEGRADED_COLOR[item.status]) ??
                                   'text-[var(--ae-text-secondary)]',
                               )}
@@ -202,7 +202,7 @@ export function ContextRail({
                               {degradedWord}
                             </span>
                           ) : item.meta ? (
-                            <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                            <span className="text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
                               {item.meta}
                             </span>
                           ) : null}

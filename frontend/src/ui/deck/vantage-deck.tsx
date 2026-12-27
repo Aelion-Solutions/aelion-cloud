@@ -60,6 +60,8 @@ export interface VantageDeckProps {
   mobileNavSheet?: React.ReactNode
   /** Optional direct ContextRail; falls back to any mounted <ContextRailSlot>. */
   contextRail?: React.ReactNode
+  /** Optional top-level route segment key to trigger smooth route-switch entry motion. */
+  routeKey?: string
   children: React.ReactNode
   className?: string
   mainClassName?: string
@@ -70,6 +72,7 @@ function VantageDeckInner({
   mobileDock,
   mobileNavSheet,
   contextRail,
+  routeKey,
   children,
   className,
   mainClassName,
@@ -102,7 +105,15 @@ function VantageDeckInner({
             mainClassName,
           )}
         >
-          <div className="mx-auto w-full max-w-[1440px] px-4 py-5 lg:px-6 lg:py-6">
+          <div
+            key={routeKey}
+            data-slot="vantage-route-stage"
+            data-route-key={routeKey}
+            className={cn(
+              'mx-auto w-full max-w-[1440px] px-4 py-5 lg:px-6 lg:py-6',
+              routeKey ? 'ae-route-stage' : undefined,
+            )}
+          >
             {children}
           </div>
         </main>

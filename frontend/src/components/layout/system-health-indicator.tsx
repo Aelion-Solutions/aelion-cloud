@@ -40,6 +40,12 @@ interface NodeSummary {
   id?: string
   status?: string
   liveStatus?: string
+  isConnected?: boolean
+}
+
+interface LivePlayersSummary {
+  total?: number
+  players?: unknown[]
 }
 
 // Check if an IP is public (not private/local)
@@ -142,6 +148,26 @@ export function SystemHealthIndicator() {
     staleTime: Infinity,
   })
 
+  const { data: livePlayers } = useQuery<LivePlayersSummary | null>({
+    queryKey: ['players', 'indicator'],
+    queryFn: async () => {
+      try {
+        const response = await api.get<ApiResponse<LivePlayersSummary>>('/api/players')
+        const payload = response.data?.data
+        if (payload && !Array.isArray(payload) && typeof payload === 'object') {
+          return payload
+        }
+        return null
+      } catch {
+        return null
+      }
+    },
+    enabled: canViewHealth && canReadServers && connectionStatus === 'connected',
+    refetchInterval: 30_000,
+    staleTime: 15_000,
+    retry: false,
+  })
+
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen)
     if (nextOpen && canViewHealth && connectionStatus === 'connected') {
@@ -216,16 +242,33 @@ export function SystemHealthIndicator() {
     const nodeList = Array.isArray(nodes) ? nodes : []
     const totalNodes = nodeList.length
     const onlineNodes = nodeList.filter((node) => {
+      if (node.isConnected === true) return true
       const s = String(node.liveStatus ?? node.status ?? '').toLowerCase()
       return s === 'online' || s === 'connected' || s === 'healthy'
     }).length
-    const onlinePlayers = (Array.isArray(servers) ? servers : []).reduce((acc, srv) => {
-      const record = srv as unknown as { onlinePlayers?: number; playerCount?: number }
-      const count = record.onlinePlayers ?? record.playerCount ?? 0
+
+    const serverPlayerSum = (Array.isArray(servers) ? servers : []).reduce((acc, srv) => {
+      const record = srv as unknown as {
+        currentPlayers?: number
+        onlinePlayers?: number
+        playerCount?: number
+      }
+      const count = record.currentPlayers ?? record.onlinePlayers ?? record.playerCount ?? 0
       return acc + (typeof count === 'number' && Number.isFinite(count) ? count : 0)
     }, 0)
+
+    const livePlayerCount =
+      livePlayers && typeof livePlayers.total === 'number' && Number.isFinite(livePlayers.total)
+        ? livePlayers.total
+        : livePlayers && Array.isArray(livePlayers.players)
+          ? livePlayers.players.length
+          : null
+
+    const onlinePlayers =
+      livePlayerCount !== null && livePlayerCount > 0 ? livePlayerCount : serverPlayerSum
+
     return { totalNodes, onlineNodes, onlinePlayers }
-  }, [nodes, servers])
+  }, [nodes, servers, livePlayers])
 
   if (!canViewHealth) return null
 

@@ -333,7 +333,11 @@ function NodeResourcesDialogContent({ node, open, onOpenChange }: NodeResourcesD
                     showAvailable={allocatableRamCap > 0 && ramBounds.max > allocatableRamCap}
                     available={allocatableRamCap}
                   />
-                  <ProgressMeter value={ramUtilization} size="sm" />
+                  <ProgressMeter
+                    value={ramUtilization}
+                    tone={ramUtilization >= 90 ? 'fault' : ramUtilization >= 70 ? 'warn' : 'live'}
+                    size="sm"
+                  />
                   {!canReduceAllocatable('ram') && (
                     <p className="flex items-center gap-1 text-[0.75rem] font-medium text-[var(--ae-status-fault)]">
                       <AlertCircle size={12} strokeWidth={1.5} aria-hidden="true" />
@@ -370,7 +374,11 @@ function NodeResourcesDialogContent({ node, open, onOpenChange }: NodeResourcesD
                     showAvailable={allocatableDiskCap > 0 && diskBounds.max > allocatableDiskCap}
                     available={allocatableDiskCap}
                   />
-                  <ProgressMeter value={diskUtilization} size="sm" />
+                  <ProgressMeter
+                    value={diskUtilization}
+                    tone={diskUtilization >= 90 ? 'fault' : diskUtilization >= 70 ? 'warn' : 'live'}
+                    size="sm"
+                  />
                 </div>
 
                 <div className="space-y-2">
@@ -401,7 +409,11 @@ function NodeResourcesDialogContent({ node, open, onOpenChange }: NodeResourcesD
                     showAvailable={allocatableCoresCap > 0 && coresBounds.max > allocatableCoresCap}
                     available={allocatableCoresCap}
                   />
-                  <ProgressMeter value={coresUtilization} size="sm" />
+                  <ProgressMeter
+                    value={coresUtilization}
+                    tone={coresUtilization >= 90 ? 'fault' : coresUtilization >= 70 ? 'warn' : 'live'}
+                    size="sm"
+                  />
                 </div>
 
                 <Divider />

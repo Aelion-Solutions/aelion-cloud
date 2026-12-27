@@ -111,7 +111,7 @@ function DefaultRazorLinePlot({
               textAnchor="end"
               fill="var(--ae-text-muted)"
               fontSize="11"
-              fontFamily="var(--ae-font-mono)"
+              fontFamily="var(--ae-font-sans)"
             >
               {valueUnit ? `${formatted}${valueUnit}` : formatted}
             </text>
@@ -194,7 +194,7 @@ export function TelemetryStage({
           {peakLabel ? (
             <span
               data-slot="telemetry-peak"
-              className="inline-flex w-fit items-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-2 py-0.5 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-secondary)]"
+              className="inline-flex w-fit items-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-2 py-0.5 text-[0.75rem] tabular-nums text-[var(--ae-text-secondary)]"
             >
               {peakLabel}
             </span>
@@ -216,7 +216,7 @@ export function TelemetryStage({
                   aria-pressed={active}
                   onClick={() => onRangeChange(range)}
                   className={cn(
-                    'ae-hit-target h-7 rounded-[var(--ae-radius-sm)] px-2.5 font-mono text-[0.75rem] font-medium tabular-nums',
+                    'ae-hit-target h-7 rounded-[var(--ae-radius-sm)] px-2.5 text-[0.75rem] font-medium tabular-nums',
                     'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
                     active
                       ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
@@ -271,11 +271,11 @@ export function TelemetryStage({
           {stats.map((stat) => (
             <div key={stat.id} className="flex items-baseline gap-2">
               <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">{stat.label}</dt>
-              <dd className="font-mono text-[1.125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
+              <dd className="text-[1.125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
                 {stat.value}
               </dd>
               {stat.delta ? (
-                <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                <span className="text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
                   {stat.delta}
                 </span>
               ) : null}

@@ -473,7 +473,7 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
                   label="System memory"
                   value={sysMemPercent}
                   valueLabel={`${sysMemPercent.toFixed(1)}%`}
-                  tone={sysMemPercent >= 90 ? 'fault' : sysMemPercent >= 75 ? 'warn' : 'neutral'}
+                  tone={sysMemPercent >= 90 ? 'fault' : sysMemPercent >= 70 ? 'warn' : 'live'}
                   detail={
                     health?.memoryUsage?.system
                       ? `${formatBytes(health.memoryUsage.system.used)} / ${formatBytes(health.memoryUsage.system.total)}`
@@ -485,7 +485,7 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
                   label="Backend process"
                   value={procMemPercent}
                   valueLabel={`${procMemPercent.toFixed(1)}%`}
-                  tone={procMemPercent >= 90 ? 'fault' : procMemPercent >= 75 ? 'warn' : 'neutral'}
+                  tone={procMemPercent >= 90 ? 'fault' : procMemPercent >= 70 ? 'warn' : 'live'}
                   detail={
                     health?.memoryUsage?.process
                       ? `${formatBytes(health.memoryUsage.process.used)} / ${formatBytes(health.memoryUsage.process.total)} Go heap`

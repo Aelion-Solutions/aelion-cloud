@@ -224,7 +224,7 @@ export function buildServerLedgerColumns({
             />
             {provisioning ? (
               <span
-                className="truncate font-mono font-medium text-[var(--ae-text-muted)]"
+                className="truncate font-medium text-[var(--ae-text-muted)]"
                 title="Server is still being deployed"
               >
                 {server.name}
@@ -232,7 +232,7 @@ export function buildServerLedgerColumns({
             ) : (
               <Link
                 href={`/servers/${server.id}`}
-                className="truncate font-mono font-medium text-[var(--ae-text-primary)] hover:text-[var(--ae-accent)]"
+                className="truncate font-medium text-[var(--ae-text-primary)] hover:text-[var(--ae-accent)]"
               >
                 {server.name}
               </Link>
@@ -361,13 +361,13 @@ export function ServerMobileCard({
           />
           <div className="min-w-0">
             {provisioning ? (
-              <span className="block truncate font-mono text-[0.9375rem] font-medium text-[var(--ae-text-muted)]">
+              <span className="block truncate text-[0.9375rem] font-medium text-[var(--ae-text-muted)]">
                 {server.name}
               </span>
             ) : (
               <Link
                 href={`/servers/${server.id}`}
-                className="block truncate font-mono text-[0.9375rem] font-medium text-[var(--ae-text-primary)]"
+                className="block truncate text-[0.9375rem] font-medium text-[var(--ae-text-primary)]"
               >
                 {server.name}
               </Link>
@@ -380,22 +380,22 @@ export function ServerMobileCard({
         <StatusMark variant="tag" tone={visual.markTone} label={statusLabel} />
       </div>
 
-      <dl className="grid grid-cols-3 gap-2 font-mono text-[0.8125rem] tabular-nums">
+      <dl className="grid grid-cols-3 gap-2 text-[0.8125rem] tabular-nums">
         <div>
-          <dt className="font-sans text-[0.75rem] text-[var(--ae-text-muted)]">Players</dt>
+          <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">Players</dt>
           <dd className="text-[var(--ae-text-primary)]">
             {server.currentPlayers || 0}/{server.maxPlayers || 20}
           </dd>
         </div>
         <div>
-          <dt className="font-sans text-[0.75rem] text-[var(--ae-text-muted)]">Memory</dt>
+          <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">Memory</dt>
           <dd className="text-[var(--ae-text-primary)]">
             {formatMemoryMiB(server.memory || 1024)}
           </dd>
         </div>
         <div>
-          <dt className="font-sans text-[0.75rem] text-[var(--ae-text-muted)]">Port</dt>
-          <dd className="text-[var(--ae-text-secondary)]">{server.port}</dd>
+          <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">Port</dt>
+          <dd className="font-mono text-[var(--ae-text-secondary)]">{server.port}</dd>
         </div>
       </dl>
 

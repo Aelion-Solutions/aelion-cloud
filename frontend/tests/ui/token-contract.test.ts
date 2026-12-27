@@ -421,8 +421,12 @@ describe('Aelion Vantage V2 token contract (WCAG 2.1, geometry, accessibility)',
     expect(lightTokens['--ae-type-console']).toBe('0.8125rem')
     expect(lightTokens['--ae-leading-console']).toBe('1.25rem')
     expect(lightTokens['--ae-type-body-mobile']).toBe('0.9375rem')
-    expect(lightTokens['--ae-font-sans']).toContain('IBM Plex Sans')
+    expect(lightTokens['--ae-font-sans']).toContain('Barlow')
+    expect(lightTokens['--ae-font-sans']).toContain('--font-ae-sans')
     expect(lightTokens['--ae-font-mono']).toContain('IBM Plex Mono')
+    expect(lightTokens['--ae-font-mono']).toContain('--font-ae-mono')
+    expect(lightTokens['--ae-shadow-control']).toBeTruthy()
+    expect(darkTokens['--ae-shadow-control']).toBeTruthy()
   })
 
   it('enforces hover-expanding Sightline, status-line rows (zero clip-path chamfers), and all accessibility media queries in vantage.css', () => {
@@ -456,6 +460,9 @@ describe('Aelion Vantage V2 token contract (WCAG 2.1, geometry, accessibility)',
     expect(componentsLayer).toContain('.ae-sightline')
     expect(componentsLayer).toContain('.ae-sightline-vertical')
     expect(componentsLayer).toContain('.ae-status-line')
+    expect(componentsLayer).toContain('.ae-horizon-pill')
+    expect(componentsLayer).toContain('.ae-route-stage')
+    expect(vantageCss).toContain('@keyframes ae-route-enter')
 
     // Verify all semantic data-tone rules exist inside @layer components
     for (const [tone, token] of [

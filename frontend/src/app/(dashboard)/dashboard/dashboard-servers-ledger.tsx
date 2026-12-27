@@ -174,12 +174,12 @@ export function DashboardServersLedger({
             <div className="flex min-w-0 items-baseline gap-2">
               <Link
                 href={`/servers/${server.id}`}
-                className="truncate font-mono font-medium text-[var(--ae-text-primary)] hover:underline underline-offset-2"
+                className="truncate font-medium text-[var(--ae-text-primary)] hover:underline underline-offset-2"
               >
                 {server.name}
               </Link>
               {nodeName ? (
-                <span className="hidden truncate font-mono text-[0.75rem] text-[var(--ae-text-muted)] xl:inline">
+                <span className="hidden truncate text-[0.75rem] text-[var(--ae-text-muted)] xl:inline">
                   {nodeName}
                 </span>
               ) : null}
@@ -235,7 +235,7 @@ export function DashboardServersLedger({
             Active servers
           </h2>
           {!isLoading && !isError ? (
-            <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+            <span className="text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
               {runningCount} running
             </span>
           ) : null}
@@ -324,12 +324,12 @@ export function DashboardServersLedger({
                   <div className="min-w-0">
                     <Link
                       href={`/servers/${server.id}`}
-                      className="block truncate font-mono text-[0.9375rem] font-medium text-[var(--ae-text-primary)]"
+                      className="block truncate text-[0.9375rem] font-medium text-[var(--ae-text-primary)]"
                     >
                       {server.name}
                     </Link>
                     {nodeName ? (
-                      <p className="font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
+                      <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
                         {nodeName}
                       </p>
                     ) : null}
@@ -342,7 +342,7 @@ export function DashboardServersLedger({
                 </div>
 
                 <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 font-mono text-[0.8125rem] tabular-nums text-[var(--ae-text-secondary)]">
+                  <div className="flex items-center gap-3 text-[0.8125rem] tabular-nums text-[var(--ae-text-secondary)]">
                     <span>
                       {server.currentPlayers || 0} / {server.maxPlayers || 0} players
                     </span>

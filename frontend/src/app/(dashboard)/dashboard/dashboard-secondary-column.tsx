@@ -52,14 +52,21 @@ export interface DashboardCapacityLedgerProps {
   className?: string
 }
 
-function thresholdTone(
-  percent: number,
-  warningAt: number,
-  criticalAt: number,
+function utilizationTone(percent: number): ProgressMeterTone {
+  if (percent >= 90) return 'fault'
+  if (percent >= 70) return 'warn'
+  return 'live'
+}
+
+function availabilityTone(
+  activeCount: number,
+  totalCount: number,
+  hasFault = false,
 ): ProgressMeterTone {
-  if (percent >= criticalAt) return 'fault'
-  if (percent >= warningAt) return 'warn'
-  return 'neutral'
+  if (totalCount <= 0) return 'neutral'
+  if (hasFault || activeCount <= 0) return 'fault'
+  if (activeCount < totalCount) return 'warn'
+  return 'live'
 }
 
 export function DashboardCapacityLedger({
@@ -147,11 +154,7 @@ export function DashboardCapacityLedger({
       label: 'Memory allocated',
       percent: metrics.memoryPercent,
       detail: `${formatMemoryRatio(metrics.allocatedMemory, metrics.allocatableMemory)} allocatable`,
-      tone: thresholdTone(
-        metrics.memoryPercent,
-        metrics.memoryWarningAt,
-        metrics.memoryCriticalAt,
-      ),
+      tone: utilizationTone(metrics.memoryPercent),
     })
   }
 
@@ -162,11 +165,7 @@ export function DashboardCapacityLedger({
         label: 'Host memory',
         percent: metrics.hostMemory.usedPercent,
         detail: `${formatMemoryRatio(metrics.hostMemory.used, metrics.hostMemory.total)} used`,
-        tone: thresholdTone(
-          metrics.hostMemory.usedPercent,
-          metrics.memoryWarningAt,
-          metrics.memoryCriticalAt,
-        ),
+        tone: utilizationTone(metrics.hostMemory.usedPercent),
       })
     } else {
       items.push({
@@ -185,7 +184,7 @@ export function DashboardCapacityLedger({
       label: 'Disk allocated',
       percent: metrics.diskPercent,
       detail: `${formatMemoryRatio(metrics.allocatedDisk, metrics.totalDisk)} allocatable`,
-      tone: metrics.diskPercent >= 90 ? 'warn' : 'neutral',
+      tone: utilizationTone(metrics.diskPercent),
     })
   }
 
@@ -196,7 +195,7 @@ export function DashboardCapacityLedger({
         label: 'Host disk',
         percent: metrics.hostDisk.usedPercent,
         detail: `${formatMemoryRatio(metrics.hostDisk.used, metrics.hostDisk.total)} used`,
-        tone: metrics.hostDisk.usedPercent >= 90 ? 'warn' : 'neutral',
+        tone: utilizationTone(metrics.hostDisk.usedPercent),
       })
     } else {
       items.push({
@@ -214,16 +213,21 @@ export function DashboardCapacityLedger({
     label: 'Nodes online',
     percent: metrics.nodeOnlinePercent,
     detail: `${metrics.onlineNodes} of ${nodes.length} connected`,
-    tone: metrics.onlineNodes < nodes.length ? 'warn' : 'neutral',
+    tone: availabilityTone(metrics.onlineNodes, nodes.length),
   })
 
   if (canReadServers) {
+    const totalServers = servers?.length ?? 0
     items.push({
       id: 'servers-running',
       label: 'Servers running',
       percent: metrics.serversRunningPercent,
-      detail: `${metrics.runningServers} of ${servers?.length ?? 0} running`,
-      tone: (metrics.crashedServers ?? 0) > 0 ? 'fault' : 'neutral',
+      detail: `${metrics.runningServers} of ${totalServers} running`,
+      tone: availabilityTone(
+        metrics.runningServers,
+        totalServers,
+        (metrics.crashedServers ?? 0) > 0,
+      ),
     })
   }
 
@@ -231,7 +235,7 @@ export function DashboardCapacityLedger({
     <AllocationLedger
       title="Capacity"
       headerAction={
-        <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+        <span className="text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
           {nodes.length} {nodes.length === 1 ? 'node' : 'nodes'}
         </span>
       }

@@ -729,7 +729,7 @@ function ServerDetailContent() {
             Servers
           </Link>
           <ChevronRight size={12} strokeWidth={1.5} aria-hidden="true" />
-          <span className="truncate font-mono font-medium text-[var(--ae-text-primary)]">
+          <span className="truncate font-medium text-[var(--ae-text-primary)]">
             {server.name}
           </span>
         </nav>
@@ -737,7 +737,7 @@ function ServerDetailContent() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="truncate font-mono text-[var(--ae-type-title)] font-medium leading-tight tracking-[-0.015em] text-[var(--ae-text-primary)]">
+              <h1 className="truncate text-[var(--ae-type-title)] font-medium leading-tight tracking-[-0.015em] text-[var(--ae-text-primary)]">
                 {server.name}
               </h1>
               <StatusMark variant="tag" tone={statusVisual.markTone} label={statusLabel} />
@@ -749,23 +749,23 @@ function ServerDetailContent() {
             </div>
 
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[0.8125rem] text-[var(--ae-text-secondary)]">
-              <span className="font-mono tabular-nums text-[var(--ae-text-primary)]">
+              <span className="tabular-nums text-[var(--ae-text-primary)]">
                 {playerCount} / {server.maxPlayers || 20}{' '}
-                <span className="font-sans text-[var(--ae-text-muted)]">players</span>
+                <span className="text-[var(--ae-text-muted)]">players</span>
               </span>
               <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
                 ·
               </span>
-              <span className="font-mono tabular-nums text-[var(--ae-text-primary)]">
+              <span className="tabular-nums text-[var(--ae-text-primary)]">
                 {memoryDisplay}{' '}
-                <span className="font-sans text-[var(--ae-text-muted)]">memory</span>
+                <span className="text-[var(--ae-text-muted)]">memory</span>
               </span>
               {tpsValue && (
                 <>
                   <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
                     ·
                   </span>
-                  <span className="font-mono tabular-nums text-[var(--ae-text-primary)]">
+                  <span className="tabular-nums text-[var(--ae-text-primary)]">
                     {tpsValue}
                   </span>
                 </>
@@ -775,7 +775,7 @@ function ServerDetailContent() {
                   <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
                     ·
                   </span>
-                  <span className="font-mono tabular-nums text-[var(--ae-text-primary)]">
+                  <span className="tabular-nums text-[var(--ae-text-primary)]">
                     {msptValue}
                   </span>
                 </>
@@ -794,7 +794,7 @@ function ServerDetailContent() {
                   </span>
                   <Link
                     href={`/nodes/${server.nodeId}`}
-                    className="font-mono text-[0.75rem] text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] hover:underline"
+                    className="text-[0.75rem] text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] hover:underline"
                   >
                     {server.nodeName || 'Node'}
                   </Link>
@@ -825,7 +825,7 @@ function ServerDetailContent() {
                   <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
                     ·
                   </span>
-                  <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                  <span className="text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
                     Up {formatDuration(liveStats.uptime)}
                   </span>
                 </>

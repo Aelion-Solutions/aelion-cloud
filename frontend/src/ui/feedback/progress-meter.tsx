@@ -21,8 +21,16 @@ const FILL_CLASS: Record<ProgressMeterTone, string> = {
   active: 'bg-[var(--ae-status-active)]',
 }
 
+const VALUE_INK_CLASS: Record<ProgressMeterTone, string> = {
+  neutral: 'text-[var(--ae-text-secondary)]',
+  live: 'text-[var(--ae-text-secondary)]',
+  warn: 'text-[var(--ae-status-warn)]',
+  fault: 'text-[var(--ae-status-fault)]',
+  active: 'text-[var(--ae-status-active)]',
+}
+
 /**
- * Clean flat progress meter using neutral graphite by default (zero gradients).
+ * Clean flat progress meter with semantic Vantage status tones (zero gradients).
  */
 export function ProgressMeter({
   value,
@@ -54,7 +62,7 @@ export function ProgressMeter({
             <span />
           )}
           {valueLabel ? (
-            <span className="font-mono tabular-nums text-[var(--ae-text-secondary)]">
+            <span className={cn('font-medium tabular-nums', VALUE_INK_CLASS[tone])}>
               {valueLabel}
             </span>
           ) : null}
@@ -82,7 +90,7 @@ export function ProgressMeter({
       </div>
 
       {detail ? (
-        <p className="font-mono text-[0.75rem] tabular-nums leading-4 text-[var(--ae-text-muted)]">
+        <p className="text-[0.75rem] tabular-nums leading-4 text-[var(--ae-text-muted)]">
           {detail}
         </p>
       ) : null}

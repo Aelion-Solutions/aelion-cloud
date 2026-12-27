@@ -21,10 +21,11 @@
   --ae-text-muted: #525866;
   --ae-text-placeholder: #5E6575;
 
-  /* Borders — Light */
+  /* Borders & Control Elevation — Light */
   --ae-border-subtle: rgba(20, 22, 27, 0.08);
   --ae-border-control: #747B8C;
   --ae-border-control-hover: #525866;
+  --ae-shadow-control: 0 1px 2px rgba(20, 22, 27, 0.08);
 
   /* Primary Action (Quiet Neutral Ink) — Light */
   --ae-action-primary-bg: #181A20;
@@ -81,9 +82,9 @@
   --ae-radius-xs: 4px;
   --ae-radius-full: 9999px;
 
-  /* Typography — IBM Plex Sans + IBM Plex Mono (rem only for 200% zoom) */
-  --ae-font-sans: var(--font-ae-sans), "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
-  --ae-font-mono: var(--font-ae-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Typography — Barlow (UI) + IBM Plex Mono (console & code, rem only for 200% zoom) */
+  --ae-font-sans: var(--font-ae-sans), "Barlow", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ae-font-mono: var(--font-ae-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --ae-type-display: 2rem;
   --ae-type-title: 1.5rem;
@@ -141,10 +142,11 @@
   --ae-text-muted: #949CAE;
   --ae-text-placeholder: #9098AA;
 
-  /* Borders — Dark */
+  /* Borders & Control Elevation — Dark */
   --ae-border-subtle: rgba(237, 239, 244, 0.08);
   --ae-border-control: #6D7588;
   --ae-border-control-hover: #8C95A9;
+  --ae-shadow-control: 0 1px 2px rgba(0, 0, 0, 0.35);
 
   /* Primary Action — Dark (distinct tonal hover/active delta) */
   --ae-action-primary-bg: #E4E7EE;

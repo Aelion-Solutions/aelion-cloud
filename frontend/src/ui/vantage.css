@@ -90,6 +90,49 @@
   [data-slot="sightline"][data-tone="muted"] {
     background-color: var(--ae-text-muted);
   }
+
+  /* HorizonBar GPU-composited sliding active pill indicator */
+  .ae-horizon-pill {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 0;
+    z-index: 0;
+    border-radius: var(--ae-radius-sm);
+    box-shadow: var(--ae-shadow-control);
+    opacity: 0;
+    pointer-events: none;
+    will-change: transform, width;
+  }
+
+  .ae-horizon-pill[data-ready="true"] {
+    opacity: 1;
+  }
+
+  .ae-horizon-pill[data-animate="true"] {
+    transition:
+      transform 220ms var(--ae-ease),
+      width 220ms var(--ae-ease),
+      opacity var(--ae-duration-fast) var(--ae-ease);
+  }
+
+  /* Smooth top-level route content entry */
+  .ae-route-stage {
+    animation: ae-route-enter 190ms var(--ae-ease) both;
+    will-change: opacity, transform;
+  }
+}
+
+@keyframes ae-route-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 /* Live Console Instrument — Chalk Slate in Light, Obsidian in Dark, or Obsidian via [data-console-theme="dark"] */
@@ -169,6 +212,14 @@
 
 /* Global reduced-motion collapse */
 @media (prefers-reduced-motion: reduce) {
+  .ae-horizon-pill {
+    transition: none;
+  }
+
+  .ae-route-stage {
+    animation: none;
+  }
+
   *,
   *::before,
   *::after {

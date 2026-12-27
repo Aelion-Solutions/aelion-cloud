@@ -55,19 +55,19 @@ export const VigilCapsule = React.forwardRef<HTMLButtonElement, VigilCapsuleProp
         )}
         {...props}
       >
-        <StatusMark tone={status} />
+        {status !== 'live' ? <StatusMark tone={status} /> : null}
         {label ? (
           <span>{label}</span>
         ) : (
           <span className="inline-flex items-center gap-1.5">
-            <span className="font-mono text-[var(--ae-text-primary)]">{nodesRatio}</span>
+            <span className="text-[var(--ae-text-primary)]">{nodesRatio}</span>
             <span className="hidden xl:inline">nodes</span>
             {onlinePlayers !== undefined ? (
               <>
                 <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
                   ·
                 </span>
-                <span className="font-mono text-[var(--ae-text-primary)]">{onlinePlayers}</span>
+                <span className="text-[var(--ae-text-primary)]">{onlinePlayers}</span>
                 <span className="hidden xl:inline">online</span>
               </>
             ) : null}
@@ -76,7 +76,9 @@ export const VigilCapsule = React.forwardRef<HTMLButtonElement, VigilCapsuleProp
                 <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
                   ·
                 </span>
-                <span className="font-mono">{issueCount}</span>
+                <span>
+                  {issueCount} {issueCount === 1 ? 'alert' : 'alerts'}
+                </span>
               </>
             ) : null}
           </span>

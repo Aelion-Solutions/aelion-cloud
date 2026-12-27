@@ -276,6 +276,81 @@ describe('DashboardCapacityLedger', () => {
     expect(screen.getByText('Host memory')).toBeInTheDocument()
     expect(screen.getByText('Servers running')).toBeInTheDocument()
 
+    // Verify semantic threshold tones for critical/warn/live bars
+    const meters = Array.from(document.querySelectorAll('[data-slot="progress-meter"]'))
+    const toneByLabel = Object.fromEntries(
+      meters.map((el) => [
+        el.querySelector('[role="progressbar"]')?.getAttribute('aria-label') ?? '',
+        el.getAttribute('data-tone'),
+      ]),
+    )
+    expect(toneByLabel['Memory allocated']).toBe('fault')
+    expect(toneByLabel['Host memory']).toBe('fault')
+    expect(toneByLabel['Disk allocated']).toBe('fault')
+    expect(toneByLabel['Host disk']).toBe('fault')
+    expect(toneByLabel['Nodes online']).toBe('warn')
+    expect(toneByLabel['Servers running']).toBe('fault')
+
+    // Healthy & elevated utilization + 100% availability -> live / warn semantic colors
+    rerender(
+      <DashboardCapacityLedger
+        permissions={{ canReadServers: true, canReadNodes: true, canCreateNodes: false }}
+        nodesQuery={{ isLoading: false, isError: false }}
+        nodes={[makeDetailedNode({ id: 'n1', name: 'eu-01' }), makeDetailedNode({ id: 'n2', name: 'eu-02' })]}
+        servers={[normalizeServerFromApi(makeNodeServer() as never)]}
+        metrics={{
+          ...baseMetrics,
+          memoryPercent: 73.2,
+          hostMemory: { total: 98304, used: 64782, available: 33522, usedPercent: 65.9 },
+          diskPercent: 77.8,
+          hostDisk: { total: 512000, used: 249344, available: 262656, usedPercent: 48.7 },
+          nodeOnlinePercent: 100,
+          onlineNodes: 2,
+          serversRunningPercent: 100,
+          runningServers: 1,
+          crashedServers: 0,
+        }}
+      />,
+    )
+    const healthyToneByLabel = Object.fromEntries(
+      Array.from(document.querySelectorAll('[data-slot="progress-meter"]')).map((el) => [
+        el.querySelector('[role="progressbar"]')?.getAttribute('aria-label') ?? '',
+        el.getAttribute('data-tone'),
+      ]),
+    )
+    expect(healthyToneByLabel['Memory allocated']).toBe('warn')
+    expect(healthyToneByLabel['Host memory']).toBe('live')
+    expect(healthyToneByLabel['Disk allocated']).toBe('warn')
+    expect(healthyToneByLabel['Host disk']).toBe('live')
+    expect(healthyToneByLabel['Nodes online']).toBe('live')
+    expect(healthyToneByLabel['Servers running']).toBe('live')
+
+    // 0% availability when total > 0 -> fault
+    rerender(
+      <DashboardCapacityLedger
+        permissions={{ canReadServers: true, canReadNodes: true, canCreateNodes: false }}
+        nodesQuery={{ isLoading: false, isError: false }}
+        nodes={[makeDetailedNode({ id: 'n1', name: 'eu-01' })]}
+        servers={[normalizeServerFromApi(makeNodeServer() as never)]}
+        metrics={{
+          ...baseMetrics,
+          nodeOnlinePercent: 0,
+          onlineNodes: 0,
+          serversRunningPercent: 0,
+          runningServers: 0,
+          crashedServers: 0,
+        }}
+      />,
+    )
+    const zeroToneByLabel = Object.fromEntries(
+      Array.from(document.querySelectorAll('[data-slot="progress-meter"]')).map((el) => [
+        el.querySelector('[role="progressbar"]')?.getAttribute('aria-label') ?? '',
+        el.getAttribute('data-tone'),
+      ]),
+    )
+    expect(zeroToneByLabel['Nodes online']).toBe('fault')
+    expect(zeroToneByLabel['Servers running']).toBe('fault')
+
     // Pending host memory usage renders gracefully
     rerender(
       <DashboardCapacityLedger
