@@ -277,7 +277,9 @@ describe('@/ui primitives', () => {
   it('renders Sightline, Keycap, Tag, Divider, VantageIcon, and VantageTooltip cleanly', () => {
     render(
       <div>
-        <Sightline orientation="horizontal" tone="accent" data-testid="sl-h" />
+        <Sightline orientation="horizontal" tone="accent" active data-testid="sl-h" />
+        <Sightline orientation="horizontal" tone="accent" active={false} data-testid="sl-h-inactive" />
+        <Sightline orientation="horizontal" tone="accent" data-testid="sl-h-default" />
         <Sightline orientation="vertical" tone="fault" data-testid="sl-v" />
         <Sightline orientation="status-line" tone="live" data-testid="sl-s" />
         <Keycap>⌘K</Keycap>
@@ -294,6 +296,9 @@ describe('@/ui primitives', () => {
     )
 
     expect(screen.getByTestId('sl-h').className).toContain('ae-sightline')
+    expect(screen.getByTestId('sl-h')).toHaveAttribute('data-active', 'true')
+    expect(screen.getByTestId('sl-h-inactive')).toHaveAttribute('data-active', 'false')
+    expect(screen.getByTestId('sl-h-default')).not.toHaveAttribute('data-active')
     expect(screen.getByTestId('sl-v').className).toContain('ae-sightline-vertical')
     expect(screen.getByTestId('sl-s').className).toContain('ae-status-line')
     expect(screen.getByText('⌘K').tagName).toBe('KBD')

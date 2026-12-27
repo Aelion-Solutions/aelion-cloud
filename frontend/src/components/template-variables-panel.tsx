@@ -192,22 +192,22 @@ export function TemplateVariablesPanel({ content, onInsert }: TemplateVariablesP
                       aria-selected={active}
                       onClick={() => setActiveCategory(cat.id as TemplateVariable['category'])}
                       className={cn(
-                        'ae-sightline-host relative inline-flex items-center justify-center gap-1.5 py-2.5 text-[0.75rem] font-medium whitespace-nowrap transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                        'ae-sightline-host relative inline-flex items-center justify-center py-2.5 text-[0.75rem] font-medium whitespace-nowrap transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
                         active
                           ? 'text-[var(--ae-text-primary)]'
                           : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
                       )}
                     >
-                      <Icon size={13} strokeWidth={1.5} aria-hidden="true" />
-                      <span>{cat.label}</span>
-                      <span className="font-mono tabular-nums text-[var(--ae-text-muted)]">
-                        ({count})
-                      </span>
-                      {active ? (
-                        <span className="pointer-events-none absolute inset-x-0 bottom-[-1px] flex justify-center">
-                          <Sightline orientation="horizontal" tone="accent" />
+                      <span className="relative inline-flex items-center gap-1.5">
+                        <Icon size={13} strokeWidth={1.5} aria-hidden="true" />
+                        <span>{cat.label}</span>
+                        <span className="font-mono tabular-nums text-[var(--ae-text-muted)]">
+                          ({count})
                         </span>
-                      ) : null}
+                        <span className="pointer-events-none absolute inset-x-0 bottom-[-11px] flex justify-center">
+                          <Sightline orientation="horizontal" tone="accent" active={active} />
+                        </span>
+                      </span>
                     </button>
                   )
                 })}

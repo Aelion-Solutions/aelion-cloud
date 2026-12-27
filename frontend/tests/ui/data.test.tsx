@@ -52,11 +52,17 @@ describe('@/ui data components', () => {
     expect(screen.getByText('258')).toBeInTheDocument()
     expect(screen.getByText('+12.4% vs 7d avg')).toBeInTheDocument()
 
+    // Both active and inactive metric tabs mount Sightline so hover -> active animates smoothly
+    const playersTab = screen.getByRole('tab', { name: 'Players & servers' })
+    const memoryTab = screen.getByRole('tab', { name: 'Memory & CPU' })
+    expect(playersTab.querySelector('[data-slot="sightline"]')).toHaveAttribute('data-active', 'true')
+    expect(memoryTab.querySelector('[data-slot="sightline"]')).toHaveAttribute('data-active', 'false')
+
     // Range & metric switches
     fireEvent.click(screen.getByRole('button', { name: '7d' }))
     expect(onRangeChange).toHaveBeenCalledWith('7d')
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Memory & CPU' }))
+    fireEvent.click(memoryTab)
     expect(onMetricChange).toHaveBeenCalledWith('memory')
 
     // Accessible sr-only table contains plotted points

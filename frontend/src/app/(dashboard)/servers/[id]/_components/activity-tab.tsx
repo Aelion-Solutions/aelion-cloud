@@ -180,11 +180,9 @@ export function ActivityTab({ serverId }: ActivityTabProps) {
               )}
             >
               Audit
-              {activeTab === 'audit' && (
-                <span className="pointer-events-none absolute inset-x-0 -bottom-2.5 flex justify-center">
-                  <Sightline orientation="horizontal" tone="accent" />
-                </span>
-              )}
+              <span className="pointer-events-none absolute inset-x-0 -bottom-2.5 flex justify-center">
+                <Sightline orientation="horizontal" tone="accent" active={activeTab === 'audit'} />
+              </span>
             </button>
           )}
           {canReadSystem && (
@@ -201,11 +199,9 @@ export function ActivityTab({ serverId }: ActivityTabProps) {
               )}
             >
               System
-              {activeTab === 'system' && (
-                <span className="pointer-events-none absolute inset-x-0 -bottom-2.5 flex justify-center">
-                  <Sightline orientation="horizontal" tone="accent" />
-                </span>
-              )}
+              <span className="pointer-events-none absolute inset-x-0 -bottom-2.5 flex justify-center">
+                <Sightline orientation="horizontal" tone="accent" active={activeTab === 'system'} />
+              </span>
             </button>
           )}
         </div>

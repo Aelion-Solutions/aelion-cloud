@@ -433,9 +433,16 @@ describe('Aelion Vantage V2 token contract (WCAG 2.1, geometry, accessibility)',
     // Reject all diagonal clip-path polygon chamfers per visual review
     expect(vantageCss).not.toMatch(/clip-path\s*:\s*polygon/i)
 
-    // Hover-expanding 14x2px Sightline (GPU scaleX(1.75)) + inset 2x10px Status-Line (scaleY 1.5 / 1.8)
-    expect(vantageCss).toMatch(/\.ae-sightline\s*\{[\s\S]*width:\s*14px;[\s\S]*height:\s*2px;[\s\S]*border-radius:\s*var\(--ae-radius-full\);/)
-    expect(vantageCss).toContain('scaleX(1.75)')
+    // Full-label-width Horizontal Tab Sightline (rest 0 -> hover 0.38 -> active 1) + inset 2x10px Status-Line (scaleY 1.5 / 1.8)
+    expect(vantageCss).toMatch(
+      /\.ae-sightline\s*\{[\s\S]*width:\s*100%;[\s\S]*height:\s*2px;[\s\S]*border-radius:\s*var\(--ae-radius-full\);[\s\S]*opacity:\s*0;[\s\S]*transform:\s*scaleX\(0\);/,
+    )
+    expect(vantageCss).toContain('opacity: 0.65;')
+    expect(vantageCss).toContain('scaleX(0.38)')
+    expect(vantageCss).toContain('180ms cubic-bezier(0.22, 1, 0.36, 1)')
+    expect(vantageCss).toMatch(
+      /\.ae-sightline\[data-active="true"\][\s\S]*\.ae-sightline-host\[data-state="active"\]\s+\.ae-sightline[\s\S]*\.ae-sightline-host\[aria-selected="true"\]\s+\.ae-sightline\s*\{[\s\S]*opacity:\s*1;[\s\S]*transform:\s*scaleX\(1\);/,
+    )
     expect(vantageCss).toMatch(/\.ae-status-line\s*\{[\s\S]*left:\s*8px;[\s\S]*width:\s*2px;[\s\S]*height:\s*10px;/)
     expect(vantageCss).toContain('scaleY(1.5)')
     expect(vantageCss).toContain('scaleY(1.8)')
