@@ -512,8 +512,15 @@ function NodeDetailContent() {
         onOpenDrainDialog={() => setMaintenanceMode('drain')}
       />
 
-      {/* Tabular metric strip */}
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-border-subtle)] sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+      {/* Tabular metric strip — balanced 3x3 for 9 metrics (or 1x4 for 4 base metrics), zero orphan empty slots */}
+      <dl
+        className={cn(
+          'grid grid-cols-2 gap-px overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-border-subtle)]',
+          metricStripItems.length <= 4 || metricStripItems.length % 4 === 0
+            ? 'lg:grid-cols-4'
+            : 'sm:grid-cols-3',
+        )}
+      >
         {metricStripItems.map((item) => {
           const Icon = item.icon
           const toneClass =

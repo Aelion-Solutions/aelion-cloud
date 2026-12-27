@@ -356,7 +356,7 @@ function SystemConfigurationContent() {
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => handleTabChange(item.id)}
                   className={cn(
-                    'ae-hit-target relative inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-[var(--ae-radius-sm)] border px-3 text-[0.875rem] font-medium whitespace-nowrap',
+                    'ae-sightline-host ae-hit-target relative inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-[var(--ae-radius-sm)] border px-3 text-[0.875rem] font-medium whitespace-nowrap',
                     'transition-[background-color,color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
                     isActive
                       ? 'border-[var(--ae-border-control)] bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)]'
@@ -365,7 +365,11 @@ function SystemConfigurationContent() {
                 >
                   <Icon size={15} strokeWidth={1.5} aria-hidden="true" className="shrink-0" />
                   <span>{item.label}</span>
-                  {isActive ? <Sightline orientation="horizontal" tone="accent" /> : null}
+                  {isActive ? (
+                    <span className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center">
+                      <Sightline orientation="horizontal" tone="accent" />
+                    </span>
+                  ) : null}
                 </button>
               )
             })}

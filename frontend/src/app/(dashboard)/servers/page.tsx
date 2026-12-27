@@ -738,9 +738,9 @@ export default function ServersPage() {
                         type="button"
                         aria-expanded={isExpanded}
                         onClick={() => toggleGroup(group.id)}
-                        className="flex flex-1 items-center justify-between gap-2 text-left"
+                        className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2 gap-y-1 text-left sm:flex-nowrap"
                       >
-                        <div className="flex min-w-0 items-center gap-2">
+                        <div className="flex min-w-0 max-w-full items-center gap-2">
                           {isExpanded ? (
                             <ChevronDown
                               size={15}
@@ -784,11 +784,11 @@ export default function ServersPage() {
                               />
                             </span>
                           )}
-                          <Tag tone="mono" className="ml-1">
+                          <Tag tone="mono" className="ml-0.5 shrink-0 whitespace-nowrap">
                             {stats.running}/{stats.total} running
                           </Tag>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                        <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
                           <Users size={13} strokeWidth={1.5} aria-hidden="true" />
                           <span>{stats.totalPlayers} players</span>
                         </div>

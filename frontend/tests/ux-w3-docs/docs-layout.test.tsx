@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { useAuthStore } from '@/stores/auth'
 
 const navState = vi.hoisted(() => ({
@@ -59,6 +60,19 @@ describe('DocsLayout', () => {
     view.unmount()
 
     useAuthStore.setState({ isAuthenticated: true })
+    // SSR / initial prerender HTML MUST match unauthenticated fallback (Login) before client mount
+    // and normalize trailingSlash:true pathnames ('/docs/' === '/docs') so hydration never throws #418.
+    navState.pathname = '/docs/'
+    const ssrHtml = renderToStaticMarkup(
+      <DocsLayout>
+        <h1>SSR Authed Docs</h1>
+      </DocsLayout>,
+    )
+    expect(ssrHtml).toContain('href="/login"')
+    expect(ssrHtml).not.toContain('href="/dashboard"')
+    expect(ssrHtml).toContain('aria-current="page"')
+    navState.pathname = '/docs'
+
     render(
       <DocsLayout>
         <h1>Authed Docs</h1>

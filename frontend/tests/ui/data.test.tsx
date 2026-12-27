@@ -136,17 +136,29 @@ describe('@/ui data components', () => {
     fireEvent.click(screen.getAllByText('skyblock-02')[0]!)
     expect(onRowClick).toHaveBeenCalledWith(rows[2])
 
-    // Custom mobile card renderer
+    // Mobile default card uses native <button type="button"> (no clickable <div>)
+    const mobileRowButtons = screen.getAllByRole('button', { name: 'bedwars-04' })
+    expect(mobileRowButtons.length).toBe(1)
+    fireEvent.click(mobileRowButtons[0]!)
+    expect(onRowClick).toHaveBeenCalledWith(rows[1])
+
+    // Custom mobile card renderer with onRowClick uses native <button type="button">
+    const onCustomMobileClick = vi.fn()
     rerender(
       <LedgerTable
         rows={rows}
         getRowKey={(r) => r.id}
         getRowStatus={(r) => r.status}
+        onRowClick={onCustomMobileClick}
         columns={[{ id: 'name', header: 'Server', render: (r) => r.name }]}
         renderMobileCard={(r) => <div data-testid={`mobile-${r.id}`}>{r.name}</div>}
       />,
     )
     expect(screen.getByTestId('mobile-s1')).toBeInTheDocument()
+    const selectRowButtons = screen.getAllByRole('button', { name: 'Select row' })
+    expect(selectRowButtons.length).toBe(3)
+    fireEvent.click(selectRowButtons[0]!)
+    expect(onCustomMobileClick).toHaveBeenCalledWith(rows[0])
 
     // Empty state
     rerender(

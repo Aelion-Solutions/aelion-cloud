@@ -14,6 +14,7 @@ interface CopyrightFooterProps {
   variant?: 'default' | 'minimal' | 'inline'
   showLinks?: boolean
   showInfoButton?: boolean
+  showLogo?: boolean
 }
 
 function ProductInfoModal({ children }: { children: React.ReactNode }) {
@@ -122,6 +123,7 @@ export function CopyrightFooter({
   variant = 'default',
   showLinks = false,
   showInfoButton = false,
+  showLogo = true,
 }: CopyrightFooterProps) {
   const currentYear = new Date().getFullYear()
 
@@ -142,7 +144,7 @@ export function CopyrightFooter({
   if (variant === 'minimal') {
     return (
       <div className={cn('flex flex-col items-center gap-3 py-2', className)}>
-        <AelionLogo size="sm" variant="wordmark" />
+        {showLogo ? <AelionLogo size="sm" variant="wordmark" /> : null}
         <p className="flex items-center gap-1.5 text-[0.75rem] text-[var(--ae-text-muted)]">
           {LEGAL_INFO.productNameShort} © {currentYear} {LEGAL_INFO.company.name}
           {showInfoButton ? <ProductInfoButton /> : null}
@@ -156,7 +158,7 @@ export function CopyrightFooter({
       <div className="container mx-auto px-4">
         <div className="flex flex-col items-center justify-between gap-3 text-[0.75rem] text-[var(--ae-text-muted)] sm:flex-row">
           <div className="flex flex-col items-center gap-3 sm:items-start">
-            <AelionLogo size="sm" variant="wordmark" />
+            {showLogo ? <AelionLogo size="sm" variant="wordmark" /> : null}
             <p className="flex items-center gap-1.5">
               {LEGAL_INFO.productNameShort} © {currentYear} {LEGAL_INFO.company.name}. All rights
               reserved.

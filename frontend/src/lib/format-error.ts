@@ -54,14 +54,59 @@ interface ErrorLikeObject {
   }
 }
 
+const LEADING_FILLER_PREFIXES = ['sorry', 'oops', 'whoops', 'please note'] as const
+
+function isFillerDelimiter(ch: string): boolean {
+  return ch === ',' || ch === ':' || ch === '!' || ch.trim() === ''
+}
+
+function stripLeadingFiller(text: string): string {
+  const lower = text.toLowerCase()
+  for (const prefix of LEADING_FILLER_PREFIXES) {
+    if (
+      lower.startsWith(prefix) &&
+      text.length > prefix.length &&
+      isFillerDelimiter(text[prefix.length])
+    ) {
+      let idx = prefix.length
+      while (idx < text.length && isFillerDelimiter(text[idx])) {
+        idx++
+      }
+      return text.slice(idx)
+    }
+  }
+  return text
+}
+
+function collapseWhitespace(text: string): string {
+  let out = ''
+  let pendingSpace = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch.trim() === '') {
+      if (out.length > 0) {
+        pendingSpace = true
+      }
+    } else {
+      if (pendingSpace) {
+        out += ' '
+        pendingSpace = false
+      }
+      out += ch
+    }
+  }
+  return out
+}
+
 function cleanOperatorSentence(text: string): string {
-  let cleaned = text.trim()
-  // Remove leading apology / filler phrases
-  cleaned = cleaned.replace(/^(?:sorry|oops|whoops|please note)[,:!\s]+/i, '')
-  // Collapse whitespace
-  cleaned = cleaned.replace(/\s+/g, ' ').trim()
-  // Strip trailing punctuation (periods / exclamation marks) per Vantage copy discipline
-  cleaned = cleaned.replace(/[.!]+$/, '').trim()
+  let cleaned = stripLeadingFiller(text.trim())
+  cleaned = collapseWhitespace(cleaned)
+  // Strip trailing periods / exclamation marks in strict O(n) time (no regex backtracking)
+  let end = cleaned.length
+  while (end > 0 && (cleaned[end - 1] === '.' || cleaned[end - 1] === '!')) {
+    end--
+  }
+  cleaned = cleaned.slice(0, end).trim()
   if (!cleaned) return DEFAULT_FALLBACK
   // Capitalize first letter if lowercase
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1)
@@ -92,12 +137,28 @@ function translateTransportNoise(raw: string): string | null {
   return null
 }
 
+function isAsciiAlphaOrUnderscore(code: number): boolean {
+  return (
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95
+  )
+}
+
 function parseConnectBracketPrefix(raw: string): { code: string; detail: string } | null {
-  const match = /^\[([a-z_]+)\]\s*(.*)$/i.exec(raw.trim())
-  if (!match) return null
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith('[')) return null
+  const closeIdx = trimmed.indexOf(']')
+  if (closeIdx <= 1) return null
+  const codePart = trimmed.slice(1, closeIdx)
+  for (let i = 0; i < codePart.length; i++) {
+    if (!isAsciiAlphaOrUnderscore(codePart.charCodeAt(i))) {
+      return null
+    }
+  }
   return {
-    code: match[1].toLowerCase(),
-    detail: match[2].trim(),
+    code: codePart.toLowerCase(),
+    detail: trimmed.slice(closeIdx + 1).trim(),
   }
 }
 
