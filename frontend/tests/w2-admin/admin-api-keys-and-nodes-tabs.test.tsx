@@ -224,6 +224,11 @@ describe('Admin NodesTab', () => {
     renderWithSettings(<NodesTab enabled />)
 
     expect(await screen.findByText('Registration Settings')).toBeInTheDocument()
+    expect(screen.queryByText('RSA authentication flow')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Read daemon auth guide/i })).toHaveAttribute(
+      'href',
+      '/docs/nodes/daemon',
+    )
     expect(screen.getByText(/1 node is currently locked out/i)).toBeInTheDocument()
     expect(screen.getByText(/1 of 2 nodes are not currently connected/i)).toBeInTheDocument()
     expect(screen.getByText('Active Connections')).toBeInTheDocument()

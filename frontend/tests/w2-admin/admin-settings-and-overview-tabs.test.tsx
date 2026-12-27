@@ -72,6 +72,11 @@ describe('Admin OverviewTab', () => {
     expect(screen.getByText('AMD EPYC 7763')).toBeInTheDocument()
     expect(screen.getByText('Security Notice')).toBeInTheDocument()
     expect(screen.getByText('Public IP Detected')).toBeInTheDocument()
+    expect(screen.queryByText('VPN or private network')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Read hardening guide/i })).toHaveAttribute(
+      'href',
+      '/docs/deployment/expose',
+    )
     expect(screen.getByText('4ms')).toBeInTheDocument()
 
     // Dismiss temporarily

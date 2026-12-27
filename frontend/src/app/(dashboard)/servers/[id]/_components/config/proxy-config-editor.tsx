@@ -140,11 +140,7 @@ export function ProxyConfigEditor({
 
   return (
     <div className="space-y-4">
-      <ConfigFileNotices
-        existed={file.existed}
-        filename={filename}
-        isRunning={isRunning}
-      />
+      <ConfigFileNotices existed={file.existed} filename={filename} />
 
       {editMode === 'raw' ? (
         <RawEditorPanel content={rawDraft} onContentChange={setRawDraft} filename={filename} />
@@ -157,6 +153,7 @@ export function ProxyConfigEditor({
       <ConfigActionBar
         dirty={dirty}
         saving={file.saving}
+        isRunning={isRunning}
         onReset={handleReset}
         onSave={() => void handleSave()}
       />

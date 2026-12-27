@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useMemo, useEffect, useCallback } from 'react'
+import Link from 'next/link'
 import { formatUptime } from '@aelion/shared'
 import { formatBytes } from '@/lib/format-memory'
 import {
@@ -17,17 +18,17 @@ import {
   type StatusTone,
 } from '@/ui'
 import {
+  ArrowUpRight,
+  BookOpen,
   Server,
   Database,
   Cpu,
   Clock,
-  AlertTriangle,
   Globe,
   Users,
   Monitor,
   Network,
   Shield,
-  Lock,
   Zap,
 } from 'lucide-react'
 import { useSystemHealth, useSystemHaStatus, useDatabaseInfo } from './hooks'
@@ -148,42 +149,22 @@ function PublicIPWarning({ networkInterfaces, isLoading, isBackendOffline }: Pub
         actions={<StatusMark tone="warn" variant="tag" label="Public IP Detected" />}
       />
       <AdminPanelBody className="space-y-3">
-        <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
-          Detected:{' '}
-          <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-status-warn-soft)] px-1.5 py-0.5 font-mono text-[0.75rem] text-[var(--ae-status-warn-soft-fg)]">
-            {publicIPs.map((ip) => ip.address).join(', ')}
-          </code>
-        </p>
-
-        <div className="grid gap-2 md:grid-cols-2">
-          <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 px-3 py-2">
-            <Lock size={15} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[var(--ae-status-warn)]" aria-hidden="true" />
-            <div>
-              <p className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">VPN or private network</p>
-              <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Prefer WireGuard, Tailscale, or LAN-only access</p>
-            </div>
-          </div>
-          <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 px-3 py-2">
-            <Shield size={15} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[var(--ae-status-warn)]" aria-hidden="true" />
-            <div>
-              <p className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">Firewall rules</p>
-              <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Restrict ports 80/443 to trusted sources or keep behind a VPN</p>
-            </div>
-          </div>
-          <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 px-3 py-2">
-            <Globe size={15} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[var(--ae-status-warn)]" aria-hidden="true" />
-            <div>
-              <p className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">Reverse proxy</p>
-              <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Terminate TLS at nginx or Cloudflare Tunnel</p>
-            </div>
-          </div>
-          <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 px-3 py-2">
-            <AlertTriangle size={15} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[var(--ae-status-warn)]" aria-hidden="true" />
-            <div>
-              <p className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">2FA and strong passwords</p>
-              <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Require MFA for all administrator accounts</p>
-            </div>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+          <span>
+            Detected:{' '}
+            <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-status-warn-soft)] px-1.5 py-0.5 font-mono text-[0.75rem] text-[var(--ae-status-warn-soft-fg)]">
+              {publicIPs.map((ip) => ip.address).join(', ')}
+            </code>{' '}
+            — restrict direct access behind a reverse proxy or VPN and enforce 2FA.
+          </span>
+          <Link
+            href="/docs/deployment/expose"
+            className="inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-[var(--ae-text-secondary)] transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
+          >
+            <BookOpen size={14} strokeWidth={1.5} aria-hidden="true" />
+            <span>Read hardening guide</span>
+            <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+          </Link>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">

@@ -67,6 +67,11 @@ describe('ProxyTab', () => {
     })
     expect(screen.getByText('Force resync')).toBeInTheDocument()
     expect(screen.getByText('Attach')).toBeInTheDocument()
+    expect(screen.queryByText(/Attached backends are pushed to Aelion Aero/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Proxy routing guide/i })).toHaveAttribute(
+      'href',
+      '/docs/networking',
+    )
     expect(screen.queryByText(/Restart required/i)).not.toBeInTheDocument()
   })
 
@@ -188,5 +193,10 @@ describe('ProxyTab', () => {
     await waitFor(() => {
       expect(screen.getByText('Edge-Proxy')).toBeInTheDocument()
     })
+    expect(screen.queryByText(/Detaching restores/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Proxy routing guide/i })).toHaveAttribute(
+      'href',
+      '/docs/networking',
+    )
   })
 })

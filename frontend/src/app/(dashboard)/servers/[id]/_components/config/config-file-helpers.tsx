@@ -8,6 +8,7 @@ import { loadServerFileContent, saveServerFileContent } from './load-server-file
 
 export { loadServerFileContent, saveServerFileContent } from './load-server-file'
 import { ActionButton, InlineNotice, TextAreaField } from '@/ui'
+import { AlertTriangle } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 
@@ -145,23 +146,17 @@ export function ConfigNotice({ variant = 'info', children }: ConfigNoticeProps) 
 interface ConfigFileNoticesProps {
   existed: boolean
   filename: string
-  isRunning?: boolean
   extra?: string
 }
 
-export function ConfigFileNotices({ existed, filename, isRunning, extra }: ConfigFileNoticesProps) {
-  if (existed && !isRunning && !extra) return null
+export function ConfigFileNotices({ existed, filename, extra }: ConfigFileNoticesProps) {
+  if (existed && !extra) return null
   return (
     <div className="space-y-2">
       {!existed && (
         <ConfigNotice>
           <span className="font-mono font-medium">{filename}</span> was not found on disk. Saving
           will create it
-        </ConfigNotice>
-      )}
-      {isRunning && (
-        <ConfigNotice variant="warning">
-          Server is running - some software rewrites config on stop. Prefer editing while stopped
         </ConfigNotice>
       )}
       {extra && <ConfigNotice>{extra}</ConfigNotice>}
@@ -177,6 +172,7 @@ export function ConfigFileBanner(props: ConfigFileNoticesProps) {
 interface ConfigActionBarProps {
   dirty: boolean
   saving: boolean
+  isRunning?: boolean
   onReset: () => void
   onSave: () => void
   saveLabel?: string
@@ -185,15 +181,24 @@ interface ConfigActionBarProps {
 export function ConfigActionBar({
   dirty,
   saving,
+  isRunning = false,
   onReset,
   onSave,
   saveLabel = 'Save Changes',
 }: ConfigActionBarProps) {
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-[var(--ae-border-subtle)] pt-3">
-      <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
-        {dirty ? 'Unsaved changes' : 'No changes'}
-      </p>
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--ae-border-subtle)] pt-3">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[0.75rem]">
+        <p className="text-[var(--ae-text-muted)]">
+          {dirty ? 'Unsaved changes' : 'No changes'}
+        </p>
+        {dirty && isRunning ? (
+          <span className="inline-flex items-center gap-1.5 text-[var(--ae-status-warn)]">
+            <AlertTriangle size={13} strokeWidth={1.5} aria-hidden="true" />
+            <span>Server is running — changes may be overwritten on stop</span>
+          </span>
+        ) : null}
+      </div>
       <div className="flex items-center gap-2">
         <ActionButton
           type="button"

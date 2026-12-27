@@ -208,6 +208,14 @@ describe('Admin JobsTab, HealthTab, and BackupTab', () => {
       />,
     )
 
+    // Backup guide link replaces stacked static Important notes warning boxes
+    expect(screen.queryByText('Important notes')).not.toBeInTheDocument()
+    expect(screen.queryByText('Security boundary')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Read backup guide/i })).toHaveAttribute(
+      'href',
+      '/docs/backups',
+    )
+
     // Download full backup
     fireEvent.click(screen.getByRole('button', { name: /Download Backup/i }))
     await waitFor(() => {

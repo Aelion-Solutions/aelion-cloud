@@ -1,8 +1,11 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
 import {
+  ArrowUpRight,
+  BookOpen,
   Network,
   Key,
   ShieldCheck,
@@ -19,7 +22,6 @@ import { formatError } from '@/lib/format-error'
 import {
   ActionButton,
   ConfirmModal,
-  Divider,
   Field,
   InlineNotice,
   SelectField,
@@ -34,6 +36,7 @@ import {
   AdminMetricRow,
   AdminPanel,
   AdminPanelBody,
+  AdminPanelFooter,
   AdminPanelHeader,
 } from './admin-surface'
 
@@ -259,47 +262,43 @@ export function NodesTab({ enabled }: NodesTabProps) {
 
       <AdminPanel>
         <AdminPanelHeader icon={ShieldCheck} title="Authentication security" />
-        <AdminPanelBody className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            <Field
-              id="maxAuthFailures"
-              label="Max Authentication Failures"
-              type="number"
-              min={1}
-              max={20}
-              value={nodeSettings.maxAuthFailures ?? 5}
-              onChange={(e) => handleChange('maxAuthFailures', Number.parseInt(e.target.value, 10) || 5)}
-              placeholder="5"
-              hint="Failed attempts before a node is locked out"
-            />
-            <Field
-              id="lockoutDuration"
-              label="Lockout Duration (seconds)"
-              type="number"
-              min={60}
-              max={86400}
-              value={nodeSettings.lockoutDuration ?? 900}
-              onChange={(e) => handleChange('lockoutDuration', Number.parseInt(e.target.value, 10) || 900)}
-              placeholder="900"
-              hint="Lockout window after max failures (default: 15 minutes)"
-            />
-          </div>
-
-          <Divider />
-
-          <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 p-3">
-            <h4 className="mb-1.5 text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
-              RSA authentication flow
-            </h4>
-            <ol className="list-inside list-decimal space-y-1 text-[0.75rem] text-[var(--ae-text-secondary)]">
-              <li>Daemon generates a 4096-bit RSA key pair locally</li>
-              <li>Administrator creates a registration token in the panel</li>
-              <li>Daemon exchanges its public key for the control plane public key</li>
-              <li>All subsequent connections use challenge-response RSA signing</li>
-              <li>Keys rotate automatically after the configured interval</li>
-            </ol>
-          </div>
+        <AdminPanelBody className="grid gap-4 md:grid-cols-2">
+          <Field
+            id="maxAuthFailures"
+            label="Max Authentication Failures"
+            type="number"
+            min={1}
+            max={20}
+            value={nodeSettings.maxAuthFailures ?? 5}
+            onChange={(e) => handleChange('maxAuthFailures', Number.parseInt(e.target.value, 10) || 5)}
+            placeholder="5"
+            hint="Failed attempts before a node is locked out"
+          />
+          <Field
+            id="lockoutDuration"
+            label="Lockout Duration (seconds)"
+            type="number"
+            min={60}
+            max={86400}
+            value={nodeSettings.lockoutDuration ?? 900}
+            onChange={(e) => handleChange('lockoutDuration', Number.parseInt(e.target.value, 10) || 900)}
+            placeholder="900"
+            hint="Lockout window after max failures (default: 15 minutes)"
+          />
         </AdminPanelBody>
+        <AdminPanelFooter className="justify-between">
+          <span className="text-[0.75rem] text-[var(--ae-text-muted)]">
+            RSA key exchange &amp; automatic rotation
+          </span>
+          <Link
+            href="/docs/nodes/daemon"
+            className="inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-[var(--ae-text-secondary)] transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
+          >
+            <BookOpen size={14} strokeWidth={1.5} aria-hidden="true" />
+            <span>Read daemon auth guide</span>
+            <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+          </Link>
+        </AdminPanelFooter>
       </AdminPanel>
 
       {connectionInfo && (connectionInfo.connections?.length ?? 0) > 0 ? (

@@ -125,7 +125,6 @@ export function PropertiesEditor({
       <ConfigFileNotices
         existed={file.existed}
         filename="server.properties"
-        isRunning={isRunning}
         extra={
           behindProxy ? 'Behind a proxy - online-mode stays false until you detach' : undefined
         }
@@ -166,6 +165,7 @@ export function PropertiesEditor({
       <ConfigActionBar
         dirty={dirty}
         saving={file.saving}
+        isRunning={isRunning}
         onReset={handleReset}
         onSave={() => void handleSave()}
       />
