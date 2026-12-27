@@ -19,9 +19,13 @@ import {
   makeSystemHealthData,
 } from '../w2-admin/helpers'
 
-vi.mock('@/components/docs', () => ({
-  DocsCode: ({ code }: { code: string }) => <pre><code>{code}</code></pre>,
-}))
+vi.mock('@/components/docs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/docs')>()
+  return {
+    ...actual,
+    DocsCode: ({ code }: { code: string }) => <pre><code>{code}</code></pre>,
+  }
+})
 
 vi.mock('recharts', () => ({
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (

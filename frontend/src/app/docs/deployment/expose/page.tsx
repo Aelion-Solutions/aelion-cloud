@@ -1,7 +1,6 @@
+import { DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle, DocsCode } from '@/components/docs'
 import { Metadata } from 'next'
-import { DocsCode } from '@/components/docs'
 import Link from 'next/link'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { 
   Globe,
   Shield,
@@ -25,77 +24,77 @@ export default function ExposeToInternetPage() {
     <div className="space-y-8">
       <div>
         <div className="flex items-center gap-3 mb-2">
-          <Globe className="h-8 w-8 text-muted-foreground" />
-          <h1 className="text-3xl font-bold text-foreground">Exposing to the Internet</h1>
+          <Globe strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
+          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Exposing to the Internet</h1>
         </div>
-        <p className="text-muted-foreground">
+        <p className="text-[var(--ae-text-secondary)]">
           Learn how to safely make your panel accessible from anywhere
         </p>
       </div>
 
       {/* Warning */}
-      <Card className="bg-muted/60 border-border">
-        <CardHeader className="pb-3">
+      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+        <DocsCardHeader className="pb-3">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-            <CardTitle className="text-amber-600 dark:text-amber-400">Before You Begin</CardTitle>
+            <AlertTriangle strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" />
+            <DocsCardTitle className="text-[var(--ae-status-warn)]">Before You Begin</DocsCardTitle>
           </div>
-        </CardHeader>
-        <CardContent className="space-y-3 text-sm text-muted-foreground">
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-3 text-sm text-[var(--ae-text-secondary)]">
           <p>
             Exposing any service to the internet introduces security risks. Make sure you:
           </p>
           <ul className="space-y-1 ml-4">
             <li className="flex items-start gap-2">
-              <span className="text-amber-600 dark:text-amber-400">•</span>
+              <span className="text-[var(--ae-status-warn)]">•</span>
               Understand the basics of network security
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-amber-600 dark:text-amber-400">•</span>
+              <span className="text-[var(--ae-status-warn)]">•</span>
               Have a plan for keeping your system updated
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-amber-600 dark:text-amber-400">•</span>
+              <span className="text-[var(--ae-status-warn)]">•</span>
               Use strong, unique passwords for all accounts
             </li>
             <li className="flex items-start gap-2">
-              <span className="text-amber-600 dark:text-amber-400">•</span>
+              <span className="text-[var(--ae-status-warn)]">•</span>
               Enable two-factor authentication (2FA)
             </li>
           </ul>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Overview */}
-      <Card className="border-border bg-card">
-        <CardHeader>
-          <CardTitle className="text-foreground">Architecture Overview</CardTitle>
-          <CardDescription>How traffic flows to your panel</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
+          <DocsCardTitle className="text-[var(--ae-text-primary)]">Architecture Overview</DocsCardTitle>
+          <DocsCardDescription>How traffic flows to your panel</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
                     <DocsCode lang="text" code={`Internet → Firewall → Reverse Proxy (optional Caddy) → Aelion panel
                                 ↓
                          SSL/TLS Termination
                                 ↓
                          aelion-panel :80 (h2c)
                          UI + /api + /rpc`} />
-          <p className="text-muted-foreground text-sm">
-            In production, daemons should connect to <code className="bg-muted text-foreground px-1 rounded">https://panel.yourdomain.com/rpc</code>.
-            Optional Caddy terminates TLS and reverse-proxies h2c to the single panel listener. The panel binary also serves HTTPS on 443 when TLS certificates are configured. See <code className="bg-muted text-foreground px-1 rounded">docker/Caddyfile</code> and <code className="bg-muted text-foreground px-1 rounded">docker/README.md</code> as the source of truth.
+          <p className="text-[var(--ae-text-secondary)] text-sm">
+            In production, daemons should connect to <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">https://panel.yourdomain.com/rpc</code>.
+            Optional Caddy terminates TLS and reverse-proxies h2c to the single panel listener. The panel binary also serves HTTPS on 443 when TLS certificates are configured. See <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">docker/Caddyfile</code> and <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">docker/README.md</code> as the source of truth.
           </p>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Method 1: Reverse Proxy */}
-      <Card className="border-border bg-card">
-        <CardHeader>
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Network className="h-5 w-5 text-muted-foreground" />
-            <CardTitle className="text-foreground">Option 1: Reverse Proxy (Recommended)</CardTitle>
+            <Network strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            <DocsCardTitle className="text-[var(--ae-text-primary)]">Option 1: Reverse Proxy (Recommended)</DocsCardTitle>
           </div>
-          <CardDescription>Most secure and flexible approach</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+          <DocsCardDescription>Most secure and flexible approach</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
           <div className="grid gap-3 md:grid-cols-2">
             {[
               { icon: Lock, title: 'SSL/TLS', desc: 'Automatic HTTPS encryption' },
@@ -103,19 +102,19 @@ export default function ExposeToInternetPage() {
               { icon: Server, title: 'Load Balancing', desc: 'Scale across multiple servers' },
               { icon: Key, title: 'Access Control', desc: 'Application auth, 2FA, and firewall rules' },
             ].map((item) => (
-              <div key={item.title} className="p-3 rounded-lg bg-muted/50 border border-border/60">
+              <div key={item.title} className="p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
                 <div className="flex items-center gap-2 mb-1">
-                  <item.icon className="h-4 w-4 text-muted-foreground" />
-                  <span className="font-medium text-foreground">{item.title}</span>
+                  <item.icon className="h-4 w-4 text-[var(--ae-text-secondary)]" />
+                  <span className="font-medium text-[var(--ae-text-primary)]">{item.title}</span>
                 </div>
-                <p className="text-sm text-muted-foreground">{item.desc}</p>
+                <p className="text-sm text-[var(--ae-text-secondary)]">{item.desc}</p>
               </div>
             ))}
           </div>
 
-          <h4 className="font-medium text-foreground mt-4">Using Caddy (Easiest)</h4>
-          <p className="text-sm text-muted-foreground">
-            Caddy automatically obtains and renews SSL certificates. This mirrors the production routing in <code className="bg-muted text-foreground px-1 rounded">docker/Caddyfile</code>:
+          <h4 className="font-medium text-[var(--ae-text-primary)] mt-4">Using Caddy (Easiest)</h4>
+          <p className="text-sm text-[var(--ae-text-secondary)]">
+            Caddy automatically obtains and renews SSL certificates. This mirrors the production routing in <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">docker/Caddyfile</code>:
           </p>
           <DocsCode
             lang="caddyfile"
@@ -129,9 +128,9 @@ panel.yourdomain.com {
 }`}
           />
 
-          <h4 className="font-medium text-foreground mt-4">Using nginx</h4>
-          <p className="text-sm text-muted-foreground">
-            Connect-RPC needs HTTP/2 to the panel. Use <code className="bg-muted text-foreground px-1 rounded">grpc_pass</code> for <code className="bg-muted text-foreground px-1 rounded">/rpc/</code> (regular <code className="bg-muted text-foreground px-1 rounded">proxy_pass</code> is HTTP/1.1 only).
+          <h4 className="font-medium text-[var(--ae-text-primary)] mt-4">Using nginx</h4>
+          <p className="text-sm text-[var(--ae-text-secondary)]">
+            Connect-RPC needs HTTP/2 to the panel. Use <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">grpc_pass</code> for <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/rpc/</code> (regular <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">proxy_pass</code> is HTTP/1.1 only).
             Production Compose uses Caddy; treat nginx as an alternate example.
           </p>
                     <DocsCode lang="nginx" code={/* nosemgrep: javascript.lang.correctness.missing-template-string-indicator.missing-template-string-indicator */ `server {
@@ -160,27 +159,27 @@ panel.yourdomain.com {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }`} />
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Method 2: Cloudflare Tunnel */}
-      <Card className="border-border bg-card">
-        <CardHeader>
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Shield className="h-5 w-5 text-muted-foreground" />
-            <CardTitle className="text-foreground">Option 2: Cloudflare Tunnel</CardTitle>
+            <Shield strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            <DocsCardTitle className="text-[var(--ae-text-primary)]">Option 2: Cloudflare Tunnel</DocsCardTitle>
           </div>
-          <CardDescription>Zero-trust access without port forwarding</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-muted-foreground text-sm">
+          <DocsCardDescription>Zero-trust access without port forwarding</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <p className="text-[var(--ae-text-secondary)] text-sm">
             Cloudflare Tunnels create an outbound-only connection, meaning you don&apos;t need to 
             open any ports on your firewall. This is ideal for home networks or restrictive environments.
           </p>
-          <div className="flex items-start gap-2 p-3 rounded-lg bg-muted/60 border border-border">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mt-0.5" />
-            <div className="text-sm text-muted-foreground">
-              <strong className="text-emerald-600 dark:text-emerald-400">Benefits:</strong> Free tier available, 
+          <div className="flex items-start gap-2 p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
+            <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)] mt-0.5" />
+            <div className="text-sm text-[var(--ae-text-secondary)]">
+              <strong className="text-[var(--ae-status-live)]">Benefits:</strong> Free tier available, 
               automatic SSL, DDoS protection, no exposed ports, works behind NAT/CGNAT.
             </div>
           </div>
@@ -188,20 +187,20 @@ panel.yourdomain.com {
 cloudflared tunnel create aelion-panel
 cloudflared tunnel route dns aelion-panel panel.yourdomain.com
 cloudflared tunnel run aelion-panel`} />
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Security Checklist */}
-      <Card className="bg-muted/60 border-border">
-        <CardHeader>
+      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+        <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-            <CardTitle className="text-foreground">Security Checklist</CardTitle>
+            <CheckCircle2 strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" />
+            <DocsCardTitle className="text-[var(--ae-text-primary)]">Security Checklist</DocsCardTitle>
           </div>
-          <CardDescription>Essential steps before going public</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ul className="space-y-2 text-sm text-muted-foreground">
+          <DocsCardDescription>Essential steps before going public</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent>
+          <ul className="space-y-2 text-sm text-[var(--ae-text-secondary)]">
             {[
               'Enable HTTPS with a valid SSL certificate',
               'Set strong passwords for all admin accounts',
@@ -215,31 +214,31 @@ cloudflared tunnel run aelion-panel`} />
               'Protect admin access with firewall rules, strong auth, and 2FA',
             ].map((item, i) => (
               <li key={i} className="flex items-center gap-2">
-                <div className="h-4 w-4 rounded border border-border flex items-center justify-center">
-                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400">{i + 1}</span>
+                <div className="h-4 w-4 rounded border border-[var(--ae-border-subtle)] flex items-center justify-center">
+                  <span className="text-[10px] text-[var(--ae-status-live)]">{i + 1}</span>
                 </div>
                 {item}
               </li>
             ))}
           </ul>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Ports Reference */}
-      <Card className="border-border bg-card">
-        <CardHeader>
-          <CardTitle className="text-foreground">Port Reference</CardTitle>
-          <CardDescription>Which ports need to be accessible</CardDescription>
-        </CardHeader>
-        <CardContent>
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
+          <DocsCardTitle className="text-[var(--ae-text-primary)]">Port Reference</DocsCardTitle>
+          <DocsCardDescription>Which ports need to be accessible</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border">
-                  <th className="text-left py-2 px-4 text-muted-foreground">Port</th>
-                  <th className="text-left py-2 px-4 text-muted-foreground">Service</th>
-                  <th className="text-left py-2 px-4 text-muted-foreground">Public?</th>
-                  <th className="text-left py-2 px-4 text-muted-foreground">Notes</th>
+                <tr className="border-b border-[var(--ae-border-subtle)]">
+                  <th className="text-left py-2 px-4 text-[var(--ae-text-secondary)]">Port</th>
+                  <th className="text-left py-2 px-4 text-[var(--ae-text-secondary)]">Service</th>
+                  <th className="text-left py-2 px-4 text-[var(--ae-text-secondary)]">Public?</th>
+                  <th className="text-left py-2 px-4 text-[var(--ae-text-secondary)]">Notes</th>
                 </tr>
               </thead>
               <tbody>
@@ -250,38 +249,38 @@ cloudflared tunnel run aelion-panel`} />
                   { port: '3000', service: 'Next.js HMR', public: 'No', notes: 'Development only' },
                   { port: '25565+', service: 'Game Servers', public: 'Yes', notes: 'For player connections' },
                 ].map((item) => (
-                  <tr key={item.port} className="border-b border-border/60">
-                    <td className="py-2 px-4 font-mono text-amber-600 dark:text-amber-400">{item.port}</td>
-                    <td className="py-2 px-4 text-muted-foreground">{item.service}</td>
+                  <tr key={item.port} className="border-b border-[var(--ae-border-subtle)]">
+                    <td className="py-2 px-4 font-mono text-[var(--ae-status-warn)]">{item.port}</td>
+                    <td className="py-2 px-4 text-[var(--ae-text-secondary)]">{item.service}</td>
                     <td className="py-2 px-4">
                       <span className={`text-xs px-1.5 py-0.5 rounded border ${
                         item.public === 'Yes' 
-                          ? 'bg-muted text-emerald-600 dark:text-emerald-400 border-border'
+                          ? 'bg-[var(--ae-bg-elevated)] text-[var(--ae-status-live)] border-[var(--ae-border-subtle)]'
                           : item.public === 'No'
-                          ? 'bg-muted text-destructive border-border'
-                          : 'bg-muted text-amber-600 dark:text-amber-400 border-border'
+                          ? 'bg-[var(--ae-bg-elevated)] text-[var(--ae-status-fault)] border-[var(--ae-border-subtle)]'
+                          : 'bg-[var(--ae-bg-elevated)] text-[var(--ae-status-warn)] border-[var(--ae-border-subtle)]'
                       }`}>
                         {item.public}
                       </span>
                     </td>
-                    <td className="py-2 px-4 text-muted-foreground">{item.notes}</td>
+                    <td className="py-2 px-4 text-[var(--ae-text-secondary)]">{item.notes}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Related Links */}
-      <Card className="bg-muted/60 border-border">
-        <CardHeader>
+      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+        <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Info className="h-5 w-5 text-foreground/90" />
-            <CardTitle className="text-muted-foreground">Related Documentation</CardTitle>
+            <Info strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-primary)]" />
+            <DocsCardTitle className="text-[var(--ae-text-secondary)]">Related Documentation</DocsCardTitle>
           </div>
-        </CardHeader>
-        <CardContent>
+        </DocsCardHeader>
+        <DocsCardContent>
           <div className="flex flex-wrap gap-2">
             {[
               { href: '/docs/security', label: 'Security Best Practices' },
@@ -291,15 +290,15 @@ cloudflared tunnel run aelion-panel`} />
               <Link
                 key={link.href}
                 href={link.href}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-muted text-sm text-foreground/90 hover:text-foreground hover:bg-muted transition-colors"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-[var(--ae-bg-elevated)] text-sm text-[var(--ae-text-primary)] hover:text-[var(--ae-text-primary)] hover:bg-[var(--ae-bg-hover)] transition-[color,background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]"
               >
                 {link.label}
-                <ExternalLink className="h-3 w-3" />
+                <ExternalLink strokeWidth={1.5} className="h-3 w-3" />
               </Link>
             ))}
           </div>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
     </div>
   )
 }

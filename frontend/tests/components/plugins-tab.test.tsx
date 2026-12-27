@@ -128,7 +128,7 @@ describe('PluginsTab local cache', () => {
     expect(row).toBeTruthy()
     fireEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Delete' }))
 
-    const dialog = await screen.findByRole('dialog')
+    const dialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
     await waitFor(() => {
@@ -147,11 +147,11 @@ describe('PluginsTab local cache', () => {
     const row = within(cacheTable).getByText('v0.4.0').closest('tr')
     fireEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Delete' }))
 
-    const dialog = await screen.findByRole('dialog')
+    const dialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     })
     expect(apiMocks.delete).not.toHaveBeenCalled()
   })
@@ -173,7 +173,7 @@ describe('PluginsTab local cache', () => {
     expect(await screen.findByRole('button', { name: 'Clear unused' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear unused' }))
-    const dialog = await screen.findByRole('dialog')
+    const dialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Clear unused' }))
 
     await waitFor(() => {
@@ -201,7 +201,7 @@ describe('PluginsTab local cache', () => {
 
     renderWithProviders(<PluginsTab enabled />)
     fireEvent.click(await screen.findByRole('button', { name: 'Clear unused' }))
-    const dialog = await screen.findByRole('dialog')
+    const dialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Clear unused' }))
 
     await waitFor(() => {
@@ -224,7 +224,7 @@ describe('PluginsTab local cache', () => {
 
     renderWithProviders(<PluginsTab enabled />)
     fireEvent.click(await screen.findByRole('button', { name: 'Clear all' }))
-    const dialog = await screen.findByRole('dialog')
+    const dialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Clear all' }))
 
     await waitFor(() => {

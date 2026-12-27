@@ -3,77 +3,14 @@
 import { useEffect } from 'react'
 import { useRuntimeSettingsStore, useBrandingSettings } from '@/stores/runtime-settings'
 import {
-  type BrandColorRole,
   DEFAULT_COLORS,
-  getContrastingForeground,
-  hexToOklch,
   isDefaultColor,
-  oklchToCss,
   solveAccessibleBrandColors,
 } from '@/lib/color-utils'
 import { sanitizeCustomCss } from '@/lib/sanitize-css'
 
 const BRAND_OVERRIDE_STYLE_ID = 'aelion-vantage-branding'
 const CUSTOM_CSS_STYLE_ID = 'aelion-custom-css'
-
-const LEGACY_MANAGED_VARS = [
-  '--primary',
-  '--primary-foreground',
-  '--sidebar-primary',
-  '--sidebar-primary-foreground',
-  '--ring',
-  '--ring-foreground',
-  '--sidebar-ring',
-  '--sidebar-ring-foreground',
-  '--accent',
-  '--accent-foreground',
-  '--sidebar-accent',
-  '--sidebar-accent-foreground',
-  '--success',
-  '--success-foreground',
-  '--warning',
-  '--warning-foreground',
-  '--destructive',
-  '--destructive-foreground',
-] as const
-
-/**
- * Apply a custom color to legacy OKLCH CSS variables for unmigrated routes
- * while skipping current Vantage and legacy pre-Vantage default hexes.
- */
-function applyLegacyColorVariable(
-  root: HTMLElement,
-  hex: string,
-  varName: string,
-  defaultHex: string,
-  role: BrandColorRole,
-  alsoApplyTo?: string[],
-): boolean {
-  if (isDefaultColor(hex, defaultHex, role)) return false
-
-  const oklch = hexToOklch(hex)
-  if (!oklch) return false
-
-  const main = oklchToCss(oklch)
-  const foreground = getContrastingForeground(oklch)
-
-  root.style.setProperty(`--${varName}`, main)
-  root.style.setProperty(`--${varName}-foreground`, foreground)
-
-  if (alsoApplyTo) {
-    for (const alias of alsoApplyTo) {
-      root.style.setProperty(`--${alias}`, main)
-      root.style.setProperty(`--${alias}-foreground`, foreground)
-    }
-  }
-  return true
-}
-
-function clearLegacyManagedVariables(root: HTMLElement) {
-  for (const name of LEGACY_MANAGED_VARS) {
-    root.style.removeProperty(name)
-  }
-}
 
 export function BrandingStyles() {
   const isReady = useRuntimeSettingsStore((state) => state.isReady)
@@ -91,20 +28,10 @@ export function BrandingStyles() {
       customCss,
     } = branding
 
-    const root = document.documentElement
-    clearLegacyManagedVariables(root)
-
     const lightDecls: string[] = []
     const darkDecls: string[] = []
 
-    if (primaryColor && applyLegacyColorVariable(
-      root,
-      primaryColor,
-      'primary',
-      DEFAULT_COLORS.primary,
-      'primary',
-      ['sidebar-primary', 'ring', 'sidebar-ring'],
-    )) {
+    if (primaryColor && !isDefaultColor(primaryColor, DEFAULT_COLORS.primary, 'primary')) {
       const solved = solveAccessibleBrandColors(primaryColor)
       if (solved) {
         lightDecls.push(
@@ -118,14 +45,7 @@ export function BrandingStyles() {
       }
     }
 
-    if (accentColor && applyLegacyColorVariable(
-      root,
-      accentColor,
-      'accent',
-      DEFAULT_COLORS.accent,
-      'accent',
-      ['sidebar-accent'],
-    )) {
+    if (accentColor && !isDefaultColor(accentColor, DEFAULT_COLORS.accent, 'accent')) {
       const solved = solveAccessibleBrandColors(accentColor)
       if (solved) {
         lightDecls.push(
@@ -139,13 +59,7 @@ export function BrandingStyles() {
       }
     }
 
-    if (successColor && applyLegacyColorVariable(
-      root,
-      successColor,
-      'success',
-      DEFAULT_COLORS.success,
-      'success',
-    )) {
+    if (successColor && !isDefaultColor(successColor, DEFAULT_COLORS.success, 'success')) {
       const solved = solveAccessibleBrandColors(successColor)
       if (solved) {
         lightDecls.push(`--ae-status-live: ${solved.light};`)
@@ -153,13 +67,7 @@ export function BrandingStyles() {
       }
     }
 
-    if (warningColor && applyLegacyColorVariable(
-      root,
-      warningColor,
-      'warning',
-      DEFAULT_COLORS.warning,
-      'warning',
-    )) {
+    if (warningColor && !isDefaultColor(warningColor, DEFAULT_COLORS.warning, 'warning')) {
       const solved = solveAccessibleBrandColors(warningColor)
       if (solved) {
         lightDecls.push(`--ae-status-warn: ${solved.light};`)
@@ -167,13 +75,7 @@ export function BrandingStyles() {
       }
     }
 
-    if (dangerColor && applyLegacyColorVariable(
-      root,
-      dangerColor,
-      'destructive',
-      DEFAULT_COLORS.danger,
-      'danger',
-    )) {
+    if (dangerColor && !isDefaultColor(dangerColor, DEFAULT_COLORS.danger, 'danger')) {
       const solved = solveAccessibleBrandColors(dangerColor)
       if (solved) {
         lightDecls.push(

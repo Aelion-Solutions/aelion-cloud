@@ -3,11 +3,8 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Bridge canonical --ae-* tokens and temporary legacy aliases -> Tailwind v4 utilities.
- * Legacy aliases remain read-only until Wave F5 removes legacy components/styles.
- */
+/* Canonical Aelion Vantage tokens -> Tailwind v4 utilities */
 @theme inline {
-  /* Canonical Aelion Vantage tokens */
   --color-ae-recessed: var(--ae-bg-recessed);
   --color-ae-canvas: var(--ae-bg-canvas);
   --color-ae-surface: var(--ae-bg-surface);
@@ -38,156 +35,87 @@
   /* Typography — IBM Plex Sans + IBM Plex Mono */
   --font-sans: var(--ae-font-sans);
   --font-mono: var(--ae-font-mono);
-
-  /* Temporary legacy compatibility bridge (removed in Wave F5) */
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-success: var(--success);
-  --color-success-foreground: var(--success-foreground);
-  --color-warning: var(--warning);
-  --color-warning-foreground: var(--warning-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
-  --color-card: var(--card);
-  --radius-sm: var(--radius-sm);
-  --radius-md: var(--radius-md);
-  --radius-lg: var(--radius-lg);
-  --radius-xl: var(--radius-xl);
-  --text-2xs: var(--text-2xs);
-  --text-xs: var(--text-xs);
-  --text-sm: var(--text-sm);
-  --text-base: var(--text-base);
-  --text-lg: var(--text-lg);
-  --text-xl: var(--text-xl);
-  --text-2xl: var(--text-2xl);
 }
 
-/* Temporary read-only legacy variable bridge mapped to canonical --ae-* tokens */
-:root {
-  --background: var(--ae-bg-canvas);
-  --foreground: var(--ae-text-primary);
-  --card: var(--ae-bg-surface);
-  --card-foreground: var(--ae-text-primary);
-  --popover: var(--ae-bg-overlay);
-  --popover-foreground: var(--ae-text-primary);
-  --primary: var(--ae-action-primary-bg);
-  --primary-foreground: var(--ae-action-primary-fg);
-  --secondary: var(--ae-bg-elevated);
-  --secondary-foreground: var(--ae-text-primary);
-  --muted: var(--ae-bg-recessed);
-  --muted-foreground: var(--ae-text-muted);
-  --accent: var(--ae-accent);
-  --accent-foreground: var(--ae-accent-fg);
-  --success: var(--ae-status-live);
-  --success-foreground: #FFFFFF;
-  --warning: var(--ae-status-warn);
-  --warning-foreground: #FFFFFF;
-  --destructive: var(--ae-status-fault-btn);
-  --destructive-foreground: var(--ae-status-fault-btn-fg);
-  --border: var(--ae-border-control);
-  --input: var(--ae-border-control);
-  --ring: var(--ae-accent);
-  --chart-1: var(--ae-accent);
-  --chart-2: var(--ae-status-live);
-  --chart-3: var(--ae-status-active);
-  --chart-4: var(--ae-status-warn);
-  --chart-5: var(--ae-status-fault);
-  --sidebar: var(--ae-bg-recessed);
-  --sidebar-foreground: var(--ae-text-primary);
-  --sidebar-primary: var(--ae-action-primary-bg);
-  --sidebar-primary-foreground: var(--ae-action-primary-fg);
-  --sidebar-accent: var(--ae-bg-elevated);
-  --sidebar-accent-foreground: var(--ae-text-primary);
-  --sidebar-border: var(--ae-border-subtle);
-  --sidebar-ring: var(--ae-accent);
+/* Shiki dual-theme syntax token colors (Chalk Slate Light + Obsidian Dark) */
+.ae-shiki-token {
+  color: var(--shiki-light, var(--ae-console-text));
 }
 
-.dark {
-  --background: var(--ae-bg-canvas);
-  --foreground: var(--ae-text-primary);
-  --card: var(--ae-bg-surface);
-  --card-foreground: var(--ae-text-primary);
-  --popover: var(--ae-bg-overlay);
-  --popover-foreground: var(--ae-text-primary);
-  --primary: var(--ae-action-primary-bg);
-  --primary-foreground: var(--ae-action-primary-fg);
-  --secondary: var(--ae-bg-elevated);
-  --secondary-foreground: var(--ae-text-primary);
-  --muted: var(--ae-bg-recessed);
-  --muted-foreground: var(--ae-text-muted);
-  --accent: var(--ae-accent);
-  --accent-foreground: var(--ae-accent-fg);
-  --success: var(--ae-status-live);
-  --success-foreground: #111318;
-  --warning: var(--ae-status-warn);
-  --warning-foreground: #111318;
-  --destructive: var(--ae-status-fault-btn);
-  --destructive-foreground: var(--ae-status-fault-btn-fg);
-  --border: var(--ae-border-control);
-  --input: var(--ae-border-control);
-  --ring: var(--ae-accent);
-  --chart-1: var(--ae-accent);
-  --chart-2: var(--ae-status-live);
-  --chart-3: var(--ae-status-active);
-  --chart-4: var(--ae-status-warn);
-  --chart-5: var(--ae-status-fault);
-  --sidebar: var(--ae-bg-recessed);
-  --sidebar-foreground: var(--ae-text-primary);
-  --sidebar-primary: var(--ae-action-primary-bg);
-  --sidebar-primary-foreground: var(--ae-action-primary-fg);
-  --sidebar-accent: var(--ae-bg-elevated);
-  --sidebar-accent-foreground: var(--ae-text-primary);
-  --sidebar-border: var(--ae-border-subtle);
-  --sidebar-ring: var(--ae-accent);
+.dark .ae-shiki-token {
+  color: var(--shiki-dark, var(--ae-console-text));
+}
+
+/* 3x3 cascade grid pulse for AppLoader */
+@keyframes grid-pulse {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: scale(0.85);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-grid-pulse {
+  animation: grid-pulse 1.2s ease-in-out infinite;
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    border-color: var(--ae-border-subtle);
+    scrollbar-width: thin;
+    scrollbar-color: var(--ae-border-control) transparent;
   }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: var(--ae-border-control);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: var(--ae-border-control-hover);
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
   html {
     font-family: var(--ae-font-sans);
   }
+
   body {
-    @apply bg-background text-foreground font-sans;
+    background-color: var(--ae-bg-canvas);
+    color: var(--ae-text-primary);
     font-family: var(--ae-font-sans);
     font-size: var(--ae-type-body);
-    line-height: var(--leading-normal);
+    line-height: 1.5;
   }
+
   :where(code, kbd, samp):not(.font-mono) {
     font-family: inherit;
   }
+
   button:not(:disabled),
   [data-slot="button"]:not(:disabled) {
     cursor: pointer;
   }
+
   button:disabled,
   [data-slot="button"]:disabled {
     cursor: not-allowed;

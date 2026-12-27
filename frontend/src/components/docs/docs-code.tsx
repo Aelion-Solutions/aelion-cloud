@@ -1,3 +1,4 @@
+import type * as React from 'react'
 import { codeToTokens, type BundledLanguage } from 'shiki'
 import { cn } from '@/lib/utils'
 
@@ -28,7 +29,10 @@ function resolveShikiLang(lang: DocsCodeLang): BundledLanguage | 'text' {
   return lang
 }
 
-/** Syntax-highlighted code block for docs (Shiki tokens → React). */
+/**
+ * Syntax-highlighted code block for docs (Shiki dual-theme CSS variables -> React).
+ * Adapts seamlessly to Chalk Slate Light (`--ae-bg-console`) and Obsidian Dark.
+ */
 export async function DocsCode({
   code,
   lang = 'bash',
@@ -38,27 +42,44 @@ export async function DocsCode({
   const source = code.replace(/^\n/, '').replace(/\n$/, '')
   const shikiLang = resolveShikiLang(lang)
 
-  const { tokens, fg, bg } = await codeToTokens(source, {
+  const { tokens } = await codeToTokens(source, {
     lang: shikiLang,
-    theme: 'github-dark-default',
+    themes: {
+      light: 'github-light-default',
+      dark: 'github-dark-default',
+    },
+    defaultColor: false,
   })
 
   return (
-    <div className={cn('docs-code', className)}>
-      {filename ? <div className="docs-code__filename">{filename}</div> : null}
-      <div className="docs-code__body">
-        <pre style={{ color: fg, backgroundColor: bg || 'transparent' }}>
-          <code>
+    <div
+      data-slot="docs-code"
+      className={cn(
+        'overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-console-border)] bg-[var(--ae-bg-console)] text-[var(--ae-console-text)]',
+        className,
+      )}
+    >
+      {filename ? (
+        <div className="border-b border-[var(--ae-console-border)] bg-[var(--ae-bg-console-header)] px-3.5 py-2 font-mono text-[0.75rem] font-medium text-[var(--ae-console-ts)]">
+          {filename}
+        </div>
+      ) : null}
+      <div className="overflow-x-auto">
+        <pre className="m-0 overflow-x-auto bg-transparent px-4 py-3 font-mono text-[0.8125rem] leading-[1.25rem] text-[var(--ae-console-text)]">
+          <code className="bg-transparent font-mono text-inherit">
             {tokens.map((line, lineIndex) => (
-              <span key={lineIndex} className="docs-code__line">
-                {line.map((token, tokenIndex) => (
-                  <span
-                    key={tokenIndex}
-                    style={token.color ? { color: token.color } : undefined}
-                  >
-                    {token.content}
-                  </span>
-                ))}
+              <span key={lineIndex} className="block min-h-[1.25rem]">
+                {line.map((token, tokenIndex) => {
+                  const style =
+                    token.htmlStyle && typeof token.htmlStyle === 'object'
+                      ? (token.htmlStyle as React.CSSProperties)
+                      : undefined
+                  return (
+                    <span key={tokenIndex} className="ae-shiki-token" style={style}>
+                      {token.content}
+                    </span>
+                  )
+                })}
                 {lineIndex < tokens.length - 1 ? '\n' : null}
               </span>
             ))}

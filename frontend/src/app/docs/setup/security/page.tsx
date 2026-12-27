@@ -1,8 +1,7 @@
+import { DocsAlert, DocsAlertDescription, DocsAlertTitle, DocsCard, DocsCardContent } from '@/components/docs'
+import { ActionButton } from '@/ui'
 import { Metadata } from 'next'
 import Link from 'next/link'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Card, CardContent } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
 import { AlertTriangle, ArrowLeft, Clock, KeyRound, Lightbulb, Lock, Mail, Shield, UserPlus } from 'lucide-react'
 
 export const metadata: Metadata = {
@@ -12,153 +11,153 @@ export const metadata: Metadata = {
 
 export default function SecurityPage() {
   return (
-    <div className="docs-page">
-      <nav className="docs-breadcrumb" aria-label="Breadcrumb">
+    <div className="flex flex-col gap-8">
+      <nav className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-[var(--ae-text-muted)] [&_a]:transition-[color] [&_a]:hover:text-[var(--ae-text-primary)] [&_[aria-current='page']]:font-medium [&_[aria-current='page']]:text-[var(--ae-text-primary)]" aria-label="Breadcrumb">
         <Link href="/docs/setup">Setup Guide</Link>
         <span>/</span>
         <span aria-current="page">Security Settings</span>
       </nav>
 
-      <header className="docs-page-header">
-        <div className="docs-page-header__icon" aria-hidden>
-          <Shield className="text-muted-foreground" />
+      <header className="flex items-center gap-3">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)]" aria-hidden>
+          <Shield strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" />
         </div>
-        <div className="docs-page-header__text">
+        <div className="flex min-w-0 flex-col gap-1 [&_h1]:text-[1.5rem] [&_h1]:font-medium [&_h1]:leading-tight [&_h1]:tracking-[-0.015em] [&_h1]:text-[var(--ae-text-primary)] [&_p]:text-[0.875rem] [&_p]:text-[var(--ae-text-secondary)]">
           <h1>Security Settings</h1>
           <p>Configure account creation, sessions, and login protection.</p>
         </div>
       </header>
 
-      <p className="docs-lead">
+      <p className="text-[1rem] leading-relaxed text-[var(--ae-text-secondary)]">
         These settings are stored in the panel and can be changed later by administrators.
       </p>
 
-      <div className="docs-body">
-        <h2 className="docs-section__title">Registration</h2>
+      <div className="flex flex-col gap-6">
+        <h2 className="text-[1.125rem] font-medium leading-tight text-[var(--ae-text-primary)]">Registration</h2>
 
-        <Card className="border-border bg-card">
-          <CardContent className="p-4">
+        <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+          <DocsCardContent className="p-4">
             <div className="flex items-start gap-3">
-              <UserPlus className="h-5 w-5 text-muted-foreground mt-0.5" />
+              <UserPlus strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)] mt-0.5" />
               <div>
-                <h3 className="font-medium text-foreground">Allow Registration</h3>
-                <p className="text-sm text-muted-foreground mt-1">
+                <h3 className="font-medium text-[var(--ae-text-primary)]">Allow Registration</h3>
+                <p className="text-sm text-[var(--ae-text-secondary)] mt-1">
                   When enabled, visitors can create accounts. When disabled, administrators create users from Management - Users.
                 </p>
               </div>
             </div>
-          </CardContent>
-        </Card>
+          </DocsCardContent>
+        </DocsCard>
 
-        <Card className="border-border bg-card">
-          <CardContent className="p-4">
+        <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+          <DocsCardContent className="p-4">
             <div className="flex items-start gap-3">
-              <Mail className="h-5 w-5 text-muted-foreground mt-0.5" />
+              <Mail strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)] mt-0.5" />
               <div>
-                <h3 className="font-medium text-foreground">Require Email Verification</h3>
-                <p className="text-sm text-muted-foreground mt-1">
+                <h3 className="font-medium text-[var(--ae-text-primary)]">Require Email Verification</h3>
+                <p className="text-sm text-[var(--ae-text-secondary)] mt-1">
                   This setting is stored, but email verification enforcement is not implemented yet.
                   Do not rely on it to block access for unverified users.
                 </p>
-                <Alert className="mt-3 bg-muted/60 border-border">
-                  <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                  <AlertDescription className="text-muted-foreground text-xs">
+                <DocsAlert className="mt-3 bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+                  <AlertTriangle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
+                  <DocsAlertDescription className="text-[var(--ae-text-secondary)] text-xs">
                     Treat email verification as planned behavior until enforcement ships.
-                  </AlertDescription>
-                </Alert>
+                  </DocsAlertDescription>
+                </DocsAlert>
               </div>
             </div>
-          </CardContent>
-        </Card>
+          </DocsCardContent>
+        </DocsCard>
 
-        <h2 className="docs-section__title">Session defaults</h2>
+        <h2 className="text-[1.125rem] font-medium leading-tight text-[var(--ae-text-primary)]">Session defaults</h2>
 
         <div className="grid gap-4 md:grid-cols-3">
-          <Card className="border-border bg-card">
-            <CardContent className="p-4">
+          <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+            <DocsCardContent className="p-4">
               <div className="flex items-start gap-3">
-                <Clock className="h-5 w-5 text-muted-foreground mt-0.5" />
+                <Clock strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)] mt-0.5" />
                 <div>
-                  <h3 className="font-medium text-foreground">Session Timeout</h3>
-                  <p className="text-sm text-muted-foreground mt-1">
-                    Default: <span className="text-foreground">15 minutes</span> of inactivity.
+                  <h3 className="font-medium text-[var(--ae-text-primary)]">Session Timeout</h3>
+                  <p className="text-sm text-[var(--ae-text-secondary)] mt-1">
+                    Default: <span className="text-[var(--ae-text-primary)]">15 minutes</span> of inactivity.
                   </p>
                 </div>
               </div>
-            </CardContent>
-          </Card>
+            </DocsCardContent>
+          </DocsCard>
 
-          <Card className="border-border bg-card">
-            <CardContent className="p-4">
+          <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+            <DocsCardContent className="p-4">
               <div className="flex items-start gap-3">
-                <KeyRound className="h-5 w-5 text-muted-foreground mt-0.5" />
+                <KeyRound strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)] mt-0.5" />
                 <div>
-                  <h3 className="font-medium text-foreground">Access JWT</h3>
-                  <p className="text-sm text-muted-foreground mt-1">
-                    Default <code className="bg-muted text-foreground px-1 rounded">JWT_EXPIRES_IN=15m</code>.
+                  <h3 className="font-medium text-[var(--ae-text-primary)]">Access JWT</h3>
+                  <p className="text-sm text-[var(--ae-text-secondary)] mt-1">
+                    Default <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">JWT_EXPIRES_IN=15m</code>.
                   </p>
                 </div>
               </div>
-            </CardContent>
-          </Card>
+            </DocsCardContent>
+          </DocsCard>
 
-          <Card className="border-border bg-card">
-            <CardContent className="p-4">
+          <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+            <DocsCardContent className="p-4">
               <div className="flex items-start gap-3">
-                <Lock className="h-5 w-5 text-foreground/90 mt-0.5" />
+                <Lock strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-primary)] mt-0.5" />
                 <div>
-                  <h3 className="font-medium text-foreground">Refresh Cookie</h3>
-                  <p className="text-sm text-muted-foreground mt-1">
-                    Default refresh token validity is <span className="text-foreground">7 days</span>.
+                  <h3 className="font-medium text-[var(--ae-text-primary)]">Refresh Cookie</h3>
+                  <p className="text-sm text-[var(--ae-text-secondary)] mt-1">
+                    Default refresh token validity is <span className="text-[var(--ae-text-primary)]">7 days</span>.
                   </p>
                 </div>
               </div>
-            </CardContent>
-          </Card>
+            </DocsCardContent>
+          </DocsCard>
         </div>
 
-        <h2 className="docs-section__title">Login protection</h2>
+        <h2 className="text-[1.125rem] font-medium leading-tight text-[var(--ae-text-primary)]">Login protection</h2>
 
-        <Card className="border-border bg-card">
-          <CardContent className="p-4 space-y-3">
+        <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+          <DocsCardContent className="p-4 space-y-3">
             <div className="flex items-start gap-3">
-              <Lock className="h-5 w-5 text-muted-foreground mt-0.5" />
+              <Lock strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)] mt-0.5" />
               <div>
-                <h3 className="font-medium text-foreground">Max Login Attempts</h3>
-                <p className="text-sm text-muted-foreground mt-1">
+                <h3 className="font-medium text-[var(--ae-text-primary)]">Max Login Attempts</h3>
+                <p className="text-sm text-[var(--ae-text-secondary)] mt-1">
                   Default: 5 failed attempts with a 15 minute lockout window.
                 </p>
               </div>
             </div>
-            <p className="text-sm text-muted-foreground">
-              API rate limiting applies in production or when <code className="bg-muted text-foreground px-1 rounded">RATE_LIMIT_ENABLED</code> is set.
+            <p className="text-sm text-[var(--ae-text-secondary)]">
+              API rate limiting applies in production or when <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">RATE_LIMIT_ENABLED</code> is set.
             </p>
-          </CardContent>
-        </Card>
+          </DocsCardContent>
+        </DocsCard>
 
-        <Alert className="bg-muted/60 border-border">
-          <Lightbulb className="h-4 w-4 text-foreground/90" />
-          <AlertTitle className="text-foreground">After setup</AlertTitle>
-          <AlertDescription className="text-muted-foreground space-y-2">
+        <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+          <Lightbulb strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-primary)]" />
+          <DocsAlertTitle className="text-[var(--ae-text-primary)]">After setup</DocsAlertTitle>
+          <DocsAlertDescription className="text-[var(--ae-text-secondary)] space-y-2">
             <p>
               Log in with the admin account, then bring up your first Minecraft server in this order:
             </p>
             <ol className="list-decimal list-inside space-y-1 text-sm">
               <li>
-                <Link href="/docs/nodes/setup" className="text-foreground/90 underline-offset-2 hover:text-foreground hover:underline">
+                <Link href="/docs/nodes/setup" className="text-[var(--ae-text-primary)] underline-offset-2 hover:text-[var(--ae-text-primary)] hover:underline">
                   Add a node
                 </Link>
                 {' '}and register the daemon
               </li>
               <li>
-                <Link href="/docs/servers/creating" className="text-foreground/90 underline-offset-2 hover:text-foreground hover:underline">
+                <Link href="/docs/servers/creating" className="text-[var(--ae-text-primary)] underline-offset-2 hover:text-[var(--ae-text-primary)] hover:underline">
                   Create a server
                 </Link>
                 {' '}on that online node
               </li>
               <li>
                 Open the game port on the{' '}
-                <Link href="/docs/networking" className="text-foreground/90 underline-offset-2 hover:text-foreground hover:underline">
+                <Link href="/docs/networking" className="text-[var(--ae-text-primary)] underline-offset-2 hover:text-[var(--ae-text-primary)] hover:underline">
                   node firewall / networking
                 </Link>
                 {' '}(players connect to the node, not the panel)
@@ -167,21 +166,21 @@ export default function SecurityPage() {
             <p className="text-sm">
               Manage users from Management - Users and API keys from admin settings. IP whitelist enforcement is not a shipped setup feature.
             </p>
-          </AlertDescription>
-        </Alert>
+          </DocsAlertDescription>
+        </DocsAlert>
       </div>
 
-      <div className="docs-pager">
+      <div className="flex flex-col gap-8r">
         <Link href="/docs/setup/urls">
-          <Button variant="ghost" className="text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="h-4 w-4 mr-2" />
+          <ActionButton variant="ghost" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]">
+            <ArrowLeft strokeWidth={1.5} className="h-4 w-4 mr-2" />
             Public Panel URL
-          </Button>
+          </ActionButton>
         </Link>
         <Link href="/docs/setup">
-          <Button variant="ghost" className="text-muted-foreground hover:text-foreground">
+          <ActionButton variant="ghost" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]">
             Setup Overview
-          </Button>
+          </ActionButton>
         </Link>
       </div>
     </div>

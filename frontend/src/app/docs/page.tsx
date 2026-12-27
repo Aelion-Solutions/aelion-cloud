@@ -1,7 +1,7 @@
+import { DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle } from '@/components/docs'
+import { Tag } from '@/ui'
 import { Metadata } from 'next'
 import Link from 'next/link'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { LEGAL_INFO, VERSION_INFO, CREDITS_INFO } from '@/lib/constants'
 import { 
   BookOpen,
@@ -103,17 +103,17 @@ const sections = [
 
 export default function DocsPage() {
   return (
-    <div className="docs-page">
-      <header className="docs-page-header">
-        <div className="docs-page-header__icon" aria-hidden>
-          <BookOpen />
+    <div className="flex flex-col gap-8">
+      <header className="flex items-center gap-3">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)]" aria-hidden>
+          <BookOpen strokeWidth={1.5} />
         </div>
-        <div className="docs-page-header__text">
+        <div className="flex min-w-0 flex-col gap-1 [&_h1]:text-[1.5rem] [&_h1]:font-medium [&_h1]:leading-tight [&_h1]:tracking-[-0.015em] [&_h1]:text-[var(--ae-text-primary)] [&_p]:text-[0.875rem] [&_p]:text-[var(--ae-text-secondary)]">
           <div className="flex items-center gap-2">
             <h1>{PROJECT_INFO.name}</h1>
-            <Badge variant="outline" className="text-xs border-border text-muted-foreground">
+            <Tag tone="neutral" className="text-xs border-[var(--ae-border-subtle)] text-[var(--ae-text-secondary)]">
               {PROJECT_INFO.shortName}
-            </Badge>
+            </Tag>
           </div>
           <p>{PROJECT_INFO.tagline} for Minecraft Servers and Networks</p>
         </div>
@@ -123,153 +123,153 @@ export default function DocsPage() {
       <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
         {sections.map((section) => (
           <Link key={section.href} href={section.href} className="block h-full">
-            <Card className="h-full border-border bg-card hover:bg-muted/70 transition-colors cursor-pointer group">
-              <CardHeader className="pb-2">
+            <DocsCard className="h-full border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] hover:bg-[var(--ae-bg-hover)] transition-[color,background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] cursor-pointer group">
+              <DocsCardHeader className="pb-2">
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-md bg-muted">
-                    <section.icon className="h-4 w-4 text-muted-foreground" />
+                  <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[var(--ae-bg-elevated)]">
+                    <section.icon strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-secondary)]" />
                   </div>
-                  <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+                  <ArrowRight strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-secondary)] group-hover:text-[var(--ae-text-primary)] transition-[color,background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]" />
                 </div>
-                <CardTitle className="text-foreground">{section.title}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <CardDescription className="text-muted-foreground">
+                <DocsCardTitle className="text-[var(--ae-text-primary)]">{section.title}</DocsCardTitle>
+              </DocsCardHeader>
+              <DocsCardContent>
+                <DocsCardDescription className="text-[var(--ae-text-secondary)]">
                   {section.description}
-                </CardDescription>
-              </CardContent>
-            </Card>
+                </DocsCardDescription>
+              </DocsCardContent>
+            </DocsCard>
           </Link>
         ))}
       </div>
 
       {/* Requirements overview - full matrix lives on /docs/requirements */}
-      <Card className="border-border bg-card">
-        <CardHeader>
-          <CardTitle className="text-foreground">System Requirements</CardTitle>
-          <CardDescription>
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
+          <DocsCardTitle className="text-[var(--ae-text-primary)]">System Requirements</DocsCardTitle>
+          <DocsCardDescription>
             Linux systemd for production; Windows services supported. macOS is not a host OS. Full matrix on{' '}
-            <Link href="/docs/requirements" className="text-foreground/90 hover:text-foreground underline underline-offset-2">
+            <Link href="/docs/requirements" className="text-[var(--ae-text-primary)] hover:text-[var(--ae-text-primary)] underline underline-offset-2">
               Requirements
             </Link>
             .
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent>
           <div className="grid gap-4 md:grid-cols-3">
             <div className="space-y-2">
-              <h4 className="font-medium text-foreground">Panel host</h4>
-              <ul className="text-sm text-muted-foreground space-y-1">
+              <h4 className="font-medium text-[var(--ae-text-primary)]">Panel host</h4>
+              <ul className="text-sm text-[var(--ae-text-secondary)] space-y-1">
                 <li>• Single Go binary (aelion-panel) with PostgreSQL</li>
                 <li>• 1 CPU / 512MB RAM minimum</li>
                 <li>• HTTPS reverse proxy in production</li>
               </ul>
             </div>
             <div className="space-y-2">
-              <h4 className="font-medium text-foreground">Web UI</h4>
-              <ul className="text-sm text-muted-foreground space-y-1">
+              <h4 className="font-medium text-[var(--ae-text-primary)]">Web UI</h4>
+              <ul className="text-sm text-[var(--ae-text-secondary)] space-y-1">
                 <li>• Embedded static export served by aelion-panel</li>
                 <li>• Modern desktop or mobile browser</li>
                 <li>• No separate Node.js runtime required</li>
               </ul>
             </div>
             <div className="space-y-2">
-              <h4 className="font-medium text-foreground">Daemon (per node)</h4>
-              <ul className="text-sm text-muted-foreground space-y-1">
+              <h4 className="font-medium text-[var(--ae-text-primary)]">Daemon (per node)</h4>
+              <ul className="text-sm text-[var(--ae-text-secondary)] space-y-1">
                 <li>• Linux recommended</li>
                 <li>• Java 17+ for Minecraft</li>
                 <li>• RAM/disk for your game servers</li>
               </ul>
             </div>
           </div>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Project Info Card */}
-      <Card className="border-border bg-card">
-        <CardHeader>
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-muted">
-                <Code2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+              <div className="p-2 rounded-lg bg-[var(--ae-bg-elevated)]">
+                <Code2 strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" />
               </div>
               <div>
-                <CardTitle className="text-foreground">About {PROJECT_INFO.name}</CardTitle>
-                <CardDescription>Project information and credits</CardDescription>
+                <DocsCardTitle className="text-[var(--ae-text-primary)]">About {PROJECT_INFO.name}</DocsCardTitle>
+                <DocsCardDescription>Project information and credits</DocsCardDescription>
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <Badge className="bg-muted text-foreground/90 border-border">
+              <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] border-[var(--ae-border-subtle)]">
                 v{PROJECT_INFO.version}
-              </Badge>
-              <Badge className="bg-muted/60 text-muted-foreground border-border">
+              </Tag>
+              <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)] border-[var(--ae-border-subtle)]">
                 {PROJECT_INFO.versionLabel}
-              </Badge>
+              </Tag>
             </div>
           </div>
-        </CardHeader>
-        <CardContent className="space-y-6">
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-6">
           {/* Version Info */}
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-            <div className="p-4 rounded-lg bg-muted/50 border border-border/60">
-              <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Version</p>
-              <p className="text-lg font-semibold text-foreground">{PROJECT_INFO.version}</p>
-              <p className="text-xs text-muted-foreground">{PROJECT_INFO.versionLabel} Release</p>
+            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
+              <p className="text-xs text-[var(--ae-text-secondary)] font-medium mb-1">Version</p>
+              <p className="text-lg font-semibold text-[var(--ae-text-primary)]">{PROJECT_INFO.version}</p>
+              <p className="text-xs text-[var(--ae-text-secondary)]">{PROJECT_INFO.versionLabel} Release</p>
             </div>
-            <div className="p-4 rounded-lg bg-muted/50 border border-border/60">
-              <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">License</p>
-              <p className="text-lg font-semibold text-foreground">{PROJECT_INFO.license}</p>
-              <p className="text-xs text-muted-foreground">GNU AGPL-3.0</p>
+            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
+              <p className="text-xs text-[var(--ae-text-secondary)] font-medium mb-1">License</p>
+              <p className="text-lg font-semibold text-[var(--ae-text-primary)]">{PROJECT_INFO.license}</p>
+              <p className="text-xs text-[var(--ae-text-secondary)]">GNU AGPL-3.0</p>
             </div>
-            <div className="p-4 rounded-lg bg-muted/50 border border-border/60">
-              <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Platforms</p>
-              <p className="text-lg font-semibold text-foreground">Cross-Platform</p>
-              <p className="text-xs text-muted-foreground">Linux and Windows</p>
+            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
+              <p className="text-xs text-[var(--ae-text-secondary)] font-medium mb-1">Platforms</p>
+              <p className="text-lg font-semibold text-[var(--ae-text-primary)]">Cross-Platform</p>
+              <p className="text-xs text-[var(--ae-text-secondary)]">Linux and Windows</p>
             </div>
-            <div className="p-4 rounded-lg bg-muted/50 border border-border/60">
-              <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Database</p>
-              <p className="text-lg font-semibold text-foreground">PostgreSQL</p>
-              <p className="text-xs text-muted-foreground">Required for panel</p>
+            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
+              <p className="text-xs text-[var(--ae-text-secondary)] font-medium mb-1">Database</p>
+              <p className="text-lg font-semibold text-[var(--ae-text-primary)]">PostgreSQL</p>
+              <p className="text-xs text-[var(--ae-text-secondary)]">Required for panel</p>
             </div>
           </div>
 
           {/* Developer Info */}
-          <div className="p-4 rounded-lg bg-muted/50 border border-border/60">
+          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
-                <div className="h-12 w-12 rounded-full bg-primary flex items-center justify-center">
-                  <span className="text-primary-foreground font-bold text-lg">V</span>
+                <div className="h-12 w-12 rounded-full bg-[var(--ae-action-primary-bg)] flex items-center justify-center">
+                  <span className="text-[var(--ae-action-primary-fg)] font-medium text-lg">V</span>
                 </div>
                 <div>
-                  <p className="font-semibold text-foreground">{PROJECT_INFO.developer.name}</p>
-                  <p className="text-sm text-muted-foreground">Project Developer</p>
+                  <p className="font-semibold text-[var(--ae-text-primary)]">{PROJECT_INFO.developer.name}</p>
+                  <p className="text-sm text-[var(--ae-text-secondary)]">Project Developer</p>
                 </div>
               </div>
               <a
                 href={PROJECT_INFO.developer.website}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="p-2 rounded-lg hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
+                className="p-2 rounded-lg hover:bg-[var(--ae-bg-hover)] transition-[color,background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]"
               >
-                <ExternalLink className="h-5 w-5" />
+                <ExternalLink strokeWidth={1.5} className="h-5 w-5" />
               </a>
             </div>
           </div>
 
           {/* Copyright */}
-          <div className="text-center pt-4 border-t border-border/60">
-            <p className="text-sm text-muted-foreground flex items-center justify-center gap-1">
-              Made with <Heart className="h-4 w-4 text-muted-foreground" /> by {PROJECT_INFO.developer.name}
+          <div className="text-center pt-4 border-t border-[var(--ae-border-subtle)]">
+            <p className="text-sm text-[var(--ae-text-secondary)] flex items-center justify-center gap-1">
+              Made with <Heart strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-secondary)]" /> by {PROJECT_INFO.developer.name}
             </p>
-            <p className="text-xs text-muted-foreground mt-1">
+            <p className="text-xs text-[var(--ae-text-secondary)] mt-1">
               {LEGAL_INFO.getCopyrightNotice()}
             </p>
-            <p className="text-xs text-muted-foreground mt-1">
+            <p className="text-xs text-[var(--ae-text-secondary)] mt-1">
               A product of {PROJECT_INFO.company.name}
             </p>
           </div>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
     </div>
   )
 }

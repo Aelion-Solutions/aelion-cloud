@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 import { IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google'
-import '@/styles/index.scss'
 import '@/ui/tokens.css'
 import '@/ui/vantage.css'
 import './globals.css'

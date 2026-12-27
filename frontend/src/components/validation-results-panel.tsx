@@ -1,11 +1,6 @@
 'use client'
 
-import { ScrollArea } from '@/components/ui/scroll-area'
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible'
+import * as CollapsiblePrimitive from '@radix-ui/react-collapsible'
 import { StatusMark, Tag } from '@/ui'
 import { AlertCircle, AlertTriangle, ChevronDown, ShieldCheck } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -28,11 +23,11 @@ export function ValidationResultsPanel({
   if (!hasErrors && !hasWarnings) return null
 
   return (
-    <Collapsible
+    <CollapsiblePrimitive.Root
       defaultOpen={hasErrors}
       className={cn('border-t border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]', className)}
     >
-      <CollapsibleTrigger className="flex w-full items-center justify-between px-4 py-2 text-[0.8125rem] font-medium text-[var(--ae-text-primary)] transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]">
+      <CollapsiblePrimitive.Trigger className="flex w-full items-center justify-between px-4 py-2 text-[0.8125rem] font-medium text-[var(--ae-text-primary)] transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-hover)]">
         <div className="flex items-center gap-2">
           <ShieldCheck
             size={15}
@@ -62,11 +57,11 @@ export function ValidationResultsPanel({
           className="text-[var(--ae-text-muted)] transition-[transform] duration-[var(--ae-duration-base)] ease-[var(--ae-ease)] [[data-state=open]>&]:rotate-180"
           aria-hidden="true"
         />
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <ScrollArea
+      </CollapsiblePrimitive.Trigger>
+      <CollapsiblePrimitive.Content>
+        <div
           className={cn(
-            'border-t border-[var(--ae-border-subtle)]',
+            'overflow-y-auto border-t border-[var(--ae-border-subtle)]',
             isFullscreen ? 'max-h-[200px]' : 'max-h-[150px]',
           )}
         >
@@ -119,8 +114,8 @@ export function ValidationResultsPanel({
               </div>
             ))}
           </div>
-        </ScrollArea>
-      </CollapsibleContent>
-    </Collapsible>
+        </div>
+      </CollapsiblePrimitive.Content>
+    </CollapsiblePrimitive.Root>
   )
 }

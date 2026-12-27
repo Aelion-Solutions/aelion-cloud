@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react'
 import {
+  ActionButton,
+  InlineNotice,
   InputOTP,
   InputOTPGroup,
   InputOTPSeparator,
   InputOTPSlot,
-} from '@/components/ui/input-otp'
-import { ActionButton, InlineNotice, VantageModal } from '@/ui'
+  VantageModal,
+} from '@/ui'
 import { Shield, KeyRound } from 'lucide-react'
 import { REGEXP_ONLY_DIGITS, REGEXP_ONLY_DIGITS_AND_CHARS } from 'input-otp'
 

@@ -539,7 +539,7 @@ describe('Final tail coverage lift (dialogs, plugins, groups, account, roles)', 
     const deleteBtn = rowBtns.find((b) => b.getAttribute('aria-label') === 'Delete Operator')
     if (deleteBtn) {
       fireEvent.click(deleteBtn)
-      const delDlg = await screen.findByRole('dialog')
+      const delDlg = await screen.findByRole('alertdialog')
       fireEvent.click(within(delDlg).getByRole('button', { name: /^Delete/i }))
       await waitFor(() => expect(toastMocks.error).toHaveBeenCalledWith('Failed to delete role'))
       fireEvent.keyDown(delDlg, { key: 'Escape' })

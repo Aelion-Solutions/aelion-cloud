@@ -1,11 +1,10 @@
 'use client'
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
+import { DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle } from '@/components/docs'
+import { ActionButton, Tag } from '@/ui'
 import { LEGAL_INFO, CREDITS_INFO } from '@/lib/constants'
 import { ScrollText, ArrowLeft, ExternalLink, Package } from 'lucide-react'
 import Link from 'next/link'
-import { Button } from '@/components/ui/button'
 
 // Third-party licenses used in the project
 const licenses = [
@@ -101,129 +100,129 @@ export default function LicensesPage() {
       {/* Header */}
       <div>
         <Link href="/docs/legal">
-          <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground mb-4 -ml-2">
-            <ArrowLeft className="h-4 w-4 mr-1" />
+          <ActionButton variant="ghost" size="sm" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] mb-4 -ml-2">
+            <ArrowLeft strokeWidth={1.5} className="h-4 w-4 mr-1" />
             Back to Legal
-          </Button>
+          </ActionButton>
         </Link>
         <div className="flex items-center gap-3 mb-2">
-          <ScrollText className="h-8 w-8 text-amber-600 dark:text-amber-400" />
-          <h1 className="text-3xl font-bold text-foreground">Open Source Licenses</h1>
+          <ScrollText strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-status-warn)]" />
+          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Open Source Licenses</h1>
         </div>
-        <p className="text-muted-foreground">
+        <p className="text-[var(--ae-text-secondary)]">
           Third-party software and open source licenses used in {LEGAL_INFO.productName}.
         </p>
       </div>
 
       {/* Acknowledgment */}
-      <Card className="border-border bg-card">
-        <CardHeader>
-          <CardTitle className="text-foreground">Acknowledgments</CardTitle>
-          <CardDescription>
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
+          <DocsCardTitle className="text-[var(--ae-text-primary)]">Acknowledgments</DocsCardTitle>
+          <DocsCardDescription>
             {LEGAL_INFO.productName} is built upon the work of many talented open source developers and projects.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <p className="text-foreground/90 text-sm">
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent>
+          <p className="text-[var(--ae-text-primary)] text-sm">
             We are grateful to the open source community for providing the tools and libraries that make this software possible. Below is a list of the major third-party dependencies used in this project, along with their respective licenses.
           </p>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Technology Stack */}
-      <Card className="border-border bg-card">
-        <CardHeader>
-          <CardTitle className="text-foreground flex items-center gap-2">
-            <Package className="h-5 w-5" />
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
+          <DocsCardTitle className="text-[var(--ae-text-primary)] flex items-center gap-2">
+            <Package strokeWidth={1.5} className="h-5 w-5" />
             Technology Stack
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
+          </DocsCardTitle>
+        </DocsCardHeader>
+        <DocsCardContent>
           <div className="flex flex-wrap gap-2">
             {CREDITS_INFO.technologies.map((tech) => (
-              <Badge key={tech} variant="secondary" className="text-sm">
+              <Tag key={tech} tone="neutral" className="text-sm">
                 {tech}
-              </Badge>
+              </Tag>
             ))}
           </div>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Licenses List */}
       <div className="space-y-4">
-        <h2 className="text-xl font-semibold text-foreground">Third-Party Licenses</h2>
+        <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">Third-Party Licenses</h2>
         <div className="grid gap-3">
           {licenses.map((lib) => (
-            <Card key={lib.name} className="border-border bg-muted/30">
-              <CardContent className="py-4">
+            <DocsCard key={lib.name} className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)]">
+              <DocsCardContent className="py-4">
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
-                      <h3 className="font-medium text-foreground">{lib.name}</h3>
-                      <Badge variant="outline" className="text-xs">
+                      <h3 className="font-medium text-[var(--ae-text-primary)]">{lib.name}</h3>
+                      <Tag tone="neutral" className="text-xs">
                         {lib.license}
-                      </Badge>
+                      </Tag>
                     </div>
-                    <p className="text-sm text-muted-foreground truncate">{lib.description}</p>
+                    <p className="text-sm text-[var(--ae-text-secondary)] truncate">{lib.description}</p>
                   </div>
                   <a
                     href={lib.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-muted-foreground hover:text-foreground transition-colors shrink-0"
+                    className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] transition-[color,background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] shrink-0"
                     title="View license"
                   >
-                    <ExternalLink className="h-4 w-4" />
+                    <ExternalLink strokeWidth={1.5} className="h-4 w-4" />
                   </a>
                 </div>
-              </CardContent>
-            </Card>
+              </DocsCardContent>
+            </DocsCard>
           ))}
         </div>
       </div>
 
       {/* License Notice */}
-      <Card className="border-border bg-card">
-        <CardHeader>
-          <CardTitle className="text-foreground">License Compliance</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-foreground/90 text-sm">
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
+          <DocsCardTitle className="text-[var(--ae-text-primary)]">License Compliance</DocsCardTitle>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <p className="text-[var(--ae-text-primary)] text-sm">
             All third-party software included in {LEGAL_INFO.productName} is used in compliance with their respective licenses. The licenses listed above (MIT, Apache-2.0, ISC) are permissive open source licenses that allow for commercial use, modification, and distribution.
           </p>
-          <p className="text-foreground/90 text-sm">
+          <p className="text-[var(--ae-text-primary)] text-sm">
             If you believe any license terms have been violated or if you have questions about the use of any third-party software in this project, please contact us at{' '}
-            <a href={LEGAL_INFO.company.website} target="_blank" rel="noopener noreferrer" className="text-foreground/90 underline-offset-2 hover:text-foreground hover:underline">
+            <a href={LEGAL_INFO.company.website} target="_blank" rel="noopener noreferrer" className="text-[var(--ae-text-primary)] underline-offset-2 hover:text-[var(--ae-text-primary)] hover:underline">
               {LEGAL_INFO.company.website}
             </a>.
           </p>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Our License */}
-      <Card className="bg-muted/60 border-border">
-        <CardHeader>
-          <CardTitle className="text-foreground">{LEGAL_INFO.productName} License</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+        <DocsCardHeader>
+          <DocsCardTitle className="text-[var(--ae-text-primary)]">{LEGAL_INFO.productName} License</DocsCardTitle>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
           <div className="flex items-center gap-2">
-            <Badge className="bg-muted text-amber-600 dark:text-amber-400 border-border">
+            <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-status-warn)] border-[var(--ae-border-subtle)]">
               {LEGAL_INFO.license.type}
-            </Badge>
-            <span className="text-muted-foreground text-sm">{LEGAL_INFO.license.fullText}</span>
+            </Tag>
+            <span className="text-[var(--ae-text-secondary)] text-sm">{LEGAL_INFO.license.fullText}</span>
           </div>
-          <p className="text-foreground/90 text-sm">
+          <p className="text-[var(--ae-text-primary)] text-sm">
             {LEGAL_INFO.disclaimer}
           </p>
-          <p className="text-muted-foreground text-sm italic">
+          <p className="text-[var(--ae-text-secondary)] text-sm italic">
             {LEGAL_INFO.trademarkNotice}
           </p>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
       {/* Copyright */}
-      <div className="text-center pt-4 border-t border-border">
-        <p className="text-sm text-muted-foreground">
+      <div className="text-center pt-4 border-t border-[var(--ae-border-subtle)]">
+        <p className="text-sm text-[var(--ae-text-secondary)]">
           {LEGAL_INFO.getCopyrightNotice()}
         </p>
       </div>

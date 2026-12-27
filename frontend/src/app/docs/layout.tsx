@@ -3,42 +3,53 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Button } from '@/components/ui/button'
+import { AelionLogo } from '@/components/aelion-logo'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { useAuthStore } from '@/stores/auth'
 import { CREDITS_INFO } from '@/lib/constants'
 import { CopyrightFooter } from '@/components/copyright-footer'
+import {
+  ActionButton,
+  ContextRail,
+  HorizonBar,
+  Keycap,
+  Sightline,
+  Tag,
+  VantageDeck,
+  type ContextRailSection,
+  type HorizonNavItem,
+} from '@/ui'
 import { searchDocs } from './docs-search-index'
 import {
+  Activity,
   BookOpen,
-  Server,
-  Shield,
-  Settings,
-  Globe,
-  Users,
-  Palette,
-  Wrench,
-  HelpCircle,
-  Menu,
-  X,
+  ChevronLeft,
   Cpu,
+  FileText,
+  Gauge,
+  Globe,
+  HardDrive,
+  HelpCircle,
+  Network,
   Package,
+  Palette,
   Puzzle,
   Scale,
-  FileText,
-  ChevronLeft,
-  HardDrive,
-  Gauge,
-  Network,
   Search,
-  Activity,
+  Server,
+  Settings,
+  Shield,
+  Users,
+  Wrench,
+  X,
+  type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface NavItem {
   title: string
   href: string
-  icon: React.ElementType
+  icon: LucideIcon
   children?: { title: string; href: string }[]
 }
 
@@ -90,34 +101,6 @@ const navigation: NavItem[] = [
     ],
   },
   {
-    title: 'Hypervisors (Planned)',
-    href: '/docs/hypervisors',
-    icon: Cpu,
-    children: [
-      { title: 'Overview (Planned)', href: '/docs/hypervisors' },
-      { title: 'Planned Hypervisors', href: '/docs/hypervisors/supported' },
-      { title: 'Proxmox VE', href: '/docs/hypervisors/proxmox' },
-      { title: 'VMware ESXi', href: '/docs/hypervisors/vmware' },
-      { title: 'KVM/QEMU', href: '/docs/hypervisors/kvm' },
-      { title: 'Docker', href: '/docs/hypervisors/docker' },
-    ],
-  },
-  {
-    title: 'Users & Permissions',
-    href: '/docs/users',
-    icon: Users,
-  },
-  {
-    title: 'Security',
-    href: '/docs/security',
-    icon: Shield,
-  },
-  {
-    title: 'Customization',
-    href: '/docs/customization',
-    icon: Palette,
-  },
-  {
     title: 'Deployment',
     href: '/docs/deployment',
     icon: Package,
@@ -129,49 +112,36 @@ const navigation: NavItem[] = [
     ],
   },
   {
-    title: 'Minecraft Plugins',
-    href: '/docs/plugins',
-    icon: Puzzle,
+    title: 'Operations & Platform',
+    href: '/docs/users',
+    icon: Shield,
+    children: [
+      { title: 'Users & Permissions', href: '/docs/users' },
+      { title: 'Security', href: '/docs/security' },
+      { title: 'Customization', href: '/docs/customization' },
+      { title: 'Minecraft Plugins', href: '/docs/plugins' },
+      { title: 'API Reference', href: '/docs/api' },
+      { title: 'Snapshots & Recovery', href: '/docs/backups' },
+      { title: 'Performance Tuning', href: '/docs/performance' },
+      { title: 'Networking Guide', href: '/docs/networking' },
+      { title: 'Auto-Scaling', href: '/docs/auto-scaling' },
+      { title: 'Observability & Cron', href: '/docs/observability' },
+      { title: 'Troubleshooting', href: '/docs/troubleshooting' },
+      { title: 'FAQ', href: '/docs/faq' },
+    ],
   },
   {
-    title: 'API Reference',
-    href: '/docs/api',
-    icon: FileText,
-  },
-  {
-    title: 'Snapshots & Recovery',
-    href: '/docs/backups',
-    icon: HardDrive,
-  },
-  {
-    title: 'Performance Tuning',
-    href: '/docs/performance',
-    icon: Gauge,
-  },
-  {
-    title: 'Networking Guide',
-    href: '/docs/networking',
-    icon: Network,
-  },
-  {
-    title: 'Auto-Scaling',
-    href: '/docs/auto-scaling',
-    icon: Scale,
-  },
-  {
-    title: 'Observability & Cron',
-    href: '/docs/observability',
-    icon: Activity,
-  },
-  {
-    title: 'Troubleshooting',
-    href: '/docs/troubleshooting',
-    icon: Wrench,
-  },
-  {
-    title: 'FAQ',
-    href: '/docs/faq',
-    icon: HelpCircle,
+    title: 'Hypervisors (Planned)',
+    href: '/docs/hypervisors',
+    icon: Cpu,
+    children: [
+      { title: 'Overview (Planned)', href: '/docs/hypervisors' },
+      { title: 'Planned Hypervisors', href: '/docs/hypervisors/supported' },
+      { title: 'Proxmox VE', href: '/docs/hypervisors/proxmox' },
+      { title: 'VMware ESXi', href: '/docs/hypervisors/vmware' },
+      { title: 'KVM/QEMU', href: '/docs/hypervisors/kvm' },
+      { title: 'Docker', href: '/docs/hypervisors/docker' },
+    ],
   },
   {
     title: 'Legal',
@@ -186,6 +156,21 @@ const navigation: NavItem[] = [
   },
 ]
 
+const ICON_BY_HREF: Record<string, LucideIcon> = {
+  '/docs/users': Users,
+  '/docs/security': Shield,
+  '/docs/customization': Palette,
+  '/docs/plugins': Puzzle,
+  '/docs/api': FileText,
+  '/docs/backups': HardDrive,
+  '/docs/performance': Gauge,
+  '/docs/networking': Network,
+  '/docs/auto-scaling': Scale,
+  '/docs/observability': Activity,
+  '/docs/troubleshooting': Wrench,
+  '/docs/faq': HelpCircle,
+}
+
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false
@@ -199,202 +184,159 @@ function isEditableElement(target: EventTarget | null): boolean {
   )
 }
 
-// Sidebar component - extracted to avoid re-creation during render
-interface DocsSidebarProps {
-  pathname: string | null
-  isAuthenticated: boolean
-  onLinkClick: () => void
-  searchQuery: string
-  onSearchChange: (value: string) => void
-  searchInputRef: React.RefObject<HTMLInputElement | null>
+interface DocsSearchBoxProps {
+  query: string
+  onChange: (value: string) => void
+  inputRef?: React.RefObject<HTMLInputElement | null>
 }
 
-function DocsSidebar({
-  pathname,
-  isAuthenticated,
-  onLinkClick,
-  searchQuery,
-  onSearchChange,
-  searchInputRef,
-}: DocsSidebarProps) {
-  const isActive = (href: string) => {
-    if (href === '/docs') return pathname === '/docs'
-    return pathname?.startsWith(href)
-  }
+function DocsSearchBox({ query, onChange, inputRef }: DocsSearchBoxProps) {
+  const handleClear = useCallback(() => {
+    onChange('')
+    inputRef?.current?.focus()
+  }, [onChange, inputRef])
 
-  const trimmedQuery = searchQuery.trim()
-  const isSearching = trimmedQuery.length > 0
-  const searchResults = useMemo(
-    () => (isSearching ? searchDocs(trimmedQuery) : []),
-    [isSearching, trimmedQuery],
-  )
-
-  const handleClearSearch = useCallback(() => {
-    onSearchChange('')
-    searchInputRef.current?.focus()
-  }, [onSearchChange, searchInputRef])
-
-  const handleSearchKeyDown = useCallback(
+  const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLInputElement>) => {
-      if (event.key === 'Escape' && searchQuery.length > 0) {
+      if (event.key === 'Escape' && query.length > 0) {
         event.preventDefault()
         event.stopPropagation()
-        onSearchChange('')
+        onChange('')
       }
     },
-    [onSearchChange, searchQuery.length],
+    [onChange, query.length],
   )
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="docs-sidebar-header">
-        <Link href="/docs" className="docs-sidebar-brand">
-          <BookOpen aria-hidden />
-          <span>Docs</span>
-        </Link>
-        <div className="docs-sidebar-header-actions">
-          <ThemeToggle />
-          <Link
-            href={isAuthenticated ? '/dashboard' : '/login'}
-            className="docs-sidebar-action"
-          >
-            <ChevronLeft className="h-3 w-3" aria-hidden />
-            {isAuthenticated ? 'Dashboard' : 'Login'}
-          </Link>
-        </div>
-      </div>
-
-      <div className="docs-search">
-        <div className="docs-search__input-wrap">
-          <Search className="docs-search__icon" aria-hidden />
-          <input
-            ref={searchInputRef}
-            type="text"
-            role="searchbox"
-            value={searchQuery}
-            onChange={(event) => onSearchChange(event.target.value)}
-            onKeyDown={handleSearchKeyDown}
-            placeholder="Search docs..."
-            aria-label="Search documentation"
-            className="docs-search__input"
-          />
-          {searchQuery.length > 0 ? (
-            <button
-              type="button"
-              onClick={handleClearSearch}
-              aria-label="Clear search"
-              className="docs-search__clear"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden />
-            </button>
-          ) : (
-            <kbd className="docs-search__kbd" aria-hidden="true">
-              /
-            </kbd>
-          )}
-        </div>
-      </div>
-
-      <div className="docs-sidebar-nav-scroll scrollbar-thin">
-        {isSearching ? (
-          <div className="docs-search__results" aria-live="polite">
-            {searchResults.length > 0 ? (
-              <>
-                <div className="docs-search__meta">
-                  {searchResults.length} {searchResults.length === 1 ? 'result' : 'results'}
-                </div>
-                <ul className="docs-search__list" aria-label="Search results">
-                  {searchResults.map((entry) => (
-                    <li key={entry.href}>
-                      <Link
-                        href={entry.href}
-                        data-active={pathname === entry.href ? 'true' : undefined}
-                        className="docs-search__item"
-                        onClick={onLinkClick}
-                      >
-                        <div className="docs-search__item-head">
-                          <span className="docs-search__item-title">{entry.title}</span>
-                          <span className="docs-search__badge">{entry.section}</span>
-                        </div>
-                        <span className="docs-search__item-desc">{entry.description}</span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <div className="docs-search__empty">
-                <Search className="h-5 w-5" aria-hidden />
-                <p className="docs-search__empty-title">
-                  No docs found for &ldquo;{trimmedQuery}&rdquo;
-                </p>
-                <p className="docs-search__empty-hint">
-                  Try keywords like &ldquo;docker&rdquo;, &ldquo;daemon&rdquo;, &ldquo;api&rdquo;, or &ldquo;setup&rdquo;.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleClearSearch}
-                  className="docs-search__empty-reset"
-                >
-                  Reset search
-                </button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <nav className="docs-sidebar-nav" aria-label="Documentation">
-            {navigation.map((item) => (
-              <div key={item.href} className="docs-nav-group">
-                <Link
-                  href={item.href}
-                  data-active={isActive(item.href) && !item.children ? 'true' : undefined}
-                  className="docs-nav-item"
-                  onClick={onLinkClick}
-                >
-                  <item.icon aria-hidden />
-                  <span className="min-w-0 truncate">{item.title}</span>
-                </Link>
-                {item.children && (
-                  <div className="docs-nav-children">
-                    {item.children.map((child) => (
-                      <Link
-                        key={child.href}
-                        href={child.href}
-                        data-active={pathname === child.href ? 'true' : undefined}
-                        className="docs-nav-child"
-                        onClick={onLinkClick}
-                      >
-                        {child.title}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </nav>
+    <div className="relative flex items-center">
+      <Search
+        size={14}
+        strokeWidth={1.5}
+        aria-hidden="true"
+        className="pointer-events-none absolute left-2.5 text-[var(--ae-text-muted)]"
+      />
+      <input
+        ref={inputRef}
+        type="text"
+        role="searchbox"
+        value={query}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={handleKeyDown}
+        placeholder="Search docs"
+        aria-label="Search documentation"
+        className={cn(
+          'h-8 w-full rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-surface)] pl-8 pr-8 text-[0.8125rem] text-[var(--ae-text-primary)] placeholder:text-[var(--ae-text-placeholder)]',
+          'transition-[border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+          'hover:border-[var(--ae-border-control-hover)]',
         )}
-      </div>
+      />
+      {query.length > 0 ? (
+        <button
+          type="button"
+          onClick={handleClear}
+          aria-label="Clear search"
+          className="absolute right-1.5 inline-flex h-5 w-5 items-center justify-center rounded-[var(--ae-radius-xs)] text-[var(--ae-text-muted)] transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-elevated)] hover:text-[var(--ae-text-primary)]"
+        >
+          <X size={13} strokeWidth={1.5} aria-hidden="true" />
+        </button>
+      ) : (
+        <span className="pointer-events-none absolute right-2">
+          <Keycap>/</Keycap>
+        </span>
+      )}
+    </div>
+  )
+}
 
-      <div className="docs-sidebar-footer">
-        <p>Author: {CREDITS_INFO.developer.name}</p>
-        <CopyrightFooter variant="inline" showInfoButton className="text-muted-foreground text-xs" />
+interface DocsSearchResultsProps {
+  query: string
+  pathname: string | null
+  onReset: () => void
+  onSelect: () => void
+}
+
+function DocsSearchResults({
+  query,
+  pathname,
+  onReset,
+  onSelect,
+}: DocsSearchResultsProps) {
+  const trimmed = query.trim()
+  const results = useMemo(() => searchDocs(trimmed), [trimmed])
+
+  if (results.length === 0) {
+    return (
+      <div className="flex flex-col items-center gap-2 px-3 py-6 text-center text-[var(--ae-text-muted)]" aria-live="polite">
+        <Search size={18} strokeWidth={1.5} aria-hidden="true" />
+        <p className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]">
+          No docs found for &ldquo;{trimmed}&rdquo;
+        </p>
+        <p className="text-[0.75rem] leading-snug text-[var(--ae-text-secondary)]">
+          Try keywords like docker, daemon, api, or setup
+        </p>
+        <ActionButton variant="outline" size="sm" onClick={onReset}>
+          Reset search
+        </ActionButton>
       </div>
+    )
+  }
+
+  return (
+    <div className="space-y-2" aria-live="polite">
+      <p className="px-2 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+        {results.length} {results.length === 1 ? 'result' : 'results'}
+      </p>
+      <ul className="space-y-1" aria-label="Search results">
+        {results.map((entry) => {
+          const active = pathname === entry.href
+          return (
+            <li key={entry.href}>
+              <Link
+                href={entry.href}
+                data-active={active ? 'true' : undefined}
+                aria-current={active ? 'page' : undefined}
+                onClick={onSelect}
+                className={cn(
+                  'ae-status-row relative flex flex-col gap-1 rounded-[var(--ae-radius-sm)] border py-2 pr-2.5 text-left',
+                  'transition-[background-color,border-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                  active
+                    ? 'border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] pl-5 text-[var(--ae-text-primary)] shadow-xs'
+                    : 'border-transparent pl-2.5 text-[var(--ae-text-primary)] hover:border-[var(--ae-border-subtle)] hover:bg-[var(--ae-bg-hover)]',
+                )}
+              >
+                {active ? <Sightline orientation="status-line" tone="accent" /> : null}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[0.8125rem] font-medium">{entry.title}</span>
+                  <Tag tone="neutral" className="shrink-0">
+                    {entry.section}
+                  </Tag>
+                </div>
+                <span className="line-clamp-2 text-[0.75rem] leading-snug text-[var(--ae-text-secondary)]">
+                  {entry.description}
+                </span>
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
     </div>
   )
 }
 
 export default function DocsLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const searchInputRef = useRef<HTMLInputElement | null>(null)
-
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
+
+  const trimmedQuery = searchQuery.trim()
+  const isSearching = trimmedQuery.length > 0
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && sidebarOpen) {
-        setSidebarOpen(false)
+      if (event.key === 'Escape' && drawerOpen) {
+        setDrawerOpen(false)
         return
       }
       if (
@@ -412,74 +354,254 @@ export default function DocsLayout({ children }: { children: React.ReactNode }) 
     return () => {
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [sidebarOpen])
+  }, [drawerOpen])
 
-  // Callback for sidebar link clicks
-  const handleSidebarLinkClick = useCallback(() => {
-    setSidebarOpen(false)
+  const closeDrawer = useCallback(() => {
+    setDrawerOpen(false)
   }, [])
 
-  return (
-    <div className="docs-shell">
-      <header className="docs-mobile-bar">
-        <Button
-          variant="outline"
-          size="icon"
-          onClick={() => setSidebarOpen((open) => !open)}
-          className="h-9 w-9 border-border bg-card text-foreground"
-          aria-label="Toggle documentation menu"
-          aria-expanded={sidebarOpen}
-          aria-controls="docs-sidebar-drawer"
-        >
-          {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-        </Button>
-        <Link href="/docs" className="docs-sidebar-brand">
-          <BookOpen aria-hidden />
-          <span className="truncate">Documentation</span>
-        </Link>
-        <div className="docs-sidebar-header-actions ml-auto">
-          <ThemeToggle />
-          <Link
-            href={isAuthenticated ? '/dashboard' : '/login'}
-            className="docs-sidebar-action"
-          >
-            <ChevronLeft className="h-3 w-3" aria-hidden />
-            {isAuthenticated ? 'Dashboard' : 'Login'}
-          </Link>
-        </div>
-      </header>
+  const resetSearch = useCallback(() => {
+    setSearchQuery('')
+    searchInputRef.current?.focus()
+  }, [])
 
-      {sidebarOpen && (
-        <button
-          type="button"
-          aria-label="Close documentation menu"
-          className="fixed inset-0 z-40 bg-black/50 lg:hidden border-0 p-0 cursor-default"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
+  const horizonItems = useMemo<HorizonNavItem[]>(() => {
+    const current = pathname ?? '/docs'
+    return [
+      {
+        id: 'overview',
+        label: 'Overview',
+        href: '/docs',
+        active:
+          current === '/docs' ||
+          current === '/docs/architecture' ||
+          current === '/docs/requirements' ||
+          current === '/docs/quick-start',
+      },
+      {
+        id: 'setup',
+        label: 'Setup',
+        href: '/docs/setup',
+        active: current.startsWith('/docs/setup'),
+      },
+      {
+        id: 'servers',
+        label: 'Servers',
+        href: '/docs/servers',
+        active: current.startsWith('/docs/servers'),
+      },
+      {
+        id: 'nodes',
+        label: 'Nodes',
+        href: '/docs/nodes',
+        active: current.startsWith('/docs/nodes'),
+      },
+      {
+        id: 'deployment',
+        label: 'Deployment',
+        href: '/docs/deployment',
+        active: current.startsWith('/docs/deployment'),
+      },
+      {
+        id: 'api',
+        label: 'API',
+        href: '/docs/api',
+        active: current.startsWith('/docs/api'),
+      },
+    ]
+  }, [pathname])
 
+  const railSections = useMemo<ContextRailSection[]>(() => {
+    return navigation.map((group) => ({
+      id: group.href,
+      title: group.title,
+      items: (group.children ?? [{ title: group.title, href: group.href }]).map((entry) => ({
+        id: entry.href,
+        label: entry.title,
+        href: entry.href,
+        icon: ICON_BY_HREF[entry.href] ?? group.icon,
+        active: pathname === entry.href,
+      })),
+    }))
+  }, [pathname])
+
+  const railFooter = (
+    <div className="flex flex-col items-center gap-1.5 text-center">
+      <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
+        Author: {CREDITS_INFO.developer.name}
+      </p>
+      <CopyrightFooter
+        variant="inline"
+        showInfoButton
+        className="text-[0.75rem] text-[var(--ae-text-muted)]"
+      />
+    </div>
+  )
+
+  const brandNode = (
+    <Link
+      href="/docs"
+      className="inline-flex items-center gap-2 text-[var(--ae-text-primary)]"
+    >
+      <AelionLogo size="sm" variant="icon" />
+      <span className="truncate text-[0.875rem] font-medium tracking-[-0.015em]">
+        Documentation
+      </span>
+    </Link>
+  )
+
+  const backHref = isAuthenticated ? '/dashboard' : '/login'
+  const backLabel = isAuthenticated ? 'Dashboard' : 'Login'
+
+  const mobileDrawer = drawerOpen ? (
+    <div data-slot="docs-mobile-drawer" className="fixed inset-0 z-40 lg:hidden">
+      <button
+        type="button"
+        aria-label="Close documentation menu"
+        onClick={closeDrawer}
+        className="fixed inset-0 border-0 bg-black/50 p-0 cursor-default"
+      />
       <aside
         id="docs-sidebar-drawer"
-        className={cn(
-          'docs-sidebar',
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
-        )}
+        aria-label="Documentation navigation"
+        className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col border-r border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] text-[var(--ae-text-primary)] shadow-xl"
       >
-        <DocsSidebar
-          pathname={pathname}
-          isAuthenticated={isAuthenticated}
-          onLinkClick={handleSidebarLinkClick}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          searchInputRef={searchInputRef}
-        />
-      </aside>
-
-      <main className="docs-main">
-        <div className="docs-article">
-          {children}
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--ae-border-subtle)] px-4">
+          <div className="flex items-center gap-2 text-[0.9375rem] font-medium">
+            <BookOpen size={16} strokeWidth={1.5} aria-hidden="true" className="text-[var(--ae-text-secondary)]" />
+            <span>Documentation</span>
+          </div>
+          <button
+            type="button"
+            aria-label="Close menu"
+            onClick={closeDrawer}
+            className="ae-hit-target inline-flex h-11 w-11 items-center justify-center rounded-[var(--ae-radius-sm)] text-[var(--ae-text-secondary)] hover:bg-[var(--ae-bg-elevated)] hover:text-[var(--ae-text-primary)]"
+          >
+            <X size={18} strokeWidth={1.5} aria-hidden="true" />
+          </button>
         </div>
-      </main>
+
+        <div className="shrink-0 border-b border-[var(--ae-border-subtle)] p-3">
+          <DocsSearchBox query={searchQuery} onChange={setSearchQuery} />
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+          {isSearching ? (
+            <DocsSearchResults
+              query={searchQuery}
+              pathname={pathname}
+              onReset={resetSearch}
+              onSelect={closeDrawer}
+            />
+          ) : (
+            <nav aria-label="Documentation sections" className="space-y-4">
+              {railSections.map((section) => (
+                <div key={section.id} className="space-y-0.5">
+                  {section.title ? (
+                    <p className="px-2.5 pb-1 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                      {section.title}
+                    </p>
+                  ) : null}
+                  {section.items.map((item) => {
+                    const Icon = item.icon
+                    return (
+                      <Link
+                        key={item.id}
+                        href={item.href ?? '/docs'}
+                        aria-current={item.active ? 'page' : undefined}
+                        data-active={item.active ? 'true' : undefined}
+                        onClick={closeDrawer}
+                        className={cn(
+                          'ae-status-row ae-hit-target relative flex min-h-11 items-center gap-2.5 rounded-[var(--ae-radius-sm)] border pr-2.5 text-[0.9375rem] font-medium',
+                          'transition-[background-color,color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                          item.active
+                            ? 'border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] pl-5 text-[var(--ae-text-primary)]'
+                            : 'border-transparent pl-2.5 text-[var(--ae-text-secondary)] hover:bg-[var(--ae-bg-elevated)] hover:text-[var(--ae-text-primary)]',
+                        )}
+                      >
+                        {item.active ? <Sightline orientation="status-line" tone="accent" /> : null}
+                        {Icon ? <Icon size={16} strokeWidth={1.5} aria-hidden="true" className="shrink-0" /> : null}
+                        <span className="truncate">{item.label}</span>
+                      </Link>
+                    )
+                  })}
+                </div>
+              ))}
+            </nav>
+          )}
+        </div>
+
+        <div className="shrink-0 space-y-2.5 border-t border-[var(--ae-border-subtle)] p-3">
+          <ThemeToggle variant="segmented" />
+          {railFooter}
+        </div>
+      </aside>
     </div>
+  ) : null
+
+  return (
+    <VantageDeck
+      horizonBar={
+        <HorizonBar
+          brand={brandNode}
+          items={horizonItems}
+          mobileMenuOpen={drawerOpen}
+          onMobileMenuToggle={() => setDrawerOpen((open) => !open)}
+          mobileMenuControlsId="docs-sidebar-drawer"
+          mobileMenuLabel="Toggle documentation menu"
+          accountSlot={
+            <div className="flex items-center gap-2">
+              <ThemeToggle />
+              <ActionButton variant="outline" size="sm" asChild>
+                <Link href={backHref}>
+                  <ChevronLeft size={14} strokeWidth={1.5} aria-hidden="true" />
+                  <span>{backLabel}</span>
+                </Link>
+              </ActionButton>
+            </div>
+          }
+          mobileActionsSlot={
+            <div className="flex items-center gap-1.5">
+              <ThemeToggle />
+              <ActionButton variant="outline" size="sm" asChild>
+                <Link href={backHref}>
+                  <ChevronLeft size={14} strokeWidth={1.5} aria-hidden="true" />
+                  <span>{backLabel}</span>
+                </Link>
+              </ActionButton>
+            </div>
+          }
+        />
+      }
+      mobileNavSheet={mobileDrawer}
+      contextRail={
+        drawerOpen ? null : (
+          <ContextRail
+            title="Documentation"
+            sections={railSections}
+            headerSlot={
+              <DocsSearchBox
+                query={searchQuery}
+                onChange={setSearchQuery}
+                inputRef={searchInputRef}
+              />
+            }
+            contentSlot={
+              isSearching ? (
+                <DocsSearchResults
+                  query={searchQuery}
+                  pathname={pathname}
+                  onReset={resetSearch}
+                  onSelect={closeDrawer}
+                />
+              ) : undefined
+            }
+            footer={railFooter}
+          />
+        )
+      }
+    >
+      <article className="mx-auto w-full max-w-[52rem] py-2 lg:py-4">{children}</article>
+    </VantageDeck>
   )
 }

@@ -1,7 +1,6 @@
+import { DocsAlert, DocsAlertDescription, DocsAlertTitle, DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle } from '@/components/docs'
+import { Tag } from '@/ui'
 import { Metadata } from 'next'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AlertCircle, CheckCircle2, Cpu, Database, HardDrive, Monitor, Server, Wifi } from 'lucide-react'
 
 export const metadata: Metadata = {
@@ -46,99 +45,99 @@ export default function RequirementsPage() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-3xl font-bold text-foreground mb-2">System Requirements</h1>
-        <p className="text-muted-foreground">
+        <h1 className="text-3xl font-medium text-[var(--ae-text-primary)] mb-2">System Requirements</h1>
+        <p className="text-[var(--ae-text-secondary)]">
           Platforms, software, and sizing for the alpha panel, backend, and daemon.
         </p>
       </div>
 
-      <Card className="border-border bg-card">
-        <CardHeader>
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
           <div className="flex items-center gap-3">
-            <Monitor className="h-6 w-6 text-muted-foreground" />
+            <Monitor strokeWidth={1.5} className="h-6 w-6 text-[var(--ae-text-secondary)]" />
             <div>
-              <CardTitle className="text-foreground">Supported platforms</CardTitle>
-              <CardDescription className="text-muted-foreground">
+              <DocsCardTitle className="text-[var(--ae-text-primary)]">Supported platforms</DocsCardTitle>
+              <DocsCardDescription className="text-[var(--ae-text-secondary)]">
                 What we target today. Alpha - Linux is the production path.
-              </CardDescription>
+              </DocsCardDescription>
             </div>
           </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border">
-                  <th className="text-left py-2 px-3 text-muted-foreground">Component</th>
-                  <th className="text-left py-2 px-3 text-muted-foreground">Linux</th>
-                  <th className="text-left py-2 px-3 text-muted-foreground">Windows</th>
-                  <th className="text-left py-2 px-3 text-muted-foreground">Needs</th>
+                <tr className="border-b border-[var(--ae-border-subtle)]">
+                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Component</th>
+                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Linux</th>
+                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Windows</th>
+                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Needs</th>
                 </tr>
               </thead>
               <tbody>
                 {platformMatrix.map((row) => (
-                  <tr key={row.component} className="border-b border-border/60 align-top">
-                    <td className="py-3 px-3 text-foreground font-medium">{row.component}</td>
-                    <td className="py-3 px-3 text-muted-foreground">{row.linux}</td>
-                    <td className="py-3 px-3 text-muted-foreground">{row.windows}</td>
-                    <td className="py-3 px-3 text-muted-foreground">{row.notes}</td>
+                  <tr key={row.component} className="border-b border-[var(--ae-border-subtle)] align-top">
+                    <td className="py-3 px-3 text-[var(--ae-text-primary)] font-medium">{row.component}</td>
+                    <td className="py-3 px-3 text-[var(--ae-text-secondary)]">{row.linux}</td>
+                    <td className="py-3 px-3 text-[var(--ae-text-secondary)]">{row.windows}</td>
+                    <td className="py-3 px-3 text-[var(--ae-text-secondary)]">{row.notes}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <Alert className="bg-muted/60 border-border">
-            <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-            <AlertTitle className="text-amber-600 dark:text-amber-400">Production guidance</AlertTitle>
-            <AlertDescription className="text-muted-foreground">
+          <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+            <AlertCircle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
+            <DocsAlertTitle className="text-[var(--ae-status-warn)]">Production guidance</DocsAlertTitle>
+            <DocsAlertDescription className="text-[var(--ae-text-secondary)]">
               Linux systemd is the production path for the panel and AEmon. Windows services are supported.
               macOS is not a supported host OS. Game-server capacity is dominated by Minecraft (Java) memory
               and CPU on each node, not by the Go daemon itself.
-            </AlertDescription>
-          </Alert>
-        </CardContent>
-      </Card>
+            </DocsAlertDescription>
+          </DocsAlert>
+        </DocsCardContent>
+      </DocsCard>
 
-      <Card className="border-border bg-card">
-        <CardHeader>
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
           <div className="flex items-center gap-3">
-            <Server className="h-6 w-6 text-muted-foreground" />
+            <Server strokeWidth={1.5} className="h-6 w-6 text-[var(--ae-text-secondary)]" />
             <div>
-              <CardTitle className="text-foreground">Panel host sizing</CardTitle>
-              <CardDescription className="text-muted-foreground">Frontend, backend, and database access</CardDescription>
+              <DocsCardTitle className="text-[var(--ae-text-primary)]">Panel host sizing</DocsCardTitle>
+              <DocsCardDescription className="text-[var(--ae-text-secondary)]">Frontend, backend, and database access</DocsCardDescription>
             </div>
           </div>
-        </CardHeader>
-        <CardContent>
+        </DocsCardHeader>
+        <DocsCardContent>
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="p-4 rounded-lg bg-muted/50 border border-border/60">
-              <Badge className="mb-3 bg-muted text-amber-600 dark:text-amber-400 border-border">Minimum</Badge>
-              <ul className="space-y-2 text-sm text-muted-foreground">
-                <li className="flex items-center gap-2"><Cpu className="h-4 w-4" /> 1 CPU core</li>
-                <li className="flex items-center gap-2"><HardDrive className="h-4 w-4" /> 512MB RAM for light development</li>
-                <li className="flex items-center gap-2"><Database className="h-4 w-4" /> PostgreSQL 14+</li>
-                <li className="flex items-center gap-2"><Wifi className="h-4 w-4" /> Stable network path to nodes</li>
+            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
+              <Tag className="mb-3 bg-[var(--ae-bg-elevated)] text-[var(--ae-status-warn)] border-[var(--ae-border-subtle)]">Minimum</Tag>
+              <ul className="space-y-2 text-sm text-[var(--ae-text-secondary)]">
+                <li className="flex items-center gap-2"><Cpu strokeWidth={1.5} className="h-4 w-4" /> 1 CPU core</li>
+                <li className="flex items-center gap-2"><HardDrive strokeWidth={1.5} className="h-4 w-4" /> 512MB RAM for light development</li>
+                <li className="flex items-center gap-2"><Database strokeWidth={1.5} className="h-4 w-4" /> PostgreSQL 14+</li>
+                <li className="flex items-center gap-2"><Wifi strokeWidth={1.5} className="h-4 w-4" /> Stable network path to nodes</li>
               </ul>
             </div>
-            <div className="p-4 rounded-lg bg-muted/50 border border-border">
-              <Badge className="mb-3 bg-muted text-emerald-600 dark:text-emerald-400 border-border">Recommended</Badge>
-              <ul className="space-y-2 text-sm text-muted-foreground">
-                <li className="flex items-center gap-2"><Cpu className="h-4 w-4" /> 2+ CPU cores</li>
-                <li className="flex items-center gap-2"><HardDrive className="h-4 w-4" /> 1GB+ RAM</li>
-                <li className="flex items-center gap-2"><Database className="h-4 w-4" /> Managed or backed-up PostgreSQL</li>
-                <li className="flex items-center gap-2"><Wifi className="h-4 w-4" /> HTTPS reverse proxy for production</li>
+            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
+              <Tag className="mb-3 bg-[var(--ae-bg-elevated)] text-[var(--ae-status-live)] border-[var(--ae-border-subtle)]">Recommended</Tag>
+              <ul className="space-y-2 text-sm text-[var(--ae-text-secondary)]">
+                <li className="flex items-center gap-2"><Cpu strokeWidth={1.5} className="h-4 w-4" /> 2+ CPU cores</li>
+                <li className="flex items-center gap-2"><HardDrive strokeWidth={1.5} className="h-4 w-4" /> 1GB+ RAM</li>
+                <li className="flex items-center gap-2"><Database strokeWidth={1.5} className="h-4 w-4" /> Managed or backed-up PostgreSQL</li>
+                <li className="flex items-center gap-2"><Wifi strokeWidth={1.5} className="h-4 w-4" /> HTTPS reverse proxy for production</li>
               </ul>
             </div>
           </div>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
-      <Card className="border-border bg-card">
-        <CardHeader>
-          <CardTitle className="text-foreground">Software requirements</CardTitle>
-          <CardDescription className="text-muted-foreground">Required and optional services</CardDescription>
-        </CardHeader>
-        <CardContent>
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
+          <DocsCardTitle className="text-[var(--ae-text-primary)]">Software requirements</DocsCardTitle>
+          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Required and optional services</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent>
           <div className="grid gap-4 md:grid-cols-2">
             {[
               { title: 'Node.js', value: '22+ required, 24+ recommended (panel)', required: true },
@@ -150,43 +149,43 @@ export default function RequirementsPage() {
               { title: 'MinIO / S3', value: 'Optional for offsite snapshot testing or storage work', required: false },
               { title: 'Docker', value: 'Optional for local dependencies and container deployment', required: false },
             ].map((item) => (
-              <div key={item.title} className="p-4 rounded-lg bg-muted/50 border border-border/60">
+              <div key={item.title} className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
                 <div className="flex items-center gap-2 mb-2">
-                  <CheckCircle2 className={item.required ? 'h-4 w-4 text-emerald-600 dark:text-emerald-400' : 'h-4 w-4 text-muted-foreground'} />
-                  <span className="font-medium text-foreground">{item.title}</span>
-                  <Badge variant="outline" className="text-xs">{item.required ? 'Required' : 'Optional'}</Badge>
+                  <CheckCircle2 strokeWidth={1.5} className={item.required ? 'h-4 w-4 text-[var(--ae-status-live)]' : 'h-4 w-4 text-[var(--ae-text-secondary)]'} />
+                  <span className="font-medium text-[var(--ae-text-primary)]">{item.title}</span>
+                  <Tag tone="neutral" className="text-xs">{item.required ? 'Required' : 'Optional'}</Tag>
                 </div>
-                <p className="text-sm text-muted-foreground">{item.value}</p>
+                <p className="text-sm text-[var(--ae-text-secondary)]">{item.value}</p>
               </div>
             ))}
           </div>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
 
-      <Alert className="bg-muted/60 border-border">
-        <AlertCircle className="h-4 w-4 text-foreground/90" />
-        <AlertTitle className="text-muted-foreground">Redis required</AlertTitle>
-        <AlertDescription className="text-muted-foreground">
+      <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+        <AlertCircle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-primary)]" />
+        <DocsAlertTitle className="text-[var(--ae-text-secondary)]">Redis required</DocsAlertTitle>
+        <DocsAlertDescription className="text-[var(--ae-text-secondary)]">
           Redis is required for the Go backend (rate limiting, 2FA pending tokens, and related session state).
-          Set <code className="bg-muted text-foreground px-1 rounded">REDIS_URL</code> in the root{' '}
-          <code className="bg-muted text-foreground px-1 rounded">.env</code>. RabbitMQ is no longer used - background jobs
+          Set <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">REDIS_URL</code> in the root{' '}
+          <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">.env</code>. RabbitMQ is no longer used - background jobs
           run on River inside Postgres.
-        </AlertDescription>
-      </Alert>
+        </DocsAlertDescription>
+      </DocsAlert>
 
-      <Card className="border-border bg-card">
-        <CardHeader>
-          <CardTitle className="text-foreground">Default ports</CardTitle>
-          <CardDescription className="text-muted-foreground">Configure these for your deployment</CardDescription>
-        </CardHeader>
-        <CardContent>
+      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+        <DocsCardHeader>
+          <DocsCardTitle className="text-[var(--ae-text-primary)]">Default ports</DocsCardTitle>
+          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Configure these for your deployment</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border">
-                  <th className="text-left py-2 px-4 text-muted-foreground">Port</th>
-                  <th className="text-left py-2 px-4 text-muted-foreground">Service</th>
-                  <th className="text-left py-2 px-4 text-muted-foreground">Use</th>
+                <tr className="border-b border-[var(--ae-border-subtle)]">
+                  <th className="text-left py-2 px-4 text-[var(--ae-text-secondary)]">Port</th>
+                  <th className="text-left py-2 px-4 text-[var(--ae-text-secondary)]">Service</th>
+                  <th className="text-left py-2 px-4 text-[var(--ae-text-secondary)]">Use</th>
                 </tr>
               </thead>
               <tbody>
@@ -196,17 +195,17 @@ export default function RequirementsPage() {
                   ['3000', 'Next.js HMR', 'yarn dev:ui only'],
                   ['25565+', 'Minecraft servers', 'Player traffic on daemon nodes'],
                 ].map(([port, service, use]) => (
-                  <tr key={port} className="border-b border-border/60">
-                    <td className="py-2 px-4 text-foreground font-mono">{port}</td>
-                    <td className="py-2 px-4 text-muted-foreground">{service}</td>
-                    <td className="py-2 px-4 text-muted-foreground">{use}</td>
+                  <tr key={port} className="border-b border-[var(--ae-border-subtle)]">
+                    <td className="py-2 px-4 text-[var(--ae-text-primary)] font-mono">{port}</td>
+                    <td className="py-2 px-4 text-[var(--ae-text-secondary)]">{service}</td>
+                    <td className="py-2 px-4 text-[var(--ae-text-secondary)]">{use}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </CardContent>
-      </Card>
+        </DocsCardContent>
+      </DocsCard>
     </div>
   )
 }

@@ -28,6 +28,7 @@ export interface HorizonBarProps {
   mobileMenuOpen?: boolean
   onMobileMenuToggle?: () => void
   mobileMenuControlsId?: string
+  mobileMenuLabel?: string
   mobileActionsSlot?: React.ReactNode
   className?: string
 }
@@ -52,6 +53,7 @@ export function HorizonBar({
   mobileMenuOpen = false,
   onMobileMenuToggle,
   mobileMenuControlsId = 'ae-mobile-nav-sheet',
+  mobileMenuLabel = 'Toggle navigation menu',
   mobileActionsSlot,
   className,
 }: HorizonBarProps) {
@@ -156,7 +158,7 @@ export function HorizonBar({
           {onMobileMenuToggle ? (
             <button
               type="button"
-              aria-label="Toggle navigation menu"
+              aria-label={mobileMenuLabel}
               aria-expanded={mobileMenuOpen}
               aria-controls={mobileMenuControlsId}
               onClick={onMobileMenuToggle}

@@ -447,7 +447,7 @@ describe('TemplatesPage sync job lifecycle & PluginsTab/HealthTab/BackupTab edge
     // Delete a cached version via confirm dialog
     const deleteBtns = within(cacheTable).getAllByRole('button', { name: 'Delete' })
     fireEvent.click(deleteBtns[1]!)
-    const deleteDialog = await screen.findByRole('dialog')
+    const deleteDialog = await screen.findByRole('alertdialog')
     expect(within(deleteDialog).getByText('Delete cached v0.1.9?')).toBeInTheDocument()
     fireEvent.click(within(deleteDialog).getByRole('button', { name: 'Delete' }))
     await waitFor(() => {
@@ -456,7 +456,7 @@ describe('TemplatesPage sync job lifecycle & PluginsTab/HealthTab/BackupTab edge
 
     // Clear unused cache
     fireEvent.click(screen.getByRole('button', { name: 'Clear unused' }))
-    const clearDialog = await screen.findByRole('dialog')
+    const clearDialog = await screen.findByRole('alertdialog')
     expect(within(clearDialog).getByText('Clear unused cache?')).toBeInTheDocument()
     fireEvent.click(within(clearDialog).getByRole('button', { name: 'Clear unused' }))
     await waitFor(() => {

@@ -166,7 +166,7 @@ export function withPermission<P extends object>(
     
     if (isLoading) {
       return (
-        <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="min-h-screen bg-[var(--ae-bg-canvas)] flex items-center justify-center">
           <AppLoader size="lg" />
         </div>
       )

@@ -23,9 +23,9 @@ const eslintConfig = defineConfig([
       "react-hooks/set-state-in-effect": "warn",
     },
   },
-  // Aelion Vantage guardrails — enforced as errors on @/ui (promoted globally in Wave F5)
+  // Global Aelion Vantage guardrails — strictly enforced across ALL of frontend/src/**
   {
-    files: ["src/ui/**/*.{ts,tsx}"],
+    files: ["src/**/*.{ts,tsx}"],
     plugins: {
       vantage: vantagePlugin,
     },
@@ -34,6 +34,49 @@ const eslintConfig = defineConfig([
       "vantage/no-bold-headings": "error",
       "vantage/no-uppercase-tracked": "error",
       "vantage/no-hardcoded-tailwind-hues": "error",
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@/components/ui",
+              message: "Legacy @/components/ui has been deleted. Import from '@/ui' instead.",
+            },
+            {
+              name: "@/components/shell",
+              message: "Legacy @/components/shell has been deleted. Import from '@/ui' instead.",
+            },
+            {
+              name: "@/components/overview",
+              message: "Legacy @/components/overview has been deleted. Import from '@/ui' instead.",
+            },
+          ],
+          patterns: [
+            {
+              group: [
+                "@/components/ui/*",
+                "@/components/shell/*",
+                "@/components/overview/*",
+                "@/styles/*",
+                "../*/ui/*",
+                "../*/shell/*",
+                "../*/overview/*",
+              ],
+              message: "Legacy UI/shell/overview/SCSS modules have been purged. Use '@/ui' and canonical --ae-* tokens instead.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // ANSI SGR 16-color terminal escape codes intentionally map raw terminal sequences to palette foregrounds.
+  {
+    files: ["src/lib/ansi.ts"],
+    plugins: {
+      vantage: vantagePlugin,
+    },
+    rules: {
+      "vantage/no-hardcoded-tailwind-hues": "off",
     },
   },
 ]);

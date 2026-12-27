@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, type RenderOptions } from '@testing-library/react'
 import { ThemeProvider } from 'next-themes'
 import type { ReactElement, ReactNode } from 'react'
-import { TooltipProvider } from '@/components/ui/tooltip'
+import { TooltipProvider } from '@/ui'
 
 function createTestQueryClient(): QueryClient {
   return new QueryClient({

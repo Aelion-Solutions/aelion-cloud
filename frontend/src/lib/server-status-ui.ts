@@ -7,40 +7,40 @@ type ServerStatusLike = Pick<
 >
 
 export function serverStatusDotClass(status: ServerStatus, statusRaw?: string | null): string {
-  if (statusRaw === 'provisioning') return 'bg-primary'
+  if (statusRaw === 'provisioning') return 'bg-[var(--ae-status-active)]'
   switch (status) {
     case ServerStatus.RUNNING:
-      return 'bg-success'
+      return 'bg-[var(--ae-status-live)]'
     case ServerStatus.STOPPED:
-      return 'bg-muted-foreground/50'
+      return 'bg-[var(--ae-text-muted)]/50'
     case ServerStatus.STARTING:
     case ServerStatus.STOPPING:
     case ServerStatus.RESTARTING:
-      return 'bg-warning'
+      return 'bg-[var(--ae-status-warn)]'
     case ServerStatus.CRASHED:
     case ServerStatus.ERROR:
-      return 'bg-destructive'
+      return 'bg-[var(--ae-status-fault)]'
     default:
-      return 'bg-muted-foreground/50'
+      return 'bg-[var(--ae-text-muted)]/50'
   }
 }
 
 export const SERVER_STATUS_DOT: Record<number, string> = {
-  [ServerStatus.RUNNING]: 'bg-success',
-  [ServerStatus.STOPPED]: 'bg-muted-foreground/50',
-  [ServerStatus.STARTING]: 'bg-warning',
-  [ServerStatus.STOPPING]: 'bg-warning',
-  [ServerStatus.CRASHED]: 'bg-destructive',
-  [ServerStatus.ERROR]: 'bg-destructive',
-  [ServerStatus.RESTARTING]: 'bg-warning',
+  [ServerStatus.RUNNING]: 'bg-[var(--ae-status-live)]',
+  [ServerStatus.STOPPED]: 'bg-[var(--ae-text-muted)]/50',
+  [ServerStatus.STARTING]: 'bg-[var(--ae-status-warn)]',
+  [ServerStatus.STOPPING]: 'bg-[var(--ae-status-warn)]',
+  [ServerStatus.CRASHED]: 'bg-[var(--ae-status-fault)]',
+  [ServerStatus.ERROR]: 'bg-[var(--ae-status-fault)]',
+  [ServerStatus.RESTARTING]: 'bg-[var(--ae-status-warn)]',
 }
 
 export function serverStatusDotFromRecord(
   status: number,
   statusRaw?: string | null,
 ): string {
-  if (statusRaw === 'provisioning') return 'bg-primary'
-  return SERVER_STATUS_DOT[status] ?? 'bg-muted-foreground/50'
+  if (statusRaw === 'provisioning') return 'bg-[var(--ae-status-active)]'
+  return SERVER_STATUS_DOT[status] ?? 'bg-[var(--ae-text-muted)]/50'
 }
 
 export function serverStatusDotFromServer(server: ServerStatusLike): string {

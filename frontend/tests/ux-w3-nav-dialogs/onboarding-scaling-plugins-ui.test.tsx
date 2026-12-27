@@ -454,7 +454,7 @@ describe('Custom Plugin Providers UI (GitHub, Forgejo/Gitea, Maven/Reposilite)',
 
     // Delete Forgejo source via ConfirmModal
     fireEvent.click(within(customTable).getByRole('button', { name: 'Delete Forgejo Plugin' }))
-    const confirmDialog = await screen.findByRole('dialog')
+    const confirmDialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete' }))
 
     await waitFor(() => {
@@ -664,7 +664,7 @@ describe('Custom Plugin Providers UI (GitHub, Forgejo/Gitea, Maven/Reposilite)',
 
     // Delete error toast
     fireEvent.click(within(errTable).getByRole('button', { name: 'Delete Err Source' }))
-    const dialog = await screen.findByRole('dialog')
+    const dialog = await screen.findByRole('alertdialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
     await waitFor(() => {
       expect(toastMocks.error).toHaveBeenCalledWith('Failed to delete custom plugin source')
