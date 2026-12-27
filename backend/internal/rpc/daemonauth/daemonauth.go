@@ -36,15 +36,15 @@ import (
 )
 
 const (
-	authWindow            = 60 * time.Second
-	nonceRetention        = 5 * time.Minute
-	maxIPAuthAttemptsMin  = 120
-	ipAuthRateWindow      = time.Minute
-	memFailureMaxEntries  = 8192
-	failKeyPrefix         = "daemon:auth:fail:"
-	failLockKeyPrefix     = "daemon:auth:lock:"
-	ipRateKeyPrefix       = "daemon:auth:iprate:"
-	rotateKeyGraceWindow  = 7 * 24 * time.Hour
+	authWindow           = 60 * time.Second
+	nonceRetention       = 5 * time.Minute
+	maxIPAuthAttemptsMin = 120
+	ipAuthRateWindow     = time.Minute
+	memFailureMaxEntries = 8192
+	failKeyPrefix        = "daemon:auth:fail:"
+	failLockKeyPrefix    = "daemon:auth:lock:"
+	ipRateKeyPrefix      = "daemon:auth:iprate:"
+	rotateKeyGraceWindow = 7 * 24 * time.Hour
 )
 
 var recordIPNodeFailureScript = redis.NewScript(`
@@ -522,7 +522,8 @@ func (a *Authenticator) AuthenticateWithOptions(ctx context.Context, h *Headers,
 			a.recordIPNodeFailure(ctx, clientIP, h.NodeID, now)
 			return nil, fail(FailUnauthorized, "Authentication failed", http.StatusUnauthorized)
 		}
-		a.log.Error("Daemon auth security lookup failed", "nodeId", h.NodeID, "error", err)
+		safeNodeID := strings.ReplaceAll(strings.ReplaceAll(h.NodeID, "\r", ""), "\n", "")
+		a.log.Error("Daemon auth security lookup failed", "nodeId", safeNodeID, "error", err)
 		return nil, fail(FailServiceUnavailable, "Authentication service unavailable", http.StatusServiceUnavailable)
 	}
 	if !security.IsRegistered || security.PublicKey == nil || *security.PublicKey == "" {

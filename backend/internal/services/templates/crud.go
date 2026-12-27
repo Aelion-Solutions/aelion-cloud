@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -378,10 +379,17 @@ func (s *Service) Delete(ctx context.Context, id string) *common.ServiceError {
 		return common.Err("Failed to delete template", "DELETE_ERROR")
 	}
 
-	mu := lockTemplate(id)
-	mu.Lock()
-	_ = os.RemoveAll(filepath.Join(StorageDir, filepath.Base(id)))
-	mu.Unlock()
+	if IsPathSafe(id, "") {
+		if storageAbs, absErr := filepath.Abs(StorageDir); absErr == nil {
+			cleanDir := filepath.Clean(filepath.Join(storageAbs, filepath.Base(id)))
+			if strings.HasPrefix(cleanDir, storageAbs+string(filepath.Separator)) {
+				mu := lockTemplate(id)
+				mu.Lock()
+				_ = os.RemoveAll(cleanDir)
+				mu.Unlock()
+			}
+		}
+	}
 
 	_ = s.q.DeleteTemplateNodeSyncByTemplateID(ctx, id)
 	if s.nodes != nil {

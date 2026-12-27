@@ -45,15 +45,15 @@ func TestStreamConcurrencyCaps(t *testing.T) {
 
 func TestMatchesPanelSubscriptionCombinedServerAndNodeFilters(t *testing.T) {
 	acl := &panelAcl{
-		userID:           "u1",
-		canReadServers:   true,
-		allServers:       true,
-		canReadNodes:     true,
-		allNodes:         true,
-		canReadGroups:    true,
-		allGroups:        true,
-		includeJobs:      true,
-		includeAllJobs:   false,
+		userID:         "u1",
+		canReadServers: true,
+		allServers:     true,
+		canReadNodes:   true,
+		allNodes:       true,
+		canReadGroups:  true,
+		allGroups:      true,
+		includeJobs:    true,
+		includeAllJobs: false,
 	}
 	req := &services.PanelSubscribeRequest{
 		ServerIds: []string{"srv-1"},

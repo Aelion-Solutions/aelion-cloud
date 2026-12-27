@@ -76,11 +76,22 @@ func (s *Service) UploadFiles(ctx context.Context, id string, files []UploadedFi
 		stagingDirs[filepath.Dir(file.TempPath)] = struct{}{}
 	}
 
+	if !IsPathSafe(id, "") {
+		return UploadFilesResult{}, common.Err("Invalid template ID", "INVALID_PATH")
+	}
+	storageAbs, err := filepath.Abs(StorageDir)
+	if err != nil {
+		return UploadFilesResult{}, common.Err("Invalid template path", "INVALID_PATH")
+	}
+	templateDir := filepath.Clean(filepath.Join(storageAbs, filepath.Base(id)))
+	if !strings.HasPrefix(templateDir, storageAbs+string(filepath.Separator)) {
+		return UploadFilesResult{}, common.Err("Invalid template path", "INVALID_PATH")
+	}
+
 	mu := lockTemplate(id)
 	mu.Lock()
 	defer mu.Unlock()
 
-	templateDir := filepath.Clean(filepath.Join(StorageDir, filepath.Base(id)))
 	if err := os.MkdirAll(templateDir, 0o755); err != nil {
 		return UploadFilesResult{}, common.Err(err.Error(), "UPLOAD_ERROR")
 	}

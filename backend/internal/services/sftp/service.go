@@ -219,14 +219,15 @@ func (s *Service) RevokeOnDaemons(ctx context.Context, userID string) {
 	if s == nil || s.store == nil || s.store.Queries == nil || userID == "" {
 		return
 	}
+	safeUserID := strings.ReplaceAll(strings.ReplaceAll(userID, "\r", ""), "\n", "")
 	accounts, err := s.q().ListSftpNodeAccountsByUserID(ctx, userID)
 	if err != nil {
-		s.logger().Warn("Failed to load SFTP node accounts for user revocation", "userId", userID, "error", err)
+		s.logger().Warn("Failed to load SFTP node accounts for user revocation", "userId", safeUserID, "error", err)
 		return
 	}
 	if len(accounts) > 0 {
 		if err := s.q().DeleteSftpNodeAccountsByUserID(ctx, userID); err != nil {
-			s.logger().Warn("Failed to delete SFTP node accounts for user revocation", "userId", userID, "error", err)
+			s.logger().Warn("Failed to delete SFTP node accounts for user revocation", "userId", safeUserID, "error", err)
 		}
 		for _, acct := range accounts {
 			s.pushRevoke(ctx, acct.NodeID, acct.Username)
