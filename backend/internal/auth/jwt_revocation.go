@@ -33,7 +33,7 @@ var (
 
 var (
 	memRevocationMu       sync.RWMutex
-	memRevocationVersions = map[string]int64{}
+	memRevocationVersions = map[*redis.Client]map[string]int64{}
 	memRevokedJTIs        = map[string]time.Time{}
 
 	processBackendMu      sync.RWMutex
@@ -70,8 +70,8 @@ func ProcessAuthBackend() (*db.Queries, *redis.Client, bool) {
 
 // RevokeUserAuth immediately invalidates all currently-issued JWT access tokens
 // for userID by advancing their monotonic auth version. Both Redis and the
-// in-process mirror are updated so transient Redis blips never roll back a
-// revocation version.
+// in-process mirror (scoped to rdb so isolated test clients do not leak state)
+// are updated so transient Redis blips never roll back a revocation version.
 func RevokeUserAuth(ctx context.Context, rdb *redis.Client, userID string) int64 {
 	if userID == "" {
 		return 0
@@ -80,24 +80,37 @@ func RevokeUserAuth(ctx context.Context, rdb *redis.Client, userID string) int64
 		if ver, err := rdb.Incr(ctx, userAuthVersionKeyPrefix+userID).Result(); err == nil {
 			_ = rdb.Expire(ctx, userAuthVersionKeyPrefix+userID, userAuthVersionTTL).Err()
 			memRevocationMu.Lock()
-			if ver > memRevocationVersions[userID] {
-				memRevocationVersions[userID] = ver
+			bucket := memRevocationVersions[rdb]
+			if bucket == nil {
+				bucket = map[string]int64{}
+				memRevocationVersions[rdb] = bucket
 			}
-			local := memRevocationVersions[userID]
+			if ver > bucket[userID] {
+				bucket[userID] = ver
+			}
+			local := bucket[userID]
 			memRevocationMu.Unlock()
 			return local
 		}
 	}
 	memRevocationMu.Lock()
 	defer memRevocationMu.Unlock()
-	memRevocationVersions[userID]++
-	return memRevocationVersions[userID]
+	bucket := memRevocationVersions[rdb]
+	if bucket == nil {
+		bucket = map[string]int64{}
+		memRevocationVersions[rdb] = bucket
+	}
+	bucket[userID]++
+	return bucket[userID]
 }
 
-func localUserAuthVersion(userID string) int64 {
+func localUserAuthVersion(rdb *redis.Client, userID string) int64 {
 	memRevocationMu.RLock()
 	defer memRevocationMu.RUnlock()
-	return memRevocationVersions[userID]
+	if bucket := memRevocationVersions[rdb]; bucket != nil {
+		return bucket[userID]
+	}
+	return 0
 }
 
 // UserAuthVersion returns the current auth version for userID (0 if never
@@ -106,7 +119,7 @@ func UserAuthVersion(ctx context.Context, rdb *redis.Client, userID string) int6
 	if userID == "" {
 		return 0
 	}
-	local := localUserAuthVersion(userID)
+	local := localUserAuthVersion(rdb, userID)
 	if rdb != nil {
 		ver, err := rdb.Get(ctx, userAuthVersionKeyPrefix+userID).Int64()
 		if err == nil {
@@ -126,7 +139,7 @@ func userAuthVersionChecked(ctx context.Context, rdb *redis.Client, userID strin
 	if userID == "" {
 		return 0, nil
 	}
-	local := localUserAuthVersion(userID)
+	local := localUserAuthVersion(rdb, userID)
 	if rdb == nil {
 		return local, nil
 	}
@@ -207,7 +220,9 @@ func ResetUserAuthVersionForTest(userID string) {
 		clear(memRevokedJTIs)
 		return
 	}
-	delete(memRevocationVersions, userID)
+	for _, bucket := range memRevocationVersions {
+		delete(bucket, userID)
+	}
 }
 
 // ResetRevokedJTIForTest clears in-memory JTI revocation state for unit tests.

@@ -380,6 +380,7 @@ type fakeDaemonReq struct {
 
 func (f *fakeDaemonReq) Spec() connect.Spec  { return f.spec }
 func (f *fakeDaemonReq) Header() http.Header { return f.header }
+func (f *fakeDaemonReq) Peer() connect.Peer  { return connect.Peer{Addr: "127.0.0.1:12345"} }
 
 type fakeDaemonStream struct {
 	connect.StreamingHandlerConn
@@ -389,6 +390,7 @@ type fakeDaemonStream struct {
 
 func (f *fakeDaemonStream) Spec() connect.Spec         { return f.spec }
 func (f *fakeDaemonStream) RequestHeader() http.Header { return f.header }
+func (f *fakeDaemonStream) Peer() connect.Peer         { return connect.Peer{Addr: "127.0.0.1:12345"} }
 
 func TestHTTPMiddlewareAndInterceptor(t *testing.T) {
 	priv, pubPEM := generateTestRSA(t)
