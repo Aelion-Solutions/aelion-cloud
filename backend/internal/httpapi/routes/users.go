@@ -583,7 +583,7 @@ func (d *Deps) grantablePermissions(r *http.Request) (map[string]struct{}, error
 	}
 
 	var ownerEffective []string
-	if liveRoleSlug == "admin" || auth.HasPermission(dbUserPerms, "*") {
+	if p.Method == auth.MethodAPIKey && (liveRoleSlug == "admin" || auth.HasPermission(dbUserPerms, "*")) {
 		ownerEffective = []string{"*"}
 	} else {
 		var rolePermissions []string
@@ -598,6 +598,9 @@ func (d *Deps) grantablePermissions(r *http.Request) (map[string]struct{}, error
 			return nil, err
 		}
 		ownerEffective = auth.UnionPermissions(rolePermissions, dbUserPerms)
+		if liveRoleSlug == "admin" {
+			ownerEffective = auth.UnionPermissions(ownerEffective, []string{"*"})
+		}
 	}
 
 	if p.Method == auth.MethodAPIKey {
