@@ -10,9 +10,10 @@ import { cn } from '@/lib/utils'
 import {
   Sightline,
   StatusMark,
+  Tag,
   VantageTooltip,
   type SightlineTone,
-  type StatusTone,
+  type TagTone,
 } from '@/ui'
 import type { NodeData, ServerData } from './node-card'
 import { NodeActionsMenu } from './node-actions-menu'
@@ -93,7 +94,7 @@ export function NodeListTableRow({ node, options }: NodeListTableRowProps) {
         ? 'live'
         : 'muted'
 
-  const statusTone: StatusTone =
+  const statusTone: TagTone =
     displayStatus === 'maintenance' ? 'warn' : node.isConnected ? 'live' : 'neutral'
 
   return (
@@ -145,7 +146,7 @@ export function NodeListTableRow({ node, options }: NodeListTableRowProps) {
 
       <td className="px-3 py-2.5 align-middle">
         <div className="flex flex-wrap items-center gap-1.5">
-          <StatusMark variant="tag" tone={statusTone} label={formatStatusLabel(String(displayStatus))} />
+          <Tag tone={statusTone}>{formatStatusLabel(String(displayStatus))}</Tag>
           {isDraining ? <StatusMark variant="tag" tone="warn" label="Draining" /> : null}
         </div>
       </td>

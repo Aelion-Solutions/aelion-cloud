@@ -33,6 +33,7 @@ import { DeleteGroupDialog } from '@/components/dialogs/delete-group-dialog'
 import { GroupAccessDialog } from '@/components/dialogs/group-access-dialog'
 import { TemplateRolloutDialog } from '@/components/dialogs/template-rollout-dialog'
 import { CapacityDrainDialog } from '@/components/dialogs/capacity-drain-dialog'
+import { RefreshButton } from '@/components/refresh-button'
 import { usePermission } from '@/hooks/use-permission'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -51,20 +52,6 @@ import {
   isGroupMemberDisplayUnhealthy,
   type GroupListItem,
 } from './_components'
-
-const STATUS_OPTIONS = [
-  { value: 'all', label: 'All statuses' },
-  { value: 'active', label: 'Active' },
-  { value: 'paused', label: 'Paused' },
-  { value: 'scaling', label: 'Scaling' },
-  { value: 'error', label: 'Error' },
-] as const
-
-const MODE_OPTIONS = [
-  { value: 'all', label: 'All modes' },
-  { value: 'autoscaled', label: 'Autoscaled' },
-  { value: 'static', label: 'Manual' },
-] as const
 
 export default function GroupsPage() {
   const router = useRouter()
@@ -149,6 +136,50 @@ export default function GroupsPage() {
   const getUnhealthyCount = useCallback(
     (groupId: string) => groupLiveStats.get(groupId)?.unhealthyCount ?? 0,
     [groupLiveStats],
+  )
+
+  const filterCounts = useMemo(() => {
+    const counts = {
+      total: 0,
+      active: 0,
+      paused: 0,
+      scaling: 0,
+      error: 0,
+      autoscaled: 0,
+      static: 0,
+    }
+    for (const group of groups ?? []) {
+      counts.total += 1
+      const status = normalizeGroupStatus(group.status)
+      if (status === 'active') counts.active += 1
+      else if (status === 'paused') counts.paused += 1
+      else if (status === 'scaling') counts.scaling += 1
+      else if (status === 'error') counts.error += 1
+
+      if (isGroupAutoscaled(group)) counts.autoscaled += 1
+      else counts.static += 1
+    }
+    return counts
+  }, [groups])
+
+  const statusOptions = useMemo(
+    () => [
+      { value: 'all', label: `All statuses (${filterCounts.total})` },
+      { value: 'active', label: `Active (${filterCounts.active})` },
+      { value: 'paused', label: `Paused (${filterCounts.paused})` },
+      { value: 'scaling', label: `Scaling (${filterCounts.scaling})` },
+      { value: 'error', label: `Error (${filterCounts.error})` },
+    ],
+    [filterCounts],
+  )
+
+  const modeOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All modes' },
+      { value: 'autoscaled', label: `Autoscaled (${filterCounts.autoscaled})` },
+      { value: 'static', label: `Manual (${filterCounts.static})` },
+    ],
+    [filterCounts.autoscaled, filterCounts.static],
   )
 
   const filteredGroups = useMemo(() => {
@@ -304,10 +335,7 @@ export default function GroupsPage() {
       const requestId = extractErrorRequestId(error)
       return (
         <div className="space-y-4">
-          <PageBand
-            title="Game server groups"
-            description="Organize and manage server groups with auto-scaling"
-          />
+          <PageBand title="Groups" className="pb-0" />
           <EmptyView
             icon={ShieldX}
             title="Access denied"
@@ -322,10 +350,7 @@ export default function GroupsPage() {
 
     return (
       <div className="space-y-4">
-        <PageBand
-          title="Game server groups"
-          description="Organize and manage server groups with auto-scaling"
-        />
+        <PageBand title="Groups" className="pb-0" />
         <EmptyView
           icon={AlertCircle}
           title="Failed to load groups"
@@ -348,29 +373,23 @@ export default function GroupsPage() {
   return (
     <div className="space-y-4">
       <PageBand
-        title="Game server groups"
-        description="Organize and manage server groups with auto-scaling"
+        title="Groups"
+        className="pb-0"
         meta={
           groups ? (
-            <Tag tone="mono">{groups.length} groups</Tag>
+            <Tag tone="mono">
+              {groups.length} {groups.length === 1 ? 'group' : 'groups'}
+            </Tag>
           ) : undefined
         }
         actions={
           <>
-            <ActionButton
-              variant="secondary"
-              aria-label="Refresh"
-              onClick={() => void refetch()}
-              leadingIcon={
-                <RefreshCw
-                  size={15}
-                  strokeWidth={1.5}
-                  className={isFetching ? 'animate-spin' : undefined}
-                />
-              }
-            >
-              Refresh
-            </ActionButton>
+            <RefreshButton
+              iconOnly
+              label="Refresh"
+              onRefresh={() => refetch()}
+              isRefreshing={isFetching}
+            />
             {canCreate ? (
               <ActionButton
                 variant="primary"
@@ -416,33 +435,33 @@ export default function GroupsPage() {
         </div>
       ) : (
         <>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <Field
-              wrapperClassName="max-w-md flex-1"
-              leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
-              placeholder="Filter groups"
-              aria-label="Filter groups"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2 sm:flex-1 sm:flex-row sm:flex-wrap sm:items-center">
+              <Field
+                wrapperClassName="max-w-md flex-1"
+                leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+                placeholder="Filter groups"
+                aria-label="Filter groups"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
 
-            <div className="flex flex-wrap items-center gap-2">
               <SelectField
                 aria-label="Filter by status"
-                className="w-[148px]"
+                className="w-full sm:w-[168px]"
                 value={filterStatus}
                 onValueChange={(v) => setFilterStatus(v as GroupsStatusFilter)}
-                options={STATUS_OPTIONS}
-                placeholder="Status"
+                options={statusOptions}
+                placeholder={`All statuses (${filterCounts.total})`}
               />
 
               <SelectField
                 aria-label="Filter by mode"
-                className="w-[148px]"
+                className="w-full sm:w-[160px]"
                 value={filterMode}
                 onValueChange={(v) => setFilterMode(v as GroupsModeFilter)}
-                options={MODE_OPTIONS}
-                placeholder="Mode"
+                options={modeOptions}
+                placeholder="All modes"
               />
 
               {hasActiveFilters ? (
@@ -450,7 +469,9 @@ export default function GroupsPage() {
                   Clear filters
                 </ActionButton>
               ) : null}
+            </div>
 
+            <div className="flex items-center justify-end gap-2">
               <div
                 role="group"
                 aria-label="View layout"

@@ -29,26 +29,19 @@ import {
   Field,
   PageBand,
   SelectField,
+  Tag,
   VantageTooltip,
 } from '@/ui'
 import {
   NodeCard,
   NodeInventoryDialog,
   NodeListTable,
-  NodeStatsCards,
   NodesContentSkeleton,
   NodesEmptyState,
   NodesErrorState,
   type NodeData,
   type ServerData,
 } from './_components'
-
-const STATUS_FILTER_OPTIONS = [
-  { value: 'all', label: 'All nodes' },
-  { value: 'connected', label: 'Connected' },
-  { value: 'disconnected', label: 'Disconnected' },
-  { value: 'locked', label: 'Locked' },
-] as const
 
 export default function NodesPage() {
   const queryClient = useQueryClient()
@@ -152,20 +145,32 @@ export default function NodesPage() {
   )
 
   const stats = useMemo(() => {
-    if (!nodes) return { total: 0, connected: 0, registered: 0, locked: 0 }
+    if (!nodes) return { total: 0, connected: 0, disconnected: 0, registered: 0, locked: 0 }
+    const connected = nodes.filter((n) => n.isConnected).length
     return {
       total: nodes.length,
-      connected: nodes.filter((n) => n.isConnected).length,
+      connected,
+      disconnected: nodes.length - connected,
       registered: nodes.filter((n) => n.isRegistered).length,
       locked: nodes.filter((n) => n.isLocked).length,
     }
   }, [nodes])
 
+  const statusFilterOptions = useMemo(
+    () => [
+      { value: 'all', label: `All nodes (${stats.total})` },
+      { value: 'connected', label: `Connected (${stats.connected})` },
+      { value: 'disconnected', label: `Disconnected (${stats.disconnected})` },
+      { value: 'locked', label: `Locked (${stats.locked})` },
+    ],
+    [stats.total, stats.connected, stats.disconnected, stats.locked],
+  )
+
   if (isError) {
     if (isForbiddenError(error)) {
       return (
         <div className="space-y-4">
-          <PageBand title="Nodes" description="Manage your server infrastructure" />
+          <PageBand title="Nodes" className="pb-0" />
           <ForbiddenState
             resource="Nodes"
             requestId={getRequestIdFromError(error)}
@@ -177,7 +182,7 @@ export default function NodesPage() {
 
     return (
       <div className="space-y-4">
-        <PageBand title="Nodes" description="Manage your server infrastructure" />
+        <PageBand title="Nodes" className="pb-0" />
         <NodesErrorState error={error as Error} onRetry={() => refetch()} isRetrying={isFetching} />
       </div>
     )
@@ -187,17 +192,32 @@ export default function NodesPage() {
     <div className="space-y-4">
       <PageBand
         title="Nodes"
-        description={`${stats.connected} of ${stats.total} nodes connected`}
+        className="pb-0"
+        meta={
+          nodes ? (
+            <>
+              <Tag tone={stats.connected > 0 ? 'live' : 'neutral'}>
+                {stats.connected} online
+              </Tag>
+              {stats.locked > 0 ? (
+                <Tag tone="fault">{stats.locked} locked</Tag>
+              ) : null}
+            </>
+          ) : undefined
+        }
         actions={
           <div className="flex items-center gap-2">
-            <RefreshButton iconOnly onRefresh={() => refetch()} isRefreshing={isFetching} />
+            <RefreshButton
+              iconOnly
+              onRefresh={() => refetch()}
+              isRefreshing={isFetching}
+            />
 
             {canCreate ? (
               <ActionButton
                 variant="primary"
-                size="sm"
                 onClick={() => setCreateOpen(true)}
-                leadingIcon={<Plus size={14} strokeWidth={1.5} />}
+                leadingIcon={<Plus size={15} strokeWidth={1.5} />}
               >
                 Add node
               </ActionButton>
@@ -206,10 +226,9 @@ export default function NodesPage() {
                 <span className="inline-flex cursor-not-allowed">
                   <ActionButton
                     variant="primary"
-                    size="sm"
                     disabled
                     className="pointer-events-none"
-                    leadingIcon={<Plus size={14} strokeWidth={1.5} />}
+                    leadingIcon={<Plus size={15} strokeWidth={1.5} />}
                   >
                     Add node
                   </ActionButton>
@@ -224,33 +243,26 @@ export default function NodesPage() {
         <NodesContentSkeleton />
       ) : (
         <>
-          <NodeStatsCards
-            total={stats.total}
-            connected={stats.connected}
-            registered={stats.registered}
-            locked={stats.locked}
-          />
-
           {/* Filters & search */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="max-w-md flex-1">
-              <Field
-                placeholder="Filter nodes"
-                aria-label="Filter nodes"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                leadingAdornment={<Search size={16} strokeWidth={1.5} aria-hidden="true" />}
-              />
-            </div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2 sm:flex-1 sm:flex-row sm:items-center">
+              <div className="max-w-md flex-1">
+                <Field
+                  placeholder="Filter nodes"
+                  aria-label="Filter nodes"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+                />
+              </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="w-[150px]">
+              <div className="w-full sm:w-[170px]">
                 <SelectField
                   aria-label="Filter by status"
                   value={filterStatus}
                   onValueChange={(v) => setFilterStatus(v as NodesStatusFilter)}
-                  placeholder="All nodes"
-                  options={STATUS_FILTER_OPTIONS}
+                  placeholder={`All nodes (${stats.total})`}
+                  options={statusFilterOptions}
                 />
               </div>
 
@@ -259,7 +271,9 @@ export default function NodesPage() {
                   Clear filters
                 </ActionButton>
               ) : null}
+            </div>
 
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <div
                 role="group"
                 aria-label="View mode"

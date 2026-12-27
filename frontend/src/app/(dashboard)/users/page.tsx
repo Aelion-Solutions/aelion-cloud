@@ -18,9 +18,9 @@ import {
   KeyValueRow,
   LedgerTable,
   PageBand,
+  SelectField,
   SkeletonBlock,
   SplitDetail,
-  StatusMark,
   Tag,
   type LedgerColumn,
   type TagTone,
@@ -41,6 +41,7 @@ import {
 import { CreateUserDialog } from '@/components/dialogs/create-user-dialog'
 import { EditUserDialog } from '@/components/dialogs/edit-user-dialog'
 import { DeleteUserDialog } from '@/components/dialogs/delete-user-dialog'
+import { RefreshButton } from '@/components/refresh-button'
 import { usePermission } from '@/hooks/use-permission'
 
 const MENU_ITEM_CLASS =
@@ -181,6 +182,7 @@ export default function UsersPage() {
   const [deleteUser, setDeleteUser] = useState<User | null>(null)
   const [selectedUser, setSelectedUser] = useState<User | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [roleFilter, setRoleFilter] = useState('all')
 
   const { hasAccess, isLoading: permissionLoading, checkPermission } = usePermission({
     requiredPermission: 'users.read',
@@ -191,7 +193,7 @@ export default function UsersPage() {
   const canUpdate = checkPermission('users.update')
   const canDelete = checkPermission('users.delete')
 
-  const { data: users, isLoading, isError, error, refetch } = useQuery({
+  const { data: users, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['users'],
     queryFn: async () => {
       const response = await api.get<ApiResponse<User[]>>('/api/users')
@@ -203,18 +205,49 @@ export default function UsersPage() {
 
   const userList = useMemo(() => users ?? [], [users])
 
+  const roleOptions = useMemo(() => {
+    const roleMap = new Map<string, { name: string; count: number }>()
+    for (const user of userList) {
+      const slug = getUserRoleSlug(user).toLowerCase() || 'unknown'
+      const name = getUserRoleName(user)
+      const existing = roleMap.get(slug)
+      if (existing) {
+        existing.count += 1
+      } else {
+        roleMap.set(slug, { name, count: 1 })
+      }
+    }
+    const entries = Array.from(roleMap.entries()).sort((a, b) =>
+      a[1].name.localeCompare(b[1].name),
+    )
+    return [
+      { value: 'all', label: `All roles (${entries.length})` },
+      ...entries.map(([slug, info]) => ({
+        value: slug,
+        label: `${info.name.charAt(0).toUpperCase()}${info.name.slice(1)} (${info.count})`,
+      })),
+    ]
+  }, [userList])
+
   const filteredUsers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
-    if (!query) return userList
-    return userList.filter(
-      (user) =>
+    return userList.filter((user) => {
+      if (roleFilter !== 'all') {
+        const slug = getUserRoleSlug(user).toLowerCase() || 'unknown'
+        if (slug !== roleFilter) return false
+      }
+      if (!query) return true
+      return (
         user.username.toLowerCase().includes(query) ||
         user.email.toLowerCase().includes(query) ||
         (user.firstName?.toLowerCase() || '').includes(query) ||
         (user.lastName?.toLowerCase() || '').includes(query) ||
-        getUserRoleName(user).toLowerCase().includes(query),
-    )
-  }, [userList, searchQuery])
+        getUserRoleName(user).toLowerCase().includes(query)
+      )
+    })
+  }, [userList, searchQuery, roleFilter])
+
+  const hasActiveFilters = searchQuery.trim().length > 0 || roleFilter !== 'all'
 
   const columns = useMemo<LedgerColumn<User>[]>(
     () => [
@@ -252,10 +285,15 @@ export default function UsersPage() {
         id: 'status',
         header: 'Status',
         render: (user) => (
-          <StatusMark
-            tone={user.isActive ? 'live' : 'neutral'}
-            label={user.isActive ? 'Active' : 'Inactive'}
-          />
+          <span
+            className={
+              user.isActive
+                ? 'text-[0.8125rem] font-medium text-[var(--ae-text-primary)]'
+                : 'text-[0.8125rem] text-[var(--ae-text-muted)]'
+            }
+          >
+            {user.isActive ? 'Active' : 'Inactive'}
+          </span>
         ),
       },
       {
@@ -320,9 +358,9 @@ export default function UsersPage() {
     return (
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-4 pb-2">
-          <div className="space-y-2">
-            <SkeletonBlock className="h-7 w-32" />
-            <SkeletonBlock className="h-4 w-64" />
+          <div className="flex items-center gap-2.5">
+            <SkeletonBlock className="h-7 w-24" />
+            <SkeletonBlock className="h-5 w-16" />
           </div>
           <SkeletonBlock className="h-9 w-28" />
         </div>
@@ -338,7 +376,7 @@ export default function UsersPage() {
   if (!hasAccess) {
     return (
       <div className="space-y-4">
-        <PageBand title="Users" description="Manage user accounts and permissions" />
+        <PageBand title="Users" className="pb-0" />
         <EmptyView
           icon={ShieldX}
           title="Access denied"
@@ -350,21 +388,35 @@ export default function UsersPage() {
 
   const primaryPane = (
     <div className="space-y-3">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-[0.9375rem] font-medium text-[var(--ae-text-primary)]">All users</h2>
-          <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
-            Select a user row to inspect account details
-          </p>
-        </div>
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <Field
-          wrapperClassName="w-full sm:w-64"
+          wrapperClassName="w-full sm:max-w-xs sm:flex-1"
           leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
           placeholder="Filter users"
           aria-label="Filter users"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
         />
+        <SelectField
+          aria-label="Filter by role"
+          className="w-full sm:w-[172px]"
+          value={roleFilter}
+          onValueChange={setRoleFilter}
+          options={roleOptions}
+          placeholder={`All roles (${Math.max(0, roleOptions.length - 1)})`}
+        />
+        {hasActiveFilters ? (
+          <ActionButton
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setSearchQuery('')
+              setRoleFilter('all')
+            }}
+          >
+            Clear filters
+          </ActionButton>
+        ) : null}
       </div>
 
       {isLoading ? (
@@ -454,11 +506,9 @@ export default function UsersPage() {
                   <Shield size={12} strokeWidth={1.5} aria-hidden="true" />
                   <span>{getUserRoleName(selectedUser)}</span>
                 </Tag>
-                <StatusMark
-                  tone={selectedUser.isActive ? 'live' : 'neutral'}
-                  variant="tag"
-                  label={selectedUser.isActive ? 'Active' : 'Inactive'}
-                />
+                <Tag tone={selectedUser.isActive ? 'live' : 'neutral'}>
+                  {selectedUser.isActive ? 'Active' : 'Inactive'}
+                </Tag>
               </div>
             </div>
 
@@ -524,17 +574,29 @@ export default function UsersPage() {
     <div className="space-y-4">
       <PageBand
         title="Users"
-        description="Manage user accounts and permissions"
-        meta={<Tag tone="mono">{userList.length} total</Tag>}
+        className="pb-0"
+        meta={
+          <Tag tone="mono">
+            {userList.length} {userList.length === 1 ? 'user' : 'users'}
+          </Tag>
+        }
         actions={
-          <ActionButton
-            variant="primary"
-            leadingIcon={<Plus size={15} strokeWidth={1.5} />}
-            onClick={() => setCreateOpen(true)}
-            disabled={!canCreate}
-          >
-            Add user
-          </ActionButton>
+          <>
+            <RefreshButton
+              iconOnly
+              label="Refresh"
+              onRefresh={() => refetch()}
+              isRefreshing={isFetching}
+            />
+            <ActionButton
+              variant="primary"
+              leadingIcon={<Plus size={15} strokeWidth={1.5} />}
+              onClick={() => setCreateOpen(true)}
+              disabled={!canCreate}
+            >
+              Add user
+            </ActionButton>
+          </>
         }
       />
 

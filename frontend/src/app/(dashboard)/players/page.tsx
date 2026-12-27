@@ -6,7 +6,6 @@ import { useSearchParams } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import type { ApiResponse, Server as CloudServer, ServerGroup as CloudGroup } from '@aelion/shared'
 import {
-  Activity,
   AlertCircle,
   ArrowRightLeft,
   Check,
@@ -39,7 +38,6 @@ import {
   PlayerHead,
   SelectField,
   SkeletonBlock,
-  StatusMark,
   Tag,
   type LedgerColumn,
 } from '@/ui'
@@ -85,20 +83,29 @@ function CopyUuidButton({ value, label }: { value: string; label: string }) {
   )
 }
 
+function getPingTextToneClass(tone: ReturnType<typeof getPingPresentation>['tone']): string {
+  if (tone === 'fault') return 'text-[var(--ae-status-fault)]'
+  if (tone === 'warn') return 'text-[var(--ae-status-warn)]'
+  return 'text-[var(--ae-text-primary)]'
+}
+
 function PlayersPageSkeleton() {
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <div className="space-y-2">
-          <SkeletonBlock className="h-7 w-32" />
-          <SkeletonBlock className="h-4 w-64" />
-        </div>
-        <SkeletonBlock className="h-9 w-9" />
+      <div className="flex items-center gap-2.5">
+        <SkeletonBlock className="h-7 w-24" />
+        <SkeletonBlock className="h-5 w-16" />
       </div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {[1, 2, 3, 4].map((i) => (
-          <SkeletonBlock key={i} radius="md" className="h-16 w-full" />
-        ))}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <SkeletonBlock className="h-9 w-full sm:w-[260px]" />
+          <SkeletonBlock className="h-9 w-full sm:w-[190px]" />
+          <SkeletonBlock className="h-9 w-full sm:w-[190px]" />
+        </div>
+        <div className="flex items-center gap-3">
+          <SkeletonBlock className="h-5 w-20" />
+          <SkeletonBlock className="h-9 w-9" />
+        </div>
       </div>
       <div className="space-y-2">
         {[1, 2, 3, 4, 5].map((i) => (
@@ -220,18 +227,18 @@ function PlayersPageContent() {
 
   const serverOptions = useMemo(
     () => [
-      { value: ALL_FILTER, label: 'All servers' },
+      { value: ALL_FILTER, label: `All servers (${stats.activeServers})` },
       ...servers.map((srv) => ({ value: srv.id, label: srv.name })),
     ],
-    [servers],
+    [servers, stats.activeServers],
   )
 
   const groupOptions = useMemo(
     () => [
-      { value: ALL_FILTER, label: 'All groups' },
+      { value: ALL_FILTER, label: `All groups (${stats.activeGroups})` },
       ...groups.map((grp) => ({ value: grp.id, label: grp.name })),
     ],
-    [groups],
+    [groups, stats.activeGroups],
   )
 
   const columns = useMemo<LedgerColumn<LivePlayer>[]>(
@@ -315,11 +322,11 @@ function PlayersPageContent() {
         render: (player) => {
           const ping = getPingPresentation(player.pingMs)
           return ping.available ? (
-            <StatusMark
-              tone={ping.tone}
-              label={ping.label}
-              className="font-mono text-[0.75rem] tabular-nums"
-            />
+            <span
+              className={`font-mono text-[0.8125rem] font-medium tabular-nums ${getPingTextToneClass(ping.tone)}`}
+            >
+              {ping.label}
+            </span>
           ) : (
             <span className="text-[0.8125rem] text-[var(--ae-text-muted)]">—</span>
           )
@@ -380,10 +387,7 @@ function PlayersPageContent() {
   if (!hasAccess || (isError && isForbiddenError(error))) {
     return (
       <div className="space-y-4">
-        <PageBand
-          title="Players"
-          description="Live player directory across connected Aero proxies and servers"
-        />
+        <PageBand title="Players" className="pb-0" />
         <ForbiddenState
           resource="Players"
           requestId={isError ? getRequestIdFromError(error) : undefined}
@@ -397,122 +401,83 @@ function PlayersPageContent() {
     <div className="space-y-4">
       <PageBand
         title="Players"
-        description="Live player directory across connected Aero proxies and servers"
+        className="pb-0"
         meta={
-          <StatusMark
-            variant="tag"
-            tone={stats.totalOnline > 0 ? 'live' : 'neutral'}
-            label={`${stats.totalOnline} online`}
-          />
-        }
-        actions={
-          <RefreshButton
-            iconOnly
-            onRefresh={() => refetch()}
-            isRefreshing={isFetching}
-          />
+          <Tag tone={stats.totalOnline > 0 ? 'live' : 'neutral'}>
+            {stats.totalOnline} online
+          </Tag>
         }
       />
 
-      {/* Tabular summary strip */}
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-border-subtle)] lg:grid-cols-4">
-        <div className="flex items-center justify-between gap-2 bg-[var(--ae-bg-surface)] px-4 py-3">
-          <div>
-            <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">
-              {hasActiveFilters ? 'Matching' : 'Online'}
-            </dt>
-            <dd className="mt-0.5 font-mono text-[1.125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
-              {stats.totalOnline}
-            </dd>
-          </div>
-          <Gamepad2 size={16} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
-        </div>
-
-        <div className="flex items-center justify-between gap-2 bg-[var(--ae-bg-surface)] px-4 py-3">
-          <div>
-            <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">Active servers</dt>
-            <dd className="mt-0.5 font-mono text-[1.125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
-              {stats.activeServers}
-            </dd>
-          </div>
-          <Server size={16} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
-        </div>
-
-        <div className="flex items-center justify-between gap-2 bg-[var(--ae-bg-surface)] px-4 py-3">
-          <div>
-            <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">Active groups</dt>
-            <dd className="mt-0.5 font-mono text-[1.125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
-              {stats.activeGroups}
-            </dd>
-          </div>
-          <Layers size={16} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
-        </div>
-
-        <div className="flex items-center justify-between gap-2 bg-[var(--ae-bg-surface)] px-4 py-3">
-          <div>
-            <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">Avg latency</dt>
-            <dd className="mt-0.5 font-mono text-[1.125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
-              {avgPing.available ? (
-                <StatusMark tone={avgPing.tone} label={avgPing.label} className="font-mono text-[0.9375rem] tabular-nums" />
-              ) : (
-                '—'
-              )}
-            </dd>
-          </div>
-          <Activity size={16} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
-        </div>
-      </dl>
-
-      {/* Filters toolbar */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <div className="min-w-0 flex-1 sm:min-w-[220px] sm:max-w-xs">
-          <Field
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter players"
-            aria-label="Search players"
-            leadingAdornment={<Search size={16} strokeWidth={1.5} aria-hidden="true" />}
-            trailingAdornment={
-              searchQuery ? (
-                <button
-                  type="button"
-                  aria-label="Clear player search"
-                  onClick={() => setSearchQuery('')}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--ae-radius-xs)] text-[var(--ae-text-muted)] hover:bg-[var(--ae-bg-surface)] hover:text-[var(--ae-text-primary)]"
-                >
-                  <X size={14} strokeWidth={1.5} aria-hidden="true" />
-                </button>
-              ) : undefined
-            }
-          />
-        </div>
-
-        <div className="grid grid-cols-1 gap-2 sm:flex sm:items-center">
-          <div className="w-full sm:w-[190px]">
-            <SelectField
-              aria-label="Filter by server"
-              value={serverFilter}
-              onValueChange={setServerFilter}
-              placeholder="All servers"
-              options={serverOptions}
+      {/* Unified filter and summary bar */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2 sm:flex-1 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="min-w-0 flex-1 sm:min-w-[220px] sm:max-w-[280px]">
+            <Field
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filter players"
+              aria-label="Search players"
+              leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
+              trailingAdornment={
+                searchQuery ? (
+                  <button
+                    type="button"
+                    aria-label="Clear player search"
+                    onClick={() => setSearchQuery('')}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--ae-radius-xs)] text-[var(--ae-text-muted)] hover:bg-[var(--ae-bg-surface)] hover:text-[var(--ae-text-primary)]"
+                  >
+                    <X size={14} strokeWidth={1.5} aria-hidden="true" />
+                  </button>
+                ) : undefined
+              }
             />
           </div>
 
-          <div className="w-full sm:w-[190px]">
-            <SelectField
-              aria-label="Filter by group"
-              value={groupFilter}
-              onValueChange={setGroupFilter}
-              placeholder="All groups"
-              options={groupOptions}
-            />
-          </div>
+          <div className="grid grid-cols-1 gap-2 sm:flex sm:items-center">
+            <div className="w-full sm:w-[190px]">
+              <SelectField
+                aria-label="Filter by server"
+                value={serverFilter}
+                onValueChange={setServerFilter}
+                placeholder={`All servers (${stats.activeServers})`}
+                options={serverOptions}
+              />
+            </div>
 
-          {hasActiveFilters ? (
-            <ActionButton type="button" variant="ghost" size="sm" onClick={clearFilters}>
-              Clear filters
-            </ActionButton>
+            <div className="w-full sm:w-[190px]">
+              <SelectField
+                aria-label="Filter by group"
+                value={groupFilter}
+                onValueChange={setGroupFilter}
+                placeholder={`All groups (${stats.activeGroups})`}
+                options={groupOptions}
+              />
+            </div>
+
+            {hasActiveFilters ? (
+              <ActionButton type="button" variant="ghost" size="sm" onClick={clearFilters}>
+                Clear filters
+              </ActionButton>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-3 sm:shrink-0">
+          {avgPing.available && stats.averagePingMs != null ? (
+            <span
+              data-slot="players-avg-latency"
+              className={`font-mono text-[0.8125rem] font-medium tabular-nums ${getPingTextToneClass(avgPing.tone)}`}
+            >
+              Avg. {stats.averagePingMs} ms
+            </span>
           ) : null}
+          <RefreshButton
+            iconOnly
+            label="Refresh players"
+            onRefresh={() => refetch()}
+            isRefreshing={isFetching}
+          />
         </div>
       </div>
 
@@ -578,11 +543,11 @@ function PlayersPageContent() {
                           {player.username}
                         </p>
                         {ping.available ? (
-                          <StatusMark
-                            tone={ping.tone}
-                            label={ping.label}
-                            className="shrink-0 font-mono text-[0.75rem] tabular-nums"
-                          />
+                          <span
+                            className={`shrink-0 font-mono text-[0.75rem] font-medium tabular-nums ${getPingTextToneClass(ping.tone)}`}
+                          >
+                            {ping.label}
+                          </span>
                         ) : (
                           <span className="shrink-0 font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
                             —

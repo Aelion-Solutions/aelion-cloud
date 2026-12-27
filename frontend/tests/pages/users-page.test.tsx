@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/auth'
 import { renderWithProviders } from '../utils/render'
 import { testAdmin, testUser } from '../utils/fixtures'
 import { getTestMocks } from '../vitest.mocks'
+import { ensureRadixDomMocks } from '../w2-admin/helpers'
 
 describe('UsersPage', () => {
   const { apiMocks } = getTestMocks()
@@ -34,6 +35,7 @@ describe('UsersPage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    ensureRadixDomMocks()
     useAuthStore.setState({
       user: testAdmin,
       isAuthenticated: true,
@@ -56,18 +58,31 @@ describe('UsersPage', () => {
     expect(screen.getByText(/Only administrators can manage user accounts/i)).toBeInTheDocument()
   })
 
-  it('renders user table, filters via search, and opens user detail sidebar on row click', async () => {
-    renderWithProviders(<UsersPage />)
+  it('renders user table without status dots, filters by search and role, and opens user detail sidebar on row click', async () => {
+    const { container } = renderWithProviders(<UsersPage />)
 
     const table = await screen.findByRole('table')
+    expect(screen.getByText('2 users')).toBeInTheDocument()
     expect(within(table).getByText('Alice Wonder')).toBeInTheDocument()
     expect(within(table).getByText('@bob')).toBeInTheDocument()
     expect(screen.getByText('Select a user to view details')).toBeInTheDocument()
+    expect(container.querySelectorAll('[data-slot="status-mark"]').length).toBe(0)
+
+    // Role filter dropdown shows distinct role count and filters rows
+    const roleSelect = screen.getByRole('combobox', { name: 'Filter by role' })
+    expect(roleSelect).toHaveTextContent('All roles (2)')
+    fireEvent.click(roleSelect)
+    fireEvent.click(await screen.findByRole('option', { name: 'Admin (1)' }))
+    expect(within(screen.getByRole('table')).getByText('Alice Wonder')).toBeInTheDocument()
+    expect(within(screen.getByRole('table')).queryByText('@bob')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(within(screen.getByRole('table')).getByText('@bob')).toBeInTheDocument()
 
     // Click row to inspect details sidebar
-    fireEvent.click(within(table).getByText('Alice Wonder'))
+    fireEvent.click(within(screen.getByRole('table')).getByText('Alice Wonder'))
     expect(screen.getByText('User details')).toBeInTheDocument()
     expect(screen.getByText('alice@example.com')).toBeInTheDocument()
+    expect(container.querySelectorAll('[data-slot="status-mark"]').length).toBe(0)
 
     // Filter with search
     const search = screen.getByPlaceholderText('Filter users')
