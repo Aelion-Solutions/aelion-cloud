@@ -45,26 +45,38 @@ Nightlies publish from `devel`, RCs from `master`.
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/server-console.png" alt="Server detail view with live console output, tags, and lifecycle controls" />
+      <img src="docs/screenshots/server-console.png" alt="Server console view with fleet context rail, live ANSI logs, player presence strip, and inline player avatars" />
       <br />
-      <sub><b>Live Server Console</b> — streaming logs, commands, tags, and lifecycle controls</sub>
+      <sub><b>Live Server Console</b> — fleet context rail, ANSI log streaming, presence strip, and command bar</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/groups.png" alt="Auto-scaling game server groups with template rollout status" />
+      <img src="docs/screenshots/players.png" alt="Live network players view with player avatars, server and group filters, latency readouts, and transfer or kick actions" />
       <br />
-      <sub><b>Auto-Scaling Server Groups</b> — elastic scaling rules, drift detection, and rollouts</sub>
+      <sub><b>Live Network Players</b> — real-time roster, latency telemetry, and one-click transfer or kick</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/templates.png" alt="Versioned server templates with multi-node sync status" />
+      <img src="docs/screenshots/groups.png" alt="Auto-scaling game server groups with elastic scaling policies and template rollout controls" />
       <br />
-      <sub><b>Versioned Templates</b> — reusable blueprints synced across all AEmon nodes</sub>
+      <sub><b>Auto-Scaling Server Groups</b> — elastic scaling rules, drift detection, and gradual rollouts</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/templates.png" alt="Versioned server templates ledger with multi-node sync status and drift checks" />
+      <br />
+      <sub><b>Versioned Templates</b> — reusable server blueprints synced across all AEmon nodes</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/admin.png" alt="Cluster administration view with grouped navigation rail, host metrics, and multi-panel HA leader locks" />
+      <br />
+      <sub><b>Cluster Administration</b> — host health, database metrics, and multi-panel HA leader locks</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/dashboard-light.png" alt="Aelion Cloud Dashboard in Light Mode" />
       <br />
-      <sub><b>Light &amp; Dark Themes</b> — full theme support across the dashboard</sub>
+      <sub><b>Light &amp; Dark Themes</b> — full theme support across telemetry, capacity, and fleet views</sub>
     </td>
   </tr>
 </table>
