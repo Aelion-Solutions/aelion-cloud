@@ -1,19 +1,34 @@
 'use client'
 
-import { Suspense, useState, useEffect, useCallback } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAuthStore } from '@/stores/auth'
 import { useSessionTab } from '@/hooks/use-session-tab'
 import { api, getApiErrorMessage } from '@/lib/api'
+import { formatError } from '@/lib/format-error'
 import type { PermissionCategory } from '@/components/permission-checklist'
-import { PageHeader } from '@/components/shell'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { PageBand, Sightline } from '@/ui'
 import { User, Key, Shield, FolderOpen } from 'lucide-react'
 import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
 import { TwoFactorSetupDialog } from '@/components/two-factor-setup-dialog'
-import { ProfileTab, SecurityTab, ApiKeysTab, SftpTab, type Session, type ApiKey } from './_components'
+import {
+  ProfileTab,
+  SecurityTab,
+  ApiKeysTab,
+  SftpTab,
+  type Session,
+  type ApiKey,
+} from './_components'
 
 const ACCOUNT_TABS = ['profile', 'security', 'api-keys', 'sftp'] as const
+
+const TAB_ITEMS = [
+  { id: 'profile', label: 'Profile', icon: User },
+  { id: 'security', label: 'Security', icon: Shield },
+  { id: 'api-keys', label: 'API keys', icon: Key },
+  { id: 'sftp', label: 'SFTP', icon: FolderOpen },
+] as const
 
 function AccountSettingsContent() {
   const { user, setUser } = useAuthStore()
@@ -25,7 +40,7 @@ function AccountSettingsContent() {
   const handleTabChange = (tab: string) => {
     setActiveTab(tab)
   }
-  
+
   // Profile state
   const [profileLoading, setProfileLoading] = useState(false)
   const [profile, setProfile] = useState({
@@ -73,11 +88,10 @@ function AccountSettingsContent() {
       })
     }
   }, [user])
-  
+
   useEffect(() => {
     const setup2fa = searchParams?.get('setup2fa')
     if (setup2fa === 'true' && !user?.twoFactorEnabled) {
-      // Auto-open 2FA setup dialog
       setShow2FASetup(true)
     }
   }, [searchParams, user?.twoFactorEnabled])
@@ -108,7 +122,6 @@ function AccountSettingsContent() {
   const fetchSessions = useCallback(async () => {
     try {
       const response = await api.get('/api/users/me/sessions')
-      // Mark current session based on sessionId from store
       const sessionsWithCurrent = (response.data.data || []).map((session: Session) => ({
         ...session,
         isCurrent: session.id === currentSessionId,
@@ -135,7 +148,9 @@ function AccountSettingsContent() {
     }
 
     setSelectedApiKeyPermissions(
-      permissionCategories.flatMap((category) => category.permissions.map((permission) => permission.key))
+      permissionCategories.flatMap((category) =>
+        category.permissions.map((permission) => permission.key),
+      ),
     )
   }, [permissionCategories, selectedApiKeyPermissions.length])
 
@@ -147,10 +162,12 @@ function AccountSettingsContent() {
     setRevokingSessionId(sessionId)
     try {
       await api.delete(`/api/users/me/sessions/${sessionId}`)
-      toast.success('Session revoked successfully')
-      setSessions(sessions.filter(s => s.id !== sessionId))
+      toast.success('Session revoked')
+      setSessions((prev) => prev.filter((s) => s.id !== sessionId))
     } catch (error: unknown) {
-      toast.error(getApiErrorMessage(error, 'Failed to revoke session'))
+      toast.error(
+        formatError(getApiErrorMessage(error, 'Failed to revoke session'), 'Failed to revoke session'),
+      )
     } finally {
       setRevokingSessionId(null)
     }
@@ -160,11 +177,15 @@ function AccountSettingsContent() {
     setRevokingAllSessions(true)
     try {
       await api.post('/api/auth/revoke-all-sessions')
-      toast.success('All other sessions have been revoked')
-      // Keep only current session
-      setSessions(sessions.filter(s => s.isCurrent))
+      toast.success('All other sessions revoked')
+      setSessions((prev) => prev.filter((s) => s.isCurrent))
     } catch (error: unknown) {
-      toast.error(getApiErrorMessage(error, 'Failed to revoke sessions'))
+      toast.error(
+        formatError(
+          getApiErrorMessage(error, 'Failed to revoke sessions'),
+          'Failed to revoke sessions',
+        ),
+      )
     } finally {
       setRevokingAllSessions(false)
     }
@@ -176,9 +197,14 @@ function AccountSettingsContent() {
       await api.put('/api/users/me', {
         email: profile.email,
       })
-      toast.success('Profile updated successfully')
+      toast.success('Profile updated')
     } catch (error: unknown) {
-      toast.error(getApiErrorMessage(error, 'Failed to update profile'))
+      toast.error(
+        formatError(
+          getApiErrorMessage(error, 'Failed to update profile'),
+          'Failed to update profile',
+        ),
+      )
     } finally {
       setProfileLoading(false)
     }
@@ -188,15 +214,14 @@ function AccountSettingsContent() {
     const file = e.target.files?.[0]
     if (!file) return
 
-    // Client-side validation
     const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
     if (!allowedTypes.includes(file.type)) {
-      toast.error('Please upload a JPEG, PNG, GIF, or WebP image')
+      toast.error('Upload a JPEG, PNG, GIF, or WebP image')
       return
     }
 
     if (file.size > 2 * 1024 * 1024) {
-      toast.error('Image must be smaller than 2MB')
+      toast.error('Image must be smaller than 2 MiB')
       return
     }
 
@@ -214,7 +239,9 @@ function AccountSettingsContent() {
       }
       toast.success('Profile picture updated')
     } catch (error: unknown) {
-      toast.error(getApiErrorMessage(error, 'Failed to upload image'))
+      toast.error(
+        formatError(getApiErrorMessage(error, 'Failed to upload image'), 'Failed to upload image'),
+      )
     } finally {
       setAvatarUploading(false)
     }
@@ -229,7 +256,9 @@ function AccountSettingsContent() {
       }
       toast.success('Profile picture removed')
     } catch (error: unknown) {
-      toast.error(getApiErrorMessage(error, 'Failed to remove image'))
+      toast.error(
+        formatError(getApiErrorMessage(error, 'Failed to remove image'), 'Failed to remove image'),
+      )
     } finally {
       setAvatarUploading(false)
     }
@@ -252,10 +281,15 @@ function AccountSettingsContent() {
         currentPassword: passwordData.currentPassword,
         newPassword: passwordData.newPassword,
       })
-      toast.success('Password changed successfully')
+      toast.success('Password updated')
       setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' })
     } catch (error: unknown) {
-      toast.error(getApiErrorMessage(error, 'Failed to change password'))
+      toast.error(
+        formatError(
+          getApiErrorMessage(error, 'Failed to change password'),
+          'Failed to change password',
+        ),
+      )
     } finally {
       setPasswordLoading(false)
     }
@@ -263,7 +297,7 @@ function AccountSettingsContent() {
 
   const handleCreateApiKey = async () => {
     if (!newKeyName.trim()) {
-      toast.error('Please enter a name for the API key')
+      toast.error('Enter a name for the API key')
       return
     }
 
@@ -278,9 +312,14 @@ function AccountSettingsContent() {
       setNewKeyName('')
       setNewKeyExpiry('')
       void fetchApiKeys()
-      toast.success('API key created successfully')
+      toast.success('API key created')
     } catch (error: unknown) {
-      toast.error(getApiErrorMessage(error, 'Failed to create API key'))
+      toast.error(
+        formatError(
+          getApiErrorMessage(error, 'Failed to create API key'),
+          'Failed to create API key',
+        ),
+      )
     } finally {
       setCreatingKey(false)
     }
@@ -292,45 +331,66 @@ function AccountSettingsContent() {
       void fetchApiKeys()
       toast.success('API key deleted')
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { error?: { message?: string } } } }
-      toast.error(err.response?.data?.error?.message || 'Failed to delete API key')
+      toast.error(
+        formatError(
+          getApiErrorMessage(error, 'Failed to delete API key'),
+          'Failed to delete API key',
+        ),
+      )
     }
   }
 
   const copyToClipboard = (text: string) => {
-    void navigator.clipboard.writeText(text)
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(text)
+    }
     toast.success('Copied to clipboard')
   }
 
   return (
-    <div className="space-y-4">
-      <PageHeader
-        title="Account Settings"
+    <div className="space-y-5">
+      <PageBand
+        title="Account settings"
         description="Manage your account preferences and security"
       />
 
-      <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="profile" className="gap-2">
-            <User className="h-4 w-4" />
-            Profile
-          </TabsTrigger>
-          <TabsTrigger value="security" className="gap-2">
-            <Shield className="h-4 w-4" />
-            Security
-          </TabsTrigger>
-          <TabsTrigger value="api-keys" className="gap-2">
-            <Key className="h-4 w-4" />
-            API Keys
-          </TabsTrigger>
-          <TabsTrigger value="sftp" className="gap-2">
-            <FolderOpen className="h-4 w-4" />
-            SFTP
-          </TabsTrigger>
-        </TabsList>
+      {/* Horizontal Vantage Tabs — 1px hairline + flush hover-expanding Sightline */}
+      <div
+        role="tablist"
+        aria-label="Account sections"
+        className="flex items-center gap-6 overflow-x-auto border-b border-[var(--ae-border-subtle)]"
+      >
+        {TAB_ITEMS.map((tab) => {
+          const Icon = tab.icon
+          const active = activeTab === tab.id
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => handleTabChange(tab.id)}
+              className={cn(
+                'ae-sightline-host ae-hit-target relative inline-flex items-center gap-2 pb-3 pt-1 text-[0.875rem] font-medium whitespace-nowrap transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                active
+                  ? 'text-[var(--ae-text-primary)]'
+                  : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
+              )}
+            >
+              <Icon size={15} strokeWidth={1.5} aria-hidden="true" />
+              <span>{tab.label}</span>
+              {active ? (
+                <span className="pointer-events-none absolute inset-x-0 bottom-[-1px] flex justify-center">
+                  <Sightline orientation="horizontal" tone="accent" />
+                </span>
+              ) : null}
+            </button>
+          )
+        })}
+      </div>
 
-        {/* Profile Tab */}
-        <TabsContent value="profile" className="space-y-4">
+      <div role="tabpanel" className="space-y-4">
+        {activeTab === 'profile' ? (
           <ProfileTab
             user={user}
             profile={profile}
@@ -341,10 +401,9 @@ function AccountSettingsContent() {
             onAvatarUpload={handleAvatarUpload}
             onAvatarDelete={handleAvatarDelete}
           />
-        </TabsContent>
+        ) : null}
 
-        {/* Security Tab */}
-        <TabsContent value="security" className="space-y-4">
+        {activeTab === 'security' ? (
           <SecurityTab
             user={user}
             sessions={sessions}
@@ -364,10 +423,9 @@ function AccountSettingsContent() {
               }
             }}
           />
-        </TabsContent>
+        ) : null}
 
-        {/* API Keys Tab */}
-        <TabsContent value="api-keys" className="space-y-4">
+        {activeTab === 'api-keys' ? (
           <ApiKeysTab
             apiKeys={apiKeys}
             apiKeysLoading={apiKeysLoading}
@@ -386,13 +444,11 @@ function AccountSettingsContent() {
             onDeleteApiKey={handleDeleteApiKey}
             copyToClipboard={copyToClipboard}
           />
-        </TabsContent>
+        ) : null}
 
-        <TabsContent value="sftp" className="space-y-4">
-          <SftpTab />
-        </TabsContent>
-      </Tabs>
-      
+        {activeTab === 'sftp' ? <SftpTab /> : null}
+      </div>
+
       {/* Two-Factor Authentication Setup Dialog (single mount) */}
       <TwoFactorSetupDialog
         open={show2FASetup}

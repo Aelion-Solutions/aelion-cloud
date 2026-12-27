@@ -1,5 +1,6 @@
 'use client'
 
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { ApiResponse, RestProxyRelationRole } from '@aelion/shared'
 import {
@@ -11,21 +12,14 @@ import {
   serverSoftwareFromJSON,
 } from '@aelion/shared'
 import { api } from '@/lib/api'
-import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Divider, SelectField } from '@/ui'
 
 const NONE_VALUE = '__none__'
 
 const PROXY_ROLE_LABELS: Record<RestProxyRelationRole, string> = {
-  lobby: 'lobby - try / first join',
-  backend: 'backend - game server',
-  try: 'try - try-list only',
+  lobby: 'Lobby — try / first join',
+  backend: 'Backend — game server',
+  try: 'Try — try-list only',
 }
 
 interface ProxyServerOption {
@@ -71,7 +65,7 @@ export function readProxyRegistrationRole(value: string): RestProxyRelationRole 
 export function ProxyRegistrationFields({
   value,
   onChange,
-  description = 'Optional. Registers this server on the selected Velocity/Bungee proxy backend list. Create the proxy as a normal server first.',
+  description = 'Optional — registers this server on the selected Velocity/Bungee proxy backend list',
   excludeServerId,
   disabled = false,
 }: ProxyRegistrationFieldsProps) {
@@ -84,73 +78,66 @@ export function ProxyRegistrationFields({
     },
   })
 
-  const options = excludeServerId
-    ? proxies.filter((proxy) => proxy.id !== excludeServerId)
-    : proxies
+  const options = useMemo(
+    () => (excludeServerId ? proxies.filter((proxy) => proxy.id !== excludeServerId) : proxies),
+    [proxies, excludeServerId],
+  )
+
+  const proxySelectOptions = useMemo(
+    () => [
+      { value: NONE_VALUE, label: 'None' },
+      ...options.map((proxy) => ({ value: proxy.id, label: proxy.name })),
+    ],
+    [options],
+  )
+
+  const roleSelectOptions = useMemo(
+    () =>
+      PROXY_RELATION_ROLE_OPTIONS_STRINGS.map((role) => ({
+        value: role,
+        label: PROXY_ROLE_LABELS[role as RestProxyRelationRole] ?? role,
+      })),
+    [],
+  )
 
   return (
-    <div className="border-t pt-4 mt-2 space-y-4">
-      <div>
-        <Label className="text-sm font-medium">Register under proxy</Label>
-        <p className="text-xs text-muted-foreground mt-1">{description}</p>
+    <div className="mt-2 space-y-4">
+      <Divider />
+      <div className="space-y-0.5">
+        <p className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+          Register under proxy
+        </p>
+        <p className="text-[0.75rem] leading-4 text-[var(--ae-text-muted)]">{description}</p>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="grid gap-2">
-          <Label htmlFor="proxyServerId">Proxy server</Label>
-          <Select
-            value={value.proxyServerId || NONE_VALUE}
-            onValueChange={(next) =>
-              onChange({
-                ...value,
-                proxyServerId: next === NONE_VALUE ? '' : next,
-              })
-            }
-            disabled={isLoading || disabled}
-          >
-            <SelectTrigger id="proxyServerId" className="w-full">
-              <SelectValue placeholder={isLoading ? 'Loading…' : 'None'} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NONE_VALUE}>None</SelectItem>
-              {options.map((proxy) => (
-                <SelectItem key={proxy.id} value={proxy.id}>
-                  {proxy.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {!isLoading && options.length === 0 && (
-            <p className="text-xs text-muted-foreground">
-              No Velocity/Bungee servers found yet.
-            </p>
-          )}
-        </div>
+        <SelectField
+          id="proxyServerId"
+          label="Proxy server"
+          value={value.proxyServerId || NONE_VALUE}
+          onValueChange={(next) =>
+            onChange({
+              ...value,
+              proxyServerId: next === NONE_VALUE ? '' : next,
+            })
+          }
+          options={proxySelectOptions}
+          placeholder={isLoading ? 'Loading' : 'None'}
+          disabled={isLoading || disabled}
+          hint={!isLoading && options.length === 0 ? 'No Velocity/Bungee servers found yet' : undefined}
+        />
 
-        <div className="grid gap-2">
-          <Label htmlFor="proxyRole">Proxy role</Label>
-          <Select
-            value={value.proxyRole}
-            onValueChange={(next) =>
-              onChange({ ...value, proxyRole: readProxyRegistrationRole(next) })
-            }
-            disabled={!value.proxyServerId || disabled}
-          >
-            <SelectTrigger id="proxyRole" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {PROXY_RELATION_ROLE_OPTIONS_STRINGS.map((role) => (
-                <SelectItem key={role} value={role}>
-                  {PROXY_ROLE_LABELS[role as RestProxyRelationRole] ?? role}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground">
-            Lobby/try entries are preferred when players connect with no server chosen.
-          </p>
-        </div>
+        <SelectField
+          id="proxyRole"
+          label="Proxy role"
+          value={value.proxyRole}
+          onValueChange={(next) =>
+            onChange({ ...value, proxyRole: readProxyRegistrationRole(next) })
+          }
+          options={roleSelectOptions}
+          disabled={!value.proxyServerId || disabled}
+          hint="Lobby and try entries are preferred when players connect without a target server"
+        />
       </div>
     </div>
   )

@@ -1,79 +1,76 @@
 'use client'
 
-import { PanelShell, PanelToolbar, PanelBody } from '@/components/shell'
+import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
+  ActionButton,
+  Divider,
+  InlineNotice,
+  Sightline,
+  Tag,
+  VantageTooltip,
+  type TagTone,
+} from '@/ui'
 import { ResourceTagEditor } from '@/components/tags/resource-tag-editor'
 import { usePermission } from '@/hooks/use-permission'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   MoreVertical,
   Server,
   ArrowUpDown,
   FileBox,
-  Info,
   Gauge,
   Clock,
   Pause,
   Play,
   Activity,
-  AlertTriangle,
   CloudUpload,
   Users,
-  CheckCircle,
-  Loader2,
   Droplets,
   RotateCcw,
   ShieldAlert,
   XCircle,
+  MemoryStick,
 } from 'lucide-react'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
-import {
+  formatGroupMemory,
+  formatGroupScalingBounds,
+  formatScaleEventTime,
   formatScalingMetric,
   getLastScaleEvent,
-  normalizeGroupStatus,
-  formatScaleEventTime,
-  scaleActionLabel,
+  groupRowStatus,
   isGroupAutoscaled,
-  groupStatusBadgeVariant,
-  unhealthyMembersLabel,
   isGroupCapacityDraining,
   isGroupHealCircuitOpen,
+  normalizeGroupStatus,
+  scaleActionLabel,
+  unhealthyMembersLabel,
   type GroupListItem,
 } from './group-helpers'
 
-function getNodeSyncStatusBadge(status: string) {
+function nodeSyncTone(status: string): TagTone {
   switch (status) {
     case 'synced':
-      return <Badge className="bg-success/10 text-success border-success/20 text-xs">Synced</Badge>
+      return 'live'
     case 'syncing':
-      return <Badge className="bg-primary/10 text-primary border-primary/20 text-xs">Syncing</Badge>
+      return 'active'
     case 'outdated':
-      return <Badge className="bg-warning/10 text-warning border-warning/20 text-xs">Outdated</Badge>
+      return 'warn'
     case 'error':
-      return <Badge variant="destructive" className="text-xs">Error</Badge>
+      return 'fault'
     default:
-      return <Badge variant="outline" className="text-xs capitalize">{status}</Badge>
+      return 'neutral'
   }
 }
+
+function capitalizeWord(word: string): string {
+  if (!word) return word
+  return word.charAt(0).toUpperCase() + word.slice(1)
+}
+
+const MENU_ITEM_CLASS =
+  'relative flex cursor-pointer select-none items-center gap-2 rounded-[var(--ae-radius-sm)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--ae-text-primary)] outline-none transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] data-[highlighted]:bg-[var(--ae-bg-elevated)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45'
+
+const MENU_DANGER_CLASS =
+  'relative flex cursor-pointer select-none items-center gap-2 rounded-[var(--ae-radius-sm)] px-2.5 py-1.5 text-[0.8125rem] text-[var(--ae-status-fault)] outline-none transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] data-[highlighted]:bg-[var(--ae-status-fault-soft)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45'
 
 export interface GroupCardActions {
   onAccess: () => void
@@ -134,7 +131,9 @@ export function GroupCard({ group, options }: GroupCardProps) {
       onCancelDrain,
     },
   } = options
+
   const status = normalizeGroupStatus(group.status)
+  const rowStatus = groupRowStatus(group, unhealthyCount)
   const autoscaled = isGroupAutoscaled(group)
   const draining = isGroupCapacityDraining(group)
   const healCircuitOpen = isGroupHealCircuitOpen(group)
@@ -143,485 +142,517 @@ export function GroupCard({ group, options }: GroupCardProps) {
   const canDrain = canUpdate && status === 'paused' && !draining && serverCount > 0
   const showResume = status === 'paused' || group.scaling?.enabled === false
 
+  const primaryBadgeTone: TagTone =
+    status === 'error' ? 'fault' : status === 'scaling' ? 'active' : status === 'active' ? 'live' : 'neutral'
+
+  // Max 2 concise semantic tags in the header to prevent pill overload.
+  const secondaryBadge = healCircuitOpen ? (
+    <Tag tone="warn">
+      <ShieldAlert size={12} strokeWidth={1.5} aria-hidden="true" />
+      Heal circuit open
+    </Tag>
+  ) : draining ? (
+    <Tag tone="warn">
+      <Droplets size={12} strokeWidth={1.5} aria-hidden="true" />
+      Draining capacity
+    </Tag>
+  ) : unhealthyLabel ? (
+    <Tag tone="fault">{unhealthyLabel}</Tag>
+  ) : null
+
   return (
-    <PanelShell className="flex flex-col hover-subtle">
-      <PanelToolbar className="flex-col items-stretch gap-3">
-        <div className="flex items-center justify-between w-full">
-          <div className="flex items-center gap-2 flex-wrap">
-            <p className="text-sm font-medium">{group.name}</p>
-            <ResourceTagEditor
-              resourceType="groups"
-              resourceId={group.id}
-              canEdit={canEditTags}
-            />
-            <Badge variant="outline" className="text-xs text-muted-foreground">
-              {autoscaled ? 'Autoscaled' : 'Manual'}
-            </Badge>
-            <Badge
-              variant={groupStatusBadgeVariant(status)}
-              className="text-xs capitalize"
-              title={
-                status === 'error' && lastScaleEvent?.message
-                  ? lastScaleEvent.message
-                  : undefined
-              }
-            >
-              {status}
-            </Badge>
-            {draining && (
-              <Badge variant="secondary" className="bg-warning/10 text-warning text-xs">
-                <Droplets className="h-3 w-3 mr-1" />
-                Draining capacity
-              </Badge>
-            )}
-            {healCircuitOpen && (
-              <Badge
-                variant="outline"
-                className="border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300 text-xs"
-              >
-                <ShieldAlert className="h-3 w-3 mr-1" />
-                Heal circuit open
-              </Badge>
-            )}
-            {unhealthyLabel && (
-              <Badge variant="destructive" className="text-xs">
-                {unhealthyLabel}
-              </Badge>
-            )}
-          </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon">
-                <MoreVertical className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={onAccess}>
-                <Users className="h-4 w-4 mr-2" />
-                Members
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={onEdit} disabled={!canUpdate}>
-                Edit
-                {!canUpdate && (
-                  <span className="ml-auto text-xs text-muted-foreground">No access</span>
-                )}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={onViewServers}>View Servers</DropdownMenuItem>
-              <DropdownMenuItem
-                className="text-destructive"
-                onClick={onDelete}
-                disabled={!canDelete}
-              >
-                Delete
-                {!canDelete && (
-                  <span className="ml-auto text-xs text-muted-foreground">No access</span>
-                )}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-        {group.description && (
-          <p className="text-sm text-muted-foreground mt-1">{group.description}</p>
-        )}
-        {group.templateDrift?.templateEmpty && (
-          <Alert variant="destructive" className="mt-2 py-2">
-            <AlertTriangle className="h-4 w-4" />
-            <AlertDescription className="text-xs">
-              Template has no files - upload files before rollout or provisioning.
-            </AlertDescription>
-          </Alert>
-        )}
-        {group.templateSync && !group.templateSync.ready && (
-          <Alert className="mt-2 border-primary/40 bg-primary/10 py-2">
-            <CloudUpload className="h-4 w-4 text-primary" />
-            <AlertDescription className="text-xs space-y-2">
-              <p>
-                Template must be synced to {group.templateSync.requiredNodeIds.length} node(s)
-                before rollout.
-              </p>
-              {group.templateSync.nodes.length > 0 && (
-                <div className="rounded-md border bg-background/60 overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Node</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead className="hidden sm:table-cell">Progress</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {group.templateSync.nodes.map((node) => (
-                        <TableRow key={node.nodeId}>
-                          <TableCell>
-                            <span className="font-medium">{node.nodeName}</span>
-                            {node.error && (
-                              <p className="text-destructive mt-0.5 line-clamp-2">{node.error}</p>
-                            )}
-                          </TableCell>
-                          <TableCell>{getNodeSyncStatusBadge(node.status)}</TableCell>
-                          <TableCell className="hidden sm:table-cell text-muted-foreground">
-                            {node.status === 'syncing' && node.progress != null
-                              ? `${node.progress}%`
-                              : '-'}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              )}
-              {canUpdate && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-7 text-xs"
-                  disabled={isSyncTemplatePending}
-                  onClick={onSyncTemplate}
-                >
-                  Sync template to nodes
-                </Button>
-              )}
-            </AlertDescription>
-          </Alert>
-        )}
-        {group.templateDrift?.detected && !group.templateDrift.rolloutActive && (
-          <Alert className="mt-2 border-warning/40 bg-warning/10 py-2">
-            <AlertTriangle className="h-4 w-4 text-warning" />
-            <AlertDescription className="text-xs space-y-2">
-              <p>
-                Template updated (rev {group.templateDrift.deployedRevision} →{' '}
-                {group.templateDrift.currentRevision}). Choose a rollout strategy.
-              </p>
-              {canUpdate && (
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-xs"
-                    disabled={group.templateSync != null && !group.templateSync.ready}
-                    onClick={() => onRollout('gradual')}
-                  >
-                    Gradual rollout
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    className="h-7 text-xs"
-                    disabled={group.templateSync != null && !group.templateSync.ready}
-                    onClick={() => onRollout('full')}
-                  >
-                    Full rollout
-                  </Button>
-                </div>
-              )}
-            </AlertDescription>
-          </Alert>
-        )}
-        {healCircuitOpen && (
-          <Alert className="mt-2 border-amber-500/40 bg-amber-500/10 py-2">
-            <ShieldAlert className="h-4 w-4 text-amber-700 dark:text-amber-300" />
-            <AlertDescription className="text-xs space-y-2">
-              <p>
-                Auto-heal circuit breaker tripped after repeated post-boot crashes. Inspect your
-                template or plugins, then reset to resume auto-healing.
-              </p>
-              {canUpdate && onResetHealCircuit && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-7 text-xs"
-                  disabled={isResetHealCircuitPending}
-                  onClick={onResetHealCircuit}
-                >
-                  {isResetHealCircuitPending ? (
-                    <Loader2 className="h-3 w-3 mr-1.5 animate-spin" />
-                  ) : (
-                    <RotateCcw className="h-3 w-3 mr-1.5" />
-                  )}
-                  Reset Heal Circuit
-                </Button>
-              )}
-            </AlertDescription>
-          </Alert>
-        )}
-        {group.templateDrift?.rolloutActive && (
-          <Alert className="mt-2 py-2">
-            <Info className="h-4 w-4" />
-            <AlertDescription className="text-xs space-y-1.5">
-              <p className="font-medium capitalize">
-                Template rollout in progress ({group.templateDrift.rolloutMode})
-              </p>
-              <p>{group.templateDrift.staleServerCount} stale server(s) remaining.</p>
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                <Button variant="link" className="h-auto p-0 text-xs" onClick={onViewServers}>
-                  View servers
-                </Button>
-                {canUpdate && onCancelRollout && (
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    className="h-7 text-xs"
-                    disabled={isCancelRolloutPending}
-                    onClick={onCancelRollout}
-                  >
-                    {isCancelRolloutPending ? (
-                      <Loader2 className="h-3 w-3 mr-1.5 animate-spin" />
-                    ) : (
-                      <XCircle className="h-3 w-3 mr-1.5" />
-                    )}
-                    Cancel Rollout
-                  </Button>
-                )}
-              </div>
-            </AlertDescription>
-          </Alert>
-        )}
-      </PanelToolbar>
-      <PanelBody className="flex-1 space-y-4">
-        {group.templateDrift && (
-          <div className="flex flex-wrap items-center gap-2 text-xs pb-3 border-b">
-            <span className="text-muted-foreground">Template</span>
-            <Badge variant="outline" className="font-mono">
-              rev {group.templateDrift.deployedRevision}
-              {group.templateDrift.deployedRevision !== group.templateDrift.currentRevision && (
-                <> → {group.templateDrift.currentRevision}</>
-              )}
-            </Badge>
-            {group.templateSync && (
-              <Badge
-                variant={group.templateSync.ready ? 'default' : 'secondary'}
-                className={
-                  group.templateSync.ready
-                    ? 'bg-success/10 text-success'
-                    : 'bg-warning/10 text-warning'
+    <article
+      data-slot="group-card"
+      className="flex flex-col overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]"
+    >
+      {/* Header row with inset left 2px status-colored indicator bar */}
+      <div className="ae-status-row relative border-b border-[var(--ae-border-subtle)] py-3.5 pl-6 pr-4">
+        <Sightline orientation="status-line" tone={rowStatus} />
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="truncate text-[0.9375rem] font-medium text-[var(--ae-text-primary)]">
+                {group.name}
+              </h2>
+              <Tag
+                tone={primaryBadgeTone}
+                title={
+                  status === 'error' && lastScaleEvent?.message
+                    ? lastScaleEvent.message
+                    : undefined
                 }
               >
-                {group.templateSync.ready ? (
-                  <>
-                    <CheckCircle className="h-3 w-3 mr-1" />
-                    Nodes synced
-                  </>
-                ) : (
-                  <>
-                    <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-                    Sync pending
-                  </>
-                )}
-              </Badge>
-            )}
-            {(group.templateDrift.staleServerCount ?? 0) > 0 && (
-              <Badge variant="secondary" className="bg-warning/10 text-warning">
-                {group.templateDrift.staleServerCount} stale
-              </Badge>
-            )}
-            {group.templateDrift.rolloutActive && (
-              <Badge variant="secondary" className="capitalize">
-                Rollout: {group.templateDrift.rolloutMode}
-              </Badge>
-            )}
+                {capitalizeWord(status)}
+              </Tag>
+              {secondaryBadge}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[0.75rem] text-[var(--ae-text-muted)]">
+              <span>{autoscaled ? 'Autoscaled' : 'Manual'}</span>
+              {group.description ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="truncate text-[var(--ae-text-secondary)]">{group.description}</span>
+                </>
+              ) : null}
+            </div>
           </div>
-        )}
 
-        <div className="grid grid-cols-2 gap-3 text-sm">
-          <div className="flex items-center gap-2 flex-wrap">
-            <Server className="h-4 w-4 text-muted-foreground shrink-0" />
-            <span className="text-muted-foreground">Servers:</span>
-            <span className="font-medium">{serverCount}</span>
-            {unhealthyCount > 0 && (
-              <span className="text-destructive text-xs whitespace-nowrap">({unhealthyLabel})</span>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <FileBox className="h-4 w-4 text-muted-foreground" />
-            <span className="truncate" title={group.template?.name}>
-              {group.template?.name || (
-                <span className="italic text-muted-foreground">No template</span>
-              )}
-            </span>
-          </div>
+          <DropdownMenuPrimitive.Root>
+            <DropdownMenuPrimitive.Trigger asChild>
+              <ActionButton
+                variant="ghost"
+                size="icon"
+                aria-label="Group actions"
+                className="h-8 w-8 shrink-0"
+              >
+                <MoreVertical size={15} strokeWidth={1.5} aria-hidden="true" />
+              </ActionButton>
+            </DropdownMenuPrimitive.Trigger>
+            <DropdownMenuPrimitive.Portal>
+              <DropdownMenuPrimitive.Content
+                align="end"
+                sideOffset={4}
+                className="z-50 min-w-[168px] rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-1 text-[var(--ae-text-primary)] shadow-lg outline-none"
+              >
+                <DropdownMenuPrimitive.Item className={MENU_ITEM_CLASS} onSelect={onAccess}>
+                  <Users size={14} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
+                  <span>Members</span>
+                </DropdownMenuPrimitive.Item>
+                <DropdownMenuPrimitive.Item
+                  className={MENU_ITEM_CLASS}
+                  disabled={!canUpdate}
+                  onSelect={onEdit}
+                >
+                  <span>Edit</span>
+                  {!canUpdate ? (
+                    <span className="ml-auto text-[0.75rem] text-[var(--ae-text-muted)]">
+                      No access
+                    </span>
+                  ) : null}
+                </DropdownMenuPrimitive.Item>
+                <DropdownMenuPrimitive.Item className={MENU_ITEM_CLASS} onSelect={onViewServers}>
+                  <span>View servers</span>
+                </DropdownMenuPrimitive.Item>
+                <DropdownMenuPrimitive.Separator className="my-1 h-px bg-[var(--ae-border-subtle)]" />
+                <DropdownMenuPrimitive.Item
+                  className={MENU_DANGER_CLASS}
+                  disabled={!canDelete}
+                  onSelect={onDelete}
+                >
+                  <span>Delete</span>
+                  {!canDelete ? (
+                    <span className="ml-auto text-[0.75rem] text-[var(--ae-text-muted)]">
+                      No access
+                    </span>
+                  ) : null}
+                </DropdownMenuPrimitive.Item>
+              </DropdownMenuPrimitive.Content>
+            </DropdownMenuPrimitive.Portal>
+          </DropdownMenuPrimitive.Root>
         </div>
 
-        {group.scaling?.enabled ? (
-          <div className="space-y-3 border-t pt-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm text-muted-foreground">Auto-scaling</span>
-              {canUpdate && (
-                <div className="flex items-center gap-2">
-                  {draining ? (
-                    <Button
-                      variant="outline"
+        <div className="mt-2.5">
+          <ResourceTagEditor resourceType="groups" resourceId={group.id} canEdit={canEditTags} />
+        </div>
+      </div>
+
+      {/* Operational notices (surfaced only when degraded / active) */}
+      {(group.templateDrift?.templateEmpty ||
+        (group.templateSync && !group.templateSync.ready) ||
+        (group.templateDrift?.detected && !group.templateDrift.rolloutActive) ||
+        healCircuitOpen ||
+        group.templateDrift?.rolloutActive) ? (
+        <div className="space-y-2 border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 px-4 py-3">
+          {group.templateDrift?.templateEmpty ? (
+            <InlineNotice
+              tone="fault"
+              title="Template has no files"
+              description="Upload files before rollout or provisioning"
+            />
+          ) : null}
+
+          {group.templateSync && !group.templateSync.ready ? (
+            <div className="space-y-2">
+              <InlineNotice
+                tone="active"
+                title={`Template must be synced to ${group.templateSync.requiredNodeIds.length} node(s) before rollout`}
+                action={
+                  canUpdate ? (
+                    <ActionButton
+                      variant="secondary"
                       size="sm"
-                      className="h-8"
-                      disabled={isDrainPending}
+                      loading={isSyncTemplatePending}
+                      leadingIcon={<CloudUpload size={13} strokeWidth={1.5} />}
+                      onClick={onSyncTemplate}
+                    >
+                      Sync template to nodes
+                    </ActionButton>
+                  ) : undefined
+                }
+              />
+              {group.templateSync.nodes.length > 0 ? (
+                <div className="overflow-x-auto rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+                  <table className="w-full border-collapse text-left text-[0.75rem]">
+                    <thead>
+                      <tr className="border-b border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] text-[var(--ae-text-muted)]">
+                        <th className="px-2.5 py-1.5 font-medium">Node</th>
+                        <th className="px-2.5 py-1.5 font-medium">Status</th>
+                        <th className="hidden px-2.5 py-1.5 text-right font-medium sm:table-cell">
+                          Progress
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--ae-border-subtle)]">
+                      {group.templateSync.nodes.map((node) => (
+                        <tr key={node.nodeId}>
+                          <td className="px-2.5 py-1.5 text-[var(--ae-text-primary)]">
+                            <span className="font-medium">{node.nodeName}</span>
+                            {node.error ? (
+                              <p className="mt-0.5 line-clamp-2 text-[var(--ae-status-fault)]">
+                                {node.error}
+                              </p>
+                            ) : null}
+                          </td>
+                          <td className="px-2.5 py-1.5">
+                            <Tag tone={nodeSyncTone(node.status)}>
+                              {capitalizeWord(node.status)}
+                            </Tag>
+                          </td>
+                          <td className="hidden px-2.5 py-1.5 text-right font-mono tabular-nums text-[var(--ae-text-muted)] sm:table-cell">
+                            {node.status === 'syncing' && node.progress != null
+                              ? `${node.progress}%`
+                              : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {group.templateDrift?.detected && !group.templateDrift.rolloutActive ? (
+            <InlineNotice
+              tone="warn"
+              title={`Template updated (rev ${group.templateDrift.deployedRevision} → ${group.templateDrift.currentRevision})`}
+              description="Choose a rollout strategy"
+              action={
+                canUpdate ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    <ActionButton
+                      variant="secondary"
+                      size="sm"
+                      disabled={group.templateSync != null && !group.templateSync.ready}
+                      onClick={() => onRollout('gradual')}
+                    >
+                      Gradual rollout
+                    </ActionButton>
+                    <ActionButton
+                      variant="danger-outline"
+                      size="sm"
+                      disabled={group.templateSync != null && !group.templateSync.ready}
+                      onClick={() => onRollout('full')}
+                    >
+                      Full rollout
+                    </ActionButton>
+                  </div>
+                ) : undefined
+              }
+            />
+          ) : null}
+
+          {healCircuitOpen ? (
+            <InlineNotice
+              tone="warn"
+              title="Auto-heal circuit breaker tripped"
+              description="Inspect template or plugins, then reset to resume auto-healing"
+              action={
+                canUpdate && onResetHealCircuit ? (
+                  <ActionButton
+                    variant="secondary"
+                    size="sm"
+                    loading={isResetHealCircuitPending}
+                    leadingIcon={<RotateCcw size={13} strokeWidth={1.5} />}
+                    onClick={onResetHealCircuit}
+                  >
+                    Reset heal circuit
+                  </ActionButton>
+                ) : undefined
+              }
+            />
+          ) : null}
+
+          {group.templateDrift?.rolloutActive ? (
+            <InlineNotice
+              tone="active"
+              title={`Template rollout in progress (${group.templateDrift.rolloutMode})`}
+              description={`${group.templateDrift.staleServerCount} stale server(s) remaining`}
+              action={
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <ActionButton variant="ghost" size="sm" onClick={onViewServers}>
+                    View servers
+                  </ActionButton>
+                  {canUpdate && onCancelRollout ? (
+                    <ActionButton
+                      variant="danger-outline"
+                      size="sm"
+                      loading={isCancelRolloutPending}
+                      leadingIcon={<XCircle size={13} strokeWidth={1.5} />}
+                      onClick={onCancelRollout}
+                    >
+                      Cancel rollout
+                    </ActionButton>
+                  ) : null}
+                </div>
+              }
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Core tabular metrics */}
+      <div className="flex flex-1 flex-col gap-3.5 px-4 py-3.5">
+        {group.templateDrift ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ae-border-subtle)] pb-2.5 text-[0.75rem]">
+            <span className="text-[var(--ae-text-muted)]">Template revision</span>
+            <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums text-[var(--ae-text-secondary)]">
+              <span>
+                rev {group.templateDrift.deployedRevision}
+                {group.templateDrift.deployedRevision !== group.templateDrift.currentRevision
+                  ? ` → ${group.templateDrift.currentRevision}`
+                  : ''}
+              </span>
+              {group.templateSync ? (
+                <span
+                  className={
+                    group.templateSync.ready
+                      ? 'text-[var(--ae-status-live)]'
+                      : 'text-[var(--ae-status-warn)]'
+                  }
+                >
+                  {group.templateSync.ready ? 'Nodes synced' : 'Sync pending'}
+                </span>
+              ) : null}
+              {(group.templateDrift.staleServerCount ?? 0) > 0 ? (
+                <span className="text-[var(--ae-status-warn)]">
+                  {group.templateDrift.staleServerCount} stale
+                </span>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        <dl className="grid grid-cols-3 gap-2 text-[0.8125rem]">
+          <div className="rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-recessed)]/60 px-2.5 py-2">
+            <dt className="flex items-center gap-1 text-[0.75rem] text-[var(--ae-text-muted)]">
+              <Server size={12} strokeWidth={1.5} aria-hidden="true" />
+              <span>Servers</span>
+            </dt>
+            <dd className="mt-0.5 font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
+              {serverCount}
+              {unhealthyCount > 0 ? (
+                <span className="ml-1 text-[0.75rem] text-[var(--ae-status-fault)]">
+                  ({unhealthyLabel})
+                </span>
+              ) : null}
+            </dd>
+          </div>
+
+          <div className="rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-recessed)]/60 px-2.5 py-2">
+            <dt className="flex items-center gap-1 text-[0.75rem] text-[var(--ae-text-muted)]">
+              <MemoryStick size={12} strokeWidth={1.5} aria-hidden="true" />
+              <span>Memory</span>
+            </dt>
+            <dd className="mt-0.5 font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
+              {formatGroupMemory(group)}
+            </dd>
+          </div>
+
+          <div className="min-w-0 rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-recessed)]/60 px-2.5 py-2">
+            <dt className="flex items-center gap-1 text-[0.75rem] text-[var(--ae-text-muted)]">
+              <FileBox size={12} strokeWidth={1.5} aria-hidden="true" />
+              <span>Template</span>
+            </dt>
+            <dd
+              className="mt-0.5 truncate font-medium text-[var(--ae-text-primary)]"
+              title={group.template?.name}
+            >
+              {group.template?.name || 'None'}
+            </dd>
+          </div>
+        </dl>
+
+        <Divider />
+
+        {group.scaling?.enabled ? (
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[0.8125rem] font-medium text-[var(--ae-text-secondary)]">
+                Auto-scaling
+              </span>
+              {canUpdate ? (
+                <div className="flex items-center gap-1.5">
+                  {draining ? (
+                    <ActionButton
+                      variant="secondary"
+                      size="sm"
+                      loading={isDrainPending}
+                      leadingIcon={<Droplets size={13} strokeWidth={1.5} />}
                       onClick={onCancelDrain}
                     >
-                      {isDrainPending ? (
-                        <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                      ) : (
-                        <Droplets className="h-3.5 w-3.5 mr-1.5" />
-                      )}
                       Cancel drain
-                    </Button>
+                    </ActionButton>
                   ) : canDrain ? (
-                    <Button
-                      variant="outline"
+                    <ActionButton
+                      variant="secondary"
                       size="sm"
-                      className="h-8"
                       disabled={isDrainPending}
+                      leadingIcon={<Droplets size={13} strokeWidth={1.5} />}
                       onClick={onDrainCapacity}
                     >
-                      <Droplets className="h-3.5 w-3.5 mr-1.5" />
                       Drain capacity
-                    </Button>
+                    </ActionButton>
                   ) : null}
+
                   {showResume && draining ? (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span className="inline-flex">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-8"
-                            disabled
-                          >
-                            <Play className="h-3.5 w-3.5 mr-1.5" />
-                            Resume
-                          </Button>
-                        </span>
-                      </TooltipTrigger>
-                      <TooltipContent>Cancel capacity drain before resuming</TooltipContent>
-                    </Tooltip>
+                    <VantageTooltip content="Cancel capacity drain before resuming">
+                      <span className="inline-flex">
+                        <ActionButton
+                          variant="secondary"
+                          size="sm"
+                          disabled
+                          leadingIcon={<Play size={13} strokeWidth={1.5} />}
+                        >
+                          Resume
+                        </ActionButton>
+                      </span>
+                    </VantageTooltip>
                   ) : (
-                    <Button
-                      variant="outline"
+                    <ActionButton
+                      variant="secondary"
                       size="sm"
-                      className="h-8"
                       disabled={isToggleScalingPending || (showResume && draining)}
+                      leadingIcon={
+                        showResume ? (
+                          <Play size={13} strokeWidth={1.5} />
+                        ) : (
+                          <Pause size={13} strokeWidth={1.5} />
+                        )
+                      }
                       onClick={() => onToggleScaling(showResume)}
                     >
-                      {showResume ? (
-                        <>
-                          <Play className="h-3.5 w-3.5 mr-1.5" />
-                          Resume
-                        </>
-                      ) : (
-                        <>
-                          <Pause className="h-3.5 w-3.5 mr-1.5" />
-                          Pause
-                        </>
-                      )}
-                    </Button>
+                      {showResume ? 'Resume' : 'Pause'}
+                    </ActionButton>
                   )}
                 </div>
-              )}
+              ) : null}
             </div>
 
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground flex items-center gap-2">
-                <ArrowUpDown className="h-4 w-4" /> Instances
-              </span>
-              <span className="font-medium">
-                {group.scaling.minInstances} – {group.scaling.maxInstances}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground flex items-center gap-2">
-                <Gauge className="h-4 w-4" /> Metric
-              </span>
-              <span className="capitalize">
-                {formatScalingMetric(group.scaling?.scalingMetric)}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div className="flex items-center gap-1.5 p-2 rounded-md bg-muted/50">
-                <span className="text-muted-foreground">Scale up at</span>
-                <span className="font-medium">{group.scaling.scaleUpThreshold ?? 80}%</span>
+            <div className="space-y-1.5 text-[0.8125rem]">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[var(--ae-text-muted)]">
+                  <ArrowUpDown size={13} strokeWidth={1.5} aria-hidden="true" />
+                  <span>Instances</span>
+                </span>
+                <span className="font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
+                  {formatGroupScalingBounds(group)}
+                </span>
               </div>
-              <div className="flex items-center gap-1.5 p-2 rounded-md bg-muted/50">
-                <span className="text-muted-foreground">Scale down at</span>
-                <span className="font-medium">{group.scaling.scaleDownThreshold ?? 20}%</span>
+
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[var(--ae-text-muted)]">
+                  <Gauge size={13} strokeWidth={1.5} aria-hidden="true" />
+                  <span>Metric</span>
+                </span>
+                <span className="capitalize text-[var(--ae-text-primary)]">
+                  {formatScalingMetric(group.scaling?.scalingMetric)}
+                </span>
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <div className="grid grid-cols-2 gap-2 text-[0.75rem]">
+              <div className="flex items-center justify-between rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-recessed)]/60 px-2.5 py-1.5">
+                <span className="text-[var(--ae-text-muted)]">Scale up</span>
+                <span className="font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
+                  {group.scaling.scaleUpThreshold ?? 80}%
+                </span>
+              </div>
+              <div className="flex items-center justify-between rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-recessed)]/60 px-2.5 py-1.5">
+                <span className="text-[var(--ae-text-muted)]">Scale down</span>
+                <span className="font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
+                  {group.scaling.scaleDownThreshold ?? 20}%
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
               <span className="flex items-center gap-1">
-                <Clock className="h-3 w-3" />
-                Eval: {group.scaling.evaluationPeriod ?? 120}s
+                <Clock size={12} strokeWidth={1.5} aria-hidden="true" />
+                <span>Eval {group.scaling.evaluationPeriod ?? 120}s</span>
               </span>
-              <span>Cooldown: {group.scaling.cooldownPeriod ?? 300}s</span>
+              <span>Cooldown {group.scaling.cooldownPeriod ?? 300}s</span>
             </div>
 
-            {lastScaleEvent && (
+            {lastScaleEvent ? (
               <div
                 className={
                   lastScaleEvent.action === 'error'
-                    ? 'rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-xs space-y-1.5'
-                    : 'rounded-md border bg-muted/30 p-2.5 text-xs space-y-1.5'
+                    ? 'space-y-1 rounded-[var(--ae-radius-sm)] border border-[var(--ae-status-fault)] bg-[var(--ae-status-fault-soft)] p-2.5 text-[0.75rem]'
+                    : 'space-y-1 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/60 p-2.5 text-[0.75rem]'
                 }
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 font-medium capitalize">
-                    <Activity className="h-3 w-3" />
-                    {scaleActionLabel(lastScaleEvent.action)}
+                  <span className="flex items-center gap-1.5 font-medium capitalize text-[var(--ae-text-primary)]">
+                    <Activity size={12} strokeWidth={1.5} aria-hidden="true" />
+                    <span>{scaleActionLabel(lastScaleEvent.action)}</span>
                   </span>
-                  <span className="text-muted-foreground shrink-0">
+                  <span className="shrink-0 font-mono tabular-nums text-[var(--ae-text-muted)]">
                     {formatScaleEventTime(lastScaleEvent.at)}
                   </span>
                 </div>
-                <p className="text-muted-foreground leading-relaxed">{lastScaleEvent.message}</p>
+                <p className="leading-relaxed text-[var(--ae-text-secondary)]">
+                  {lastScaleEvent.message}
+                </p>
                 {(lastScaleEvent.currentInstances != null ||
-                  lastScaleEvent.utilization != null) && (
-                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
-                    {lastScaleEvent.utilization != null && (
-                      <span>Utilization: {lastScaleEvent.utilization}%</span>
-                    )}
-                    {lastScaleEvent.currentInstances != null && (
+                  lastScaleEvent.utilization != null) ? (
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono tabular-nums text-[var(--ae-text-muted)]">
+                    {lastScaleEvent.utilization != null ? (
+                      <span>Utilization {lastScaleEvent.utilization}%</span>
+                    ) : null}
+                    {lastScaleEvent.currentInstances != null ? (
                       <span>
-                        Instances: {lastScaleEvent.currentInstances}
+                        Instances {lastScaleEvent.currentInstances}
                         {lastScaleEvent.desiredInstances != null
                           ? ` → ${lastScaleEvent.desiredInstances}`
                           : ''}
                       </span>
-                    )}
+                    ) : null}
                   </div>
-                )}
+                ) : null}
               </div>
-            )}
+            ) : null}
           </div>
         ) : (
-          <div className="space-y-3 border-t pt-3">
-            <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
-              <span className="flex items-center gap-2">
-                <ArrowUpDown className="h-4 w-4 opacity-50" />
-                Auto-scaling disabled
-              </span>
-              {canUpdate && (draining || canDrain) && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8"
-                  disabled={isDrainPending}
-                  onClick={draining ? onCancelDrain : onDrainCapacity}
-                >
-                  {isDrainPending ? (
-                    <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                  ) : (
-                    <Droplets className="h-3.5 w-3.5 mr-1.5" />
-                  )}
-                  {draining ? 'Cancel drain' : 'Drain capacity'}
-                </Button>
-              )}
-            </div>
-            {draining && (
-              <Badge variant="secondary" className="bg-warning/10 text-warning text-xs">
-                Draining capacity…
-              </Badge>
-            )}
+          <div className="flex items-center justify-between gap-2 text-[0.8125rem] text-[var(--ae-text-muted)]">
+            <span className="flex items-center gap-1.5">
+              <ArrowUpDown size={13} strokeWidth={1.5} aria-hidden="true" />
+              <span>Auto-scaling disabled</span>
+            </span>
+            {canUpdate && (draining || canDrain) ? (
+              <ActionButton
+                variant="secondary"
+                size="sm"
+                loading={isDrainPending}
+                leadingIcon={<Droplets size={13} strokeWidth={1.5} />}
+                onClick={draining ? onCancelDrain : onDrainCapacity}
+              >
+                {draining ? 'Cancel drain' : 'Drain capacity'}
+              </ActionButton>
+            ) : null}
           </div>
         )}
-      </PanelBody>
-    </PanelShell>
+      </div>
+    </article>
   )
 }

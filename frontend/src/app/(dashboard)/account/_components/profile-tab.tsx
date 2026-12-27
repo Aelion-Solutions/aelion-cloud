@@ -1,12 +1,8 @@
-import { useRef } from 'react'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { PanelShell, PanelToolbar, PanelBody, PanelFooter } from '@/components/shell'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Badge } from '@/components/ui/badge'
-import { Check, Camera, X, Upload } from 'lucide-react'
-import { AppLoader } from '@/components/app-loader'
+'use client'
+
+import { useRef, useState } from 'react'
+import { ActionButton, Divider, Field, Tag } from '@/ui'
+import { Check, Camera, Loader2, X, Upload } from 'lucide-react'
 import { getAssetUrl } from '@/lib/utils'
 
 interface User {
@@ -39,136 +35,142 @@ export function ProfileTab({
   onAvatarDelete,
 }: ProfileTabProps) {
   const avatarInputRef = useRef<HTMLInputElement>(null)
+  const [avatarError, setAvatarError] = useState(false)
+
+  const avatarSrc = user?.avatarUrl && !avatarError ? getAssetUrl(user.avatarUrl) : null
 
   return (
-    <PanelShell>
-      <PanelToolbar>
-        <div>
-          <p className="text-sm font-medium">Profile Information</p>
-          <p className="text-xs text-muted-foreground">Update your account details</p>
-        </div>
-      </PanelToolbar>
-      <PanelBody className="space-y-4">
+    <section
+      aria-label="Profile information"
+      className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]"
+    >
+      <div className="border-b border-[var(--ae-border-subtle)] px-5 py-3.5">
+        <h2 className="text-[0.9375rem] font-medium text-[var(--ae-text-primary)]">
+          Profile information
+        </h2>
+        <p className="mt-0.5 text-[0.75rem] text-[var(--ae-text-muted)]">
+          Update your account details and profile picture
+        </p>
+      </div>
+
+      <div className="space-y-5 p-5">
         {/* Avatar Section */}
-        <div className="flex items-start gap-4">
-          <div className="relative group">
-            <Avatar className="h-16 w-16 border border-border/70">
-              {user?.avatarUrl && (
-                <AvatarImage 
-                  src={getAssetUrl(user.avatarUrl)} 
-                  alt={user?.username || 'Avatar'} 
+        <div className="flex flex-wrap items-start gap-4">
+          <div className="group relative">
+            <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] text-[1.125rem] font-medium text-[var(--ae-text-primary)]">
+              {avatarSrc ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={avatarSrc}
+                  alt={user?.username || 'Avatar'}
+                  className="h-full w-full object-cover"
+                  onError={() => setAvatarError(true)}
                 />
+              ) : (
+                <span aria-hidden="true">{user?.username?.[0]?.toUpperCase() || 'U'}</span>
               )}
-              <AvatarFallback className="bg-primary/10 text-lg text-primary">
-                {user?.username?.[0]?.toUpperCase() || 'U'}
-              </AvatarFallback>
-            </Avatar>
-            
-            {/* Upload overlay */}
+            </div>
+
             <button
               type="button"
               aria-label="Upload avatar"
-              className="absolute inset-0 flex cursor-pointer items-center justify-center rounded-full bg-black/60 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+              className="absolute inset-0 flex cursor-pointer items-center justify-center rounded-full bg-[var(--ae-action-primary-bg)]/70 text-[var(--ae-action-primary-fg)] opacity-0 transition-[opacity] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] group-hover:opacity-100 focus-visible:opacity-100"
               onClick={() => avatarInputRef.current?.click()}
               disabled={avatarUploading}
             >
               {avatarUploading ? (
-                <AppLoader size="sm" className="text-white" />
+                <Loader2 size={16} strokeWidth={1.5} className="animate-spin" aria-hidden="true" />
               ) : (
-                <Camera className="h-4 w-4 text-white" />
+                <Camera size={16} strokeWidth={1.5} aria-hidden="true" />
               )}
             </button>
-            
-            {/* Hidden file input */}
+
             <input
               ref={avatarInputRef}
               type="file"
               accept="image/jpeg,image/png,image/gif,image/webp"
               className="hidden"
-              onChange={onAvatarUpload}
+              onChange={(e) => {
+                setAvatarError(false)
+                void onAvatarUpload(e)
+              }}
               disabled={avatarUploading}
             />
           </div>
-          
-          <div className="flex-1 space-y-2">
-            <div>
-              <h3 className="text-sm font-semibold">{user?.username}</h3>
-              <Badge variant="secondary" className="capitalize">{user?.role}</Badge>
+
+          <div className="min-w-0 flex-1 space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-[0.9375rem] font-medium text-[var(--ae-text-primary)]">
+                {user?.username}
+              </p>
+              {user?.role ? (
+                <Tag tone="neutral" className="capitalize">
+                  {user.role}
+                </Tag>
+              ) : null}
             </div>
-            
-            <div className="flex gap-2 pt-2">
-              <Button
-                variant="outline"
+
+            <div className="flex flex-wrap items-center gap-2">
+              <ActionButton
+                variant="secondary"
                 size="sm"
+                loading={avatarUploading}
+                leadingIcon={<Upload size={14} strokeWidth={1.5} />}
                 onClick={() => avatarInputRef.current?.click()}
-                disabled={avatarUploading}
               >
-                {avatarUploading ? (
-                  <AppLoader size="sm" className="mr-1" />
-                ) : (
-                  <Upload className="h-4 w-4 mr-1" />
-                )}
-                Upload Photo
-              </Button>
-              {user?.avatarUrl && (
-                <Button
-                  variant="ghost"
+                Upload photo
+              </ActionButton>
+              {user?.avatarUrl ? (
+                <ActionButton
+                  variant="danger-outline"
                   size="sm"
-                  onClick={onAvatarDelete}
                   disabled={avatarUploading}
-                  className="text-destructive hover:text-destructive"
+                  leadingIcon={<X size={14} strokeWidth={1.5} />}
+                  onClick={() => void onAvatarDelete()}
                 >
-                  <X className="h-4 w-4 mr-1" />
                   Remove
-                </Button>
-              )}
+                </ActionButton>
+              ) : null}
             </div>
-            <p className="text-xs text-muted-foreground">
-              JPEG, PNG, GIF or WebP. Max 2MB.
+
+            <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
+              JPEG, PNG, GIF or WebP — max 2 MiB
             </p>
           </div>
         </div>
 
-        <div className="grid gap-4">
-          <div className="space-y-2">
-            <Label htmlFor="username">Username</Label>
-            <Input
-              id="username"
-              value={profile.username}
-              disabled
-              className="bg-muted"
-            />
-            <p className="text-xs text-muted-foreground">Username cannot be changed</p>
-          </div>
+        <Divider />
 
-          <div className="space-y-2">
-            <Label htmlFor="email">Email</Label>
-            <Input
-              id="email"
-              type="email"
-              value={profile.email}
-              onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-              placeholder="your@email.com"
-            />
-          </div>
+        <div className="grid max-w-xl gap-4">
+          <Field
+            id="username"
+            label="Username"
+            value={profile.username}
+            disabled
+            hint="Username cannot be changed"
+          />
+
+          <Field
+            id="email"
+            label="Email"
+            type="email"
+            value={profile.email}
+            onChange={(e) => setProfile({ ...profile, email: e.target.value })}
+            placeholder="name@example.com"
+          />
         </div>
+      </div>
 
-      </PanelBody>
-      <PanelFooter>
-        <Button onClick={onProfileSave} disabled={profileLoading}>
-          {profileLoading ? (
-            <>
-              <AppLoader size="sm" className="mr-2" />
-              Saving...
-            </>
-          ) : (
-            <>
-              <Check className="mr-2 h-4 w-4" />
-              Save Changes
-            </>
-          )}
-        </Button>
-      </PanelFooter>
-    </PanelShell>
+      <div className="flex items-center justify-end border-t border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 px-5 py-3">
+        <ActionButton
+          variant="primary"
+          loading={profileLoading}
+          leadingIcon={<Check size={15} strokeWidth={1.5} />}
+          onClick={() => void onProfileSave()}
+        >
+          {profileLoading ? 'Saving' : 'Save changes'}
+        </ActionButton>
+      </div>
+    </section>
   )
 }

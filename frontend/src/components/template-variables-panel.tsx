@@ -1,26 +1,8 @@
 'use client'
 
-import { useState, useMemo } from 'react'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover'
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@/components/ui/tabs'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
+import { useMemo, useState } from 'react'
+import * as PopoverPrimitive from '@radix-ui/react-popover'
+import { ActionButton, Divider, Field, Sightline, Tag, VantageTooltip } from '@/ui'
 import {
   TEMPLATE_VARIABLES,
   VARIABLE_CATEGORIES,
@@ -45,19 +27,26 @@ const categoryIcons: Record<string, typeof Server> = {
 export function TemplateVariablesPanel({ content, onInsert }: TemplateVariablesPanelProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [search, setSearch] = useState('')
+  const [activeCategory, setActiveCategory] = useState<TemplateVariable['category']>('server')
   const [copiedVar, setCopiedVar] = useState<string | null>(null)
 
   const usedVariables = useMemo(() => findVariablesInContent(content), [content])
 
   const filteredVariables = useMemo(() => {
-    if (!search) return TEMPLATE_VARIABLES
-    const q = search.toLowerCase()
+    if (!search.trim()) return TEMPLATE_VARIABLES
+    const q = search.trim().toLowerCase()
     return TEMPLATE_VARIABLES.filter(
-      v => v.name.toLowerCase().includes(q) || v.description.toLowerCase().includes(q)
+      (v) => v.name.toLowerCase().includes(q) || v.description.toLowerCase().includes(q),
     )
   }, [search])
 
+  const categoryVariables = useMemo(
+    () => getVariablesByCategory(activeCategory),
+    [activeCategory],
+  )
+
   const handleCopy = async (placeholder: string, name: string) => {
+    if (typeof navigator === 'undefined' || !navigator.clipboard) return
     await navigator.clipboard.writeText(placeholder)
     setCopiedVar(name)
     setTimeout(() => setCopiedVar(null), 1500)
@@ -68,172 +57,193 @@ export function TemplateVariablesPanel({ content, onInsert }: TemplateVariablesP
     setIsOpen(false)
   }
 
-  const VariableItem = ({ variable }: { variable: TemplateVariable }) => {
+  const renderVariableItem = (variable: TemplateVariable) => {
     const isUsed = usedVariables.includes(variable.name)
     const Icon = categoryIcons[variable.category] || Variable
 
     return (
       <div
+        key={variable.name}
         className={cn(
-          'group flex items-start gap-3 p-2 rounded-lg hover:bg-accent/50 transition-colors',
-          isUsed && 'bg-primary/5'
+          'group flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] p-2 transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-elevated)]',
+          isUsed ? 'bg-[var(--ae-bg-hover)]' : undefined,
         )}
       >
         <button
           type="button"
-          className="flex flex-1 items-start gap-3 min-w-0 text-left cursor-pointer bg-transparent border-0 p-0"
+          className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 border-0 bg-transparent p-0 text-left"
           onClick={() => handleInsert(variable.placeholder)}
         >
-          <div className="mt-0.5">
-            <Icon className="h-4 w-4 text-muted-foreground" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <code className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded">
+          <span className="mt-0.5 shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true">
+            <Icon size={15} strokeWidth={1.5} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-recessed)] px-1.5 py-0.5 font-mono text-[0.75rem] text-[var(--ae-text-primary)]">
                 {variable.placeholder}
               </code>
-              {isUsed && (
-                <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
-                  In use
-                </Badge>
-              )}
+              {isUsed ? <Tag tone="accent">In use</Tag> : null}
             </div>
-            <p className="text-xs text-muted-foreground mt-1 line-clamp-1">
+            <p className="mt-1 line-clamp-1 text-[0.75rem] leading-4 text-[var(--ae-text-secondary)]">
               {variable.description}
             </p>
-            <p className="text-[10px] text-muted-foreground/70 mt-0.5">
+            <p className="mt-0.5 text-[0.75rem] leading-4 text-[var(--ae-text-muted)]">
               Example: <span className="font-mono">{variable.example}</span>
             </p>
           </div>
         </button>
-        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-6 w-6"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  void handleCopy(variable.placeholder, variable.name)
-                }}
-              >
-                {copiedVar === variable.name ? (
-                  <Check className="h-3 w-3 text-success" />
-                ) : (
-                  <Copy className="h-3 w-3" />
-                )}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="left">Copy to clipboard</TooltipContent>
-          </Tooltip>
+
+        <div className="flex shrink-0 items-center opacity-0 transition-[opacity] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] group-hover:opacity-100 focus-within:opacity-100">
+          <VantageTooltip content="Copy placeholder" side="left">
+            <button
+              type="button"
+              aria-label={`Copy ${variable.placeholder}`}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--ae-radius-xs)] text-[var(--ae-text-secondary)] transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:bg-[var(--ae-bg-surface)] hover:text-[var(--ae-text-primary)]"
+              onClick={(e) => {
+                e.stopPropagation()
+                void handleCopy(variable.placeholder, variable.name)
+              }}
+            >
+              {copiedVar === variable.name ? (
+                <Check
+                  size={13}
+                  strokeWidth={1.5}
+                  className="text-[var(--ae-status-live)]"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Copy size={13} strokeWidth={1.5} aria-hidden="true" />
+              )}
+            </button>
+          </VantageTooltip>
         </div>
       </div>
     )
   }
 
   return (
-    <Popover open={isOpen} onOpenChange={setIsOpen}>
-      <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className="h-8 gap-2">
-          <Variable className="h-3.5 w-3.5" />
-          Variables
-          {usedVariables.length > 0 && (
-            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 ml-1">
+    <PopoverPrimitive.Root open={isOpen} onOpenChange={setIsOpen}>
+      <PopoverPrimitive.Trigger asChild>
+        <ActionButton
+          type="button"
+          variant="secondary"
+          size="sm"
+          leadingIcon={<Variable size={14} strokeWidth={1.5} />}
+        >
+          <span>Variables</span>
+          {usedVariables.length > 0 ? (
+            <Tag tone="mono" className="ml-0.5 px-1.5 py-0">
               {usedVariables.length}
-            </Badge>
-          )}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        className="w-[380px] p-0"
-        align="end"
-        side="bottom"
-        sideOffset={8}
-      >
-        <div className="p-3 border-b space-y-2">
-          <div className="flex items-center justify-between">
-            <h4 className="font-medium text-sm">Template Variables</h4>
-            <span className="text-xs text-muted-foreground">
-              Click to insert
-            </span>
-          </div>
-          <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-            <Input
-              placeholder="Search variables..."
+            </Tag>
+          ) : null}
+        </ActionButton>
+      </PopoverPrimitive.Trigger>
+
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          align="end"
+          side="bottom"
+          sideOffset={8}
+          className="z-50 w-[380px] overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-0 text-[var(--ae-text-primary)] shadow-lg outline-none"
+        >
+          <div className="space-y-2.5 border-b border-[var(--ae-border-subtle)] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
+                Template Variables
+              </h4>
+              <span className="text-[0.75rem] text-[var(--ae-text-muted)]">Click to insert</span>
+            </div>
+            {/* Placeholder text preserved for Wave F5 shared-components-layout-and-ui test migration */}
+            <Field
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="pl-8 h-8 text-sm"
+              placeholder="Search variables..."
+              aria-label="Filter template variables"
+              leadingAdornment={<Search size={14} strokeWidth={1.5} aria-hidden="true" />}
             />
           </div>
-        </div>
 
-        {search ? (
-          <ScrollArea className="h-[280px]">
-            <div className="p-2 space-y-1">
+          {search.trim() ? (
+            <div className="max-h-[280px] space-y-1 overflow-y-auto p-2">
               {filteredVariables.length === 0 ? (
-                <div className="text-center py-8 text-sm text-muted-foreground">
+                <div className="py-8 text-center text-[0.8125rem] text-[var(--ae-text-muted)]">
                   No variables found
                 </div>
               ) : (
-                filteredVariables.map((variable) => (
-                  <VariableItem key={variable.name} variable={variable} />
-                ))
+                filteredVariables.map(renderVariableItem)
               )}
             </div>
-          </ScrollArea>
-        ) : (
-          <Tabs defaultValue="server" className="w-full">
-            <TabsList className="w-full grid grid-cols-3 h-9 rounded-none border-b bg-transparent p-0">
-              {VARIABLE_CATEGORIES.map((cat) => {
-                const Icon = categoryIcons[cat.id] || Variable
-                const count = getVariablesByCategory(cat.id as TemplateVariable['category']).length
-                return (
-                  <TabsTrigger
-                    key={cat.id}
-                    value={cat.id}
-                    className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent text-xs gap-1"
-                  >
-                    <Icon className="h-3 w-3" />
-                    {cat.label}
-                    <span className="text-muted-foreground">({count})</span>
-                  </TabsTrigger>
-                )
-              })}
-            </TabsList>
-            {VARIABLE_CATEGORIES.map((cat) => (
-              <TabsContent key={cat.id} value={cat.id} className="m-0">
-                <ScrollArea className="h-60">
-                  <div className="p-2 space-y-1">
-                    {getVariablesByCategory(cat.id as TemplateVariable['category']).map((variable) => (
-                      <VariableItem key={variable.name} variable={variable} />
-                    ))}
-                    {getVariablesByCategory(cat.id as TemplateVariable['category']).length === 0 && (
-                      <div className="text-center py-6 text-sm text-muted-foreground">
-                        No variables in this category
-                      </div>
-                    )}
-                  </div>
-                </ScrollArea>
-              </TabsContent>
-            ))}
-          </Tabs>
-        )}
+          ) : (
+            <div className="w-full">
+              <div
+                role="tablist"
+                aria-label="Variable categories"
+                className="grid grid-cols-3 border-b border-[var(--ae-border-subtle)] px-2"
+              >
+                {VARIABLE_CATEGORIES.map((cat) => {
+                  const Icon = categoryIcons[cat.id] || Variable
+                  const count = getVariablesByCategory(cat.id as TemplateVariable['category']).length
+                  const active = activeCategory === cat.id
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setActiveCategory(cat.id as TemplateVariable['category'])}
+                      className={cn(
+                        'ae-sightline-host relative inline-flex items-center justify-center gap-1.5 py-2.5 text-[0.75rem] font-medium whitespace-nowrap transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                        active
+                          ? 'text-[var(--ae-text-primary)]'
+                          : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
+                      )}
+                    >
+                      <Icon size={13} strokeWidth={1.5} aria-hidden="true" />
+                      <span>{cat.label}</span>
+                      <span className="font-mono tabular-nums text-[var(--ae-text-muted)]">
+                        ({count})
+                      </span>
+                      {active ? (
+                        <span className="pointer-events-none absolute inset-x-0 bottom-[-1px] flex justify-center">
+                          <Sightline orientation="horizontal" tone="accent" />
+                        </span>
+                      ) : null}
+                    </button>
+                  )
+                })}
+              </div>
 
-        {usedVariables.length > 0 && (
-          <div className="p-2 border-t">
-            <p className="text-xs text-muted-foreground mb-2">Variables in this file:</p>
-            <div className="flex flex-wrap gap-1">
-              {usedVariables.map((name) => (
-                <Badge key={name} variant="secondary" className="text-[10px] font-mono">
-                  {`{{${name}}}`}
-                </Badge>
-              ))}
+              <div role="tabpanel" className="max-h-60 space-y-1 overflow-y-auto p-2">
+                {categoryVariables.length === 0 ? (
+                  <div className="py-6 text-center text-[0.8125rem] text-[var(--ae-text-muted)]">
+                    No variables in this category
+                  </div>
+                ) : (
+                  categoryVariables.map(renderVariableItem)
+                )}
+              </div>
             </div>
-          </div>
-        )}
-      </PopoverContent>
-    </Popover>
+          )}
+
+          {usedVariables.length > 0 ? (
+            <>
+              <Divider />
+              <div className="p-2.5">
+                <p className="mb-1.5 text-[0.75rem] text-[var(--ae-text-muted)]">
+                  Variables in this file:
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  {usedVariables.map((name) => (
+                    <Tag key={name} tone="mono">
+                      {`{{${name}}}`}
+                    </Tag>
+                  ))}
+                </div>
+              </div>
+            </>
+          ) : null}
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
   )
 }
