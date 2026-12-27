@@ -1,19 +1,16 @@
 # Contributing to Aelion Cloud
 
-Keep changes small. Keep docs current. Keep commit history readable. Always sign commits with GPG.
+Keep changes small, keep docs current, keep commit history readable, and sign every commit with GPG.
 
-## Before You Start
+## Prerequisites
 
-- Use Node.js 22+ (24+ recommended) for `frontend` / `shared` workspaces.
-- Install Go 1.26+ for panel (`backend/`) and AEmon (`daemon/`) work.
-- Enable Corepack, then install with `yarn install`.
-- Do not commit secrets, local notes, generated tokens, or local tooling scratch files.
+- **Node.js 22+** (**24+** recommended) for `shared/`, `frontend/`, and `spec/` workspaces
+- **Corepack + Yarn 4** (`packageManager` is pinned in root `package.json`)
+- **Go 1.26+** for panel (`backend/`), AEmon (`daemon/`), and `pkg/updater/`
+- **Docker** (optional) for local PostgreSQL, Redis, and MinIO via `yarn dev:infra`
+- **GPG** configured for signed commits (see [`COMMIT_MESSAGE_FORMAT.md`](./COMMIT_MESSAGE_FORMAT.md#gpg-signing))
 
-## GitHub Flow
-
-- Use the GitHub issue templates for bugs and feature requests.
-- Open pull requests with a short summary, test notes, and screenshots when UI changes.
-- Keep one pull request focused on one problem.
+Do not commit secrets, local notes, generated tokens, or machine-specific tooling scratch files.
 
 ## Setup
 
@@ -22,199 +19,176 @@ corepack enable
 yarn install
 ```
 
-Run what you need:
+Start local dependencies and only the services you need:
 
 ```bash
-yarn dev:panel      # panel on :8080
-yarn dev:ui         # Next HMR on :3000 (optional; panel can serve embedded UI)
-yarn dev:daemon     # AEmon
+yarn dev:infra      # PostgreSQL, Redis, MinIO (docker/docker-compose.local.yml)
+yarn dev:panel      # Go panel on :8080 (cmd/aelion-panel)
+yarn dev:ui         # Next.js HMR on :3000 (optional; production panel embeds static export)
+yarn dev:daemon     # AEmon node agent (cmd/aelion-daemon)
 ```
 
-## Workflow
+## Branch & Release Flow
 
-1. Branch from `devel` (active development branch).
-2. Make focused changes.
-3. Update docs for anything user-facing, architectural, or operational.
-4. Run checks for area you touched.
-5. Open pull request targeting `devel` with a plain-language summary.
+1. Branch from **`devel`** (active development line).
+2. Make focused changes scoped to one problem.
+3. Add or update unit/integration tests for any behavior or contract change.
+4. Update documentation for user-facing, architectural, API, or operational changes.
+5. Run the local quality checks for every area you touched.
+6. Push GPG-signed Conventional Commits and open a pull request targeting **`devel`**.
 
-When changes are tested and ready for stable integration, open a pull request from `devel` into `master`.
-`master` is the RC line. Stable releases are cut from `master` only. Nightlies publish from `devel`, RCs from `master`.
-`master` / `main` and release branches must require the `ci-complete` check and must never allow merge with failing CI (see Branch protection below).
+Integration into **`master`** (release candidate / stable line) happens via pull requests from `devel`:
 
-## CI gates
+- Nightly builds publish from `devel`.
+- Release candidates and stable releases cut from `master` only.
+- Pull requests must pass **`ci-complete`** and **`commitlint`**.
 
-All workflows run on GitHub-hosted **`ubuntu-latest`** runners, including pull requests from external forks.
+## CI Gates
 
-Node.js **24** is primary on every gate. The full stable gate (`main` / `master` / `release/**` / `release-please/**`) also runs one **Node 22** compat test job and one Node 22 build.
+All CI workflows run on GitHub-hosted `ubuntu-latest` runners, including pull requests from external forks. Node.js **24** is primary on every gate; full stable gates (`master` / `main` / `release/**` / `release-please/**`) also run a Node.js **22** compatibility test and build.
 
-Required status check: **`ci-complete`**.
+Required status checks: **`ci-complete`** and **`commitlint`**.
 
-- **PRs / pushes targeting `devel`**: path filters run only the checks relevant to your changes. Any change under a package (source or tests) schedules that package's full test suite. Docs-only / unrelated paths skip the heavy jobs. TypeSpec (`spec/`) changes run hygiene/codegen like proto.
-- **PRs / pushes to `main`, `master`, and `release/**` / `release-please/**`**: always the full gate - all quality, all test blocks, all builds - on Node **24 and 22**.
+### Path Filtering on `devel`
 
-### Path filters (devel)
+- Daemon-only changes skip frontend and backend lint/typecheck.
+- Frontend-only changes skip backend and daemon suites.
+- Changes under `spec/`, `proto/`, `shared/src/`, lockfiles, or `.github/workflows/` fan out to the full matrix.
+- Package source or test edits schedule that package's full suite (`vitest run --coverage` / `go test ./...`).
+- Docs-only changes skip heavy build and test jobs.
 
-- Daemon-only changes skip frontend/backend lint and typecheck.
-- Frontend-only changes skip daemon/backend.
-- Proto / TypeSpec / shared source / lockfile / CI workflow changes fan out to the full matrix.
-- Backend / frontend / daemon changes run only that package’s full suite.
-- Shared test-only changes run only the shared block.
-- Shared source changes fan out everything.
-- Test-only PRs (no matching source) skip build.
-- Ordinary `scripts/` edits do not fan out the full matrix.
+### Automatic PR Labels
 
-### PR labels
+Informational labels are applied automatically by the labeler workflow:
 
-The labeler workflow applies labels automatically; they are informational only.
-
-| Label | When applied |
+| Label | Trigger |
 | --- | --- |
-| `area:*` | Touches that area’s source/config |
-| `type:test` | Any test / vitest config change |
-| `test:backend` / `test:frontend` / `test:shared` / `test:daemon` | Touches that module’s **tests** (not source-only edits) |
+| `area:*` | Touches that area's source or config |
+| `type:test` | Any test or Vitest config change |
+| `test:backend` / `test:frontend` / `test:shared` / `test:daemon` | Touches that module's test suite |
 
-### Branch protection
+### Branch Protection
 
-Protect `devel`, `master` / `main`, and release branches so merges cannot land without a green gate:
+Protect `devel`, `master` / `main`, and release branches:
 
-1. **Settings → Branches → Branch protection rules** (or **Rulesets**).
+1. Open **Settings → Branches** (or **Rulesets**).
 2. Require a pull request before merging.
-3. Require status checks to pass: add **`ci-complete`** (exact job name).
-4. Do **not** allow bypassing required checks for admins on `master` / `main` / release lines.
-5. Optionally require linear history / conversation resolution.
-
-`devel` can use the same `ci-complete` required check so path-filtered PRs still cannot merge red.
-
-### CodeQL
-
-Default setup may show red when GitHub-hosted minutes / spending limit are exhausted. Those checks are **not** required and do not block merge (`ci-complete` + `commitlint` only).
-
-Optional: Settings → Code security → Code scanning → Disable Default setup to stop the noise. Do not re-enable it unless you have spare hosted minutes (or GHAS + a working advanced workflow).
+3. Require status checks to pass: **`ci-complete`** and **`commitlint`**.
+4. Disable admin bypass on `master` / `main` and release lines.
+5. Optionally require linear history and conversation resolution.
 
 ## Required Checks
 
-Run from repo root:
+Run from the repository root:
 
 ```bash
-yarn lint
-yarn typecheck
-yarn test:all
-yarn build
+yarn lint                  # frontend ESLint (incl. vantage/*) + Stylelint + Go backend/daemon lint
+yarn typecheck             # shared + frontend tsc + Go build across pkg/updater, backend, daemon
+yarn test:all              # build:shared + shared/frontend Vitest + Go updater/backend/daemon tests
+yarn build                 # workspaces + panel binary + daemon binary
 ```
 
-Quick feedback during development:
+Targeted and coverage workflows:
 
 ```bash
-yarn test                  # Go panel unit tests (fast)
-yarn test:changed          # Vitest: tests related to uncommitted TS changes
-yarn test:coverage         # full coverage report
+yarn test                  # fast Go panel unit tests
+yarn test:changed          # Vitest tests related to uncommitted TS changes
+yarn test:coverage         # full coverage across shared, frontend, pkg/updater, backend, daemon
+yarn coverage:report       # generate local HTML + terminal coverage summaries
+yarn scan                  # fallow dead-code, duplication, and health scan
 ```
 
-`yarn check:repo-hygiene` re-runs `yarn codegen` and fails if any generated file is out of sync with `spec/`. Run it before pushing when you touched TypeSpec sources or committed generated outputs.
-
-CI on `devel` runs each scheduled package’s **full** suite (`test:coverage:only` / `go test ./...`). Stable gates always run every package.
-
-Full CI simulation:
+Full local CI simulation:
 
 ```bash
+yarn check:repo-hygiene    # verifies blocked-file hygiene and codegen freshness vs spec/
 yarn ci                    # hygiene + build:shared + typecheck + test:coverage + build
-yarn ci:full               # same + lint
+yarn ci:full               # same as yarn ci, plus yarn lint
 ```
 
-## Editing definitions
+### Testing & Coverage Standard
 
-Domain enums, protobuf wire types, OpenAPI REST shapes, and enum mappers are authored in **TypeSpec** under `spec/`. Postgres schema is modeled in `spec/models/` and applied via goose migrations.
+- **Frontend & Shared (Vitest):** Maintain **>= 90%** coverage on touched modules. Assert concrete contracts, rendered states, and error paths — never add padding tests or brittle implementation spies just to raise a number.
+- **Backend, Daemon & Updater (Go):** Co-located `*_test.go` unit tests plus `-tags=integration` tests under `backend/internal/**` when PostgreSQL/Redis behavior changes. Generated packages (`gen/`, `internal/store/db/`, `internal/generated/`, `project_gen.go`) are excluded by `scripts/go-test-coverage.mjs`.
 
-| Edit here | Generates / effect |
+## TypeSpec, OpenAPI & Codegen
+
+Domain enums, protobuf wire contracts, OpenAPI REST specs, and product/version metadata are authored in **TypeSpec** under `spec/`. PostgreSQL schema is modeled in `spec/models/` and evolved with incremental goose migrations.
+
+| Author here | Generated / affected output |
 | --- | --- |
 | `spec/types/*.tsp` | `proto/aelion/cloud/v2/types/*.proto` |
 | `spec/services/*.tsp` | `proto/aelion/cloud/v2/services/*.proto` |
-| `spec/models/*.tsp` | Desired schema; baseline only via `yarn codegen:baseline` |
 | `spec/rest/*.tsp` | `openapi/openapi.{yaml,json}` |
+| `spec/models/*.tsp` | Desired schema (baseline rewritten only via `yarn codegen:baseline`) |
 | `spec/project.tsp` | `shared/src/project.ts`, `backend/internal/project/project_gen.go` |
-| `backend/internal/store/migrations/00002+` | Incremental goose schema changes (hand-written) |
+| `backend/internal/store/migrations/00002+` | Incremental goose migrations (hand-written) |
+| `backend/internal/store/queries/*.sql` | Hand-written sqlc query definitions |
 
-After proto / OpenAPI / mapper `spec/` changes:
+After editing `spec/` or SQL queries:
 
 ```bash
-yarn codegen    # spec:generate → proto emit → OpenAPI → mappers → buf → sqlc
-                # does NOT rewrite 00001_init.sql
+yarn codegen               # spec:generate → proto emit → OpenAPI → mappers → buf → sqlc
+yarn build:shared          # compile @aelion/shared outputs consumed by frontend/tests
+yarn check:repo-hygiene    # verify no stale generated files remain
 ```
 
-**Schema changes (day-to-day):**
+Note: `yarn build:shared` compiles committed generated sources; it does not re-run `yarn codegen`.
 
-1. Update `spec/models/*.tsp` to the desired end-state schema.
-2. Add an incremental goose file: `backend/internal/store/migrations/0000N_*.sql`.
-3. Update sqlc queries if needed, then run `yarn codegen` (or `cd backend && sqlc generate`).
+### Schema Changes
 
-**Baseline squash (rare):** align `spec/models/` with the final schema, run `yarn codegen:baseline` to rewrite `00001_init.sql`, delete superseded `00002+` files, and reconcile databases.
+1. Update `spec/models/*.tsp` to reflect the desired end-state schema.
+2. Add a hand-written incremental goose migration under `backend/internal/store/migrations/0000N_*.sql`.
+3. Update `backend/internal/store/queries/*.sql` if needed and run `yarn codegen` (or `cd backend && sqlc generate`).
 
-**Do not** hand-edit generated files (agents included):
+Only run `yarn codegen:baseline` during rare migration squashes when replacing `00001_init.sql` and removing superseded `00002+` files.
+
+### Never Hand-Edit Generated Files
 
 - `proto/aelion/cloud/v2/**/*.proto`
-- `backend/internal/store/migrations/00001_init.sql` (use `yarn codegen:baseline` only when squashing)
-- `shared/src/generated/**`
-- `backend/gen/go/**`, `daemon/gen/go/**`
 - `openapi/**`
-- `backend/internal/generated/mappers/**`
+- `shared/src/generated/**`, `shared/src/project.ts`
+- `backend/gen/go/**`, `daemon/gen/go/**`
+- `backend/internal/generated/mappers/**`, `backend/internal/project/project_gen.go`
 - `backend/internal/store/db/**`
+- `backend/internal/store/migrations/00001_init.sql` (except via `yarn codegen:baseline`)
 
-sqlc **queries** (`backend/internal/store/queries/*.sql`) and incremental goose migrations (`00002+`) are still edited manually.
+## UI Changes (Aelion Vantage)
 
-Code quality scanning:
-
-```bash
-yarn scan                  # fallow dead-code, dupes, health, audit
-```
+All dashboard interfaces use the **Aelion Vantage** component library (`@/ui`) and canonical `--ae-*` design tokens (`frontend/src/ui/tokens.css`). Before editing UI code, review the Vantage component, typography, token, ESLint `vantage/*`, and Stylelint rules in [`CODE_CONVENTIONS.md`](./CODE_CONVENTIONS.md#frontend-standards-aelion-vantage).
 
 ## Documentation Rules
 
-Documentation updates are required when you:
+Update relevant docs whenever you:
 
-- add or change API routes
-- change database schema
-- add pages, components, settings, or jobs
-- change auth or permissions
-- change config or environment variables
-- refactor structure in ways other developers need to understand
+- add or modify API routes, RPC methods, or CLI/MCP integrations
+- change database schema or migrations
+- add or alter dashboard pages, `@/ui` primitives, settings, or background jobs
+- change authentication, RBAC permissions, or security boundaries
+- add or rename environment variables or deployment requirements
 
-Common places:
+Common locations:
 
-- `README.md`
-- `frontend/README.md`
-- `backend/README.md`
-- `docs/`
-- `frontend/src/app/docs/` (user-facing in-app docs)
+- `README.md` — product overview and quickstart
+- `docs/` — contributor, conventions, and commit guidelines
+- `frontend/src/app/docs/` — user-facing in-app documentation
+- `docker/README.md` — container images, ports, and compose setup
 
-## Commit Messages
+## Commit Messages & Pull Requests
 
-Use short Conventional Commit style messages.
-
-See [`COMMIT_MESSAGE_FORMAT.md`](./COMMIT_MESSAGE_FORMAT.md) for examples.
-
-## Pull Requests
-
-Good pull requests include:
-
-- what changed
-- why it changed
-- how it was tested
-- screenshots if UI changed
-- note about docs updated, if applicable
+- Follow GPG-signed Conventional Commits as documented in [`COMMIT_MESSAGE_FORMAT.md`](./COMMIT_MESSAGE_FORMAT.md).
+- Keep PRs focused on one problem and include:
+  - what changed and why
+  - verification commands run and test results
+  - light/dark screenshots for visual UI changes
+  - notes on any docs updated
 
 ## Contributor License Agreement (CLA)
 
-Aelion Cloud Community Edition is licensed under **AGPL-3.0-only** with the option of separate commercial / hosting licenses. By submitting a pull request, you agree to the terms in [`CLA.md`](../CLA.md) (you retain copyright to your contributions while granting Aelion Solutions permission to distribute them under both AGPL-3.0 and commercial licenses).
+Aelion Cloud Community Edition is licensed under **AGPL-3.0-only**, with separate commercial and hosting licenses offered by Aelion Solutions. By submitting a pull request, you agree to [`CLA.md`](../CLA.md): you retain copyright to your contributions while granting Aelion Solutions permission to distribute them under both AGPL-3.0 and commercial licenses.
 
-## Style Notes
+## Quick Reference
 
-- Prefer clear names over extra comments.
-- Backend: keep `internal/httpapi/routes` handlers thin; put logic in `internal/services`.
-- Backend: use `internal/httpapi/respond` for JSON envelopes and `internal/audit` for audit logs.
-- Frontend/shared: follow existing ESLint and TypeScript patterns in nearby files.
-- Do not rewrite unrelated code while fixing one thing.
-
-## Need Help
-
-If behavior is unclear, check existing patterns in nearby files before adding a new one.
+- Coding standards & Vantage UI spec: [`CODE_CONVENTIONS.md`](./CODE_CONVENTIONS.md)
+- Commit format & GPG signing: [`COMMIT_MESSAGE_FORMAT.md`](./COMMIT_MESSAGE_FORMAT.md)
+- Repository architecture overview: [`AGENTS.md`](../AGENTS.md)
