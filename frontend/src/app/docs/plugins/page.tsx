@@ -1,141 +1,298 @@
-import { DocsAlert, DocsAlertDescription, DocsAlertTitle, DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle } from '@/components/docs'
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+  DocsCode,
+  DocsTable,
+  DocsTableBody,
+  DocsTableCell,
+  DocsTableHead,
+  DocsTableHeader,
+  DocsTableRow,
+} from '@/components/docs'
 import { Tag } from '@/ui'
 import { Metadata } from 'next'
-import { AlertCircle, FolderOpen, Package, Puzzle, Upload } from 'lucide-react'
+import Link from 'next/link'
+import {
+  AlertCircle,
+  GitBranch,
+  Package,
+  Puzzle,
+  RefreshCw,
+  SlidersHorizontal,
+  Upload,
+} from 'lucide-react'
 
 export const metadata: Metadata = {
   title: 'Minecraft Plugins - Aelion Cloud',
-  description: 'Manage Minecraft server plugins with templates and server files',
+  description: 'Manage Aelion Aero, custom plugin providers, group-scoped deployment, and manual plugin JARs',
 }
+
+const CUSTOM_SOURCE_EXAMPLE = `[
+  {
+    "id": "example-maven-plugin",
+    "displayName": "Example Maven Plugin",
+    "provider": "maven",
+    "mavenRepoUrl": "https://repo.example.com/releases",
+    "groupId": "com.example.plugins",
+    "artifacts": {
+      "PAPER": "example-paper",
+      "VELOCITY": "example-velocity"
+    },
+    "usernameEnv": "MAVEN_REPO_USER",
+    "tokenEnv": "MAVEN_REPO_TOKEN",
+    "softwares": ["PAPER", "VELOCITY"],
+    "enabled": true,
+    "autoInstall": true,
+    "scope": { "mode": "global" }
+  }
+]`
 
 export default function PluginsPage() {
   return (
     <div className="space-y-8">
       <div>
-        <div className="flex items-center gap-3 mb-2">
-          <Puzzle strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
+        <div className="mb-2 flex items-center gap-3">
+          <Puzzle strokeWidth={1.5} aria-hidden="true" className="h-8 w-8 text-[var(--ae-text-secondary)]" />
           <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Minecraft Plugins</h1>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          Use server file management and templates to install Minecraft plugins.
+          Deploy Aelion Aero and companion plugins, connect private or public release providers, or upload JARs directly.
         </p>
       </div>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
-            <FolderOpen strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            How plugins work today
+          <DocsCardTitle className="flex items-center gap-2">
+            <Puzzle strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-status-live)]" />
+            Aelion plugin catalog &amp; Aelion Aero
           </DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Minecraft plugin files, not panel extensions</DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-4 text-[var(--ae-text-secondary)]">
-          <p>
-            Aelion Cloud does not ship a panel plugin runtime, event hook system, or hypervisor plugin system.
-            In the current product, &quot;plugins&quot; means Minecraft server plugins placed in a server or template
-            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded ml-1">plugins/</code> folder.
-          </p>
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <div className="flex items-center gap-2 mb-2">
-                <Upload strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" />
-                <span className="font-medium text-[var(--ae-text-primary)]">Server file manager</span>
-              </div>
-              <p className="text-sm">Upload plugin JARs to an existing server&apos;s <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">plugins/</code> directory, then restart the server.</p>
-            </div>
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <div className="flex items-center gap-2 mb-2">
-                <Package strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-secondary)]" />
-                <span className="font-medium text-[var(--ae-text-primary)]">Templates</span>
-              </div>
-              <p className="text-sm">Add plugin JARs and config folders to a template so new Minecraft servers receive the same plugin set.</p>
-            </div>
-          </div>
-        </DocsCardContent>
-      </DocsCard>
-
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Typical workflow</DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Paper, Spigot, and compatible plugin servers</DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent>
-          <ol className="space-y-3 text-[var(--ae-text-secondary)] list-decimal list-inside">
-            <li>Use server software that supports plugins, such as Paper or a custom compatible JAR.</li>
-            <li>Open the server&apos;s File Manager or the template editor.</li>
-            <li>Create or open <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">plugins/</code>.</li>
-            <li>Upload plugin JARs and any required config files.</li>
-            <li>Restart the Minecraft server so the server software loads them.</li>
-          </ol>
-        </DocsCardContent>
-      </DocsCard>
-
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Declarative Plugin Scoping, Pinning &amp; Rollback</DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">
-            Fleet-wide managed plugin lifecycle from Admin → Plugins
+          <DocsCardDescription>
+            Managed centrally under Administration → Operations → Plugins
           </DocsCardDescription>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-4 text-sm text-[var(--ae-text-secondary)]">
+        <DocsCardContent className="space-y-4">
           <p>
-            In addition to manual uploads and templates, administrators can manage Aelion and
-            custom plugin sources centrally in <strong className="text-[var(--ae-text-primary)]">Admin → Plugins</strong>:
+            Aelion Cloud ships a built-in catalog for first-party open-source Minecraft bridge plugins. The
+            panel caches release JARs locally, tracks latest or pinned versions, and deploys matching artifacts
+            to your daemon nodes automatically.
           </p>
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <p className="font-medium text-[var(--ae-text-primary)] mb-1">Declarative Scope Rules</p>
-              <p>
-                Set each package to <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">global</code>,{' '}
-                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">scoped</code> (filter by
-                group type, group IDs, tags, or specific servers with explicit exclusions), or{' '}
-                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">manual</code> via{' '}
-                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">PUT /api/plugins/aelion/:packageId/scope</code>.
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead className="w-36">Package</DocsTableHead>
+                <DocsTableHead className="w-28">Role</DocsTableHead>
+                <DocsTableHead>Purpose &amp; supported software</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              <DocsTableRow>
+                <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">Aelion Aero</DocsTableCell>
+                <DocsTableCell>
+                  <Tag tone="live">Required</Tag>
+                </DocsTableCell>
+                <DocsTableCell>
+                  Connects Paper, Spigot, Velocity, and BungeeCord servers to the panel for{' '}
+                  <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">/ae</code>{' '}
+                  commands, live proxy registration, player presence/transfers, TPS/MSPT metrics, and localhost
+                  control (default control port <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">25580</code>).
+                  Source: <code className="font-mono text-[var(--ae-text-primary)]">Aelion-Solutions/aelion-aero</code>.
+                </DocsTableCell>
+              </DocsTableRow>
+              <DocsTableRow>
+                <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">Aelion Signs</DocsTableCell>
+                <DocsTableCell>
+                  <Tag tone="neutral">Recommended</Tag>
+                </DocsTableCell>
+                <DocsTableCell>
+                  Server and group join/status signs powered by the Aelion Aero fleet bridge (Paper and Spigot).
+                  Source: <code className="font-mono text-[var(--ae-text-primary)]">Aelion-Solutions/aelion-cloud-plugins</code>.
+                </DocsTableCell>
+              </DocsTableRow>
+              <DocsTableRow>
+                <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">Aelion NPCs</DocsTableCell>
+                <DocsTableCell>
+                  <Tag tone="neutral">Planned</Tag>
+                </DocsTableCell>
+                <DocsTableCell>
+                  Panel-managed routing NPCs for Paper and Spigot servers (coming soon).
+                </DocsTableCell>
+              </DocsTableRow>
+            </DocsTableBody>
+          </DocsTable>
+        </DocsCardContent>
+      </DocsCard>
+
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle className="flex items-center gap-2">
+            <GitBranch strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            Custom plugin sources
+          </DocsCardTitle>
+          <DocsCardDescription>
+            Connect GitHub Releases, Forgejo / Gitea, or Maven / Reposilite via <code className="font-mono">plugins.customSources</code>
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <p>
+            Under <strong className="font-medium text-[var(--ae-text-primary)]">Administration → Operations → Plugins</strong>,
+            add custom plugin sources stored in the{' '}
+            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">
+              plugins.customSources
+            </code>{' '}
+            setting. All remote URLs require HTTPS and credentials can be supplied via allowlisted environment
+            variables (<code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">*_TOKEN</code>,{' '}
+            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">*_PAT</code>,{' '}
+            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">*_USER</code>,{' '}
+            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">*_USERNAME</code>) or
+            saved inline (always redacted in API responses).
+          </p>
+
+          <div className="grid gap-4 md:grid-cols-3">
+            {[
+              {
+                title: 'GitHub Releases',
+                provider: 'github',
+                desc: 'Download release JARs from public or private owner/repo releases using per-software asset filename prefixes.',
+              },
+              {
+                title: 'Forgejo / Gitea',
+                provider: 'forgejo',
+                desc: 'Pull release JARs from any self-hosted HTTPS Forgejo or Gitea instance with owner/repo and asset prefix mappings.',
+              },
+              {
+                title: 'Maven / Reposilite',
+                provider: 'maven',
+                desc: 'Resolve versioned JARs from maven-metadata.xml using repository URL, groupId, per-software artifactId, and optional classifier or Basic Auth.',
+              },
+            ].map((item) => (
+              <div
+                key={item.provider}
+                className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4"
+              >
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="font-medium text-[var(--ae-text-primary)]">{item.title}</span>
+                  <Tag tone="mono">{item.provider}</Tag>
+                </div>
+                <p className="text-sm text-[var(--ae-text-secondary)]">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+
+          <DocsCode lang="json" filename="plugins.customSources" code={CUSTOM_SOURCE_EXAMPLE} />
+        </DocsCardContent>
+      </DocsCard>
+
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle className="flex items-center gap-2">
+            <SlidersHorizontal strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            Scoping, pinning, updates &amp; rollback
+          </DocsCardTitle>
+          <DocsCardDescription>Fleet-wide plugin lifecycle controls</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent>
+          <div className="grid gap-4 md:grid-cols-2">
+            {[
+              {
+                title: 'Group-scoped deployment',
+                desc: 'Set any catalog or custom plugin to global, scoped (filter by group type, group IDs, tags, or specific servers with exclusions), or manual.',
+              },
+              {
+                title: 'Version pinning & rollback',
+                desc: 'Pin a plugin to an exact release or revert to the previous cached version in one click (optionally triggering a group rollout).',
+              },
+              {
+                title: 'Update checker',
+                desc: 'The background update checker (or Check for Updates / POST /api/plugins/check-updates) checks configured providers for newer versions.',
+              },
+              {
+                title: 'Fleet JAR drift inventory & sync',
+                desc: 'Inspect installed JAR SHA-256 digests across nodes via GET /api/plugins/inventory. Drift appears in the Dashboard incident strip; sync a group with POST /api/plugins/custom/:sourceId/sync-group/:groupId.',
+              },
+            ].map((item) => (
+              <div
+                key={item.title}
+                className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4"
+              >
+                <h3 className="mb-1 font-medium text-[var(--ae-text-primary)]">{item.title}</h3>
+                <p className="text-sm text-[var(--ae-text-secondary)]">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </DocsCardContent>
+      </DocsCard>
+
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle className="flex items-center gap-2">
+            <Upload strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            Installing third-party plugins (Modrinth, Hangar, Spigot)
+          </DocsCardTitle>
+          <DocsCardDescription>Manual JAR uploads and template bundling</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <p>
+            For community plugins downloaded from hubs such as Modrinth, Hangar, or SpigotMC, install them via
+            either the server File Manager or a reusable Template:
+          </p>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <div className="mb-1.5 flex items-center gap-2">
+                <Upload strokeWidth={1.5} aria-hidden="true" className="h-4 w-4 text-[var(--ae-status-live)]" />
+                <span className="font-medium text-[var(--ae-text-primary)]">Single server</span>
+              </div>
+              <p className="text-sm text-[var(--ae-text-secondary)]">
+                Open the server&apos;s{' '}
+                <Link
+                  href="/docs/servers/files"
+                  className="text-[var(--ae-text-primary)] underline underline-offset-2"
+                >
+                  Files tab
+                </Link>{' '}
+                (or connect via SFTP), upload the JAR into{' '}
+                <code className="rounded bg-[var(--ae-bg-surface)] px-1 text-[var(--ae-text-primary)]">plugins/</code>,
+                and restart the server.
               </p>
             </div>
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <p className="font-medium text-[var(--ae-text-primary)] mb-1">Version Pinning &amp; 1-Click Rollback</p>
-              <p>
-                Pin a plugin to a specific release (<code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">PUT /api/plugins/aelion/:packageId/pin</code>)
-                or revert immediately to the previous known-good version via{' '}
-                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">POST /api/plugins/:id/rollback</code>.
-              </p>
-            </div>
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <p className="font-medium text-[var(--ae-text-primary)] mb-1">Fleet JAR Drift Inventory</p>
-              <p>
-                Scan installed plugin JARs and SHA-256 digests across all connected nodes using{' '}
-                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">GET /api/plugins/inventory</code>.
-                Any server running an unexpected version is surfaced in the Dashboard incident strip
-                and the Fleet JAR Drift Inventory table.
-              </p>
-            </div>
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <p className="font-medium text-[var(--ae-text-primary)] mb-1">Custom Source Group Sync</p>
-              <p>
-                Trigger manual update checks (<code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">POST /api/plugins/check-updates</code>)
-                and push custom plugin sources to an entire server group with{' '}
-                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">POST /api/plugins/custom/:sourceId/sync-group/:groupId</code>.
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <div className="mb-1.5 flex items-center gap-2">
+                <Package strokeWidth={1.5} aria-hidden="true" className="h-4 w-4 text-[var(--ae-text-secondary)]" />
+                <span className="font-medium text-[var(--ae-text-primary)]">Templates &amp; groups</span>
+              </div>
+              <p className="text-sm text-[var(--ae-text-secondary)]">
+                Place plugin JARs and configs inside a Template&apos;s{' '}
+                <code className="rounded bg-[var(--ae-bg-surface)] px-1 text-[var(--ae-text-primary)]">plugins/</code>{' '}
+                folder so every newly created or auto-scaled server receives the exact same setup.
               </p>
             </div>
           </div>
         </DocsCardContent>
       </DocsCard>
 
-      <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
-        <AlertCircle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
-        <DocsAlertTitle className="text-[var(--ae-status-warn)]">Planned add-ons</DocsAlertTitle>
-        <DocsAlertDescription className="text-[var(--ae-text-secondary)]">
-          A panel add-on system for infrastructure features such as hypervisors is planned, but it is not shipping today.
+      <DocsAlert tone="neutral">
+        <RefreshCw strokeWidth={1.5} aria-hidden="true" className="h-4 w-4" />
+        <DocsAlertTitle>Offline cache fallback</DocsAlertTitle>
+        <DocsAlertDescription>
+          Use <strong className="font-medium text-[var(--ae-text-primary)]">Prefetch</strong> in the Plugins tab
+          to pre-download JARs to the panel&apos;s local cache. If GitHub, Forgejo, or Maven is temporarily
+          unreachable, Aelion Cloud falls back to the cached JAR on disk so provisioning keeps working.
         </DocsAlertDescription>
       </DocsAlert>
 
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
-        <DocsCardContent className="pt-6 text-sm text-[var(--ae-text-secondary)]">
-          <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)] border-[var(--ae-border-subtle)] mr-2">Tip</Tag>
-          Keep plugin versions and dependencies documented in your template notes so every new server uses the same set.
-        </DocsCardContent>
-      </DocsCard>
+      <DocsAlert tone="warn">
+        <AlertCircle strokeWidth={1.5} aria-hidden="true" className="h-4 w-4" />
+        <DocsAlertTitle>Panel extensions vs Minecraft plugins</DocsAlertTitle>
+        <DocsAlertDescription>
+          This page covers Minecraft server plugins managed by the panel. A separate panel add-on runtime for
+          infrastructure integrations (such as hypervisors) is planned and not shipped yet.
+        </DocsAlertDescription>
+      </DocsAlert>
     </div>
   )
 }

@@ -1,219 +1,143 @@
 'use client'
 
-import { DocsCard, DocsCardContent } from '@/components/docs'
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardHeader,
+  DocsCardTitle,
+} from '@/components/docs'
 import { ActionButton } from '@/ui'
 import { LEGAL_INFO } from '@/lib/constants'
-import { Shield, ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Info, Shield } from 'lucide-react'
 import Link from 'next/link'
 
 export default function PrivacyPolicyPage() {
-  const lastUpdated = 'November 30, 2025'
-  
   return (
     <div className="space-y-8">
-      {/* Header */}
       <div>
-        <Link href="/docs/legal">
-          <ActionButton variant="ghost" size="sm" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] mb-4 -ml-2">
-            <ArrowLeft strokeWidth={1.5} className="h-4 w-4 mr-1" />
+        <ActionButton variant="ghost" size="sm" className="-ml-2 mb-4" asChild>
+          <Link href="/docs/legal">
+            <ArrowLeft strokeWidth={1.5} aria-hidden="true" className="mr-1 h-4 w-4" />
             Back to Legal
-          </ActionButton>
-        </Link>
-        <div className="flex items-center gap-3 mb-2">
-          <Shield strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
+          </Link>
+        </ActionButton>
+        <div className="mb-2 flex items-center gap-3">
+          <Shield strokeWidth={1.5} aria-hidden="true" className="h-8 w-8 text-[var(--ae-text-secondary)]" />
           <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Privacy Policy</h1>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          Last updated: {lastUpdated}
+          How self-hosted {LEGAL_INFO.productName} stores and processes data on your infrastructure.
         </p>
       </div>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardContent className="prose prose-invert max-w-none pt-6">
-          <section className="space-y-4">
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)] mb-6">
-              <p className="text-[var(--ae-text-primary)] text-sm">
-                <strong>Note:</strong> This Privacy Policy describes how the {LEGAL_INFO.productName} software handles data. 
-                The operator of this specific instance may have additional privacy practices. Contact your instance 
-                administrator for operator-specific privacy information.
-              </p>
-            </div>
-            
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">1. Introduction</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              This Privacy Policy explains how {LEGAL_INFO.productName}, developed by {LEGAL_INFO.company.name} (&quot;the Software Vendor&quot;), 
-              collects, uses, and safeguards information. This policy covers the software&apos;s built-in data handling. 
-              The operator running this instance (&quot;the Operator&quot;) is responsible for their own data practices and compliance with applicable laws.
-            </p>
-          </section>
+      <DocsAlert tone="neutral">
+        <Info strokeWidth={1.5} aria-hidden="true" className="h-4 w-4" />
+        <DocsAlertTitle>Self-hosted data controller</DocsAlertTitle>
+        <DocsAlertDescription>
+          {LEGAL_INFO.productName} runs on the instance operator&apos;s own servers. {LEGAL_INFO.company.name} does
+          not collect telemetry or user account data from self-hosted deployments. Contact your instance
+          administrator for deployment-specific privacy requests.
+        </DocsAlertDescription>
+      </DocsAlert>
 
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">2. Information We Collect</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              We may collect information about you in a variety of ways:
-            </p>
-            
-            <h3 className="text-lg font-medium text-[var(--ae-text-primary)] mt-4">2.1 Personal Data</h3>
-            <p className="text-[var(--ae-text-primary)]">
-              When you register for an account, we collect:
-            </p>
-            <ul className="list-disc pl-6 text-[var(--ae-text-primary)] space-y-2">
-              <li>Username and display name</li>
-              <li>Email address</li>
-              <li>Encrypted password (hashed, never stored in plain text)</li>
-              <li>Account preferences and settings</li>
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>1. Data stored by the software</DocsCardTitle>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <div className="space-y-1.5">
+            <h3 className="font-medium text-[var(--ae-text-primary)]">Account data</h3>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>Username, display name, email address, and assigned role.</li>
+              <li>One-way hashed password, hashed API keys, and optional TOTP 2FA configuration.</li>
+              <li>UI preferences (such as theme and saved tab selection).</li>
             </ul>
+          </div>
 
-            <h3 className="text-lg font-medium text-[var(--ae-text-primary)] mt-4">2.2 Technical Data</h3>
-            <p className="text-[var(--ae-text-primary)]">
-              When you use the Software, we may automatically collect:
-            </p>
-            <ul className="list-disc pl-6 text-[var(--ae-text-primary)] space-y-2">
-              <li>IP address and approximate location</li>
-              <li>Browser type and version</li>
-              <li>Operating system information</li>
-              <li>Access times and dates</li>
-              <li>Pages viewed and actions taken within the Software</li>
+          <div className="space-y-1.5">
+            <h3 className="font-medium text-[var(--ae-text-primary)]">Session &amp; audit records</h3>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>Active session metadata (device label, IP address, user agent, and last-used timestamp).</li>
+              <li>Audit trail entries recording operator actions, target resource IDs, and client IP addresses.</li>
+              <li>Optional browser client health events (HTTP status codes and failing endpoint paths).</li>
             </ul>
+          </div>
 
-            <h3 className="text-lg font-medium text-[var(--ae-text-primary)] mt-4">2.3 Server Management Data</h3>
-            <p className="text-[var(--ae-text-primary)]">
-              In the course of managing servers through the Software, we may process:
-            </p>
-            <ul className="list-disc pl-6 text-[var(--ae-text-primary)] space-y-2">
-              <li>Server configuration details</li>
-              <li>Server console logs and output</li>
-              <li>File system data for managed servers</li>
-              <li>Performance metrics and resource usage</li>
+          <div className="space-y-1.5">
+            <h3 className="font-medium text-[var(--ae-text-primary)]">Managed server data</h3>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>Server configurations, console output history, snapshots, and resource metrics (CPU, RAM, players, TPS/MSPT).</li>
+              <li>Minecraft player UUIDs and usernames displayed in live presence lists or proxied for 2D player head avatars.</li>
             </ul>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">3. How We Use Your Information</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              We use the information we collect to:
-            </p>
-            <ul className="list-disc pl-6 text-[var(--ae-text-primary)] space-y-2">
-              <li>Provide, operate, and maintain the Software</li>
-              <li>Improve, personalize, and expand the Software</li>
-              <li>Understand and analyze how you use the Software</li>
-              <li>Develop new products, services, features, and functionality</li>
-              <li>Communicate with you for customer service, updates, and promotional purposes</li>
-              <li>Process transactions and send related information</li>
-              <li>Detect, prevent, and address technical issues and security breaches</li>
-              <li>Comply with legal obligations</li>
-            </ul>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">4. Data Storage and Security</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              We implement appropriate technical and organizational security measures to protect your personal information against unauthorized access, alteration, disclosure, or destruction. These measures include:
-            </p>
-            <ul className="list-disc pl-6 text-[var(--ae-text-primary)] space-y-2">
-              <li>Encryption of sensitive data in transit and at rest</li>
-              <li>Secure password hashing using industry-standard algorithms</li>
-              <li>Regular security assessments and updates</li>
-              <li>Access controls and authentication mechanisms</li>
-              <li>Secure token-based session management</li>
-            </ul>
-            <p className="text-[var(--ae-text-primary)] mt-4">
-              However, no method of transmission over the Internet or method of electronic storage is 100% secure. While we strive to use commercially acceptable means to protect your personal information, we cannot guarantee its absolute security.
-            </p>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">5. Data Retention</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              We retain your personal information only for as long as necessary to fulfill the purposes for which it was collected, including to satisfy any legal, accounting, or reporting requirements. Upon request for account deletion, we will remove your personal data within 30 days, except where retention is required by law.
-            </p>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">6. Disclosure of Your Information</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              We may share your information in the following situations:
-            </p>
-            <ul className="list-disc pl-6 text-[var(--ae-text-primary)] space-y-2">
-              <li><strong>Legal Requirements:</strong> If required to do so by law or in response to valid requests by public authorities</li>
-              <li><strong>Business Transfers:</strong> In connection with any merger, sale of company assets, financing, or acquisition</li>
-              <li><strong>With Your Consent:</strong> We may disclose your personal information for any other purpose with your consent</li>
-              <li><strong>Service Providers:</strong> We may share information with third-party vendors who assist us in operating the Software</li>
-            </ul>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">7. Your Data Protection Rights</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              Depending on your location, you may have the following rights regarding your personal data:
-            </p>
-            <ul className="list-disc pl-6 text-[var(--ae-text-primary)] space-y-2">
-              <li><strong>Right to Access:</strong> Request copies of your personal data</li>
-              <li><strong>Right to Rectification:</strong> Request correction of inaccurate personal data</li>
-              <li><strong>Right to Erasure:</strong> Request deletion of your personal data</li>
-              <li><strong>Right to Restrict Processing:</strong> Request restriction of processing of your personal data</li>
-              <li><strong>Right to Data Portability:</strong> Request transfer of your data to another organization</li>
-              <li><strong>Right to Object:</strong> Object to our processing of your personal data</li>
-            </ul>
-            <p className="text-[var(--ae-text-primary)] mt-4">
-              To exercise any of these rights, please contact us using the information provided below.
-            </p>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">8. Cookies and Tracking Technologies</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              The Software uses cookies and similar tracking technologies to enhance your experience. These may include:
-            </p>
-            <ul className="list-disc pl-6 text-[var(--ae-text-primary)] space-y-2">
-              <li><strong>Essential Cookies:</strong> Required for the Software to function properly (authentication, security)</li>
-              <li><strong>Preference Cookies:</strong> Remember your settings and preferences</li>
-              <li><strong>Analytics Cookies:</strong> Help us understand how users interact with the Software</li>
-            </ul>
-            <p className="text-[var(--ae-text-primary)] mt-4">
-              You can control cookies through your browser settings. However, disabling certain cookies may affect the functionality of the Software.
-            </p>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">9. Children&apos;s Privacy</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              The Software is not intended for use by children under the age of 16. We do not knowingly collect personal information from children under 16. If we become aware that we have collected personal data from a child under 16 without verification of parental consent, we will take steps to remove that information from our servers.
-            </p>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">10. International Data Transfers</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              Your information may be transferred to and maintained on computers located outside of your state, province, country, or other governmental jurisdiction where the data protection laws may differ from those in your jurisdiction. By using the Software, you consent to such transfers.
-            </p>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">11. Changes to This Privacy Policy</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              We may update this Privacy Policy from time to time. We will notify you of any changes by posting the new Privacy Policy on this page and updating the &quot;Last updated&quot; date. You are advised to review this Privacy Policy periodically for any changes.
-            </p>
-          </section>
-
-          <section className="space-y-4 mt-8">
-            <h2 className="text-xl font-semibold text-[var(--ae-text-primary)]">12. Contact Us</h2>
-            <p className="text-[var(--ae-text-primary)]">
-              If you have any questions about this Privacy Policy, please contact us at:
-            </p>
-            <p className="text-[var(--ae-text-primary)]">
-              <strong>{LEGAL_INFO.company.name}</strong><br />
-              Website: <a href={LEGAL_INFO.company.website} target="_blank" rel="noopener noreferrer" className="text-[var(--ae-text-primary)] underline-offset-2 hover:text-[var(--ae-text-primary)] hover:underline">{LEGAL_INFO.company.website}</a>
-            </p>
-          </section>
+          </div>
         </DocsCardContent>
       </DocsCard>
 
-      {/* Copyright */}
-      <div className="text-center pt-4 border-t border-[var(--ae-border-subtle)]">
-        <p className="text-sm text-[var(--ae-text-secondary)]">
-          {LEGAL_INFO.getCopyrightNotice()}
-        </p>
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>2. Cookies &amp; browser storage</DocsCardTitle>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-2.5">
+          <p>
+            The web interface uses only essential cookies and local browser storage needed to run the panel:
+          </p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li><strong className="font-medium text-[var(--ae-text-primary)]">Authentication &amp; security:</strong> <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">httpOnly</code> refresh cookies and CSRF tokens.</li>
+            <li><strong className="font-medium text-[var(--ae-text-primary)]">Interface preferences:</strong> theme mode, recently opened servers, and per-tab console command history (stored in browser session storage).</li>
+          </ul>
+          <p className="text-sm text-[var(--ae-text-secondary)]">
+            No third-party advertising or analytics trackers are bundled into {LEGAL_INFO.productNameShort}.
+          </p>
+        </DocsCardContent>
+      </DocsCard>
+
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>3. Outbound network calls</DocsCardTitle>
+        </DocsCardHeader>
+        <DocsCardContent>
+          <p className="mb-2">
+            Depending on which features an administrator enables, the panel backend may contact external
+            endpoints solely to fulfill requested operations:
+          </p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>Mojang APIs to render cached 2D Minecraft player heads.</li>
+            <li>Configured plugin release providers (GitHub, Forgejo/Gitea, or Maven/Reposilite) and Minecraft software download mirrors.</li>
+            <li>Configured notification webhooks (Discord, Slack, or custom HTTP endpoints), SMTP mail servers, and S3/MinIO snapshot buckets.</li>
+          </ul>
+        </DocsCardContent>
+      </DocsCard>
+
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>4. Retention, security &amp; user rights</DocsCardTitle>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-2.5">
+          <p>
+            Data retention, backups, export requests, and account deletion are controlled by your instance
+            operator. Administrators can clean up system logs, audit logs, and client health records directly
+            from <strong className="font-medium text-[var(--ae-text-primary)]">Administration</strong>.
+          </p>
+          <p>
+            For questions about how the open-source software handles data, visit{' '}
+            <a
+              href={LEGAL_INFO.company.website}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[var(--ae-text-primary)] underline underline-offset-2"
+            >
+              {LEGAL_INFO.company.website}
+            </a>
+            .
+          </p>
+        </DocsCardContent>
+      </DocsCard>
+
+      <div className="border-t border-[var(--ae-border-subtle)] pt-4 text-center">
+        <p className="text-sm text-[var(--ae-text-muted)]">{LEGAL_INFO.getCopyrightNotice()}</p>
       </div>
     </div>
   )
