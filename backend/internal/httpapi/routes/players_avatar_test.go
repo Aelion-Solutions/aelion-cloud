@@ -329,3 +329,52 @@ func TestPlayerAvatarRoute_CanceledContextAndHelpers(t *testing.T) {
 	assert.Equal(t, "203.0.113.5", avatarClientIP(&http.Request{RemoteAddr: "203.0.113.5"}))
 	assert.Equal(t, "::1", avatarClientIP(&http.Request{RemoteAddr: "[::1]:443"}))
 }
+
+func TestPlayerAvatarRoute_UsernameResolution(t *testing.T) {
+	applog.InitTest()
+
+	faceCol := color.NRGBA{R: 150, G: 100, B: 60, A: 255}
+	skinPNG := buildTestSkinPNG(t, 64, 64, faceCol, color.NRGBA{})
+	texHash := strings.Repeat("11223344", 8)
+	profileJSON := buildTestMojangProfile(t, "https://textures.minecraft.net/texture/"+texHash)
+
+	svc := playeravatar.New(playeravatar.Options{
+		Transport: mockAvatarRoundTripper(func(req *http.Request) (*http.Response, error) {
+			switch {
+			case strings.Contains(req.URL.Host, "api.mojang.com"):
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(bytes.NewReader([]byte(`{"id":"069a79f444e94726a5befca90e38aaf5","name":"Variiuz"}`))),
+				}, nil
+			case strings.Contains(req.URL.Host, "sessionserver.mojang.com"):
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(bytes.NewReader(profileJSON)),
+				}, nil
+			default:
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"image/png"}},
+					Body:       io.NopCloser(bytes.NewReader(skinPNG)),
+				}, nil
+			}
+		}),
+	})
+
+	r := chi.NewRouter()
+	r.Route("/api", func(api chi.Router) {
+		registerPlayerAvatarWith(api, svc, newAvatarRateLimiter(120, 60, 128, time.Now))
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/players/Variiuz/avatar?size=16", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "image/png", rec.Header().Get("Content-Type"))
+	assert.Equal(t, playeravatar.SourceMojang, rec.Header().Get("X-Avatar-Source"))
+	img, err := png.Decode(bytes.NewReader(rec.Body.Bytes()))
+	require.NoError(t, err)
+	assert.Equal(t, image.Rect(0, 0, 16, 16), img.Bounds())
+}

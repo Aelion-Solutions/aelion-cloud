@@ -776,3 +776,88 @@ func TestToProtoCoversAllSecurityAndCoreFields(t *testing.T) {
 		t.Fatalf("expected HardwareUpdatedAt=%v, got %v", hwDetected, got.GetHardwareUpdatedAt().AsTime())
 	}
 }
+
+func TestToProtoHardwareFallbackFromBundle(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	liveHB := now.Add(-5 * time.Second)
+	dbHB := now.Add(-2 * time.Minute)
+	model := "AMD EPYC 7763"
+	cores := int32(16)
+	threads := int32(32)
+	mhz := int32(2450)
+	memTotal := int32(32768)
+	memAvail := int32(12000)
+	diskTotal := int64(102400)
+	diskAvail := int64(51200)
+	diskType := "nvme"
+	platform := "linux"
+	kernel := "6.8.0"
+	arch := "amd64"
+	host := "staging-01"
+
+	bundle := &Bundle{
+		Node: db.Node{
+			ID:            "node-fb-1",
+			Name:          "staging-01",
+			Hostname:      "10.201.0.55",
+			LastHeartbeat: &dbHB,
+			CreatedAt:     now.Add(-time.Hour),
+			UpdatedAt:     now,
+		},
+		Hardware: &db.NodeHardware{
+			NodeID:            "node-fb-1",
+			CpuModel:          &model,
+			CpuCores:          &cores,
+			CpuThreads:        &threads,
+			CpuFrequencyMhz:   &mhz,
+			TotalMemoryMb:     &memTotal,
+			AvailableMemoryMb: &memAvail,
+			TotalDiskMb:       &diskTotal,
+			AvailableDiskMb:   &diskAvail,
+			DiskType:          &diskType,
+			Platform:          &platform,
+			PlatformVersion:   &kernel,
+			Architecture:      &arch,
+			Hostname:          &host,
+			DetectedAt:        now,
+		},
+	}
+
+	// Nil connection falls back to bundle.Hardware and node.LastHeartbeat.
+	gotOffline := ToProto(bundle, false, nil)
+	if gotOffline.GetHardware() == nil {
+		t.Fatal("expected Hardware fallback from bundle.Hardware when connection is nil")
+	}
+	if gotOffline.GetHardware().GetCpu().GetModel() != model ||
+		gotOffline.GetHardware().GetCpu().GetArchitecture() != arch ||
+		gotOffline.GetHardware().GetCpu().GetSpeed() != mhz ||
+		gotOffline.GetHardware().GetMemory().GetTotal() != memTotal ||
+		gotOffline.GetHardware().GetMemory().GetAvailable() != memAvail ||
+		gotOffline.GetHardware().GetStorage().GetTotal() != 102400 ||
+		gotOffline.GetHardware().GetStorage().GetAvailable() != 51200 ||
+		gotOffline.GetHardware().GetSystem().GetHostname() != host {
+		t.Fatalf("unexpected fallback hardware: %+v", gotOffline.GetHardware())
+	}
+	if !gotOffline.GetLastHeartbeat().AsTime().Equal(dbHB) {
+		t.Fatalf("expected DB LastHeartbeat fallback, got %v", gotOffline.GetLastHeartbeat().AsTime())
+	}
+
+	// Connected node without LastHardwareSnapshot still falls back to bundle.Hardware,
+	// while using live connection.LastHeartbeat.
+	gotNoSnap := ToProto(bundle, true, &Connection{NodeID: "node-fb-1", LastHeartbeat: liveHB})
+	if gotNoSnap.GetHardware() == nil || gotNoSnap.GetHardware().GetCpu().GetModel() != model {
+		t.Fatalf("expected fallback hardware when snapshot nil, got %+v", gotNoSnap.GetHardware())
+	}
+	if !gotNoSnap.GetLastHeartbeat().AsTime().Equal(liveHB) {
+		t.Fatalf("expected live connection LastHeartbeat=%v, got %v", liveHB, gotNoSnap.GetLastHeartbeat().AsTime())
+	}
+
+	// Non-meaningful persisted hardware returns nil.
+	emptyBundle := &Bundle{
+		Node:     bundle.Node,
+		Hardware: &db.NodeHardware{NodeID: "node-fb-1"},
+	}
+	if gotEmpty := ToProto(emptyBundle, false, nil); gotEmpty.GetHardware() != nil {
+		t.Fatalf("expected nil hardware for empty persisted row, got %+v", gotEmpty.GetHardware())
+	}
+}

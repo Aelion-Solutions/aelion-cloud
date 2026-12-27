@@ -16,6 +16,7 @@ var (
 	procGlobalMemoryStatusEx = modKernel32.NewProc("GlobalMemoryStatusEx")
 	procGetDiskFreeSpaceExW  = modKernel32.NewProc("GetDiskFreeSpaceExW")
 	procGetTickCount64       = modKernel32.NewProc("GetTickCount64")
+	procGetSystemTimes       = modKernel32.NewProc("GetSystemTimes")
 )
 
 type memoryStatusEx struct {
@@ -61,6 +62,28 @@ func hostDiskMb(path string) (total, available int32) {
 
 func cpuModel() string {
 	return runtime.GOARCH + " host"
+}
+
+func cpuSpeedMhz() int32 {
+	return 0
+}
+
+func sampleHostCPUTimes() (idle, total uint64, ok bool) {
+	var idleFT, kernelFT, userFT windows.Filetime
+	ret, _, _ := procGetSystemTimes.Call(
+		uintptr(unsafe.Pointer(&idleFT)),
+		uintptr(unsafe.Pointer(&kernelFT)),
+		uintptr(unsafe.Pointer(&userFT)),
+	)
+	if ret == 0 {
+		return 0, 0, false
+	}
+	idleTicks := uint64(idleFT.HighDateTime)<<32 | uint64(idleFT.LowDateTime)
+	kernelTicks := uint64(kernelFT.HighDateTime)<<32 | uint64(kernelFT.LowDateTime)
+	userTicks := uint64(userFT.HighDateTime)<<32 | uint64(userFT.LowDateTime)
+	// Windows kernel time includes idle time.
+	totalTicks := kernelTicks + userTicks
+	return idleTicks, totalTicks, totalTicks > 0
 }
 
 func systemOSLabel() string {

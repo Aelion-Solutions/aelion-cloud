@@ -50,6 +50,7 @@ export {
   PlayerHead,
   getDefaultSkinModel,
   getFallbackPlayerHeadDataUri,
+  normalizePlayerUsername,
   normalizePlayerUuid,
   type PlayerHeadProps,
   type PlayerHeadSize,

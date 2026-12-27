@@ -67,7 +67,9 @@ func ToProto(bundle *Bundle, isConnected bool, connection *Connection) *types.No
 	if node.Location != nil {
 		out.Location = node.Location
 	}
-	if node.LastHeartbeat != nil {
+	if connection != nil && !connection.LastHeartbeat.IsZero() {
+		out.LastHeartbeat = timestamppb.New(connection.LastHeartbeat)
+	} else if node.LastHeartbeat != nil {
 		out.LastHeartbeat = timestamppb.New(*node.LastHeartbeat)
 	}
 	if len(node.Tags) > 0 {
@@ -142,6 +144,8 @@ func ToProto(bundle *Bundle, isConnected bool, connection *Connection) *types.No
 				out.HardwareUpdatedAt = timestamppb.New(parsed)
 			}
 		}
+	} else if bundle.Hardware != nil {
+		out.Hardware = persistedHardwareToProto(bundle.Hardware, node.Hostname)
 	}
 	if out.HardwareUpdatedAt == nil && bundle.Hardware != nil {
 		switch {
@@ -152,4 +156,85 @@ func ToProto(bundle *Bundle, isConnected bool, connection *Connection) *types.No
 		}
 	}
 	return out
+}
+
+func persistedHardwareToProto(hw *db.NodeHardware, fallbackHostname string) *types.DetectedHardware {
+	if !hasMeaningfulHardware(hw, nil) {
+		return nil
+	}
+	model := unknownLabel
+	if v := strPtrVal(hw.CpuModel); v != "" {
+		model = v
+	}
+	arch := "unknown"
+	if v := strPtrVal(hw.Architecture); v != "" {
+		arch = v
+	}
+	var cores, threads, speed int32
+	if hw.CpuCores != nil {
+		cores = *hw.CpuCores
+	}
+	if hw.CpuThreads != nil {
+		threads = *hw.CpuThreads
+	}
+	if hw.CpuFrequencyMhz != nil {
+		speed = *hw.CpuFrequencyMhz
+	}
+
+	var memTotal, memAvail int32
+	if hw.TotalMemoryMb != nil {
+		memTotal = *hw.TotalMemoryMb
+		memAvail = memTotal
+	}
+	if hw.AvailableMemoryMb != nil {
+		memAvail = *hw.AvailableMemoryMb
+	}
+
+	var diskTotal, diskAvail int32
+	if hw.TotalDiskMb != nil {
+		diskTotal = clampInt64ToInt32(*hw.TotalDiskMb)
+		diskAvail = diskTotal
+	}
+	if hw.AvailableDiskMb != nil {
+		diskAvail = clampInt64ToInt32(*hw.AvailableDiskMb)
+	}
+
+	osLabel := buildOsLabel(strPtrVal(hw.Platform), strPtrVal(hw.PlatformVersion), strPtrVal(hw.Architecture))
+	if osLabel == "" {
+		osLabel = unknownLabel
+	}
+	host := firstNonEmptyStr(strPtrVal(hw.Hostname), fallbackHostname)
+
+	detectedAt := ""
+	switch {
+	case !hw.DetectedAt.IsZero():
+		detectedAt = common.ISO(hw.DetectedAt)
+	case !hw.UpdatedAt.IsZero():
+		detectedAt = common.ISO(hw.UpdatedAt)
+	}
+
+	return &types.DetectedHardware{
+		Cpu: &types.CpuInfo{
+			Model:        model,
+			Cores:        cores,
+			Threads:      threads,
+			Speed:        speed,
+			Architecture: arch,
+		},
+		Memory: &types.MemoryInfo{
+			Total:     memTotal,
+			Available: memAvail,
+		},
+		Storage: &types.StorageInfo{
+			Total:     diskTotal,
+			Available: diskAvail,
+			Type:      hw.DiskType,
+		},
+		System: &types.SystemInfo{
+			Os:       osLabel,
+			Kernel:   strPtrVal(hw.PlatformVersion),
+			Hostname: host,
+		},
+		DetectedAt: detectedAt,
+	}
 }

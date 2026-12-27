@@ -287,6 +287,78 @@ describe('Vantage ConsoleTab presence strip, inline PlayerHead, dark console swi
     })
     expect(screen.getAllByTestId('console-search-highlight').length).toBeGreaterThanOrEqual(1)
   })
+
+  it('keeps sticky UUIDs from /api/players after disconnect and falls back to username proxy endpoint instead of Steve', async () => {
+    apiMocks.get.mockResolvedValueOnce({
+      data: {
+        data: {
+          total: 1,
+          players: [{ uuid: '069a79f4-44e9-4726-a5be-fca90e38aaf5', username: 'Variiuz' }],
+        },
+      },
+    })
+
+    const initialMessages = [
+      {
+        type: 'info' as const,
+        content: '[12:00:00 INFO]: Variiuz joined the game',
+        timestamp: '2026-12-20T12:00:00.000Z',
+      },
+    ]
+
+    const { rerender } = renderWithProviders(
+      <ConsoleTab
+        serverId="srv-lobby"
+        serverName="lobby-01"
+        serverStatus={ServerStatus.RUNNING}
+        messages={initialMessages}
+        command=""
+        onCommandChange={vi.fn()}
+        onSubmit={(e) => e.preventDefault()}
+        onClear={vi.fn()}
+        autoScroll={{ enabled: true, onChange: vi.fn() }}
+        streamStatus="connected"
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Online (1)')).toBeInTheDocument()
+    })
+
+    // Simulate player disconnect + an unseen player disconnecting:
+    // Variiuz retains sticky UUID from /api/players; GuestUser resolves by username via /api/players/GuestUser/avatar.
+    rerender(
+      <ConsoleTab
+        serverId="srv-lobby"
+        serverName="lobby-01"
+        serverStatus={ServerStatus.STOPPED}
+        messages={[
+          ...initialMessages,
+          {
+            type: 'info' as const,
+            content: '[12:05:00 INFO]: Variiuz lost connection: Disconnected',
+            timestamp: '2026-12-20T12:05:00.000Z',
+          },
+          {
+            type: 'info' as const,
+            content: '[12:06:00 INFO]: GuestUser lost connection: Timed out',
+            timestamp: '2026-12-20T12:06:00.000Z',
+          },
+        ]}
+        command=""
+        onCommandChange={vi.fn()}
+        onSubmit={(e) => e.preventDefault()}
+        onClear={vi.fn()}
+        autoScroll={{ enabled: true, onChange: vi.fn() }}
+        streamStatus="connected"
+      />,
+    )
+
+    const heads = Array.from(document.querySelectorAll('[data-slot="player-head"]'))
+    const srcs = heads.map((h) => h.getAttribute('src'))
+    expect(srcs).toContain('/api/players/069a79f444e94726a5befca90e38aaf5/avatar?size=16')
+    expect(srcs).toContain('/api/players/GuestUser/avatar?size=16')
+  })
 })
 
 describe('ServerMobileCard', () => {

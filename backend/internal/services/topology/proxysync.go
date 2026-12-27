@@ -23,6 +23,49 @@ const (
 	proxySyncControlTimeout = 15 * time.Second
 )
 
+// proxySyncRetryDelays defines bounded backoff delays when a proxy is mid-startup
+// and its local Aero control API transiently refuses connections (overridable in tests).
+var proxySyncRetryDelays = []time.Duration{
+	500 * time.Millisecond,
+	1500 * time.Millisecond,
+}
+
+func isTransientProxyApplyError(msg string) bool {
+	lower := strings.ToLower(strings.TrimSpace(msg))
+	if lower == "" {
+		return false
+	}
+	return strings.Contains(lower, "failed to apply backends to running proxy") ||
+		strings.Contains(lower, "connection refused") ||
+		strings.Contains(lower, "connect: connection refused") ||
+		strings.Contains(lower, "eof") ||
+		strings.Contains(lower, "timed out")
+}
+
+func isTransientProxySyncErr(svcErr *common.ServiceError) bool {
+	if svcErr == nil {
+		return false
+	}
+	if svcErr.Code == "NODE_OFFLINE" || svcErr.Code == "SYNC_CANCELLED" {
+		return true
+	}
+	return svcErr.Code == "DAEMON_ERROR" && isTransientProxyApplyError(svcErr.Message)
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
 var proxyLogSanitizer = strings.NewReplacer("\r", "", "\n", "")
 
 func sanitizeProxyLog(s string) string {
@@ -206,16 +249,23 @@ func (s *Service) syncProxyBackendsOnce(ctx context.Context, proxyServerID strin
 
 	backends, activeCount := buildProxyBackendList(children)
 
-	result := s.nodes.RequestNodeControl(ctx, proxy.NodeID, controls.UpdateProxyBackends(&types.UpdateProxyBackendsRequest{
+	req := &types.UpdateProxyBackendsRequest{
 		ServerId: proxy.ID,
 		Backends: backends,
-	}), proxySyncControlTimeout, false)
+	}
+	result := s.nodes.RequestNodeControl(ctx, proxy.NodeID, controls.UpdateProxyBackends(req), proxySyncControlTimeout, false)
+	for attempt := 0; result != nil && !result.Success && isTransientProxyApplyError(result.Error) && attempt < len(proxySyncRetryDelays); attempt++ {
+		if !sleepWithContext(ctx, proxySyncRetryDelays[attempt]) {
+			break
+		}
+		result = s.nodes.RequestNodeControl(ctx, proxy.NodeID, controls.UpdateProxyBackends(req), proxySyncControlTimeout, false)
+	}
 	if result == nil {
-		s.log.Warn("Proxy backend sync skipped - node offline", "proxyServerId", proxyServerID, "nodeId", proxy.NodeID)
+		s.log.Warn("Proxy backend sync skipped - node offline", "proxyServerId", sanitizeProxyLog(proxyServerID), "nodeId", sanitizeProxyLog(proxy.NodeID))
 		return SyncResult{}, common.Err("Proxy node unavailable", "NODE_OFFLINE")
 	}
 	if !result.Success {
-		s.log.Warn("Proxy backend sync failed", "proxyServerId", proxyServerID, "error", result.Error)
+		s.log.Warn("Proxy backend sync failed", "proxyServerId", sanitizeProxyLog(proxyServerID), "error", sanitizeProxyLog(result.Error))
 		msg := result.Error
 		if msg == "" {
 			msg = "Daemon rejected proxy backend update"
@@ -256,7 +306,11 @@ func (s *Service) syncProxyBackendsOnce(ctx context.Context, proxyServerID strin
 // call sites in daemon-service.ts.
 func (s *Service) SyncProxyBackends(ctx context.Context, proxyServerID string) {
 	if _, svcErr := s.syncProxyBackends(ctx, proxyServerID); svcErr != nil {
-		s.log.Error("Failed to sync proxy backends after proxy start", "proxyServerId", proxyServerID, "error", svcErr.Message)
+		if isTransientProxySyncErr(svcErr) {
+			s.log.Warn("Proxy backend sync deferred after proxy start (transient)", "proxyServerId", sanitizeProxyLog(proxyServerID), "error", sanitizeProxyLog(svcErr.Message))
+			return
+		}
+		s.log.Error("Failed to sync proxy backends after proxy start", "proxyServerId", sanitizeProxyLog(proxyServerID), "error", sanitizeProxyLog(svcErr.Message))
 	}
 }
 
@@ -285,7 +339,11 @@ func (s *Service) SyncProxiesForChild(ctx context.Context, childServerID string)
 	}
 	for _, parent := range parents {
 		if _, syncErr := s.syncProxyBackends(ctx, parent.ParentID); syncErr != nil {
-			s.log.Error("Failed to sync proxies after server stop", "parentId", parent.ParentID, "childServerId", childServerID, "error", syncErr.Message)
+			if isTransientProxySyncErr(syncErr) {
+				s.log.Warn("Proxy backend sync deferred after server state change (transient)", "parentId", sanitizeProxyLog(parent.ParentID), "childServerId", sanitizeProxyLog(childServerID), "error", sanitizeProxyLog(syncErr.Message))
+				continue
+			}
+			s.log.Error("Failed to sync proxies after server stop", "parentId", sanitizeProxyLog(parent.ParentID), "childServerId", sanitizeProxyLog(childServerID), "error", sanitizeProxyLog(syncErr.Message))
 		}
 	}
 }

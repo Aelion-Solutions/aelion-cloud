@@ -232,7 +232,7 @@ func (h *Handler) handleInitialize(req rpcRequest) rpcResponse {
 			},
 			"serverInfo": map[string]any{
 				"name":    "aelion-cloud",
-				"version": project.Version,
+				"version": project.ResolvedVersion(),
 			},
 		},
 	}

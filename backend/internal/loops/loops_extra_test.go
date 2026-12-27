@@ -551,17 +551,26 @@ func TestTrackingRecoveryAllBranches(t *testing.T) {
 func TestConsoleLogPrunerLoop(t *testing.T) {
 	applog.InitTest()
 	stub := &loopsStubDB{}
-	conSvc := console.New(db.New(stub))
+	q := db.New(stub)
+	conSvc := console.New(q)
 	pruner := NewConsoleLogPruner(conSvc, 0, 0)
+	pruner.SetRefreshTokenPruner(q, 0)
 	pruner.tick(context.Background())
 	if !stub.hasExec("DELETE FROM console_logs") {
 		t.Fatal("expected DeleteConsoleLogsBefore exec")
 	}
+	if !stub.hasExec("DELETE FROM refresh_tokens") {
+		t.Fatal("expected DeleteExpiredOrRevokedRefreshTokensBefore exec")
+	}
 
-	stub.execErrBySQL = map[string]error{"DELETE FROM console_logs": errors.New("prune err")}
+	stub.execErrBySQL = map[string]error{
+		"DELETE FROM console_logs":   errors.New("prune err"),
+		"DELETE FROM refresh_tokens": errors.New("token prune err"),
+	}
 	pruner.tick(context.Background())
 
 	var nilPruner *ConsoleLogPruner
+	nilPruner.SetRefreshTokenPruner(q, 0)
 	nilPruner.StartLoop(context.Background())
 
 	ctx, cancel := context.WithCancel(context.Background())

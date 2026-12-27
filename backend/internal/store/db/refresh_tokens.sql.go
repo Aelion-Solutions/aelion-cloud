@@ -75,6 +75,25 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 	return i, err
 }
 
+const deleteExpiredOrRevokedRefreshTokensBefore = `-- name: DeleteExpiredOrRevokedRefreshTokensBefore :execrows
+DELETE FROM refresh_tokens
+WHERE expires_at < $1
+   OR (is_revoked = true AND last_used_at < $2)
+`
+
+type DeleteExpiredOrRevokedRefreshTokensBeforeParams struct {
+	ExpiredBefore time.Time
+	RevokedBefore time.Time
+}
+
+func (q *Queries) DeleteExpiredOrRevokedRefreshTokensBefore(ctx context.Context, arg DeleteExpiredOrRevokedRefreshTokensBeforeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredOrRevokedRefreshTokensBefore, arg.ExpiredBefore, arg.RevokedBefore)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getRefreshTokenByToken = `-- name: GetRefreshTokenByToken :one
 SELECT id, token, user_id, family_id, expires_at, ip_address, user_agent, device_name, last_used_at, is_revoked, created_at FROM refresh_tokens WHERE token = $1
 `

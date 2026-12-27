@@ -18,8 +18,9 @@ const (
 	mojangManifest = "https://launchermeta.mojang.com/mc/game/version_manifest_v2.json"
 	fabricMetaBase = "https://meta.fabricmc.net/v2"
 	forgeMavenMeta = "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml"
-	userAgent      = "aelion-cloud/" + aero.PanelVersion
 )
+
+var userAgent = "aelion-cloud/" + aero.PanelVersion
 
 // VersionEntry mirrors TS VersionEntry.
 type VersionEntry struct {

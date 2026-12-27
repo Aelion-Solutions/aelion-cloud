@@ -38,6 +38,9 @@ LIMIT sqlc.arg('row_limit');
 -- name: CountServers :one
 SELECT count(*) FROM servers;
 
+-- name: CountRunningServers :one
+SELECT count(*) FROM servers WHERE status = 'RUNNING';
+
 -- name: CountNodes :one
 SELECT count(*) FROM nodes;
 

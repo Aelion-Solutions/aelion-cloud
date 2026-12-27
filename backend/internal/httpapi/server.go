@@ -106,7 +106,7 @@ func NewRouter(d *Deps) http.Handler {
 	})
 
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
-		if isAPIPath(req.URL.Path) || d.UI == nil {
+		if isAPIPath(req.URL.Path) || isMetricsPath(req.URL.Path) || d.UI == nil {
 			writeJSONError(w, req, http.StatusNotFound, "NOT_FOUND", "Endpoint not found")
 			return
 		}
@@ -117,6 +117,10 @@ func NewRouter(d *Deps) http.Handler {
 
 func isAPIPath(p string) bool {
 	return p == "/api" || strings.HasPrefix(p, "/api/")
+}
+
+func isMetricsPath(p string) bool {
+	return p == "/metrics" || strings.HasPrefix(p, "/metrics/")
 }
 
 func requestIDHeaderMiddleware(next http.Handler) http.Handler {

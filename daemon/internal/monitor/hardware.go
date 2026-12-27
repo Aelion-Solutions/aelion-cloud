@@ -3,6 +3,7 @@ package monitor
 import (
 	"os"
 	"runtime"
+	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
@@ -27,6 +28,7 @@ func CollectDetectedHardware() *cloudv2.DetectedHardware {
 			Model:        cpuModel(),
 			Cores:        int32(cpuCount),
 			Threads:      int32(cpuCount),
+			Speed:        cpuSpeedMhz(),
 			Architecture: runtime.GOARCH,
 		},
 		Memory: &cloudv2.MemoryInfo{
@@ -44,5 +46,6 @@ func CollectDetectedHardware() *cloudv2.DetectedHardware {
 			Hostname: hostname,
 			Uptime:   hostUptimeSec(),
 		},
+		DetectedAt: time.Now().UTC().Format(time.RFC3339Nano),
 	}
 }

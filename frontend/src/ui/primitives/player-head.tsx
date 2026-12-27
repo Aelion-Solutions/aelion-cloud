@@ -33,6 +33,26 @@ export function normalizePlayerUuid(uuid: string | null | undefined): string | n
 }
 
 /**
+ * Validate a standard Minecraft username (3-16 ASCII chars in [A-Za-z0-9_]).
+ * Uses a pure linear character scan with zero regex backtracking.
+ */
+export function normalizePlayerUsername(username: string | null | undefined): string | null {
+  if (!username) return null
+  const trimmed = username.trim()
+  if (trimmed.length < 3 || trimmed.length > 16) return null
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i)
+    const ok =
+      (code >= 48 && code <= 57) ||
+      (code >= 65 && code <= 90) ||
+      (code >= 97 && code <= 122) ||
+      code === 95
+    if (!ok) return null
+  }
+  return trimmed
+}
+
+/**
  * Deterministic Mojang skin model parity: XOR the four 32-bit words of the UUID;
  * odd LSB => Alex, even LSB => Steve.
  */
@@ -102,8 +122,10 @@ export function PlayerHead({
 }: PlayerHeadProps) {
   const px = PLAYER_HEAD_SIZES[size]
   const normalizedUuid = normalizePlayerUuid(uuid)
+  const normalizedUsername = normalizedUuid ? null : normalizePlayerUsername(username)
+  const identifier = normalizedUuid ?? normalizedUsername
   const fallbackSrc = React.useMemo(() => getFallbackPlayerHeadDataUri(uuid), [uuid])
-  const proxySrc = normalizedUuid ? `/api/players/${encodeURIComponent(normalizedUuid)}/avatar?size=${px}` : null
+  const proxySrc = identifier ? `/api/players/${encodeURIComponent(identifier)}/avatar?size=${px}` : null
 
   const [failedSrc, setFailedSrc] = React.useState<string | null>(null)
   const useFallback = !proxySrc || failedSrc === proxySrc

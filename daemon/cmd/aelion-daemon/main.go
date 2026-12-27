@@ -17,6 +17,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/rpc"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/status"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/version"
 	"github.com/kardianos/service"
 )
 
@@ -124,6 +125,9 @@ func main() {
 		err = osservice.Run(osservice.DaemonConfig(), &daemonProgram{})
 	case "help", "--help", "-h":
 		printHelp()
+		os.Exit(0)
+	case "version", "--version", "-v":
+		fmt.Printf("aelion-daemon %s\n", version.Resolved())
 		os.Exit(0)
 	case "start":
 		err = app.StartDaemon()

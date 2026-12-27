@@ -22,6 +22,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/monitor"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/profile"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/servermetadata"
@@ -1297,6 +1298,18 @@ func (m *Manager) GetAllocatedResources() (cpu, memory, disk int32) {
 		memory += int32(s.info.Memory)
 	}
 	return 0, memory, 0
+}
+
+// GetHostResourceUsage collects real host CPU %, used memory (MiB), and used
+// disk (MiB) for node heartbeat telemetry, falling back to allocated server
+// memory only if host memory probing is unavailable.
+func (m *Manager) GetHostResourceUsage() (cpuPercent float64, memoryUsedMB, diskUsedMB int32) {
+	usage := monitor.Default.CollectHostUsage(config.C.Paths.Servers)
+	memUsed := usage.MemoryUsedMB
+	if usage.MemoryTotalMB <= 0 {
+		_, memUsed, _ = m.GetAllocatedResources()
+	}
+	return usage.CPUPercent, memUsed, usage.DiskUsedMB
 }
 
 // StopAll gracefully stops every running server in parallel (profile stop command, then force-kill).

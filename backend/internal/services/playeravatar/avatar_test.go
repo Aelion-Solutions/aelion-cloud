@@ -642,3 +642,114 @@ func TestDefaultsAndLogSanitizer(t *testing.T) {
 	// Log sanitizer strips CR/LF injection characters.
 	assert.Equal(t, "abcdef", sanitizeLog("ab\rcd\nef"))
 }
+
+func TestParseUsername(t *testing.T) {
+	t.Parallel()
+
+	got, err := ParseUsername("Variiuz")
+	require.NoError(t, err)
+	assert.Equal(t, "variiuz", got)
+
+	got2, err := ParseUsername("Kael_09")
+	require.NoError(t, err)
+	assert.Equal(t, "kael_09", got2)
+
+	for _, bad := range []string{"", "ab", "way_too_long_username_123", "bad-name", "../etc", "has space", "bad\r\n"} {
+		_, err := ParseUsername(bad)
+		assert.ErrorIs(t, err, ErrInvalidUUID, "input=%q", bad)
+	}
+}
+
+func TestService_GetAvatarByIdentifierUsernameResolutionAndCache(t *testing.T) {
+	applog.InitTest()
+
+	faceCol := color.NRGBA{R: 170, G: 110, B: 70, A: 255}
+	hatCol := color.NRGBA{R: 30, G: 180, B: 220, A: 255}
+	skinBytes := makeSkinPNG(t, 64, 64, faceCol, hatCol)
+	texHash := strings.Repeat("cafe1234", 8)
+	profileBytes := makeMojangProfileJSON(t, "https://textures.minecraft.net/texture/"+texHash)
+
+	var mu sync.Mutex
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	getNow := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+
+	var nameCalls, profileCalls, skinCalls atomic.Int32
+	svc := New(Options{
+		MaxEntries:  2,
+		PositiveTTL: 6 * time.Hour,
+		NegativeTTL: 10 * time.Minute,
+		Now:         getNow,
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			switch req.URL.String() {
+			case "https://api.mojang.com/users/profiles/minecraft/variiuz":
+				nameCalls.Add(1)
+				return makeResponse(http.StatusOK, []byte(`{"id":"069a79f444e94726a5befca90e38aaf5","name":"Variiuz"}`), "application/json"), nil
+			case "https://api.mojang.com/users/profiles/minecraft/unknownuser":
+				nameCalls.Add(1)
+				return makeResponse(http.StatusNotFound, nil, ""), nil
+			case "https://api.mojang.com/users/profiles/minecraft/badjsonuser":
+				nameCalls.Add(1)
+				return makeResponse(http.StatusOK, []byte("{bad"), "application/json"), nil
+			case "https://api.mojang.com/users/profiles/minecraft/baduuiduser":
+				nameCalls.Add(1)
+				return makeResponse(http.StatusOK, []byte(`{"id":"invalid","name":"baduuiduser"}`), "application/json"), nil
+			case "https://sessionserver.mojang.com/session/minecraft/profile/069a79f444e94726a5befca90e38aaf5":
+				profileCalls.Add(1)
+				return makeResponse(http.StatusOK, profileBytes, "application/json"), nil
+			case "https://textures.minecraft.net/texture/" + texHash:
+				skinCalls.Add(1)
+				return makeResponse(http.StatusOK, skinBytes, "image/png"), nil
+			default:
+				t.Fatalf("unexpected outbound request URL: %s", req.URL.String())
+				return nil, nil
+			}
+		}),
+	})
+
+	// 1. Lookup by mixed-case username resolves UUID via api.mojang.com and renders Mojang skin.
+	res1, err := svc.GetAvatarByIdentifier(context.Background(), "Variiuz", 16)
+	require.NoError(t, err)
+	assert.Equal(t, SourceMojang, res1.Source)
+	assert.Equal(t, 16, res1.Size)
+	assert.Equal(t, int32(1), nameCalls.Load())
+	assert.Equal(t, int32(1), profileCalls.Load())
+	assert.Equal(t, int32(1), skinCalls.Load())
+
+	// 2. Different casing hits lowercase username cache + UUID avatar cache (0 new calls).
+	res2, err := svc.GetAvatarByIdentifier(context.Background(), "VARIIUZ", 32)
+	require.NoError(t, err)
+	assert.Equal(t, SourceMojang, res2.Source)
+	assert.Equal(t, int32(1), nameCalls.Load())
+	assert.Equal(t, int32(1), profileCalls.Load())
+
+	// 3. Direct UUID identifier also works through GetAvatarByIdentifier.
+	resUUID, err := svc.GetAvatarByIdentifier(context.Background(), "069a79f4-44e9-4726-a5be-fca90e38aaf5", 16)
+	require.NoError(t, err)
+	assert.Equal(t, res1.ETag, resUUID.ETag)
+
+	// 4. Unknown username (404), malformed JSON, and invalid UUID return deterministic fallback (never error).
+	for _, uname := range []string{"UnknownUser", "BadJsonUser", "BadUuidUser"} {
+		fb, err := svc.GetAvatarByIdentifier(context.Background(), uname, 16)
+		require.NoError(t, err)
+		assert.Equal(t, SourceFallback, fb.Source)
+		img, decErr := png.Decode(bytes.NewReader(fb.PNG))
+		require.NoError(t, decErr)
+		assert.Equal(t, image.Rect(0, 0, 16, 16), img.Bounds())
+	}
+
+	// 5. Invalid identifier returns ErrInvalidUUID.
+	_, err = svc.GetAvatarByIdentifier(context.Background(), "not-a-valid-id!", 16)
+	assert.ErrorIs(t, err, ErrInvalidUUID)
+
+	// 6. Expiry after TTL triggers fresh lookup.
+	mu.Lock()
+	now = now.Add(6*time.Hour + time.Minute)
+	mu.Unlock()
+	resAfterTTL, err := svc.GetAvatarByIdentifier(context.Background(), "Variiuz", 16)
+	require.NoError(t, err)
+	assert.Equal(t, SourceMojang, resAfterTTL.Source)
+}

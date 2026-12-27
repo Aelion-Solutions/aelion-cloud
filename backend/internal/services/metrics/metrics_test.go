@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"reflect"
 	"strings"
 	"sync"
@@ -561,4 +562,115 @@ func TestAeroTelemetryAndLiveNodePrometheus(t *testing.T) {
 	svc.StartLoop(lCtx)
 	time.Sleep(25 * time.Millisecond)
 	lCancel()
+}
+
+func TestDeriveTPSFromMSPTAndHostHardwareMetrics(t *testing.T) {
+	applog.InitTest()
+
+	floatPtr := func(v float64) *float64 { return &v }
+	if got := deriveTPSFromMSPT(nil); got != nil {
+		t.Fatalf("nil mspt should return nil, got %v", *got)
+	}
+	if got := deriveTPSFromMSPT(floatPtr(0)); got != nil {
+		t.Fatalf("zero mspt should return nil, got %v", *got)
+	}
+	if got := deriveTPSFromMSPT(floatPtr(-5)); got != nil {
+		t.Fatalf("negative mspt should return nil, got %v", *got)
+	}
+	if got := deriveTPSFromMSPT(floatPtr(math.NaN())); got != nil {
+		t.Fatalf("NaN mspt should return nil, got %v", *got)
+	}
+	if got := deriveTPSFromMSPT(floatPtr(0.16)); got == nil || *got != 20.0 {
+		t.Fatalf("0.16 mspt should cap at 20.0 TPS, got %v", got)
+	}
+	if got := deriveTPSFromMSPT(floatPtr(62.5)); got == nil || *got != 16.0 {
+		t.Fatalf("62.5 mspt should derive 16.0 TPS, got %v", got)
+	}
+	if got := deriveTPSFromMSPT(floatPtr(75.0)); got == nil || *got != 13.33 {
+		t.Fatalf("75.0 mspt should derive 13.33 TPS, got %v", got)
+	}
+
+	mdb := newMockMetricsDB()
+	q := db.New(mdb)
+	stats := servers.NewStatsCache()
+	stats.Remember(&types.ServerStats{ServerId: "srv_mspt_only", Cpu: 80.0, Memory: 1024, Players: 4})
+	explicitTPS := 18.5
+	stats.Remember(&types.ServerStats{ServerId: "srv_explicit", Cpu: 40.0, Memory: 1024, Players: 2, Tps: &explicitTPS})
+
+	reg := sessionregistry.New()
+	nodeMgr := nodes.NewManager(reg, q, nil, 0)
+	nodeMgr.RegisterNode("node_hw")
+	nodeMgr.UpdateHeartbeat("node_hw", &heartbeats.Snapshot{
+		NodeID:         "node_hw",
+		RunningServers: []string{"srv_mspt_only", "srv_explicit"},
+		Allocated:      heartbeats.Resources{Cpu: 0, Memory: 2048, Disk: 0},
+		Total:          heartbeats.Resources{Cpu: 4, Memory: 30720, Disk: 92160},
+	})
+	nodeMgr.UpdateHardwareSnapshot("node_hw", &types.DetectedHardware{
+		Cpu:     &types.CpuInfo{Cores: 4},
+		Memory:  &types.MemoryInfo{Total: 32000, Available: 8000},
+		Storage: &types.StorageInfo{Total: 100000, Available: 51000},
+	})
+
+	mdb.nodes = []db.Node{{ID: "node_hw", Name: "staging-01"}}
+	mdb.servers = []db.Server{
+		{ID: "srv_mspt_only", Name: "lobby-1", NodeID: "node_hw", Status: db.ServerStatusRUNNING},
+		{ID: "srv_explicit", Name: "bedwars-1", NodeID: "node_hw", Status: db.ServerStatusRUNNING},
+	}
+
+	svc := NewService(q, stats, nodeMgr, nil)
+	svc.SetAeroReader(fakeAeroReader{
+		data: map[string]any{
+			"aero:selfstatus:srv_mspt_only": `{"mspt":62.5}`,
+			"aero:selfstatus:srv_explicit":  `{"mspt":10.0}`,
+		},
+	})
+
+	if err := svc.CollectOnce(context.Background()); err != nil {
+		t.Fatalf("CollectOnce: %v", err)
+	}
+
+	var srvSamples []serverSampleJSON
+	if err := json.Unmarshal(mdb.lastServerBatch, &srvSamples); err != nil {
+		t.Fatalf("unmarshal server samples: %v", err)
+	}
+	byID := map[string]serverSampleJSON{}
+	for _, sm := range srvSamples {
+		byID[sm.ServerID] = sm
+	}
+	if s := byID["srv_mspt_only"]; s.TPS == nil || *s.TPS != 16.0 {
+		t.Fatalf("expected derived TPS=16.0 for srv_mspt_only, got %+v", s)
+	}
+	if s := byID["srv_explicit"]; s.TPS == nil || *s.TPS != 18.5 {
+		t.Fatalf("expected real TPS=18.5 preserved for srv_explicit, got %+v", s)
+	}
+
+	var nodeSamples []nodeSampleJSON
+	if err := json.Unmarshal(mdb.lastNodeBatch, &nodeSamples); err != nil || len(nodeSamples) != 1 {
+		t.Fatalf("unmarshal node samples: %s err=%v", string(mdb.lastNodeBatch), err)
+	}
+	ns := nodeSamples[0]
+	if ns.CPUPercent != 30.0 {
+		t.Fatalf("CPUPercent = %v, want 30.0", ns.CPUPercent)
+	}
+	if ns.MemoryUsedMB != 24000 || ns.MemoryTotalMB != 32000 {
+		t.Fatalf("Memory = %d/%d, want 24000/32000", ns.MemoryUsedMB, ns.MemoryTotalMB)
+	}
+	if ns.DiskUsedMB != 49000 || ns.DiskTotalMB != 100000 {
+		t.Fatalf("Disk = %d/%d, want 49000/100000", ns.DiskUsedMB, ns.DiskTotalMB)
+	}
+
+	out, err := svc.RenderPrometheus(context.Background())
+	if err != nil {
+		t.Fatalf("RenderPrometheus: %v", err)
+	}
+	if !strings.Contains(out, `aelion_node_memory_bytes{node_id="node_hw",node_name="staging-01",kind="used"} 25165824000`) {
+		t.Fatalf("expected hardware snapshot used RAM in Prometheus:\n%s", out)
+	}
+	if !strings.Contains(out, `aelion_server_tps{server_id="srv_mspt_only",server_name="lobby-1",node_id="node_hw"} 16`) {
+		t.Fatalf("expected derived TPS=16 in Prometheus:\n%s", out)
+	}
+	if clampPercent(-5) != 0 || clampPercent(150) != 100 || clampPercent(math.NaN()) != 0 {
+		t.Fatal("clampPercent edge cases failed")
+	}
 }

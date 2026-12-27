@@ -40,6 +40,14 @@ type processSample struct {
 	wallTimeMs int64
 }
 
+type HostUsage struct {
+	CPUPercent    float64
+	MemoryUsedMB  int32
+	MemoryTotalMB int32
+	DiskUsedMB    int32
+	DiskTotalMB   int32
+}
+
 type Manager struct {
 	mu              sync.Mutex
 	ticker          *time.Ticker
@@ -47,6 +55,9 @@ type Manager struct {
 	loopDone        chan struct{}
 	prevProc        map[int]*processSample
 	lastPruneMs     int64
+	prevHostIdle    uint64
+	prevHostTotal   uint64
+	hasPrevHostCPU  bool
 	onSystemMetrics func(SystemMetrics)
 }
 
@@ -130,16 +141,75 @@ func (m *Manager) emitSystem() {
 	}
 }
 
+func (m *Manager) sampleHostCPUPercent() float64 {
+	idle, total, ok := sampleHostCPUTimes()
+	if !ok {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.hasPrevHostCPU {
+		m.prevHostIdle = idle
+		m.prevHostTotal = total
+		m.hasPrevHostCPU = true
+		return 0
+	}
+	pct := computeHostCPUPercent(m.prevHostIdle, m.prevHostTotal, idle, total)
+	m.prevHostIdle = idle
+	m.prevHostTotal = total
+	return pct
+}
+
+// CollectHostUsage measures live host CPU %, used/total RAM (MiB), and used/total disk (MiB).
+func (m *Manager) CollectHostUsage(diskPath string) HostUsage {
+	memTotal, memAvail := hostMemoryMb()
+	memUsed := memTotal - memAvail
+	if memUsed < 0 {
+		memUsed = 0
+	}
+	diskTotal, diskAvail := hostDiskMb(diskPath)
+	diskUsed := diskTotal - diskAvail
+	if diskUsed < 0 {
+		diskUsed = 0
+	}
+	return HostUsage{
+		CPUPercent:    m.sampleHostCPUPercent(),
+		MemoryUsedMB:  memUsed,
+		MemoryTotalMB: memTotal,
+		DiskUsedMB:    diskUsed,
+		DiskTotalMB:   diskTotal,
+	}
+}
+
 func (m *Manager) measureSystem() SystemMetrics {
-	var mem runtime.MemStats
-	runtime.ReadMemStats(&mem)
+	memTotal, memAvail := hostMemoryMb()
+	var totalMB, usedMB, freeMB uint64
+	var memPct float64
+	if memTotal > 0 {
+		totalMB = uint64(memTotal)
+		if memAvail > 0 {
+			freeMB = uint64(memAvail)
+		}
+		if totalMB > freeMB {
+			usedMB = totalMB - freeMB
+		}
+		memPct = float64(usedMB) / float64(totalMB) * 100.0
+	} else {
+		var mem runtime.MemStats
+		runtime.ReadMemStats(&mem)
+		totalMB = mem.Sys / (1024 * 1024)
+		usedMB = mem.Alloc / (1024 * 1024)
+	}
 	return SystemMetrics{
 		Timestamp:  time.Now(),
+		CPUPercent: m.sampleHostCPUPercent(),
 		CPUCores:   runtime.NumCPU(),
-		CPUModel:   runtime.GOARCH,
-		MemTotalMB: mem.Sys / (1024 * 1024),
-		MemUsedMB:  mem.Alloc / (1024 * 1024),
-		UptimeSec:  0,
+		CPUModel:   cpuModel(),
+		MemTotalMB: totalMB,
+		MemUsedMB:  usedMB,
+		MemFreeMB:  freeMB,
+		MemPercent: memPct,
+		UptimeSec:  float64(hostUptimeSec()),
 	}
 }
 

@@ -391,10 +391,48 @@ export function ConsoleTab({
     [livePlayersData?.players],
   )
 
-  const playersByLowerName = useMemo(
-    () => buildConsolePlayerMap(presencePlayers),
-    [presencePlayers],
-  )
+  // Sticky session cache so players who disconnect keep their resolved UUID
+  // in console lines even after /api/players no longer returns them.
+  const [seenPlayersByServer, setSeenPlayersByServer] = useState<{
+    serverId: string | undefined
+    players: Map<string, ConsolePlayerLookupEntry>
+  }>(() => ({ serverId, players: new Map() }))
+
+  useEffect(() => {
+    if (presencePlayers.length === 0) return
+    setSeenPlayersByServer((prev) => {
+      const base =
+        prev.serverId === serverId
+          ? prev.players
+          : new Map<string, ConsolePlayerLookupEntry>()
+      let changed = prev.serverId !== serverId
+      const next = new Map(base)
+      for (const player of presencePlayers) {
+        if (!player.username) continue
+        const key = player.username.toLowerCase()
+        const existing = next.get(key)
+        if (!existing || existing.uuid !== player.uuid || existing.username !== player.username) {
+          next.set(key, { uuid: player.uuid, username: player.username })
+          changed = true
+        }
+      }
+      if (!changed) return prev
+      return { serverId, players: next }
+    })
+  }, [serverId, presencePlayers])
+
+  const playersByLowerName = useMemo(() => {
+    const merged = new Map<string, ConsolePlayerLookupEntry>()
+    if (seenPlayersByServer.serverId === serverId) {
+      for (const [lower, entry] of seenPlayersByServer.players) {
+        merged.set(lower, entry)
+      }
+    }
+    for (const [lower, entry] of buildConsolePlayerMap(presencePlayers)) {
+      merged.set(lower, entry)
+    }
+    return merged
+  }, [seenPlayersByServer, serverId, presencePlayers])
 
   useEffect(() => {
     autoScrollEnabledRef.current = autoScroll.enabled

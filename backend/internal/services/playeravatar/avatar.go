@@ -49,11 +49,15 @@ const (
 	minSkinWidth     = 64
 	minSkinHeight    = 32
 
-	mojangProfileBaseURL = "https://sessionserver.mojang.com/session/minecraft/profile/"
-	mojangTextureBaseURL = "https://textures.minecraft.net/texture/"
-	mojangTextureHost    = "textures.minecraft.net"
-	mojangTexturePrefix  = "/texture/"
-	avatarUserAgent      = "AelionCloud-AvatarProxy/1.0"
+	mojangProfileBaseURL  = "https://sessionserver.mojang.com/session/minecraft/profile/"
+	mojangUsernameBaseURL = "https://api.mojang.com/users/profiles/minecraft/"
+	mojangTextureBaseURL  = "https://textures.minecraft.net/texture/"
+	mojangTextureHost     = "textures.minecraft.net"
+	mojangTexturePrefix   = "/texture/"
+	avatarUserAgent       = "AelionCloud-AvatarProxy/1.0"
+
+	minUsernameLen = 3
+	maxUsernameLen = 16
 )
 
 // ErrInvalidUUID is returned when a supplied player UUID is not a valid
@@ -150,6 +154,18 @@ type inflightCall struct {
 	entry *cacheEntry
 }
 
+type usernameCacheEntry struct {
+	key       string
+	uuid      string
+	found     bool
+	expiresAt time.Time
+}
+
+type usernameInflightCall struct {
+	done  chan struct{}
+	entry *usernameCacheEntry
+}
+
 // Service fetches, composites, and caches Minecraft player head avatars.
 type Service struct {
 	client      *http.Client
@@ -166,6 +182,13 @@ type Service struct {
 
 	sfMu     sync.Mutex
 	inflight map[string]*inflightCall
+
+	userMu      sync.Mutex
+	userEntries map[string]*list.Element
+	userLRU     *list.List
+
+	userSFMu     sync.Mutex
+	userInflight map[string]*usernameInflightCall
 }
 
 // New constructs a new SSRF-hardened player avatar service.
@@ -211,17 +234,45 @@ func New(opts Options) *Service {
 	}
 
 	return &Service{
-		client:      client,
-		timeout:     timeout,
-		maxEntries:  maxEntries,
-		positiveTTL: positiveTTL,
-		negativeTTL: negativeTTL,
-		now:         nowFn,
-		log:         logger,
-		entries:     make(map[string]*list.Element, 64),
-		lru:         list.New(),
-		inflight:    make(map[string]*inflightCall),
+		client:       client,
+		timeout:      timeout,
+		maxEntries:   maxEntries,
+		positiveTTL:  positiveTTL,
+		negativeTTL:  negativeTTL,
+		now:          nowFn,
+		log:          logger,
+		entries:      make(map[string]*list.Element, 64),
+		lru:          list.New(),
+		inflight:     make(map[string]*inflightCall),
+		userEntries:  make(map[string]*list.Element, 64),
+		userLRU:      list.New(),
+		userInflight: make(map[string]*usernameInflightCall),
 	}
+}
+
+// ParseUsername validates a Minecraft player username (3-16 ASCII chars in
+// [A-Za-z0-9_]) and returns a freshly constructed lowercase canonical string.
+func ParseUsername(raw string) (string, error) {
+	if len(raw) < minUsernameLen || len(raw) > maxUsernameLen {
+		return "", ErrInvalidUUID
+	}
+	clean := make([]byte, len(raw))
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		switch {
+		case c >= '0' && c <= '9':
+			clean[i] = c
+		case c >= 'a' && c <= 'z':
+			clean[i] = c
+		case c >= 'A' && c <= 'Z':
+			clean[i] = c + ('a' - 'A')
+		case c == '_':
+			clean[i] = c
+		default:
+			return "", ErrInvalidUUID
+		}
+	}
+	return string(clean), nil
 }
 
 // ParseUUID validates a Minecraft player UUID in either canonical dashed
@@ -286,14 +337,31 @@ func ClampSize(n int) int {
 	}
 }
 
-// GetAvatar resolves and renders a player's 2D head PNG at the requested size.
-// Invalid UUIDs return ErrInvalidUUID; Mojang outages or missing skins never
-// error and instead return a deterministic Steve/Alex fallback PNG.
-func (s *Service) GetAvatar(ctx context.Context, rawUUID string, size int) (*Result, error) {
-	undashed, rawBytes, err := ParseUUID(rawUUID)
+// GetAvatarByIdentifier resolves and renders a player's 2D head PNG from either
+// a canonical Minecraft UUID (dashed or undashed) or a valid Minecraft username
+// (`^[A-Za-z0-9_]{3,16}$`). Username lookups resolve via Mojang's official
+// api.mojang.com profile endpoint and cache lowercase(username) -> uuid in the
+// bounded 6h LRU cache, falling back deterministically to Steve/Alex on 404 or
+// transient errors.
+func (s *Service) GetAvatarByIdentifier(ctx context.Context, rawID string, size int) (*Result, error) {
+	if undashed, rawBytes, err := ParseUUID(rawID); err == nil {
+		return s.getAvatarByParsedUUID(ctx, undashed, rawBytes, size)
+	}
+	lowerName, err := ParseUsername(rawID)
+	if err != nil {
+		return nil, ErrInvalidUUID
+	}
+	entry, err := s.resolveUsernameSingleflight(ctx, lowerName)
 	if err != nil {
 		return nil, err
 	}
+	if entry.found && entry.uuid != "" {
+		return s.GetAvatar(ctx, entry.uuid, size)
+	}
+	return s.fallbackAvatarForUsername(lowerName, size)
+}
+
+func (s *Service) getAvatarByParsedUUID(ctx context.Context, undashed string, rawBytes [16]byte, size int) (*Result, error) {
 	targetSize := ClampSize(size)
 
 	if entry := s.cacheGet(undashed); entry != nil {
@@ -305,6 +373,157 @@ func (s *Service) GetAvatar(ctx context.Context, rawUUID string, size int) (*Res
 		return nil, err
 	}
 	return entry.render(targetSize)
+}
+
+func (s *Service) fallbackAvatarForUsername(lowerName string, size int) (*Result, error) {
+	sum := sha256.Sum256([]byte("OfflinePlayer:" + lowerName))
+	var offlineUUID [16]byte
+	copy(offlineUUID[:], sum[:16])
+	entry := &cacheEntry{
+		key:     "user:" + lowerName,
+		face8x8: fallbackFace8x8(offlineUUID),
+		source:  SourceFallback,
+	}
+	return entry.render(ClampSize(size))
+}
+
+func (s *Service) userCacheGet(lowerName string) *usernameCacheEntry {
+	now := s.now()
+	s.userMu.Lock()
+	defer s.userMu.Unlock()
+
+	elem, ok := s.userEntries[lowerName]
+	if !ok {
+		return nil
+	}
+	entry := elem.Value.(*usernameCacheEntry)
+	if !now.Before(entry.expiresAt) {
+		s.userLRU.Remove(elem)
+		delete(s.userEntries, lowerName)
+		return nil
+	}
+	s.userLRU.MoveToFront(elem)
+	return entry
+}
+
+func (s *Service) userCachePut(entry *usernameCacheEntry) {
+	s.userMu.Lock()
+	defer s.userMu.Unlock()
+
+	if elem, ok := s.userEntries[entry.key]; ok {
+		elem.Value = entry
+		s.userLRU.MoveToFront(elem)
+		return
+	}
+	elem := s.userLRU.PushFront(entry)
+	s.userEntries[entry.key] = elem
+	for s.userLRU.Len() > s.maxEntries {
+		back := s.userLRU.Back()
+		if back == nil {
+			break
+		}
+		evicted := back.Value.(*usernameCacheEntry)
+		s.userLRU.Remove(back)
+		delete(s.userEntries, evicted.key)
+	}
+}
+
+func (s *Service) resolveUsernameSingleflight(ctx context.Context, lowerName string) (*usernameCacheEntry, error) {
+	if cached := s.userCacheGet(lowerName); cached != nil {
+		return cached, nil
+	}
+
+	s.userSFMu.Lock()
+	if call, ok := s.userInflight[lowerName]; ok {
+		s.userSFMu.Unlock()
+		select {
+		case <-call.done:
+			return call.entry, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+
+	call := &usernameInflightCall{done: make(chan struct{})}
+	s.userInflight[lowerName] = call
+	s.userSFMu.Unlock()
+
+	go func() {
+		fetchCtx, cancel := context.WithTimeout(context.Background(), s.timeout*2)
+		defer cancel()
+
+		entry := s.fetchUsernameEntry(fetchCtx, lowerName)
+		s.userCachePut(entry)
+
+		call.entry = entry
+		close(call.done)
+
+		s.userSFMu.Lock()
+		delete(s.userInflight, lowerName)
+		s.userSFMu.Unlock()
+	}()
+
+	select {
+	case <-call.done:
+		return call.entry, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+type mojangUsernameResponse struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (s *Service) fetchUsernameEntry(ctx context.Context, lowerName string) *usernameCacheEntry {
+	now := s.now()
+	targetURL := mojangUsernameBaseURL + lowerName
+	body, err := s.fetchBounded(ctx, targetURL, "application/json")
+	if err != nil {
+		s.log.Debug("Falling back to default avatar for unresolved username",
+			"username", sanitizeLog(lowerName),
+			"reason", sanitizeLog(err.Error()),
+		)
+		return &usernameCacheEntry{
+			key:       lowerName,
+			found:     false,
+			expiresAt: now.Add(s.negativeTTL),
+		}
+	}
+	var resp mojangUsernameResponse
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return &usernameCacheEntry{
+			key:       lowerName,
+			found:     false,
+			expiresAt: now.Add(s.negativeTTL),
+		}
+	}
+	undashed, _, err := ParseUUID(resp.ID)
+	if err != nil {
+		return &usernameCacheEntry{
+			key:       lowerName,
+			found:     false,
+			expiresAt: now.Add(s.negativeTTL),
+		}
+	}
+	return &usernameCacheEntry{
+		key:       lowerName,
+		uuid:      undashed,
+		found:     true,
+		expiresAt: now.Add(s.positiveTTL),
+	}
+}
+
+// GetAvatar resolves and renders a player's 2D head PNG at the requested size.
+// Invalid UUIDs return ErrInvalidUUID; Mojang outages or missing skins never
+// error and instead return a deterministic Steve/Alex fallback PNG.
+func (s *Service) GetAvatar(ctx context.Context, rawUUID string, size int) (*Result, error) {
+	undashed, rawBytes, err := ParseUUID(rawUUID)
+	if err != nil {
+		return nil, err
+	}
+	return s.getAvatarByParsedUUID(ctx, undashed, rawBytes, size)
 }
 
 func (s *Service) cacheGet(key string) *cacheEntry {

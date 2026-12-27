@@ -908,7 +908,7 @@ func (h *Handler) toolGetUpdateStatus(ctx context.Context, p *auth.Principal, ar
 	checker := h.deps.UpdateChecker
 	if checker == nil {
 		checker = updater.NewStatusChecker(updater.StatusCheckerConfig{
-			CurrentVersion: project.Version,
+			CurrentVersion: project.ResolvedVersion(),
 		})
 	}
 	ch := checker.DefaultChannel()

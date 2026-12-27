@@ -428,6 +428,11 @@ func TestGetAllocatedResources_SumsMemory(t *testing.T) {
 	if memory != 3072 {
 		t.Errorf("memory = %d, want 3072", memory)
 	}
+
+	cpuPct, memUsed, diskUsed := mgr.GetHostResourceUsage()
+	if cpuPct < 0 || cpuPct > 100 || memUsed < 0 || diskUsed < 0 {
+		t.Errorf("unexpected host resource usage: cpu=%v mem=%d disk=%d", cpuPct, memUsed, diskUsed)
+	}
 }
 
 // --- Status event emission tests ---

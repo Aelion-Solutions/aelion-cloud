@@ -165,9 +165,10 @@ func (r countRow) Scan(dest ...any) error {
 }
 
 type fullHealthStubDB struct {
-	nodeCount   int64
-	serverCount int64
-	queryErr    error
+	nodeCount         int64
+	serverCount       int64
+	activeServerCount int64
+	queryErr          error
 }
 
 func (d *fullHealthStubDB) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
@@ -182,6 +183,9 @@ func (d *fullHealthStubDB) Query(context.Context, string, ...any) (pgx.Rows, err
 func (d *fullHealthStubDB) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
 	if strings.Contains(sql, "FROM nodes") {
 		return countRow{val: d.nodeCount}
+	}
+	if strings.Contains(sql, "status = 'RUNNING'") {
+		return countRow{val: d.activeServerCount}
 	}
 	if strings.Contains(sql, "FROM servers") {
 		return countRow{val: d.serverCount}
@@ -214,7 +218,7 @@ func TestDetailedAndReadyWithFakePGAndMiniredis(t *testing.T) {
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
 
-	stub := &fullHealthStubDB{nodeCount: 2, serverCount: 5}
+	stub := &fullHealthStubDB{nodeCount: 2, serverCount: 5, activeServerCount: 3}
 	q := db.New(stub)
 	reg := sessionregistry.New()
 	mgr := nodes.NewManager(reg, q, nil, time.Second)
@@ -225,8 +229,8 @@ func TestDetailedAndReadyWithFakePGAndMiniredis(t *testing.T) {
 	ClearCache()
 	checker := New(healthyPool, q, rdb, mgr)
 	d1 := checker.Detailed(ctx)
-	if d1.Status != "degraded" || d1.TotalNodes != 2 || d1.TotalServers != 5 || d1.ConnectedNodes != 0 {
-		t.Fatalf("expected degraded with 0 connected nodes, got %+v", d1)
+	if d1.Status != "degraded" || d1.TotalNodes != 2 || d1.TotalServers != 5 || d1.ActiveServers != 3 || d1.ConnectedNodes != 0 {
+		t.Fatalf("expected degraded with 0 connected nodes and activeServers=3, got %+v", d1)
 	}
 	if len(d1.StatusIssues) != 1 || d1.StatusIssues[0].Message != "No nodes connected" {
 		t.Fatalf("unexpected issues: %+v", d1.StatusIssues)

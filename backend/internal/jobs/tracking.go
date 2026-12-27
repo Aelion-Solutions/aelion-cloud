@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -59,11 +60,25 @@ func TrackingHooks(q *db.Queries, pub events.Publisher, log *slog.Logger) []rive
 			if trackingID == "" {
 				return workErr
 			}
-			resolveTrackingRow(ctx, q, log, trackingID, job, workErr)
-			emitJobUpdated(ctx, q, pub, trackingID)
+			hookCtx, cancel := detachedHookContext(ctx)
+			defer cancel()
+			resolveTrackingRow(hookCtx, q, log, trackingID, job, workErr)
+			emitJobUpdated(hookCtx, q, pub, trackingID)
 			return workErr
 		}),
 	}
+}
+
+const trackingHookTimeout = 10 * time.Second
+
+// detachedHookContext returns a bounded context detached from the worker's
+// cancellation/deadline so WorkEnd tracking-row updates succeed even when
+// the job itself timed out or was cancelled.
+func detachedHookContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithTimeout(context.WithoutCancel(ctx), trackingHookTimeout)
 }
 
 // EmitJobUpdated ports queue.ts emitJobUpdate / publishJobUpdated.
@@ -88,6 +103,11 @@ func emitJobUpdated(ctx context.Context, q *db.Queries, pub events.Publisher, jo
 // a manually-tracked attempts column.
 func resolveTrackingRow(ctx context.Context, q *db.Queries, log *slog.Logger, trackingID string, job *rivertype.JobRow, workErr error) {
 	workErr = unwrapTypedNil(workErr)
+	if ctx == nil || ctx.Err() != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = detachedHookContext(ctx)
+		defer cancel()
+	}
 	if workErr == nil {
 		if err := q.CompleteJobRow(ctx, db.CompleteJobRowParams{ID: trackingID}); err != nil {
 			log.Warn("failed to complete tracking job", "trackingId", trackingID, "error", err)
