@@ -289,7 +289,7 @@ func SyncOffsiteForSnapshot(ctx context.Context, q *db.Queries, uploader Offsite
 	})
 
 	now := time.Now()
-	return q.SetSnapshotOffsiteStatus(ctx, db.SetSnapshotOffsiteStatusParams{
+	if err := q.SetSnapshotOffsiteStatus(ctx, db.SetSnapshotOffsiteStatusParams{
 		ServerID:         input.ServerID,
 		SnapshotID:       input.SnapshotID,
 		OffsiteStatus:    db.SnapshotOffsiteStatus(result.Status),
@@ -297,5 +297,15 @@ func SyncOffsiteForSnapshot(ctx context.Context, q *db.Queries, uploader Offsite
 		OffsiteKey:       result.Key,
 		OffsiteError:     result.Error,
 		OffsiteUpdatedAt: &now,
-	})
+	}); err != nil {
+		return err
+	}
+	if !result.Success {
+		errMsg := "offsite upload failed"
+		if result.Error != nil && strings.TrimSpace(*result.Error) != "" {
+			errMsg = strings.TrimSpace(*result.Error)
+		}
+		return errors.New(errMsg)
+	}
+	return nil
 }

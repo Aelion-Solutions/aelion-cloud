@@ -224,14 +224,29 @@ func (a *AutoScaler) checkGradualRolloutSurge(
 	}
 	live := livestatus.ComputeWithRuntime(surgeSrv.ID, surgeSrv.NodeID, string(surgeSrv.Status), runtimeMap.RuntimeFor(surgeSrv.NodeID))
 	if live == types.ServerStatus_SERVER_STATUS_RUNNING {
+		a.mu.Lock()
+		delete(a.consecutiveCreateFailures, group.ID)
+		a.mu.Unlock()
+		rollout.ConsecutiveSurgeFailures = 0
 		a.startDrainingStaleRolloutServer(ctx, group, scaling, rollout, stale[0], runtimeMap)
 		return true
 	}
 	if surgeSrv.Status == db.ServerStatusCRASHED || surgeSrv.Status == db.ServerStatusERROR {
+		if a.svc.servers != nil {
+			_ = a.svc.servers.Delete(ctx, surgeSrv.ID, true)
+		}
 		rollout.SurgeServerID = ""
+		rollout.ConsecutiveSurgeFailures++
 		_ = a.svc.updateActiveRolloutState(ctx, group.ID, rollout)
+
+		tripped, maxHeals, window := a.checkAndRecordHealAttempt(group.ID, scaling, a.now())
+		if rollout.ConsecutiveSurgeFailures >= maxConsecutiveCreateFailures || tripped {
+			a.openHealCircuit(ctx, group.ID, scaling, maxHeals, window, len(fresh))
+			return true
+		}
 		a.recordCapacityError(ctx, group.ID, scaling,
-			fmt.Sprintf("Gradual rollout replacement server %s entered %s", surgeSrv.Name, surgeSrv.Status),
+			fmt.Sprintf("Gradual rollout replacement server %s entered %s (%d/%d consecutive failures)",
+				surgeSrv.Name, surgeSrv.Status, rollout.ConsecutiveSurgeFailures, maxConsecutiveCreateFailures),
 			len(fresh), len(stale)+len(fresh))
 		return true
 	}
@@ -250,10 +265,9 @@ func (a *AutoScaler) surgeGradualRolloutReplacement(
 	a.mu.Lock()
 	failures := a.consecutiveCreateFailures[group.ID]
 	a.mu.Unlock()
-	if failures >= maxConsecutiveCreateFailures {
-		a.recordCapacityError(ctx, group.ID, scaling,
-			"Gradual rollout paused: consecutive replacement creation failures exceeded limit",
-			0, staleCount)
+	if failures >= maxConsecutiveCreateFailures || rollout.ConsecutiveSurgeFailures >= maxConsecutiveCreateFailures {
+		maxHeals, window := effectiveHealCircuitConfig(scaling)
+		a.openHealCircuit(ctx, group.ID, scaling, maxHeals, window, 0)
 		return
 	}
 
@@ -285,10 +299,6 @@ func (a *AutoScaler) surgeGradualRolloutReplacement(
 		a.recordCreateFailure(ctx, group.ID, scaling, 0, staleCount, createErr)
 		return
 	}
-
-	a.mu.Lock()
-	a.consecutiveCreateFailures[group.ID] = 0
-	a.mu.Unlock()
 
 	rollout.SurgeServerID = created.ID
 	_ = a.svc.updateActiveRolloutState(ctx, group.ID, rollout)

@@ -56,10 +56,12 @@ func (p *PluginUpdateChecker) Tick(ctx context.Context) {
 		return
 	}
 	defer recoverPanic(p.log, "plugin-update-checker")
-	if !p.leader.AcquireOrHold(ctx, ha.LockPluginUpdateChecker, ha.TTLPluginUpdateChecker) {
+	leaseCtx, releaseLease, ok := p.leader.AcquireOrHoldContext(ctx, ha.LockPluginUpdateChecker, ha.TTLPluginUpdateChecker)
+	if !ok {
 		return
 	}
-	tickCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer releaseLease()
+	tickCtx, cancel := context.WithTimeout(leaseCtx, 2*time.Minute)
 	defer cancel()
 	summary := p.svc.CheckForUpdates(tickCtx, false)
 	if summary.UpdatesAvailable > 0 {

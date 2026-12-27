@@ -7,6 +7,7 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/audit"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
@@ -19,6 +20,13 @@ const DefaultEnforcementInterval = 5 * time.Minute
 // enforceKeyRotationOverdue ports enforceNodeKeyRotationOverdue: revokes node
 // registrations that remain overdue for key rotation past the grace window.
 func (s *Service) enforceKeyRotationOverdue(ctx context.Context) int {
+	leaseCtx, releaseLease, ok := s.leader.AcquireOrHoldContext(ctx, ha.LockNodeSecurityEnforcer, ha.TTLNodeSecurityEnforcer)
+	if !ok {
+		return 0
+	}
+	defer releaseLease()
+	ctx = leaseCtx
+
 	enforcementEnabled := s.settings.GetBool(ctx, "node.enforceKeyRotation", true)
 	if !enforcementEnabled {
 		return 0

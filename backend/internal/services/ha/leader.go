@@ -29,21 +29,27 @@ const (
 	releaseOpTimeout = 5 * time.Second
 
 	// Named distributed leader locks for singleton background loops.
-	LockAutoScaler          = "autoscaler"
-	LockReconciliation      = "reconciliation"
-	LockSchedules           = "schedules"
-	LockPluginUpdateChecker = "plugin-update-checker"
-	LockMetricsCollector    = "metrics-collector"
-	LockBackupScheduler     = "backup-scheduler"
-	LockConsoleLogPruner    = "console-log-pruner"
+	LockAutoScaler           = "autoscaler"
+	LockReconciliation       = "reconciliation"
+	LockSchedules            = "schedules"
+	LockPluginUpdateChecker  = "plugin-update-checker"
+	LockMetricsCollector     = "metrics-collector"
+	LockBackupScheduler      = "backup-scheduler"
+	LockConsoleLogPruner     = "console-log-pruner"
+	LockProvisioningRecovery = "provisioning-recovery"
+	LockTrackingRecovery     = "tracking-recovery"
+	LockNodeSecurityEnforcer = "node-security-enforcer"
 
-	TTLAutoScaler          = 45 * time.Second
-	TTLReconciliation      = 60 * time.Second
-	TTLSchedules           = 45 * time.Second
-	TTLPluginUpdateChecker = 120 * time.Second
-	TTLMetricsCollector    = 90 * time.Second
-	TTLBackupScheduler     = 90 * time.Second
-	TTLConsoleLogPruner    = 90 * time.Second
+	TTLAutoScaler           = 45 * time.Second
+	TTLReconciliation       = 60 * time.Second
+	TTLSchedules            = 45 * time.Second
+	TTLPluginUpdateChecker  = 120 * time.Second
+	TTLMetricsCollector     = 90 * time.Second
+	TTLBackupScheduler      = 90 * time.Second
+	TTLConsoleLogPruner     = 90 * time.Second
+	TTLProvisioningRecovery = 60 * time.Second
+	TTLTrackingRecovery     = 60 * time.Second
+	TTLNodeSecurityEnforcer = 120 * time.Second
 )
 
 // renewLeaseLua atomically extends the lease TTL only if the key is still
@@ -111,6 +117,7 @@ type Options struct {
 type activeLease struct {
 	key    string
 	ttl    time.Duration
+	ctx    context.Context
 	cancel context.CancelFunc
 	done   chan struct{}
 }
@@ -269,15 +276,44 @@ func (m *Manager) IsLeader(lockName string) bool {
 
 // AcquireOrHold ensures this panel instance holds the distributed lease for
 // lockName. If already held, it returns true immediately while the background
-// renewer keeps the lease alive every ttl/3. If Redis is disabled or
-// unavailable, it gracefully falls back to single-panel always-leader mode.
+// renewer keeps the lease alive every ttl/3. When HA locking is enabled and
+// Redis returns an error, AcquireOrHold fails closed (returns false) to prevent
+// multi-panel split-brain execution.
 func (m *Manager) AcquireOrHold(ctx context.Context, lockName string, ttl time.Duration) bool {
+	_, ok := m.acquireOrHoldEntry(ctx, lockName, ttl)
+	return ok
+}
+
+// AcquireOrHoldContext ensures this panel instance holds the distributed lease
+// for lockName and returns a lease-fenced child context derived from ctx that
+// is immediately cancelled if lease renewal fails or leadership is lost.
+// Callers must invoke the returned cancel function when their tick finishes.
+func (m *Manager) AcquireOrHoldContext(ctx context.Context, lockName string, ttl time.Duration) (context.Context, context.CancelFunc, bool) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	entry, ok := m.acquireOrHoldEntry(ctx, lockName, ttl)
+	if !ok {
+		return nil, func() {}, false
+	}
+	if entry == nil || entry.ctx == nil {
+		return ctx, func() {}, true
+	}
+	fenced, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(entry.ctx, cancel)
+	return fenced, func() {
+		stop()
+		cancel()
+	}, true
+}
+
+func (m *Manager) acquireOrHoldEntry(ctx context.Context, lockName string, ttl time.Duration) (*activeLease, bool) {
 	if m == nil || !m.enabled {
-		return true
+		return nil, true
 	}
 	name := strings.TrimSpace(lockName)
 	if name == "" {
-		return false
+		return nil, false
 	}
 	if ttl <= 0 {
 		ttl = defaultLeaseTTL
@@ -292,11 +328,11 @@ func (m *Manager) AcquireOrHold(ctx context.Context, lockName string, ttl time.D
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		return false
+		return nil, false
 	}
-	if _, held := m.leases[name]; held {
+	if existing, held := m.leases[name]; held {
 		m.mu.Unlock()
-		return true
+		return existing, true
 	}
 	m.mu.Unlock()
 
@@ -305,21 +341,23 @@ func (m *Manager) AcquireOrHold(ctx context.Context, lockName string, ttl time.D
 	acquired, err := m.backend.SetNX(acqCtx, key, m.instanceID, ttl)
 	cancel()
 	if err != nil {
-		// Graceful single-panel fallback when Redis is temporarily unreachable.
-		m.log.Warn("Redis unavailable for HA leader lock; falling back to local execution",
+		// Fail closed in multi-panel HA mode so a transient Redis outage never
+		// triggers split-brain execution across multiple panel replicas.
+		m.log.Warn("Redis unavailable for HA leader lock; failing closed",
 			"lock", sanitizeLogVal(name),
 			"error", err,
 		)
-		return true
+		return nil, false
 	}
 	if !acquired {
-		return false
+		return nil, false
 	}
 
 	renewCtx, renewCancel := context.WithCancel(context.Background())
 	entry := &activeLease{
 		key:    key,
 		ttl:    ttl,
+		ctx:    renewCtx,
 		cancel: renewCancel,
 		done:   make(chan struct{}),
 	}
@@ -330,13 +368,13 @@ func (m *Manager) AcquireOrHold(ctx context.Context, lockName string, ttl time.D
 		renewCancel()
 		close(entry.done)
 		_ = m.releaseKey(context.Background(), name, key)
-		return false
+		return nil, false
 	}
-	if _, already := m.leases[name]; already {
+	if existing, already := m.leases[name]; already {
 		m.mu.Unlock()
 		renewCancel()
 		close(entry.done)
-		return true
+		return existing, true
 	}
 	m.leases[name] = entry
 	m.mu.Unlock()
@@ -347,17 +385,20 @@ func (m *Manager) AcquireOrHold(ctx context.Context, lockName string, ttl time.D
 		"instanceId", m.instanceID,
 		"ttlMs", ttl.Milliseconds(),
 	)
-	return true
+	return entry, true
 }
 
-// RunIfLeader executes fn only when this panel instance acquires or holds the
-// distributed lease for lockName. Returns true if fn was executed.
+// RunIfLeader executes fn with a lease-fenced context only when this panel
+// instance acquires or holds the distributed lease for lockName. Returns true
+// if fn was executed.
 func (m *Manager) RunIfLeader(ctx context.Context, lockName string, ttl time.Duration, fn func(context.Context)) bool {
-	if !m.AcquireOrHold(ctx, lockName, ttl) {
+	leaseCtx, releaseCtx, ok := m.AcquireOrHoldContext(ctx, lockName, ttl)
+	if !ok {
 		return false
 	}
+	defer releaseCtx()
 	if fn != nil {
-		fn(ctx)
+		fn(leaseCtx)
 	}
 	return true
 }
@@ -388,6 +429,7 @@ func (m *Manager) renewLoop(ctx context.Context, name string, entry *activeLease
 					"error", err,
 				)
 				m.evictLease(name, entry)
+				entry.cancel()
 				return
 			}
 			if !luaReplyPositive(res) {
@@ -396,6 +438,7 @@ func (m *Manager) renewLoop(ctx context.Context, name string, entry *activeLease
 					"instanceId", m.instanceID,
 				)
 				m.evictLease(name, entry)
+				entry.cancel()
 				return
 			}
 		}

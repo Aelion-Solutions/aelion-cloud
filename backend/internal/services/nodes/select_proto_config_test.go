@@ -85,7 +85,10 @@ func (d *nodeStubDB) Exec(_ context.Context, _ string, _ ...any) (pgconn.Command
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.execCount++
-	return pgconn.CommandTag{}, d.execErr
+	if d.execErr != nil {
+		return pgconn.CommandTag{}, d.execErr
+	}
+	return pgconn.NewCommandTag("UPDATE 1"), nil
 }
 
 func (d *nodeStubDB) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {

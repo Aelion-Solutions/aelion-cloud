@@ -9,6 +9,7 @@ import (
 	"time"
 
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 )
 
@@ -34,6 +35,7 @@ type PurgeResult struct {
 // NodeLifecycle manages ephemeral GROUP server purge timers on node disconnect.
 type NodeLifecycle struct {
 	svc          *Service
+	leader       *ha.Manager
 	log          *slog.Logger
 	purgeGrace   time.Duration
 	bootGrace    time.Duration
@@ -42,6 +44,13 @@ type NodeLifecycle struct {
 	mu           sync.Mutex
 	timers       map[string]*time.Timer
 	offlineArmed map[string]struct{}
+}
+
+// SetLeader attaches an optional HA distributed leader manager.
+func (l *NodeLifecycle) SetLeader(leader *ha.Manager) {
+	if l != nil {
+		l.leader = leader
+	}
 }
 
 func NewNodeLifecycle(svc *Service) *NodeLifecycle {
@@ -111,6 +120,10 @@ func (l *NodeLifecycle) scheduleEphemeralPurgeLocked(nodeID string) {
 		}
 		delete(l.timers, nodeID)
 		l.mu.Unlock()
+
+		if l.leader != nil && l.leader.Enabled() && !l.leader.IsLeader(ha.LockReconciliation) {
+			return
+		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), ephemeralPurgeTimeout)
 		defer cancel()
@@ -185,10 +198,18 @@ func (s *Service) PurgeEphemeralGroupServersOnNodeWithOptions(ctx context.Contex
 
 func (s *Service) purgeEphemeralGroupServersOnNodeLocked(ctx context.Context, nodeID string, opts PurgeOptions) (PurgeResult, error) {
 	safeNodeID := strings.ReplaceAll(strings.ReplaceAll(nodeID, "\r", ""), "\n", "")
-	if s.nodes != nil && s.nodes.IsNodeConnected(nodeID) {
-		s.log.Info("Skipping ephemeral group server purge: node is connected",
-			"source", "groups", "nodeId", safeNodeID)
-		return PurgeResult{NodeIDs: []string{nodeID}}, nil
+	if s.nodes != nil {
+		online, err := s.nodes.IsNodeConnectedClusterWide(ctx, nodeID)
+		if err != nil {
+			s.log.Warn("Skipping ephemeral group server purge: failed to verify cluster-wide node liveness",
+				"source", "groups", "nodeId", safeNodeID, "error", err)
+			return PurgeResult{NodeIDs: []string{nodeID}}, err
+		}
+		if online {
+			s.log.Info("Skipping ephemeral group server purge: node is connected",
+				"source", "groups", "nodeId", safeNodeID)
+			return PurgeResult{NodeIDs: []string{nodeID}}, nil
+		}
 	}
 	ids, err := s.q.ListGroupManagedServerIDsOnNode(ctx, nodeID)
 	if err != nil {
@@ -196,12 +217,20 @@ func (s *Service) purgeEphemeralGroupServersOnNodeLocked(ctx context.Context, no
 	}
 	result := PurgeResult{NodeIDs: []string{nodeID}}
 	for _, id := range ids {
-		// Re-check connectivity before every delete so a mid-loop reconnect
-		// immediately aborts purging live servers.
-		if s.nodes != nil && s.nodes.IsNodeConnected(nodeID) {
-			s.log.Info("Aborting ephemeral group server purge: node reconnected mid-purge",
-				"source", "groups", "nodeId", safeNodeID, "purgedSoFar", result.Purged)
-			break
+		// Re-check cluster-wide connectivity before every delete so a mid-loop
+		// reconnect (even to a peer HA replica) immediately aborts purging.
+		if s.nodes != nil {
+			online, err := s.nodes.IsNodeConnectedClusterWide(ctx, nodeID)
+			if err != nil {
+				s.log.Warn("Aborting ephemeral group server purge: failed to verify cluster-wide node liveness",
+					"source", "groups", "nodeId", safeNodeID, "purgedSoFar", result.Purged, "error", err)
+				return result, err
+			}
+			if online {
+				s.log.Info("Aborting ephemeral group server purge: node reconnected mid-purge",
+					"source", "groups", "nodeId", safeNodeID, "purgedSoFar", result.Purged)
+				break
+			}
 		}
 		if !opts.Force {
 			if srv, lookupErr := s.q.GetServerByID(ctx, id); lookupErr == nil && srv.CurrentPlayers > 0 {

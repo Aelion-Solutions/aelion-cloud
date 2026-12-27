@@ -127,8 +127,26 @@ func Connect(ctx context.Context, databaseURL string) (*Store, error) {
 	return nil, fmt.Errorf("ping database: %w", lastErr)
 }
 
-// Migrate applies pending goose migrations (replaces `prisma migrate deploy`).
+const migrationAdvisoryLockKey int64 = 0x61656c696f6e6d67 // "aelionmg"
+
+// Migrate applies pending goose migrations (replaces `prisma migrate deploy`)
+// serialized by a Postgres session advisory lock so concurrent multi-panel
+// startups never race on DDL statements.
 func (s *Store) Migrate(ctx context.Context) error {
+	lockConn, err := s.Pool.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("acquire migration lock connection: %w", err)
+	}
+	defer lockConn.Release()
+	if _, err := lockConn.Exec(ctx, "SELECT pg_advisory_lock($1)", migrationAdvisoryLockKey); err != nil {
+		return fmt.Errorf("acquire migration advisory lock: %w", err)
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, _ = lockConn.Exec(unlockCtx, "SELECT pg_advisory_unlock($1)", migrationAdvisoryLockKey)
+	}()
+
 	goose.SetBaseFS(migrationsFS)
 	if err := goose.SetDialect("postgres"); err != nil {
 		return err

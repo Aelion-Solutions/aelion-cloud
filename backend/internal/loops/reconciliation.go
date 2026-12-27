@@ -103,15 +103,18 @@ func (r *Reconciliation) withinStartupGrace() bool {
 // (see package doc comment above).
 func (r *Reconciliation) tick(ctx context.Context) {
 	defer recoverPanic(r.log, "reconciliation")
-	if !r.leader.AcquireOrHold(ctx, ha.LockReconciliation, ha.TTLReconciliation) {
+	leaseCtx, releaseLease, ok := r.leader.AcquireOrHoldContext(ctx, ha.LockReconciliation, ha.TTLReconciliation)
+	if !ok {
 		return
 	}
+	defer releaseLease()
 
 	connected := r.nodes.ConnectedNodeIDs()
 
 	// Ephemeral GROUP server purge on offline nodes (phase 6b).
-	// Skip during the post-boot reconnect grace period so a panel restart never
-	// wipes live ephemeral group servers before daemons reconnect.
+	// Use cluster-wide liveness (local sessions + recent DB heartbeats) so a
+	// panel replica never purges live ephemeral servers on nodes connected to
+	// a peer panel replica. Fail closed on DB errors.
 	if r.groups != nil {
 		if r.withinStartupGrace() {
 			r.log.Info("Skipping offline ephemeral group purge during startup reconnect grace period",
@@ -119,17 +122,23 @@ func (r *Reconciliation) tick(ctx context.Context) {
 				"connectedNodes", len(connected),
 			)
 		} else {
-			result, err := r.groups.PurgeEphemeralGroupServersOnOfflineNodes(ctx, connected, r.groupLife)
+			clusterOnline, err := r.nodes.ClusterConnectedNodeIDs(leaseCtx)
 			if err != nil {
-				r.log.Warn("Reconciliation group purge failed", "source", "node", "error", err)
-			} else if result.Failed > 0 {
-				r.log.Warn("Reconciliation group purge had failures",
-					"source", "node",
-					"purged", result.Purged,
-					"failed", result.Failed,
-					"nodeIds", result.NodeIDs,
-					"failedServerIds", result.FailedServerIDs,
-				)
+				r.log.Warn("Skipping offline ephemeral group purge: failed to resolve cluster-wide online nodes",
+					"source", "node", "error", err)
+			} else {
+				result, err := r.groups.PurgeEphemeralGroupServersOnOfflineNodes(leaseCtx, clusterOnline, r.groupLife)
+				if err != nil {
+					r.log.Warn("Reconciliation group purge failed", "source", "node", "error", err)
+				} else if result.Failed > 0 {
+					r.log.Warn("Reconciliation group purge had failures",
+						"source", "node",
+						"purged", result.Purged,
+						"failed", result.Failed,
+						"nodeIds", result.NodeIDs,
+						"failedServerIds", result.FailedServerIDs,
+					)
+				}
 			}
 		}
 	}
@@ -138,6 +147,9 @@ func (r *Reconciliation) tick(ctx context.Context) {
 		return
 	}
 	for _, nodeID := range connected {
+		if leaseCtx.Err() != nil {
+			return
+		}
 		conn := r.nodes.GetConnection(nodeID)
 		if conn == nil {
 			continue
@@ -145,6 +157,6 @@ func (r *Reconciliation) tick(ctx context.Context) {
 		if time.Since(conn.LastHeartbeat) > templateReconcileMaxHeartbeatAge {
 			continue
 		}
-		r.templates.ReconcileNodeTemplates(ctx, nodeID)
+		r.templates.ReconcileNodeTemplates(leaseCtx, nodeID)
 	}
 }

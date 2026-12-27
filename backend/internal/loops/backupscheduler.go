@@ -87,9 +87,12 @@ func (s *BackupScheduler) StartLoop(ctx context.Context) {
 // 120s snapshot cannot stall scheduled backups for the rest of the fleet.
 func (s *BackupScheduler) tick(ctx context.Context) {
 	defer recoverPanic(s.log, "backup-scheduler")
-	if !s.leader.AcquireOrHold(ctx, ha.LockBackupScheduler, ha.TTLBackupScheduler) {
+	leaseCtx, releaseLease, ok := s.leader.AcquireOrHoldContext(ctx, ha.LockBackupScheduler, ha.TTLBackupScheduler)
+	if !ok {
 		return
 	}
+	defer releaseLease()
+	ctx = leaseCtx
 
 	now := time.Now()
 	listCtx, listCancel := context.WithTimeout(ctx, scheduledSnapshotListTimeout)

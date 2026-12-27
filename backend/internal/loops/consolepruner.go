@@ -81,9 +81,12 @@ func (p *ConsoleLogPruner) StartLoop(ctx context.Context) {
 
 func (p *ConsoleLogPruner) tick(ctx context.Context) {
 	defer recoverPanic(p.log, "console-log-pruner")
-	if !p.leader.AcquireOrHold(ctx, ha.LockConsoleLogPruner, ha.TTLConsoleLogPruner) {
+	leaseCtx, releaseLease, ok := p.leader.AcquireOrHoldContext(ctx, ha.LockConsoleLogPruner, ha.TTLConsoleLogPruner)
+	if !ok {
 		return
 	}
+	defer releaseLease()
+	ctx = leaseCtx
 	pruned, err := p.console.PruneOldMessages(ctx, p.retention)
 	if err != nil {
 		p.log.Warn("Console log pruning failed", "error", err)

@@ -58,6 +58,7 @@ func New(addr string, handler http.Handler, tlsCfg *config.TLS) *Server {
 		Addr:              addr,
 		Handler:           handler,
 		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       2 * time.Minute,
 	}
 	var initErr error
 	if tlsCfg != nil {

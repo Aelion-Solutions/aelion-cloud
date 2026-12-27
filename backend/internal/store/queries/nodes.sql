@@ -54,6 +54,16 @@ UPDATE nodes SET status = $2 WHERE id = $1;
 -- name: UpdateNodeLastHeartbeat :exec
 UPDATE nodes SET last_heartbeat = $2 WHERE id = $1;
 
+-- name: ListRecentlyActiveNodeIDs :many
+SELECT id FROM nodes
+WHERE last_heartbeat IS NOT NULL AND last_heartbeat >= $1;
+
+-- name: IsNodeRecentlyActive :one
+SELECT EXISTS(
+  SELECT 1 FROM nodes
+  WHERE id = $1 AND last_heartbeat IS NOT NULL AND last_heartbeat >= $2
+)::bool;
+
 -- ==================== node_resources ====================
 
 -- name: GetNodeResourcesByNodeID :one
@@ -131,7 +141,7 @@ ON CONFLICT (node_id) DO UPDATE SET
   token_expires_at   = EXCLUDED.token_expires_at,
   is_registered      = false;
 
--- name: RegisterNodeSecurity :exec
+-- name: RegisterNodeSecurity :execrows
 UPDATE node_security SET
   public_key          = $2,
   backend_public_key  = $3,
@@ -145,7 +155,9 @@ UPDATE node_security SET
   last_auth_at        = $8,
   auth_failures       = 0,
   locked_until        = NULL
-WHERE node_id = $1;
+WHERE node_id = $1
+  AND registration_token = sqlc.arg('expected_registration_token')::text
+  AND token_expires_at > NOW();
 
 -- name: RotateNodeSecurityKeys :exec
 UPDATE node_security SET

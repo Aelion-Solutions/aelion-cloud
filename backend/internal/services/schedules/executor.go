@@ -49,9 +49,12 @@ func (s *Service) Tick(ctx context.Context) {
 	if s == nil || s.q == nil {
 		return
 	}
-	if !s.leader.AcquireOrHold(ctx, ha.LockSchedules, ha.TTLSchedules) {
+	leaseCtx, releaseLease, ok := s.leader.AcquireOrHoldContext(ctx, ha.LockSchedules, ha.TTLSchedules)
+	if !ok {
 		return
 	}
+	defer releaseLease()
+	ctx = leaseCtx
 	claimed, err := s.claimDueTasks(ctx)
 	if err != nil {
 		s.log.Error("Failed to claim due scheduled tasks", "error", err)
@@ -64,10 +67,16 @@ func (s *Service) Tick(ctx context.Context) {
 	sem := make(chan struct{}, maxConcurrentTasks)
 	var wg sync.WaitGroup
 	for _, task := range claimed {
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return
+		case sem <- struct{}{}:
+		}
 		if ctx.Err() != nil {
+			<-sem
 			break
 		}
-		sem <- struct{}{}
 		wg.Add(1)
 		go func(t db.ScheduledTask) {
 			defer wg.Done()
@@ -609,7 +618,7 @@ func (s *Service) runTemplateRollout(ctx context.Context, task db.ScheduledTask,
 	for _, gid := range groupIDs {
 		var svcErr *common.ServiceError
 		if mode == "full" {
-			_, svcErr = s.groups.StartFullRollout(ctx, gid, "scheduler")
+			_, svcErr = s.groups.StartFullRollout(ctx, gid, "")
 		} else {
 			_, svcErr = s.groups.StartGradualRollout(ctx, gid)
 		}

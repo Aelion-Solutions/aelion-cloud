@@ -143,6 +143,9 @@ func TestNewServerTLSAndCleartextConfigurations(t *testing.T) {
 		if srv.http.ReadHeaderTimeout != 15*time.Second {
 			t.Fatalf("ReadHeaderTimeout = %v", srv.http.ReadHeaderTimeout)
 		}
+		if srv.http.IdleTimeout != 2*time.Minute {
+			t.Fatalf("IdleTimeout = %v", srv.http.IdleTimeout)
+		}
 	})
 
 	t.Run("TLS without CA", func(t *testing.T) {

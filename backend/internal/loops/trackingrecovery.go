@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
@@ -33,8 +34,16 @@ const DefaultStaleTrackingMinutes = 5
 // TrackingRecovery ports startTrackingJobRecoveryLoop's tracking-only path.
 type TrackingRecovery struct {
 	q            *db.Queries
+	leader       *ha.Manager
 	staleMinutes int
 	log          *slog.Logger
+}
+
+// SetLeader attaches an optional HA distributed leader manager.
+func (r *TrackingRecovery) SetLeader(leader *ha.Manager) {
+	if r != nil {
+		r.leader = leader
+	}
 }
 
 func NewTrackingRecovery(q *db.Queries, staleMinutes int) *TrackingRecovery {
@@ -52,6 +61,12 @@ func (r *TrackingRecovery) StartLoop(ctx context.Context) {
 
 func (r *TrackingRecovery) tick(ctx context.Context) {
 	defer recoverPanic(r.log, "tracking-recovery")
+	leaseCtx, releaseLease, ok := r.leader.AcquireOrHoldContext(ctx, ha.LockTrackingRecovery, ha.TTLTrackingRecovery)
+	if !ok {
+		return
+	}
+	defer releaseLease()
+	ctx = leaseCtx
 
 	cutoff := time.Now().Add(-time.Duration(r.staleMinutes) * time.Minute)
 	stale, err := r.q.ListStaleTrackingOnlyJobs(ctx, cutoff)
