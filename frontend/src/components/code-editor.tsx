@@ -5,6 +5,7 @@ import Editor, { Monaco, OnMount, OnChange } from '@monaco-editor/react'
 import { useTheme } from 'next-themes'
 import { SkeletonBlock } from '@/ui'
 import { cn } from '@/lib/utils'
+import { ensureLocalMonaco, isLocalMonacoReady } from '@/lib/monaco-loader'
 import type { editor } from 'monaco-editor'
 import type { ValidationError, ValidationWarning } from '@/lib/config-validation'
 
@@ -18,6 +19,7 @@ export type SupportedLanguage =
   | 'shell'
   | 'bat'
   | 'markdown'
+  | 'log'
   | 'plaintext'
 
 interface CodeEditorProps {
@@ -54,6 +56,7 @@ const FILE_EXTENSION_TO_LANGUAGE: Record<string, SupportedLanguage> = {
   '.bat': 'bat',
   '.cmd': 'bat',
   '.md': 'markdown',
+  '.log': 'log',
   '.txt': 'plaintext',
 }
 
@@ -83,7 +86,31 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   const { resolvedTheme } = useTheme()
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null)
   const monacoRef = useRef<Monaco | null>(null)
+  const [isMonacoReady, setIsMonacoReady] = useState<boolean>(() => isLocalMonacoReady())
+  const [initError, setInitError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+
+  useEffect(() => {
+    if (isMonacoReady) return
+    let cancelled = false
+
+    void ensureLocalMonaco()
+      .then(() => {
+        if (!cancelled) {
+          setIsMonacoReady(true)
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setInitError(error instanceof Error ? error.message : 'Failed to initialize code editor')
+          setIsLoading(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [isMonacoReady])
 
   useImperativeHandle(
     ref,
@@ -211,45 +238,54 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
         className,
       )}
     >
-      {isLoading && (
+      {isLoading && initError === null && (
         <div className="absolute inset-0 z-10">
           <SkeletonBlock className="h-full w-full" radius="xs" />
         </div>
       )}
-      <Editor
-        height={height}
-        language={language}
-        value={value}
-        onChange={handleChange}
-        onMount={handleMount}
-        beforeMount={handleBeforeMount}
-        theme={resolvedTheme === 'dark' ? 'aelion-dark' : 'aelion-light'}
-        options={{
-          readOnly,
-          minimap: { enabled: showMinimap },
-          wordWrap,
-          lineNumbers,
-          fontSize,
-          scrollBeyondLastLine: false,
-          automaticLayout: true,
-          tabSize: 2,
-          insertSpaces: true,
-          folding: true,
-          foldingStrategy: 'indentation',
-          renderLineHighlight: 'line',
-          scrollbar: {
-            verticalScrollbarSize: 10,
-            horizontalScrollbarSize: 10,
-          },
-          padding: { top: 8, bottom: 8 },
-          quickSuggestions: !readOnly,
-          suggestOnTriggerCharacters: !readOnly,
-          acceptSuggestionOnEnter: 'smart',
-          formatOnPaste: true,
-          formatOnType: true,
-        }}
-        loading={null}
-      />
+      {initError !== null ? (
+        <div
+          role="alert"
+          className="flex h-full min-h-[220px] items-center justify-center p-6 text-center text-[0.875rem] text-[var(--ae-status-fault)]"
+        >
+          {initError}
+        </div>
+      ) : isMonacoReady ? (
+        <Editor
+          height={height}
+          language={language}
+          value={value}
+          onChange={handleChange}
+          onMount={handleMount}
+          beforeMount={handleBeforeMount}
+          theme={resolvedTheme === 'dark' ? 'aelion-dark' : 'aelion-light'}
+          options={{
+            readOnly,
+            minimap: { enabled: showMinimap },
+            wordWrap,
+            lineNumbers,
+            fontSize,
+            scrollBeyondLastLine: false,
+            automaticLayout: true,
+            tabSize: 2,
+            insertSpaces: true,
+            folding: true,
+            foldingStrategy: 'indentation',
+            renderLineHighlight: 'line',
+            scrollbar: {
+              verticalScrollbarSize: 10,
+              horizontalScrollbarSize: 10,
+            },
+            padding: { top: 8, bottom: 8 },
+            quickSuggestions: !readOnly,
+            suggestOnTriggerCharacters: !readOnly,
+            acceptSuggestionOnEnter: 'smart',
+            formatOnPaste: true,
+            formatOnType: true,
+          }}
+          loading={null}
+        />
+      ) : null}
     </div>
   )
 })
