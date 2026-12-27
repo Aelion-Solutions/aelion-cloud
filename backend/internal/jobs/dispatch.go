@@ -12,18 +12,60 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
+// principalFromContext extracts the authenticated caller from ctx (overridable
+// in unit tests since auth's context key is unexported).
+var principalFromContext = auth.FromContext
+
 // ErrInvalidPayload is wrapped by CreateFromREST when a client supplies a
-// disallowed or malformed REST job payload.
+// disallowed, oversized, or malformed REST job payload or unsupported type.
 var ErrInvalidPayload = errors.New("invalid job payload")
 
-// defaultMaxAttempts matches queue.ts's createJob default
-// (`options.maxAttempts ?? 3`).
-const defaultMaxAttempts = 3
+// ErrForbidden is wrapped by CreateFromREST when the caller lacks required
+// secondary permissions (e.g. templates.read) or template-to-node access.
+var ErrForbidden = errors.New("forbidden")
+
+// ErrTooManyPendingJobs is wrapped by CreateFromREST when a user exceeds the
+// active pending-job quota.
+var ErrTooManyPendingJobs = errors.New("too many pending jobs")
+
+// Resource bounds enforced on REST job creation (CLD-P1-06).
+const (
+	defaultMaxAttempts     = 3
+	MinJobMaxAttempts      = 1
+	MaxJobMaxAttempts      = 10
+	MinJobPriority         = 0
+	MaxJobPriority         = 10
+	MaxRESTJobPayloadBytes = 64 << 10
+	MaxUserPendingJobs     = 20
+)
+
+// NormalizeRESTOptions clamps caller-supplied MaxAttempts to [1, 10] and
+// Priority to [0, 10] so REST clients cannot pin River retry slots or abuse
+// queue scheduling.
+func NormalizeRESTOptions(opts DispatchOptions) DispatchOptions {
+	if opts.MaxAttempts <= 0 {
+		opts.MaxAttempts = defaultMaxAttempts
+	}
+	if opts.MaxAttempts < MinJobMaxAttempts {
+		opts.MaxAttempts = MinJobMaxAttempts
+	}
+	if opts.MaxAttempts > MaxJobMaxAttempts {
+		opts.MaxAttempts = MaxJobMaxAttempts
+	}
+	if opts.Priority < MinJobPriority {
+		opts.Priority = MinJobPriority
+	}
+	if opts.Priority > MaxJobPriority {
+		opts.Priority = MaxJobPriority
+	}
+	return opts
+}
 
 // Dispatcher ports the transactional half of JobQueueService.createJob: it
 // creates the panel-visible `jobs` tracking row and enqueues the River job
@@ -150,13 +192,37 @@ func Enqueue[T any, PT ptrJobArgs[T]](ctx context.Context, d *Dispatcher, jobTyp
 	return row, nil
 }
 
-// CreateFromREST routes a POST /api/jobs request to either a River worker or
-// the tracking-only path. Executable job types (SERVER_START, TEMPLATE_SYNC,
-// etc.) are enqueued; all other types become tracking-only rows.
+// CreateFromREST routes a POST /api/jobs request to the matching River worker
+// after enforcing payload size limits, option bounds, secondary authorization
+// (e.g. templates.read + template-to-node access for TEMPLATE_DEPLOY), and the
+// per-user active pending-job quota. Unknown or tracking-only job types are
+// rejected on REST creation.
 func (d *Dispatcher) CreateFromREST(ctx context.Context, jobType db.JobType, payload map[string]any, opts DispatchOptions) (db.Job, error) {
+	gate := CreateGateFor(jobType)
+	if !gate.Executable {
+		return db.Job{}, fmt.Errorf("%w: unsupported or non-executable job type %q", ErrInvalidPayload, jobType)
+	}
+
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return db.Job{}, err
+		return db.Job{}, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
+	}
+	if len(raw) > MaxRESTJobPayloadBytes {
+		return db.Job{}, fmt.Errorf("%w: payload exceeds maximum size of %d bytes", ErrInvalidPayload, MaxRESTJobPayloadBytes)
+	}
+
+	opts = NormalizeRESTOptions(opts)
+
+	if len(gate.AdditionalPerms) > 0 {
+		if p := principalFromContext(ctx); p != nil && !HasAllRequiredPerms(p, gate) {
+			return db.Job{}, fmt.Errorf("%w: missing required permission(s): %s", ErrForbidden, strings.Join(gate.AdditionalPerms, ", "))
+		}
+	}
+
+	if opts.CreatedBy != nil && strings.TrimSpace(*opts.CreatedBy) != "" {
+		if err := d.enforceUserPendingJobCap(ctx, strings.TrimSpace(*opts.CreatedBy), opts.MessageID); err != nil {
+			return db.Job{}, err
+		}
 	}
 
 	switch jobType {
@@ -172,7 +238,7 @@ func (d *Dispatcher) CreateFromREST(ctx context.Context, jobType db.JobType, pay
 	case db.JobTypeSERVERBACKUP:
 		args := ServerBackupArgs{}
 		if err := json.Unmarshal(raw, &args); err != nil {
-			return db.Job{}, fmt.Errorf("invalid backup payload: %w", err)
+			return db.Job{}, fmt.Errorf("%w: invalid backup payload: %v", ErrInvalidPayload, err)
 		}
 		// Bind identity from resourceId only - payload must not override ACL target.
 		args.ServerID = opts.ResourceIDOrEmpty()
@@ -184,28 +250,35 @@ func (d *Dispatcher) CreateFromREST(ctx context.Context, jobType db.JobType, pay
 	case db.JobTypeTEMPLATESYNC:
 		args := TemplateSyncArgs{}
 		if err := json.Unmarshal(raw, &args); err != nil {
-			return db.Job{}, fmt.Errorf("invalid template sync payload: %w", err)
+			return db.Job{}, fmt.Errorf("%w: invalid template sync payload: %v", ErrInvalidPayload, err)
 		}
 		args.TemplateID = opts.ResourceIDOrEmpty()
 		return Enqueue(ctx, d, jobType, args, opts)
 	case db.JobTypeTEMPLATEDEPLOY:
 		args := TemplateDeployArgs{}
 		if err := json.Unmarshal(raw, &args); err != nil {
-			return db.Job{}, fmt.Errorf("invalid template deploy payload: %w", err)
+			return db.Job{}, fmt.Errorf("%w: invalid template deploy payload: %v", ErrInvalidPayload, err)
+		}
+		args.TemplateID = strings.TrimSpace(args.TemplateID)
+		if args.TemplateID == "" {
+			return db.Job{}, fmt.Errorf("%w: templateId is required for TEMPLATE_DEPLOY", ErrInvalidPayload)
 		}
 		args.ServerID = opts.ResourceIDOrEmpty()
+		if err := d.validateTemplateDeployAccess(ctx, args.TemplateID, args.ServerID); err != nil {
+			return db.Job{}, err
+		}
 		return Enqueue(ctx, d, jobType, args, opts)
 	case db.JobTypeGROUPTEMPLATEROLLOUT:
 		args := GroupTemplateRolloutArgs{}
 		if err := json.Unmarshal(raw, &args); err != nil {
-			return db.Job{}, fmt.Errorf("invalid group rollout payload: %w", err)
+			return db.Job{}, fmt.Errorf("%w: invalid group rollout payload: %v", ErrInvalidPayload, err)
 		}
 		args.GroupID = opts.ResourceIDOrEmpty()
 		return Enqueue(ctx, d, jobType, args, opts)
 	case db.JobTypePLUGINPREFETCH:
 		args := PluginPrefetchArgs{}
 		if err := json.Unmarshal(raw, &args); err != nil {
-			return db.Job{}, fmt.Errorf("invalid plugin prefetch payload: %w", err)
+			return db.Job{}, fmt.Errorf("%w: invalid plugin prefetch payload: %v", ErrInvalidPayload, err)
 		}
 		args.PackageID = opts.ResourceIDOrEmpty()
 		return Enqueue(ctx, d, jobType, args, opts)
@@ -228,12 +301,71 @@ func (d *Dispatcher) CreateFromREST(ctx context.Context, jobType db.JobType, pay
 	case db.JobTypeEMAILRETRY:
 		args := EmailRetryArgs{}
 		if err := json.Unmarshal(raw, &args); err != nil {
-			return db.Job{}, fmt.Errorf("invalid email retry payload: %w", err)
+			return db.Job{}, fmt.Errorf("%w: invalid email retry payload: %v", ErrInvalidPayload, err)
 		}
 		return Enqueue(ctx, d, jobType, args, opts)
 	default:
-		return d.CreateTrackingOnly(ctx, jobType, payload, opts)
+		return db.Job{}, fmt.Errorf("%w: unsupported job type %q", ErrInvalidPayload, jobType)
 	}
+}
+
+func (d *Dispatcher) enforceUserPendingJobCap(ctx context.Context, userID string, messageID *string) error {
+	if d == nil || d.st == nil || d.st.Queries == nil {
+		return nil
+	}
+	activeCount, err := d.st.Queries.CountJobs(ctx, db.CountJobsParams{
+		CreatedBy: &userID,
+		Statuses:  []db.JobStatus{db.JobStatusPENDING, db.JobStatusPROCESSING},
+	})
+	if err != nil {
+		return fmt.Errorf("check active job quota: %w", err)
+	}
+	if activeCount < MaxUserPendingJobs {
+		return nil
+	}
+	// Allow idempotency replays to resolve to their existing job row.
+	if messageID != nil && strings.TrimSpace(*messageID) != "" {
+		if _, err := d.st.Queries.GetJobByMessageID(ctx, db.GetJobByMessageIDParams{
+			MessageID: messageID,
+			CreatedBy: &userID,
+		}); err == nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: active job limit (%d) reached for user", ErrTooManyPendingJobs, MaxUserPendingJobs)
+}
+
+func (d *Dispatcher) validateTemplateDeployAccess(ctx context.Context, templateID, serverID string) error {
+	if d == nil || d.st == nil || d.st.Queries == nil {
+		return nil
+	}
+	tpl, err := d.st.Queries.GetTemplateForApplyByID(ctx, templateID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("%w: template %q not found", ErrInvalidPayload, templateID)
+		}
+		return fmt.Errorf("load template for deploy validation: %w", err)
+	}
+	var allowedNodes []string
+	if len(tpl.AllowedNodeIds) > 0 {
+		_ = json.Unmarshal(tpl.AllowedNodeIds, &allowedNodes)
+	}
+	if len(allowedNodes) == 0 || serverID == "" {
+		return nil
+	}
+	srv, err := d.st.Queries.GetServerByID(ctx, serverID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("%w: server %q not found", ErrInvalidPayload, serverID)
+		}
+		return fmt.Errorf("load server for deploy validation: %w", err)
+	}
+	for _, nid := range allowedNodes {
+		if nid == srv.NodeID {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: template %q is not accessible on node %q", ErrForbidden, templateID, srv.NodeID)
 }
 
 // ResourceIDOrEmpty returns the string value of ResourceID or "" if nil.

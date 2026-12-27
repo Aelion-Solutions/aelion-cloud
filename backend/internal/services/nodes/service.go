@@ -10,6 +10,7 @@ import (
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/secrets"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
@@ -25,6 +26,7 @@ type Service struct {
 	cfg      *config.Config
 	events   events.Events
 	audit    *audit.Logger
+	leader   *ha.Manager
 	log      *slog.Logger
 
 	drainMu sync.Mutex
@@ -54,6 +56,14 @@ func NewService(
 		audit:    auditLog,
 		log:      applog.With("nodes"),
 		drains:   make(map[string]*activeNodeDrain),
+	}
+}
+
+// SetLeader attaches an optional HA distributed leader manager for background
+// security enforcement loops.
+func (s *Service) SetLeader(leader *ha.Manager) {
+	if s != nil {
+		s.leader = leader
 	}
 }
 

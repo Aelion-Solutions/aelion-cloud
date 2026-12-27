@@ -133,12 +133,12 @@ func (d *DesiredSync) publishStatus(serverID string, status types.ServerStatus) 
 }
 
 func (d *DesiredSync) updateStatusOnly(ctx context.Context, serverID string, status db.ServerStatus) {
-	go func() {
-		bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = d.q.UpdateServerStatusOnly(bgCtx, db.UpdateServerStatusOnlyParams{ID: serverID, Status: status})
-	}()
-	_ = ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	opCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_ = d.q.UpdateServerStatusOnly(opCtx, db.UpdateServerStatusOnlyParams{ID: serverID, Status: status})
 }
 
 // recordOrphanedDaemonServers ports recordOrphanedDaemonServers.
@@ -222,13 +222,18 @@ func decideEnsureRunning(server DesiredSyncServer, daemonHasServer bool) ensureR
 	return ensureRunningDecision{ShouldStart: true, Reason: reason}
 }
 
-// ensureDesiredServersRunning ports ensureDesiredServersRunning.
+const maxConcurrentDesiredSyncStarts = 4
+
+// ensureDesiredServersRunning ports ensureDesiredServersRunning with bounded
+// concurrency so a node reconnecting with many servers cannot cause an RPC
+// thundering herd.
 func (d *DesiredSync) ensureDesiredServersRunning(nodeID string, dbServers []DesiredSyncServer, daemonRunningServers []string, result *DesiredSyncResult) {
 	daemonSet := map[string]bool{}
 	for _, id := range daemonRunningServers {
 		daemonSet[id] = true
 	}
 
+	var toStart []DesiredSyncServer
 	for _, server := range dbServers {
 		decision := decideEnsureRunning(server, daemonSet[server.ID])
 		if !decision.ShouldStart {
@@ -237,32 +242,44 @@ func (d *DesiredSync) ensureDesiredServersRunning(nodeID string, dbServers []Des
 
 		d.updateStatusOnly(context.Background(), server.ID, db.ServerStatusSTARTING)
 		d.publishStatus(server.ID, types.ServerStatus_SERVER_STATUS_STARTING)
-
-		server := server
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			defer cancel()
-			if err := d.aero.EnsureRuntimeConfig(ctx, server.ID); err != nil {
-				d.log.Warn("Aero runtime config inject before reconnect auto-start failed", "source", "server", "serverId", server.ID, "error", err)
-			}
-			res := d.nodes.RequestNodeControl(ctx, nodeID, controls.StartServerFromConfig(buildDesiredSyncStartConfig(server)), 0, false)
-			if res == nil {
-				d.log.Warn("Desired-sync reconnect start skipped (transient control failure)", "source", "server", "serverId", server.ID, "nodeId", nodeID)
-				return
-			}
-			if !res.Success {
-				reason := res.Error
-				if reason == "" {
-					reason = "Daemon rejected reconnect start"
-				}
-				d.setError(server.ID, reason)
-				return
-			}
-		}()
-
+		toStart = append(toStart, server)
 		result.Autostarted++
 		result.Issues = append(result.Issues, DesiredSyncIssue{Type: "autostarted", ServerID: server.ID, Reason: decision.Reason})
 	}
+
+	if len(toStart) == 0 {
+		return
+	}
+
+	go func(batch []DesiredSyncServer) {
+		sem := make(chan struct{}, maxConcurrentDesiredSyncStarts)
+		for _, srv := range batch {
+			sem <- struct{}{}
+			go func(server DesiredSyncServer) {
+				defer func() { <-sem }()
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer cancel()
+				if err := d.aero.EnsureRuntimeConfig(ctx, server.ID); err != nil {
+					d.log.Warn("Aero runtime config inject before reconnect auto-start failed", "source", "server", "serverId", server.ID, "error", err)
+				}
+				res := d.nodes.RequestNodeControl(ctx, nodeID, controls.StartServerFromConfig(buildDesiredSyncStartConfig(server)), 0, false)
+				if res == nil {
+					d.log.Warn("Desired-sync reconnect start skipped (transient control failure)", "source", "server", "serverId", server.ID, "nodeId", nodeID)
+					d.updateStatusOnly(context.Background(), server.ID, db.ServerStatusSTOPPED)
+					d.publishStatus(server.ID, types.ServerStatus_SERVER_STATUS_STOPPED)
+					return
+				}
+				if !res.Success {
+					reason := res.Error
+					if reason == "" {
+						reason = "Daemon rejected reconnect start"
+					}
+					d.setError(server.ID, reason)
+					return
+				}
+			}(srv)
+		}
+	}(toStart)
 }
 
 func (d *DesiredSync) setError(serverID, reason string) {

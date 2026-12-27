@@ -228,9 +228,12 @@ func (a *AutoScaler) TriggerOnNodeConnect() {
 }
 
 func (a *AutoScaler) evaluateAllGroups(ctx context.Context) {
-	if !a.leader.AcquireOrHold(ctx, ha.LockAutoScaler, ha.TTLAutoScaler) {
+	leaseCtx, releaseLease, ok := a.leader.AcquireOrHoldContext(ctx, ha.LockAutoScaler, ha.TTLAutoScaler)
+	if !ok {
 		return
 	}
+	defer releaseLease()
+	ctx = leaseCtx
 	a.mu.Lock()
 	if a.evaluationInProgress {
 		a.evaluationPending = true
@@ -283,9 +286,12 @@ func (a *AutoScaler) evaluateAllGroups(ctx context.Context) {
 }
 
 func (a *AutoScaler) evaluateGroupByID(ctx context.Context, groupID string) {
-	if !a.leader.AcquireOrHold(ctx, ha.LockAutoScaler, ha.TTLAutoScaler) {
+	leaseCtx, releaseLease, ok := a.leader.AcquireOrHoldContext(ctx, ha.LockAutoScaler, ha.TTLAutoScaler)
+	if !ok {
 		return
 	}
+	defer releaseLease()
+	ctx = leaseCtx
 	row, err := a.svc.q.GetServerGroupScalerRow(ctx, groupID)
 	if err != nil {
 		return
@@ -376,7 +382,6 @@ func (a *AutoScaler) scaleUpGroup(
 		}
 		created++
 		a.mu.Lock()
-		a.consecutiveCreateFailures[group.ID] = 0
 		a.lastScaleActionAt[group.ID] = time.Now()
 		a.mu.Unlock()
 	}
@@ -603,8 +608,19 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 	a.recoverStuckTransitionalMembers(ctx, group.ID, autoscale, runtimeMap, now)
 	healthy := filterHealthy(autoscale, runtimeMap)
 	healthyCount := len(healthy)
+	if hasLiveRunningMember(healthy, runtimeMap) {
+		a.mu.Lock()
+		delete(a.consecutiveCreateFailures, group.ID)
+		a.mu.Unlock()
+	}
 	belowMin := scaling.Enabled && scaling.MinInstances > 0 && healthyCount < scaling.MinInstances
-	circuitOpen := scaling.HealCircuitOpen || a.IsHealCircuitOpen(group.ID)
+	// DB scaling.HealCircuitOpen is authoritative across HA replicas: if a
+	// peer replica reset the heal circuit in Postgres, clear stale in-memory
+	// circuit state on this leader replica immediately.
+	if !scaling.HealCircuitOpen && a.IsHealCircuitOpen(group.ID) {
+		a.ResetHealCircuit(group.ID)
+	}
+	circuitOpen := scaling.HealCircuitOpen
 	var healCandidate *db.ListGroupServersForScalerRow
 	if !circuitOpen {
 		healCandidate = findHealCandidate(autoscale)
@@ -624,11 +640,11 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 		a.handleCapacityDrain(ctx, group, *capacityDrain, groupServers, runtimeMap)
 		return
 	}
-	if gradualRollout && deploy.Rollout != nil {
-		a.handleGradualRollout(ctx, group, scaling, *deploy.Rollout, autoscale, runtimeMap)
+	if circuitOpen {
 		return
 	}
-	if circuitOpen {
+	if gradualRollout && deploy.Rollout != nil {
+		a.handleGradualRollout(ctx, group, scaling, *deploy.Rollout, autoscale, runtimeMap)
 		return
 	}
 	nodeSel := nodeSelectorFromBytes(group.NodeSelector)
@@ -692,6 +708,15 @@ func filterHealthy(rows []db.ListGroupServersForScalerRow, m livestatus.RuntimeM
 		}
 	}
 	return out
+}
+
+func hasLiveRunningMember(rows []db.ListGroupServersForScalerRow, m livestatus.RuntimeMap) bool {
+	for _, s := range rows {
+		if livestatus.ComputeWithRuntime(s.ID, s.NodeID, string(s.Status), m.RuntimeFor(s.NodeID)) == types.ServerStatus_SERVER_STATUS_RUNNING {
+			return true
+		}
+	}
+	return false
 }
 
 func findHealCandidate(rows []db.ListGroupServersForScalerRow) *db.ListGroupServersForScalerRow {

@@ -2,7 +2,9 @@ package profile
 
 import (
 	"fmt"
+	"math"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -11,6 +13,9 @@ const (
 	maxJvmArgLength    = 256
 	maxServerArgsCount = 16
 	maxServerArgLength = 64
+	maxEnvVarCount     = 128
+	maxEnvKeyLength    = 128
+	maxEnvValueLength  = 4096
 )
 
 // blockedJvmArgPrefixes lists case-insensitive prefixes that enable host RCE,
@@ -56,8 +61,13 @@ var blockedJvmArgPrefixes = []string{
 	"-djava.security.",
 	"-djavax.net.",
 	"-djavax.script.",
-	"-dio.netty.native.",
-	"-dorg.sqlite.lib.",
+	"-djdk.internal.",
+	"-dminecraft.",
+	"-dmojang.",
+	"-dio.netty.",
+	"-dorg.sqlite.",
+	"-dlog4j2.",
+	"-dorg.apache.logging.",
 	"-dlibrary.jansi.",
 	"-dorg.lwjgl.library",
 	"-dorg.apache.commons.logging.",
@@ -124,52 +134,61 @@ var allowedXXBooleans = map[string]struct{}{
 	"CrashOnOutOfMemoryError":                     {},
 }
 
-// allowedXXNumericKeys is the strict allow-list of safe -XX:Key=<num>[unit] GC/JIT tuning keys.
-var allowedXXNumericKeys = map[string]struct{}{
-	"MaxGCPauseMillis":                {},
-	"GCPauseIntervalMillis":           {},
-	"G1NewSizePercent":                {},
-	"G1MaxNewSizePercent":             {},
-	"G1HeapRegionSize":                {},
-	"G1ReservePercent":                {},
-	"G1HeapWastePercent":              {},
-	"G1MixedGCCountTarget":            {},
-	"G1MixedGCLiveThresholdPercent":   {},
-	"G1RSetUpdatingPauseTimePercent":  {},
-	"G1ConcRefinementThreads":         {},
-	"G1PeriodicGCInterval":            {},
-	"G1PeriodicGCSystemLoadThreshold": {},
-	"InitiatingHeapOccupancyPercent":  {},
-	"SurvivorRatio":                   {},
-	"MaxTenuringThreshold":            {},
-	"NewRatio":                        {},
-	"TargetSurvivorRatio":             {},
-	"ParallelGCThreads":               {},
-	"ConcGCThreads":                   {},
-	"ActiveProcessorCount":            {},
-	"ReservedCodeCacheSize":           {},
-	"InitialCodeCacheSize":            {},
-	"NonNMethodCodeHeapSize":          {},
-	"ProfiledCodeHeapSize":            {},
-	"NonProfiledCodeHeapSize":         {},
-	"CICompilerCount":                 {},
-	"CompileThreshold":                {},
-	"InlineSmallCode":                 {},
-	"MaxInlineLevel":                  {},
-	"FreqInlineSize":                  {},
-	"MaxInlineSize":                   {},
-	"NmethodSweepActivity":            {},
-	"AllocatePrefetchStyle":           {},
-	"GuaranteedSafepointInterval":     {},
-	"ZAllocationSpikeTolerance":       {},
-	"ZCollectionInterval":             {},
-	"ZUncommitDelay":                  {},
-	"ZMarkStackSpaceLimit":            {},
-	"ShenandoahUncommitDelay":         {},
-	"ShenandoahGuaranteedGCInterval":  {},
-	"ShenandoahGarbageThreshold":      {},
-	"ShenandoahMinFreeThreshold":      {},
-	"ShenandoahFreeThreshold":         {},
+type xxNumericBound struct {
+	min             float64
+	max             float64
+	allowSizeSuffix bool
+}
+
+const mib = 1024 * 1024
+
+// allowedXXNumericBounds is the strict allow-list of safe -XX:Key=<num>[unit]
+// GC/JIT tuning keys paired with explicit (min, max) resource bounds.
+var allowedXXNumericBounds = map[string]xxNumericBound{
+	"MaxGCPauseMillis":                {min: 1, max: 10000},
+	"GCPauseIntervalMillis":           {min: 1, max: 60000},
+	"G1NewSizePercent":                {min: 1, max: 90},
+	"G1MaxNewSizePercent":             {min: 1, max: 95},
+	"G1HeapRegionSize":                {min: 1 * mib, max: 32 * mib, allowSizeSuffix: true},
+	"G1ReservePercent":                {min: 0, max: 50},
+	"G1HeapWastePercent":              {min: 0, max: 50},
+	"G1MixedGCCountTarget":            {min: 1, max: 64},
+	"G1MixedGCLiveThresholdPercent":   {min: 1, max: 100},
+	"G1RSetUpdatingPauseTimePercent":  {min: 1, max: 100},
+	"G1ConcRefinementThreads":         {min: 0, max: 32},
+	"G1PeriodicGCInterval":            {min: 0, max: 3600000},
+	"G1PeriodicGCSystemLoadThreshold": {min: 0, max: 100},
+	"InitiatingHeapOccupancyPercent":  {min: 0, max: 100},
+	"SurvivorRatio":                   {min: 1, max: 64},
+	"MaxTenuringThreshold":            {min: 0, max: 15},
+	"NewRatio":                        {min: 1, max: 16},
+	"TargetSurvivorRatio":             {min: 1, max: 100},
+	"ParallelGCThreads":               {min: 1, max: 32},
+	"ConcGCThreads":                   {min: 1, max: 32},
+	"ActiveProcessorCount":            {min: 1, max: 64},
+	"ReservedCodeCacheSize":           {min: 1 * mib, max: 512 * mib, allowSizeSuffix: true},
+	"InitialCodeCacheSize":            {min: 1 * mib, max: 512 * mib, allowSizeSuffix: true},
+	"NonNMethodCodeHeapSize":          {min: 1 * mib, max: 256 * mib, allowSizeSuffix: true},
+	"ProfiledCodeHeapSize":            {min: 1 * mib, max: 256 * mib, allowSizeSuffix: true},
+	"NonProfiledCodeHeapSize":         {min: 1 * mib, max: 256 * mib, allowSizeSuffix: true},
+	"CICompilerCount":                 {min: 1, max: 32},
+	"CompileThreshold":                {min: 1, max: 1000000},
+	"InlineSmallCode":                 {min: 1, max: 65536},
+	"MaxInlineLevel":                  {min: 1, max: 64},
+	"FreqInlineSize":                  {min: 1, max: 4096},
+	"MaxInlineSize":                   {min: 1, max: 4096},
+	"NmethodSweepActivity":            {min: 0, max: 1000},
+	"AllocatePrefetchStyle":           {min: 0, max: 3},
+	"GuaranteedSafepointInterval":     {min: 0, max: 300000},
+	"ZAllocationSpikeTolerance":       {min: 0, max: 100},
+	"ZCollectionInterval":             {min: 0, max: 86400},
+	"ZUncommitDelay":                  {min: 0, max: 86400},
+	"ZMarkStackSpaceLimit":            {min: 1 * mib, max: 512 * mib, allowSizeSuffix: true},
+	"ShenandoahUncommitDelay":         {min: 0, max: 3600000},
+	"ShenandoahGuaranteedGCInterval":  {min: 0, max: 3600000},
+	"ShenandoahGarbageThreshold":      {min: 0, max: 100},
+	"ShenandoahMinFreeThreshold":      {min: 0, max: 100},
+	"ShenandoahFreeThreshold":         {min: 0, max: 100},
 }
 
 var allowedXXEnumValues = map[string]map[string]struct{}{
@@ -203,19 +222,24 @@ var allowedUserNamespaceProps = map[string]struct{}{
 
 // blockedPropPrefixes are dangerous JVM/JDK/network/native/logging-config namespaces.
 var blockedPropPrefixes = []string{
+	"minecraft.",
+	"mojang.",
 	"javax.",
+	"javax.net.",
 	"javax.script.",
 	"com.sun.",
 	"sun.",
 	"jdk.",
+	"jdk.internal.",
 	"http.",
 	"https.",
 	"ftp.",
 	"socks",
 	"jna.",
 	"awt.",
-	"io.netty.native.",
-	"org.sqlite.lib.",
+	"io.netty.",
+	"org.sqlite.",
+	"log4j2.",
 	"library.jansi.",
 	"org.lwjgl.library",
 	"org.apache.commons.logging.",
@@ -396,9 +420,13 @@ func validateXXFlag(arg string) error {
 	if !ok || key == "" || val == "" {
 		return fmt.Errorf("JVM flag %q is not allowed", arg)
 	}
-	if _, ok := allowedXXNumericKeys[key]; ok {
+	if bound, ok := allowedXXNumericBounds[key]; ok {
 		if !xxNumericValRE.MatchString(val) {
 			return fmt.Errorf("JVM flag %q has invalid numeric value", arg)
+		}
+		parsed, ok := parseXXNumericValue(val, bound.allowSizeSuffix)
+		if !ok || parsed < bound.min || parsed > bound.max {
+			return fmt.Errorf("JVM flag %q value is outside allowed bounds", arg)
 		}
 		return nil
 	}
@@ -411,6 +439,48 @@ func validateXXFlag(arg string) error {
 	return fmt.Errorf("JVM flag %q is not allowed", arg)
 }
 
+func parseXXNumericValue(val string, allowSizeSuffix bool) (float64, bool) {
+	if val == "" {
+		return 0, false
+	}
+	mult := 1.0
+	numStr := val
+	last := val[len(val)-1]
+	switch last {
+	case 'k', 'K':
+		if !allowSizeSuffix {
+			return 0, false
+		}
+		mult = 1024
+		numStr = val[:len(val)-1]
+	case 'm', 'M':
+		if !allowSizeSuffix {
+			return 0, false
+		}
+		mult = 1024 * 1024
+		numStr = val[:len(val)-1]
+	case 'g', 'G':
+		if !allowSizeSuffix {
+			return 0, false
+		}
+		mult = 1024 * 1024 * 1024
+		numStr = val[:len(val)-1]
+	}
+	n, err := strconv.ParseFloat(numStr, 64)
+	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < 0 {
+		return 0, false
+	}
+	total := n * mult
+	if math.IsNaN(total) || math.IsInf(total, 0) {
+		return 0, false
+	}
+	return total, true
+}
+
+func isCanonicalAikarFlag(lowerKey, val string) bool {
+	return lowerKey == "using.aikars.flags" && (val == "https://mcflags.emc.gs" || val == "https://mcflags.emc.gs/")
+}
+
 func validateSystemProperty(arg string) error {
 	body := strings.TrimPrefix(arg, "-D")
 	key, val, hasVal := strings.Cut(body, "=")
@@ -421,6 +491,12 @@ func validateSystemProperty(arg string) error {
 		return fmt.Errorf("invalid JVM system property value in %q", arg)
 	}
 	lowerKey := strings.ToLower(key)
+	if hasVal && !isCanonicalAikarFlag(lowerKey, val) {
+		lowerVal := strings.ToLower(val)
+		if strings.Contains(lowerVal, "http://") || strings.Contains(lowerVal, "https://") {
+			return fmt.Errorf("JVM system property %q may not contain URL values", arg)
+		}
+	}
 	if strings.HasPrefix(lowerKey, "java.") {
 		if _, ok := allowedJavaNamespaceProps[lowerKey]; !ok {
 			return fmt.Errorf("JVM system property %q is not allowed", arg)
@@ -444,11 +520,94 @@ func validateSystemProperty(arg string) error {
 		}
 	}
 	if strings.HasPrefix(lowerKey, "log4j") || strings.HasPrefix(lowerKey, "logback") {
-		switch lowerKey {
-		case "log4j2.formatmsgnolookups", "log4j2.asyncqueuefullpolicy", "log4j.skipjansi":
+		if lowerKey == "log4j.skipjansi" {
 			return nil
-		default:
-			return fmt.Errorf("JVM system property %q is not allowed", arg)
+		}
+		return fmt.Errorf("JVM system property %q is not allowed", arg)
+	}
+	return nil
+}
+
+var blockedProcessEnvKeys = map[string]struct{}{
+	"LD_PRELOAD":                {},
+	"LD_LIBRARY_PATH":           {},
+	"LD_AUDIT":                  {},
+	"LD_DEBUG":                  {},
+	"DYLD_INSERT_LIBRARIES":     {},
+	"DYLD_LIBRARY_PATH":         {},
+	"DYLD_FORCE_FLAT_NAMESPACE": {},
+	"PATH":                      {},
+	"PATHEXT":                   {},
+	"COMSPEC":                   {},
+	"SYSTEMROOT":                {},
+	"WINDIR":                    {},
+	"SHELL":                     {},
+	"BASH_ENV":                  {},
+	"ENV":                       {},
+	"GCONV_PATH":                {},
+	"IFS":                       {},
+	"CDPATH":                    {},
+	"PROMPT_COMMAND":            {},
+	"ZDOTDIR":                   {},
+	"PYTHONPATH":                {},
+	"PERL5OPT":                  {},
+	"RUBYOPT":                   {},
+	"NODE_OPTIONS":              {},
+	"JAVA_TOOL_OPTIONS":         {},
+	"_JAVA_OPTIONS":             {},
+	"JDK_JAVA_OPTIONS":          {},
+	"IBM_JAVA_OPTIONS":          {},
+	"OPENJ9_JAVA_OPTIONS":       {},
+	"JAVA_OPTS":                 {},
+	"CLASSPATH":                 {},
+	"JAVA_HOME":                 {},
+	"HOME":                      {},
+	"TMPDIR":                    {},
+	"TEMP":                      {},
+	"TMP":                       {},
+	"OPENSSL_CONF":              {},
+	"OPENSSL_MODULES":           {},
+	"OPENSSL_ENGINES":           {},
+	"SSL_CERT_FILE":             {},
+	"SSL_CERT_DIR":              {},
+	"HTTP_PROXY":                {},
+	"HTTPS_PROXY":               {},
+	"ALL_PROXY":                 {},
+	"NO_PROXY":                  {},
+	"GLIBC_TUNABLES":            {},
+	"HOSTALIASES":               {},
+	"AELION_SERVER_ID":          {},
+	"AELION_SERVER_NAME":        {},
+}
+
+// ValidateProcessEnvironment rejects dangerous loader/JVM/shell/OpenSSL/proxy
+// environment keys and values exceeding maxEnvValueLength (4096 bytes).
+func ValidateProcessEnvironment(env map[string]string) error {
+	if len(env) > maxEnvVarCount {
+		return fmt.Errorf("too many environment variables (max %d)", maxEnvVarCount)
+	}
+	for k, v := range env {
+		if k == "" || len(k) > maxEnvKeyLength || strings.ContainsAny(k, "=\x00\r\n") {
+			return fmt.Errorf("invalid environment variable name %q", k)
+		}
+		if len(v) > maxEnvValueLength {
+			return fmt.Errorf("environment variable %q value exceeds maximum length (%d bytes)", k, maxEnvValueLength)
+		}
+		if strings.ContainsRune(v, '\x00') {
+			return fmt.Errorf("invalid null byte in environment variable %q", k)
+		}
+		upper := strings.ToUpper(k)
+		if _, blocked := blockedProcessEnvKeys[upper]; blocked {
+			return fmt.Errorf("environment variable %q is not allowed", k)
+		}
+		if strings.HasPrefix(upper, "LD_") ||
+			strings.HasPrefix(upper, "DYLD_") ||
+			strings.HasPrefix(upper, "OPENSSL_") ||
+			strings.HasPrefix(upper, "AELION_") ||
+			strings.HasPrefix(upper, "_JAVA_") ||
+			strings.HasPrefix(upper, "JAVA_TOOL_") ||
+			strings.HasPrefix(upper, "JDK_JAVA_") {
+			return fmt.Errorf("environment variable %q is not allowed", k)
 		}
 	}
 	return nil

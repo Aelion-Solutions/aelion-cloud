@@ -18,7 +18,12 @@ import (
 
 // rescueStuckJobsAfter matches River's default and replaces TS's
 // recoverStaleProcessingJobsByCutoff for jobs with a river_job_id.
-const rescueStuckJobsAfter = 30 * time.Minute
+const (
+	rescueStuckJobsAfter    = 30 * time.Minute
+	defaultJobTimeout       = 5 * time.Minute
+	LongRunningJobTimeout   = 30 * time.Minute
+	PeriodicCleanupInterval = 24 * time.Hour
+)
 
 // QueueDefault mirrors the previous routing split loosely; River queues are
 // cheap so each domain gets one for fairness and observability.
@@ -40,6 +45,34 @@ func MigrateRiver(ctx context.Context, pool *pgxpool.Pool) error {
 	return err
 }
 
+// PeriodicCleanupJobs returns the built-in River periodic schedules that
+// bound growth across console_logs, audit_logs, system_logs, refresh_tokens,
+// jobs, and metrics tables without requiring manual admin triggers.
+func PeriodicCleanupJobs() []*river.PeriodicJob {
+	return []*river.PeriodicJob{
+		river.NewPeriodicJob(
+			river.PeriodicInterval(PeriodicCleanupInterval),
+			func() (river.JobArgs, *river.InsertOpts) {
+				return LogRetentionCleanupArgs{OlderThanDays: DefaultLogRetentionDays}, &river.InsertOpts{
+					Queue:       QueueSystem,
+					MaxAttempts: defaultMaxAttempts,
+				}
+			},
+			&river.PeriodicJobOpts{RunOnStart: false},
+		),
+		river.NewPeriodicJob(
+			river.PeriodicInterval(PeriodicCleanupInterval),
+			func() (river.JobArgs, *river.InsertOpts) {
+				return SystemCleanupArgs{OlderThanDays: defaultCleanupRetentionDays}, &river.InsertOpts{
+					Queue:       QueueSystem,
+					MaxAttempts: defaultMaxAttempts,
+				}
+			},
+			&river.PeriodicJobOpts{RunOnStart: false},
+		),
+	}
+}
+
 // NewClient builds the River client with the shared worker registry, the
 // tracking-row hooks (TrackingHooks) and error logging (ErrorHandler).
 // RetryPolicy is left at River's default (DefaultClientRetryPolicy, capped
@@ -56,6 +89,8 @@ func NewClient(pool *pgxpool.Pool, workers *river.Workers, hooks []rivertype.Hoo
 			QueueTemplate: {MaxWorkers: 4},
 		},
 		Workers:              workers,
+		PeriodicJobs:         PeriodicCleanupJobs(),
+		JobTimeout:           defaultJobTimeout,
 		Logger:               applog.With("jobs"),
 		Hooks:                hooks,
 		ErrorHandler:         errorHandler,

@@ -26,6 +26,10 @@ type OffsiteBackupUploadWorker struct {
 	Log      *slog.Logger
 }
 
+func (w *OffsiteBackupUploadWorker) Timeout(*river.Job[OffsiteBackupUploadArgs]) time.Duration {
+	return LongRunningJobTimeout
+}
+
 func (w *OffsiteBackupUploadWorker) Work(ctx context.Context, job *river.Job[OffsiteBackupUploadArgs]) error {
 	args := job.Args
 	server, err := w.Queries.GetServerByID(ctx, args.ServerID)

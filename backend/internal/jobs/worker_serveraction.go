@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/riverqueue/river"
 
@@ -123,6 +124,12 @@ type ServerBackupWorker struct {
 	Deps ServerActionDeps
 }
 
+const serverBackupControlTimeout = 120 * time.Second
+
+func (w *ServerBackupWorker) Timeout(*river.Job[ServerBackupArgs]) time.Duration {
+	return LongRunningJobTimeout
+}
+
 func (w *ServerBackupWorker) Work(ctx context.Context, job *river.Job[ServerBackupArgs]) error {
 	args := job.Args
 	server, err := w.Deps.Queries.GetServerByID(ctx, args.ServerID)
@@ -130,8 +137,10 @@ func (w *ServerBackupWorker) Work(ctx context.Context, job *river.Job[ServerBack
 		return fmt.Errorf("load server for job: %w", err)
 	}
 
-	if err := UpdateJobProgress(ctx, w.Deps.Queries, w.Deps.Pub, db.UpdateJobProgressParams{ID: args.TrackingID, Progress: 30}); err != nil {
-		w.Deps.Log.Warn("failed to update job progress", "trackingId", args.TrackingID, "error", err)
+	if args.TrackingID != "" {
+		if err := UpdateJobProgress(ctx, w.Deps.Queries, w.Deps.Pub, db.UpdateJobProgressParams{ID: args.TrackingID, Progress: 30}); err != nil {
+			w.Deps.Log.Warn("failed to update job progress", "trackingId", args.TrackingID, "error", err)
+		}
 	}
 
 	compress := args.Compress
@@ -141,7 +150,7 @@ func (w *ServerBackupWorker) Work(ctx context.Context, job *river.Job[ServerBack
 		IncludeLogs:   args.IncludeLogs,
 		IncludeCache:  args.IncludeCache,
 		Compressed:    &compress,
-	}), 0, true)
+	}), serverBackupControlTimeout, true)
 
 	if result == nil {
 		return fmt.Errorf("node %s unavailable or timed out for snapshot:create", server.NodeID)

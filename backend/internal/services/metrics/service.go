@@ -205,20 +205,24 @@ func (s *Service) StartLoop(ctx context.Context) {
 		return
 	}
 	loops.Start(ctx, CollectInterval, func(loopCtx context.Context) {
-		if !s.leader.AcquireOrHold(loopCtx, ha.LockMetricsCollector, ha.TTLMetricsCollector) {
+		leaseCtx, releaseLease, ok := s.leader.AcquireOrHoldContext(loopCtx, ha.LockMetricsCollector, ha.TTLMetricsCollector)
+		if !ok {
 			return
 		}
-		tickCtx, cancel := context.WithTimeout(loopCtx, collectTimeout)
+		defer releaseLease()
+		tickCtx, cancel := context.WithTimeout(leaseCtx, collectTimeout)
 		defer cancel()
 		if err := s.CollectOnce(tickCtx); err != nil {
 			s.log.Warn("Metrics collection tick failed", "error", err)
 		}
 	})
 	loops.Start(ctx, PruneInterval, func(loopCtx context.Context) {
-		if !s.leader.AcquireOrHold(loopCtx, ha.LockMetricsCollector, ha.TTLMetricsCollector) {
+		leaseCtx, releaseLease, ok := s.leader.AcquireOrHoldContext(loopCtx, ha.LockMetricsCollector, ha.TTLMetricsCollector)
+		if !ok {
 			return
 		}
-		tickCtx, cancel := context.WithTimeout(loopCtx, pruneTimeout)
+		defer releaseLease()
+		tickCtx, cancel := context.WithTimeout(leaseCtx, pruneTimeout)
 		defer cancel()
 		if err := s.PruneOldMetrics(tickCtx); err != nil {
 			s.log.Warn("Metrics retention pruning failed", "error", err)

@@ -287,6 +287,14 @@ func (d *w3JobStubDB) QueryRow(ctx context.Context, sql string, args ...any) pgx
 	if err := d.matchErr(sql); err != nil {
 		return jobStubRow{scan: func(...any) error { return err }}
 	}
+	if strings.Contains(sql, "GetTemplateForApplyByID") {
+		return jobStubRow{scan: func(dest ...any) error {
+			*dest[0].(*string) = "tpl-1"
+			*dest[1].(*string) = "Default"
+			*dest[2].(*[]byte) = []byte("[]")
+			return nil
+		}}
+	}
 	return d.jobStubDB.QueryRow(ctx, sql, args...)
 }
 
@@ -416,26 +424,31 @@ func TestW3JobsClientEnqueueCreateFromRESTAndCancel(t *testing.T) {
 	failSetRiverID = false
 	mu.Unlock()
 
-	// Exercise EVERY CreateFromREST switch branch!
-	restTypes := []db.JobType{
-		db.JobTypeSERVERSTART,
-		db.JobTypeSERVERSTOP,
-		db.JobTypeSERVERRESTART,
-		db.JobTypeSERVERBACKUP,
-		db.JobTypeSYSTEMCLEANUP,
-		db.JobTypeTEMPLATESYNC,
-		db.JobTypeTEMPLATEDEPLOY,
-		db.JobTypeGROUPTEMPLATEROLLOUT,
-		db.JobTypePLUGINPREFETCH,
-		db.JobTypeOFFSITEBACKUPUPLOAD,
-		db.JobTypeLOGRETENTIONCLEANUP,
-		db.JobTypeEMAILRETRY,
-		db.JobTypeSERVERDEPLOY, // default -> CreateTrackingOnly
+	// Exercise EVERY executable CreateFromREST switch branch!
+	restTypes := []struct {
+		jt      db.JobType
+		payload map[string]any
+	}{
+		{db.JobTypeSERVERSTART, map[string]any{}},
+		{db.JobTypeSERVERSTOP, map[string]any{}},
+		{db.JobTypeSERVERRESTART, map[string]any{}},
+		{db.JobTypeSERVERBACKUP, map[string]any{}},
+		{db.JobTypeSYSTEMCLEANUP, map[string]any{}},
+		{db.JobTypeTEMPLATESYNC, map[string]any{}},
+		{db.JobTypeTEMPLATEDEPLOY, map[string]any{"templateId": "tpl-1"}},
+		{db.JobTypeGROUPTEMPLATEROLLOUT, map[string]any{}},
+		{db.JobTypePLUGINPREFETCH, map[string]any{}},
+		{db.JobTypeOFFSITEBACKUPUPLOAD, map[string]any{}},
+		{db.JobTypeLOGRETENTIONCLEANUP, map[string]any{}},
+		{db.JobTypeEMAILRETRY, map[string]any{}},
 	}
-	for _, jt := range restTypes {
-		if _, err := d.CreateFromREST(ctx, jt, map[string]any{}, DispatchOptions{ResourceID: &resID}); err != nil {
-			t.Fatalf("CreateFromREST(%s) failed: %v", jt, err)
+	for _, tc := range restTypes {
+		if _, err := d.CreateFromREST(ctx, tc.jt, tc.payload, DispatchOptions{ResourceID: &resID}); err != nil {
+			t.Fatalf("CreateFromREST(%s) failed: %v", tc.jt, err)
 		}
+	}
+	if _, err := d.CreateFromREST(ctx, db.JobTypeSERVERDEPLOY, map[string]any{}, DispatchOptions{ResourceID: &resID}); !errors.Is(err, ErrInvalidPayload) {
+		t.Fatalf("CreateFromREST(SERVER_DEPLOY) = %v, want ErrInvalidPayload", err)
 	}
 
 	// CreateFromREST invalid payload unmarshal errors for each JSON-unmarshaled type.

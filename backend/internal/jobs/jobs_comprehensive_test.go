@@ -294,8 +294,9 @@ func TestDispatcherAPIAndTrackingHooks(t *testing.T) {
 	if row, err := d.CreateTrackingOnly(ctx, db.JobTypeSERVERDEPLOY, map[string]any{"x": 1}, DispatchOptions{MessageID: &msgKey}); err != nil || row.ID == "" {
 		t.Fatalf("CreateTrackingOnly idempotent: %+v err=%v", row, err)
 	}
-	if row, err := d.CreateFromREST(ctx, db.JobTypeSERVERDEPLOY, map[string]any{"stage": "init"}, DispatchOptions{}); err != nil || row.ID == "" {
-		t.Fatalf("CreateFromREST default tracking: %+v err=%v", row, err)
+	// Tracking-only job types (e.g. SERVER_DEPLOY) are rejected via REST CreateFromREST (CLD-P1-06).
+	if _, err := d.CreateFromREST(ctx, db.JobTypeSERVERDEPLOY, map[string]any{"stage": "init"}, DispatchOptions{}); !errors.Is(err, ErrInvalidPayload) {
+		t.Fatalf("CreateFromREST tracking-only type err=%v, want ErrInvalidPayload", err)
 	}
 	if (DispatchOptions{}).ResourceIDOrEmpty() != "" || (DispatchOptions{ResourceID: &srvOK}).ResourceIDOrEmpty() != srvOK {
 		t.Fatal("ResourceIDOrEmpty mismatch")

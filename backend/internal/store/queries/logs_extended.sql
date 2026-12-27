@@ -12,9 +12,9 @@ WHERE (sqlc.narg('user_id')::text IS NULL OR user_id = sqlc.narg('user_id'))
   )
   AND (
     sqlc.narg('search')::text IS NULL
-    OR username ILIKE '%' || sqlc.narg('search') || '%'
-    OR resource ILIKE '%' || sqlc.narg('search') || '%'
-    OR action ILIKE '%' || sqlc.narg('search') || '%'
+    OR username ILIKE '%' || replace(replace(replace(left(sqlc.narg('search')::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+    OR resource ILIKE '%' || replace(replace(replace(left(sqlc.narg('search')::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+    OR action ILIKE '%' || replace(replace(replace(left(sqlc.narg('search')::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
   )
   AND (sqlc.narg('start_date')::timestamptz IS NULL OR timestamp >= sqlc.narg('start_date'))
   AND (sqlc.narg('end_date')::timestamptz IS NULL OR timestamp <= sqlc.narg('end_date'))
@@ -35,9 +35,9 @@ WHERE (sqlc.narg('user_id')::text IS NULL OR user_id = sqlc.narg('user_id'))
   )
   AND (
     sqlc.narg('search')::text IS NULL
-    OR username ILIKE '%' || sqlc.narg('search') || '%'
-    OR resource ILIKE '%' || sqlc.narg('search') || '%'
-    OR action ILIKE '%' || sqlc.narg('search') || '%'
+    OR username ILIKE '%' || replace(replace(replace(left(sqlc.narg('search')::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+    OR resource ILIKE '%' || replace(replace(replace(left(sqlc.narg('search')::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+    OR action ILIKE '%' || replace(replace(replace(left(sqlc.narg('search')::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
   )
   AND (sqlc.narg('start_date')::timestamptz IS NULL OR timestamp >= sqlc.narg('start_date'))
   AND (sqlc.narg('end_date')::timestamptz IS NULL OR timestamp <= sqlc.narg('end_date'));
@@ -77,8 +77,8 @@ WHERE (
   AND (sqlc.narg('node_id')::text IS NULL OR node_id = sqlc.narg('node_id'))
   AND (
     sqlc.narg('search')::text IS NULL
-    OR message ILIKE '%' || sqlc.narg('search') || '%'
-    OR source::text ILIKE '%' || sqlc.narg('search') || '%'
+    OR message ILIKE '%' || replace(replace(replace(left(sqlc.narg('search')::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+    OR source::text ILIKE '%' || replace(replace(replace(left(sqlc.narg('search')::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
   )
   AND (sqlc.narg('start_date')::timestamptz IS NULL OR timestamp >= sqlc.narg('start_date'))
   AND (sqlc.narg('end_date')::timestamptz IS NULL OR timestamp <= sqlc.narg('end_date'))
@@ -103,8 +103,8 @@ WHERE (
   AND (sqlc.narg('node_id')::text IS NULL OR node_id = sqlc.narg('node_id'))
   AND (
     sqlc.narg('search')::text IS NULL
-    OR message ILIKE '%' || sqlc.narg('search') || '%'
-    OR source::text ILIKE '%' || sqlc.narg('search') || '%'
+    OR message ILIKE '%' || replace(replace(replace(left(sqlc.narg('search')::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+    OR source::text ILIKE '%' || replace(replace(replace(left(sqlc.narg('search')::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
   )
   AND (sqlc.narg('start_date')::timestamptz IS NULL OR timestamp >= sqlc.narg('start_date'))
   AND (sqlc.narg('end_date')::timestamptz IS NULL OR timestamp <= sqlc.narg('end_date'));

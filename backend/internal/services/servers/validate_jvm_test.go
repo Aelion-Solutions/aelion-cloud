@@ -1,6 +1,9 @@
 package servers
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestValidateJvmArgs_AllowsRealWorldMinecraftFlags(t *testing.T) {
 	t.Parallel()
@@ -23,6 +26,11 @@ func TestValidateJvmArgs_AllowsRealWorldMinecraftFlags(t *testing.T) {
 		"-XX:SurvivorRatio=32",
 		"-XX:+PerfDisableSharedMem",
 		"-XX:MaxTenuringThreshold=1",
+		"-XX:ReservedCodeCacheSize=256M",
+		"-XX:InitialCodeCacheSize=64M",
+		"-XX:ParallelGCThreads=8",
+		"-XX:ConcGCThreads=4",
+		"-XX:CICompilerCount=4",
 		"-XX:+UseZGC",
 		"-XX:+ZGenerational",
 		"-Dusing.aikars.flags=https://mcflags.emc.gs",
@@ -74,6 +82,29 @@ func TestValidateJvmArg_BlocksDangerousFlags(t *testing.T) {
 		"-Dlibrary.jansi.name=evil.so",
 		"-Dorg.lwjgl.librarypath=/tmp/evil",
 		"-Dorg.apache.commons.logging.LogFactory=com.evil.Factory",
+		"-Dminecraft.api.env=custom",
+		"-Dminecraft.api.session.host=http://127.0.0.1:8080",
+		"-Dminecraft.api.auth.host=https://attacker.example",
+		"-Dmojang.auth.host=https://attacker.example",
+		"-Dlog4j2.formatMsgNoLookups=false",
+		"-Dlog4j2.formatMsgNoLookups=true",
+		"-Dorg.apache.logging.log4j.simplelog.StatusLogger.level=TRACE",
+		"-Dio.netty.maxDirectMemory=999999999999",
+		"-Dio.netty.eventLoopThreads=99999",
+		"-Dorg.sqlite.tmpdir=/tmp",
+		"-Djdk.internal.misc.Unsafe=true",
+		"-Dcustom.endpoint=http://169.254.169.254/latest/meta-data",
+		"-Dcustom.https=https://evil.example/payload",
+		"-XX:ReservedCodeCacheSize=100G",
+		"-XX:InitialCodeCacheSize=1G",
+		"-XX:NonNMethodCodeHeapSize=512M",
+		"-XX:G1HeapRegionSize=64M",
+		"-XX:ParallelGCThreads=99999",
+		"-XX:ParallelGCThreads=1k",
+		"-XX:ConcGCThreads=33",
+		"-XX:CICompilerCount=64",
+		"-XX:MaxGCPauseMillis=0",
+		"-XX:MaxGCPauseMillis=10001",
 		"-XX:+UseG1GC;id",
 		"-XX:+UseG1GC\n-Xmx16G",
 		"-XX:+UseG1GC\x00",
@@ -190,11 +221,25 @@ func TestValidateProcessEnvironment(t *testing.T) {
 		"PATH",
 		"COMSPEC",
 		"AELION_AERO_TOKEN",
+		"OPENSSL_CONF",
+		"OPENSSL_MODULES",
+		"OPENSSL_ENGINES",
+		"SSL_CERT_FILE",
+		"SSL_CERT_DIR",
+		"HTTP_PROXY",
+		"HTTPS_PROXY",
+		"ALL_PROXY",
+		"NO_PROXY",
+		"GLIBC_TUNABLES",
+		"HOSTALIASES",
 		"BAD=KEY",
 		"BAD\nKEY",
 	} {
 		if err := ValidateProcessEnvironment(map[string]string{badKey: "val"}); err == nil {
 			t.Errorf("ValidateProcessEnvironment allowed dangerous key %q", badKey)
 		}
+	}
+	if err := ValidateProcessEnvironment(map[string]string{"CUSTOM_BIG": strings.Repeat("a", 8192)}); err == nil {
+		t.Fatal("ValidateProcessEnvironment allowed 8192-byte env value")
 	}
 }

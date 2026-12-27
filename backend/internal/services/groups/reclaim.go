@@ -103,14 +103,14 @@ func decideCapacityDegradation(in capacityDegradationInput) capacityDegradationD
 	if in.ScalingEnabled && in.TotalMembers > 0 && in.HealthyCount == 0 {
 		return capacityDegradationDecision{
 			Action: "error",
-			Message: fmt.Sprintf("All group members stopped (0 healthy, %d assigned)",
+			Message: fmt.Sprintf("Capacity degraded: all group members stopped (0 healthy, %d assigned)",
 				in.TotalMembers),
 			SetErrorStatus: true,
 		}
 	}
 
 	if in.ReclaimFailed > 0 {
-		msg := fmt.Sprintf("%d stopped group server(s) could not be reclaimed", in.ReclaimFailed)
+		msg := fmt.Sprintf("Capacity degraded: %d stopped group server(s) could not be reclaimed", in.ReclaimFailed)
 		if in.HealthyCount < in.MinInstances || in.HealthyCount == 0 {
 			return capacityDegradationDecision{
 				Action:         "error",
@@ -127,7 +127,7 @@ func decideCapacityDegradation(in capacityDegradationInput) capacityDegradationD
 	if in.StaleRemaining > 0 && in.HealthyCount >= in.MinInstances {
 		return capacityDegradationDecision{
 			Action: "warning",
-			Message: fmt.Sprintf("%d stopped group server(s) pending cleanup",
+			Message: fmt.Sprintf("Capacity degraded: %d stopped group server(s) pending cleanup",
 				in.StaleRemaining),
 		}
 	}

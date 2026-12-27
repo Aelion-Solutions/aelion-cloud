@@ -322,6 +322,25 @@ func (q *Queries) GetNodeSecurityByNodeID(ctx context.Context, nodeID string) (N
 	return i, err
 }
 
+const isNodeRecentlyActive = `-- name: IsNodeRecentlyActive :one
+SELECT EXISTS(
+  SELECT 1 FROM nodes
+  WHERE id = $1 AND last_heartbeat IS NOT NULL AND last_heartbeat >= $2
+)::bool
+`
+
+type IsNodeRecentlyActiveParams struct {
+	ID            string
+	LastHeartbeat *time.Time
+}
+
+func (q *Queries) IsNodeRecentlyActive(ctx context.Context, arg IsNodeRecentlyActiveParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isNodeRecentlyActive, arg.ID, arg.LastHeartbeat)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listNodeConfigs = `-- name: ListNodeConfigs :many
 SELECT id, node_id, config, config_version, pushed_at, created_at, updated_at FROM node_config
 `
@@ -558,6 +577,31 @@ func (q *Queries) ListOverdueNodeSecurity(ctx context.Context, keyRotationDue *t
 	return items, nil
 }
 
+const listRecentlyActiveNodeIDs = `-- name: ListRecentlyActiveNodeIDs :many
+SELECT id FROM nodes
+WHERE last_heartbeat IS NOT NULL AND last_heartbeat >= $1
+`
+
+func (q *Queries) ListRecentlyActiveNodeIDs(ctx context.Context, lastHeartbeat *time.Time) ([]string, error) {
+	rows, err := q.db.Query(ctx, listRecentlyActiveNodeIDs, lastHeartbeat)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listServersBasicByIDs = `-- name: ListServersBasicByIDs :many
 SELECT id, name, status, port FROM servers WHERE id = ANY($1::text[])
 `
@@ -645,7 +689,7 @@ func (q *Queries) MigrateNodeSecurity(ctx context.Context, arg MigrateNodeSecuri
 	return err
 }
 
-const registerNodeSecurity = `-- name: RegisterNodeSecurity :exec
+const registerNodeSecurity = `-- name: RegisterNodeSecurity :execrows
 UPDATE node_security SET
   public_key          = $2,
   backend_public_key  = $3,
@@ -660,21 +704,24 @@ UPDATE node_security SET
   auth_failures       = 0,
   locked_until        = NULL
 WHERE node_id = $1
+  AND registration_token = $9::text
+  AND token_expires_at > NOW()
 `
 
 type RegisterNodeSecurityParams struct {
-	NodeID            string
-	PublicKey         *string
-	BackendPublicKey  *string
-	BackendPrivateKey *string
-	KeyFingerprint    *string
-	KeyCreatedAt      *time.Time
-	KeyRotationDue    *time.Time
-	LastAuthAt        *time.Time
+	NodeID                    string
+	PublicKey                 *string
+	BackendPublicKey          *string
+	BackendPrivateKey         *string
+	KeyFingerprint            *string
+	KeyCreatedAt              *time.Time
+	KeyRotationDue            *time.Time
+	LastAuthAt                *time.Time
+	ExpectedRegistrationToken string
 }
 
-func (q *Queries) RegisterNodeSecurity(ctx context.Context, arg RegisterNodeSecurityParams) error {
-	_, err := q.db.Exec(ctx, registerNodeSecurity,
+func (q *Queries) RegisterNodeSecurity(ctx context.Context, arg RegisterNodeSecurityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, registerNodeSecurity,
 		arg.NodeID,
 		arg.PublicKey,
 		arg.BackendPublicKey,
@@ -683,8 +730,12 @@ func (q *Queries) RegisterNodeSecurity(ctx context.Context, arg RegisterNodeSecu
 		arg.KeyCreatedAt,
 		arg.KeyRotationDue,
 		arg.LastAuthAt,
+		arg.ExpectedRegistrationToken,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const resetNodeSecurityAuth = `-- name: ResetNodeSecurityAuth :exec
