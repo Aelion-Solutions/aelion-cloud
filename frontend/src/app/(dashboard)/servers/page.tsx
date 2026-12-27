@@ -784,11 +784,11 @@ export default function ServersPage() {
                               />
                             </span>
                           )}
-                          <Tag tone="mono" className="ml-0.5 shrink-0 whitespace-nowrap">
+                          <Tag tone="neutral" className="ml-0.5 shrink-0 whitespace-nowrap tabular-nums">
                             {stats.running}/{stats.total} running
                           </Tag>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                        <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
                           <Users size={13} strokeWidth={1.5} aria-hidden="true" />
                           <span>{stats.totalPlayers} players</span>
                         </div>

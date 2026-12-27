@@ -33,10 +33,18 @@ describe('LayoutSidebar (Vantage Split-Horizon Deck)', () => {
     expect(within(primaryNav).getByRole('link', { name: 'Groups' })).toHaveAttribute('href', '/groups')
     expect(within(primaryNav).getByRole('link', { name: 'Templates' })).toHaveAttribute('href', '/templates')
 
-    // MobileDock holds strictly 4 pure navigation tabs (zero More tab)
+    // MobileDock holds strictly 4 pure navigation tabs (zero More tab, zero Sightline dash)
     const mobileDock = screen.getByRole('navigation', { name: 'Mobile navigation' })
     expect(mobileDock.querySelectorAll('a')).toHaveLength(4)
     expect(within(mobileDock).queryByRole('link', { name: 'More' })).not.toBeInTheDocument()
+    expect(mobileDock.querySelector('[data-slot="sightline"]')).toBeNull()
+    expect(primaryNav.querySelector('[data-slot="sightline"]')).toBeNull()
+
+    // Route stage wrapper carries top-level route segment key and .ae-route-stage animation class
+    const routeStage = document.querySelector('[data-slot="vantage-route-stage"]')
+    expect(routeStage).not.toBeNull()
+    expect(routeStage).toHaveAttribute('data-route-key', 'dashboard')
+    expect(routeStage?.className).toContain('ae-route-stage')
 
     // Opening MobileNavSheet surfaces secondary domains + recent servers
     fireEvent.click(screen.getByRole('button', { name: 'Toggle navigation menu' }))

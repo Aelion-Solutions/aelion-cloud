@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google'
+import { Barlow, IBM_Plex_Mono } from 'next/font/google'
 import '@/ui/tokens.css'
 import '@/ui/vantage.css'
 import './globals.css'
@@ -7,17 +7,17 @@ import { Providers } from '@/components/providers'
 import { UIErrorBoundary } from '@/components/ui-error-boundary'
 import { PRODUCT_NAME_SHORT, PRODUCT_DESCRIPTION } from '@aelion/shared'
 
-const ibmPlexSans = IBM_Plex_Sans({
+const barlow = Barlow({
   subsets: ['latin'],
-  weight: ['400', '500', '600'],
-  variable: '--font-ae-sans',
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-barlow',
   display: 'swap',
 })
 
 const ibmPlexMono = IBM_Plex_Mono({
   subsets: ['latin'],
   weight: ['400', '500', '600'],
-  variable: '--font-ae-mono',
+  variable: '--font-ibm-plex-mono',
   display: 'swap',
 })
 
@@ -52,7 +52,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${ibmPlexSans.variable} ${ibmPlexMono.variable}`}
+      className={`${barlow.variable} ${ibmPlexMono.variable}`}
       suppressHydrationWarning
     >
       <body className="font-sans antialiased">

@@ -435,7 +435,7 @@ export function FleetMetricsPanel({ enabled = true, className }: FleetMetricsPan
                 tick={{
                   fontSize: 11,
                   fill: 'var(--ae-text-muted)',
-                  fontFamily: 'var(--ae-font-mono)',
+                  fontFamily: 'var(--ae-font-sans)',
                 }}
                 tickLine={false}
                 axisLine={{ stroke: 'var(--ae-border-subtle)' }}
@@ -447,7 +447,7 @@ export function FleetMetricsPanel({ enabled = true, className }: FleetMetricsPan
                 tick={{
                   fontSize: 11,
                   fill: 'var(--ae-text-muted)',
-                  fontFamily: 'var(--ae-font-mono)',
+                  fontFamily: 'var(--ae-font-sans)',
                 }}
                 tickLine={false}
                 axisLine={false}

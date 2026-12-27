@@ -85,13 +85,15 @@ describe('@/ui data components', () => {
     expect(screen.getByTestId('custom-chart')).toHaveTextContent('1 pt')
   })
 
-  it('renders AllocationLedger with neutral graphite bars and binary GiB tabular figures', () => {
+  it('renders AllocationLedger with semantic utilization bars and tabular binary GiB figures', () => {
     render(
       <AllocationLedger
         title="Capacity"
         items={[
           { id: 'ram', label: 'Memory allocated', percent: 42.9, detail: '36.0 / 84.0 GiB' },
-          { id: 'disk', label: 'Disk allocated', percent: 91.5, detail: '598.4 / 654.0 GiB', tone: 'warn' },
+          { id: 'disk-warn', label: 'Disk allocated', percent: 77.8, detail: '508.8 / 654.0 GiB' },
+          { id: 'disk-crit', label: 'Host disk', percent: 91.5, detail: '598.4 / 654.0 GiB' },
+          { id: 'override', label: 'Custom neutral', percent: 25, detail: '1 of 4', tone: 'neutral' },
         ]}
         headerAction={<span>Live</span>}
       />,
@@ -101,8 +103,10 @@ describe('@/ui data components', () => {
     expect(screen.getByText('42.9%')).toBeInTheDocument()
     expect(screen.getByText('36.0 / 84.0 GiB')).toBeInTheDocument()
     const meters = document.querySelectorAll('[data-slot="progress-meter"]')
-    expect(meters[0]).toHaveAttribute('data-tone', 'neutral')
+    expect(meters[0]).toHaveAttribute('data-tone', 'live')
     expect(meters[1]).toHaveAttribute('data-tone', 'warn')
+    expect(meters[2]).toHaveAttribute('data-tone', 'fault')
+    expect(meters[3]).toHaveAttribute('data-tone', 'neutral')
   })
 
   it('renders LedgerTable with inset status-lines, degraded Fault/Drain labels, mobile card fallback, and empty state', () => {

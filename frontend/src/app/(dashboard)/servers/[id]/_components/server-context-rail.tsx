@@ -88,7 +88,6 @@ export function ServerContextRail({
           label: srv.name,
           href: `/servers/${srv.id}`,
           active: srv.id === serverId,
-          mono: true,
           status: visual.railStatus,
           degradedLabel: visual.degradedLabel,
           meta: `${srv.currentPlayers ?? 0}/${srv.maxPlayers ?? 20}`,
@@ -117,12 +116,12 @@ export function ServerContextRail({
                 {proxyInfo.parentId ? (
                   <Link
                     href={`/servers/${proxyInfo.parentId}`}
-                    className="truncate font-mono font-medium text-[var(--ae-text-primary)] hover:text-[var(--ae-accent)]"
+                    className="truncate font-medium text-[var(--ae-text-primary)] hover:text-[var(--ae-accent)]"
                   >
                     {proxyInfo.parentName}
                   </Link>
                 ) : (
-                  <span className="truncate font-mono font-medium text-[var(--ae-text-primary)]">
+                  <span className="truncate font-medium text-[var(--ae-text-primary)]">
                     {proxyInfo.parentName}
                   </span>
                 )}
@@ -154,7 +153,7 @@ export function ServerContextRail({
           <dl className="space-y-1.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-2.5 text-[0.75rem]">
             <div className="flex items-baseline justify-between gap-2">
               <dt className="text-[var(--ae-text-muted)]">Host node</dt>
-              <dd className="truncate font-mono text-[var(--ae-text-primary)]">
+              <dd className="truncate text-[var(--ae-text-primary)]">
                 {nodeId ? (
                   <Link href={`/nodes/${nodeId}`} className="hover:text-[var(--ae-accent)]">
                     {nodeName || nodeId}
@@ -166,20 +165,20 @@ export function ServerContextRail({
             </div>
             <div className="flex items-baseline justify-between gap-2">
               <dt className="text-[var(--ae-text-muted)]">Runtime</dt>
-              <dd className="truncate font-mono text-[var(--ae-text-primary)]">
+              <dd className="truncate text-[var(--ae-text-primary)]">
                 {runtimeLabel || '—'}
               </dd>
             </div>
             <div className="flex items-baseline justify-between gap-2">
               <dt className="text-[var(--ae-text-muted)]">Uptime</dt>
-              <dd className="font-mono tabular-nums text-[var(--ae-text-primary)]">
+              <dd className="tabular-nums text-[var(--ae-text-primary)]">
                 {uptimeLabel}
               </dd>
             </div>
             {templateName ? (
               <div className="flex items-baseline justify-between gap-2">
                 <dt className="text-[var(--ae-text-muted)]">Template</dt>
-                <dd className="truncate font-mono text-[var(--ae-text-primary)]">
+                <dd className="truncate text-[var(--ae-text-primary)]">
                   {templateName}
                 </dd>
               </div>

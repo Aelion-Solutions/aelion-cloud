@@ -109,10 +109,34 @@ describe('SystemHealthIndicator and Connection components', () => {
           },
         })
       }
+      if (url === '/api/players') {
+        return Promise.resolve({
+          data: {
+            data: {
+              total: 2,
+              players: [
+                { uuid: 'p1', name: 'Alex' },
+                { uuid: 'p2', name: 'Steve' },
+              ],
+            },
+          },
+        })
+      }
+      if (url === '/api/nodes') {
+        return Promise.resolve({
+          data: { data: [{ id: 'n1', isConnected: true }] },
+        })
+      }
       return Promise.resolve({ data: { data: [] } })
     })
     const okView = renderWithProviders(<SystemHealthIndicator />)
-    expect(await screen.findByTitle('System Healthy')).toBeInTheDocument()
+    const healthyBtn = await screen.findByTitle('System Healthy')
+    expect(healthyBtn).toBeInTheDocument()
+    await waitFor(() => {
+      expect(healthyBtn.textContent).toContain('1/1')
+      expect(healthyBtn.textContent).toContain('2')
+    })
+    expect(healthyBtn.querySelector('[data-slot="status-mark"]')).toBeNull()
     okView.unmount()
 
     // Admin with public IP + statusIssues + crashed server + error group

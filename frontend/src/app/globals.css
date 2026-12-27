@@ -32,7 +32,7 @@
   --color-ae-active: var(--ae-status-active);
   --color-ae-active-soft: var(--ae-status-active-soft);
 
-  /* Typography — IBM Plex Sans + IBM Plex Mono */
+  /* Typography — Barlow + IBM Plex Mono */
   --font-sans: var(--ae-font-sans);
   --font-mono: var(--ae-font-mono);
 }
@@ -96,6 +96,8 @@
   }
 
   html {
+    --font-ae-sans: var(--font-barlow);
+    --font-ae-mono: var(--font-ibm-plex-mono);
     font-family: var(--ae-font-sans);
   }
 

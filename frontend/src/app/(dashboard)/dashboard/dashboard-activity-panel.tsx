@@ -95,7 +95,7 @@ export function DashboardActivityPanel({
                   <span className="min-w-0 truncate text-[var(--ae-text-primary)]">
                     {formatAuditMessage(log)}
                   </span>
-                  <span className="shrink-0 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                  <span className="shrink-0 text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
                     {formatRelativeTime(log.createdAt ?? log.timestamp)}
                   </span>
                 </li>
@@ -137,16 +137,16 @@ export function DashboardActivityPanel({
           ) : (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-[var(--ae-text-muted)]">
-                <span className="font-mono tabular-nums">
+                <span className="tabular-nums">
                   <span className="font-medium text-[var(--ae-text-primary)]">{runningCount}</span>{' '}
                   running
                 </span>
-                <span className="font-mono tabular-nums">
+                <span className="tabular-nums">
                   <span className="font-medium text-[var(--ae-text-primary)]">{queuedCount}</span>{' '}
                   queued
                 </span>
                 {failedCount > 0 ? (
-                  <span className="font-mono tabular-nums text-[var(--ae-status-fault)]">
+                  <span className="tabular-nums text-[var(--ae-status-fault)]">
                     {failedCount} failed
                   </span>
                 ) : null}
@@ -186,7 +186,7 @@ export function DashboardActivityPanel({
                         />
                       )}
                       <span className="min-w-0 flex-1 truncate">{jobTypeToJSON(job.type)}</span>
-                      <span className="font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                      <span className="text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
                         {job.progress}%
                       </span>
                     </li>
@@ -201,7 +201,7 @@ export function DashboardActivityPanel({
                         label={`${jobTypeToJSON(job.type)} failed`}
                         className="min-w-0 truncate"
                       />
-                      <span className="shrink-0 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
+                      <span className="shrink-0 text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
                         {formatRelativeTime(job.completedAt || job.createdAt)}
                       </span>
                     </li>

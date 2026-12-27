@@ -132,7 +132,7 @@ export function LedgerTable<T>({
                         colIdx === 0 ? 'relative pl-6 pr-3' : 'px-3',
                         colIdx === columns.length - 1 ? 'pr-4' : undefined,
                         col.align === 'right' ? 'text-right' : 'text-left',
-                        col.numeric ? 'font-mono tabular-nums' : undefined,
+                        col.numeric ? 'tabular-nums' : undefined,
                         col.className,
                       )}
                     >
@@ -148,7 +148,7 @@ export function LedgerTable<T>({
                           <span>{col.render(row)}</span>
                           <span
                             className={cn(
-                              'font-mono text-[0.75rem] font-medium',
+                              'text-[0.75rem] font-medium',
                               (status && DEGRADED_TEXT_CLASS[status]) ??
                                 'text-[var(--ae-text-secondary)]',
                             )}
@@ -256,7 +256,7 @@ export function LedgerTable<T>({
                     <dd
                       className={cn(
                         'truncate text-[var(--ae-text-primary)]',
-                        col.numeric ? 'font-mono tabular-nums' : undefined,
+                        col.numeric ? 'tabular-nums' : undefined,
                       )}
                     >
                       {col.render(row)}

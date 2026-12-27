@@ -72,7 +72,7 @@ describe('@/ui feedback components', () => {
     expect(screen.getByRole('status')).toHaveAttribute('data-tone', 'active')
   })
 
-  it('renders ProgressMeter with neutral graphite default, clamped bounds, and semantic tones without gradients', () => {
+  it('renders ProgressMeter with semantic tones, tabular Barlow typography, and clamped bounds without gradients', () => {
     const { rerender } = render(
       <ProgressMeter
         label="Memory allocated"
@@ -87,10 +87,18 @@ describe('@/ui feedback components', () => {
     expect(bar).toHaveAttribute('aria-valuenow', '42.9')
     expect(document.querySelector('[data-slot="progress-meter"]')).toHaveAttribute('data-tone', 'neutral')
     expect(bar.innerHTML).not.toContain('gradient')
+    expect(screen.getByText('42.9%').className).not.toContain('font-mono')
+    expect(screen.getByText('36.0 / 84.0 GiB').className).not.toContain('font-mono')
+
+    // Semantic warn & fault tones apply matching fill and value ink
+    rerender(<ProgressMeter label="Disk" value={77.8} max={100} valueLabel="77.8%" tone="warn" />)
+    expect(document.querySelector('[data-slot="progress-meter"]')).toHaveAttribute('data-tone', 'warn')
+    expect(screen.getByText('77.8%').className).toContain('--ae-status-warn')
 
     // Clamps out-of-bounds values cleanly
-    rerender(<ProgressMeter label="Over" value={150} max={100} tone="fault" size="sm" />)
+    rerender(<ProgressMeter label="Over" value={150} max={100} valueLabel="100.0%" tone="fault" size="sm" />)
     expect(screen.getByRole('progressbar', { name: 'Over' })).toHaveAttribute('aria-valuenow', '100')
+    expect(screen.getByText('100.0%').className).toContain('--ae-status-fault')
   })
 
   it('renders SkeletonBlock across radius variants', () => {

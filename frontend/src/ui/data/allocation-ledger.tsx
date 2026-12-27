@@ -8,7 +8,7 @@ export interface AllocationLedgerItem {
   percent: number
   /** Tabular binary IEC readout such as `36.0 / 84.0 GiB` or `2 of 2`. */
   detail: string
-  /** Defaults to neutral graphite to preserve <2% Iris quarantine. */
+  /** Semantic status tone; defaults to utilization thresholds (<70% live, 70-89% warn, >=90% fault). */
   tone?: ProgressMeterTone
 }
 
@@ -18,8 +18,14 @@ export interface AllocationLedgerProps extends React.HTMLAttributes<HTMLElement>
   headerAction?: React.ReactNode
 }
 
+function resolveUtilizationTone(percent: number): ProgressMeterTone {
+  if (percent >= 90) return 'fault'
+  if (percent >= 70) return 'warn'
+  return 'live'
+}
+
 /**
- * Right-hand capacity ledger with neutral graphite progress bars and binary GiB/MiB tabular figures.
+ * Right-hand capacity ledger with semantic Vantage status progress bars and tabular binary GiB/MiB figures.
  */
 export function AllocationLedger({
   title = 'Capacity',
@@ -56,7 +62,7 @@ export function AllocationLedger({
               max={100}
               valueLabel={`${safePercent.toFixed(1)}%`}
               detail={item.detail}
-              tone={item.tone ?? 'neutral'}
+              tone={item.tone ?? resolveUtilizationTone(safePercent)}
               size="md"
             />
           )

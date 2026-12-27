@@ -310,9 +310,12 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
     </DropdownMenu>
   )
 
+  const routeKey = pathname.split('/')[1] || 'dashboard'
+
   return (
     <TooltipProvider>
       <VantageDeck
+        routeKey={routeKey}
         horizonBar={
           <HorizonBar
             brand={brandNode}

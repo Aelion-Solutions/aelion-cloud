@@ -46,8 +46,8 @@ vi.mock('next/navigation', () => ({
 }))
 
 vi.mock('next/font/google', () => ({
-  IBM_Plex_Sans: () => ({ variable: '--font-ae-sans' }),
-  IBM_Plex_Mono: () => ({ variable: '--font-ae-mono' }),
+  Barlow: () => ({ variable: '--font-barlow' }),
+  IBM_Plex_Mono: () => ({ variable: '--font-ibm-plex-mono' }),
 }))
 
 vi.mock('@/lib/api', () => ({
@@ -304,7 +304,7 @@ describe('Root routes, NotFound, RootLayout, LegacyNodeDetailRedirect, and Dashb
     const tree = RootLayout({ children: <span>App Child</span> })
     expect(tree.type).toBe('html')
     expect(tree.props.lang).toBe('en')
-    expect(tree.props.className).toBe('--font-ae-sans --font-ae-mono')
+    expect(tree.props.className).toBe('--font-barlow --font-ibm-plex-mono')
   })
 
   it('DashboardLayout enforces setup, auth redirect, 2FA setup redirect, and renders shell when ready', async () => {

@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { Menu, Search, Settings, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Keycap } from '../primitives/keycap'
-import { Sightline } from '../primitives/sightline'
 
 export interface HorizonNavItem {
   id: string
@@ -33,9 +32,12 @@ export interface HorizonBarProps {
   className?: string
 }
 
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? React.useLayoutEffect : React.useEffect
+
 /**
  * 52px translucent desktop flight-deck bezel + 56px mobile header bar.
- * - Recessed segmented domain switcher with hover-expanding Sightline
+ * - Recessed segmented domain switcher with GPU-composited sliding active pill
  * - Compact [⌕ ⌘K] trigger keeping desktop min width <= 860px (zero overflow at 1024px)
  * - 44x44px hit targets on mobile (<1024px)
  */
@@ -57,6 +59,92 @@ export function HorizonBar({
   mobileActionsSlot,
   className,
 }: HorizonBarProps) {
+  const navRef = React.useRef<HTMLElement>(null)
+  const pillRef = React.useRef<HTMLSpanElement>(null)
+  const itemRefs = React.useRef<Map<string, HTMLAnchorElement>>(new Map())
+  const hasMeasuredRef = React.useRef(false)
+  const lastMetricsRef = React.useRef<{ left: number; width: number } | null>(null)
+
+  const activeId = items.find((item) => item.active)?.id ?? null
+
+  const syncPill = React.useCallback(
+    (animate: boolean) => {
+      const navEl = navRef.current
+      const pillEl = pillRef.current
+      if (!navEl || !pillEl) return
+
+      const activeEl = activeId ? itemRefs.current.get(activeId) : null
+      if (!activeEl || activeEl.offsetWidth <= 0) {
+        pillEl.dataset.ready = 'false'
+        pillEl.dataset.animate = 'false'
+        navEl.dataset.pillReady = 'false'
+        lastMetricsRef.current = null
+        if (!activeId) {
+          hasMeasuredRef.current = false
+        }
+        return
+      }
+
+      const nextLeft = activeEl.offsetLeft
+      const nextWidth = activeEl.offsetWidth
+      const prev = lastMetricsRef.current
+
+      // Skip no-op resize/font-load passes so an in-flight glide transition is never cancelled.
+      if (
+        !animate
+        && prev !== null
+        && prev.left === nextLeft
+        && prev.width === nextWidth
+        && pillEl.dataset.ready === 'true'
+      ) {
+        return
+      }
+
+      const shouldAnimate = animate && hasMeasuredRef.current
+      pillEl.dataset.animate = shouldAnimate ? 'true' : 'false'
+      pillEl.style.width = `${nextWidth}px`
+      pillEl.style.transform = `translate3d(${nextLeft}px, 0, 0)`
+      pillEl.dataset.ready = 'true'
+      navEl.dataset.pillReady = 'true'
+      hasMeasuredRef.current = true
+      lastMetricsRef.current = { left: nextLeft, width: nextWidth }
+    },
+    [activeId],
+  )
+
+  const syncPillRef = React.useRef(syncPill)
+  useIsomorphicLayoutEffect(() => {
+    syncPillRef.current = syncPill
+    syncPill(true)
+  }, [syncPill, items, activeId])
+
+  useIsomorphicLayoutEffect(() => {
+    const navEl = navRef.current
+    if (!navEl) return
+
+    let observer: ResizeObserver | undefined
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => {
+        syncPillRef.current(false)
+      })
+      observer.observe(navEl)
+    }
+
+    let cancelled = false
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) {
+          syncPillRef.current(false)
+        }
+      })
+    }
+
+    return () => {
+      cancelled = true
+      observer?.disconnect()
+    }
+  }, [])
+
   return (
     <header
       data-slot="horizon-bar"
@@ -72,29 +160,41 @@ export function HorizonBar({
 
           {items.length > 0 ? (
             <nav
+              ref={navRef}
               aria-label="Primary navigation"
-              className="inline-flex items-center gap-0.5 rounded-[var(--ae-radius-seg)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-[3px]"
+              data-pill-ready="false"
+              className="group/nav relative inline-flex items-center gap-0.5 rounded-[var(--ae-radius-seg)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-[3px]"
             >
+              <span
+                ref={pillRef}
+                data-slot="horizon-pill"
+                data-ready="false"
+                data-animate="false"
+                aria-hidden="true"
+                className="ae-horizon-pill border border-[var(--ae-border-control)] bg-[var(--ae-bg-surface)] dark:bg-[var(--ae-bg-elevated)]"
+              />
               {items.map((item) => (
                 <Link
                   key={item.id}
+                  ref={(node) => {
+                    if (node) {
+                      itemRefs.current.set(item.id, node)
+                    } else {
+                      itemRefs.current.delete(item.id)
+                    }
+                  }}
                   href={item.href}
                   aria-current={item.active ? 'page' : undefined}
                   onClick={(event) => onNavigate?.(event, item.href)}
                   className={cn(
-                    'ae-sightline-host relative inline-flex h-[30px] items-center justify-center rounded-[var(--ae-radius-sm)] px-2.5 text-[0.8125rem] font-medium whitespace-nowrap xl:px-3',
-                    'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
+                    'relative z-10 inline-flex h-[30px] items-center justify-center rounded-[var(--ae-radius-sm)] border border-transparent px-2.5 text-[0.8125rem] font-medium whitespace-nowrap xl:px-3',
+                    'transition-[background-color,color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
                     item.active
-                      ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
+                      ? 'border-[var(--ae-border-control)] bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs dark:bg-[var(--ae-bg-elevated)] group-data-[pill-ready=true]/nav:border-transparent group-data-[pill-ready=true]/nav:bg-transparent group-data-[pill-ready=true]/nav:shadow-none dark:group-data-[pill-ready=true]/nav:bg-transparent'
                       : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
                   )}
                 >
                   <span>{item.label}</span>
-                  {item.active ? (
-                    <span className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center">
-                      <Sightline orientation="horizontal" tone="accent" />
-                    </span>
-                  ) : null}
                 </Link>
               ))}
             </nav>
@@ -131,19 +231,14 @@ export function HorizonBar({
               onClick={(event) => onNavigate?.(event, adminHref)}
               title="Administration"
               className={cn(
-                'ae-sightline-host relative inline-flex h-8 w-8 items-center justify-center rounded-[var(--ae-radius-sm)] border',
+                'relative inline-flex h-8 w-8 items-center justify-center rounded-[var(--ae-radius-sm)] border',
                 'transition-[background-color,color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
                 adminActive
-                  ? 'border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)]'
+                  ? 'border-[var(--ae-border-control)] bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs dark:bg-[var(--ae-bg-elevated)]'
                   : 'border-transparent text-[var(--ae-text-secondary)] hover:bg-[var(--ae-bg-elevated)] hover:text-[var(--ae-text-primary)]',
               )}
             >
               <Settings size={16} strokeWidth={1.5} aria-hidden="true" />
-              {adminActive ? (
-                <span className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center">
-                  <Sightline orientation="horizontal" tone="accent" />
-                </span>
-              ) : null}
             </Link>
           ) : null}
 
