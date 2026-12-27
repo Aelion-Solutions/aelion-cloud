@@ -1,10 +1,12 @@
 'use client'
 
 import axios from 'axios'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useState, useEffect, createContext, useContext } from 'react'
+import { Code, ConnectError } from '@connectrpc/connect'
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
+import { useState, useEffect, useMemo, createContext, useContext } from 'react'
 import { ThemeProvider } from 'next-themes'
 import { InlineToast, TooltipProvider } from '@/ui'
+import { disconnectRpc } from '@/lib/rpc'
 import { useAuthStore } from '@/stores/auth'
 import { useRuntimeSettingsStore } from '@/stores/runtime-settings'
 import { useConnectionStore } from '@/stores/connection'
@@ -27,6 +29,7 @@ export function useAuthReady() {
 }
 
 function AuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient()
   const [isReady, setIsReady] = useState(false)
   const isHydrated = useAuthStore((state) => state.isHydrated)
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
@@ -36,6 +39,21 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
   const refetchSettings = useRuntimeSettingsStore((state) => state.refetch)
   const settingsBackendOnline = useRuntimeSettingsStore((state) => state.backendOnline)
   const connectionStatus = useConnectionStore((state) => state.status)
+
+  useEffect(() => {
+    const unsubscribe = useAuthStore.subscribe((state, prevState) => {
+      const loggedOut = prevState.isAuthenticated && !state.isAuthenticated
+      const userSwitched =
+        Boolean(prevState.user?.id) &&
+        Boolean(state.user?.id) &&
+        prevState.user?.id !== state.user?.id
+      if (loggedOut || userSwitched) {
+        disconnectRpc()
+        queryClient.clear()
+      }
+    })
+    return unsubscribe
+  }, [queryClient])
 
   useEffect(() => {
     void initializeSettings()
@@ -78,12 +96,25 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
     void refetchSettings()
   }, [settingsBackendOnline, connectionStatus, refetchSettings])
 
+  const authContextValue = useMemo(() => ({ isReady }), [isReady])
+
   return (
-    <AuthContext.Provider value={{ isReady }}>
+    <AuthContext.Provider value={authContextValue}>
       {children}
     </AuthContext.Provider>
   )
 }
+
+const NON_RETRYABLE_CONNECT_CODES = new Set<Code>([
+  Code.Canceled,
+  Code.InvalidArgument,
+  Code.NotFound,
+  Code.AlreadyExists,
+  Code.PermissionDenied,
+  Code.FailedPrecondition,
+  Code.Unimplemented,
+  Code.Unauthenticated,
+])
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
@@ -94,6 +125,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
             staleTime: 60 * 1000,
             refetchOnWindowFocus: false,
             retry: (failureCount, error: unknown) => {
+              if (error instanceof ConnectError) {
+                return !NON_RETRYABLE_CONNECT_CODES.has(error.code) && failureCount < 2
+              }
+
               if (!axios.isAxiosError(error)) {
                 return failureCount < 2
               }

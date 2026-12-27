@@ -419,7 +419,7 @@ export function NodeCard({
                     </span>
                     <div className="flex shrink-0 items-center gap-2 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
                       <span>
-                        {server.onlinePlayers}/{server.maxPlayers}
+                        {server.currentPlayers ?? server.onlinePlayers ?? 0}/{server.maxPlayers}
                       </span>
                       <ExternalLink
                         size={12}

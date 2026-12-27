@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { buildApiUrl } from '@/lib/api-url'
 import { cn } from '@/lib/utils'
 
 export type PlayerHeadSize = 'xs' | 'sm' | 'md' | 'lg'
@@ -125,7 +126,9 @@ export function PlayerHead({
   const normalizedUsername = normalizedUuid ? null : normalizePlayerUsername(username)
   const identifier = normalizedUuid ?? normalizedUsername
   const fallbackSrc = React.useMemo(() => getFallbackPlayerHeadDataUri(uuid), [uuid])
-  const proxySrc = identifier ? `/api/players/${encodeURIComponent(identifier)}/avatar?size=${px}` : null
+  const proxySrc = identifier
+    ? buildApiUrl(`/api/players/${encodeURIComponent(identifier)}/avatar?size=${px}`)
+    : null
 
   const [failedSrc, setFailedSrc] = React.useState<string | null>(null)
   const useFallback = !proxySrc || failedSrc === proxySrc

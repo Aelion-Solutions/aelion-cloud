@@ -51,16 +51,55 @@ export function MobileNavSheet({
   closeOverlayLabel = 'Close navigation menu',
   closeMenuLabel = 'Close menu',
 }: MobileNavSheetProps) {
+  const dialogRef = React.useRef<HTMLDivElement>(null)
+  const previouslyFocusedRef = React.useRef<HTMLElement | null>(null)
+
   React.useEffect(() => {
     if (!open) return
+
+    previouslyFocusedRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
+    const focusTimer = requestAnimationFrame(() => {
+      const dialog = dialogRef.current
+      if (!dialog) return
+      const firstFocusable = dialog.querySelector<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )
+      ;(firstFocusable ?? dialog).focus()
+    })
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose()
+        return
+      }
+      if (event.key === 'Tab' && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        )
+        if (focusables.length === 0) return
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault()
+          first.focus()
+        }
       }
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => {
+      cancelAnimationFrame(focusTimer)
       document.removeEventListener('keydown', handleKeyDown)
+      document.body.style.overflow = previousOverflow
+      previouslyFocusedRef.current?.focus()
     }
   }, [open, onClose])
 
@@ -70,15 +109,20 @@ export function MobileNavSheet({
     <div data-slot="mobile-nav-sheet" className="fixed inset-0 z-40 lg:hidden">
       <button
         type="button"
+        tabIndex={-1}
         aria-label={closeOverlayLabel}
         onClick={onClose}
         className="fixed inset-0 border-0 bg-black/50 p-0 cursor-default"
       />
 
-      <aside
+      <div
+        ref={dialogRef}
         id={id}
+        role="dialog"
+        aria-modal="true"
         aria-label={secondaryNavLabel}
-        className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col border-r border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] text-[var(--ae-text-primary)] shadow-xl"
+        tabIndex={-1}
+        className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col border-r border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] text-[var(--ae-text-primary)] shadow-xl outline-none"
       >
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--ae-border-subtle)] px-4">
           <div className="min-w-0 truncate text-[0.9375rem] font-medium">{title}</div>
@@ -157,7 +201,7 @@ export function MobileNavSheet({
         {footer ? (
           <div className="shrink-0 border-t border-[var(--ae-border-subtle)] p-3">{footer}</div>
         ) : null}
-      </aside>
+      </div>
     </div>
   )
 }

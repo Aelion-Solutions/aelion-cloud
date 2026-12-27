@@ -50,6 +50,49 @@ const LEVEL_COLOR: Record<ConsoleLogLevel, string> = {
   default: 'text-[var(--ae-console-text)]',
 }
 
+const ConsoleViewportRow = React.memo(function ConsoleViewportRow({
+  line,
+  showTimestamps,
+  wrapLines,
+}: {
+  line: ConsoleLogLine
+  showTimestamps: boolean
+  wrapLines: boolean
+}) {
+  const level = line.level ?? 'default'
+  const levelLabel = LEVEL_LABEL[level]
+  return (
+    <li
+      className={cn(
+        'flex items-start gap-2.5',
+        wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
+      )}
+    >
+      {showTimestamps && line.timestamp ? (
+        <span className="shrink-0 select-none text-[var(--ae-console-ts)]">{line.timestamp}</span>
+      ) : null}
+
+      {levelLabel ? (
+        <span className={cn('w-10 shrink-0 font-medium select-none', LEVEL_COLOR[level])}>
+          {levelLabel}
+        </span>
+      ) : null}
+
+      <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-[var(--ae-console-text)]">
+        {line.playerName ? (
+          <PlayerHead
+            uuid={line.playerUuid}
+            username={line.playerName}
+            size="xs"
+            className="shrink-0"
+          />
+        ) : null}
+        <span className="min-w-0">{line.message}</span>
+      </span>
+    </li>
+  )
+})
+
 /**
  * Live Console Instrument viewport.
  * Uses Chalk Slate in Light Mode and Obsidian (#0D0E12) in Dark Mode, with optional
@@ -73,11 +116,12 @@ export function ConsoleViewport({
   ...props
 }: ConsoleViewportProps) {
   const scrollRef = React.useRef<HTMLDivElement>(null)
+  const lastLineId = lines.length > 0 ? lines[lines.length - 1]?.id : null
 
   React.useEffect(() => {
     if (!autoScroll || !scrollRef.current) return
     scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-  }, [lines.length, autoScroll])
+  }, [lines, lines.length, lastLineId, autoScroll])
 
   const isDegraded = connectionState !== 'connected'
   const noticeTone = connectionState === 'error' ? 'fault' : 'warn'
@@ -132,45 +176,14 @@ export function ConsoleViewport({
           <p className="py-6 text-[var(--ae-console-ts)]">{emptyMessage}</p>
         ) : (
           <ol className="space-y-0.5">
-            {lines.map((line) => {
-              const level = line.level ?? 'default'
-              const levelLabel = LEVEL_LABEL[level]
-              return (
-                <li
-                  key={line.id}
-                  className={cn(
-                    'flex items-start gap-2.5',
-                    wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
-                  )}
-                >
-                  {showTimestamps && line.timestamp ? (
-                    <span className="shrink-0 select-none text-[var(--ae-console-ts)]">
-                      {line.timestamp}
-                    </span>
-                  ) : null}
-
-                  {levelLabel ? (
-                    <span
-                      className={cn('w-10 shrink-0 font-medium select-none', LEVEL_COLOR[level])}
-                    >
-                      {levelLabel}
-                    </span>
-                  ) : null}
-
-                  <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-[var(--ae-console-text)]">
-                    {line.playerName ? (
-                      <PlayerHead
-                        uuid={line.playerUuid}
-                        username={line.playerName}
-                        size="xs"
-                        className="shrink-0"
-                      />
-                    ) : null}
-                    <span className="min-w-0">{line.message}</span>
-                  </span>
-                </li>
-              )
-            })}
+            {lines.map((line) => (
+              <ConsoleViewportRow
+                key={line.id}
+                line={line}
+                showTimestamps={showTimestamps}
+                wrapLines={wrapLines}
+              />
+            ))}
           </ol>
         )}
       </div>

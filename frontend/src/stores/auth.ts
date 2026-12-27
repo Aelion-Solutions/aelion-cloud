@@ -127,26 +127,12 @@ export const useAuthStore = create<AuthState>()(
 
       logout: async () => {
         const { accessToken, stopTokenRefreshTimer } = get()
-        
-        stopTokenRefreshTimer()
-        
-        try {
-          const csrfToken = await getCsrfToken()
-          await fetch(buildApiUrl('/api/auth/logout'), {
-            method: 'POST',
-            headers: mergeDebugHeaders({
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${accessToken}`,
-              'X-CSRF-Token': csrfToken,
-            }, 'auth-store-logout'),
-            credentials: 'include', // Include httpOnly cookie
-          })
-        } catch {
-          // Ignore logout errors
-        }
 
+        stopTokenRefreshTimer()
         clearCsrfTokenCache()
 
+        // Clear local auth state & persisted storage synchronously before any async
+        // network call or page navigation so a redirect cannot abort storage cleanup.
         set({
           user: null,
           accessToken: null,
@@ -156,6 +142,25 @@ export const useAuthStore = create<AuthState>()(
           isAuthenticated: false,
           requiresTwoFactorSetup: false,
         })
+
+        try {
+          const csrfToken = await getCsrfToken()
+          const headers: Record<string, string> = {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': csrfToken,
+          }
+          if (accessToken) {
+            headers.Authorization = `Bearer ${accessToken}`
+          }
+          await fetch(buildApiUrl('/api/auth/logout'), {
+            method: 'POST',
+            headers: mergeDebugHeaders(headers, 'auth-store-logout'),
+            credentials: 'include', // Include httpOnly cookie
+            keepalive: true,
+          })
+        } catch {
+          // Ignore logout errors
+        }
       },
 
       setTokens: (accessToken, expiresAt) => {
@@ -247,9 +252,11 @@ export const useAuthStore = create<AuthState>()(
         })()
 
         set({ isRefreshing: true, _refreshPromise: promise })
-        const result = await promise
-        set({ isRefreshing: false, _refreshPromise: null })
-        return result
+        try {
+          return await promise
+        } finally {
+          set({ isRefreshing: false, _refreshPromise: null })
+        }
       },
 
       startTokenRefreshTimer: () => {
@@ -277,12 +284,13 @@ export const useAuthStore = create<AuthState>()(
           return
         }
         
-        // Schedule refresh
+        // Schedule refresh (clamp to 32-bit signed int max to avoid immediate timer overflow)
+        const clampedDelay = Math.min(delay, 2_147_483_647)
         const timerId = setTimeout(() => {
           if (get().isAuthenticated) {
             void get().refreshAccessToken()
           }
-        }, delay)
+        }, clampedDelay)
         
         set({ _refreshTimerId: timerId })
         

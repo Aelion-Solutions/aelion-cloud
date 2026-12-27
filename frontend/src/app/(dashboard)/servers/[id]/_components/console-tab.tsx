@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -291,6 +292,47 @@ function renderAnsiContent(
   })
 }
 
+const ConsoleMessageRow = memo(function ConsoleMessageRow({
+  msg,
+  effectiveLevel,
+  showTimestamps,
+  wrapLines,
+  normalizedQuery,
+  playersByLowerName,
+}: {
+  msg: ConsoleMessage
+  effectiveLevel: ConsoleMessage['type']
+  showTimestamps: boolean
+  wrapLines: boolean
+  normalizedQuery: string
+  playersByLowerName: ReadonlyMap<string, ConsolePlayerLookupEntry>
+}) {
+  const badge = getLevelBadgeInfo(effectiveLevel)
+  return (
+    <li
+      className={cn(
+        `console-output ${effectiveLevel} flex items-start gap-2.5`,
+        wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
+      )}
+    >
+      {showTimestamps && (
+        <span
+          data-testid="console-line-timestamp"
+          className="shrink-0 select-none text-[var(--ae-console-ts)]"
+        >
+          {formatTime(msg.timestamp, { includeSeconds: true })}
+        </span>
+      )}
+      <span className={cn('w-10 shrink-0 select-none font-medium', badge.colorClass)}>
+        {badge.label}
+      </span>
+      <span className={cn('min-w-0 flex-1', getBaseLineColorClass(effectiveLevel))}>
+        {renderAnsiContent(msg.content, normalizedQuery, playersByLowerName)}
+      </span>
+    </li>
+  )
+})
+
 function ToggleChip({
   pressed,
   label,
@@ -341,6 +383,8 @@ export function ConsoleTab({
   const t = useT()
   const viewportRef = useRef<HTMLDivElement>(null)
   const programmaticScrollRef = useRef(false)
+  const programmaticScrollFrameRef = useRef<number | null>(null)
+  const mobileOverflowRef = useRef<HTMLDivElement>(null)
   const autoScrollEnabledRef = useRef(autoScroll.enabled)
   const onAutoScrollChangeRef = useRef(autoScroll.onChange)
 
@@ -351,6 +395,35 @@ export function ConsoleTab({
   const [darkConsole, setDarkConsole] = useState(false)
   const [broadcastOpen, setBroadcastOpen] = useState(false)
   const [mobileOverflowOpen, setMobileOverflowOpen] = useState(false)
+
+  useEffect(() => {
+    if (!mobileOverflowOpen) return
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileOverflowOpen(false)
+      }
+    }
+    const handlePointerDown = (event: PointerEvent) => {
+      const container = mobileOverflowRef.current
+      if (container && event.target instanceof Node && !container.contains(event.target)) {
+        setMobileOverflowOpen(false)
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('pointerdown', handlePointerDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('pointerdown', handlePointerDown)
+    }
+  }, [mobileOverflowOpen])
+
+  useEffect(() => {
+    return () => {
+      if (programmaticScrollFrameRef.current !== null) {
+        cancelAnimationFrame(programmaticScrollFrameRef.current)
+      }
+    }
+  }, [])
 
   const canCommand = serverStatus === ServerStatus.RUNNING
 
@@ -465,7 +538,13 @@ export function ConsoleTab({
     if (!viewport) return
     programmaticScrollRef.current = true
     viewport.scrollTop = viewport.scrollHeight
-    programmaticScrollRef.current = false
+    if (programmaticScrollFrameRef.current !== null) {
+      cancelAnimationFrame(programmaticScrollFrameRef.current)
+    }
+    programmaticScrollFrameRef.current = requestAnimationFrame(() => {
+      programmaticScrollRef.current = false
+      programmaticScrollFrameRef.current = null
+    })
   }, [])
 
   useEffect(() => {
@@ -743,7 +822,7 @@ export function ConsoleTab({
               <Eraser size={14} strokeWidth={1.5} aria-hidden="true" />
             </ActionButton>
 
-            <div className="relative lg:hidden">
+            <div ref={mobileOverflowRef} className="relative lg:hidden">
               <ActionButton
                 type="button"
                 variant="secondary"
@@ -751,6 +830,7 @@ export function ConsoleTab({
                 className="h-7 w-7 p-0"
                 aria-label={t('console.viewOptions')}
                 aria-expanded={mobileOverflowOpen}
+                aria-haspopup="dialog"
                 onClick={() => setMobileOverflowOpen((prev) => !prev)}
               >
                 <MoreHorizontal size={15} strokeWidth={1.5} aria-hidden="true" />
@@ -758,7 +838,7 @@ export function ConsoleTab({
 
               {mobileOverflowOpen && (
                 <div
-                  role="menu"
+                  role="dialog"
                   aria-label={t('console.displayOptions')}
                   className="absolute right-0 top-full z-30 mt-1.5 flex w-48 flex-col gap-1.5 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-2 shadow-lg"
                 >
@@ -857,39 +937,17 @@ export function ConsoleTab({
             </div>
           ) : (
             <ol className="space-y-0.5">
-              {filteredEntries.map((entry, idx) => {
-                const { message: msg, effectiveLevel } = entry
-                const badge = getLevelBadgeInfo(effectiveLevel)
-                return (
-                  <li
-                    key={`${msg.timestamp}-${idx}`}
-                    className={cn(
-                      `console-output ${effectiveLevel} flex items-start gap-2.5`,
-                      wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
-                    )}
-                  >
-                    {showTimestamps && (
-                      <span
-                        data-testid="console-line-timestamp"
-                        className="shrink-0 select-none text-[var(--ae-console-ts)]"
-                      >
-                        {formatTime(msg.timestamp, { includeSeconds: true })}
-                      </span>
-                    )}
-                    <span
-                      className={cn(
-                        'w-10 shrink-0 select-none font-medium',
-                        badge.colorClass,
-                      )}
-                    >
-                      {badge.label}
-                    </span>
-                    <span className={cn('min-w-0 flex-1', getBaseLineColorClass(effectiveLevel))}>
-                      {renderAnsiContent(msg.content, normalizedQuery, playersByLowerName)}
-                    </span>
-                  </li>
-                )
-              })}
+              {filteredEntries.map((entry, idx) => (
+                <ConsoleMessageRow
+                  key={entry.message.id ?? `${entry.message.timestamp}-${idx}`}
+                  msg={entry.message}
+                  effectiveLevel={entry.effectiveLevel}
+                  showTimestamps={showTimestamps}
+                  wrapLines={wrapLines}
+                  normalizedQuery={normalizedQuery}
+                  playersByLowerName={playersByLowerName}
+                />
+              ))}
             </ol>
           )}
         </div>

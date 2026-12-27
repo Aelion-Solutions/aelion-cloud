@@ -57,6 +57,7 @@ import { EditServerDialog } from '@/components/dialogs/edit-server-dialog'
 import { DeleteServerDialog } from '@/components/dialogs/delete-server-dialog'
 import { BulkDeleteServersDialog } from '@/components/dialogs/bulk-delete-servers-dialog'
 import { createDebugHeaders } from '@/lib/debug-request-source'
+import { usePermission } from '@/hooks/use-permission'
 import { useUIPreferencesStore } from '@/stores/ui-preferences'
 import { ServersLoadingSkeleton } from './_components/servers-loading-skeleton'
 import { ServersBulkToolbar } from './_components/servers-bulk-toolbar'
@@ -94,6 +95,12 @@ function useIsMobileViewport(): boolean {
 
 export default function ServersPage() {
   const t = useT()
+  const { checkPermission } = usePermission()
+  const canCreateServers = checkPermission('servers.create')
+  const canExecuteServers = checkPermission('servers.execute')
+  const canUpdateServers = checkPermission('servers.update')
+  const canDeleteServers = checkPermission('servers.delete')
+  const canUseConsole = checkPermission('servers.console')
   const searchParams = useSearchParams()
   const router = useRouter()
   const isMobileViewport = useIsMobileViewport()
@@ -430,8 +437,19 @@ export default function ServersPage() {
         onDelete: (srv) => setDeleteServer(srv),
         showGroup: true,
         groups,
+        canExecute: canExecuteServers,
+        canUpdate: canUpdateServers,
+        canDelete: canDeleteServers,
       }),
-    [selectedIds, toggleServerSelected, handleAction, groups],
+    [
+      selectedIds,
+      toggleServerSelected,
+      handleAction,
+      groups,
+      canExecuteServers,
+      canUpdateServers,
+      canDeleteServers,
+    ],
   )
 
   const renderMobileRow = useCallback(
@@ -447,10 +465,11 @@ export default function ServersPage() {
           onToggleSelected={(checked) => toggleServerSelected(server.id, checked)}
           groupName={groupName}
           onAction={(id, act) => void handleAction(id, act)}
+          canExecute={canExecuteServers}
         />
       )
     },
-    [isMobileViewport, groups, selectedIds, toggleServerSelected, handleAction],
+    [isMobileViewport, groups, selectedIds, toggleServerSelected, handleAction, canExecuteServers],
   )
 
   if (isError) {
@@ -473,14 +492,16 @@ export default function ServersPage() {
           title={t('servers.title')}
           description={t('servers.description')}
           actions={
-            <ActionButton
-              variant="primary"
-              size="md"
-              leadingIcon={<Plus size={16} strokeWidth={1.5} />}
-              onClick={() => setCreateOpen(true)}
-            >
-              {t('servers.create')}
-            </ActionButton>
+            canCreateServers ? (
+              <ActionButton
+                variant="primary"
+                size="md"
+                leadingIcon={<Plus size={16} strokeWidth={1.5} />}
+                onClick={() => setCreateOpen(true)}
+              >
+                {t('servers.create')}
+              </ActionButton>
+            ) : undefined
           }
         />
         <EmptyView
@@ -516,14 +537,16 @@ export default function ServersPage() {
         actions={
           <>
             <RefreshButton iconOnly label={t('common.refresh')} onRefresh={() => refetch()} />
-            <ActionButton
-              variant="primary"
-              size="md"
-              leadingIcon={<Plus size={16} strokeWidth={1.5} />}
-              onClick={() => setCreateOpen(true)}
-            >
-              {t('servers.create')}
-            </ActionButton>
+            {canCreateServers ? (
+              <ActionButton
+                variant="primary"
+                size="md"
+                leadingIcon={<Plus size={16} strokeWidth={1.5} />}
+                onClick={() => setCreateOpen(true)}
+              >
+                {t('servers.create')}
+              </ActionButton>
+            ) : null}
           </>
         }
       />
@@ -638,11 +661,21 @@ export default function ServersPage() {
               selectedCount={selectedIds.size}
               busy={bulkBusy}
               disabledReasons={{
-                start: bulkActionDisabledReason('start', startClassification),
-                stop: bulkActionDisabledReason('stop', stopClassification),
-                restart: bulkActionDisabledReason('restart', restartClassification),
-                delete: bulkActionDisabledReason('delete', deleteClassification),
-                console: bulkActionDisabledReason('console', consoleClassification),
+                start: !canExecuteServers
+                  ? 'Requires servers.execute permission'
+                  : bulkActionDisabledReason('start', startClassification),
+                stop: !canExecuteServers
+                  ? 'Requires servers.execute permission'
+                  : bulkActionDisabledReason('stop', stopClassification),
+                restart: !canExecuteServers
+                  ? 'Requires servers.execute permission'
+                  : bulkActionDisabledReason('restart', restartClassification),
+                delete: !canDeleteServers
+                  ? 'Requires servers.delete permission'
+                  : bulkActionDisabledReason('delete', deleteClassification),
+                console: !canUseConsole
+                  ? 'Requires servers.console permission'
+                  : bulkActionDisabledReason('console', consoleClassification),
               }}
               handlers={{
                 onStart: () => void handleBulkLifecycle('start'),
@@ -662,13 +695,15 @@ export default function ServersPage() {
               description={t('servers.emptyDesc')}
               action={
                 <div className="flex flex-col items-center gap-2.5">
-                  <ActionButton
-                    variant="primary"
-                    leadingIcon={<Plus size={16} strokeWidth={1.5} />}
-                    onClick={() => setCreateOpen(true)}
-                  >
-                    {t('servers.createFirst')}
-                  </ActionButton>
+                  {canCreateServers ? (
+                    <ActionButton
+                      variant="primary"
+                      leadingIcon={<Plus size={16} strokeWidth={1.5} />}
+                      onClick={() => setCreateOpen(true)}
+                    >
+                      {t('servers.createFirst')}
+                    </ActionButton>
+                  ) : null}
                   <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[0.75rem] text-[var(--ae-text-muted)]">
                     <Link
                       href="/nodes"
@@ -723,6 +758,9 @@ export default function ServersPage() {
                   onEdit: (srv) => setEditServer(srv),
                   onDelete: (srv) => setDeleteServer(srv),
                   mainProxyId,
+                  canExecute: canExecuteServers,
+                  canUpdate: canUpdateServers,
+                  canDelete: canDeleteServers,
                 })
 
                 return (

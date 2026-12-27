@@ -146,22 +146,26 @@ function SystemConfigurationContent() {
   const { checkPermission } = usePermission()
   const canReadSettings = checkPermission('settings.read')
   const canUpdateSettings = checkPermission('settings.update')
-  const canManageRoles = checkPermission('users.roles')
+  const canSystemUpdate = checkPermission('system.update')
   const canReadLogs = checkPermission('logs.read')
   const canViewAudit = checkPermission('logs.audit')
+  const canDeleteLogs = checkPermission('logs.delete')
   const canReadJobs = checkPermission('jobs.read')
-  const canUpdateNodes = checkPermission('nodes.update')
+  const canDeleteJobs = checkPermission('jobs.delete')
+  const canDeleteNodes = checkPermission('nodes.delete')
   const canManageAllApiKeys = checkPermission('api_keys.manage_all')
+  const canManageBackups = checkPermission('*')
 
   const hasAnyAdminAccess =
     canReadSettings
     || canUpdateSettings
-    || canManageRoles
+    || canSystemUpdate
     || canReadLogs
     || canViewAudit
     || canReadJobs
-    || canUpdateNodes
+    || canDeleteNodes
     || canManageAllApiKeys
+    || canManageBackups
 
   const visibleGroups = useMemo(
     () =>
@@ -264,7 +268,7 @@ function SystemConfigurationContent() {
       case 'overview':
         return <OverviewTab enabled={canReadSettings || canReadLogs} />
       case 'branding':
-        return <BrandingTab enabled={canUpdateSettings} />
+        return <BrandingTab enabled={canReadSettings || canUpdateSettings} />
       case 'mail':
         return <MailTab enabled={canUpdateSettings} />
       case 'notifications':
@@ -274,36 +278,37 @@ function SystemConfigurationContent() {
       case 'security':
         return <SecurityTab enabled={canUpdateSettings} />
       case 'roles':
-        return <RolesTab enabled={canManageRoles || canUpdateSettings} />
+        return <RolesTab enabled={canReadSettings || canUpdateSettings} />
       case 'servers':
         return <ServerDefaultsTab enabled={canUpdateSettings} />
       case 'plugins':
         return <PluginsTab enabled={canUpdateSettings} />
       case 'nodes':
-        return <NodesTab enabled={canUpdateNodes} />
+        return <NodesTab enabled={canUpdateSettings || canDeleteNodes} />
       case 'updates':
         return (
           <UpdatesTab
-            enabled={canReadSettings || canUpdateSettings}
-            canTriggerUpdate={canUpdateSettings}
+            enabled={canReadSettings || canUpdateSettings || canSystemUpdate}
+            canTriggerUpdate={canSystemUpdate}
           />
         )
       case 'api-keys':
         return <ApiKeysManagerTab enabled={canManageAllApiKeys} />
       case 'jobs':
-        return <JobsTab enabled={canReadJobs} />
+        return <JobsTab enabled={canReadJobs} canManageJobs={canDeleteJobs} />
       case 'logs':
         return (
           <LogsTab
             enabled={canReadLogs || canViewAudit}
             canReadSystem={canReadLogs}
             canReadAudit={canViewAudit}
+            canDeleteLogs={canDeleteLogs}
           />
         )
       case 'health':
-        return <HealthTab enabled={canReadLogs} />
+        return <HealthTab enabled={canReadLogs} canCleanup={canUpdateSettings} />
       case 'backup':
-        return (
+        return canManageBackups ? (
           <BackupTab
             branding={branding}
             mail={mail}
@@ -311,7 +316,7 @@ function SystemConfigurationContent() {
             serverDefaults={serverDefaults}
             onImport={handleImport}
           />
-        )
+        ) : null
       default:
         return null
     }

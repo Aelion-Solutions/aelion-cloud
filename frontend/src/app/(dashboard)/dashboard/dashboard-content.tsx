@@ -29,6 +29,7 @@ export default function DashboardContent() {
   const permissions = {
     canReadServers: hasPermission(user, 'servers.read'),
     canCreateServers: hasPermission(user, 'servers.create'),
+    canExecuteServers: hasPermission(user, 'servers.execute'),
     canReadNodes: hasPermission(user, 'nodes.read'),
     canCreateNodes: hasPermission(user, 'nodes.create'),
     canReadGroups: hasPermission(user, 'server_groups.read'),
@@ -44,6 +45,7 @@ export default function DashboardContent() {
   const {
     canReadServers,
     canCreateServers,
+    canExecuteServers,
     canReadNodes,
     canReadGroups,
     canUpdateGroups,
@@ -201,6 +203,7 @@ export default function DashboardContent() {
                 error={serversQuery.error}
                 isFetching={serversQuery.isFetching}
                 canCreateServers={canCreateServers}
+                canExecuteServers={canExecuteServers}
                 actionBusyId={actionBusyId}
                 onServerAction={(id, action) => void handleServerAction(id, action)}
                 onRetry={() => void serversQuery.refetch()}

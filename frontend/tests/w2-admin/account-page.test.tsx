@@ -243,14 +243,23 @@ describe('AccountSettingsPage', () => {
     expect(await screen.findByText('Revoke all other sessions?')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Revoke all' }))
     await waitFor(() => {
-      expect(apiMocks.post).toHaveBeenCalledWith('/api/auth/revoke-all-sessions')
+      expect(apiMocks.delete).toHaveBeenCalledWith('/api/users/me/sessions')
       expect(toastMocks.success).toHaveBeenCalledWith('All other sessions revoked')
     })
   })
 
   it('disables 2FA when enabled and manages API Keys tab (create, copy, dismiss, delete)', async () => {
     const writeText = stubClipboard()
-    seedAuthUser({ ...testUser, twoFactorEnabled: true })
+    seedAuthUser({
+      ...testUser,
+      twoFactorEnabled: true,
+      permissions: [
+        ...(testUser.permissions ?? []),
+        'api_keys.read',
+        'api_keys.create',
+        'api_keys.delete',
+      ],
+    })
     navigationMocks.searchParams = new URLSearchParams('tab=security')
     renderWithProviders(<AccountSettingsPage />, { queryClient: createFastQueryClient() })
 

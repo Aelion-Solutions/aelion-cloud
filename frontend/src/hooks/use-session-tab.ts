@@ -73,25 +73,31 @@ export function useSessionTab(
   const allowedTabsKey = allowedTabs ? allowedTabs.join('\0') : ''
   const storageKey = id ? `${prefix}:${id}` : prefix
 
-  const urlTab = searchParams?.get(paramName) ?? readWindowSearchParam(paramName)
+  const urlTab = searchParams?.get(paramName) ?? null
 
-  const [tab, setTabState] = useState(() =>
-    resolveTabValue({ urlTab, storageKey, defaultTab, allowedTabs }),
-  )
+  // Initialize deterministically with defaultTab so static-export SSR HTML matches
+  // initial client hydration; URL ?tab= and sessionStorage reconcile in the effect below.
+  const [tab, setTabState] = useState(defaultTab)
 
   useEffect(() => {
-    const resolved = resolveTabValue({ urlTab, storageKey, defaultTab, allowedTabs })
+    const resolvedUrlTab = urlTab ?? readWindowSearchParam(paramName)
+    const resolved = resolveTabValue({
+      urlTab: resolvedUrlTab,
+      storageKey,
+      defaultTab,
+      allowedTabs,
+    })
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Re-hydrate when entity id, URL ?tab=, or allowed tabs change
     setTabState(resolved)
-    if (isAllowedTab(urlTab, allowedTabs)) {
+    if (isAllowedTab(resolvedUrlTab, allowedTabs)) {
       try {
-        sessionStorage.setItem(storageKey, urlTab)
+        sessionStorage.setItem(storageKey, resolvedUrlTab)
       } catch {
         // Ignore quota / private-mode failures
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- allowedTabsKey tracks allowedTabs by value
-  }, [storageKey, defaultTab, urlTab, allowedTabsKey])
+  }, [storageKey, defaultTab, urlTab, paramName, allowedTabsKey])
 
   const setTab = useCallback(
     (next: string) => {

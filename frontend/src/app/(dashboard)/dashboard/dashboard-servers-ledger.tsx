@@ -51,6 +51,7 @@ export interface DashboardServersLedgerProps {
   error?: unknown
   isFetching: boolean
   canCreateServers: boolean
+  canExecuteServers?: boolean
   actionBusyId: string | null
   onServerAction: (serverId: string, action: 'start' | 'stop' | 'restart') => void
   onRetry: () => void
@@ -66,6 +67,7 @@ export function DashboardServersLedger({
   error,
   isFetching,
   canCreateServers,
+  canExecuteServers = true,
   actionBusyId,
   onServerAction,
   onRetry,
@@ -111,7 +113,7 @@ export function DashboardServersLedger({
 
     return (
       <div className="inline-flex items-center justify-end gap-1">
-        {!provisioning && !isGroupManaged ? (
+        {canExecuteServers && !provisioning && !isGroupManaged ? (
           <>
             {canStart ? (
               <ActionButton
@@ -226,7 +228,7 @@ export function DashboardServersLedger({
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [actionBusyId, nodeNameById, onServerAction, t],
+    [actionBusyId, canExecuteServers, nodeNameById, onServerAction, t],
   )
 
   return (

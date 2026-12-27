@@ -136,8 +136,8 @@ describe('jobs-panel-cache', () => {
     expect(recentJobsQueryKey(false, 'u1')).toEqual(['jobs', 'recent', 'u1'])
 
     const incoming = makeJob({ id: 'j1', status: JobStatus.COMPLETED, progress: 100 })
-    expect(patchRecentJobsList(undefined, incoming)).toEqual([incoming])
-    expect(patchRecentJobsList([makeJob({ id: 'j1', progress: 10 })], incoming)[0]?.progress).toBe(100)
+    expect(patchRecentJobsList(undefined, incoming)).toBeUndefined()
+    expect(patchRecentJobsList([makeJob({ id: 'j1', progress: 10 })], incoming)?.[0]?.progress).toBe(100)
 
     const converted = panelJobToJobData(incoming)
     expect(converted.type).toBe(JobType.SERVER_START)

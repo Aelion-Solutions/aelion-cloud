@@ -76,9 +76,8 @@ describe('usePermission, RequirePermission, and withPermission', () => {
       { wrapper: makeWrapper() },
     )
 
-    await waitFor(() => {
-      expect(localMocks.get).toHaveBeenCalledWith('/api/roles')
-    })
+    // Without settings.read, /api/roles is NOT fetched (avoids 403s for non-admins)
+    expect(localMocks.get).not.toHaveBeenCalledWith('/api/roles')
 
     expect(result.current.hasAccess).toBe(true)
     expect(result.current.checkRole('operator')).toBe(true)
@@ -86,7 +85,23 @@ describe('usePermission, RequirePermission, and withPermission', () => {
     expect(result.current.checkPermission('servers.read')).toBe(true)
     expect(result.current.checkPermission('nodes.delete')).toBe(false)
 
+    // Users with settings.read fetch /api/roles when requiredRole is specified
+    useAuthStore.setState({
+      user: { ...testUser, role: 'operator', permissions: ['settings.read'] },
+      isAuthenticated: true,
+      isHydrated: true,
+    })
+    renderHook(() => usePermission({ requiredRole: 'viewer' }), { wrapper: makeWrapper() })
+    await waitFor(() => {
+      expect(localMocks.get).toHaveBeenCalledWith('/api/roles')
+    })
+
     // requireAll: true denies when any permission is missing
+    useAuthStore.setState({
+      user: { ...testUser, role: 'operator', permissions: ['servers.read', 'jobs.read'] },
+      isAuthenticated: true,
+      isHydrated: true,
+    })
     const { result: strictResult } = renderHook(
       () =>
         usePermission({

@@ -16,18 +16,25 @@ describe('ansi linear-time parser', () => {
     const segments = parseAnsiSegments(line)
 
     expect(segments).toEqual([
-      { text: 'ERR', style: { bold: true, colorClass: 'text-red-400' } },
+      { text: 'ERR', style: { bold: true, colorClass: 'text-[var(--ae-ansi-red)]' } },
       { text: ' ', style: {} },
       {
         text: 'hint',
-        style: { dim: true, italic: true, underline: true, colorClass: 'text-emerald-300' },
+        style: {
+          dim: true,
+          italic: true,
+          underline: true,
+          colorClass: 'text-[var(--ae-ansi-bright-green)]',
+        },
       },
       { text: ' plain', style: {} },
     ])
 
-    expect(getAnsiSegmentClassName(segments[0]!.style)).toBe('text-red-400 font-semibold')
+    expect(getAnsiSegmentClassName(segments[0]!.style)).toBe(
+      'text-[var(--ae-ansi-red)] font-semibold',
+    )
     expect(getAnsiSegmentClassName(segments[2]!.style)).toBe(
-      'text-emerald-300 opacity-70 italic underline',
+      'text-[var(--ae-ansi-bright-green)] opacity-70 italic underline',
     )
     expect(getAnsiSegmentClassName(segments[1]!.style)).toBe('')
   })
@@ -44,7 +51,10 @@ describe('ansi linear-time parser', () => {
     ].join('')
 
     const segments = parseAnsiSegments(line)
-    expect(segments[0]).toEqual({ text: 'bright-red', style: { color: '#fca5a5' } })
+    expect(segments[0]).toEqual({
+      text: 'bright-red',
+      style: { color: 'var(--ae-ansi-bright-red)' },
+    })
     expect(segments[1]).toEqual({ text: 'cube', style: { color: 'rgb(255, 0, 0)' } })
     expect(segments[2]).toEqual({ text: 'gray', style: { color: 'rgb(88, 88, 88)' } })
     expect(segments[3]).toEqual({ text: 'rgb', style: { color: 'rgb(12, 34, 56)' } })
@@ -56,7 +66,7 @@ describe('ansi linear-time parser', () => {
     const segments = parseAnsiSegments(line)
 
     expect(segments).toEqual([
-      { text: 'green-still-green', style: { colorClass: 'text-emerald-400' } },
+      { text: 'green-still-green', style: { colorClass: 'text-[var(--ae-ansi-green)]' } },
     ])
   })
 
@@ -70,7 +80,7 @@ describe('ansi linear-time parser', () => {
     expect(stripAnsi('osc\x1b]unterminated')).toBe('osc')
     expect(parseAnsiSegments('a\x1b[;32mb')).toEqual([
       { text: 'a', style: {} },
-      { text: 'b', style: { colorClass: 'text-emerald-400' } },
+      { text: 'b', style: { colorClass: 'text-[var(--ae-ansi-green)]' } },
     ])
   })
 

@@ -18,11 +18,33 @@ export interface FileContentAdapter {
   invalidateKeys?: QueryKey[]
 }
 
+function encodePathSegments(filePath: string): string {
+  return filePath
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/')
+}
+
+function triggerBlobDownload(data: BlobPart, filePath: string): void {
+  const blob = new Blob([data])
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filePath.split('/').pop() || 'download'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
 export function createTemplateFileContentAdapter(
   templateId: string,
   filePath: string,
 ): FileContentAdapter {
-  const contentUrl = `/api/templates/${templateId}/files/${filePath}/content`
+  const encodedPath = encodePathSegments(filePath)
+  const encodedTemplateId = encodeURIComponent(templateId)
+  const contentUrl = `/api/templates/${encodedTemplateId}/files/${encodedPath}/content`
+  const fileUrl = `/api/templates/${encodedTemplateId}/files/${encodedPath}`
   return {
     async loadContent() {
       const response = await api.get<ApiResponse<{ content?: string }>>(contentUrl)
@@ -35,7 +57,11 @@ export function createTemplateFileContentAdapter(
     async saveContent(content: string) {
       await api.put(contentUrl, { content })
     },
-    downloadUrl: `/api/templates/${templateId}/files/${filePath}`,
+    downloadUrl: fileUrl,
+    async downloadFile() {
+      const response = await api.get<Blob>(fileUrl, { responseType: 'blob' })
+      triggerBlobDownload(response.data, filePath)
+    },
     supportsTemplateVariables: true,
     invalidateKeys: [
       ['template', templateId],
@@ -84,7 +110,15 @@ export function createServerFileContentAdapter(
       })
     },
     downloadUrl: `${base}/download?path=${encodeURIComponent(filePath)}`,
-    downloadFile: browserAdapter ? () => browserAdapter.download(filePath) : undefined,
+    downloadFile: browserAdapter
+      ? () => browserAdapter.download(filePath)
+      : async () => {
+          const response = await api.get<Blob>(`${base}/download`, {
+            params: { path: filePath },
+            responseType: 'blob',
+          })
+          triggerBlobDownload(response.data, filePath)
+        },
     supportsTemplateVariables: false,
     invalidateKeys: [['server-files', serverId]],
   }

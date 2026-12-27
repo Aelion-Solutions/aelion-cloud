@@ -103,8 +103,15 @@ async function listServerRecursive(serverId: string, path = ''): Promise<FileBro
   return out
 }
 
+function encodeTemplatePath(path: string): string {
+  return path
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/')
+}
+
 export function createTemplateFileAdapter(templateId: string): FileBrowserAdapter {
-  const base = `/api/templates/${templateId}/files`
+  const base = `/api/templates/${encodeURIComponent(templateId)}/files`
   return {
     async list(): Promise<FileBrowserListResult> {
       const response = await api.get<ApiResponse<{ files?: unknown[]; fileCount?: number; totalSize?: number } | unknown[]>>(base)
@@ -118,11 +125,11 @@ export function createTemplateFileAdapter(templateId: string): FileBrowserAdapte
       return { files, fileCount: obj.fileCount, totalSize: obj.totalSize }
     },
     async readContent(path) {
-      const response = await api.get<ApiResponse<FileBrowserContent>>(`${base}/${path}/content`)
+      const response = await api.get<ApiResponse<FileBrowserContent>>(`${base}/${encodeTemplatePath(path)}/content`)
       return response.data.data as FileBrowserContent
     },
     async writeContent(path, content) {
-      await api.put(`${base}/${path}/content`, { content })
+      await api.put(`${base}/${encodeTemplatePath(path)}/content`, { content })
     },
     async mkdir(path) {
       await api.post(`${base}/folder`, { path })
@@ -135,7 +142,7 @@ export function createTemplateFileAdapter(templateId: string): FileBrowserAdapte
       await api.post(`${base}/copy`, { sourcePath, destPath, targetPath: destPath })
     },
     async delete(path) {
-      await api.delete(`${base}/${path}`)
+      await api.delete(`${base}/${encodeTemplatePath(path)}`)
     },
     async upload(entries, options) {
       const targetPath = resolveUploadTargetPath(options.selectedPath ?? null, options.existingFiles ?? [])
@@ -143,7 +150,7 @@ export function createTemplateFileAdapter(templateId: string): FileBrowserAdapte
       return { uploadedCount }
     },
     async download(path) {
-      await downloadBlob(`${base}/${path}`, null, path.split('/').pop() || 'file')
+      await downloadBlob(`${base}/${encodeTemplatePath(path)}`, null, path.split('/').pop() || 'file')
     },
     async downloadZip(paths) {
       await downloadBlob(`${base}/download-zip`, { paths }, paths.length === 1 ? `${paths[0].split('/').pop()}.zip` : 'files.zip')

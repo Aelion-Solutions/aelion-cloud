@@ -82,32 +82,33 @@ export const navigationSections: NavSection[] = [
 ]
 
 export type AdminTabPermission =
+  | '*'
   | 'settings.read'
   | 'settings.update'
+  | 'system.update'
   | 'logs.read'
   | 'logs.audit'
   | 'jobs.read'
-  | 'nodes.update'
+  | 'nodes.delete'
   | 'api_keys.manage_all'
-  | 'users.roles'
 
 export const ADMIN_TABS = [
   { id: 'overview', label: 'Overview', permissions: ['settings.read'] },
-  { id: 'branding', label: 'Branding', permissions: ['settings.read'] },
+  { id: 'branding', label: 'Branding', permissions: ['settings.read', 'settings.update'] },
   { id: 'mail', label: 'Mail', permissions: ['settings.update'] },
   { id: 'notifications', label: 'Notifications', permissions: ['settings.update'] },
   { id: 'schedules', label: 'Schedules', permissions: ['settings.update'] },
   { id: 'security', label: 'Security', permissions: ['settings.update'] },
-  { id: 'roles', label: 'Roles', permissions: ['users.roles', 'settings.update'] },
+  { id: 'roles', label: 'Roles', permissions: ['settings.read', 'settings.update'] },
   { id: 'servers', label: 'Servers', permissions: ['settings.update'] },
   { id: 'plugins', label: 'Plugins', permissions: ['settings.update'] },
-  { id: 'nodes', label: 'Nodes', permissions: ['nodes.update'] },
-  { id: 'updates', label: 'Updates', permissions: ['settings.read', 'settings.update'] },
+  { id: 'nodes', label: 'Nodes', permissions: ['settings.update', 'nodes.delete'] },
+  { id: 'updates', label: 'Updates', permissions: ['settings.read', 'settings.update', 'system.update'] },
   { id: 'api-keys', label: 'API Keys', permissions: ['api_keys.manage_all'] },
   { id: 'jobs', label: 'Jobs', permissions: ['jobs.read'] },
   { id: 'logs', label: 'Logs', permissions: ['logs.read', 'logs.audit'] },
   { id: 'health', label: 'Health', permissions: ['logs.read'] },
-  { id: 'backup', label: 'Backup', permissions: ['settings.update'] },
+  { id: 'backup', label: 'Backup', permissions: ['*'] },
 ] as const satisfies ReadonlyArray<{
   id: string
   label: string
@@ -131,12 +132,12 @@ export function hasPermission(
 const ADMIN_SETTINGS_PERMISSIONS = [
   'settings.read',
   'settings.update',
+  'system.update',
   'logs.read',
   'logs.audit',
   'jobs.read',
-  'nodes.update',
+  'nodes.delete',
   'api_keys.manage_all',
-  'users.roles',
 ]
 
 // Check if user has ANY admin panel permission

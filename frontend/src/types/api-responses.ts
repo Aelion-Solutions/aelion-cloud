@@ -108,7 +108,8 @@ export interface ServerApiResponse {
   nodeId: string
   memory: number
   maxPlayers: number
-  onlinePlayers: number
+  currentPlayers?: number
+  onlinePlayers?: number
   version?: string
   type?: string
   startedAt?: string
@@ -173,7 +174,8 @@ export interface ServerCardApiData {
   nodeId: string
   memory: number
   maxPlayers: number
-  onlinePlayers: number
+  currentPlayers?: number
+  onlinePlayers?: number
 }
 
 export interface NodeInventoryItemResponse {
