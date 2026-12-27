@@ -60,6 +60,7 @@ func Run(parent context.Context) error {
 	logger := applog.With("startup")
 	logger.Info("starting aelion panel",
 		"env", string(cfg.Server.Env),
+		"host", cfg.Server.Host,
 		"port", cfg.Server.Port,
 		"httpsPort", cfg.Server.HTTPSPort,
 		"serveUI", cfg.Server.ServeUI,
@@ -124,7 +125,7 @@ func Run(parent context.Context) error {
 	}
 
 	handler := httpapi.NewRouter(deps)
-	httpAddr := net.JoinHostPort("", strconv.Itoa(cfg.Server.Port))
+	httpAddr := cfg.Server.ListenAddr(cfg.Server.Port)
 
 	var servers []*rpcserver.Server
 	if cfg.Server.TLS != nil && cfg.Server.HTTPSPort > 0 {
@@ -133,7 +134,7 @@ func Run(parent context.Context) error {
 			logger.Warn("HTTP->HTTPS redirect enabled without a configured canonical host; set AELION_PUBLIC_URL")
 		}
 		redirect := rpcserver.New(httpAddr, httpsRedirect(cfg.Server.HTTPSPort, canonicalHost), nil)
-		httpsAddr := net.JoinHostPort("", strconv.Itoa(cfg.Server.HTTPSPort))
+		httpsAddr := cfg.Server.ListenAddr(cfg.Server.HTTPSPort)
 		httpsSrv := rpcserver.New(httpsAddr, handler, cfg.Server.TLS)
 		servers = []*rpcserver.Server{redirect, httpsSrv}
 	} else if cfg.Server.TLS != nil {
