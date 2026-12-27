@@ -4,24 +4,42 @@
  * @layer utilities (and explicit [data-tone] rules) always win the cascade cleanly.
  */
 @layer components {
-  /* Precision Horizontal Sightline: 14px x 2px rounded-full bar expanding via GPU scaleX(1.75) */
+  /* Horizontal Tab Sightline:
+   * - Inactive resting: invisible (opacity 0, scaleX(0))
+   * - Inactive hover / focus-visible: centered preview bar (opacity 0.65, scaleX(0.38))
+   * - Active tab: full label text width (opacity 1, scaleX(1))
+   * - Clicking hover -> active smoothly expands scaleX(0.38) -> scaleX(1) in 180ms
+   */
   .ae-sightline {
     display: block;
-    width: 14px;
+    width: 100%;
     height: 2px;
     border-radius: var(--ae-radius-full);
     background-color: var(--ae-accent);
-    transform: scaleX(1);
+    opacity: 0;
+    transform: scaleX(0);
     transform-origin: center;
-    transition: transform var(--ae-duration-fast) var(--ae-ease), opacity var(--ae-duration-fast) var(--ae-ease);
+    transition:
+      transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
     pointer-events: none;
     flex-shrink: 0;
-    will-change: transform;
+    will-change: transform, opacity;
   }
 
   .ae-sightline-host:hover .ae-sightline,
   .ae-sightline-host:focus-visible .ae-sightline {
-    transform: scaleX(1.75);
+    opacity: 0.65;
+    transform: scaleX(0.38);
+  }
+
+  .ae-sightline[data-active="true"],
+  .ae-sightline-host .ae-sightline[data-active="true"],
+  .ae-sightline-host[data-active="true"] .ae-sightline,
+  .ae-sightline-host[data-state="active"] .ae-sightline,
+  .ae-sightline-host[aria-selected="true"] .ae-sightline {
+    opacity: 1;
+    transform: scaleX(1);
   }
 
   /* Generic Vertical Sightline */
@@ -212,6 +230,7 @@
 
 /* Global reduced-motion collapse */
 @media (prefers-reduced-motion: reduce) {
+  .ae-sightline,
   .ae-horizon-pill {
     transition: none;
   }

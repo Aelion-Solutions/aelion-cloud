@@ -7,6 +7,11 @@ export type SightlineTone = 'accent' | 'live' | 'warn' | 'fault' | 'active' | 'm
 export interface SightlineProps extends React.HTMLAttributes<HTMLSpanElement> {
   orientation?: SightlineOrientation
   tone?: SightlineTone
+  /**
+   * Marks a horizontal tab Sightline as active (full label width) vs inactive
+   * (hidden at rest, centered preview bar on hover/focus-visible).
+   */
+  active?: boolean
 }
 
 const TONE_BG: Record<SightlineTone, string> = {
@@ -25,14 +30,15 @@ const ORIENTATION_CLASS: Record<SightlineOrientation, string> = {
 }
 
 /**
- * Hover-expanding rounded-cap Sightline indicator:
- * - Horizontal: 14px x 2px rounded-full bar expanding via GPU scaleX(1.75) on hover/focus
+ * Rounded-cap Sightline indicator:
+ * - Horizontal: full-label-width 2px bar hidden at rest (scaleX(0)), centered hover/focus preview (scaleX(0.38)), full width when active (scaleX(1))
  * - Status-line: inset left 2px x 10px bar encoding status hue + hover (1.5x) / active (1.8x) expansion
  * - Vertical: 2px x 14px vertical accent bar
  */
 export function Sightline({
   orientation = 'horizontal',
   tone = 'accent',
+  active,
   className,
   ...props
 }: SightlineProps) {
@@ -42,6 +48,7 @@ export function Sightline({
       data-slot="sightline"
       data-orientation={orientation}
       data-tone={tone}
+      data-active={active !== undefined ? String(active) : undefined}
       className={cn(ORIENTATION_CLASS[orientation], TONE_BG[tone], className)}
       {...props}
     />

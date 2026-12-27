@@ -568,11 +568,9 @@ function NodeDetailContent() {
                 )}
               >
                 {tab.label}
-                {active ? (
-                  <span className="pointer-events-none absolute inset-x-0 bottom-[-1px] flex justify-center">
-                    <Sightline orientation="horizontal" tone="accent" />
-                  </span>
-                ) : null}
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center">
+                  <Sightline orientation="horizontal" tone="accent" active={active} />
+                </span>
               </TabsPrimitive.Trigger>
             )
           })}

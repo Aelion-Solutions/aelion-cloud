@@ -427,11 +427,9 @@ export function SnapshotsTab({ serverId }: SnapshotsTabProps) {
                 )}
               >
                 {tab.label}
-                {active && (
-                  <span className="pointer-events-none absolute inset-x-0 -bottom-2.5 flex justify-center">
-                    <Sightline orientation="horizontal" tone="accent" />
-                  </span>
-                )}
+                <span className="pointer-events-none absolute inset-x-0 -bottom-2.5 flex justify-center">
+                  <Sightline orientation="horizontal" tone="accent" active={active} />
+                </span>
               </button>
             )
           })}
