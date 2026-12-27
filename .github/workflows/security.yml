@@ -31,24 +31,28 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Set up latest Go 1.26.x
+      - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '^1.26.0'
+          go-version-file: backend/go.mod
           cache-dependency-path: |
             backend/go.sum
             daemon/go.sum
             gen/go/go.sum
+            go.work.sum
 
-      - name: Run govulncheck (backend & daemon)
+      - name: Install govulncheck
+        run: GOWORK=off go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+
+      - name: Run govulncheck (all Go modules)
         continue-on-error: true
         run: |
           set -euo pipefail
-          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
           STATUS=0
-          for mod in backend daemon; do
+          for mod in backend daemon pkg/updater gen/go; do
+            safe_name="${mod//\//-}"
             echo "=== govulncheck: ${mod} ==="
-            (cd "$mod" && govulncheck -format sarif ./... > "../${mod}-govulncheck.sarif" || true)
+            (cd "$mod" && govulncheck -format sarif ./... > "${GITHUB_WORKSPACE}/${safe_name}-govulncheck.sarif" || true)
             if ! (cd "$mod" && govulncheck ./...); then
               STATUS=1
             fi
@@ -69,6 +73,22 @@ jobs:
         with:
           sarif_file: daemon-govulncheck.sarif
           category: govulncheck-daemon
+        continue-on-error: true
+
+      - name: Upload updater govulncheck SARIF (public repo)
+        if: always() && github.event.repository.private == false
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: pkg-updater-govulncheck.sarif
+          category: govulncheck-pkg-updater
+        continue-on-error: true
+
+      - name: Upload gen/go govulncheck SARIF (public repo)
+        if: always() && github.event.repository.private == false
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: gen-go-govulncheck.sarif
+          category: govulncheck-gen-go
         continue-on-error: true
 
   codeql:

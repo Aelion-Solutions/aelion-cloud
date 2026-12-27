@@ -49,10 +49,23 @@ for (const { id, ext } of platforms) {
   rmSync(staging, { recursive: true, force: true });
 }
 
-const checksumLines = archives.map((archivePath) => {
+const sumsPath = join(outDir, 'SHA256SUMS');
+const byFile = new Map();
+try {
+  for (const line of readFileSync(sumsPath, 'utf8').split(/\r?\n/)) {
+    const match = line.match(/^([0-9a-f]{64})\s{2}(.+)$/);
+    if (match) byFile.set(match[2], match[1]);
+  }
+} catch (err) {
+  if (err?.code !== 'ENOENT') throw err;
+}
+for (const archivePath of archives) {
   const hash = createHash('sha256').update(readFileSync(archivePath)).digest('hex');
-  return `${hash}  ${basename(archivePath)}`;
-});
+  byFile.set(basename(archivePath), hash);
+}
+const sortedLines = [...byFile.entries()]
+  .sort(([a], [b]) => a.localeCompare(b))
+  .map(([file, hash]) => `${hash}  ${file}`);
 
-writeFileSync(join(outDir, 'SHA256SUMS'), `${checksumLines.join('\n')}\n`);
+writeFileSync(sumsPath, `${sortedLines.join('\n')}\n`);
 console.log(`Packaged ${archives.length} archives in ${outDir}`);

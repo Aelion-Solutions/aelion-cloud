@@ -41,6 +41,16 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
+      - name: Cache Yarn packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.yarn/berry/cache
+            .yarn/cache
+          key: ${{ runner.os }}-yarn-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-yarn-
+
       - name: Install dependencies
         run: yarn install --immutable
 
@@ -52,6 +62,7 @@ jobs:
             backend/go.sum
             daemon/go.sum
             gen/go/go.sum
+            go.work.sum
 
       - name: Run full coverage suite
         run: yarn test:coverage

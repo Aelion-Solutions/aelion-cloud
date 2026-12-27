@@ -9,6 +9,7 @@ export * from './aelion/cloud/v2/types/log_pb.js';
 export * from './aelion/cloud/v2/types/node_pb.js';
 export * from './aelion/cloud/v2/types/server_pb.js';
 export * from './aelion/cloud/v2/types/snapshot_pb.js';
+export * from './aelion/cloud/v2/types/tag_pb.js';
 export * from './aelion/cloud/v2/types/template_pb.js';
 export * from './aelion/cloud/v2/types/user_pb.js';
 export * from './aelion/cloud/v2/services/daemon_pb.js';
