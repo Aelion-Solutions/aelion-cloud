@@ -1,131 +1,234 @@
-import { DocsAlert, DocsAlertDescription, DocsAlertTitle, DocsUrl } from '@/components/docs'
-import { ActionButton } from '@/ui'
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+  DocsCode,
+  DocsTable,
+  DocsTableBody,
+  DocsTableCell,
+  DocsTableHead,
+  DocsTableHeader,
+  DocsTableRow,
+  DocsUrl,
+} from '@/components/docs'
+import { ActionButton, Tag } from '@/ui'
 import { Metadata } from 'next'
 import Link from 'next/link'
 import {
-  Globe,
+  Activity,
   AlertTriangle,
-  Lightbulb,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Lightbulb,
   XCircle,
 } from 'lucide-react'
 
 export const metadata: Metadata = {
-  title: 'Panel Not Ready - Setup Guide - Aelion Cloud Documentation',
-  description: 'What to do when the setup wizard cannot reach the panel',
+  title: 'Environment & Panel Readiness - Setup Guide - Aelion Cloud Documentation',
+  description: 'Verify PostgreSQL and Redis connectivity in Step 1 of setup and resolve the Panel not ready screen.',
 }
+
+const preflightChecks = [
+  {
+    service: 'Database (PostgreSQL)',
+    envVar: 'DATABASE_URL',
+    required: true,
+    detail: 'Must report Connected before Continue is enabled. Stores panel state and River job queues.',
+  },
+  {
+    service: 'Redis',
+    envVar: 'REDIS_URL',
+    required: true,
+    detail: 'Required for rate limiting, sessions, 2FA tokens, and HA locks. Verify REDIS_URL if marked Missing.',
+  },
+  {
+    service: 'Daemon nodes',
+    envVar: 'N/A during setup',
+    required: false,
+    detail: 'Not required during initial setup. Register your first AEmon node after signing in.',
+  },
+] as const
 
 export default function BackendConnectionPage() {
   return (
     <div className="flex flex-col gap-8">
-      <nav className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-[var(--ae-text-muted)] [&_a]:transition-[color] [&_a]:hover:text-[var(--ae-text-primary)] [&_[aria-current='page']]:font-medium [&_[aria-current='page']]:text-[var(--ae-text-primary)]" aria-label="Breadcrumb">
+      <nav
+        className="flex flex-wrap items-center gap-2 text-[0.8125rem] text-[var(--ae-text-muted)] [&_a]:transition-[color] [&_a]:hover:text-[var(--ae-text-primary)]"
+        aria-label="Breadcrumb"
+      >
         <Link href="/docs/setup">Setup Guide</Link>
-        <span>/</span>
-        <span aria-current="page">Panel Not Ready</span>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page" className="font-medium text-[var(--ae-text-primary)]">
+          Environment &amp; Panel Readiness
+        </span>
       </nav>
 
-      <header className="flex items-center gap-3">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)]" aria-hidden>
-          <Globe strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" />
+      <header className="flex items-start gap-3">
+        <div
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)]"
+          aria-hidden="true"
+        >
+          <Activity size={20} strokeWidth={1.5} />
         </div>
-        <div className="flex min-w-0 flex-col gap-1 [&_h1]:text-[1.5rem] [&_h1]:font-medium [&_h1]:leading-tight [&_h1]:tracking-[-0.015em] [&_h1]:text-[var(--ae-text-primary)] [&_p]:text-[0.875rem] [&_p]:text-[var(--ae-text-secondary)]">
-          <h1>Panel not ready</h1>
-          <p>Start the panel and its dependencies, then retry</p>
+        <div className="flex min-w-0 flex-col gap-1">
+          <h1 className="text-[1.5rem] font-medium leading-tight tracking-[-0.015em] text-[var(--ae-text-primary)]">
+            Environment &amp; Panel Readiness
+          </h1>
+          <p className="text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
+            Step 1 of the setup wizard checks that the panel can reach PostgreSQL and Redis. The wizard talks to the same origin it is served from, so there is no separate API URL to enter.
+          </p>
         </div>
       </header>
 
-      <p className="text-[1rem] leading-relaxed text-[var(--ae-text-secondary)]">
-        The setup wizard talks to the same origin it is served from. There is no separate API URL
-        to configure. If this overlay appears, the panel process or its dependencies are not ready.
-      </p>
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>Preflight Dependency Checks</DocsCardTitle>
+          <DocsCardDescription>
+            What Step 1 inspects via <code className="font-mono text-[var(--ae-text-primary)]">/api/health/ready</code>.
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent>
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead>Dependency</DocsTableHead>
+                <DocsTableHead>Environment Variable</DocsTableHead>
+                <DocsTableHead>Requirement</DocsTableHead>
+                <DocsTableHead>Expected Behavior</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {preflightChecks.map((item) => (
+                <DocsTableRow key={item.service}>
+                  <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">
+                    {item.service}
+                  </DocsTableCell>
+                  <DocsTableCell className="font-mono text-[var(--ae-text-primary)]">
+                    {item.envVar}
+                  </DocsTableCell>
+                  <DocsTableCell>
+                    <Tag tone={item.required ? 'live' : 'neutral'}>
+                      {item.required ? 'Required' : 'After setup'}
+                    </Tag>
+                  </DocsTableCell>
+                  <DocsTableCell>{item.detail}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
+        </DocsCardContent>
+      </DocsCard>
 
-      <div className="flex flex-col gap-6">
-        <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)] mb-6">
-          <AlertTriangle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
-          <DocsAlertTitle className="text-[var(--ae-status-warn)]">Panel not installed yet?</DocsAlertTitle>
-          <DocsAlertDescription className="text-[var(--ae-text-secondary)]">
-            <p>
-              Install and start the stack first (
-              <Link href="/docs/quick-start" className="text-[var(--ae-text-primary)] underline-offset-2 hover:text-[var(--ae-text-primary)] hover:underline">
-                Quick Start
-              </Link>
-              {' '}or{' '}
-              <Link href="/docs/deployment/docker" className="text-[var(--ae-text-primary)] underline-offset-2 hover:text-[var(--ae-text-primary)] hover:underline">
-                Docker deployment
-              </Link>
-              ), then open <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/setup</code> again.
-            </p>
-          </DocsAlertDescription>
-        </DocsAlert>
-
-        <h2 className="text-[1.125rem] font-medium leading-tight text-[var(--ae-text-primary)]">When This Overlay Appears</h2>
-        <p className="text-[var(--ae-text-primary)]">
-          The wizard shows this screen when <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-2 py-0.5 rounded">/api/setup/status</code> does not answer:
-        </p>
-        <ul className="text-[var(--ae-text-primary)] space-y-2">
-          <li>• The panel process is not running</li>
-          <li>• PostgreSQL or Redis is not reachable</li>
-          <li>• Local dashboard HMR is open on <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-2 py-0.5 rounded">:3000</code> before <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-2 py-0.5 rounded">yarn dev:backend</code> is up</li>
-        </ul>
-
-        <h2 className="text-[1.125rem] font-medium leading-tight text-[var(--ae-text-primary)]">Status</h2>
-
-        <div className="space-y-3">
-          <div className="flex items-center gap-3 p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <CheckCircle2 strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" />
-            <div>
-              <p className="font-medium text-[var(--ae-status-live)]">Ready</p>
-              <p className="text-sm text-[var(--ae-text-secondary)]">The panel answered. Continue with setup.</p>
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>When &ldquo;Panel not ready&rdquo; Appears</DocsCardTitle>
+          <DocsCardDescription>
+            Shown when <code className="font-mono text-[var(--ae-text-primary)]">/api/setup/status</code> fails or times out.
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">
+              <CheckCircle2
+                size={16}
+                strokeWidth={1.5}
+                aria-hidden="true"
+                className="mt-0.5 shrink-0 text-[var(--ae-status-live)]"
+              />
+              <div>
+                <p className="text-[0.875rem] font-medium text-[var(--ae-status-live)]">Ready</p>
+                <p className="mt-0.5 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                  The panel answered and dependencies are reachable. Click Continue.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">
+              <XCircle
+                size={16}
+                strokeWidth={1.5}
+                aria-hidden="true"
+                className="mt-0.5 shrink-0 text-[var(--ae-status-fault)]"
+              />
+              <div>
+                <p className="text-[0.875rem] font-medium text-[var(--ae-status-fault)]">Not ready</p>
+                <p className="mt-0.5 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                  Start the panel and PostgreSQL/Redis, then click Retry.
+                </p>
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <XCircle strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-fault)]" />
-            <div>
-              <p className="font-medium text-[var(--ae-status-fault)]">Not ready</p>
-              <p className="text-sm text-[var(--ae-text-secondary)]">Start the panel and its dependencies, then retry.</p>
-            </div>
-          </div>
-        </div>
+          <ul className="space-y-1.5 text-[0.875rem] text-[var(--ae-text-secondary)]">
+            <li>• <code className="font-mono text-[var(--ae-text-primary)]">aelion-panel</code> is not running yet (or exited due to missing env vars).</li>
+            <li>• PostgreSQL (<code className="font-mono text-[var(--ae-text-primary)]">DATABASE_URL</code>) or Redis (<code className="font-mono text-[var(--ae-text-primary)]">REDIS_URL</code>) is unreachable or refused auth.</li>
+            <li>• Local Next.js HMR (<code className="font-mono text-[var(--ae-text-primary)]">:3000</code>) is open while <code className="font-mono text-[var(--ae-text-primary)]">yarn dev:panel</code> (<code className="font-mono text-[var(--ae-text-primary)]">:8080</code>) is stopped.</li>
+            <li>• A reverse proxy is forwarding to the wrong backend port or blocking <code className="font-mono text-[var(--ae-text-primary)]">/api</code>.</li>
+          </ul>
+        </DocsCardContent>
+      </DocsCard>
 
-        <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)] mt-6">
-          <AlertTriangle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
-          <DocsAlertTitle className="text-[var(--ae-status-warn)]">Troubleshooting</DocsAlertTitle>
-          <DocsAlertDescription className="text-[var(--ae-text-secondary)]">
-            <ul className="mt-2 space-y-1">
-              <li>• Confirm the panel (and PostgreSQL) were started</li>
-              <li>• Check that the port is not blocked by a firewall</li>
-              <li>• For HTTPS, ensure TLS certificates are valid</li>
-              <li>• During local HMR, start <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">yarn dev:backend</code> on :8080</li>
-            </ul>
-          </DocsAlertDescription>
-        </DocsAlert>
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>Quick Diagnostics</DocsCardTitle>
+          <DocsCardDescription>Verify service state and health JSON directly on the host.</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-3">
+          <DocsCode
+            lang="bash"
+            code={`# Bare-metal systemd host
+sudo systemctl status aelion-panel --no-pager
+sudo journalctl -u aelion-panel -n 50 --no-pager
+curl -fsS http://127.0.0.1/api/health/ready
 
-        <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
-          <Lightbulb strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-primary)]" />
-          <DocsAlertTitle className="text-[var(--ae-text-primary)]">Tip</DocsAlertTitle>
-          <DocsAlertDescription className="text-[var(--ae-text-secondary)]">
-            You can test readiness by visiting <DocsUrl variant="inline">/api/health/ready</DocsUrl>
-            {' '}in your browser. A healthy panel returns JSON with status information.
-          </DocsAlertDescription>
-        </DocsAlert>
-      </div>
+# Docker Compose stack
+docker compose -f examples/docker/docker-compose.full.yml ps
+docker compose -f examples/docker/docker-compose.full.yml logs -n 50 panel`}
+          />
+          <DocsAlert>
+            <Lightbulb size={16} strokeWidth={1.5} aria-hidden="true" />
+            <DocsAlertTitle>Direct readiness check</DocsAlertTitle>
+            <DocsAlertDescription>
+              Open <DocsUrl variant="inline">/api/health/ready</DocsUrl> in your browser to view the raw JSON status for <code className="font-mono text-[var(--ae-text-primary)]">database</code> and <code className="font-mono text-[var(--ae-text-primary)]">redis</code>.
+            </DocsAlertDescription>
+          </DocsAlert>
+        </DocsCardContent>
+      </DocsCard>
 
-      <div className="flex flex-col gap-8r">
-        <Link href="/docs/setup">
-          <ActionButton variant="ghost" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]">
-            <ArrowLeft strokeWidth={1.5} className="h-4 w-4 mr-2" />
-            Setup Overview
-          </ActionButton>
-        </Link>
-        <Link href="/docs/setup/admin-account">
-          <ActionButton variant="ghost" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]">
-            Admin Account
-            <ArrowRight strokeWidth={1.5} className="h-4 w-4 ml-2" />
-          </ActionButton>
-        </Link>
+      <DocsAlert tone="warn">
+        <AlertTriangle size={16} strokeWidth={1.5} aria-hidden="true" />
+        <DocsAlertTitle>Not installed yet?</DocsAlertTitle>
+        <DocsAlertDescription>
+          Start the stack using{' '}
+          <Link href="/docs/quick-start" className="text-[var(--ae-text-primary)] underline underline-offset-2">
+            Quick Start
+          </Link>{' '}
+          or{' '}
+          <Link href="/docs/deployment/docker" className="text-[var(--ae-text-primary)] underline underline-offset-2">
+            Docker deployment
+          </Link>
+          , then reload <code className="font-mono text-[var(--ae-text-primary)]">/setup</code>.
+        </DocsAlertDescription>
+      </DocsAlert>
+
+      <div className="flex items-center justify-between gap-4 border-t border-[var(--ae-border-subtle)] pt-4">
+        <ActionButton variant="ghost" asChild>
+          <Link href="/docs/setup">
+            <ArrowLeft size={15} strokeWidth={1.5} aria-hidden="true" />
+            <span>Setup Overview</span>
+          </Link>
+        </ActionButton>
+        <ActionButton variant="ghost" asChild>
+          <Link href="/docs/setup/admin-account">
+            <span>Setup Token &amp; Admin Account</span>
+            <ArrowRight size={15} strokeWidth={1.5} aria-hidden="true" />
+          </Link>
+        </ActionButton>
       </div>
     </div>
   )
