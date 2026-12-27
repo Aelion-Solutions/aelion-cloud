@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { createDebugHeaders } from '@/lib/debug-request-source'
 import { formatError } from '@/lib/format-error'
+import { useT } from '@/lib/i18n'
 import { normalizeServersFromApi } from '@/lib/server-normalize'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/use-permission'
@@ -44,6 +45,7 @@ import {
 } from './_components'
 
 export default function NodesPage() {
+  const t = useT()
   const queryClient = useQueryClient()
   const [createOpen, setCreateOpen] = useState(false)
   const [editNode, setEditNode] = useState<NodeData | null>(null)
@@ -158,23 +160,23 @@ export default function NodesPage() {
 
   const statusFilterOptions = useMemo(
     () => [
-      { value: 'all', label: `All nodes (${stats.total})` },
-      { value: 'connected', label: `Connected (${stats.connected})` },
-      { value: 'disconnected', label: `Disconnected (${stats.disconnected})` },
-      { value: 'locked', label: `Locked (${stats.locked})` },
+      { value: 'all', label: t('nodes.status.all', { count: stats.total }) },
+      { value: 'connected', label: t('nodes.status.connected', { count: stats.connected }) },
+      { value: 'disconnected', label: t('nodes.status.disconnected', { count: stats.disconnected }) },
+      { value: 'locked', label: t('nodes.status.locked', { count: stats.locked }) },
     ],
-    [stats.total, stats.connected, stats.disconnected, stats.locked],
+    [stats.total, stats.connected, stats.disconnected, stats.locked, t],
   )
 
   if (isError) {
     if (isForbiddenError(error)) {
       return (
         <div className="space-y-4">
-          <PageBand title="Nodes" className="pb-0" />
+          <PageBand title={t('nodes.title')} className="pb-0" />
           <ForbiddenState
-            resource="Nodes"
+            resource={t('nodes.title')}
             requestId={getRequestIdFromError(error)}
-            description="You don't have permission to view nodes."
+            description={t('nodes.forbiddenDesc')}
           />
         </div>
       )
@@ -182,7 +184,7 @@ export default function NodesPage() {
 
     return (
       <div className="space-y-4">
-        <PageBand title="Nodes" className="pb-0" />
+        <PageBand title={t('nodes.title')} className="pb-0" />
         <NodesErrorState error={error as Error} onRetry={() => refetch()} isRetrying={isFetching} />
       </div>
     )
@@ -191,16 +193,16 @@ export default function NodesPage() {
   return (
     <div className="space-y-4">
       <PageBand
-        title="Nodes"
+        title={t('nodes.title')}
         className="pb-0"
         meta={
           nodes ? (
             <>
               <Tag tone={stats.connected > 0 ? 'live' : 'neutral'}>
-                {stats.connected} online
+                {t('nodes.onlineCount', { count: stats.connected })}
               </Tag>
               {stats.locked > 0 ? (
-                <Tag tone="fault">{stats.locked} locked</Tag>
+                <Tag tone="fault">{t('nodes.lockedCount', { count: stats.locked })}</Tag>
               ) : null}
             </>
           ) : undefined
@@ -209,6 +211,7 @@ export default function NodesPage() {
           <div className="flex items-center gap-2">
             <RefreshButton
               iconOnly
+              label={t('common.refresh')}
               onRefresh={() => refetch()}
               isRefreshing={isFetching}
             />
@@ -219,10 +222,10 @@ export default function NodesPage() {
                 onClick={() => setCreateOpen(true)}
                 leadingIcon={<Plus size={15} strokeWidth={1.5} />}
               >
-                Add node
+                {t('nodes.addNode')}
               </ActionButton>
             ) : (
-              <VantageTooltip content="You don't have permission to create nodes">
+              <VantageTooltip content={t('nodes.noCreatePermission')}>
                 <span className="inline-flex cursor-not-allowed">
                   <ActionButton
                     variant="primary"
@@ -230,7 +233,7 @@ export default function NodesPage() {
                     className="pointer-events-none"
                     leadingIcon={<Plus size={15} strokeWidth={1.5} />}
                   >
-                    Add node
+                    {t('nodes.addNode')}
                   </ActionButton>
                 </span>
               </VantageTooltip>
@@ -248,8 +251,8 @@ export default function NodesPage() {
             <div className="flex flex-col gap-2 sm:flex-1 sm:flex-row sm:items-center">
               <div className="max-w-md flex-1">
                 <Field
-                  placeholder="Filter nodes"
-                  aria-label="Filter nodes"
+                  placeholder={t('nodes.filterPlaceholder')}
+                  aria-label={t('nodes.filterPlaceholder')}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
@@ -258,17 +261,17 @@ export default function NodesPage() {
 
               <div className="w-full sm:w-[170px]">
                 <SelectField
-                  aria-label="Filter by status"
+                  aria-label={t('nodes.filterByStatus')}
                   value={filterStatus}
                   onValueChange={(v) => setFilterStatus(v as NodesStatusFilter)}
-                  placeholder={`All nodes (${stats.total})`}
+                  placeholder={t('nodes.status.all', { count: stats.total })}
                   options={statusFilterOptions}
                 />
               </div>
 
               {hasActiveFilters ? (
                 <ActionButton variant="ghost" size="sm" onClick={clearFilters}>
-                  Clear filters
+                  {t('common.clearFilters')}
                 </ActionButton>
               ) : null}
             </div>
@@ -276,13 +279,13 @@ export default function NodesPage() {
             <div className="flex flex-wrap items-center justify-end gap-2">
               <div
                 role="group"
-                aria-label="View mode"
+                aria-label={t('common.viewMode')}
                 className="inline-flex items-center gap-0.5 rounded-[var(--ae-radius-seg)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-1"
               >
-                <VantageTooltip content="Card grid">
+                <VantageTooltip content={t('common.cardGrid')}>
                   <button
                     type="button"
-                    aria-label="Grid view"
+                    aria-label={t('common.gridView')}
                     aria-pressed={viewMode === 'grid'}
                     onClick={() => setViewMode('grid')}
                     className={cn(
@@ -296,10 +299,10 @@ export default function NodesPage() {
                     <LayoutGrid size={15} strokeWidth={1.5} aria-hidden="true" />
                   </button>
                 </VantageTooltip>
-                <VantageTooltip content="Compact list">
+                <VantageTooltip content={t('common.compactList')}>
                   <button
                     type="button"
-                    aria-label="List view"
+                    aria-label={t('common.listView')}
                     aria-pressed={viewMode === 'list'}
                     onClick={() => setViewMode('list')}
                     className={cn(
@@ -321,10 +324,10 @@ export default function NodesPage() {
             <NodesEmptyState canCreate={canCreate} onCreateClick={() => setCreateOpen(true)} />
           ) : filteredNodes.length === 0 ? (
             <EmptyView
-              title="No nodes match your filters"
+              title={t('nodes.noMatchesTitle')}
               action={
                 <ActionButton variant="outline" size="sm" onClick={clearFilters}>
-                  Clear filters
+                  {t('common.clearFilters')}
                 </ActionButton>
               }
             />

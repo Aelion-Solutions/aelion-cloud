@@ -8,6 +8,7 @@ import type { ApiResponse, Server as CloudServer, ServerGroup as CloudGroup } fr
 import { ServerStatus } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
+import { useT } from '@/lib/i18n'
 import { getIdempotencyKey } from '@/lib/idempotency'
 import {
   normalizeServersFromApi,
@@ -92,6 +93,7 @@ function useIsMobileViewport(): boolean {
 }
 
 export default function ServersPage() {
+  const t = useT()
   const searchParams = useSearchParams()
   const router = useRouter()
   const isMobileViewport = useIsMobileViewport()
@@ -189,7 +191,7 @@ export default function ServersPage() {
 
     groupMap.set('__ungrouped__', {
       id: '__ungrouped__',
-      name: 'Ungrouped Servers',
+      name: t('servers.ungrouped'),
       servers: [],
     })
 
@@ -210,7 +212,7 @@ export default function ServersPage() {
         if (b.id === '__ungrouped__') return -1
         return a.name.localeCompare(b.name)
       })
-  }, [servers, groups, searchQuery, groupIdFilter])
+  }, [servers, groups, searchQuery, groupIdFilter, t])
 
   const flatServers = useMemo(() => {
     if (!servers) return []
@@ -229,7 +231,8 @@ export default function ServersPage() {
 
   const activeBuckets: ListBucket[] =
     viewMode === 'by-proxy' ? proxyGroupedServers : groupedServers
-  const bucketNoun = viewMode === 'by-proxy' ? 'proxies' : 'groups'
+  const bucketNoun =
+    viewMode === 'by-proxy' ? t('servers.unit.proxies') : t('servers.unit.groups')
 
   useEffect(() => {
     setSelectedIds((prev) =>
@@ -454,11 +457,11 @@ export default function ServersPage() {
     if (isForbiddenError(error)) {
       return (
         <div className="space-y-4">
-          <PageBand title="Servers" description="Manage your Minecraft servers" />
+          <PageBand title={t('servers.title')} description={t('servers.description')} />
           <ForbiddenState
-            resource="Servers"
+            resource={t('servers.title')}
             requestId={getRequestIdFromError(error)}
-            description="You don't have permission to view servers."
+            description={t('servers.forbiddenDesc')}
           />
         </div>
       )
@@ -467,8 +470,8 @@ export default function ServersPage() {
     return (
       <div className="space-y-4">
         <PageBand
-          title="Servers"
-          description="Manage your Minecraft servers"
+          title={t('servers.title')}
+          description={t('servers.description')}
           actions={
             <ActionButton
               variant="primary"
@@ -476,13 +479,13 @@ export default function ServersPage() {
               leadingIcon={<Plus size={16} strokeWidth={1.5} />}
               onClick={() => setCreateOpen(true)}
             >
-              Create Server
+              {t('servers.create')}
             </ActionButton>
           }
         />
         <EmptyView
           icon={AlertTriangle}
-          title="Failed to load servers"
+          title={t('servers.loadErrorTitle')}
           description={formatError(
             getApiErrorMessage(error, 'Unable to connect to the server'),
             'Unable to connect to the server',
@@ -492,7 +495,7 @@ export default function ServersPage() {
               onRefresh={() => refetch()}
               isRefreshing={isFetching}
               variant="outline"
-              label="Try Again"
+              label={t('common.tryAgainTitle')}
             />
           }
         />
@@ -504,18 +507,22 @@ export default function ServersPage() {
   return (
     <div className="space-y-4">
       <PageBand
-        title="Servers"
-        description={`${servers?.length || 0} servers across ${activeBuckets.length} ${bucketNoun}`}
+        title={t('servers.title')}
+        description={t('servers.countSummary', {
+          count: servers?.length || 0,
+          buckets: activeBuckets.length,
+          unit: bucketNoun,
+        })}
         actions={
           <>
-            <RefreshButton iconOnly onRefresh={() => refetch()} />
+            <RefreshButton iconOnly label={t('common.refresh')} onRefresh={() => refetch()} />
             <ActionButton
               variant="primary"
               size="md"
               leadingIcon={<Plus size={16} strokeWidth={1.5} />}
               onClick={() => setCreateOpen(true)}
             >
-              Create Server
+              {t('servers.create')}
             </ActionButton>
           </>
         }
@@ -526,13 +533,13 @@ export default function ServersPage() {
           tone="active"
           title={
             <span>
-              Showing servers in group{' '}
+              {t('servers.showingInGroup')}{' '}
               <span className="font-mono">{filteredGroupName || groupIdFilter}</span>
             </span>
           }
           action={
             <ActionButton variant="ghost" size="sm" onClick={clearFilters}>
-              Clear filter
+              {t('common.clearFilter')}
             </ActionButton>
           }
         />
@@ -553,8 +560,8 @@ export default function ServersPage() {
               />
               <input
                 type="search"
-                placeholder="Filter servers"
-                aria-label="Filter servers"
+                placeholder={t('servers.filterPlaceholder')}
+                aria-label={t('servers.filterPlaceholder')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="ae-hit-target h-9 w-full rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-elevated)] pl-9 pr-3 text-[var(--ae-type-body)] text-[var(--ae-text-primary)] placeholder:text-[var(--ae-text-placeholder)]"
@@ -563,20 +570,20 @@ export default function ServersPage() {
 
             {hasActiveFilters && (
               <ActionButton variant="ghost" size="sm" onClick={clearFilters}>
-                Clear filters
+                {t('common.clearFilters')}
               </ActionButton>
             )}
 
             <div
               role="group"
-              aria-label="Server view mode"
+              aria-label={t('servers.viewModeLabel')}
               className="inline-flex items-center gap-0.5 rounded-[var(--ae-radius-seg)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-1"
             >
               {(
                 [
-                  { id: 'grouped', label: 'Grouped', icon: LayoutGrid },
-                  { id: 'by-proxy', label: 'By Proxy', icon: Network },
-                  { id: 'list', label: 'List', icon: List },
+                  { id: 'grouped', label: t('servers.view.grouped'), icon: LayoutGrid },
+                  { id: 'by-proxy', label: t('servers.view.byProxy'), icon: Network },
+                  { id: 'list', label: t('servers.view.list'), icon: List },
                 ] as const
               ).map(({ id, label, icon: Icon }) => {
                 const active = viewMode === id
@@ -587,27 +594,27 @@ export default function ServersPage() {
                     aria-pressed={active}
                     onClick={() => setViewMode(id)}
                     className={cn(
-                      'ae-hit-target inline-flex h-7 items-center gap-1.5 rounded-[var(--ae-radius-sm)] px-2.5 text-[0.8125rem] font-medium',
+                      'ae-hit-target inline-flex h-7 items-center gap-1.5 rounded-[var(--ae-radius-sm)] px-2.5 text-[0.8125rem] font-medium whitespace-nowrap',
                       'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
                       active
                         ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
                         : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
                     )}
                   >
-                    <Icon size={14} strokeWidth={1.5} aria-hidden="true" />
-                    {label}
+                    <Icon size={14} strokeWidth={1.5} aria-hidden="true" className="shrink-0" />
+                    <span>{label}</span>
                   </button>
                 )
               })}
             </div>
 
             {(viewMode === 'grouped' || viewMode === 'by-proxy') && (
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <ActionButton variant="ghost" size="sm" onClick={expandAll}>
-                  Expand All
+                  {t('servers.expandAll')}
                 </ActionButton>
                 <ActionButton variant="ghost" size="sm" onClick={collapseAll}>
-                  Collapse All
+                  {t('servers.collapseAll')}
                 </ActionButton>
               </div>
             )}
@@ -619,8 +626,8 @@ export default function ServersPage() {
                     allVisibleSelected ? true : someVisibleSelected ? 'indeterminate' : false
                   }
                   onCheckedChange={toggleSelectAllVisible}
-                  aria-label="Select all visible servers"
-                  label="Select all"
+                  aria-label={t('servers.selectAllLabel')}
+                  label={t('servers.selectAll')}
                 />
               </div>
             )}
@@ -651,8 +658,8 @@ export default function ServersPage() {
           {!servers?.length ? (
             <EmptyView
               icon={Server}
-              title="No servers found"
-              description="Create a server on an online node. If you have no nodes yet, add and register one first"
+              title={t('servers.emptyTitle')}
+              description={t('servers.emptyDesc')}
               action={
                 <div className="flex flex-col items-center gap-2.5">
                   <ActionButton
@@ -660,14 +667,14 @@ export default function ServersPage() {
                     leadingIcon={<Plus size={16} strokeWidth={1.5} />}
                     onClick={() => setCreateOpen(true)}
                   >
-                    Create your first server
+                    {t('servers.createFirst')}
                   </ActionButton>
                   <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[0.75rem] text-[var(--ae-text-muted)]">
                     <Link
                       href="/nodes"
                       className="underline-offset-2 hover:text-[var(--ae-text-primary)] hover:underline"
                     >
-                      Nodes
+                      {t('nav.nodes')}
                     </Link>
                     <Link
                       href="/docs/servers/creating"
@@ -687,10 +694,10 @@ export default function ServersPage() {
             />
           ) : flatServers.length === 0 ? (
             <EmptyView
-              title="No servers match your filters"
+              title={t('servers.noMatchesTitle')}
               action={
                 <ActionButton variant="secondary" size="sm" onClick={clearFilters}>
-                  Clear filters
+                  {t('common.clearFilters')}
                 </ActionButton>
               }
             />
@@ -775,22 +782,25 @@ export default function ServersPage() {
                             {group.name}
                           </span>
                           {isProxyBucket && (
-                            <span title="Main proxy" className="inline-flex shrink-0">
+                            <span title={t('servers.mainProxy')} className="inline-flex shrink-0">
                               <Crown
                                 size={14}
                                 strokeWidth={1.5}
                                 className="text-[var(--ae-status-warn)]"
-                                aria-label="Main proxy"
+                                aria-label={t('servers.mainProxy')}
                               />
                             </span>
                           )}
                           <Tag tone="neutral" className="ml-0.5 shrink-0 whitespace-nowrap tabular-nums">
-                            {stats.running}/{stats.total} running
+                            {t('servers.runningRatio', {
+                              running: stats.running,
+                              total: stats.total,
+                            })}
                           </Tag>
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
                           <Users size={13} strokeWidth={1.5} aria-hidden="true" />
-                          <span>{stats.totalPlayers} players</span>
+                          <span>{t('servers.playersCount', { count: stats.totalPlayers })}</span>
                         </div>
                       </button>
                     </div>
@@ -822,7 +832,7 @@ export default function ServersPage() {
             </div>
           ) : (
             <LedgerTable
-              caption="Fleet servers"
+              caption={t('servers.caption')}
               rows={flatServers}
               columns={listColumns}
               getRowKey={(srv) => srv.id}

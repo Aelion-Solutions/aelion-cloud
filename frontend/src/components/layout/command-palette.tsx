@@ -7,6 +7,7 @@ import { useTheme } from 'next-themes'
 import {
   BookOpen,
   FileCode,
+  Globe,
   Layers,
   Moon,
   Network,
@@ -34,6 +35,7 @@ import {
   navigationSections,
 } from '@/components/layout/navigation-config'
 import { api } from '@/lib/api'
+import { SUPPORTED_LOCALES, useI18n, type MessageKey } from '@/lib/i18n'
 import { createSearchIndex, type SearchDocument } from '@/lib/search-index'
 import { useAuthStore } from '@/stores/auth'
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes'
@@ -73,15 +75,45 @@ type PaletteSectionId =
   | 'admin'
   | 'actions'
 
-const SECTION_HEADINGS: Record<PaletteSectionId, string> = {
-  navigation: 'Navigation',
-  players: 'Players',
-  servers: 'Servers',
-  nodes: 'Nodes',
-  groups: 'Game Server Groups',
-  templates: 'Templates',
-  admin: 'Administration',
-  actions: 'Quick Actions',
+const SECTION_HEADING_KEYS: Record<PaletteSectionId, MessageKey> = {
+  navigation: 'command.section.navigation',
+  players: 'command.section.players',
+  servers: 'command.section.servers',
+  nodes: 'command.section.nodes',
+  groups: 'command.section.groups',
+  templates: 'command.section.templates',
+  admin: 'command.section.admin',
+  actions: 'command.section.actions',
+}
+
+const NAV_HREF_LABEL_KEYS: Record<string, MessageKey> = {
+  '/dashboard': 'nav.dashboard',
+  '/servers': 'nav.servers',
+  '/players': 'nav.players',
+  '/nodes': 'nav.nodes',
+  '/groups': 'nav.gameServerGroups',
+  '/templates': 'nav.templates',
+  '/users': 'nav.users',
+  '/admin': 'nav.administration',
+}
+
+const ADMIN_TAB_LABEL_KEYS: Record<string, MessageKey> = {
+  overview: 'admin.tab.overview',
+  branding: 'admin.tab.branding',
+  mail: 'admin.tab.mail',
+  notifications: 'admin.tab.notifications',
+  schedules: 'admin.tab.schedules',
+  security: 'admin.tab.security',
+  roles: 'admin.tab.roles',
+  servers: 'admin.tab.servers',
+  plugins: 'admin.tab.plugins',
+  nodes: 'admin.tab.nodes',
+  updates: 'admin.tab.updates',
+  'api-keys': 'admin.tab.api-keys',
+  jobs: 'admin.tab.jobs',
+  logs: 'admin.tab.logs',
+  health: 'admin.tab.health',
+  backup: 'admin.tab.backup',
 }
 
 const DEFAULT_SECTION_ORDER: readonly PaletteSectionId[] = [
@@ -192,6 +224,7 @@ export function CommandPalette() {
   const router = useRouter()
   const queryClient = useContext(QueryClientContext)
   const { resolvedTheme, setTheme } = useTheme()
+  const { locale, setLocale, t } = useI18n()
   const user = useAuthStore((state) => state.user)
   const tryNavigate = useUnsavedChangesStore((state) => state.tryNavigate)
   const [open, setOpen] = useState(false)
@@ -328,17 +361,19 @@ export function CommandPalette() {
 
     for (const item of navItems) {
       const id = `nav:${item.href}`
+      const labelKey = NAV_HREF_LABEL_KEYS[item.href]
+      const label = labelKey ? t(labelKey) : item.name
       docs.push({
         id,
-        title: item.name,
-        subtitle: 'Navigation',
-        keywords: ['nav', 'page', item.href],
+        title: label,
+        subtitle: t('command.section.navigation'),
+        keywords: ['nav', 'page', item.href, item.name],
         item: {
           kind: 'standard',
           id,
           section: 'navigation',
           value: id,
-          label: item.name,
+          label,
           icon: item.icon,
           onSelect: () => navigate(item.href),
         },
@@ -350,7 +385,7 @@ export function CommandPalette() {
       docs.push({
         id: playerId,
         title: player.username,
-        subtitle: ['Players', player.subtitle].filter(Boolean).join(' · '),
+        subtitle: [t('command.section.players'), player.subtitle].filter(Boolean).join(' · '),
         keywords: ['player', player.uuid, player.serverName],
         item: {
           kind: 'player',
@@ -369,7 +404,7 @@ export function CommandPalette() {
         docs.push({
           id: playerServerId,
           title: `${player.username} → ${player.serverName}`,
-          subtitle: 'Players · Open server',
+          subtitle: `${t('command.section.players')} · ${t('command.openServer')}`,
           keywords: ['player', 'server', player.username, player.serverName, player.serverId],
           item: {
             kind: 'standard',
@@ -377,7 +412,7 @@ export function CommandPalette() {
             section: 'players',
             value: playerServerId,
             label: `${player.username} → ${player.serverName}`,
-            subtitle: 'Open server',
+            subtitle: t('command.openServer'),
             icon: Server,
             onSelect: () => navigate(`/servers/${player.serverId}`),
           },
@@ -390,7 +425,7 @@ export function CommandPalette() {
       docs.push({
         id,
         title: server.name,
-        subtitle: ['Servers', server.subtitle].filter(Boolean).join(' · '),
+        subtitle: [t('command.section.servers'), server.subtitle].filter(Boolean).join(' · '),
         keywords: ['server', server.id],
         item: {
           kind: 'standard',
@@ -411,7 +446,7 @@ export function CommandPalette() {
       docs.push({
         id,
         title: node.name,
-        subtitle: ['Nodes', node.subtitle].filter(Boolean).join(' · '),
+        subtitle: [t('command.section.nodes'), node.subtitle].filter(Boolean).join(' · '),
         keywords: ['node', node.id],
         item: {
           kind: 'standard',
@@ -432,7 +467,7 @@ export function CommandPalette() {
       docs.push({
         id,
         title: group.name,
-        subtitle: ['Game Server Groups', group.subtitle].filter(Boolean).join(' · '),
+        subtitle: [t('command.section.groups'), group.subtitle].filter(Boolean).join(' · '),
         keywords: ['group', group.id],
         item: {
           kind: 'standard',
@@ -452,7 +487,7 @@ export function CommandPalette() {
       docs.push({
         id,
         title: template.name,
-        subtitle: ['Templates', template.subtitle].filter(Boolean).join(' · '),
+        subtitle: [t('command.section.templates'), template.subtitle].filter(Boolean).join(' · '),
         keywords: ['template', template.id],
         item: {
           kind: 'standard',
@@ -469,17 +504,20 @@ export function CommandPalette() {
 
     for (const tab of adminTabs) {
       const id = `admin:${tab.id}`
+      const tabLabelKey = ADMIN_TAB_LABEL_KEYS[tab.id]
+      const tabLabel = tabLabelKey ? t(tabLabelKey) : tab.label
+      const fullLabel = t('command.adminPrefix', { tab: tabLabel })
       docs.push({
         id,
-        title: `Administration: ${tab.label}`,
-        subtitle: 'Administration',
-        keywords: ['admin', 'administration', tab.id, tab.label],
+        title: fullLabel,
+        subtitle: t('command.section.admin'),
+        keywords: ['admin', 'administration', tab.id, tab.label, tabLabel],
         item: {
           kind: 'standard',
           id,
           section: 'admin',
           value: id,
-          label: `Administration: ${tab.label}`,
+          label: fullLabel,
           icon: Wrench,
           onSelect: () => navigate(`/admin?tab=${encodeURIComponent(tab.id)}`),
         },
@@ -489,46 +527,79 @@ export function CommandPalette() {
     docs.push(
       {
         id: 'action:toggle-theme',
-        title: 'Toggle Theme',
-        subtitle: 'Quick Actions',
+        title: t('command.toggleTheme'),
+        subtitle: t('command.section.actions'),
         keywords: ['action', 'dark', 'light', 'appearance', 'theme'],
         item: {
           kind: 'standard',
           id: 'action:toggle-theme',
           section: 'actions',
           value: 'action:toggle-theme',
-          label: 'Toggle Theme',
-          shortcut: nextTheme === 'dark' ? 'Dark' : 'Light',
+          label: t('command.toggleTheme'),
+          shortcut: nextTheme === 'dark' ? t('nav.theme.dark') : t('nav.theme.light'),
           icon: resolvedTheme === 'dark' ? Sun : Moon,
           onSelect: handleToggleTheme,
         },
       },
+      ...SUPPORTED_LOCALES.map((loc) => {
+        const label = t('command.switchLanguage', { language: loc.nativeLabel })
+        return {
+          id: `action:locale:${loc.code}`,
+          title: label,
+          subtitle: t('command.section.actions'),
+          keywords: [
+            'action',
+            'language',
+            'locale',
+            'sprache',
+            'langue',
+            'i18n',
+            loc.code,
+            loc.label,
+            loc.nativeLabel,
+          ],
+          item: {
+            kind: 'standard' as const,
+            id: `action:locale:${loc.code}`,
+            section: 'actions' as const,
+            value: `action:locale:${loc.code}`,
+            label,
+            shortcut: locale === loc.code ? `${loc.shortLabel} ✓` : loc.shortLabel,
+            icon: Globe,
+            onSelect: () => {
+              setLocale(loc.code)
+              setOpen(false)
+              setSearch('')
+            },
+          },
+        }
+      }),
       {
         id: 'action:documentation',
-        title: 'Documentation',
-        subtitle: 'Quick Actions',
+        title: t('nav.documentation'),
+        subtitle: t('command.section.actions'),
         keywords: ['action', 'docs', 'help', 'guide'],
         item: {
           kind: 'standard',
           id: 'action:documentation',
           section: 'actions',
           value: 'action:documentation',
-          label: 'Documentation',
+          label: t('nav.documentation'),
           icon: BookOpen,
           onSelect: () => navigate('/docs'),
         },
       },
       {
         id: 'action:account-settings',
-        title: 'Account Settings',
-        subtitle: 'Quick Actions',
+        title: t('nav.accountSettings'),
+        subtitle: t('command.section.actions'),
         keywords: ['action', 'profile', 'security', '2fa', 'api keys'],
         item: {
           kind: 'standard',
           id: 'action:account-settings',
           section: 'actions',
           value: 'action:account-settings',
-          label: 'Account Settings',
+          label: t('nav.accountSettings'),
           icon: User,
           onSelect: () => navigate('/account'),
         },
@@ -544,6 +615,9 @@ export function CommandPalette() {
     nextTheme,
     navigate,
     handleToggleTheme,
+    locale,
+    setLocale,
+    t,
   ])
 
   const searchIndex = useMemo(() => createSearchIndex(paletteDocuments), [paletteDocuments])
@@ -592,21 +666,21 @@ export function CommandPalette() {
       open={open}
       onOpenChange={handleOpenChange}
       shouldFilter={false}
-      title="Command Palette"
-      description="Jump to pages, players, servers, nodes, groups, templates, or quick actions"
+      title={t('command.title')}
+      description={t('command.description')}
     >
       <CommandInput
         value={search}
         onValueChange={setSearch}
-        placeholder="Search pages, players, servers, nodes, or actions"
+        placeholder={t('command.placeholder')}
       />
       <CommandList>
-        <CommandEmpty>No matching results found</CommandEmpty>
+        <CommandEmpty>{t('command.empty')}</CommandEmpty>
 
         {visibleSections.map((section, sectionIdx) => (
           <Fragment key={section.id}>
             {sectionIdx > 0 ? <CommandSeparator alwaysRender /> : null}
-            <CommandGroup heading={SECTION_HEADINGS[section.id]}>
+            <CommandGroup heading={t(SECTION_HEADING_KEYS[section.id])}>
               {section.items.map((entry) => {
                 if (entry.kind === 'player') {
                   return (

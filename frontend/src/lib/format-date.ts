@@ -1,10 +1,21 @@
 /**
  * Explicit-locale date, time, and duration formatters for Aelion Vantage.
- * Always pins a deterministic locale (default `en-US`) so browser OS locales
- * (e.g. `de-DE` producing `20. Dez., 00 Uhr`) never leak into the English UI.
+ * Always pins a deterministic locale (matching the active i18n locale, defaulting to `en-US`)
+ * so browser OS locales never leak into the UI unexpectedly.
  */
 
+import { useLocaleStore } from '@/lib/i18n/store'
+import { getIntlLocale } from '@/lib/i18n/types'
+
 export const DEFAULT_LOCALE = 'en-US'
+
+export function getActiveDateLocale(): string {
+  return getIntlLocale(useLocaleStore.getState().locale)
+}
+
+function resolveDateLocale(explicitLocale?: string): string {
+  return explicitLocale ?? getActiveDateLocale()
+}
 
 export type DateInput = Date | string | number | null | undefined
 export type TelemetryRange = '1h' | '24h' | '7d' | '30d'
@@ -54,7 +65,7 @@ function buildFormatter(
 export function formatDate(input: DateInput, options?: FormatDateOptions): string {
   const date = toValidDate(input)
   if (!date) return '—'
-  const locale = options?.locale ?? DEFAULT_LOCALE
+  const locale = resolveDateLocale(options?.locale)
   const includeYear = options?.includeYear ?? true
   return buildFormatter(
     locale,
@@ -73,7 +84,7 @@ export function formatDate(input: DateInput, options?: FormatDateOptions): strin
 export function formatTime(input: DateInput, options?: FormatTimeOptions): string {
   const date = toValidDate(input)
   if (!date) return '—'
-  const locale = options?.locale ?? DEFAULT_LOCALE
+  const locale = resolveDateLocale(options?.locale)
   const includeSeconds = options?.includeSeconds ?? false
   return buildFormatter(
     locale,
@@ -93,7 +104,7 @@ export function formatTime(input: DateInput, options?: FormatTimeOptions): strin
 export function formatDateTime(input: DateInput, options?: FormatTimeOptions): string {
   const date = toValidDate(input)
   if (!date) return '—'
-  const locale = options?.locale ?? DEFAULT_LOCALE
+  const locale = resolveDateLocale(options?.locale)
   const includeSeconds = options?.includeSeconds ?? false
   return buildFormatter(
     locale,
@@ -123,7 +134,7 @@ export function formatChartAxisTime(
 ): string {
   const date = toValidDate(input)
   if (!date) return '—'
-  const locale = options?.locale ?? DEFAULT_LOCALE
+  const locale = resolveDateLocale(options?.locale)
 
   if (range === '1h' || range === '24h') {
     return formatTime(date, { locale, timeZone: options?.timeZone, includeSeconds: false })
@@ -155,9 +166,20 @@ export function formatRelativeTime(input: DateInput, options?: FormatRelativeOpt
   const absSec = Math.abs(diffSec)
   const isFuture = diffSec < 0
 
-  if (absSec < 10) return 'just now'
+  const resolvedLocale = resolveDateLocale(options?.locale)
+  const langPrefix = resolvedLocale.toLowerCase().slice(0, 2)
 
-  const wrap = (unit: string) => (isFuture ? `in ${unit}` : `${unit} ago`)
+  if (absSec < 10) {
+    if (langPrefix === 'de') return 'gerade eben'
+    if (langPrefix === 'fr') return 'à l’instant'
+    return 'just now'
+  }
+
+  const wrap = (unit: string) => {
+    if (langPrefix === 'de') return isFuture ? `in ${unit}` : `vor ${unit}`
+    if (langPrefix === 'fr') return isFuture ? `dans ${unit}` : `il y a ${unit}`
+    return isFuture ? `in ${unit}` : `${unit} ago`
+  }
 
   if (absSec < 60) return wrap(`${absSec}s`)
   const absMin = Math.floor(absSec / 60)
@@ -167,7 +189,7 @@ export function formatRelativeTime(input: DateInput, options?: FormatRelativeOpt
   const absDays = Math.floor(absHours / 24)
   if (absDays <= 30) return wrap(`${absDays}d`)
 
-  return formatDate(date, { locale: options?.locale, timeZone: options?.timeZone })
+  return formatDate(date, { locale: resolvedLocale, timeZone: options?.timeZone })
 }
 
 /**

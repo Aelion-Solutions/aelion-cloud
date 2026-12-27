@@ -16,6 +16,7 @@ import type { NodeApiResponse } from '@/types/api-responses'
 import type { NormalizedServer } from '@/lib/server-normalize'
 import { formatError } from '@/lib/format-error'
 import { formatMemoryMiB, formatMemoryRatio } from '@/lib/format-memory'
+import { useT } from '@/lib/i18n'
 import type { HostMemorySummary } from './dashboard-helpers'
 
 export interface DashboardCapacityMetrics {
@@ -77,12 +78,13 @@ export function DashboardCapacityLedger({
   metrics,
   className,
 }: DashboardCapacityLedgerProps) {
+  const t = useT()
   const { canReadServers, canReadNodes, canCreateNodes } = permissions
 
   if (canReadNodes && nodesQuery.isLoading) {
     return (
       <section
-        aria-label="Capacity"
+        aria-label={t('dashboard.capacity.title')}
         data-slot="allocation-ledger-loading"
         className={`flex flex-col rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-5 ${className ?? ''}`}
       >
@@ -100,17 +102,19 @@ export function DashboardCapacityLedger({
   if (canReadNodes && nodesQuery.isError) {
     return (
       <section
-        aria-label="Capacity"
+        aria-label={t('dashboard.capacity.title')}
         className={`flex flex-col rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-5 ${className ?? ''}`}
       >
         <h2 className="mb-4 text-[1rem] font-medium leading-6 text-[var(--ae-text-primary)]">
-          Capacity
+          {t('dashboard.capacity.title')}
         </h2>
         <InlineNotice
           tone="fault"
-          title="Failed to load capacity data"
+          title={t('dashboard.capacity.loadErrorTitle')}
           description={
-            nodesQuery.error ? formatError(nodesQuery.error, 'Unable to fetch node metrics') : undefined
+            nodesQuery.error
+              ? formatError(nodesQuery.error, t('dashboard.capacity.loadErrorFallback'))
+              : undefined
           }
         />
       </section>
@@ -121,8 +125,8 @@ export function DashboardCapacityLedger({
     return (
       <EmptyView
         icon={Network}
-        title="Node capacity requires nodes.read"
-        description="Request node read permissions to inspect fleet memory and storage"
+        title={t('dashboard.capacity.noPermissionTitle')}
+        description={t('dashboard.capacity.noPermissionDesc')}
         className={className}
       />
     )
@@ -132,12 +136,12 @@ export function DashboardCapacityLedger({
     return (
       <EmptyView
         icon={Network}
-        title="No nodes registered"
-        description="Connect a daemon host to track allocatable memory and disk"
+        title={t('dashboard.capacity.noNodesTitle')}
+        description={t('dashboard.capacity.noNodesDesc')}
         action={
           canCreateNodes ? (
             <ActionButton variant="secondary" size="sm" asChild>
-              <Link href="/nodes">Add a node</Link>
+              <Link href="/nodes">{t('dashboard.capacity.addNode')}</Link>
             </ActionButton>
           ) : undefined
         }
@@ -151,9 +155,11 @@ export function DashboardCapacityLedger({
   if (metrics.allocatableMemory > 0) {
     items.push({
       id: 'memory-allocated',
-      label: 'Memory allocated',
+      label: t('dashboard.capacity.memoryAllocated'),
       percent: metrics.memoryPercent,
-      detail: `${formatMemoryRatio(metrics.allocatedMemory, metrics.allocatableMemory)} allocatable`,
+      detail: t('dashboard.capacity.allocatable', {
+        ratio: formatMemoryRatio(metrics.allocatedMemory, metrics.allocatableMemory),
+      }),
       tone: utilizationTone(metrics.memoryPercent),
     })
   }
@@ -162,17 +168,21 @@ export function DashboardCapacityLedger({
     if (metrics.hostMemory.usedPercent != null && metrics.hostMemory.used != null) {
       items.push({
         id: 'host-memory',
-        label: 'Host memory',
+        label: t('dashboard.capacity.hostMemory'),
         percent: metrics.hostMemory.usedPercent,
-        detail: `${formatMemoryRatio(metrics.hostMemory.used, metrics.hostMemory.total)} used`,
+        detail: t('dashboard.capacity.used', {
+          ratio: formatMemoryRatio(metrics.hostMemory.used, metrics.hostMemory.total),
+        }),
         tone: utilizationTone(metrics.hostMemory.usedPercent),
       })
     } else {
       items.push({
         id: 'host-memory',
-        label: 'Host memory',
+        label: t('dashboard.capacity.hostMemory'),
         percent: 0,
-        detail: `${formatMemoryMiB(metrics.hostMemory.total)} · usage pending`,
+        detail: t('dashboard.capacity.usagePending', {
+          total: formatMemoryMiB(metrics.hostMemory.total),
+        }),
         tone: 'neutral',
       })
     }
@@ -181,9 +191,11 @@ export function DashboardCapacityLedger({
   if (metrics.totalDisk > 0) {
     items.push({
       id: 'disk-allocated',
-      label: 'Disk allocated',
+      label: t('dashboard.capacity.diskAllocated'),
       percent: metrics.diskPercent,
-      detail: `${formatMemoryRatio(metrics.allocatedDisk, metrics.totalDisk)} allocatable`,
+      detail: t('dashboard.capacity.allocatable', {
+        ratio: formatMemoryRatio(metrics.allocatedDisk, metrics.totalDisk),
+      }),
       tone: utilizationTone(metrics.diskPercent),
     })
   }
@@ -192,17 +204,21 @@ export function DashboardCapacityLedger({
     if (metrics.hostDisk.usedPercent != null && metrics.hostDisk.used != null) {
       items.push({
         id: 'host-disk',
-        label: 'Host disk',
+        label: t('dashboard.capacity.hostDisk'),
         percent: metrics.hostDisk.usedPercent,
-        detail: `${formatMemoryRatio(metrics.hostDisk.used, metrics.hostDisk.total)} used`,
+        detail: t('dashboard.capacity.used', {
+          ratio: formatMemoryRatio(metrics.hostDisk.used, metrics.hostDisk.total),
+        }),
         tone: utilizationTone(metrics.hostDisk.usedPercent),
       })
     } else {
       items.push({
         id: 'host-disk',
-        label: 'Host disk',
+        label: t('dashboard.capacity.hostDisk'),
         percent: 0,
-        detail: `${formatMemoryMiB(metrics.hostDisk.total)} · usage pending`,
+        detail: t('dashboard.capacity.usagePending', {
+          total: formatMemoryMiB(metrics.hostDisk.total),
+        }),
         tone: 'neutral',
       })
     }
@@ -210,9 +226,12 @@ export function DashboardCapacityLedger({
 
   items.push({
     id: 'nodes-online',
-    label: 'Nodes online',
+    label: t('dashboard.capacity.nodesOnline'),
     percent: metrics.nodeOnlinePercent,
-    detail: `${metrics.onlineNodes} of ${nodes.length} connected`,
+    detail: t('dashboard.capacity.connectedOf', {
+      online: metrics.onlineNodes,
+      total: nodes.length,
+    }),
     tone: availabilityTone(metrics.onlineNodes, nodes.length),
   })
 
@@ -220,9 +239,12 @@ export function DashboardCapacityLedger({
     const totalServers = servers?.length ?? 0
     items.push({
       id: 'servers-running',
-      label: 'Servers running',
+      label: t('dashboard.capacity.serversRunning'),
       percent: metrics.serversRunningPercent,
-      detail: `${metrics.runningServers} of ${totalServers} running`,
+      detail: t('dashboard.capacity.runningOf', {
+        running: metrics.runningServers,
+        total: totalServers,
+      }),
       tone: availabilityTone(
         metrics.runningServers,
         totalServers,
@@ -233,10 +255,12 @@ export function DashboardCapacityLedger({
 
   return (
     <AllocationLedger
-      title="Capacity"
+      title={t('dashboard.capacity.title')}
       headerAction={
         <span className="text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
-          {nodes.length} {nodes.length === 1 ? 'node' : 'nodes'}
+          {t(nodes.length === 1 ? 'dashboard.capacity.nodeSingular' : 'dashboard.capacity.nodePlural', {
+            count: nodes.length,
+          })}
         </span>
       }
       items={items}

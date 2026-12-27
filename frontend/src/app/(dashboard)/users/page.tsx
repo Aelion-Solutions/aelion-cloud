@@ -8,6 +8,7 @@ import type { ApiResponse, User } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { formatDate, formatDateTime } from '@/lib/format-date'
 import { formatError } from '@/lib/format-error'
+import { useI18n } from '@/lib/i18n'
 import { getAssetUrl } from '@/lib/utils'
 import { getUserRoleColor, getUserRoleName, getUserRoleSlug } from '@/lib/user-role'
 import {
@@ -113,16 +114,24 @@ function normalizeDate(value: string | Date | Timestamp | null | undefined): str
   return value
 }
 
-function formatUserDate(value: string | Date | Timestamp | null | undefined): string {
+function formatUserDate(
+  value: string | Date | Timestamp | null | undefined,
+  neverLabel: string,
+  locale?: string,
+): string {
   const iso = normalizeDate(value)
-  if (!iso) return 'Never'
-  return formatDate(iso)
+  if (!iso) return neverLabel
+  return formatDate(iso, { locale })
 }
 
-function formatUserDateTime(value: string | Date | Timestamp | null | undefined): string {
+function formatUserDateTime(
+  value: string | Date | Timestamp | null | undefined,
+  neverLabel: string,
+  locale?: string,
+): string {
   const iso = normalizeDate(value)
-  if (!iso) return 'Never'
-  return formatDateTime(iso)
+  if (!iso) return neverLabel
+  return formatDateTime(iso, { locale })
 }
 
 function getInitials(user: User): string {
@@ -177,6 +186,7 @@ function UserAvatar({
 }
 
 export default function UsersPage() {
+  const { intlLocale, t } = useI18n()
   const [createOpen, setCreateOpen] = useState(false)
   const [editUser, setEditUser] = useState<User | null>(null)
   const [deleteUser, setDeleteUser] = useState<User | null>(null)
@@ -221,13 +231,13 @@ export default function UsersPage() {
       a[1].name.localeCompare(b[1].name),
     )
     return [
-      { value: 'all', label: `All roles (${entries.length})` },
+      { value: 'all', label: t('users.allRoles', { count: entries.length }) },
       ...entries.map(([slug, info]) => ({
         value: slug,
         label: `${info.name.charAt(0).toUpperCase()}${info.name.slice(1)} (${info.count})`,
       })),
     ]
-  }, [userList])
+  }, [userList, t])
 
   const filteredUsers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -253,7 +263,7 @@ export default function UsersPage() {
     () => [
       {
         id: 'user',
-        header: 'User',
+        header: t('users.col.user'),
         render: (user) => (
           <div className="flex min-w-0 items-center gap-3">
             <UserAvatar user={user} size="md" />
@@ -270,7 +280,7 @@ export default function UsersPage() {
       },
       {
         id: 'role',
-        header: 'Role',
+        header: t('users.col.role'),
         render: (user) => {
           const presentation = getRolePresentation(user)
           return (
@@ -283,7 +293,7 @@ export default function UsersPage() {
       },
       {
         id: 'status',
-        header: 'Status',
+        header: t('users.col.status'),
         render: (user) => (
           <span
             className={
@@ -292,21 +302,23 @@ export default function UsersPage() {
                 : 'text-[0.8125rem] text-[var(--ae-text-muted)]'
             }
           >
-            {user.isActive ? 'Active' : 'Inactive'}
+            {user.isActive ? t('common.active') : t('common.inactive')}
           </span>
         ),
       },
       {
         id: 'lastLogin',
-        header: 'Last login',
+        header: t('users.col.lastLogin'),
         numeric: true,
         render: (user) => (
-          <span className="text-[var(--ae-text-secondary)]">{formatUserDate(user.lastLogin)}</span>
+          <span className="text-[var(--ae-text-secondary)]">
+            {formatUserDate(user.lastLogin, t('common.never'), intlLocale)}
+          </span>
         ),
       },
       {
         id: 'actions',
-        header: 'Actions',
+        header: t('users.col.actions'),
         align: 'right',
         className: 'w-14',
         render: (user) => (
@@ -334,7 +346,7 @@ export default function UsersPage() {
                   onSelect={() => setEditUser(user)}
                 >
                   <Edit2 size={14} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
-                  <span>Edit</span>
+                  <span>{t('common.edit')}</span>
                 </DropdownMenuPrimitive.Item>
                 <DropdownMenuPrimitive.Separator className="my-1 h-px bg-[var(--ae-border-subtle)]" />
                 <DropdownMenuPrimitive.Item
@@ -343,7 +355,7 @@ export default function UsersPage() {
                   onSelect={() => setDeleteUser(user)}
                 >
                   <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
-                  <span>Delete</span>
+                  <span>{t('common.delete')}</span>
                 </DropdownMenuPrimitive.Item>
               </DropdownMenuPrimitive.Content>
             </DropdownMenuPrimitive.Portal>
@@ -351,7 +363,7 @@ export default function UsersPage() {
         ),
       },
     ],
-    [canUpdate, canDelete],
+    [canUpdate, canDelete, intlLocale, t],
   )
 
   if (permissionLoading) {
@@ -376,11 +388,11 @@ export default function UsersPage() {
   if (!hasAccess) {
     return (
       <div className="space-y-4">
-        <PageBand title="Users" className="pb-0" />
+        <PageBand title={t('users.title')} className="pb-0" />
         <EmptyView
           icon={ShieldX}
-          title="Access denied"
-          description="Only administrators can manage user accounts"
+          title={t('common.accessDenied')}
+          description={t('users.forbiddenDesc')}
         />
       </div>
     )
@@ -392,18 +404,18 @@ export default function UsersPage() {
         <Field
           wrapperClassName="w-full sm:max-w-xs sm:flex-1"
           leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
-          placeholder="Filter users"
-          aria-label="Filter users"
+          placeholder={t('users.filterPlaceholder')}
+          aria-label={t('users.filterPlaceholder')}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
         />
         <SelectField
-          aria-label="Filter by role"
+          aria-label={t('users.filterByRole')}
           className="w-full sm:w-[172px]"
           value={roleFilter}
           onValueChange={setRoleFilter}
           options={roleOptions}
-          placeholder={`All roles (${Math.max(0, roleOptions.length - 1)})`}
+          placeholder={t('users.allRoles', { count: Math.max(0, roleOptions.length - 1) })}
         />
         {hasActiveFilters ? (
           <ActionButton
@@ -414,7 +426,7 @@ export default function UsersPage() {
               setRoleFilter('all')
             }}
           >
-            Clear filters
+            {t('common.clearFilters')}
           </ActionButton>
         ) : null}
       </div>
@@ -428,21 +440,21 @@ export default function UsersPage() {
       ) : isError ? (
         <EmptyView
           icon={AlertTriangle}
-          title="Failed to load users"
+          title={t('users.loadErrorTitle')}
           description={formatError(
             getApiErrorMessage(error, 'Unable to connect to the server'),
             'Unable to connect to the server',
           )}
           action={
             <ActionButton variant="secondary" onClick={() => void refetch()}>
-              Try again
+              {t('common.tryAgain')}
             </ActionButton>
           }
         />
       ) : userList.length === 0 ? (
         <EmptyView
           icon={Users}
-          title="No users found"
+          title={t('users.emptyTitle')}
           action={
             <ActionButton
               variant="primary"
@@ -450,15 +462,15 @@ export default function UsersPage() {
               onClick={() => setCreateOpen(true)}
               disabled={!canCreate}
             >
-              Add your first user
+              {t('users.addFirst')}
             </ActionButton>
           }
         />
       ) : filteredUsers.length === 0 ? (
-        <EmptyView icon={Search} title="No users match your search" />
+        <EmptyView icon={Search} title={t('users.noMatchesTitle')} />
       ) : (
         <LedgerTable
-          caption="User accounts"
+          caption={t('users.caption')}
           rows={filteredUsers}
           columns={columns}
           getRowKey={(user) => user.id}
@@ -472,19 +484,19 @@ export default function UsersPage() {
 
   const secondaryPane = (
     <aside
-      aria-label="User details"
+      aria-label={t('users.details.title')}
       className="sticky top-6 overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]"
     >
       {selectedUser ? (
         <>
           <div className="flex items-center justify-between border-b border-[var(--ae-border-subtle)] px-4 py-3">
             <h2 className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
-              User details
+              {t('users.details.title')}
             </h2>
             <ActionButton
               variant="ghost"
               size="icon"
-              aria-label="Close user details"
+              aria-label={t('users.details.close')}
               className="h-8 w-8"
               onClick={() => setSelectedUser(null)}
             >
@@ -507,7 +519,7 @@ export default function UsersPage() {
                   <span>{getUserRoleName(selectedUser)}</span>
                 </Tag>
                 <Tag tone={selectedUser.isActive ? 'live' : 'neutral'}>
-                  {selectedUser.isActive ? 'Active' : 'Inactive'}
+                  {selectedUser.isActive ? t('common.active') : t('common.inactive')}
                 </Tag>
               </div>
             </div>
@@ -515,21 +527,21 @@ export default function UsersPage() {
             <Divider />
 
             <div>
-              <KeyValueRow label="Email" value={selectedUser.email} />
+              <KeyValueRow label={t('users.details.email')} value={selectedUser.email} />
               {(selectedUser.firstName || selectedUser.lastName) ? (
                 <KeyValueRow
-                  label="Full name"
+                  label={t('users.details.fullName')}
                   value={[selectedUser.firstName, selectedUser.lastName].filter(Boolean).join(' ')}
                 />
               ) : null}
               <KeyValueRow
-                label="Last login"
-                value={formatUserDateTime(selectedUser.lastLogin)}
+                label={t('users.details.lastLogin')}
+                value={formatUserDateTime(selectedUser.lastLogin, t('common.never'), intlLocale)}
                 mono
               />
               <KeyValueRow
-                label="Created"
-                value={formatUserDateTime(selectedUser.createdAt)}
+                label={t('users.details.created')}
+                value={formatUserDateTime(selectedUser.createdAt, t('common.never'), intlLocale)}
                 mono
               />
             </div>
@@ -544,7 +556,7 @@ export default function UsersPage() {
                 onClick={() => setEditUser(selectedUser)}
                 disabled={!canUpdate}
               >
-                Edit user
+                {t('users.details.editUser')}
               </ActionButton>
               <ActionButton
                 variant="danger-outline"
@@ -553,7 +565,7 @@ export default function UsersPage() {
                 onClick={() => setDeleteUser(selectedUser)}
                 disabled={!canDelete}
               >
-                Delete user
+                {t('users.details.deleteUser')}
               </ActionButton>
             </div>
           </div>
@@ -562,7 +574,7 @@ export default function UsersPage() {
         <div className="p-4">
           <EmptyView
             icon={UserIcon}
-            title="Select a user to view details"
+            title={t('users.details.selectPrompt')}
             className="border-0 bg-transparent px-2 py-8"
           />
         </div>
@@ -573,18 +585,20 @@ export default function UsersPage() {
   return (
     <div className="space-y-4">
       <PageBand
-        title="Users"
+        title={t('users.title')}
         className="pb-0"
         meta={
           <Tag tone="mono">
-            {userList.length} {userList.length === 1 ? 'user' : 'users'}
+            {t(userList.length === 1 ? 'users.countSingular' : 'users.countPlural', {
+              count: userList.length,
+            })}
           </Tag>
         }
         actions={
           <>
             <RefreshButton
               iconOnly
-              label="Refresh"
+              label={t('common.refresh')}
               onRefresh={() => refetch()}
               isRefreshing={isFetching}
             />
@@ -594,7 +608,7 @@ export default function UsersPage() {
               onClick={() => setCreateOpen(true)}
               disabled={!canCreate}
             >
-              Add user
+              {t('users.addUser')}
             </ActionButton>
           </>
         }

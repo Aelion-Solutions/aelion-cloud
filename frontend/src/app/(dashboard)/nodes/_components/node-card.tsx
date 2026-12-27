@@ -20,6 +20,7 @@ import {
 import { ServerStatus } from '@aelion/shared'
 import { formatDateTime, formatTime } from '@/lib/format-date'
 import { formatMemoryMiB } from '@/lib/format-memory'
+import { useI18n } from '@/lib/i18n'
 import { formatNodeSessionUptime } from '@/lib/node-session'
 import {
   getNodeAllocatableDiskMb,
@@ -113,6 +114,7 @@ export function NodeCard({
   onDrain,
   onUndrain,
 }: NodeCardProps) {
+  const { intlLocale, t } = useI18n()
   const runningServers = servers.filter((s) => getServerDisplayStatus(s) === ServerStatus.RUNNING).length
   const sessionUptimeLabel = formatNodeSessionUptime(node)
 
@@ -168,7 +170,7 @@ export function NodeCard({
               </Link>
               <Tag tone={statusTone}>{formatNodeStatusLabel(String(displayStatus))}</Tag>
               {node.isDraining || displayStatus === 'maintenance' ? (
-                <StatusMark variant="tag" tone="warn" label="Draining" />
+                <StatusMark variant="tag" tone="warn" label={t('nodes.card.draining')} />
               ) : null}
 
               <VantageTooltip content={authTooltip}>
@@ -208,11 +210,15 @@ export function NodeCard({
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 {node.lastHeartbeat ? (
                   <Tag tone="mono">
-                    Last seen {formatTime(node.lastHeartbeat, { includeSeconds: true })}
+                    {t('nodes.card.lastSeen', {
+                      time: formatTime(node.lastHeartbeat, { includeSeconds: true, locale: intlLocale }),
+                    })}
                   </Tag>
                 ) : null}
                 {(node.missedHeartbeats ?? 0) > 0 ? (
-                  <Tag tone="fault">Missed {node.missedHeartbeats}</Tag>
+                  <Tag tone="fault">
+                    {t('nodes.card.missed', { count: node.missedHeartbeats ?? 0 })}
+                  </Tag>
                 ) : null}
               </div>
             ) : null}
@@ -239,44 +245,52 @@ export function NodeCard({
       <div className="flex flex-1 flex-col gap-4 p-4">
         {/* Resource summary grid */}
         <div className="grid grid-cols-4 gap-2">
-          <div className="rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-recessed)] px-2 py-2 text-center">
+          <div className="min-w-0 rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-recessed)] px-1.5 py-2 text-center">
             <Cpu size={14} strokeWidth={1.5} className="mx-auto mb-1 text-[var(--ae-text-muted)]" aria-hidden="true" />
-            <p className="font-mono text-[0.8125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
+            <p className="truncate font-mono text-[0.8125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
               {cpuCores}
             </p>
-            <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Cores</p>
+            <p className="truncate text-[0.75rem] text-[var(--ae-text-muted)]">
+              {t('nodes.card.cores')}
+            </p>
           </div>
 
-          <div className="rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-recessed)] px-2 py-2 text-center">
+          <div className="min-w-0 rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-recessed)] px-1.5 py-2 text-center">
             <MemoryStick size={14} strokeWidth={1.5} className="mx-auto mb-1 text-[var(--ae-text-muted)]" aria-hidden="true" />
-            <p className="font-mono text-[0.8125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
+            <p className="truncate font-mono text-[0.8125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
               {formatMemoryMiB(memoryTotal)}
             </p>
-            <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Alloc</p>
+            <p className="truncate text-[0.75rem] text-[var(--ae-text-muted)]">
+              {t('nodes.card.alloc')}
+            </p>
           </div>
 
-          <div className="rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-recessed)] px-2 py-2 text-center">
+          <div className="min-w-0 rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-recessed)] px-1.5 py-2 text-center">
             <HardDrive size={14} strokeWidth={1.5} className="mx-auto mb-1 text-[var(--ae-text-muted)]" aria-hidden="true" />
-            <p className="font-mono text-[0.8125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
+            <p className="truncate font-mono text-[0.8125rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
               {formatMemoryMiB(diskTotal)}
             </p>
-            <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Disk</p>
+            <p className="truncate text-[0.75rem] text-[var(--ae-text-muted)]">
+              {t('nodes.card.disk')}
+            </p>
           </div>
 
-          <div className="rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-recessed)] px-2 py-2 text-center">
+          <div className="min-w-0 rounded-[var(--ae-radius-sm)] bg-[var(--ae-bg-recessed)] px-1.5 py-2 text-center">
             <Server size={14} strokeWidth={1.5} className="mx-auto mb-1 text-[var(--ae-text-muted)]" aria-hidden="true" />
-            <p className="font-mono text-[0.8125rem] font-medium tabular-nums">
+            <p className="truncate font-mono text-[0.8125rem] font-medium tabular-nums">
               <span className="text-[var(--ae-status-live)]">{runningServers}</span>
               <span className="text-[var(--ae-text-muted)]">/{servers.length}</span>
             </p>
-            <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Servers</p>
+            <p className="truncate text-[0.75rem] text-[var(--ae-text-muted)]">
+              {t('nodes.card.servers')}
+            </p>
           </div>
         </div>
 
         {/* Neutral graphite capacity meters */}
         <div className="space-y-2.5">
           <ProgressMeter
-            label="Alloc"
+            label={t('nodes.card.alloc')}
             value={Math.min(100, memoryPercent)}
             valueLabel={`${memoryPercent.toFixed(0)}%`}
             tone={getMeterTone(memoryPercent, memoryWarningAt)}
@@ -284,7 +298,7 @@ export function NodeCard({
           />
           {hostMemory ? (
             <ProgressMeter
-              label="Host"
+              label={t('nodes.card.host')}
               value={Math.min(100, hostMemory.usedPercent ?? 0)}
               valueLabel={
                 hostMemory.usedPercent != null ? `${hostMemory.usedPercent.toFixed(0)}%` : '-'
@@ -294,7 +308,7 @@ export function NodeCard({
             />
           ) : null}
           <ProgressMeter
-            label="Disk"
+            label={t('nodes.card.disk')}
             value={Math.min(100, diskPercent)}
             valueLabel={`${diskPercent.toFixed(0)}%`}
             tone={getMeterTone(diskPercent, diskWarningAt)}
@@ -302,7 +316,7 @@ export function NodeCard({
           />
           {hostDisk ? (
             <ProgressMeter
-              label="Host disk"
+              label={t('nodes.card.hostDisk')}
               value={Math.min(100, hostDisk.usedPercent ?? 0)}
               valueLabel={
                 hostDisk.usedPercent != null ? `${hostDisk.usedPercent.toFixed(0)}%` : '-'
@@ -319,7 +333,7 @@ export function NodeCard({
             {sessionUptimeLabel ? (
               <div className="flex items-center gap-1.5">
                 <Clock size={12} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
-                <span className="text-[var(--ae-text-muted)]">Session:</span>
+                <span className="text-[var(--ae-text-muted)]">{t('nodes.card.session')}</span>
                 <span className="font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
                   {sessionUptimeLabel}
                 </span>
@@ -339,7 +353,7 @@ export function NodeCard({
             {node.hardware?.memory ? (
               <div className="flex items-center gap-1.5">
                 <Activity size={12} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
-                <span className="text-[var(--ae-text-muted)]">Free:</span>
+                <span className="text-[var(--ae-text-muted)]">{t('nodes.card.free')}</span>
                 <span className="font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
                   {formatMemoryMiB(node.hardware.memory.available)}
                 </span>
@@ -348,7 +362,7 @@ export function NodeCard({
             {hostDisk?.available != null ? (
               <div className="flex items-center gap-1.5">
                 <HardDrive size={12} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
-                <span className="text-[var(--ae-text-muted)]">Disk free:</span>
+                <span className="text-[var(--ae-text-muted)]">{t('nodes.card.diskFree')}</span>
                 <span className="font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
                   {formatMemoryMiB(hostDisk.available)}
                 </span>
@@ -371,10 +385,12 @@ export function NodeCard({
         {!node.isConnected ? (
           <InlineNotice
             tone="warn"
-            title="Daemon offline"
+            title={t('nodes.card.daemonOffline')}
             description={
               node.lastHeartbeat
-                ? `Last seen ${formatDateTime(node.lastHeartbeat)}`
+                ? t('nodes.card.lastSeen', {
+                    time: formatDateTime(node.lastHeartbeat, { locale: intlLocale }),
+                  })
                 : undefined
             }
           />
@@ -385,7 +401,7 @@ export function NodeCard({
           <div>
             <div className="mb-2 flex items-center justify-between">
               <span className="text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
-                Servers ({servers.length})
+                {t('nodes.card.serversCount', { count: servers.length })}
               </span>
             </div>
             <div className="overflow-hidden rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] divide-y divide-[var(--ae-border-subtle)]">
@@ -418,7 +434,7 @@ export function NodeCard({
             </div>
             {servers.length > 3 ? (
               <p className="mt-1.5 text-center text-[0.75rem] text-[var(--ae-text-muted)]">
-                +{servers.length - 3} more servers
+                {t('nodes.card.moreServers', { count: servers.length - 3 })}
               </p>
             ) : null}
           </div>

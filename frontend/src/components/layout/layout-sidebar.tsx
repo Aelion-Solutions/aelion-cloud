@@ -7,6 +7,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import {
   BookOpen,
   Boxes,
+  Globe,
   LogOut,
   Server,
   User,
@@ -16,6 +17,7 @@ import {
 import { PRODUCT_NAME_SHORT } from '@aelion/shared'
 import { AelionLogo } from '@/components/aelion-logo'
 import { BugReporter } from '@/components/bug-reporter'
+import { LanguageSwitcher } from '@/components/language-switcher'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { SystemHealthIndicator } from '@/components/layout/system-health-indicator'
 import { GlobalJobsDrawer } from '@/components/layout/global-jobs-drawer'
@@ -49,12 +51,25 @@ import {
   type MobileNavSheetSection,
 } from '@/ui'
 import { canReadJobs, openJobsDrawer } from '@/lib/jobs-ui'
+import { useT, type MessageKey } from '@/lib/i18n'
 import { getUserRoleName } from '@/lib/user-role'
 import { getAssetUrl } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth'
 import { useBrandingStore } from '@/stores/branding'
 import { useRecentServersStore } from '@/stores/recent-servers'
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes'
+
+const NAV_LABEL_BY_HREF: Record<string, MessageKey> = {
+  '/dashboard': 'nav.overview',
+  '/servers': 'nav.servers',
+  '/players': 'nav.players',
+  '/nodes': 'nav.nodes',
+  '/groups': 'nav.groups',
+  '/templates': 'nav.templates',
+  '/users': 'nav.users',
+  '/admin': 'nav.administration',
+  '/docs': 'nav.documentation',
+}
 
 function isRouteActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`)
@@ -63,6 +78,7 @@ function isRouteActive(pathname: string, href: string): boolean {
 export function LayoutSidebar({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
+  const t = useT()
   const { user, logout } = useAuthStore()
   const { branding } = useBrandingStore()
   const tryNavigate = useUnsavedChangesStore((state) => state.tryNavigate)
@@ -97,49 +113,58 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
     () =>
       horizonNavigation
         .filter((item) => !item.disabled && canAccessNavItem(user, item))
-        .map((item) => ({
-          id: item.href,
-          label: item.name,
-          href: item.href,
-          active: isRouteActive(pathname, item.href),
-        })),
-    [user, pathname],
+        .map((item) => {
+          const labelKey = NAV_LABEL_BY_HREF[item.href]
+          return {
+            id: item.href,
+            label: labelKey ? t(labelKey) : item.name,
+            href: item.href,
+            active: isRouteActive(pathname, item.href),
+          }
+        }),
+    [user, pathname, t],
   )
 
   const dockItems = useMemo<MobileDockItem[]>(
     () =>
       mobileDockNavigation
         .filter((item) => !item.disabled && canAccessNavItem(user, item))
-        .map((item) => ({
-          id: item.href,
-          label: item.name,
-          href: item.href,
-          icon: item.icon,
-          active: isRouteActive(pathname, item.href),
-        })),
-    [user, pathname],
+        .map((item) => {
+          const labelKey = NAV_LABEL_BY_HREF[item.href]
+          return {
+            id: item.href,
+            label: labelKey ? t(labelKey) : item.name,
+            href: item.href,
+            icon: item.icon,
+            active: isRouteActive(pathname, item.href),
+          }
+        }),
+    [user, pathname, t],
   )
 
   const sheetSections = useMemo<MobileNavSheetSection[]>(() => {
     const secondaryItems = mobileSheetNavigation
       .filter((item) => !item.disabled && canAccessNavItem(user, item))
-      .map((item) => ({
-        id: item.href,
-        label: item.name,
-        href: item.href,
-        icon: item.icon,
-        active: isRouteActive(pathname, item.href),
-      }))
+      .map((item) => {
+        const labelKey = NAV_LABEL_BY_HREF[item.href]
+        return {
+          id: item.href,
+          label: labelKey ? t(labelKey) : item.name,
+          href: item.href,
+          icon: item.icon,
+          active: isRouteActive(pathname, item.href),
+        }
+      })
 
     const sections: MobileNavSheetSection[] = []
     if (secondaryItems.length > 0) {
-      sections.push({ id: 'domains', title: 'Platform', items: secondaryItems })
+      sections.push({ id: 'domains', title: t('nav.section.platform'), items: secondaryItems })
     }
 
     if (recents.length > 0) {
       sections.push({
         id: 'recent-servers',
-        title: 'Recent servers',
+        title: t('nav.section.recentServers'),
         items: recents.map((srv) => ({
           id: `recent-${srv.id}`,
           label: srv.name,
@@ -155,7 +180,7 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
         ? [
             {
               id: 'jobs',
-              label: 'Background jobs',
+              label: t('nav.backgroundJobs'),
               icon: Boxes,
               onClick: () => openJobsDrawer(),
             },
@@ -163,14 +188,14 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
         : []),
       {
         id: 'account',
-        label: 'Account Settings',
+        label: t('nav.accountSettings'),
         href: '/account',
         icon: User,
         active: isRouteActive(pathname, '/account'),
       },
       {
         id: 'sign-out',
-        label: 'Sign out',
+        label: t('nav.signOut'),
         icon: LogOut,
         tone: 'fault' as const,
         onClick: () => {
@@ -179,10 +204,10 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
       },
     ]
 
-    sections.push({ id: 'account', title: 'Account', items: accountItems })
+    sections.push({ id: 'account', title: t('nav.section.account'), items: accountItems })
     return sections
     // eslint-disable-next-line react-hooks/exhaustive-deps -- handleLogout is stable per render
-  }, [user, pathname, recents, showJobsAccess])
+  }, [user, pathname, recents, showJobsAccess, t])
 
   const displayName =
     user?.firstName && user?.lastName
@@ -224,7 +249,7 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={`Account menu for ${user?.username || displayName}`}
+          aria-label={t('nav.accountMenuFor', { name: user?.username || displayName })}
           className="ae-hit-target inline-flex h-8 items-center gap-2 rounded-[var(--ae-radius-sm)] border border-transparent px-1.5 text-[var(--ae-text-primary)] transition-[background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:border-[var(--ae-border-subtle)] hover:bg-[var(--ae-bg-elevated)]"
         >
           <Avatar className="h-7 w-7 border border-[var(--ae-border-control)]">
@@ -254,11 +279,20 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
 
-        <div className="px-2 py-1.5">
-          <p className="mb-1.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
-            Appearance
-          </p>
-          <ThemeToggle variant="segmented" />
+        <div className="space-y-2.5 px-2 py-1.5">
+          <div>
+            <p className="mb-1.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+              {t('nav.appearance')}
+            </p>
+            <ThemeToggle variant="segmented" />
+          </div>
+          <div>
+            <p className="mb-1.5 inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+              <Globe size={12} strokeWidth={1.5} aria-hidden="true" />
+              <span>{t('nav.language')}</span>
+            </p>
+            <LanguageSwitcher variant="segmented" />
+          </div>
         </div>
 
         <DropdownMenuSeparator />
@@ -266,14 +300,14 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
         <DropdownMenuItem asChild>
           <Link href="/account" onClick={(event) => handleNavClick(event, '/account')}>
             <User size={15} strokeWidth={1.5} className="mr-2" aria-hidden="true" />
-            Account Settings
+            {t('nav.accountSettings')}
           </Link>
         </DropdownMenuItem>
         {canReadUsers ? (
           <DropdownMenuItem asChild>
             <Link href="/users" onClick={(event) => handleNavClick(event, '/users')}>
               <Users size={15} strokeWidth={1.5} className="mr-2" aria-hidden="true" />
-              Users
+              {t('nav.users')}
             </Link>
           </DropdownMenuItem>
         ) : null}
@@ -281,20 +315,20 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
           <DropdownMenuItem asChild>
             <Link href="/admin" onClick={(event) => handleNavClick(event, '/admin')}>
               <Wrench size={15} strokeWidth={1.5} className="mr-2" aria-hidden="true" />
-              Administration
+              {t('nav.administration')}
             </Link>
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuItem asChild>
           <Link href="/docs" onClick={(event) => handleNavClick(event, '/docs')}>
             <BookOpen size={15} strokeWidth={1.5} className="mr-2" aria-hidden="true" />
-            Documentation
+            {t('nav.documentation')}
           </Link>
         </DropdownMenuItem>
 
         <DropdownMenuSeparator />
         <div className="flex items-center justify-between px-2 py-1">
-          <span className="text-[0.75rem] text-[var(--ae-text-muted)]">Feedback</span>
+          <span className="text-[0.75rem] text-[var(--ae-text-muted)]">{t('nav.feedback')}</span>
           <BugReporter variant="minimal" />
         </div>
         <DropdownMenuSeparator />
@@ -304,7 +338,7 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
           className="text-[var(--ae-status-fault)] focus:text-[var(--ae-status-fault)]"
         >
           <LogOut size={15} strokeWidth={1.5} className="mr-2" aria-hidden="true" />
-          Sign out
+          {t('nav.signOut')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -329,13 +363,19 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
             accountSlot={accountMenu}
             mobileMenuOpen={isMobileMenuOpen}
             onMobileMenuToggle={() => setIsMobileMenuOpen((open) => !open)}
+            mobileMenuLabel={t('nav.toggleMenu')}
+            primaryNavLabel={t('nav.primaryLabel')}
+            searchLabel={t('nav.search')}
+            searchAriaLabel={t('nav.searchShortcut')}
+            openSearchLabel={t('nav.openSearch')}
+            adminLabel={t('nav.administration')}
             mobileActionsSlot={
               showJobsAccess ? (
                 <ActionButton
                   variant="ghost"
                   size="icon"
                   className="h-11 w-11"
-                  aria-label="Open background jobs"
+                  aria-label={t('nav.openBackgroundJobs')}
                   onClick={() => openJobsDrawer()}
                 >
                   <Boxes size={18} strokeWidth={1.5} aria-hidden="true" />
@@ -344,7 +384,13 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
             }
           />
         }
-        mobileDock={<MobileDock items={dockItems} onNavigate={handleNavClick} />}
+        mobileDock={
+          <MobileDock
+            items={dockItems}
+            ariaLabel={t('nav.mobileLabel')}
+            onNavigate={handleNavClick}
+          />
+        }
         mobileNavSheet={
           <MobileNavSheet
             open={isMobileMenuOpen}
@@ -352,15 +398,25 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
             title={siteName || PRODUCT_NAME_SHORT}
             sections={sheetSections}
             onNavigate={handleNavClick}
+            secondaryNavLabel={t('nav.secondaryLabel')}
+            closeOverlayLabel={t('nav.closeOverlay')}
+            closeMenuLabel={t('nav.closeMenu')}
             footer={
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
-                    Appearance
+                    {t('nav.appearance')}
                   </span>
                   <BugReporter variant="minimal" />
                 </div>
                 <ThemeToggle variant="segmented" />
+                <div className="space-y-1">
+                  <span className="inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-[var(--ae-text-muted)]">
+                    <Globe size={12} strokeWidth={1.5} aria-hidden="true" />
+                    <span>{t('nav.language')}</span>
+                  </span>
+                  <LanguageSwitcher variant="segmented" />
+                </div>
               </div>
             }
           />

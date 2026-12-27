@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { formatUptime } from '@aelion/shared'
 import { formatBytes } from '@/lib/format-memory'
+import { useT } from '@/lib/i18n'
 import { useSecurityNoticeStore } from '@/stores/security-notice'
 import {
   ActionButton,
@@ -117,6 +118,7 @@ interface PublicIPWarningProps {
 }
 
 function PublicIPWarning({ networkInterfaces, isLoading, isBackendOffline }: PublicIPWarningProps) {
+  const t = useT()
   const dismissedForSession = useSecurityNoticeStore((state) => state.dismissedForSession)
   const dismissedPermanently = useSecurityNoticeStore((state) => state.dismissedPermanently)
   const dismissForSession = useSecurityNoticeStore((state) => state.dismissForSession)
@@ -142,9 +144,9 @@ function PublicIPWarning({ networkInterfaces, isLoading, isBackendOffline }: Pub
     <AdminPanel className="border-[var(--ae-status-warn)]">
       <AdminPanelHeader
         icon={Shield}
-        title="Security Notice"
+        title={t('admin.overview.securityNotice')}
         description={`Panel reachable via public IP${publicIPs.length > 1 ? 's' : ''}`}
-        actions={<StatusMark tone="warn" variant="tag" label="Public IP Detected" />}
+        actions={<StatusMark tone="warn" variant="tag" label={t('vigil.publicIpTitle')} />}
       />
       <AdminPanelBody className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[0.8125rem] text-[var(--ae-text-secondary)]">
@@ -160,7 +162,7 @@ function PublicIPWarning({ networkInterfaces, isLoading, isBackendOffline }: Pub
             className="inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-[var(--ae-text-secondary)] transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
           >
             <BookOpen size={14} strokeWidth={1.5} aria-hidden="true" />
-            <span>Read hardening guide</span>
+            <span>{t('admin.overview.readHardeningGuide')}</span>
             <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
           </Link>
         </div>
@@ -168,7 +170,7 @@ function PublicIPWarning({ networkInterfaces, isLoading, isBackendOffline }: Pub
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <CheckboxControl
             id="security-notice-dismiss-forever"
-            label="Don't show again"
+            label={t('common.dontShowAgain')}
             onCheckedChange={(checked) => {
               if (checked === true) {
                 dismissPermanently()
@@ -180,7 +182,7 @@ function PublicIPWarning({ networkInterfaces, isLoading, isBackendOffline }: Pub
             size="sm"
             onClick={() => dismissForSession()}
           >
-            Dismiss
+            {t('common.dismiss')}
           </ActionButton>
         </div>
       </AdminPanelBody>
@@ -189,6 +191,7 @@ function PublicIPWarning({ networkInterfaces, isLoading, isBackendOffline }: Pub
 }
 
 export function OverviewTab({ enabled }: OverviewTabProps) {
+  const t = useT()
   const [hasMounted, setHasMounted] = useState(false)
   const {
     data: health,
@@ -225,12 +228,12 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
   const healthStatus = health?.status ?? 'unknown'
   const statusTitle =
     healthStatus === 'healthy'
-      ? 'System healthy'
+      ? t('admin.overview.healthy')
       : healthStatus === 'degraded'
-        ? 'System degraded'
+        ? t('admin.overview.degraded')
         : healthStatus === 'unhealthy'
-          ? 'System unhealthy'
-          : 'System status unknown'
+          ? t('admin.overview.unhealthy')
+          : t('admin.overview.unknown')
 
   const hasIssues = (health?.statusIssues?.length ?? 0) > 0
   const showCompactStrip =
@@ -248,13 +251,13 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
       {isBackendOffline ? (
         <InlineNotice
           tone="fault"
-          title="Backend Unavailable"
+          title={t('admin.overview.backendUnavailable')}
           description={
             isNetworkError
               ? 'Cannot connect to the backend — check network connectivity or verify the panel process is running'
               : 'The backend returned an error — inspect server logs for details'
           }
-          action={<StatusMark tone="neutral" variant="tag" label="Offline" />}
+          action={<StatusMark tone="neutral" variant="tag" label={t('common.offline')} />}
         />
       ) : null}
 
@@ -277,10 +280,12 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
                 <SkeletonBlock className="inline-block h-3.5 w-52 align-middle" />
               ) : (
                 <>
-                  {health?.uptime ? formatUptime(health.uptime) : '—'} uptime ·{' '}
-                  {health?.connectedNodes ?? 0}/{health?.totalNodes ?? 0} nodes ·{' '}
-                  {health?.activeServers ?? 0}/{health?.totalServers ?? 0} servers ·{' '}
-                  {dbInfo?.stats?.users ?? 0} users
+                  {health?.uptime ? formatUptime(health.uptime) : '—'} {t('admin.overview.uptime')} ·{' '}
+                  {health?.connectedNodes ?? 0}/{health?.totalNodes ?? 0}{' '}
+                  {t('admin.overview.nodesUnit')} ·{' '}
+                  {health?.activeServers ?? 0}/{health?.totalServers ?? 0}{' '}
+                  {t('admin.overview.serversUnit')} ·{' '}
+                  {dbInfo?.stats?.users ?? 0} {t('admin.overview.usersUnit')}
                 </>
               )}
             </span>
@@ -303,7 +308,15 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
               <StatusMark
                 tone={getStatusTone(healthStatus)}
                 variant="tag"
-                label={getStatusLabel(healthStatus)}
+                label={
+                  healthStatus === 'healthy'
+                    ? t('vigil.statusHealthy')
+                    : healthStatus === 'offline'
+                      ? t('common.offline')
+                      : healthStatus === 'unknown'
+                        ? t('common.unknown')
+                        : getStatusLabel(healthStatus)
+                }
               />
             }
           />
@@ -330,7 +343,7 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
 
       <div className="grid gap-4 md:grid-cols-2">
         <AdminPanel muted={isBackendOffline}>
-          <AdminPanelHeader icon={Monitor} title="Panel host" />
+          <AdminPanelHeader icon={Monitor} title={t('admin.overview.panelHost')} />
           <AdminPanelBody>
             {showLoading ? (
               <div className="space-y-3">
@@ -341,31 +354,49 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
             ) : (
               <div>
                 <KeyValueRow
-                  label="Hostname"
+                  label={t('admin.overview.hostname')}
                   value={health?.serverInfo?.hostname || '—'}
                   mono
                   copyValue={health?.serverInfo?.hostname}
                 />
                 <KeyValueRow
-                  label="Platform"
+                  label={t('admin.overview.platform')}
                   value={
                     health?.serverInfo
                       ? `${getPlatformName(health.serverInfo.platform)} (${health.serverInfo.arch})`
                       : '—'
                   }
                 />
-                <KeyValueRow label="OS version" value={health?.serverInfo?.osRelease || '—'} />
-                <KeyValueRow label="CPU cores" value={health?.serverInfo?.cpus ?? '—'} mono />
-                <KeyValueRow label="CPU model" value={health?.serverInfo?.cpuModel || '—'} />
-                <KeyValueRow label="App version" value={health?.version || '—'} mono />
-                <KeyValueRow label="Go runtime" value={health?.nodeVersion || '—'} mono />
+                <KeyValueRow
+                  label={t('admin.overview.osVersion')}
+                  value={health?.serverInfo?.osRelease || '—'}
+                />
+                <KeyValueRow
+                  label={t('admin.overview.cpuCores')}
+                  value={health?.serverInfo?.cpus ?? '—'}
+                  mono
+                />
+                <KeyValueRow
+                  label={t('admin.overview.cpuModel')}
+                  value={health?.serverInfo?.cpuModel || '—'}
+                />
+                <KeyValueRow
+                  label={t('admin.overview.appVersion')}
+                  value={health?.version || '—'}
+                  mono
+                />
+                <KeyValueRow
+                  label={t('admin.overview.goRuntime')}
+                  value={health?.nodeVersion || '—'}
+                  mono
+                />
               </div>
             )}
           </AdminPanelBody>
         </AdminPanel>
 
         <AdminPanel muted={isBackendOffline}>
-          <AdminPanelHeader icon={Network} title="Network interfaces" />
+          <AdminPanelHeader icon={Network} title={t('admin.overview.networkInterfaces')} />
           <AdminPanelBody>
             {showLoading ? (
               <div className="space-y-2.5">
@@ -388,7 +419,7 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
             ) : (
               <EmptyView
                 icon={Network}
-                title="No network interfaces detected"
+                title={t('admin.overview.noInterfaces')}
                 className="py-6"
               />
             )}
@@ -396,7 +427,7 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
         </AdminPanel>
 
         <AdminPanel muted={isBackendOffline}>
-          <AdminPanelHeader icon={Cpu} title="Resource usage" />
+          <AdminPanelHeader icon={Cpu} title={t('admin.overview.resourceUsage')} />
           <AdminPanelBody className="space-y-4">
             {showLoading ? (
               <div className="space-y-3">
@@ -408,7 +439,7 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
             ) : (
               <>
                 <ProgressMeter
-                  label="System memory"
+                  label={t('admin.overview.systemMemory')}
                   value={sysMemPercent}
                   valueLabel={`${sysMemPercent.toFixed(1)}%`}
                   tone={sysMemPercent >= 90 ? 'fault' : sysMemPercent >= 70 ? 'warn' : 'live'}
@@ -420,7 +451,7 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
                 />
                 <Divider />
                 <ProgressMeter
-                  label="Backend process"
+                  label={t('admin.overview.backendProcess')}
                   value={procMemPercent}
                   valueLabel={`${procMemPercent.toFixed(1)}%`}
                   tone={procMemPercent >= 90 ? 'fault' : procMemPercent >= 70 ? 'warn' : 'live'}
@@ -436,7 +467,7 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
         </AdminPanel>
 
         <AdminPanel muted={isBackendOffline}>
-          <AdminPanelHeader icon={Database} title="Database status" />
+          <AdminPanelHeader icon={Database} title={t('admin.overview.databaseStatus')} />
           <AdminPanelBody>
             {showLoading ? (
               <div className="space-y-3">
@@ -452,9 +483,9 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
                 <div className="flex items-center justify-between gap-3">
                   <div className="space-y-1">
                     {health?.database?.connected ? (
-                      <Tag tone="live">Connected</Tag>
+                      <Tag tone="live">{t('common.connected')}</Tag>
                     ) : (
-                      <StatusMark tone="fault" label="Disconnected" />
+                      <StatusMark tone="fault" label={t('common.disconnected')} />
                     )}
                     {health?.database?.responseTime !== undefined ? (
                       <p className="flex items-center gap-1 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
@@ -468,20 +499,22 @@ export function OverviewTab({ enabled }: OverviewTabProps) {
 
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                   {[
-                    { label: 'Servers', value: dbInfo?.stats?.servers || 0 },
-                    { label: 'Nodes', value: dbInfo?.stats?.nodes || 0 },
-                    { label: 'Templates', value: dbInfo?.stats?.templates || 0 },
-                    { label: 'Users', value: dbInfo?.stats?.users || 0 },
-                    { label: 'Groups', value: dbInfo?.stats?.groups || 0 },
+                    { id: 'servers', label: t('nav.servers'), value: dbInfo?.stats?.servers || 0 },
+                    { id: 'nodes', label: t('nav.nodes'), value: dbInfo?.stats?.nodes || 0 },
+                    { id: 'templates', label: t('nav.templates'), value: dbInfo?.stats?.templates || 0 },
+                    { id: 'users', label: t('nav.users'), value: dbInfo?.stats?.users || 0 },
+                    { id: 'groups', label: t('nav.groups'), value: dbInfo?.stats?.groups || 0 },
                   ].map((stat) => (
                     <div
-                      key={stat.label}
-                      className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 px-2 py-2 text-center"
+                      key={stat.id}
+                      className="min-w-0 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 px-1.5 py-2 text-center"
                     >
                       <p className="text-[0.9375rem] font-medium tabular-nums text-[var(--ae-text-primary)]">
                         {stat.value}
                       </p>
-                      <p className="text-[0.75rem] text-[var(--ae-text-muted)]">{stat.label}</p>
+                      <p className="truncate text-[0.75rem] text-[var(--ae-text-muted)]">
+                        {stat.label}
+                      </p>
                     </div>
                   ))}
                 </div>
