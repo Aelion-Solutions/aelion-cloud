@@ -403,10 +403,6 @@ func containsProtectedDescendant(dirPath, relPrefix string) bool {
 	return false
 }
 
-func (m *Manager) Read(serverID, relativePath string) (*Content, error) {
-	return m.ReadFile(serverID, relativePath)
-}
-
 func (m *Manager) ReadFile(serverID, relativePath string) (*Content, error) {
 	validated, info, err := m.resolveStat(serverID, relativePath)
 	if err != nil {
@@ -440,10 +436,6 @@ func (m *Manager) ReadFile(serverID, relativePath string) (*Content, error) {
 		return &Content{Path: relativePath, Content: string(data), Encoding: "utf-8"}, nil
 	}
 	return &Content{Path: relativePath, Content: base64.StdEncoding.EncodeToString(data), Encoding: "base64"}, nil
-}
-
-func (m *Manager) Write(serverID, relativePath, content, encoding string) error {
-	return m.WriteFile(serverID, relativePath, content, encoding)
 }
 
 func (m *Manager) WriteFile(serverID, relativePath, content, encoding string) error {
@@ -809,10 +801,6 @@ func (m *Manager) MoveFile(serverID, sourcePath, destPath string) error {
 	return nil
 }
 
-func (m *Manager) Copy(serverID, source, dest string) error {
-	return m.CopyFile(serverID, source, dest)
-}
-
 func (m *Manager) CopyFile(serverID, sourcePath, destPath string) error {
 	if isRootRelativePath(sourcePath) || isRootRelativePath(destPath) {
 		return errInvalidServerRootPath
@@ -832,10 +820,6 @@ func (m *Manager) CopyFile(serverID, sourcePath, destPath string) error {
 		return copyDirFiltered(fullSource, fullDest, sourcePath, true)
 	}
 	return copyFile(fullSource, fullDest)
-}
-
-func copyDir(src, dst string) error {
-	return copyDirFiltered(src, dst, "", false)
 }
 
 func copyDirFiltered(src, dst, relPrefix string, skipProtected bool) error {

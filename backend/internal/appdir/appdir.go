@@ -182,9 +182,6 @@ func current() dirs {
 	return layoutFor(runtime.GOOS, panelName, os.Getenv, home, SystemMode())
 }
 
-// Root is the config directory (AELION_DATA_DIR / cwd for go run).
-func Root() string { return current().Config }
-
 func ConfigDir() string { return current().Config }
 func DataDir() string   { return current().Data }
 func LogsDir() string   { return current().Logs }

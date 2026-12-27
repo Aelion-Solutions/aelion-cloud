@@ -129,11 +129,6 @@ func readAdminToken(bind ParsedBind) string {
 	return strings.TrimSpace(string(data))
 }
 
-func newHTTPClient() (*http.Client, string, error) {
-	client, baseURL, _, err := newHTTPClientWithBind()
-	return client, baseURL, err
-}
-
 func newHTTPClientWithBind() (*http.Client, string, ParsedBind, error) {
 	parsed, err := ParseBind(ResolveBind())
 	if err != nil {

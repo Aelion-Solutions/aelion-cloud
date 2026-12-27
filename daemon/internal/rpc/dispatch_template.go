@@ -5,7 +5,6 @@ package rpc
 // Testable after extracting TemplateManager and HTTPClient interfaces.
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -327,25 +326,6 @@ func downloadTemplateArchive(backendURL, nodeID, privateKey, templateID string) 
 		return nil, 0, err
 	}
 	return resp.Body, resp.StatusCode, nil
-}
-
-func downloadTemplateFiles(backendURL, nodeID, privateKey, templateID string, manifest template.CachedTemplateManifest) (map[string][]byte, error) {
-	out := make(map[string][]byte)
-	client, err := newTemplateHTTPClient(120 * time.Second)
-	if err != nil {
-		return nil, err
-	}
-	for _, f := range manifest.Files {
-		if f.IsDirectory {
-			continue
-		}
-		var buf bytes.Buffer
-		if err := downloadTemplateFileToWriter(client, backendURL, nodeID, privateKey, templateID, f.Path, &buf); err != nil {
-			return nil, err
-		}
-		out[f.Path] = buf.Bytes()
-	}
-	return out, nil
 }
 
 func validateTemplatePath(path string) error {

@@ -71,16 +71,14 @@ type orphanedRuntimeFile struct {
 }
 
 type Manager struct {
-	mu            sync.Mutex
-	status        Status
-	history       []Action
-	ticker        *time.Ticker
-	stopCh        chan struct{}
-	loopDone      chan struct{}
-	healing       bool
-	dataDir       string
-	onHealthCheck func(Status)
-	onHealingDone func([]Action)
+	mu       sync.Mutex
+	status   Status
+	history  []Action
+	ticker   *time.Ticker
+	stopCh   chan struct{}
+	loopDone chan struct{}
+	healing  bool
+	dataDir  string
 }
 
 var Default = &Manager{
@@ -101,13 +99,6 @@ func (m *Manager) getDataDir(fallback func() string) string {
 		return d
 	}
 	return fallback()
-}
-
-func (m *Manager) SetHandlers(onHealth func(Status), onHealing func([]Action)) {
-	m.mu.Lock()
-	m.onHealthCheck = onHealth
-	m.onHealingDone = onHealing
-	m.mu.Unlock()
 }
 
 func (m *Manager) Start(interval time.Duration) {
@@ -161,20 +152,6 @@ func (m *Manager) Stop() {
 	log.Info("self-healing service stopped")
 }
 
-func (m *Manager) GetStatus() Status {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.status
-}
-
-func (m *Manager) GetHistory() []Action {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := make([]Action, len(m.history))
-	copy(out, m.history)
-	return out
-}
-
 func (m *Manager) PerformHealthCheck() (Status, error) {
 	var issues []Issue
 	if issue := m.checkMemory(); issue != nil {
@@ -207,12 +184,8 @@ func (m *Manager) PerformHealthCheck() (Status, error) {
 		}
 	}
 	healing := m.healing
-	onHealth := m.onHealthCheck
 	m.mu.Unlock()
 
-	if onHealth != nil {
-		onHealth(status)
-	}
 	if needsHeal && !healing {
 		m.attemptHealing()
 	}
@@ -394,7 +367,6 @@ func (m *Manager) attemptHealing() {
 	m.mu.Unlock()
 
 	log.Info("starting self-healing process")
-	var recent []Action
 	for i := range issues {
 		if !issues[i].AutoFixable || issues[i].FixAttempted {
 			continue
@@ -419,7 +391,6 @@ func (m *Manager) attemptHealing() {
 		issues[i].FixSucceeded = &success
 		act := Action{Issue: issues[i], Action: action, Timestamp: time.Now(), Success: success}
 		m.recordAction(act)
-		recent = append(recent, act)
 		if success {
 			log.Info("self-healed", "action", action)
 		} else {
@@ -430,11 +401,7 @@ func (m *Manager) attemptHealing() {
 	m.mu.Lock()
 	m.status.Issues = issues
 	m.healing = false
-	onDone := m.onHealingDone
 	m.mu.Unlock()
-	if onDone != nil {
-		onDone(recent)
-	}
 }
 
 func (m *Manager) healDisk() bool {
@@ -476,19 +443,5 @@ func (m *Manager) recordAction(a Action) {
 	m.history = append(m.history, a)
 	if len(m.history) > 100 {
 		m.history = m.history[len(m.history)-100:]
-	}
-}
-
-func (m *Manager) HealIssue(t IssueType) bool {
-	switch t {
-	case IssueMemory:
-		runtime.GC()
-		return true
-	case IssueDisk:
-		return m.healDisk()
-	case IssueProcess:
-		return m.healOrphanedProcesses()
-	default:
-		return false
 	}
 }

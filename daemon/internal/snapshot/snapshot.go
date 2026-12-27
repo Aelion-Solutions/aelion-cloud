@@ -46,7 +46,6 @@ type Manager struct {
 	inProgress       map[string]struct{}
 	onStarted        func(serverID, serverName string)
 	onCompleted      func(Info)
-	onFailed         func(serverID string, err error)
 	onRestoreStarted func(serverID, snapshotID string)
 	onRestoreDone    func(serverID, snapshotID string)
 	onRestoreFailed  func(serverID, snapshotID string, err error)
@@ -57,18 +56,6 @@ var Default = &Manager{
 	schedules:    make(map[string]*time.Ticker),
 	scheduleStop: make(map[string]chan struct{}),
 	inProgress:   make(map[string]struct{}),
-}
-
-func (m *Manager) SetHandlers(
-	onStarted func(string, string),
-	onCompleted func(Info),
-	onFailed func(string, error),
-) {
-	m.cbMu.Lock()
-	m.onStarted = onStarted
-	m.onCompleted = onCompleted
-	m.onFailed = onFailed
-	m.cbMu.Unlock()
 }
 
 func (m *Manager) emitStarted(serverID, serverName string) {
@@ -86,15 +73,6 @@ func (m *Manager) emitCompleted(info Info) {
 	m.cbMu.RUnlock()
 	if fn != nil {
 		fn(info)
-	}
-}
-
-func (m *Manager) emitFailed(serverID string, err error) {
-	m.cbMu.RLock()
-	fn := m.onFailed
-	m.cbMu.RUnlock()
-	if fn != nil {
-		fn(serverID, err)
 	}
 }
 
@@ -132,32 +110,6 @@ func (m *Manager) emitDeleted(serverID, snapshotID string) {
 	if fn != nil {
 		fn(serverID, snapshotID)
 	}
-}
-
-func (m *Manager) StartAutoSnapshot(serverID, serverName string, interval time.Duration) {
-	m.StopAutoSnapshot(serverID)
-	stop := make(chan struct{})
-	ticker := time.NewTicker(interval)
-	m.mu.Lock()
-	m.schedules[serverID] = ticker
-	m.scheduleStop[serverID] = stop
-	m.mu.Unlock()
-
-	go func() {
-		for {
-			select {
-			case <-ticker.C:
-				log.Info("running automatic snapshot", "serverId", serverID)
-				if _, err := m.CreateSnapshot(serverID, serverName, &Options{Compress: boolPtr(true)}); err != nil {
-					log.Error("automatic snapshot failed", "serverId", serverID, "error", err)
-					m.emitFailed(serverID, err)
-				}
-			case <-stop:
-				return
-			}
-		}
-	}()
-	log.Info("automatic snapshot scheduled", "serverId", serverID, "interval", interval)
 }
 
 func (m *Manager) StopAutoSnapshot(serverID string) {
@@ -386,22 +338,6 @@ func addFilteredToTar(tw *tar.Writer, srcRoot *os.Root, absRoot, relDir string, 
 	return nil
 }
 
-func addToTar(tw *tar.Writer, root, _ string) error {
-	lstat, err := os.Lstat(root)
-	if err != nil {
-		return err
-	}
-	if lstat.Mode()&os.ModeSymlink != 0 {
-		return errSymlinkNotAllowed
-	}
-	srcRoot, err := os.OpenRoot(root)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = srcRoot.Close() }()
-	return addFilteredToTar(tw, srcRoot, root, "", nil, false)
-}
-
 func (m *Manager) copyDirectory(sourcePath, destPath string, opts *Options) (int64, error) {
 	lstat, err := os.Lstat(sourcePath)
 	if err != nil {
@@ -498,23 +434,6 @@ func copyFileFromRoot(srcRoot *os.Root, rel, dst string) (int64, error) {
 		return 0, closeErr
 	}
 	return n, nil
-}
-
-func copyFile(src, dst string) error {
-	linfo, err := os.Lstat(src)
-	if err != nil {
-		return err
-	}
-	if linfo.Mode()&os.ModeSymlink != 0 {
-		return errSymlinkNotAllowed
-	}
-	srcRoot, err := os.OpenRoot(filepath.Dir(src))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = srcRoot.Close() }()
-	_, err = copyFileFromRoot(srcRoot, filepath.Base(src), dst)
-	return err
 }
 
 func shouldExcludeWorlds(opts *Options) bool {

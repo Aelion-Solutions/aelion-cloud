@@ -74,11 +74,6 @@ func (r *TrackingRecovery) tick(ctx context.Context) {
 	}
 }
 
-// ResolveStaleJob resolves one stale tracking-only job (exported for jobs REST maintenance).
-func (r *TrackingRecovery) ResolveStaleJob(ctx context.Context, job db.Job) bool {
-	return r.resolve(ctx, job)
-}
-
 // resolve ports resolveStaleTrackingJob.
 func (r *TrackingRecovery) resolve(ctx context.Context, job db.Job) bool {
 	if job.ResourceType != nil && *job.ResourceType == "server" && job.ResourceID != nil {

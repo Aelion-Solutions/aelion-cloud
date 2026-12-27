@@ -186,10 +186,6 @@ type eventQueue struct {
 	notify     chan struct{}
 }
 
-func newEventQueue() *eventQueue {
-	return &eventQueue{notify: make(chan struct{}, 1)}
-}
-
 func newBoundedEventQueue(maxItems int, dropOldest bool) *eventQueue {
 	return &eventQueue{
 		maxItems:   maxItems,

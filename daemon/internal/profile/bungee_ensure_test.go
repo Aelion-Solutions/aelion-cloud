@@ -81,10 +81,7 @@ func setupBungeeDefaultRewriteDir(t *testing.T, port, maxPlayers int) string {
 func TestApplyBungeeRegistryOverDefaultRewrite(t *testing.T) {
 	dir := setupBungeeDefaultRewriteDir(t, 25610, 50)
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_BUNGEECORD)
-	if err := p.ApplyBackendRegistry(dir, []BackendEntry{
-		{Name: "paper-lobby", Address: "127.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
-		{Name: "paper-game", Address: "127.0.0.1:25566", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_BACKEND},
-	}); err != nil {
+	if err := p.SyncBackendRegistry(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := paths.ReadFileUnder(dir, "config.yml")

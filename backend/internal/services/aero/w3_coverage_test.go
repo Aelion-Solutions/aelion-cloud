@@ -670,17 +670,6 @@ func TestW3AeroConfigTokensFleetPlayersSelfStatus(t *testing.T) {
 	svc := NewService(q, mgr, settings.NewService(st, nil), sec, stats, rdb)
 	ctx := context.Background()
 
-	// RenderAeroIdentityJSON
-	rendered, err := RenderAeroIdentityJSON(AeroPluginConfig{
-		PanelURL: "https://panel.example.com",
-		ServerID: "srv-1",
-		Token:    "tok",
-		Control:  AeroControlConfig{Enabled: true, Bind: "127.0.0.1", Port: 25580, Token: "act"},
-	})
-	if err != nil || !strings.Contains(rendered, `"panelUrl": "https://panel.example.com"`) {
-		t.Fatalf("RenderAeroIdentityJSON: %q err=%v", rendered, err)
-	}
-
 	// ResolvePanelPublicUrl: settings, env fallback, empty fallback.
 	stub.settingsByKey["urls.backendUrl"] = db.SystemSetting{Key: "urls.backendUrl", Value: "https://from-settings.example.com/api/", Type: "string"}
 	if got := svc.ResolvePanelPublicUrl(ctx); got != "https://from-settings.example.com" {

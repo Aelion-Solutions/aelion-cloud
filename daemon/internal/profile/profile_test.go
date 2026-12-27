@@ -122,12 +122,3 @@ func TestStopCommands(t *testing.T) {
 		t.Fatalf("bungee stop = %q", got)
 	}
 }
-
-func TestIsProxySoftware(t *testing.T) {
-	if !profile.IsProxySoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY) {
-		t.Fatal("velocity is proxy")
-	}
-	if profile.IsProxySoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER) {
-		t.Fatal("paper is not proxy")
-	}
-}

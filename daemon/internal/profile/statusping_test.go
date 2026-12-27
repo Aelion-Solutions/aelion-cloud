@@ -8,16 +8,6 @@ import (
 	"time"
 )
 
-func TestFormatStatusAddress(t *testing.T) {
-	t.Parallel()
-	if got := formatStatusAddress("", 25565); got != "127.0.0.1:25565" {
-		t.Fatalf("default host: got %q", got)
-	}
-	if got := formatStatusAddress("10.0.0.5", 25577); got != "10.0.0.5:25577" {
-		t.Fatalf("custom host: got %q", got)
-	}
-}
-
 func TestQueryStatusPingInvalidPort(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

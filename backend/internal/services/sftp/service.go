@@ -603,27 +603,6 @@ func (s *Service) ensureNodeAccount(ctx context.Context, userID, nodeID string) 
 	return acct, nil
 }
 
-func (s *Service) nodeConnection(ctx context.Context, nodeID, username string, jails []JailInfo) NodeConnection {
-	host, port, listening, fingerprint := s.resolveHostPort(ctx, nodeID)
-	name := nodeID
-	if node, err := s.q().GetNodeByID(ctx, nodeID); err == nil {
-		name = node.Name
-	}
-	if jails == nil {
-		jails = []JailInfo{}
-	}
-	return NodeConnection{
-		NodeID:      nodeID,
-		NodeName:    name,
-		Host:        host,
-		Port:        port,
-		Username:    username,
-		Listening:   listening,
-		Fingerprint: fingerprint,
-		Servers:     jails,
-	}
-}
-
 func (s *Service) nodeConnectionWithNode(ctx context.Context, node db.Node, username string, jails []JailInfo) NodeConnection {
 	host, port, listening, fingerprint := s.resolveHostPortWithFallback(ctx, node.ID, node.Hostname)
 	name := node.Name

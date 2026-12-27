@@ -51,22 +51,6 @@ type AeroPluginConfig struct {
 	Control          AeroControlConfig `json:"control"`
 }
 
-// AeroOperatorConfigRelativePath ports aeroOperatorConfigRelativePath.
-func AeroOperatorConfigRelativePath(software db.ServerSoftware) string {
-	if software == db.ServerSoftwareVELOCITY {
-		return "plugins/aelionaero/config.yml"
-	}
-	return "plugins/AelionAero/config.yml"
-}
-
-// AeroIdentityRelativePath ports aeroIdentityRelativePath.
-func AeroIdentityRelativePath(software db.ServerSoftware) string {
-	if software == db.ServerSoftwareVELOCITY {
-		return "plugins/aelionaero/aero.ae"
-	}
-	return "plugins/AelionAero/aero.ae"
-}
-
 const (
 	AeroSidecarPath  = ".aelion-aero.ae"
 	AeroIdentityFile = "aero.ae"
@@ -92,19 +76,6 @@ func HashAeroPluginConfig(cfg AeroPluginConfig) (string, error) {
 	}
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]), nil
-}
-
-// RenderAeroIdentityJSON ports renderAeroIdentityJson: pretty-printed
-// (2-space indent) identity JSON + trailing newline for aero.ae/sidecar.
-func RenderAeroIdentityJSON(cfg AeroPluginConfig) (string, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(cfg); err != nil {
-		return "", err
-	}
-	return buf.String(), nil
 }
 
 var trailingSlashesRe = regexp.MustCompile(`/+$`)
@@ -156,17 +127,6 @@ func BuildAeroProvisionEnv(cfg AeroPluginConfig) map[string]string {
 		aeroEnvPrefix + "CONTROL_PORT":       strconv.FormatInt(int64(cfg.Control.Port), 10),
 		aeroEnvPrefix + "CONTROL_TOKEN":      cfg.Control.Token,
 	}
-}
-
-// StripAeroEnvKeys ports stripAeroEnvKeys.
-func StripAeroEnvKeys(environment map[string]string) map[string]string {
-	out := make(map[string]string, len(environment))
-	for k, v := range environment {
-		if !strings.HasPrefix(k, aeroEnvPrefix) {
-			out[k] = v
-		}
-	}
-	return out
 }
 
 // BuildAeroPluginConfig ports buildAeroPluginConfig. Returns (nil, nil) when

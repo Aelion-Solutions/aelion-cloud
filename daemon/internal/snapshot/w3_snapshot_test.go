@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
@@ -28,59 +27,6 @@ func w3BuildTarGzFile(t *testing.T, dst string, writeFn func(tw *tar.Writer)) {
 	if err := fsperm.WriteFile(dst, buf.Bytes()); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestW3StartAutoSnapshot_TriggersSuccessAndFailureCallbacks(t *testing.T) {
-	setupSnapshotTestConfig(t)
-	createTestServerFiles(t, "srv-auto")
-
-	mgr := newTestManager()
-	completedCh := make(chan Info, 4)
-	failedCh := make(chan error, 4)
-	mgr.SetHandlers(
-		func(sid, _ string) {
-			// Stop schedule as soon as the first automatic snapshot begins so
-			// no second in-flight snapshot races t.TempDir() cleanup.
-			mgr.StopAutoSnapshot(sid)
-		},
-		func(info Info) {
-			select {
-			case completedCh <- info:
-			default:
-			}
-		},
-		func(_ string, err error) {
-			select {
-			case failedCh <- err:
-			default:
-			}
-		},
-	)
-
-	// 1. Auto snapshot succeeds on an existing server.
-	mgr.StartAutoSnapshot("srv-auto", "AutoServer", 25*time.Millisecond)
-	select {
-	case info := <-completedCh:
-		if info.ServerID != "srv-auto" {
-			t.Fatalf("unexpected auto snapshot info: %+v", info)
-		}
-	case <-time.After(5 * time.Second):
-		mgr.StopAutoSnapshot("srv-auto")
-		t.Fatal("timed out waiting for auto snapshot success")
-	}
-
-	// 2. Auto snapshot fails on a missing server and invokes onFailed.
-	mgr.StartAutoSnapshot("srv-missing", "MissingServer", 25*time.Millisecond)
-	select {
-	case err := <-failedCh:
-		if err == nil {
-			t.Fatal("expected non-nil error")
-		}
-	case <-time.After(5 * time.Second):
-		mgr.StopAutoSnapshot("srv-missing")
-		t.Fatal("timed out waiting for auto snapshot failure callback")
-	}
-	mgr.StopAll()
 }
 
 func TestW3RestoreDeleteListCallbacksAndUncompressedDir(t *testing.T) {
@@ -224,18 +170,9 @@ func TestW3ExtractTarGzAndHelperErrorBranches(t *testing.T) {
 		t.Fatal("expected truncated payload copy error")
 	}
 
-	// 6. addToTar / copyDirectory / copyFile / createCompressedArchive error branches.
-	var tarBuf bytes.Buffer
-	closedTW := tar.NewWriter(&tarBuf)
-	_ = closedTW.Close()
+	// 6. copyDirectory / createCompressedArchive error branches.
 	srcDir := t.TempDir()
 	_ = os.WriteFile(filepath.Join(srcDir, "a.txt"), []byte("a"), 0o600)
-	if err := addToTar(closedTW, srcDir, ""); err == nil {
-		t.Fatal("expected error writing to closed tar.Writer")
-	}
-	if err := addToTar(tar.NewWriter(&bytes.Buffer{}), filepath.Join(t.TempDir(), "missing"), ""); err == nil {
-		t.Fatal("expected error walking missing dir")
-	}
 
 	if _, err := mgr.copyDirectory(srcDir, filepath.Join(blocker, "dst"), nil); err == nil {
 		t.Fatal("expected copyDirectory MkdirAll error")
@@ -255,16 +192,6 @@ func TestW3ExtractTarGzAndHelperErrorBranches(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(fileDst, "sub", "f.txt"), 0o755)
 	if _, err := mgr.copyDirectory(nestedSrc, fileDst, nil); err == nil {
 		t.Fatal("expected copyDirectory file-over-dir error")
-	}
-
-	if err := copyFile(filepath.Join(t.TempDir(), "missing"), filepath.Join(t.TempDir(), "out")); err == nil {
-		t.Fatal("expected copyFile missing src error")
-	}
-	if err := copyFile(filepath.Join(srcDir, "a.txt"), filepath.Join(blocker, "out")); err == nil {
-		t.Fatal("expected copyFile MkdirAll error")
-	}
-	if err := copyFile(filepath.Join(srcDir, "a.txt"), t.TempDir()); err == nil {
-		t.Fatal("expected copyFile dst-is-dir error")
 	}
 
 	// createCompressedArchive error when archivePath is an existing directory.

@@ -380,7 +380,7 @@ func newRouteTestEnv(t *testing.T) *routeTestEnv {
 		Roles:              rolesSvc,
 		Settings:           settingsSvc,
 		Audit:              auditLog,
-		RateLimit:          ratelimit.New(rdb),
+		RateLimit:          ratelimit.NewWithOptions(rdb, ratelimit.Options{}),
 		Cipher:             cipher,
 		Nodes:              nodeSvc,
 		Servers:            serversSvc,

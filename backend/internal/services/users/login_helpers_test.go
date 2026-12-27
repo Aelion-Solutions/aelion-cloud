@@ -41,9 +41,13 @@ func TestVerifyTOTP(t *testing.T) {
 	secret := "JBSWY3DPEHPK3PXP" // known test secret (base32)
 	code, err := totp.GenerateCode(secret, time.Now())
 	require.NoError(t, err)
-	assert.True(t, verifyTOTP(code, secret))
-	assert.False(t, verifyTOTP("000000", secret))
-	assert.False(t, verifyTOTP(code, "INVALIDSECRET00"))
+	ok, step := verifyTOTPWithStep(code, secret)
+	assert.True(t, ok)
+	assert.Positive(t, step)
+	ok, _ = verifyTOTPWithStep("000000", secret)
+	assert.False(t, ok)
+	ok, _ = verifyTOTPWithStep(code, "INVALIDSECRET00")
+	assert.False(t, ok)
 }
 
 func TestAvatarURL(t *testing.T) {

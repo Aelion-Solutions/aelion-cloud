@@ -19,25 +19,17 @@ func TestW3ProfileBackendsConfigAndTomlBranches(t *testing.T) {
 	bungee := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_BUNGEECORD)
 	unknownProxy := &Profile{Software: cloudv2.ServerSoftware_SERVER_SOFTWARE_CUSTOM, Kind: KindProxy, PrimaryConfig: "custom.cfg"}
 
-	// RenderBackendRegistry error branches.
-	if _, err := paper.RenderBackendRegistry(nil); err == nil {
-		t.Fatal("expected non-proxy RenderBackendRegistry error")
+	// SyncBackendRegistry error branches.
+	if err := paper.SyncBackendRegistry(t.TempDir(), nil); err == nil {
+		t.Fatal("expected non-proxy SyncBackendRegistry error")
 	}
-	if _, err := unknownProxy.RenderBackendRegistry(nil); err == nil {
-		t.Fatal("expected unsupported proxy software RenderBackendRegistry error")
-	}
-
-	// ApplyBackendRegistry error branches.
-	if err := paper.ApplyBackendRegistry(t.TempDir(), nil); err == nil {
-		t.Fatal("expected non-proxy ApplyBackendRegistry error")
-	}
-	if err := unknownProxy.ApplyBackendRegistry(t.TempDir(), nil); err == nil {
-		t.Fatal("expected unsupported proxy ApplyBackendRegistry error")
+	if err := unknownProxy.SyncBackendRegistry(t.TempDir(), nil); err == nil {
+		t.Fatal("expected unsupported proxy SyncBackendRegistry error")
 	}
 	// Unreadable PrimaryConfig (directory at velocity.toml).
 	velDir := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(velDir, "velocity.toml"), 0o755)
-	if err := velocity.ApplyBackendRegistry(velDir, nil); err == nil {
+	if err := velocity.SyncBackendRegistry(velDir, nil); err == nil {
 		t.Fatal("expected error reading directory as velocity.toml")
 	}
 

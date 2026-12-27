@@ -49,25 +49,18 @@ type HostUsage struct {
 }
 
 type Manager struct {
-	mu              sync.Mutex
-	ticker          *time.Ticker
-	stopCh          chan struct{}
-	loopDone        chan struct{}
-	prevProc        map[int]*processSample
-	lastPruneMs     int64
-	prevHostIdle    uint64
-	prevHostTotal   uint64
-	hasPrevHostCPU  bool
-	onSystemMetrics func(SystemMetrics)
+	mu             sync.Mutex
+	ticker         *time.Ticker
+	stopCh         chan struct{}
+	loopDone       chan struct{}
+	prevProc       map[int]*processSample
+	lastPruneMs    int64
+	prevHostIdle   uint64
+	prevHostTotal  uint64
+	hasPrevHostCPU bool
 }
 
 var Default = &Manager{prevProc: make(map[int]*processSample)}
-
-func (m *Manager) SetSystemHandler(h func(SystemMetrics)) {
-	m.mu.Lock()
-	m.onSystemMetrics = h
-	m.mu.Unlock()
-}
 
 func (m *Manager) Start(interval time.Duration) {
 	m.mu.Lock()
@@ -123,22 +116,11 @@ func (m *Manager) Stop() {
 	log.Info("resource monitor stopped")
 }
 
-// ForgetProcess removes cached CPU delta state for an exited PID.
-func (m *Manager) ForgetProcess(pid int) {
-	m.mu.Lock()
-	delete(m.prevProc, pid)
-	m.mu.Unlock()
-}
-
 func (m *Manager) emitSystem() {
-	metrics := m.measureSystem()
+	_ = m.measureSystem()
 	m.mu.Lock()
 	m.pruneStaleProcessesLocked(time.Now().UnixMilli(), false)
-	fn := m.onSystemMetrics
 	m.mu.Unlock()
-	if fn != nil {
-		fn(metrics)
-	}
 }
 
 func (m *Manager) sampleHostCPUPercent() float64 {
@@ -211,10 +193,6 @@ func (m *Manager) measureSystem() SystemMetrics {
 		MemPercent: memPct,
 		UptimeSec:  float64(hostUptimeSec()),
 	}
-}
-
-func (m *Manager) GetSystemSnapshot() SystemMetrics {
-	return m.measureSystem()
 }
 
 func (m *Manager) GetProcessMetrics(pid int) *ProcessMetrics {
@@ -290,13 +268,4 @@ func (m *Manager) pruneStaleProcessesLocked(nowMs int64, force bool) {
 		}
 		delete(m.prevProc, oldestPID)
 	}
-}
-
-func (m *Manager) CheckThresholds(cpuThreshold, memoryThreshold float64) (bool, []string) {
-	metrics := m.measureSystem()
-	var warnings []string
-	if metrics.MemPercent > memoryThreshold {
-		warnings = append(warnings, "memory usage exceeds threshold")
-	}
-	return len(warnings) == 0, warnings
 }

@@ -176,8 +176,3 @@ func (s *Service) pushFleetNotifyAsync(ctx context.Context, event servers.FleetN
 	}
 	wg.Wait()
 }
-
-// StatusEnumToNotifyWire ports statusEnumToNotifyWire.
-func StatusEnumToNotifyWire(status types.ServerStatus) string {
-	return mappers.ServerStatusToJSON(status)
-}

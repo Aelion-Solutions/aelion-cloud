@@ -13,7 +13,6 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
-	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/template"
 	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
@@ -314,45 +313,4 @@ func copyDirSelective(src, dest string) error {
 		}
 	}
 	return nil
-}
-
-// PurgeImageCache removes all cached golden images. Called by daemonctl cleanup.
-func PurgeImageCache() error {
-	dir := groupImageCacheDir()
-	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		return nil
-	}
-	return os.RemoveAll(dir)
-}
-
-// PurgeImageCacheForTemplate removes cached images that used a specific template.
-func PurgeImageCacheForTemplate(templateID string) {
-	dir := groupImageCacheDir()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || !strings.HasSuffix(entry.Name(), ".ae") {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
-		if err != nil {
-			continue
-		}
-		var meta imageCacheMeta
-		if json.Unmarshal(data, &meta) != nil {
-			continue
-		}
-		if meta.TemplateID == templateID {
-			key := strings.TrimSuffix(entry.Name(), ".ae")
-			lk, release := acquireCacheLock(key)
-			lk.mu.Lock()
-			_ = os.RemoveAll(cachedImagePath(key))
-			_ = os.Remove(filepath.Join(dir, entry.Name()))
-			lk.mu.Unlock()
-			release()
-			log.Info("purged cached group image for updated template", "key", key, "templateId", templateID)
-		}
-	}
 }

@@ -275,10 +275,10 @@ func TestW3SFTPServiceErrorAndAccessPaths(t *testing.T) {
 	if err := nilNodeSvc.pushUpsert(ctx, "n1", "h", "u", nil); err == nil || err.Code != "FILE_NODE_UNAVAILABLE" {
 		t.Fatalf("nil nodes pushUpsert = %+v", err)
 	}
-	// nodeConnection when GetNodeByID missing & jails == nil
-	nc := nilNodeSvc.nodeConnection(ctx, "missing-node", "usr", nil)
+	// nodeConnectionWithNode when name is empty & jails == nil
+	nc := nilNodeSvc.nodeConnectionWithNode(ctx, db.Node{ID: "missing-node"}, "usr", nil)
 	if nc.NodeName != "missing-node" || nc.Host != "127.0.0.1" || nc.Servers == nil {
-		t.Fatalf("nodeConnection fallback: %+v", nc)
+		t.Fatalf("nodeConnectionWithNode fallback: %+v", nc)
 	}
 
 	stub.creds["u-empty"] = db.UserSftpCredential{UserID: "u-empty", PasswordHash: "h2", Enabled: true}

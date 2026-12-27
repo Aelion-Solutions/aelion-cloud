@@ -345,13 +345,6 @@ func verifyTOTPWithStep(code, secret string) (bool, int64) {
 	return true, auth.TOTPStep(now)
 }
 
-// verifyTOTP checks a code against the decrypted secret (window 0, like the
-// TS otplib default).
-func verifyTOTP(code, secret string) bool {
-	ok, _ := verifyTOTPWithStep(code, secret)
-	return ok
-}
-
 // ConsumeBackupCode atomically verifies and consumes a single-use 2FA backup
 // code. When a PostgreSQL pool is available in non-test environments (or an
 // explicit tx beginner is supplied), the user row is locked with

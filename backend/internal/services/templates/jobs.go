@@ -215,30 +215,3 @@ func persistSnapshotFromDaemon(q *db.Queries, server db.Server, snapshot map[str
 	})
 	return id, err
 }
-
-// Applier enqueues template deploy jobs used by group rollout internals.
-type Applier struct {
-	Dispatcher *jobs.Dispatcher
-}
-
-func (a Applier) ApplyTemplate(ctx context.Context, serverID, templateID string, opts servers.TemplateApplyOptions) (string, error) {
-	if a.Dispatcher == nil {
-		return "", errors.New("template apply is not configured")
-	}
-	args := jobs.TemplateDeployArgs{
-		ServerID:          serverID,
-		TemplateID:        templateID,
-		OverwriteFiles:    opts.OverwriteFiles,
-		RestartAfterApply: opts.RestartAfterApply,
-		CreateSnapshot:    opts.CreateSnapshot,
-	}
-	resourceType := "server"
-	job, err := jobs.Enqueue(ctx, a.Dispatcher, db.JobTypeTEMPLATEDEPLOY, args, jobs.DispatchOptions{
-		ResourceType: &resourceType,
-		ResourceID:   &serverID,
-	})
-	if err != nil {
-		return "", err
-	}
-	return job.ID, nil
-}

@@ -68,26 +68,22 @@ func TestPerformHealthCheck_TriggersAutoHealing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var healed []Action
-	mgr.SetHandlers(nil, func(actions []Action) {
-		healed = append(healed, actions...)
-	})
-
 	if _, err := mgr.PerformHealthCheck(); err != nil {
 		t.Fatalf("PerformHealthCheck: %v", err)
-	}
-	if len(healed) != 1 || !healed[0].Success {
-		t.Fatalf("expected 1 successful healing action, got %+v", healed)
 	}
 	if _, err := os.Stat(pidPath); !os.IsNotExist(err) {
 		t.Fatal("expected orphaned PID file removed by auto-healing")
 	}
-	if len(mgr.GetHistory()) != 1 {
-		t.Fatalf("expected 1 history action, got %d", len(mgr.GetHistory()))
+	mgr.mu.Lock()
+	histLen := len(mgr.history)
+	firstOK := histLen > 0 && mgr.history[0].Success
+	mgr.mu.Unlock()
+	if histLen != 1 || !firstOK {
+		t.Fatalf("expected 1 successful history action, got len=%d ok=%v", histLen, firstOK)
 	}
 }
 
-func TestAttemptHealingAllBranchesAndHealIssue(t *testing.T) {
+func TestAttemptHealingAllBranches(t *testing.T) {
 	dir := setupHealingTestConfig(t)
 	mgr := newTestManager(dir)
 
@@ -117,17 +113,19 @@ func TestAttemptHealingAllBranchesAndHealIssue(t *testing.T) {
 		},
 	}
 	mgr.attemptHealing()
-	hist := mgr.GetHistory()
-	if len(hist) != 4 {
-		t.Fatalf("expected 4 recorded actions, got %d: %+v", len(hist), hist)
+	mgr.mu.Lock()
+	histLen := len(mgr.history)
+	mgr.mu.Unlock()
+	if histLen != 4 {
+		t.Fatalf("expected 4 recorded actions, got %d", histLen)
 	}
 
-	// Direct HealIssue calls for Disk and Process.
-	if mgr.HealIssue(IssueDisk) {
-		t.Fatal("expected HealIssue(Disk) false when no old logs remain")
+	// Direct healDisk and healOrphanedProcesses return false when nothing remains.
+	if mgr.healDisk() {
+		t.Fatal("expected healDisk false when no old logs remain")
 	}
-	if mgr.HealIssue(IssueProcess) {
-		t.Fatal("expected HealIssue(Process) false when no dead PIDs exist")
+	if mgr.healOrphanedProcesses() {
+		t.Fatal("expected healOrphanedProcesses false when no dead PIDs exist")
 	}
 
 	// checkDisk against missing directory returns warning issue.

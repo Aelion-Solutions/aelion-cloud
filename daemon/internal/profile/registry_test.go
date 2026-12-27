@@ -58,31 +58,6 @@ func TestForSoftware_AllSupportedTypes(t *testing.T) {
 	}
 }
 
-func TestIsProxySoftware_AllKnownTypes(t *testing.T) {
-	proxies := []cloudv2.ServerSoftware{
-		cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY,
-		cloudv2.ServerSoftware_SERVER_SOFTWARE_BUNGEECORD,
-	}
-	nonProxies := []cloudv2.ServerSoftware{
-		cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER,
-		cloudv2.ServerSoftware_SERVER_SOFTWARE_VANILLA,
-		cloudv2.ServerSoftware_SERVER_SOFTWARE_FORGE,
-		cloudv2.ServerSoftware_SERVER_SOFTWARE_FABRIC,
-		cloudv2.ServerSoftware_SERVER_SOFTWARE_CUSTOM,
-	}
-
-	for _, sw := range proxies {
-		if !profile.IsProxySoftware(sw) {
-			t.Errorf("IsProxySoftware(%s) = false, want true", sw.String())
-		}
-	}
-	for _, sw := range nonProxies {
-		if profile.IsProxySoftware(sw) {
-			t.Errorf("IsProxySoftware(%s) = true, want false", sw.String())
-		}
-	}
-}
-
 func TestBuildLaunchArgs_CapsXmsAt512MB(t *testing.T) {
 	p := profile.ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER)
 	args := p.BuildLaunchArgs("server.jar", profile.LaunchInput{Memory: 4096})

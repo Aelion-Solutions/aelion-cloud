@@ -34,7 +34,7 @@ func TestInitialize_legacyBufbuildJSON(t *testing.T) {
 	if m.currentConfig == nil || m.currentConfig.GetVersion() != 1 {
 		t.Fatalf("config not loaded: %+v", m.currentConfig)
 	}
-	if got := m.GetResourceThresholds().CPUWarningThreshold; got != 99 {
+	if got := m.currentConfig.GetResources().GetCpuWarningThreshold(); got != 99 {
 		t.Fatalf("cpu threshold = %d, want 99", got)
 	}
 

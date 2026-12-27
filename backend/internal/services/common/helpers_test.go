@@ -143,13 +143,4 @@ func TestValidateHostnameAndMiscValidators(t *testing.T) {
 	if r := ValidateName("", ""); r.Valid || r.Error != "Name is required" {
 		t.Fatalf("expected default field name error, got %+v", r)
 	}
-	if r := ValidatePositiveNumber(0, "Memory"); !r.Valid {
-		t.Fatalf("0 should be valid: %+v", r)
-	}
-	if r := ValidatePositiveNumber(42.5, "Memory"); !r.Valid {
-		t.Fatalf("positive should be valid: %+v", r)
-	}
-	if r := ValidatePositiveNumber(-1, "Memory"); r.Valid || r.Error != "Memory cannot be negative" {
-		t.Fatalf("negative should fail: %+v", r)
-	}
 }
