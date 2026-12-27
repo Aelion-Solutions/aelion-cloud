@@ -23,12 +23,14 @@ services:
   redis:
     image: redis:8-alpine
     container_name: aelion-redis
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-change-me}
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-change-me}
     volumes:
       - redis-data:/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-change-me}", "--raw", "incr", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -71,11 +73,11 @@ services:
       - AELION_PANEL_URL=${AELION_PANEL_URL:-http://panel:80}
       - NODE_NAME=${NODE_NAME:-node-1}
       - NODE_LOCATION=${NODE_LOCATION:-datacenter-1}
-      - MAX_MEMORY_MB=${MAX_MEMORY_MB:-16384}
-      - MAX_DISK_MB=${MAX_DISK_MB:-102400}
-      - MAX_SERVERS=${MAX_SERVERS:-10}
+      - NODE_MEMORY=${NODE_MEMORY:-16384}
+      - NODE_DISK=${NODE_DISK:-102400}
       - LOG_LEVEL=info
     volumes:
+      - daemon-data:/app/data
       - daemon-servers:/app/servers
       - daemon-backups:/app/backups
     restart: unless-stopped
@@ -101,6 +103,8 @@ volumes:
     name: aelion_distributed_panel_logs
   panel-uploads:
     name: aelion_distributed_panel_uploads
+  daemon-data:
+    name: aelion_distributed_daemon_data
   daemon-servers:
     name: aelion_distributed_daemon_servers
   daemon-backups:

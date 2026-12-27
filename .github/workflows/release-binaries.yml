@@ -10,6 +10,11 @@ on:
         description: 'Existing git tag to build and upload binaries for (e.g. v0.8.0)'
         type: string
         required: true
+      allow_unsigned:
+        description: 'Allow publishing without SHA256SUMS.sig when RELEASE_SIGNING_KEY is unset (manual dispatch only)'
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: release-binaries-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
@@ -48,6 +53,16 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
+      - name: Cache Yarn packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.yarn/berry/cache
+            .yarn/cache
+          key: ${{ runner.os }}-yarn-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-yarn-
+
       - name: Install JavaScript dependencies
         run: yarn install --immutable
 
@@ -59,6 +74,7 @@ jobs:
             backend/go.sum
             daemon/go.sum
             gen/go/go.sum
+            go.work.sum
 
       - name: Resolve release signing public key
         env:
@@ -84,7 +100,9 @@ jobs:
         run: node scripts/build-panel.mjs --cross
 
       - name: Cross-compile daemon binaries
-        run: cd daemon && make cross-compile
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          cd daemon && make cross-compile BUILD_VERSION="${TAG#v}"
 
       - name: Package release archives
         run: |
@@ -95,10 +113,15 @@ jobs:
       - name: Sign release checksums
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          ALLOW_UNSIGNED: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_unsigned == true }}
         run: |
           if [ -z "${RELEASE_SIGNING_KEY:-}" ]; then
-            echo "::warning::secrets.RELEASE_SIGNING_KEY is not configured; skipping SHA256SUMS.sig generation."
-            exit 0
+            if [ "${ALLOW_UNSIGNED}" = "true" ]; then
+              echo "::warning::secrets.RELEASE_SIGNING_KEY is not configured; skipping SHA256SUMS.sig generation (allow_unsigned=true)."
+              exit 0
+            fi
+            echo "::error::secrets.RELEASE_SIGNING_KEY is required to sign dist/release/SHA256SUMS for release tags."
+            exit 1
           fi
           node scripts/sign-checksums.mjs --sign dist/release/SHA256SUMS --out dist/release/SHA256SUMS.sig
           if [ -n "${AELION_RELEASE_PUBLIC_KEY:-}" ]; then

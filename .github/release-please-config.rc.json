@@ -10,7 +10,7 @@
   "prerelease-type": "rc",
   "label": "rc-release",
   "release-label": "rc-released",
-  "pull-request-title-pattern": "chore: RC ${version}",
+  "pull-request-title-pattern": "chore: rc ${version}",
   "packages": {
     ".": {
       "package-name": "aelion-cloud",
@@ -34,6 +34,10 @@
         {
           "type": "generic",
           "path": "spec/project.tsp"
+        },
+        {
+          "type": "generic",
+          "path": "daemon/internal/version/version.go"
         }
       ]
     }

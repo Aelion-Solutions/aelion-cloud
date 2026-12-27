@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { syncOpenApiToDir } from './sync-openapi-public.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const backendDir = path.join(root, 'backend')
@@ -31,11 +32,13 @@ function run(cmd, cmdArgs, cwd = root) {
 }
 
 if (!goOnly) {
+  syncOpenApiToDir(path.join(root, 'frontend', 'public', 'openapi'))
   run('yarn', ['workspace', '@aelion/shared', 'build'])
   run('yarn', ['workspace', '@aelion/frontend', 'build'])
 }
 
 if (existsSync(frontendOut)) {
+  syncOpenApiToDir(path.join(frontendOut, 'openapi'))
   mkdirSync(path.dirname(uiDist), { recursive: true })
   rmSync(uiDist, { recursive: true, force: true })
   cpSync(frontendOut, uiDist, { recursive: true })

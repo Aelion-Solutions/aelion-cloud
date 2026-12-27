@@ -372,7 +372,7 @@ model UpdateGroupRequest {
   @field(2)
   description?: string;
   @field(3)
-  "type": Extern_ServerType;
+  "type"?: Extern_ServerType;
   @field(4)
   template_id?: string;
   @field(5)

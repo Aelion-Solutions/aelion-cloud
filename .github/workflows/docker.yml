@@ -18,8 +18,6 @@ concurrency:
 permissions:
   contents: read
   packages: write
-  id-token: write
-  attestations: write
   security-events: write
 
 jobs:
@@ -81,8 +79,8 @@ jobs:
             type=semver,pattern={{major}},value=${{ steps.tag.outputs.name }}
             type=sha,format=short,prefix=sha-
             type=raw,value=latest,enable=${{ !contains(steps.tag.outputs.name, '-') && (github.event_name == 'workflow_dispatch' || !github.event.release.prerelease) }}
-            type=raw,value=nightly,enable=${{ contains(steps.tag.outputs.name, '-nightly.') }}
-            type=raw,value=rc,enable=${{ contains(steps.tag.outputs.name, '-rc.') }}
+            type=raw,value=nightly,enable=${{ contains(steps.tag.outputs.name, '-nightly') }}
+            type=raw,value=rc,enable=${{ contains(steps.tag.outputs.name, '-rc') }}
 
       - name: Build and publish image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
@@ -100,14 +98,14 @@ jobs:
             BUILD_DATE=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
             VCS_REF=${{ steps.tag.outputs.sha }}
             MAINTAINER=${{ github.repository_owner }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.image_name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image_name }}
 
       - name: Scan published image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         continue-on-error: true
         with:
-          image-ref: ghcr.io/aelion-solutions/aelion-cloud/${{ matrix.image_name }}:${{ steps.tag.outputs.name }}
+          image-ref: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
           format: sarif
           output: trivy-${{ matrix.image_name }}.sarif
           severity: CRITICAL,HIGH

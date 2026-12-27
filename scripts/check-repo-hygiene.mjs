@@ -149,31 +149,71 @@ try {
 
 const stalePaths = [];
 for (const relPath of generatedPaths) {
+  let hasDiff = false;
   try {
     execFileSync('git', ['diff', '--quiet', '--', relPath], {
       cwd: repoRoot,
       stdio: 'pipe',
     });
   } catch {
+    hasDiff = true;
+  }
+
+  const untrackedOutput = execFileSync(
+    'git',
+    ['ls-files', '--others', '--exclude-standard', '--', relPath],
+    {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    },
+  ).trim();
+
+  if (hasDiff || untrackedOutput.length > 0) {
     stalePaths.push(relPath);
   }
 }
 
 if (stalePaths.length > 0) {
-  console.error('Generated outputs are stale:');
+  console.error('Generated outputs are stale (modified or untracked):');
   for (const relPath of stalePaths) {
     console.error(`- ${relPath}`);
   }
   try {
+    execFileSync('git', ['status', '--short', '--', ...stalePaths], {
+      cwd: repoRoot,
+      stdio: 'inherit',
+    });
     execFileSync('git', ['--no-pager', 'diff', '--stat', '--', ...stalePaths], {
       cwd: repoRoot,
       stdio: 'inherit',
     });
   } catch {
-    // diff --stat still prints; ignore a non-zero exit from --stat itself.
+    // status/diff still print; ignore a non-zero exit from the summary itself.
   }
   console.error('Run yarn codegen and commit the results.');
   process.exit(1);
+}
+
+// Ensure shared/src/generated/v2-index.ts re-exports every generated *_pb.ts file.
+const generatedV2Dir = path.join(repoRoot, 'shared', 'src', 'generated', 'aelion', 'cloud', 'v2');
+const v2IndexPath = path.join(repoRoot, 'shared', 'src', 'generated', 'v2-index.ts');
+if (fs.existsSync(generatedV2Dir) && fs.existsSync(v2IndexPath)) {
+  const v2IndexContent = fs.readFileSync(v2IndexPath, 'utf8');
+  const pbFiles = walk(generatedV2Dir, 'aelion/cloud/v2')
+    .filter((f) => f.endsWith('_pb.ts'))
+    .sort();
+  const missingExports = pbFiles.filter((pbFile) => {
+    const jsSpecifier = `./${pbFile.replace(/\.ts$/, '.js')}`;
+    return !v2IndexContent.includes(jsSpecifier);
+  });
+  if (missingExports.length > 0) {
+    console.error('shared/src/generated/v2-index.ts is missing generated proto re-exports:');
+    for (const missing of missingExports) {
+      console.error(`- ./${missing.replace(/\.ts$/, '.js')}`);
+    }
+    process.exit(1);
+  }
 }
 
 console.log('Codegen freshness check passed.');

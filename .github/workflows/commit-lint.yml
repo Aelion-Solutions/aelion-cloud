@@ -54,7 +54,7 @@ jobs:
         run: |
           TOOL_DIR="${RUNNER_TEMP}/commitlint-ci"
           mkdir -p "$TOOL_DIR"
-          npm install --prefix "$TOOL_DIR" @commitlint/cli@21 @commitlint/config-conventional@21
+          npm install --prefix "$TOOL_DIR" @commitlint/cli@21.2.1 @commitlint/config-conventional@21.1.0
           "$TOOL_DIR/node_modules/.bin/commitlint" --config .commitlintrc.cjs \
             --from "origin/${{ github.base_ref }}" \
             --to "${{ github.event.pull_request.head.sha }}" \

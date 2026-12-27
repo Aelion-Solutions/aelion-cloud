@@ -51,10 +51,19 @@ for (const { id, ext } of platforms) {
 }
 
 const sumsPath = join(outDir, 'SHA256SUMS');
-const existing = existsSync(sumsPath) ? readFileSync(sumsPath, 'utf8') : '';
-const checksumLines = archives.map((archivePath) => {
+const byFile = new Map();
+if (existsSync(sumsPath)) {
+  for (const line of readFileSync(sumsPath, 'utf8').split(/\r?\n/)) {
+    const match = line.match(/^([0-9a-f]{64})\s{2}(.+)$/);
+    if (match) byFile.set(match[2], match[1]);
+  }
+}
+for (const archivePath of archives) {
   const hash = createHash('sha256').update(readFileSync(archivePath)).digest('hex');
-  return `${hash}  ${basename(archivePath)}`;
-});
-writeFileSync(sumsPath, `${existing}${existing && !existing.endsWith('\n') ? '\n' : ''}${checksumLines.join('\n')}\n`);
+  byFile.set(basename(archivePath), hash);
+}
+const sortedLines = [...byFile.entries()]
+  .sort(([a], [b]) => a.localeCompare(b))
+  .map(([file, hash]) => `${hash}  ${file}`);
+writeFileSync(sumsPath, `${sortedLines.join('\n')}\n`);
 console.log(`Packaged ${archives.length} panel archives in ${outDir}`);

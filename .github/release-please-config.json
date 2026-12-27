@@ -32,6 +32,10 @@
         {
           "type": "generic",
           "path": "spec/project.tsp"
+        },
+        {
+          "type": "generic",
+          "path": "daemon/internal/version/version.go"
         }
       ]
     }

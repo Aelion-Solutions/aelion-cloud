@@ -33,8 +33,6 @@ concurrency:
 
 permissions:
   contents: read
-  checks: write
-  pull-requests: write
 
 jobs:
   changes:
@@ -102,7 +100,7 @@ jobs:
               - 'proto/**'
               - 'gen/go/**'
               - 'buf.gen.yaml'
-              - 'buf.yaml'
+              - 'proto/buf.yaml'
             shared:
               - 'shared/**'
             backend:
@@ -176,6 +174,8 @@ jobs:
               - 'package.json'
               - 'yarn.lock'
               - 'tsconfig.base.json'
+              - 'go.work'
+              - 'go.work.sum'
             ci:
               - '.github/**'
               # Scripts that define CI gates / hygiene still need a wide check.
@@ -227,6 +227,16 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
+      - name: Cache Yarn packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.yarn/berry/cache
+            .yarn/cache
+          key: ${{ runner.os }}-yarn-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-yarn-
+
       - name: Install dependencies
         run: yarn install --immutable
 
@@ -239,14 +249,31 @@ jobs:
             backend/go.sum
             daemon/go.sum
             gen/go/go.sum
+            go.work.sum
 
-      - name: Install sqlc
-        # Pin matches generated headers in backend/internal/store/db/*.sql.go
-        run: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+      - name: Cache Go tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/go/bin
+          key: ${{ runner.os }}-go-tools-${{ hashFiles('backend/go.mod', 'scripts/install-proto-plugins.mjs') }}-sqlc-v1.31.1-golangci-v2.1.6
 
-      - name: Install local proto plugins
-        # Hygiene always runs `yarn codegen` → proto:generate; plugins must be on PATH.
-        run: yarn proto:install-plugins
+      - name: Install Go tools
+        # Pin matches generated headers in backend/internal/store/db/*.sql.go and lint scripts.
+        run: |
+          set -euo pipefail
+          GOBIN="$(go env GOPATH)/bin"
+          mkdir -p "$GOBIN"
+          echo "$GOBIN" >> "$GITHUB_PATH"
+          export PATH="$GOBIN:$PATH"
+          if [ ! -x "$GOBIN/sqlc" ]; then
+            GOWORK=off go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+          fi
+          if [ ! -x "$GOBIN/protoc-gen-go" ] || [ ! -x "$GOBIN/protoc-gen-connect-go" ]; then
+            GOWORK=off yarn proto:install-plugins
+          fi
+          if [ ! -x "$GOBIN/golangci-lint" ] || ! "$GOBIN/golangci-lint" --version | grep -q '2.1.6'; then
+            GOWORK=off go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.1.6
+          fi
 
       - name: Run repository hygiene check
         run: node scripts/check-repo-hygiene.mjs
@@ -254,10 +281,6 @@ jobs:
       - name: Check dead code and dependencies (fallow)
         if: needs.changes.outputs.run_frontend == 'true' || needs.changes.outputs.run_shared == 'true' || needs.changes.outputs.run_proto == 'true'
         run: yarn fallow dead-code --fail-on-issues --format github-annotations
-
-      - name: Regenerate proto artifacts
-        if: needs.changes.outputs.run_proto == 'true'
-        run: yarn proto:generate
 
       - name: Lint proto definitions
         if: needs.changes.outputs.run_proto == 'true'
@@ -272,20 +295,29 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_REF" ]; then
-            git fetch --no-tags origin "$BASE_REF"
+            if ! git rev-parse --verify --quiet "refs/remotes/origin/${BASE_REF}" >/dev/null; then
+              git fetch --no-tags origin "$BASE_REF"
+            fi
             TARGET_REF="refs/remotes/origin/${BASE_REF}"
           elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
             TARGET_REF="$BEFORE_SHA"
           else
-            echo "No base revision to diff proto breaking changes against; skipping."
-            exit 0
+            if ! git rev-parse --verify --quiet "refs/remotes/origin/devel" >/dev/null; then
+              git fetch --no-tags origin devel
+            fi
+            TARGET_REF="refs/remotes/origin/devel"
           fi
           echo "Checking proto breaking changes against ${TARGET_REF}..."
           yarn proto:breaking --against ".git#ref=${TARGET_REF},subdir=proto"
 
       - name: Verify generated files are in sync
         if: needs.changes.outputs.run_proto == 'true'
-        run: git diff --exit-code proto/ shared/src/generated/ gen/go/ || (echo '::error::Generated proto files are out of sync. Run `yarn proto:generate` and commit the changes.' && exit 1)
+        run: |
+          if [ -n "$(git status --porcelain -- proto/ shared/src/generated/ gen/go/)" ]; then
+            git status --short -- proto/ shared/src/generated/ gen/go/
+            echo '::error::Generated proto files are out of sync. Run `yarn proto:generate` and commit the changes.'
+            exit 1
+          fi
 
       - name: Lint backend
         if: needs.changes.outputs.run_backend == 'true'
@@ -300,15 +332,18 @@ jobs:
         run: yarn lint:daemon
 
       - name: Restore shared build cache
+        id: shared-cache
         if: needs.changes.outputs.need_shared_build == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: shared/dist
-          key: shared-dist-${{ hashFiles('shared/src/**', 'shared/tsconfig.json', 'tsconfig.base.json') }}
-          restore-keys: shared-dist-
+          key: shared-dist-node24-${{ hashFiles('shared/src/**', 'shared/tsconfig.json', 'tsconfig.base.json') }}
+          restore-keys: |
+            shared-dist-node24-
+            shared-dist-
 
       - name: Build shared (prerequisite)
-        if: needs.changes.outputs.need_shared_build == 'true'
+        if: needs.changes.outputs.need_shared_build == 'true' && steps.shared-cache.outputs.cache-hit != 'true'
         run: yarn build:shared
 
       - name: Type-check shared
@@ -360,12 +395,27 @@ jobs:
           node-version: 24
 
       - name: Enable Corepack
+        if: matrix.block == 'shared' || matrix.block == 'frontend'
         run: corepack enable
 
+      - name: Cache Yarn packages
+        if: matrix.block == 'shared' || matrix.block == 'frontend'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.yarn/berry/cache
+            .yarn/cache
+          key: ${{ runner.os }}-yarn-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-yarn-
+
       - name: Install dependencies
+        if: matrix.block == 'shared' || matrix.block == 'frontend'
         run: yarn install --immutable
 
       - name: Restore shared build cache
+        id: shared-cache
+        if: matrix.block == 'shared' || matrix.block == 'frontend'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: shared/dist
@@ -375,6 +425,7 @@ jobs:
             shared-dist-
 
       - name: Build shared (prerequisite)
+        if: (matrix.block == 'shared' || matrix.block == 'frontend') && steps.shared-cache.outputs.cache-hit != 'true'
         run: yarn build:shared
 
       - name: Set up Go
@@ -386,18 +437,19 @@ jobs:
             backend/go.sum
             daemon/go.sum
             gen/go/go.sum
+            go.work.sum
 
       - name: Run daemon tests with coverage
         if: matrix.block == 'daemon'
-        run: yarn test:daemon
+        run: node ./scripts/go-test-coverage.mjs daemon
 
       - name: Run shared updater tests with coverage
         if: matrix.block == 'backend'
-        run: yarn test:updater
+        run: node ./scripts/go-test-coverage.mjs pkg/updater
 
       - name: Run backend tests with coverage
         if: matrix.block == 'backend'
-        run: yarn test:backend
+        run: node ./scripts/go-test-coverage.mjs backend
 
       - name: Run ${{ matrix.block }} tests with coverage
         if: matrix.block != 'daemon' && matrix.block != 'backend'
@@ -453,10 +505,21 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
+      - name: Cache Yarn packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.yarn/berry/cache
+            .yarn/cache
+          key: ${{ runner.os }}-yarn-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-yarn-
+
       - name: Install dependencies
         run: yarn install --immutable
 
       - name: Restore shared build cache
+        id: shared-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: shared/dist
@@ -466,6 +529,7 @@ jobs:
             shared-dist-
 
       - name: Build shared (prerequisite)
+        if: steps.shared-cache.outputs.cache-hit != 'true'
         run: yarn build:shared
 
       - name: Set up Go
@@ -476,6 +540,7 @@ jobs:
             backend/go.sum
             daemon/go.sum
             gen/go/go.sum
+            go.work.sum
 
       - name: Run all package tests on Node 22
         env:
@@ -543,10 +608,21 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
+      - name: Cache Yarn packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.yarn/berry/cache
+            .yarn/cache
+          key: ${{ runner.os }}-yarn-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-yarn-
+
       - name: Install dependencies
         run: yarn install --immutable
 
       - name: Restore shared build cache
+        id: shared-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: shared/dist
@@ -556,6 +632,7 @@ jobs:
             shared-dist-
 
       - name: Build shared (prerequisite)
+        if: steps.shared-cache.outputs.cache-hit != 'true'
         run: yarn build:shared
 
       - name: Set up Go
@@ -566,6 +643,7 @@ jobs:
             backend/go.sum
             daemon/go.sum
             gen/go/go.sum
+            go.work.sum
 
       - name: Build all packages
         run: yarn build
@@ -599,10 +677,21 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
+      - name: Cache Yarn packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.yarn/berry/cache
+            .yarn/cache
+          key: ${{ runner.os }}-yarn-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-yarn-
+
       - name: Install dependencies
         run: yarn install --immutable
 
       - name: Restore shared build cache
+        id: shared-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: shared/dist
@@ -612,6 +701,7 @@ jobs:
             shared-dist-
 
       - name: Build shared (prerequisite)
+        if: steps.shared-cache.outputs.cache-hit != 'true'
         run: yarn build:shared
 
       - name: Set up Go
@@ -622,6 +712,7 @@ jobs:
             backend/go.sum
             daemon/go.sum
             gen/go/go.sum
+            go.work.sum
 
       - name: Build all packages
         run: yarn build
