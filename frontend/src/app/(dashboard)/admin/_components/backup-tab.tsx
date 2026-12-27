@@ -1,11 +1,13 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { useMutation } from '@tanstack/react-query'
 import {
+  ArrowUpRight,
+  BookOpen,
   Download,
   Upload,
-  AlertTriangle,
   CheckCircle2,
   Database,
   Shield,
@@ -191,8 +193,12 @@ export function BackupTab(props: BackupTabProps) {
       <h2 className="sr-only">Backup and restore</h2>
 
       <AdminPanel>
-        <AdminPanelHeader icon={Download} title="Create Full Backup" />
-        <AdminPanelBody className="space-y-3">
+        <AdminPanelHeader
+          icon={Download}
+          title="Create Full Backup"
+          description="Exports settings, roles, nodes, templates, and groups without passwords or secrets"
+        />
+        <AdminPanelBody>
           <div className="flex flex-wrap gap-2">
             {[
               { icon: Shield, label: 'Settings' },
@@ -207,11 +213,6 @@ export function BackupTab(props: BackupTabProps) {
               </Tag>
             ))}
           </div>
-          <InlineNotice
-            tone="warn"
-            title="Credentials excluded"
-            description="Passwords, auth tokens, and other sensitive secrets are automatically excluded from backup archives"
-          />
         </AdminPanelBody>
         <AdminPanelFooter>
           <ActionButton
@@ -386,32 +387,19 @@ export function BackupTab(props: BackupTabProps) {
             </div>
           ) : null}
         </AdminPanelBody>
-      </AdminPanel>
-
-      <AdminPanel>
-        <AdminPanelHeader icon={AlertTriangle} title="Important notes" />
-        <AdminPanelBody className="space-y-2">
-          <InlineNotice
-            tone="warn"
-            title="Security boundary"
-            description="Users and node authentication keys are never restored from backups"
-          />
-          <InlineNotice
-            tone="warn"
-            title="Template files"
-            description="Only template metadata is restored — template archives must be re-uploaded manually"
-          />
-          <InlineNotice
-            tone="warn"
-            title="Atomic restore"
-            description="All selected records restore in a single transaction; if any step fails, nothing changes"
-          />
-          <InlineNotice
-            tone="warn"
-            title="Refresh required"
-            description="Reload the browser after restoring to apply imported settings in the interface"
-          />
-        </AdminPanelBody>
+        <AdminPanelFooter className="justify-between">
+          <span className="text-[0.75rem] text-[var(--ae-text-muted)]">
+            Restore behavior &amp; limits
+          </span>
+          <Link
+            href="/docs/backups"
+            className="inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-[var(--ae-text-secondary)] transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
+          >
+            <BookOpen size={14} strokeWidth={1.5} aria-hidden="true" />
+            <span>Read backup guide</span>
+            <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+          </Link>
+        </AdminPanelFooter>
       </AdminPanel>
     </div>
   )

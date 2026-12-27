@@ -2,8 +2,8 @@
 
 import Link from 'next/link'
 import { ActionButton, Tag } from '@/ui'
-import { Unlink } from 'lucide-react'
-import { TabBody, TabEmpty, TabNotice, TabShell, TabToolbar } from './tab-shell'
+import { ArrowUpRight, BookOpen, Unlink } from 'lucide-react'
+import { TabBody, TabEmpty, TabShell, TabToolbar } from './tab-shell'
 import type { ServerRelationRow } from './proxy-tab-types'
 
 interface ProxyParentViewProps {
@@ -29,14 +29,17 @@ export function ProxyParentView({
             {parents.length} proxy{parents.length === 1 ? '' : 'ies'} listing this server
           </p>
         </div>
+        <Link
+          href="/docs/networking"
+          className="inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-[var(--ae-text-secondary)] transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
+        >
+          <BookOpen size={14} strokeWidth={1.5} aria-hidden="true" />
+          <span>Proxy routing guide</span>
+          <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+        </Link>
       </TabToolbar>
 
       <TabBody className="space-y-3 pt-3">
-        <TabNotice>
-          This server appears in a proxy&apos;s backend list when attached here or via a group&apos;s{' '}
-          <code className="font-mono text-[0.75rem]">proxyServerId</code>. Detaching restores
-          online-mode when no proxy remains
-        </TabNotice>
 
         {isLoading ? (
           <p className="py-6 text-center text-[0.8125rem] text-[var(--ae-text-muted)]">

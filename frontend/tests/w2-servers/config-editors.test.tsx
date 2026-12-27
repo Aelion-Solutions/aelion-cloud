@@ -223,7 +223,7 @@ describe('Config editors (PlayerListEditor, ProxyConfigEditor, PropertiesEditor,
     bungeeView.unmount()
 
     // Deprecated ConfigFileBanner wrapper renders notices
-    renderWithProviders(<ConfigFileBanner existed={false} filename="demo.yml" isRunning extra="Extra note" />)
+    renderWithProviders(<ConfigFileBanner existed={false} filename="demo.yml" extra="Extra note" />)
     expect(screen.getByText(/was not found on disk/i)).toBeInTheDocument()
     expect(screen.getByText('Extra note')).toBeInTheDocument()
   })

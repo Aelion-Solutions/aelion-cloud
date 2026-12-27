@@ -45,16 +45,21 @@ describe('PropertiesEditor and ProxyConfigEditor', () => {
     expect(
       await screen.findByText(/Behind a proxy - online-mode stays false/i),
     ).toBeInTheDocument()
-    expect(screen.getByText(/Server is running/i)).toBeInTheDocument()
+    // No ambient running-server banner while just viewing
+    expect(screen.queryByText(/Server is running/i)).not.toBeInTheDocument()
 
-    // Edit MOTD input in form mode and save
+    // Edit MOTD input in form mode -> running-server caution appears at action-time
     const motdInput = screen.getByDisplayValue('Hello World')
     fireEvent.change(motdInput, { target: { value: 'New MOTD' } })
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+    expect(
+      screen.getByText(/Server is running — changes may be overwritten on stop/i),
+    ).toBeInTheDocument()
 
-    // Reset restores original value
+    // Reset restores original value and hides action-time caution
     fireEvent.click(screen.getByRole('button', { name: /^Reset$/i }))
     expect(screen.getByDisplayValue('Hello World')).toBeInTheDocument()
+    expect(screen.queryByText(/Server is running/i)).not.toBeInTheDocument()
 
     // Edit again and save
     fireEvent.change(motdInput, { target: { value: 'Saved MOTD' } })
@@ -107,11 +112,15 @@ describe('PropertiesEditor and ProxyConfigEditor', () => {
     apiMocks.put.mockResolvedValue({ data: { success: true } })
 
     const { unmount } = renderWithProviders(
-      <ProxyConfigEditor serverId="srv-v" software="velocity" editMode="form" />,
+      <ProxyConfigEditor serverId="srv-v" software="velocity" isRunning editMode="form" />,
     )
 
     const motdInput = await screen.findByDisplayValue('Edge Proxy')
+    expect(screen.queryByText(/Server is running/i)).not.toBeInTheDocument()
     fireEvent.change(motdInput, { target: { value: 'Updated Proxy' } })
+    expect(
+      screen.getByText(/Server is running — changes may be overwritten on stop/i),
+    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }))
 
     await waitFor(() => {

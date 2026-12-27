@@ -1,13 +1,14 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import {
   PROXY_RELATION_ROLE_OPTIONS_STRINGS,
   proxyRelationRoleToJSON,
   ProxyRelationRole,
 } from '@aelion/shared'
 import { ActionButton, ConfirmModal, Field, SelectField } from '@/ui'
-import { Link2, RefreshCw } from 'lucide-react'
+import { ArrowUpRight, BookOpen, Link2, RefreshCw } from 'lucide-react'
 import { TabBody, TabEmpty, TabFooter, TabNotice, TabShell, TabToolbar } from './tab-shell'
 import { RelationEditRow } from './proxy-relation-edit-row'
 import type {
@@ -75,21 +76,31 @@ export function ProxyBackendView({
             {backends.length} registered · {runningEligible} running/starting
           </p>
         </div>
-        <ActionButton
-          variant="danger-outline"
-          size="sm"
-          leadingIcon={
-            <RefreshCw
-              size={14}
-              strokeWidth={1.5}
-              className={resyncPending ? 'animate-spin' : undefined}
-            />
-          }
-          onClick={() => setResyncConfirmOpen(true)}
-          disabled={resyncPending}
-        >
-          Force resync
-        </ActionButton>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href="/docs/networking"
+            className="inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-[var(--ae-text-secondary)] transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
+          >
+            <BookOpen size={14} strokeWidth={1.5} aria-hidden="true" />
+            <span>Proxy routing guide</span>
+            <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+          </Link>
+          <ActionButton
+            variant="danger-outline"
+            size="sm"
+            leadingIcon={
+              <RefreshCw
+                size={14}
+                strokeWidth={1.5}
+                className={resyncPending ? 'animate-spin' : undefined}
+              />
+            }
+            onClick={() => setResyncConfirmOpen(true)}
+            disabled={resyncPending}
+          >
+            Force resync
+          </ActionButton>
+        </div>
       </TabToolbar>
 
       <TabBody className="space-y-3 pt-3">
@@ -100,12 +111,6 @@ export function ProxyBackendView({
             resync
           </TabNotice>
         )}
-
-        <TabNotice>
-          Attached backends are pushed to Aelion Aero in memory (including stopped). Only
-          running/starting lobby/try roles auto-join. A backend belongs to one proxy. Force resync
-          re-applies the live registry from panel relations
-        </TabNotice>
 
         {isLoading ? (
           <p className="py-6 text-center text-[0.8125rem] text-[var(--ae-text-muted)]">
