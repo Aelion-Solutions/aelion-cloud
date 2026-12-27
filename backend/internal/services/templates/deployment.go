@@ -14,11 +14,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 const (

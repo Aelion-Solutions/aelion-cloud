@@ -15,9 +15,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/services/cloudv2connect"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	"github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services/cloudv2connect"
 )
 
 type interceptorBoolRow struct {

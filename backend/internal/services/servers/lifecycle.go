@@ -16,13 +16,13 @@ import (
 	"sync"
 	"time"
 
-	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 // LifecycleAction mirrors ServerLifecycleAction ('start' | 'stop' | 'restart' | 'kill').

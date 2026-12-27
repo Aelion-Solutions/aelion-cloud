@@ -27,8 +27,9 @@
   "scripts": {
     "build": "tsc",
     "build:with-proto": "yarn proto:generate && yarn build",
-    "proto:generate": "cd .. && buf generate --timeout 120s && buf generate --template buf.gen.backend.yaml --timeout 120s",
+    "proto:generate": "cd .. && buf generate --timeout 120s",
     "proto:lint": "cd .. && buf lint proto",
+    "proto:breaking": "cd .. && buf breaking proto",
     "clean": "node -e \"require('fs').rmSync('./dist',{recursive:true,force:true})\"",
     "dev": "tsc --watch",
     "typecheck": "tsc --noEmit",

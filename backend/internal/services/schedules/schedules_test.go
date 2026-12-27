@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	aerosvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/aero"
@@ -24,6 +23,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 func TestCronParserAndNextRun(t *testing.T) {

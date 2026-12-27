@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	services "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/services"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/audit"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
@@ -38,6 +37,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/topology"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 )
 
 type mcpRow struct{ scan func(...any) error }

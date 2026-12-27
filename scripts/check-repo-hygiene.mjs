@@ -116,14 +116,13 @@ console.log('Repository hygiene check passed.');
 
 const generatedPaths = [
   'spec/gen',
-  'spec/emitters/proto',
+  'proto',
   'spec/emitters/openapi',
   'openapi',
   'shared/src/project.ts',
   'backend/internal/project/project_gen.go',
   'shared/src/generated',
-  'daemon/gen/go',
-  'backend/gen/go',
+  'gen/go',
   'backend/internal/store/db',
   'backend/internal/generated/mappers',
 ];

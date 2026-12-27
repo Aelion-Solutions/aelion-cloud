@@ -16,7 +16,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
-	servicespb "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/services"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/audit"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
@@ -31,6 +30,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/updater"
+	servicespb "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 )
 
 func TestFleetOpsAndGracefulDrainHTTPRoutes(t *testing.T) {

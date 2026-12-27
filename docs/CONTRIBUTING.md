@@ -148,7 +148,7 @@ Only run `yarn codegen:baseline` during rare migration squashes when replacing `
 - `proto/aelion/cloud/v2/**/*.proto`
 - `openapi/**`
 - `shared/src/generated/**`, `shared/src/project.ts`
-- `backend/gen/go/**`, `daemon/gen/go/**`
+- `gen/go/**`
 - `backend/internal/generated/mappers/**`, `backend/internal/project/project_gen.go`
 - `backend/internal/store/db/**`
 - `backend/internal/store/migrations/00001_init.sql` (except via `yarn codegen:baseline`)

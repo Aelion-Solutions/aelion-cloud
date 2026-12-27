@@ -4,6 +4,7 @@ go 1.26
 
 require (
 	connectrpc.com/connect v1.20.0
+	github.com/Aelion-Solutions/aelion-cloud/gen/go v0.0.0
 	github.com/Aelion-Solutions/aelion-cloud/pkg/updater v0.0.0
 	github.com/alicebob/miniredis/v2 v2.38.0
 	github.com/denisbrodbeck/machineid v1.0.1
@@ -68,4 +69,7 @@ require (
 	gopkg.in/ini.v1 v1.67.2 // indirect
 )
 
-replace github.com/Aelion-Solutions/aelion-cloud/pkg/updater => ../pkg/updater
+replace (
+	github.com/Aelion-Solutions/aelion-cloud/gen/go => ../gen/go
+	github.com/Aelion-Solutions/aelion-cloud/pkg/updater => ../pkg/updater
+)

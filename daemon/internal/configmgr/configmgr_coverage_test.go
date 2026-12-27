@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 func i32Ptr(v int32) *int32 { return &v }

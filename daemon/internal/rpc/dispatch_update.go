@@ -10,10 +10,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
 	daemonupdater "github.com/Aelion-Solutions/aelion-cloud/daemon/internal/updater"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/version"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 	pkgupdater "github.com/Aelion-Solutions/aelion-cloud/pkg/updater"
 )
 

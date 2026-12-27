@@ -3,7 +3,7 @@ managed:
   enabled: true
   override:
     - file_option: go_package_prefix
-      value: github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go
+      value: github.com/Aelion-Solutions/aelion-cloud/gen/go
 inputs:
   - directory: proto
 plugins:
@@ -13,8 +13,8 @@ plugins:
     opt: target=ts,import_extension=.js
     include_imports: true
   - local: protoc-gen-go
-    out: daemon/gen/go
+    out: gen/go
     opt: paths=source_relative
   - local: protoc-gen-connect-go
-    out: daemon/gen/go
+    out: gen/go
     opt: paths=source_relative

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Compile each spec/types/*.tsp and spec/services/*.tsp to proto, apply oneof patches, sync to emitters + proto/.
+ * Compile each spec/types/*.tsp and spec/services/*.tsp to proto, apply oneof patches, and emit directly to proto/.
  */
 
 import { execFileSync } from "node:child_process";
@@ -13,9 +13,6 @@ const specDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(specDir, "..");
 const typesDir = path.join(specDir, "types");
 const servicesDir = path.join(specDir, "services");
-const emittersProtoRoot = path.join(specDir, "emitters", "proto", "aelion", "cloud", "v2");
-const emittersTypesDir = path.join(emittersProtoRoot, "types");
-const emittersServicesDir = path.join(emittersProtoRoot, "services");
 const committedTypesDir = path.join(repoRoot, "proto", "aelion", "cloud", "v2", "types");
 const committedServicesDir = path.join(repoRoot, "proto", "aelion", "cloud", "v2", "services");
 const compilerRoot = path.resolve(
@@ -286,7 +283,6 @@ function emitProtoFile({
   fileName,
   generated,
   original,
-  emitterDir,
   committedDir,
   compare,
   reconcileOptions,
@@ -299,24 +295,22 @@ function emitProtoFile({
     ? compare(generated, original)
     : { missing: [], extra: [], equal: true };
 
-  const emitterPath = path.join(emitterDir, `${fileName}.proto`);
   const committedPath = path.join(committedDir, `${fileName}.proto`);
 
   // TypeSpec protobuf formatting (comments, blank lines) is not stable across
-  // OS/compiler versions. Hygiene diffs spec/emitters/proto after codegen, so
-  // rewriting a semantically identical file fails CI. Keep HEAD when unchanged.
+  // OS/compiler versions. Hygiene diffs proto/ after codegen, so rewriting a
+  // semantically identical file fails CI. Keep HEAD when unchanged.
   if (original && equal) {
     return { fileName, missing, extra, equal };
   }
 
-  fs.writeFileSync(emitterPath, generated, "utf8");
   fs.writeFileSync(committedPath, generated, "utf8");
 
   return { fileName, missing, extra, equal };
 }
 
-fs.mkdirSync(emittersTypesDir, { recursive: true });
-fs.mkdirSync(emittersServicesDir, { recursive: true });
+fs.mkdirSync(committedTypesDir, { recursive: true });
+fs.mkdirSync(committedServicesDir, { recursive: true });
 
 const mismatches = [];
 
@@ -329,7 +323,6 @@ for (const fileName of TYPE_FILES) {
     fileName,
     generated,
     original,
-    emitterDir: emittersTypesDir,
     committedDir: committedTypesDir,
     compare: compareProtos,
     reconcileOptions: {},
@@ -346,7 +339,6 @@ for (const fileName of SERVICE_FILES) {
     fileName,
     generated,
     original,
-    emitterDir: emittersServicesDir,
     committedDir: committedServicesDir,
     compare: compareServiceProtos,
     reconcileOptions: { reconcileServiceBlocks: true },

@@ -51,6 +51,7 @@ jobs:
           cache-dependency-path: |
             backend/go.sum
             daemon/go.sum
+            gen/go/go.sum
 
       - name: Run full coverage suite
         run: yarn test:coverage

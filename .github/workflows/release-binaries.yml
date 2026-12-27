@@ -58,6 +58,7 @@ jobs:
           cache-dependency-path: |
             backend/go.sum
             daemon/go.sum
+            gen/go/go.sum
 
       - name: Resolve release signing public key
         env:
@@ -89,6 +90,7 @@ jobs:
         run: |
           node scripts/package-daemon-release.mjs "${{ steps.version.outputs.tag }}"
           node scripts/package-panel-release.mjs "${{ steps.version.outputs.tag }}"
+          node scripts/package-proto-release.mjs "${{ steps.version.outputs.tag }}"
 
       - name: Sign release checksums
         env:

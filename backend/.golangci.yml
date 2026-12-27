@@ -14,8 +14,6 @@ linters:
     - unused
   exclusions:
     generated: lax
-    paths:
-      - gen/
 
 issues:
   max-issues-per-linter: 0

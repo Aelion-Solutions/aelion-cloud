@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/server"
 	daemonupdater "github.com/Aelion-Solutions/aelion-cloud/daemon/internal/updater"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 	pkgupdater "github.com/Aelion-Solutions/aelion-cloud/pkg/updater"
 )
 

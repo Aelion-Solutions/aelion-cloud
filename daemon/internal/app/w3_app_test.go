@@ -16,14 +16,14 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
-	"github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services/cloudv2connect"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/admin"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
+	"github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services/cloudv2connect"
 )
 
 func TestW3AppHelperSubprocess(t *testing.T) {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	apicommon "github.com/Aelion-Solutions/aelion-cloud/backend/internal/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/domain/serverguards"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
@@ -14,6 +13,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/topology"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 type ResolvedGroupProvision struct {

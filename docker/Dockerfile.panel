@@ -24,6 +24,7 @@ FROM golang:1.26-alpine AS panel-build
 WORKDIR /app
 
 COPY pkg/updater ./pkg/updater
+COPY gen/go ./gen/go
 COPY backend/go.mod backend/go.sum ./backend/
 RUN cd backend && go mod download
 

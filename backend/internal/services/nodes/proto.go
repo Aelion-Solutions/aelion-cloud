@@ -5,9 +5,9 @@ import (
 	"math"
 	"time"
 
-	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -137,6 +137,19 @@ func ToProto(bundle *Bundle, isConnected bool, connection *Connection) *types.No
 	out.IsConnected = &connected
 	if connection != nil && connection.LastHardwareSnapshot != nil {
 		out.Hardware = connection.LastHardwareSnapshot
+		if detectedAt := connection.LastHardwareSnapshot.GetDetectedAt(); detectedAt != "" {
+			if parsed, err := time.Parse(time.RFC3339Nano, detectedAt); err == nil {
+				out.HardwareUpdatedAt = timestamppb.New(parsed)
+			}
+		}
+	}
+	if out.HardwareUpdatedAt == nil && bundle.Hardware != nil {
+		switch {
+		case !bundle.Hardware.DetectedAt.IsZero():
+			out.HardwareUpdatedAt = timestamppb.New(bundle.Hardware.DetectedAt)
+		case !bundle.Hardware.UpdatedAt.IsZero():
+			out.HardwareUpdatedAt = timestamppb.New(bundle.Hardware.UpdatedAt)
+		}
 	}
 	return out
 }
