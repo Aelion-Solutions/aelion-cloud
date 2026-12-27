@@ -78,6 +78,10 @@ describe('GroupsPage', () => {
     renderWithProviders(<GroupsPage />)
 
     expect(await screen.findByText('Lobby Pool')).toBeInTheDocument()
+    expect(screen.getByText('2 groups')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Filter by status' })).toHaveTextContent(
+      'All statuses (2)',
+    )
     expect(screen.getByText('Static Event')).toBeInTheDocument()
 
     // Switch to List view

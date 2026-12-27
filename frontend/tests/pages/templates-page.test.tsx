@@ -64,6 +64,8 @@ describe('TemplatesPage', () => {
     renderWithProviders(<TemplatesPage />)
 
     expect(await screen.findByText('Lobby Paper')).toBeInTheDocument()
+    expect(screen.getByText('2 templates')).toBeInTheDocument()
+    expect(screen.getByLabelText('Filter by category')).toHaveTextContent('All categories (2)')
     expect(screen.getByText('rev 3')).toBeInTheDocument()
     expect(screen.getByText('1 outdated')).toBeInTheDocument()
     expect(screen.getByText('1 error')).toBeInTheDocument()

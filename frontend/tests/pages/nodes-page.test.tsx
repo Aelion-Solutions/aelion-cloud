@@ -58,16 +58,27 @@ describe('NodesPage', () => {
     apiMocks.post.mockReset()
   })
 
-  it('renders nodes from the API with connection stats', async () => {
+  it('renders nodes from the API with inline online header pill, status filter counts, and zero green status dots', async () => {
     mockNodesPageApi([
       makeNode({ id: 'node-1', name: 'Edge-01', isConnected: true }),
-      makeNode({ id: 'node-2', name: 'Edge-02', isConnected: false, liveStatus: 'offline' }),
+      makeNode({
+        id: 'node-2',
+        name: 'Edge-02',
+        isConnected: false,
+        liveStatus: 'offline',
+        isLocked: true,
+      }),
     ])
 
-    renderWithProviders(<NodesPage />)
+    const { container } = renderWithProviders(<NodesPage />)
 
     expect(await screen.findByRole('heading', { name: 'Nodes' })).toBeInTheDocument()
-    expect(await screen.findByText('1 of 2 nodes connected')).toBeInTheDocument()
+    expect(await screen.findByText('1 online')).toBeInTheDocument()
+    expect(screen.getByText('1 locked')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Filter by status' })).toHaveTextContent(
+      'All nodes (2)',
+    )
+    expect(container.querySelectorAll('[data-slot="status-mark"][data-tone="live"]').length).toBe(0)
     expect(screen.getByText('Edge-01')).toBeInTheDocument()
     expect(screen.getByText('Edge-02')).toBeInTheDocument()
   })

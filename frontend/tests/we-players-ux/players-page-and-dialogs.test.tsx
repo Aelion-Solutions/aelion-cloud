@@ -183,7 +183,7 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
     }
   })
 
-  it('renders PlayerHead avatars, non-color latency labels, zero phantom status lines, UUID copy, filters, and modals', async () => {
+  it('renders PlayerHead avatars, dot-free latency labels, inline filter counts, avg latency, zero KPI cards, UUID copy, filters, and modals', async () => {
     const { container } = renderWithProviders(<PlayersPage />)
 
     expect(await screen.findByText('3 online')).toBeInTheDocument()
@@ -194,6 +194,17 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
     expect(screen.getAllByText('Good · 32ms').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('Fair · 112ms').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('High · 210ms').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText('Avg. 118 ms')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Filter by server' })).toHaveTextContent(
+      'All servers (3)',
+    )
+    expect(screen.getByRole('combobox', { name: 'Filter by group' })).toHaveTextContent(
+      'All groups (2)',
+    )
+
+    // Zero KPI stat-card containers and zero StatusMark dots anywhere on /players
+    expect(container.querySelectorAll('dl').length).toBe(0)
+    expect(container.querySelectorAll('[data-slot="status-mark"]').length).toBe(0)
 
     // Crisp PlayerHead elements rendered (24px md on desktop, 32px lg on mobile) with zero phantom vertical bar
     expect(container.querySelectorAll('[data-slot="player-head"][data-size="md"]').length).toBe(3)
@@ -211,7 +222,6 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
     await waitFor(() => {
       expect(apiMocks.get).toHaveBeenCalledWith('/api/players?search=Alex')
     })
-    expect(screen.getByText('Matching')).toBeInTheDocument()
 
     // Clear player search button resets input directly
     fireEvent.click(screen.getByRole('button', { name: 'Clear player search' }))
@@ -241,7 +251,7 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
     expect(searchInput).toHaveValue('')
 
     // Refresh button triggers refetch
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh players' }))
 
     // Open Transfer modal from row button
     const transferButtons = await screen.findAllByRole('button', { name: 'Transfer' })
@@ -295,7 +305,7 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
     const { unmount } = renderWithProviders(<PlayersPage />)
     expect(await screen.findByText('No matching players')).toBeInTheDocument()
     expect(screen.getByLabelText('Search players')).toHaveValue('GhostPlayer')
-    const zeroOnlineTag = screen.getByText('0 online').closest('[data-slot="status-mark"]')
+    const zeroOnlineTag = screen.getByText('0 online').closest('[data-slot="tag"]')
     expect(zeroOnlineTag).toHaveAttribute('data-tone', 'neutral')
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]!)
@@ -334,7 +344,7 @@ describe('PlayersPage, sidebar navigation, and Transfer/Kick dialogs', () => {
     // Non-admin operator with servers.read + servers.execute sees enabled Transfer & Kick buttons
     seedAuthUser({ ...testUser, permissions: ['servers.read', 'servers.execute'] })
     const { unmount: unmount3 } = renderWithProviders(<PlayersPage />)
-    const onlineTag = (await screen.findByText('3 online')).closest('[data-slot="status-mark"]')
+    const onlineTag = (await screen.findByText('3 online')).closest('[data-slot="tag"]')
     expect(onlineTag).toHaveAttribute('data-tone', 'live')
     for (const btn of screen.getAllByRole('button', { name: 'Transfer' })) {
       expect(btn).toBeEnabled()

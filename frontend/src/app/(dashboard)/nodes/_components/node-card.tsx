@@ -40,7 +40,7 @@ import {
   VantageTooltip,
   type ProgressMeterTone,
   type SightlineTone,
-  type StatusTone,
+  type TagTone,
 } from '@/ui'
 import type { NodeCardApiData, ServerCardApiData } from '@/types'
 import { NodeActionsMenu } from './node-actions-menu'
@@ -78,7 +78,7 @@ function getServerStatusTone(status: number): SightlineTone {
   return 'muted'
 }
 
-function getNodeStatusTone(displayStatus: string, isConnected: boolean): StatusTone {
+function getNodeStatusTone(displayStatus: string, isConnected: boolean): TagTone {
   const normalized = displayStatus.toLowerCase()
   if (normalized === 'maintenance') return 'warn'
   if (normalized === 'online' || isConnected) return 'live'
@@ -166,11 +166,7 @@ export function NodeCard({
               >
                 {node.name}
               </Link>
-              <StatusMark
-                variant="tag"
-                tone={statusTone}
-                label={formatNodeStatusLabel(String(displayStatus))}
-              />
+              <Tag tone={statusTone}>{formatNodeStatusLabel(String(displayStatus))}</Tag>
               {node.isDraining || displayStatus === 'maintenance' ? (
                 <StatusMark variant="tag" tone="warn" label="Draining" />
               ) : null}

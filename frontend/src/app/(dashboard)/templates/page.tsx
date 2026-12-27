@@ -50,6 +50,7 @@ import { DeleteTemplateDialog } from '@/components/dialogs/delete-template-dialo
 import { TemplateFileManagerDialog } from '@/components/dialogs/template-file-manager-dialog'
 import { TemplateSyncStatusDialog } from '@/components/dialogs/template-sync-status-dialog'
 import { TemplateDriftDialog } from '@/components/dialogs/template-drift-dialog'
+import { RefreshButton } from '@/components/refresh-button'
 import { TEMPLATE_CATEGORY_OPTIONS, getTemplateCategoryLabel } from '@/lib/runtime-options'
 
 interface EditableTemplate extends ServerTemplate {
@@ -211,13 +212,13 @@ export default function TemplatesPage() {
 
   const categoryOptions = useMemo(
     () => [
-      { value: 'all', label: 'All categories' },
+      { value: 'all', label: `All categories (${templates?.length ?? 0})` },
       ...TEMPLATE_CATEGORY_OPTIONS.map((category) => ({
         value: templateCategoryToJSON(category),
         label: getTemplateCategoryLabel(category),
       })),
     ],
-    [],
+    [templates?.length],
   )
 
   const filteredTemplates = useMemo(() => {
@@ -259,7 +260,7 @@ export default function TemplatesPage() {
       const requestId = extractRequestId(error)
       return (
         <div className="space-y-4">
-          <PageBand title="Templates" description="Server templates for quick deployment" />
+          <PageBand title="Templates" className="pb-0" />
           <EmptyView
             icon={ShieldX}
             title="Access denied"
@@ -272,7 +273,7 @@ export default function TemplatesPage() {
 
     return (
       <div className="space-y-4">
-        <PageBand title="Templates" description="Server templates for quick deployment" />
+        <PageBand title="Templates" className="pb-0" />
         <EmptyView
           icon={AlertCircle}
           title="Failed to load templates"
@@ -296,24 +297,22 @@ export default function TemplatesPage() {
     <div className="space-y-4">
       <PageBand
         title="Templates"
-        description="Server templates for quick deployment"
-        meta={templates ? <Tag tone="mono">{templates.length} templates</Tag> : undefined}
+        className="pb-0"
+        meta={
+          templates ? (
+            <Tag tone="mono">
+              {templates.length} {templates.length === 1 ? 'template' : 'templates'}
+            </Tag>
+          ) : undefined
+        }
         actions={
           <>
-            <ActionButton
-              variant="secondary"
-              aria-label="Refresh"
-              onClick={() => void refetch()}
-              leadingIcon={
-                <RefreshCw
-                  size={15}
-                  strokeWidth={1.5}
-                  className={isFetching ? 'animate-spin' : undefined}
-                />
-              }
-            >
-              Refresh
-            </ActionButton>
+            <RefreshButton
+              iconOnly
+              label="Refresh"
+              onRefresh={() => refetch()}
+              isRefreshing={isFetching}
+            />
             <ActionButton
               variant="primary"
               leadingIcon={<Plus size={15} strokeWidth={1.5} />}
@@ -344,11 +343,11 @@ export default function TemplatesPage() {
           <div className="flex flex-wrap items-center gap-2">
             <SelectField
               aria-label="Filter by category"
-              className="w-[180px]"
+              className="w-full sm:w-[196px]"
               value={categoryFilter}
               onValueChange={setCategoryFilter}
               options={categoryOptions}
-              placeholder="Filter by category"
+              placeholder={`All categories (${templates?.length ?? 0})`}
             />
             {hasFilters ? (
               <ActionButton
