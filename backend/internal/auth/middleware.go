@@ -41,6 +41,7 @@ type Principal struct {
 	RoleID      string
 	Permissions []string
 	Method      Method
+	APIKeyID    string
 }
 
 type ctxKey struct{}
@@ -260,6 +261,7 @@ func (m *Middleware) authenticateWithAPIKey(w http.ResponseWriter, r *http.Reque
 		RoleID:      roleID,
 		Permissions: permissions,
 		Method:      MethodAPIKey,
+		APIKeyID:    keyRecord.ID,
 	}
 	next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, ctxKey{}, principal)))
 }
@@ -287,38 +289,78 @@ func (m *Middleware) Authorize(requiredPermissions ...string) func(http.Handler)
 				return
 			}
 
-			roleData, err := m.roles.BySlug(ctx, principal.Role)
+			// Resolve live DB role and custom user permissions instead of trusting
+			// stale JWT claims.Permissions so role/permission revocations take
+			// effect immediately.
+			liveRoleID := principal.RoleID
+			liveRoleSlug := principal.Role
+			var dbUserPermissions []string
+			if m.q != nil && principal.UserID != "" {
+				userRow, uErr := m.q.GetUserWithRoleByID(ctx, principal.UserID)
+				if uErr == nil && userRow.ID == principal.UserID {
+					if !userRow.IsActive {
+						respond.Error(w, http.StatusUnauthorized, "USER_INACTIVE", "User account is inactive")
+						return
+					}
+					if userRow.RoleID != nil && *userRow.RoleID != "" {
+						liveRoleID = *userRow.RoleID
+					}
+					if userRow.RoleSlug != nil && *userRow.RoleSlug != "" {
+						liveRoleSlug = *userRow.RoleSlug
+					}
+					dbUserPermissions = common.StringsFromJSON(userRow.Permissions)
+				} else if uErr != nil && !errors.Is(uErr, pgx.ErrNoRows) {
+					respond.Internal(w, "AUTH_ERROR", "Authorization failed")
+					return
+				}
+			}
+
+			var roleData *roles.Role
+			var err error
+			if liveRoleID != "" {
+				roleData, err = m.roles.ByID(ctx, liveRoleID)
+			}
+			if err == nil && roleData == nil && liveRoleSlug != "" {
+				roleData, err = m.roles.BySlug(ctx, liveRoleSlug)
+			}
 			if err != nil {
 				respond.Internal(w, "AUTH_ERROR", "Authorization failed")
 				return
 			}
 
+			rolePermissions := []string{}
+			if roleData != nil {
+				rolePermissions = roleData.Permissions
+			}
+			isLiveAdmin := liveRoleSlug == "admin" || contains(rolePermissions, "*") || contains(dbUserPermissions, "*")
+
 			isAPIKey := principal.Method == MethodAPIKey
-			if !isAPIKey && (principal.Role == "admin" || (roleData != nil && contains(roleData.Permissions, "*"))) {
+			if !isAPIKey && isLiveAdmin {
 				next.ServeHTTP(w, r)
 				return
 			}
 
 			normalized := NormalizeRequiredPermissions(requiredPermissions)
 
-			rolePermissions := []string{}
-			if !isAPIKey {
-				if principal.RoleID != "" {
-					rolePermissions, err = m.roles.PermissionsByID(ctx, principal.RoleID)
-				} else {
-					rolePermissions, err = m.roles.PermissionsBySlug(ctx, principal.Role)
+			var allPermissions []string
+			var userPermissions []string
+			if isAPIKey {
+				userPermissions = principal.Permissions
+				if userPermissions == nil {
+					userPermissions = []string{}
 				}
-				if err != nil {
-					respond.Internal(w, "AUTH_ERROR", "Authorization failed")
-					return
+				ownerEffective := UnionPermissions(rolePermissions, dbUserPermissions)
+				if isLiveAdmin {
+					ownerEffective = []string{"*"}
 				}
+				allPermissions = IntersectPermissions(userPermissions, ownerEffective)
+			} else {
+				userPermissions = dbUserPermissions
+				if userPermissions == nil {
+					userPermissions = []string{}
+				}
+				allPermissions = UnionPermissions(rolePermissions, userPermissions)
 			}
-
-			userPermissions := principal.Permissions
-			if userPermissions == nil {
-				userPermissions = []string{}
-			}
-			allPermissions := UnionPermissions(rolePermissions, userPermissions)
 
 			if !HasAllPermissions(normalized, allPermissions) {
 				if m.audit != nil {

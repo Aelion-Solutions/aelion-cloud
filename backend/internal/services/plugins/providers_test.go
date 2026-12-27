@@ -33,7 +33,7 @@ func TestValidateCustomSourceProvidersAndEnvRules(t *testing.T) {
 		Provider:      ProviderForgejo,
 		BaseURL:       "https://git.example.com",
 		Repo:          "team/plug",
-		TokenEnv:      "FORGEJO_PAT",
+		TokenEnv:      "AELION_PLUGIN_SOURCE_FORGEJO_PAT",
 		AssetPrefixes: map[string]string{"PAPER": "fj-"},
 	}); err != nil {
 		t.Fatalf("forgejo valid failed: %v", err)
@@ -47,8 +47,8 @@ func TestValidateCustomSourceProvidersAndEnvRules(t *testing.T) {
 		GroupID:      "com.example.plugins",
 		Artifacts:    map[string]string{"PAPER": "my-plugin", "VELOCITY": "my-proxy"},
 		Classifier:   "shaded",
-		UsernameEnv:  "MAVEN_USERNAME",
-		TokenEnv:     "MAVEN_TOKEN",
+		UsernameEnv:  "AELION_MAVEN_USERNAME",
+		TokenEnv:     "AELION_MAVEN_TOKEN",
 	}); err != nil {
 		t.Fatalf("maven valid failed: %v", err)
 	}
@@ -74,8 +74,8 @@ func TestValidateCustomSourceProvidersAndEnvRules(t *testing.T) {
 	}
 
 	// Username resolution from env and inline.
-	u := ResolveCustomUsername(CustomSource{UsernameEnv: "REPO_USER"}, func(k string) string {
-		if k == "REPO_USER" {
+	u := ResolveCustomUsername(CustomSource{UsernameEnv: "AELION_MAVEN_USER"}, func(k string) string {
+		if k == "AELION_MAVEN_USER" {
 			return "ci-bot"
 		}
 		return ""

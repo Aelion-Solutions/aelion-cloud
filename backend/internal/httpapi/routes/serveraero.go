@@ -7,13 +7,153 @@ package routes
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
 	aerosvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/aero"
+	serverssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
+
+// ensureTransferDestinationAccess verifies that the caller holds AccessOperator
+// on any specified player transfer destination (serverId, serverName,
+// proxyServerName, groupId, or groupName) so operators cannot transfer players
+// into another tenant's servers or groups.
+func (d *Deps) ensureTransferDestinationAccess(
+	w http.ResponseWriter,
+	r *http.Request,
+	sourceServerID string,
+	destServerID string,
+	destServerName string,
+	destGroupID string,
+	destGroupName string,
+	proxyServerName string,
+) bool {
+	p := principal(r)
+	if p == nil {
+		respond.Unauthorized(w, "")
+		return false
+	}
+	if d.ServersAccess == nil {
+		respond.Error(w, http.StatusInternalServerError, "FETCH_ERROR", "Failed to check destination access")
+		return false
+	}
+	ctx := r.Context()
+	if isAdmin, err := d.ServersAccess.IsAdmin(ctx, p.UserID); err == nil && isAdmin {
+		return true
+	}
+
+	destServerID = strings.TrimSpace(destServerID)
+	destServerName = strings.TrimSpace(destServerName)
+	destGroupID = strings.TrimSpace(destGroupID)
+	destGroupName = strings.TrimSpace(destGroupName)
+	proxyServerName = strings.TrimSpace(proxyServerName)
+
+	if destServerID != "" {
+		allowed, err := d.ServersAccess.CanAccessServer(ctx, p.UserID, destServerID, serverssvc.AccessOperator)
+		if err != nil {
+			respond.Error(w, http.StatusInternalServerError, "FETCH_ERROR", "Failed to check destination server access")
+			return false
+		}
+		if !allowed {
+			respond.Forbidden(w, "You do not have operator access to the destination server")
+			return false
+		}
+	}
+
+	if destGroupID != "" {
+		allowed, err := d.ServersAccess.CanAccessGroup(ctx, p.UserID, destGroupID, serverssvc.AccessOperator)
+		if err != nil {
+			respond.Error(w, http.StatusInternalServerError, "FETCH_ERROR", "Failed to check destination group access")
+			return false
+		}
+		if !allowed {
+			respond.Forbidden(w, "You do not have operator access to the destination group")
+			return false
+		}
+	}
+
+	if destServerName != "" || proxyServerName != "" {
+		if d.Aero == nil {
+			respond.Forbidden(w, "You do not have operator access to the destination server")
+			return false
+		}
+		listed, svcErr := d.Aero.ListAeroServersForActor(ctx, sourceServerID)
+		if svcErr != nil {
+			respond.Forbidden(w, "You do not have operator access to the destination server")
+			return false
+		}
+		checkTargetByName := func(needle string) bool {
+			if needle == "" {
+				return true
+			}
+			key := strings.ToLower(needle)
+			var matchedID string
+			for i := range listed {
+				if strings.ToLower(listed[i].ID) == key ||
+					strings.ToLower(listed[i].Name) == key ||
+					strings.ToLower(listed[i].ProxyName) == key {
+					matchedID = listed[i].ID
+					break
+				}
+			}
+			if matchedID == "" {
+				respond.Forbidden(w, "You do not have operator access to the destination server")
+				return false
+			}
+			allowed, err := d.ServersAccess.CanAccessServer(ctx, p.UserID, matchedID, serverssvc.AccessOperator)
+			if err != nil {
+				respond.Error(w, http.StatusInternalServerError, "FETCH_ERROR", "Failed to check destination server access")
+				return false
+			}
+			if !allowed {
+				respond.Forbidden(w, "You do not have operator access to the destination server")
+				return false
+			}
+			return true
+		}
+		if !checkTargetByName(destServerName) || !checkTargetByName(proxyServerName) {
+			return false
+		}
+	}
+
+	if destGroupName != "" {
+		if d.Aero == nil {
+			respond.Forbidden(w, "You do not have operator access to the destination group")
+			return false
+		}
+		groups, svcErr := d.Aero.ListAeroGroupsForActor(ctx, sourceServerID)
+		if svcErr != nil {
+			respond.Forbidden(w, "You do not have operator access to the destination group")
+			return false
+		}
+		key := strings.ToLower(destGroupName)
+		var matchedGroupID string
+		for i := range groups {
+			if strings.ToLower(groups[i].ID) == key || strings.ToLower(groups[i].Name) == key {
+				matchedGroupID = groups[i].ID
+				break
+			}
+		}
+		if matchedGroupID == "" {
+			respond.Forbidden(w, "You do not have operator access to the destination group")
+			return false
+		}
+		allowed, err := d.ServersAccess.CanAccessGroup(ctx, p.UserID, matchedGroupID, serverssvc.AccessOperator)
+		if err != nil {
+			respond.Error(w, http.StatusInternalServerError, "FETCH_ERROR", "Failed to check destination group access")
+			return false
+		}
+		if !allowed {
+			respond.Forbidden(w, "You do not have operator access to the destination group")
+			return false
+		}
+	}
+
+	return true
+}
 
 func aeroPlayersListErrStatus(code string) int {
 	switch code {
@@ -111,6 +251,13 @@ func (d *Deps) RegisterServerAero(r chi.Router) {
 			GroupName       string `json:"groupName"`
 		}
 		_ = decodeJSONOptional(r, &body)
+
+		if !d.ensureTransferDestinationAccess(
+			w, r, serverID,
+			body.ServerID, body.ServerName, body.GroupID, body.GroupName, body.ProxyServerName,
+		) {
+			return
+		}
 
 		result, svcErr := aeroSvc.TransferAeroPlayer(r.Context(), aerosvc.AeroTransferPlayerInput{
 			ServerID:        serverID,

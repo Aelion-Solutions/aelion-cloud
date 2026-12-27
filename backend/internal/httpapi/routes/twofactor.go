@@ -17,6 +17,7 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
@@ -57,14 +58,19 @@ func (d *Deps) is2FAEnforced(r *http.Request) bool {
 	return setting.Value == "true"
 }
 
-// verifyTOTPCode checks a 6-digit code (window 0, like the TS otplib default).
-func verifyTOTPCode(code, secret string) bool {
-	ok, err := totp.ValidateCustom(code, secret, time.Now(), totp.ValidateOpts{
+// verifyTOTPCode checks a 6-digit code (window 0, like the TS otplib default)
+// and returns the validated 30-second RFC 6238 timestep.
+func verifyTOTPCode(code, secret string) (bool, int64) {
+	now := time.Now().UTC()
+	ok, err := totp.ValidateCustom(code, secret, now, totp.ValidateOpts{
 		Period: 30,
 		Skew:   0,
 		Digits: 6,
 	})
-	return err == nil && ok
+	if err != nil || !ok {
+		return false, 0
+	}
+	return true, auth.TOTPStep(now)
 }
 
 func (d *Deps) loadTwoFactorUser(w http.ResponseWriter, r *http.Request, userID, errCode, errMsg string) (db.User, bool) {
@@ -93,13 +99,14 @@ func (d *Deps) loadEnabledTwoFactorUser(w http.ResponseWriter, r *http.Request, 
 	return user, true
 }
 
-func (d *Deps) decryptAndVerifyTOTP(w http.ResponseWriter, secretCiphertext, code, errCode, errMsg string) bool {
+func (d *Deps) decryptAndVerifyTOTP(w http.ResponseWriter, r *http.Request, userID, secretCiphertext, code, errCode, errMsg string) bool {
 	secret, err := d.Cipher.Decrypt(secretCiphertext)
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, errCode, errMsg)
 		return false
 	}
-	if !verifyTOTPCode(code, secret) {
+	valid, step := verifyTOTPCode(code, secret)
+	if !valid || !auth.ClaimTOTPStep(r.Context(), d.Redis, userID, step) {
 		respond.Error(w, http.StatusBadRequest, "INVALID_CODE", "Invalid verification code")
 		return false
 	}
@@ -198,7 +205,7 @@ func (d *Deps) handleTwoFactorVerify(log *slog.Logger) http.HandlerFunc {
 			respond.Error(w, http.StatusBadRequest, "2FA_NOT_SETUP", "Please initiate 2FA setup first")
 			return
 		}
-		if !d.decryptAndVerifyTOTP(w, *user.TwoFactorSecret, code, "2FA_VERIFY_ERROR", "Failed to verify 2FA code") {
+		if !d.decryptAndVerifyTOTP(w, r, user.ID, *user.TwoFactorSecret, code, "2FA_VERIFY_ERROR", "Failed to verify 2FA code") {
 			return
 		}
 		if err := d.q().EnableTwoFactor(r.Context(), user.ID); err != nil {
@@ -239,7 +246,7 @@ func (d *Deps) handleTwoFactorDisable(log *slog.Logger) http.HandlerFunc {
 			respond.Forbidden(w, "2FA is enforced by administrator and cannot be disabled")
 			return
 		}
-		if !d.decryptAndVerifyTOTP(w, *user.TwoFactorSecret, body.Code, "2FA_DISABLE_ERROR", "Failed to disable 2FA") {
+		if !d.decryptAndVerifyTOTP(w, r, user.ID, *user.TwoFactorSecret, body.Code, "2FA_DISABLE_ERROR", "Failed to disable 2FA") {
 			return
 		}
 		if err := d.q().DisableTwoFactor(r.Context(), user.ID); err != nil {
@@ -264,7 +271,7 @@ func (d *Deps) handleTwoFactorRegenerateBackup(log *slog.Logger) http.HandlerFun
 		if !ok {
 			return
 		}
-		if !d.decryptAndVerifyTOTP(w, *user.TwoFactorSecret, code, "BACKUP_REGEN_ERROR", "Failed to regenerate backup codes") {
+		if !d.decryptAndVerifyTOTP(w, r, user.ID, *user.TwoFactorSecret, code, "BACKUP_REGEN_ERROR", "Failed to regenerate backup codes") {
 			return
 		}
 		backupCodes := generateBackupCodes(10)
@@ -313,7 +320,8 @@ func (d *Deps) handleTwoFactorValidate(log *slog.Logger) http.HandlerFunc {
 			return
 		}
 		strippedCode := strings.Replace(body.Code, "-", "", 1)
-		isValid := verifyTOTPCode(strippedCode, secret)
+		totpOK, totpStep := verifyTOTPCode(strippedCode, secret)
+		isValid := totpOK && auth.ClaimTOTPStep(r.Context(), d.Redis, user.ID, totpStep)
 		if !isValid && user.TwoFactorBackupCodes != nil {
 			matched, dbErr := d.consumeTwoFactorBackupCode(r, user, strings.ToUpper(strippedCode), log)
 			if dbErr != nil {
@@ -331,6 +339,16 @@ func (d *Deps) handleTwoFactorValidate(log *slog.Logger) http.HandlerFunc {
 }
 
 func (d *Deps) consumeTwoFactorBackupCode(r *http.Request, user db.User, normalizedCode string, log *slog.Logger) (bool, error) {
+	if d.Users != nil {
+		matched, err := d.Users.ConsumeBackupCode(r.Context(), user.ID, user.TwoFactorBackupCodes, normalizedCode)
+		if err != nil {
+			return false, err
+		}
+		if matched {
+			log.Info(fmt.Sprintf("Backup code used for user %s", user.Username))
+		}
+		return matched, nil
+	}
 	backupCodes := common.StringsFromJSON(user.TwoFactorBackupCodes)
 	for i, hashed := range backupCodes {
 		if bcrypt.CompareHashAndPassword([]byte(hashed), []byte(normalizedCode)) != nil {
@@ -357,9 +375,9 @@ func (d *Deps) RegisterTwoFactor(r chi.Router) {
 	r.Route("/2fa", func(r chi.Router) {
 		r.With(d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Get("/status", d.handleTwoFactorStatus)
 		r.With(d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Post("/setup", d.handleTwoFactorSetup(log))
-		r.With(d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Post("/verify", d.handleTwoFactorVerify(log))
-		r.With(d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Post("/disable", d.handleTwoFactorDisable(log))
-		r.With(d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Post("/regenerate-backup", d.handleTwoFactorRegenerateBackup(log))
-		r.With(d.RateLimit.Auth()).Post("/validate", d.handleTwoFactorValidate(log))
+		r.With(d.withAuthRateLimit(), d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Post("/verify", d.handleTwoFactorVerify(log))
+		r.With(d.withAuthRateLimit(), d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Post("/disable", d.handleTwoFactorDisable(log))
+		r.With(d.withAuthRateLimit(), d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Post("/regenerate-backup", d.handleTwoFactorRegenerateBackup(log))
+		r.With(d.withAuthRateLimit()).Post("/validate", d.handleTwoFactorValidate(log))
 	})
 }

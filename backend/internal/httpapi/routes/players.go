@@ -161,6 +161,9 @@ func (d *Deps) RegisterPlayers(r chi.Router) {
 		if !ensureServerAccess(w, r, d.ServersAccess, actorServerID, serverssvc.AccessOperator) {
 			return
 		}
+		if !d.ensureTransferDestinationAccess(w, r, actorServerID, targetServerID, "", targetGroupID, "", "") {
+			return
+		}
 
 		res, svcErr := d.Aero.TransferAeroPlayer(r.Context(), aerosvc.AeroTransferPlayerInput{
 			ServerID:       actorServerID,

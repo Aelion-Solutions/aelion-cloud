@@ -15,6 +15,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/audit"
@@ -32,19 +33,114 @@ import (
 	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
+const defaultStreamReauthInterval = 30 * time.Second
+
 // Service implements cloudv2connect.PanelServiceHandler (ports
 // panelServiceHandlers).
 type Service struct {
-	q       *db.Queries
-	roles   *roles.Service
-	access  *servers.AccessService
-	console *console.Service
-	stats   *servers.StatsCache
-	nodes   *nodes.Manager
-	bus     *eventbus.Bus
-	limiter *servers.ConsoleCommandLimiter
-	audit   *audit.Logger
-	log     *slog.Logger
+	q                 *db.Queries
+	rdb               *redis.Client
+	strictAuth        bool
+	customAuthBackend bool
+	reauthInterval    time.Duration
+	roles             *roles.Service
+	access            *servers.AccessService
+	console           *console.Service
+	stats             *servers.StatsCache
+	nodes             *nodes.Manager
+	bus               *eventbus.Bus
+	limiter           *servers.ConsoleCommandLimiter
+	audit             *audit.Logger
+	log               *slog.Logger
+}
+
+// SetReauthInterval overrides the periodic authentication/ACL re-verification
+// interval for long-lived Connect-RPC streams (defaults to 30s).
+func (s *Service) SetReauthInterval(d time.Duration) {
+	if s != nil && d > 0 {
+		s.reauthInterval = d
+	}
+}
+
+// SetAuthBackend configures an explicit Redis client and strict missing-user
+// policy for stream re-authentication checks (falls back to auth.ProcessAuthBackend).
+func (s *Service) SetAuthBackend(rdb *redis.Client, strictAuth bool) {
+	if s != nil {
+		s.rdb = rdb
+		s.strictAuth = strictAuth
+		s.customAuthBackend = true
+	}
+}
+
+func (s *Service) streamReauthInterval() time.Duration {
+	if s != nil && s.reauthInterval > 0 {
+		return s.reauthInterval
+	}
+	return defaultStreamReauthInterval
+}
+
+func (s *Service) verifyStreamAuth(ctx context.Context, user *auth.Claims) error {
+	if user == nil {
+		return connect.NewError(connect.CodeUnauthenticated, errors.New("authentication required"))
+	}
+	q := s.q
+	var rdb *redis.Client
+	var strict bool
+	if s.customAuthBackend {
+		rdb = s.rdb
+		strict = s.strictAuth
+	} else {
+		pq, prdb, pstrict := auth.ProcessAuthBackend()
+		if q == nil {
+			q = pq
+		}
+		rdb = prdb
+		strict = pstrict
+	}
+
+	if p := PrincipalFromContext(ctx); p != nil && p.Method == auth.MethodAPIKey {
+		if q == nil {
+			return nil
+		}
+		if p.APIKeyID != "" {
+			keyRec, err := q.GetAPIKeyByID(ctx, p.APIKeyID)
+			if errors.Is(err, pgx.ErrNoRows) || (err == nil && (!keyRec.IsActive || (keyRec.ExpiresAt != nil && keyRec.ExpiresAt.Before(time.Now())))) {
+				return connect.NewError(connect.CodeUnauthenticated, errors.New("API key has been revoked or expired"))
+			}
+			if err != nil {
+				return connect.NewError(connect.CodeInternal, err)
+			}
+		}
+		isActive, err := q.GetUserAuthStatus(ctx, user.UserID)
+		if err == nil {
+			if !isActive {
+				return connect.NewError(connect.CodeUnauthenticated, errors.New("user account is inactive"))
+			}
+			return nil
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			if strict {
+				return connect.NewError(connect.CodeUnauthenticated, errors.New("user account is inactive"))
+			}
+			return nil
+		}
+		return connect.NewError(connect.CodeInternal, err)
+	}
+
+	if user.ExpiresAt != nil && time.Now().After(user.ExpiresAt.Time) {
+		return connect.NewError(connect.CodeUnauthenticated, errors.New("access token has expired"))
+	}
+	if err := auth.ValidateJWTStatus(ctx, user, q, rdb, strict); err != nil {
+		switch {
+		case errors.Is(err, auth.ErrUserInactive):
+			return connect.NewError(connect.CodeUnauthenticated, errors.New("user account is inactive"))
+		case errors.Is(err, auth.ErrTokenRevoked):
+			return connect.NewError(connect.CodeUnauthenticated, errors.New("token has been revoked"))
+		default:
+			return connect.NewError(connect.CodeInternal, err)
+		}
+	}
+	return nil
 }
 
 func New(
@@ -113,10 +209,25 @@ func (s *Service) Subscribe(ctx context.Context, req *connect.Request[services.P
 		}
 	}
 
+	reauthTicker := time.NewTicker(s.streamReauthInterval())
+	defer reauthTicker.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-reauthTicker.C:
+			if err := s.verifyStreamAuth(ctx, user); err != nil {
+				return err
+			}
+			refreshedACL, err := s.resolvePanelSubscribeAcl(ctx, user, req.Msg)
+			if err != nil {
+				return err
+			}
+			*acl = *refreshedACL
+			if !acl.canReadServers && !acl.canReadGroups && !acl.canReadNodes && !acl.includeJobs {
+				return connect.NewError(connect.CodePermissionDenied, errors.New("subscription permissions revoked"))
+			}
 		case event, ok := <-ch:
 			if !ok {
 				return nil
@@ -216,11 +327,18 @@ type consoleServerInfo struct {
 }
 
 // hasCallerPermission checks whether the authenticated caller holds perm.
-// For API-key callers, ONLY the key's explicit scoped permissions are checked
-// (never inheriting the owner's role permissions).
+// For API-key callers, the key's explicit scoped permissions are intersected
+// with the owner's live DB role permissions so role downgrades take effect
+// immediately without allowing scoped keys to inherit ungranted permissions.
 func (s *Service) hasCallerPermission(ctx context.Context, user *auth.Claims, perm string) (bool, error) {
 	if p := PrincipalFromContext(ctx); p != nil && p.Method == auth.MethodAPIKey {
-		return auth.HasAllPermissions([]string{perm}, p.Permissions), nil
+		if !auth.HasAllPermissions([]string{perm}, p.Permissions) {
+			return false, nil
+		}
+		if s.roles != nil {
+			return s.roles.HasPermission(ctx, user.UserID, perm)
+		}
+		return true, nil
 	}
 	return s.roles.HasPermission(ctx, user.UserID, perm)
 }
@@ -376,10 +494,28 @@ func (s *Service) OpenConsole(ctx context.Context, req *connect.Request[types.Co
 		return nil
 	}
 
+	reauthTicker := time.NewTicker(s.streamReauthInterval())
+	defer reauthTicker.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-reauthTicker.C:
+			if err := s.verifyStreamAuth(ctx, user); err != nil {
+				return err
+			}
+			freshAccess, err := s.getConsoleAccessContext(ctx, user, serverID, req.Header(), true)
+			if err != nil {
+				return err
+			}
+			if !freshAccess.allowed {
+				errMsg := freshAccess.error
+				if errMsg == "" {
+					errMsg = "Console access revoked"
+				}
+				return connect.NewError(connect.CodePermissionDenied, errors.New(errMsg))
+			}
 		case event, ok := <-ch:
 			if !ok {
 				return nil
@@ -485,11 +621,25 @@ func (s *Service) SubscribeLogs(ctx context.Context, req *connect.Request[types.
 
 	s.log.Info(fmt.Sprintf("%s subscribed to RPC log stream", user.Username), "userId", user.UserID)
 
+	reauthTicker := time.NewTicker(s.streamReauthInterval())
+	defer reauthTicker.Stop()
+
 	filter := req.Msg.GetFilter()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-reauthTicker.C:
+			if err := s.verifyStreamAuth(ctx, user); err != nil {
+				return err
+			}
+			canReadLogs, err := s.hasAnyCallerPermission(ctx, user, "logs.read", "logs.audit")
+			if err != nil {
+				return connect.NewError(connect.CodeInternal, err)
+			}
+			if !canReadLogs {
+				return connect.NewError(connect.CodePermissionDenied, errors.New("permission denied: logs.read required"))
+			}
 		case entry, ok := <-ch:
 			if !ok {
 				return nil

@@ -67,7 +67,7 @@ func TestUsersRoutes(t *testing.T) {
 	pwHash := bcryptHash(t, "OldPassword123!")
 
 	adminRole := db.Role{ID: "r-admin", Slug: "admin", Name: "Admin", Permissions: []byte(`["*"]`), Hierarchy: 1000, IsSystem: true}
-	devRole := db.Role{ID: "r-dev", Slug: "developer", Name: "Developer", Permissions: []byte(`["users.read","users.create","users.update","users.delete","api_keys.read","api_keys.create","api_keys.delete","api_keys.manage_all"]`), Hierarchy: 300}
+	devRole := db.Role{ID: "r-dev", Slug: "developer", Name: "Developer", Permissions: []byte(`["users.read","users.create","users.update","users.delete","api_keys.read","api_keys.create","api_keys.delete","api_keys.manage_all","servers.read"]`), Hierarchy: 300}
 	opRole := db.Role{ID: "r-op", Slug: "operator", Name: "Operator", Permissions: []byte(`["servers.read"]`), Hierarchy: 200}
 	env.db.onRows("ListRoles", []db.Role{adminRole, devRole, opRole}, nil)
 	env.db.onRow("UpdateUserAvatar", db.User{ID: "admin-1", Username: "admin"}, nil)

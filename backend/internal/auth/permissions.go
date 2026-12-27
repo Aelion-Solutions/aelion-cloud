@@ -11,22 +11,71 @@ func NormalizeRequiredPermissions(required []string) []string {
 	return required
 }
 
-// HasAllPermissions reports whether every required permission is present in
-// the combined set (or the '*' wildcard is).
-func HasAllPermissions(required, combined []string) bool {
-	set := make(map[string]struct{}, len(combined))
-	for _, p := range combined {
-		set[p] = struct{}{}
+// HasPermission reports whether perm is covered by the granted permission list,
+// supporting global wildcard ("*") and resource wildcards ("servers.*").
+func HasPermission(granted []string, perm string) bool {
+	if perm == "" {
+		return false
 	}
-	if _, ok := set["*"]; ok {
+	var resourceWildcard string
+	if perm != "*" {
+		if idx := strings.IndexByte(perm, '.'); idx > 0 {
+			resourceWildcard = perm[:idx] + ".*"
+		}
+	}
+	for _, g := range granted {
+		if g == "*" || g == perm {
+			return true
+		}
+		if resourceWildcard != "" && g == resourceWildcard {
+			return true
+		}
+	}
+	return false
+}
+
+// HasAllPermissions reports whether every required permission is present in
+// the combined set (supporting '*' and '<resource>.*' wildcards).
+func HasAllPermissions(required, combined []string) bool {
+	if len(required) == 0 {
 		return true
 	}
 	for _, p := range required {
-		if _, ok := set[p]; !ok {
+		if !HasPermission(combined, p) {
 			return false
 		}
 	}
 	return true
+}
+
+// IntersectPermissions filters requested permissions to only those covered by
+// allowed (respecting '*' and '<resource>.*' wildcards without escalating).
+func IntersectPermissions(requested, allowed []string) []string {
+	if len(requested) == 0 || len(allowed) == 0 {
+		return []string{}
+	}
+	out := make([]string, 0, len(requested))
+	seen := make(map[string]struct{}, len(requested))
+	for _, perm := range requested {
+		p := strings.TrimSpace(perm)
+		if p == "" {
+			continue
+		}
+		if _, dup := seen[p]; dup {
+			continue
+		}
+		if HasPermission(allowed, p) {
+			seen[p] = struct{}{}
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// PermissionsSubset reports whether every permission in target is covered by
+// callerGranted. An empty target set is always a subset.
+func PermissionsSubset(callerGranted, target []string) bool {
+	return HasAllPermissions(target, callerGranted)
 }
 
 // UnionPermissions dedupes role + user permissions preserving order

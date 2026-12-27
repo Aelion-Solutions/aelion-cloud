@@ -254,6 +254,23 @@ func IsValidActionType(a string) bool {
 	}
 }
 
+// RequiredActionPermission returns the operational RBAC permission required to
+// create, update, delete, or trigger a scheduled task with action.
+func RequiredActionPermission(action ActionType) string {
+	switch ActionType(strings.ToLower(strings.TrimSpace(string(action)))) {
+	case ActionConsoleCommand:
+		return "servers.console"
+	case ActionGracefulRestart, ActionSnapshot:
+		return "servers.execute"
+	case ActionTemplateRollout:
+		return "server_groups.update"
+	case ActionPluginUpdateCheck:
+		return "settings.update"
+	default:
+		return ""
+	}
+}
+
 // List returns all scheduled tasks.
 func (s *Service) List(ctx context.Context) ([]TaskResponse, error) {
 	rows, err := s.q.ListScheduledTasks(ctx)

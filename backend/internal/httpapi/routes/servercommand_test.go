@@ -65,7 +65,7 @@ func (s *routeStubDB) QueryRow(_ context.Context, sql string, args ...any) pgx.R
 			*(dest[5].(*string)) = srv.Version
 			return nil
 		}}
-	case strings.Contains(sql, "FROM users u"):
+	case strings.Contains(sql, "GetUserRoleAndPermissions"):
 		uid := args[0].(string)
 		slug, ok := s.userRole[uid]
 		if !ok {

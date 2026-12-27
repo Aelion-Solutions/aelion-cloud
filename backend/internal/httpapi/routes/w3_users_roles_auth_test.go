@@ -548,6 +548,16 @@ func TestW3TwoFactorRoutesErrorBranches(t *testing.T) {
 	env.db.onRow("GetUserByID", db.User{ID: "admin-1", TwoFactorSecret: &corruptSecret}, nil)
 	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/verify", adminTok, map[string]any{"code": validCode}).Code)
 
+	resetTOTPReplay := func() {
+		auth.ResetTOTPStepForTest("admin-1")
+		for _, k := range env.mr.Keys() {
+			if strings.HasPrefix(k, "2fa:totp_step:") {
+				env.mr.Del(k)
+			}
+		}
+	}
+
+	resetTOTPReplay()
 	env.db.onRow("GetUserByID", db.User{ID: "admin-1", TwoFactorSecret: &encSecret}, nil)
 	env.db.onExec("EnableTwoFactor", 0, dbErr)
 	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/verify", adminTok, map[string]any{"code": validCode}).Code)
@@ -563,6 +573,7 @@ func TestW3TwoFactorRoutesErrorBranches(t *testing.T) {
 	env.db.onRow("GetUserByID", db.User{ID: "admin-1", PasswordHash: pwHash, TwoFactorEnabled: true, TwoFactorSecret: &corruptSecret}, nil)
 	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/disable", adminTok, map[string]any{"password": "SecretPass123!", "code": validCode}).Code)
 
+	resetTOTPReplay()
 	env.db.onRow("GetUserByID", db.User{ID: "admin-1", PasswordHash: pwHash, TwoFactorEnabled: true, TwoFactorSecret: &encSecret}, nil)
 	env.db.onExec("DisableTwoFactor", 0, dbErr)
 	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/disable", adminTok, map[string]any{"password": "SecretPass123!", "code": validCode}).Code)
@@ -574,6 +585,7 @@ func TestW3TwoFactorRoutesErrorBranches(t *testing.T) {
 	env.db.onRow("GetUserByID", db.User{ID: "admin-1", TwoFactorEnabled: true, TwoFactorSecret: &corruptSecret}, nil)
 	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/regenerate-backup", adminTok, map[string]any{"code": validCode}).Code)
 
+	resetTOTPReplay()
 	env.db.onRow("GetUserByID", db.User{ID: "admin-1", TwoFactorEnabled: true, TwoFactorSecret: &encSecret}, nil)
 	env.db.onExec("UpdateTwoFactorBackupCodes", 0, dbErr)
 	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/regenerate-backup", adminTok, map[string]any{"code": validCode}).Code)

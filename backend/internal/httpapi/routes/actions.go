@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -120,11 +121,6 @@ func (d *Deps) RegisterServerActions(r chi.Router) {
 			return
 		}
 
-		if !d.ActionThrottle.Allow(r.Context(), id) {
-			respond.BadRequest(w, "Too many actions on this server. Please wait before trying again.", "ACTION_THROTTLED")
-			return
-		}
-
 		server, err := d.q().GetServerByID(r.Context(), id)
 		if err != nil {
 			respond.NotFound(w, "Server")
@@ -134,10 +130,21 @@ func (d *Deps) RegisterServerActions(r chi.Router) {
 			return
 		}
 
+		if !d.ActionThrottle.Allow(r.Context(), id) {
+			respond.BadRequest(w, "Too many actions on this server. Please wait before trying again.", "ACTION_THROTTLED")
+			return
+		}
+
 		var drainOpts serverssvc.GracefulDrainOptions
 		if (action == serverssvc.ActionStop || action == serverssvc.ActionRestart) && r.Body != nil {
 			if decErr := json.NewDecoder(r.Body).Decode(&drainOpts); decErr != nil && !errors.Is(decErr, io.EOF) {
 				validationFailed(w)
+				return
+			}
+		}
+
+		if drainOpts.GracefulDrain && strings.TrimSpace(drainOpts.TransferGroupID) != "" {
+			if !ensureGroupAccess(w, r, access, strings.TrimSpace(drainOpts.TransferGroupID), serverssvc.AccessOperator) {
 				return
 			}
 		}

@@ -236,6 +236,18 @@ func TestW3GroupsErrorAccessDrainAndRolloutBranches(t *testing.T) {
 	adminTok := env.adminToken()
 	outsiderTok := env.sign("outsider-1", "viewer", "r-viewer",
 		"server_groups.read", "server_groups.update", "server_groups.delete", "tags.read", "tags.update")
+	viewerRoleID := "r-viewer"
+	viewerSlug := "viewer"
+	env.db.onRowFn("GetUserWithRoleByID", func(args ...any) (any, error) {
+		if len(args) > 0 && args[0] == "outsider-1" {
+			return db.GetUserWithRoleByIDRow{
+				ID: "outsider-1", Username: "outsider-1", IsActive: true,
+				RoleID: &viewerRoleID, RoleSlug: &viewerSlug,
+				Permissions: []byte(`["server_groups.read","server_groups.update","server_groups.delete","tags.read","tags.update"]`),
+			}, nil
+		}
+		return nil, pgx.ErrNoRows
+	})
 	env.db.onRowFn("GetUserRoleAndPermissions", func(args ...any) (any, error) {
 		if len(args) > 0 && args[0] == "admin-1" {
 			slug := "admin"

@@ -6,7 +6,10 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 )
 
 // authenticateRequest enforces strict header-only authentication for /mcp.
@@ -65,7 +68,9 @@ func (h *Handler) authenticateRequest(r *http.Request) (*auth.Principal, int, st
 }
 
 // hasPermission enforces RBAC for MCP tool & resource calls.
-// API keys are strictly limited to their explicit scoped permissions (no role bypass).
+// For JWT callers, live DB role + user permissions are authoritative (stale
+// JWT claims.Permissions are never unioned). For API keys, the key's explicit
+// scoped permissions are intersected with the owner's live DB permissions.
 func (h *Handler) hasPermission(ctx context.Context, p *auth.Principal, required ...string) (bool, error) {
 	if p == nil {
 		return false, nil
@@ -73,32 +78,70 @@ func (h *Handler) hasPermission(ctx context.Context, p *auth.Principal, required
 	if len(required) == 0 {
 		return true, nil
 	}
-	if p.Method == auth.MethodAPIKey {
-		return auth.HasAllPermissions(required, p.Permissions), nil
+
+	liveRoleID := p.RoleID
+	liveRoleSlug := p.Role
+	var dbUserPerms []string
+	if h.deps.Queries != nil && p.UserID != "" {
+		if userRow, err := h.deps.Queries.GetUserWithRoleByID(ctx, p.UserID); err == nil && userRow.ID == p.UserID {
+			if !userRow.IsActive {
+				return false, nil
+			}
+			if userRow.RoleID != nil && *userRow.RoleID != "" {
+				liveRoleID = *userRow.RoleID
+			}
+			if userRow.RoleSlug != nil && *userRow.RoleSlug != "" {
+				liveRoleSlug = *userRow.RoleSlug
+			}
+			dbUserPerms = common.StringsFromJSON(userRow.Permissions)
+		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return false, err
+		}
 	}
-	if p.Role == "admin" {
-		return true, nil
-	}
+
 	var rolePerms []string
 	if h.deps.Roles != nil {
-		roleData, err := h.deps.Roles.BySlug(ctx, p.Role)
-		if err != nil {
-			return false, err
+		var roleData *struct{ perms []string }
+		if liveRoleID != "" {
+			if r, err := h.deps.Roles.ByID(ctx, liveRoleID); err != nil {
+				return false, err
+			} else if r != nil {
+				roleData = &struct{ perms []string }{perms: r.Permissions}
+				if r.Slug != "" {
+					liveRoleSlug = r.Slug
+				}
+			}
 		}
-		if roleData != nil && containsPerm(roleData.Permissions, "*") {
-			return true, nil
+		if roleData == nil && liveRoleSlug != "" {
+			if r, err := h.deps.Roles.BySlug(ctx, liveRoleSlug); err != nil {
+				return false, err
+			} else if r != nil {
+				roleData = &struct{ perms []string }{perms: r.Permissions}
+			}
 		}
-		if p.RoleID != "" {
-			rolePerms, err = h.deps.Roles.PermissionsByID(ctx, p.RoleID)
-		} else {
-			rolePerms, err = h.deps.Roles.PermissionsBySlug(ctx, p.Role)
-		}
-		if err != nil {
-			return false, err
+		if roleData != nil {
+			rolePerms = roleData.perms
 		}
 	}
-	combined := auth.UnionPermissions(rolePerms, p.Permissions)
-	return auth.HasAllPermissions(required, combined), nil
+
+	isLiveAdmin := liveRoleSlug == "admin" || containsPerm(rolePerms, "*") || containsPerm(dbUserPerms, "*")
+	ownerEffective := auth.UnionPermissions(rolePerms, dbUserPerms)
+	if isLiveAdmin {
+		ownerEffective = []string{"*"}
+	}
+
+	if p.Method == auth.MethodAPIKey {
+		if h.deps.Roles == nil && len(ownerEffective) == 0 && liveRoleSlug == "" {
+			return auth.HasAllPermissions(required, p.Permissions), nil
+		}
+		scoped := auth.IntersectPermissions(p.Permissions, ownerEffective)
+		return auth.HasAllPermissions(required, scoped), nil
+	}
+
+	if isLiveAdmin {
+		return true, nil
+	}
+	return auth.HasAllPermissions(required, ownerEffective), nil
 }
 
 func containsPerm(list []string, target string) bool {

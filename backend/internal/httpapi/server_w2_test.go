@@ -343,3 +343,118 @@ func TestRouterEdgeCasesFlushOversizedAndNonAPIPanic(t *testing.T) {
 		t.Fatalf("long transfer mismatch: code=%d body=%q", recLong.Code, recLong.Body.String())
 	}
 }
+
+func TestRouterCORSHardeningAndDefaultLoopbackTrustProxy(t *testing.T) {
+	applog.InitTest()
+
+	t.Run("empty CORS origins with Credentials=true never emits wildcard or credentials for arbitrary/null origins", func(t *testing.T) {
+		r := NewRouter(&Deps{
+			Config: &config.Config{
+				CORS: config.CORS{Origins: nil, Credentials: true},
+			},
+			APIRoutes: []func(r chi.Router){
+				func(api chi.Router) {
+					api.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
+						respond.OK(w, "ok")
+					})
+				},
+			},
+		})
+		for _, origin := range []string{"https://evil.example", "null"} {
+			for _, method := range []string{http.MethodGet, http.MethodOptions} {
+				req := httptest.NewRequest(method, "/api/health", nil)
+				req.Header.Set("Origin", origin)
+				if method == http.MethodOptions {
+					req.Header.Set("Access-Control-Request-Method", http.MethodGet)
+				}
+				rec := httptest.NewRecorder()
+				r.ServeHTTP(rec, req)
+				if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+					t.Fatalf("%s Origin=%q unexpectedly emitted ACAO=%q", method, origin, got)
+				}
+				if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+					t.Fatalf("%s Origin=%q unexpectedly emitted ACAC=%q", method, origin, got)
+				}
+			}
+		}
+	})
+
+	t.Run("wildcard CORS origin stripped when Credentials=true; explicit origin reflected only when matched", func(t *testing.T) {
+		r := NewRouter(&Deps{
+			Config: &config.Config{
+				CORS: config.CORS{Origins: []string{"*", "https://panel.example.com"}, Credentials: true},
+			},
+			APIRoutes: []func(r chi.Router){
+				func(api chi.Router) {
+					api.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
+						respond.OK(w, "ok")
+					})
+				},
+			},
+		})
+
+		reqAllowed := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+		reqAllowed.Header.Set("Origin", "https://panel.example.com")
+		recAllowed := httptest.NewRecorder()
+		r.ServeHTTP(recAllowed, reqAllowed)
+		if got := recAllowed.Header().Get("Access-Control-Allow-Origin"); got != "https://panel.example.com" {
+			t.Fatalf("allowed origin ACAO = %q, want https://panel.example.com", got)
+		}
+		if got := recAllowed.Header().Get("Access-Control-Allow-Credentials"); got != "true" {
+			t.Fatalf("allowed origin ACAC = %q, want true", got)
+		}
+
+		reqEvil := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+		reqEvil.Header.Set("Origin", "https://evil.example")
+		recEvil := httptest.NewRecorder()
+		r.ServeHTTP(recEvil, reqEvil)
+		if got := recEvil.Header().Get("Access-Control-Allow-Origin"); got != "" {
+			t.Fatalf("unlisted origin ACAO = %q, want empty", got)
+		}
+	})
+
+	t.Run("TRUST_PROXY=true with empty TRUSTED_PROXIES rejects non-loopback spoofed headers and trusts loopback", func(t *testing.T) {
+		var gotAddr, gotProto string
+		r := NewRouter(&Deps{
+			Config: &config.Config{
+				Server: config.Server{TrustProxy: true, TrustedProxies: nil},
+				CORS:   config.CORS{Origins: []string{"https://panel.example.com"}, Credentials: true},
+			},
+			APIRoutes: []func(r chi.Router){
+				func(api chi.Router) {
+					api.Get("/whoami", func(w http.ResponseWriter, req *http.Request) {
+						gotAddr = req.RemoteAddr
+						gotProto = req.Header.Get("X-Forwarded-Proto")
+						respond.OK(w, "ok")
+					})
+				},
+			},
+		})
+
+		// Non-loopback peer cannot spoof forwarding headers.
+		spoof := httptest.NewRequest(http.MethodGet, "/api/whoami", nil)
+		spoof.RemoteAddr = "198.51.100.77:5555"
+		spoof.Header.Set("X-Forwarded-For", "203.0.113.5")
+		spoof.Header.Set("X-Forwarded-Proto", "https")
+		recSpoof := httptest.NewRecorder()
+		r.ServeHTTP(recSpoof, spoof)
+		if gotAddr != "198.51.100.77:5555" || gotProto != "" || recSpoof.Header().Get("Strict-Transport-Security") != "" {
+			t.Fatalf("non-loopback peer bypassed default loopback proxy guard: addr=%q proto=%q hsts=%q",
+				gotAddr, gotProto, recSpoof.Header().Get("Strict-Transport-Security"))
+		}
+
+		// Loopback IPv4 & IPv6 peers are trusted by default.
+		for _, peer := range []string{"127.0.0.1:44321", "[::1]:44321"} {
+			okReq := httptest.NewRequest(http.MethodGet, "/api/whoami", nil)
+			okReq.RemoteAddr = peer
+			okReq.Header.Set("X-Forwarded-For", "203.0.113.88")
+			okReq.Header.Set("X-Forwarded-Proto", "https")
+			recOK := httptest.NewRecorder()
+			r.ServeHTTP(recOK, okReq)
+			if gotAddr != "203.0.113.88" || gotProto != "https" || recOK.Header().Get("Strict-Transport-Security") != ui.StrictTransportSecurityValue {
+				t.Fatalf("loopback peer %s failed default trust: addr=%q proto=%q hsts=%q",
+					peer, gotAddr, gotProto, recOK.Header().Get("Strict-Transport-Security"))
+			}
+		}
+	})
+}

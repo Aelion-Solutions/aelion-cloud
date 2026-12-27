@@ -68,6 +68,9 @@ func (d *Deps) authorizeRoleUsersMutation(w http.ResponseWriter, r *http.Request
 	if !ok || !d.checkRoleHierarchy(w, r, role.Hierarchy) {
 		return nil, false
 	}
+	if !d.checkAssignablePermissions(w, r, role.Permissions, "Cannot manage membership of a role with permissions you do not hold") {
+		return nil, false
+	}
 	seen := make(map[string]struct{}, len(userIDs))
 	for _, uid := range userIDs {
 		if _, dup := seen[uid]; dup {
@@ -282,6 +285,9 @@ func (d *Deps) RegisterRoles(r chi.Router) {
 			if !ok || !d.checkRoleHierarchy(w, r, existing.Hierarchy) {
 				return
 			}
+			if !d.checkAssignablePermissions(w, r, existing.Permissions, "Cannot modify a role with permissions you do not hold") {
+				return
+			}
 			if input.Permissions != nil && !d.checkGrantable(w, r, input.Permissions) {
 				return
 			}
@@ -293,6 +299,22 @@ func (d *Deps) RegisterRoles(r chi.Router) {
 			if err != nil {
 				respondRoleMutationErr(w, log, "Failed to update role", "UPDATE_ERROR", err)
 				return
+			}
+
+			// Immediately invalidate auth sessions/JWT versions for all users
+			// holding this role when permissions or hierarchy change so revoked
+			// privileges take effect without waiting for JWT expiry.
+			if input.Permissions != nil || input.Hierarchy != nil {
+				if roleUsers, uErr := d.Roles.Users(r.Context(), id); uErr == nil && len(roleUsers) > 0 {
+					uids := make([]string, 0, len(roleUsers))
+					for _, u := range roleUsers {
+						uids = append(uids, u.ID)
+					}
+					d.invalidateRoleMutationUsers(r.Context(), uids)
+				} else if uErr != nil {
+					safeRoleID := strings.ReplaceAll(strings.ReplaceAll(id, "\r", ""), "\n", "")
+					log.Warn("Failed to list role members for auth invalidation after role update", "roleId", safeRoleID, "error", uErr)
+				}
 			}
 
 			p := principal(r)
@@ -309,6 +331,9 @@ func (d *Deps) RegisterRoles(r chi.Router) {
 			id := chi.URLParam(r, "id")
 			existing, ok := d.loadRoleByIDOrRespond(w, r, log, id)
 			if !ok || !d.checkRoleHierarchy(w, r, existing.Hierarchy) {
+				return
+			}
+			if !d.checkAssignablePermissions(w, r, existing.Permissions, "Cannot delete a role with permissions you do not hold") {
 				return
 			}
 			if err := d.Roles.Delete(r.Context(), id); err != nil {

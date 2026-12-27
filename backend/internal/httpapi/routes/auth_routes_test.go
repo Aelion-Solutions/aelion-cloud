@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -290,6 +291,8 @@ func TestTwoFactorRoutes(t *testing.T) {
 	})
 
 	t.Run("POST /api/2fa/verify", func(t *testing.T) {
+		auth.ResetTOTPStepForTest("admin-1")
+		env.mr.FlushAll()
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/2fa/verify", tok, "{bad").Code)
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/2fa/verify", tok, map[string]any{"code": "12"}).Code)
 
@@ -309,6 +312,8 @@ func TestTwoFactorRoutes(t *testing.T) {
 	})
 
 	t.Run("POST /api/2fa/disable", func(t *testing.T) {
+		auth.ResetTOTPStepForTest("admin-1")
+		env.mr.FlushAll()
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/2fa/disable", tok, "{bad").Code)
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/2fa/disable", tok, map[string]any{"password": "", "code": "12"}).Code)
 
@@ -343,6 +348,12 @@ func TestTwoFactorRoutes(t *testing.T) {
 	})
 
 	t.Run("POST /api/2fa/regenerate-backup", func(t *testing.T) {
+		auth.ResetTOTPStepForTest("admin-1")
+		for _, k := range env.mr.Keys() {
+			if strings.HasPrefix(k, "2fa:totp_step:") {
+				env.mr.Del(k)
+			}
+		}
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/2fa/regenerate-backup", tok, "{bad").Code)
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/2fa/regenerate-backup", tok, map[string]any{"code": "1"}).Code)
 
@@ -361,6 +372,12 @@ func TestTwoFactorRoutes(t *testing.T) {
 	})
 
 	t.Run("POST /api/2fa/validate with TOTP and backup code", func(t *testing.T) {
+		auth.ResetTOTPStepForTest("admin-1")
+		for _, k := range env.mr.Keys() {
+			if strings.HasPrefix(k, "2fa:totp_step:") {
+				env.mr.Del(k)
+			}
+		}
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/2fa/validate", "", "{bad").Code)
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/2fa/validate", "", map[string]any{"code": "123"}).Code)
 		assert.Equal(t, http.StatusUnauthorized, doReq(r, http.MethodPost, "/api/2fa/validate", "", map[string]any{"code": "123456", "twoFactorToken": "missing"}).Code)

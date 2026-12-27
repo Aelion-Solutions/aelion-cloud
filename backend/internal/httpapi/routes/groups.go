@@ -23,6 +23,8 @@ func handleGroupServiceErr(w http.ResponseWriter, err *common.ServiceError) {
 	switch err.Code {
 	case "NOT_FOUND":
 		respond.NotFound(w, "Group")
+	case "FORBIDDEN":
+		respond.Forbidden(w, err.Message)
 	case "CONFLICT":
 		respond.Conflict(w, err.Message)
 	case "NO_UPDATES", "INVALID_TEMPLATE", "INVALID_PROXY", "VALIDATION_ERROR",
@@ -94,6 +96,25 @@ func (d *Deps) upsertGroupMemberLevel(w http.ResponseWriter, r *http.Request, ac
 	return true
 }
 
+func ensureProxyServerConfigAccess(w http.ResponseWriter, r *http.Request, access *servers.AccessService, serverCfg map[string]any) bool {
+	if serverCfg == nil {
+		return true
+	}
+	raw, ok := serverCfg["proxyServerId"]
+	if !ok || raw == nil {
+		return true
+	}
+	proxyID, ok := raw.(string)
+	if !ok {
+		return true
+	}
+	proxyID = strings.TrimSpace(proxyID)
+	if proxyID == "" {
+		return true
+	}
+	return ensureServerAccess(w, r, access, proxyID, servers.AccessOperator)
+}
+
 // RegisterGroups mounts /api/groups.
 func (d *Deps) RegisterGroups(r chi.Router) {
 	svc := d.Groups
@@ -145,6 +166,9 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 				validationFailed(w)
 				return
 			}
+			if !ensureProxyServerConfigAccess(w, r, access, input.ServerConfig) {
+				return
+			}
 			input.CreatorUserID = principal(r).UserID
 			data, err := svc.Create(r.Context(), input)
 			if err != nil {
@@ -156,7 +180,7 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.update")).Put("/{id}", func(w http.ResponseWriter, r *http.Request) {
-			id, _, ok := requireGroupAccess(w, r, access, servers.AccessOperator)
+			id, userID, ok := requireGroupAccess(w, r, access, servers.AccessOperator)
 			if !ok {
 				return
 			}
@@ -169,6 +193,10 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 				validationFailed(w)
 				return
 			}
+			if !ensureProxyServerConfigAccess(w, r, access, input.ServerConfig) {
+				return
+			}
+			input.ActorUserID = userID
 			data, err := svc.Update(r.Context(), id, input)
 			if err != nil {
 				handleGroupServiceErr(w, err)

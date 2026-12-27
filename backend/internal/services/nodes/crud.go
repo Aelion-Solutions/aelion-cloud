@@ -627,6 +627,9 @@ func (s *Service) Delete(ctx context.Context, id string) *common.ServiceError {
 		s.log.Error("delete error", "error", err)
 		return common.Err("Failed to delete node", "DELETE_ERROR")
 	}
+	if s.manager != nil {
+		s.manager.RevokeConnection(id, "Node deleted")
+	}
 	return nil
 }
 

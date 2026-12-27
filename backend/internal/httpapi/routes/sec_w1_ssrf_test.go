@@ -346,7 +346,17 @@ func TestSecW1JobsAPIKeyScopeOwnershipAndCleanupBounds(t *testing.T) {
 	r.ServeHTTP(recOrph, reqOrph)
 	assert.Equal(t, http.StatusForbidden, recOrph.Code, recOrph.Body.String())
 
-	// Caller with nodes.delete (or admin '*') succeeds.
+	// Caller with live DB nodes.delete permission (or admin '*') succeeds.
+	customSlug := "custom"
+	env.db.onRowFn("GetUserWithRoleByID", func(args ...any) (any, error) {
+		if len(args) > 0 && args[0] == "node-mgr" {
+			return db.GetUserWithRoleByIDRow{
+				ID: "node-mgr", Username: "node-mgr", IsActive: true,
+				RoleSlug: &customSlug, Permissions: []byte(`["nodes.delete"]`),
+			}, nil
+		}
+		return nil, pgx.ErrNoRows
+	})
 	nodeAdminTok := env.sign("node-mgr", "custom", "", "nodes.delete")
 	assert.Equal(t, http.StatusOK, doReq(r, http.MethodPost, "/api/servers/orphans/cleanup", nodeAdminTok, map[string]any{"dryRun": true}).Code)
 	assert.Equal(t, http.StatusOK, doReq(r, http.MethodPost, "/api/servers/orphans/cleanup", adminTok, map[string]any{"dryRun": true}).Code)
