@@ -1,233 +1,231 @@
-import { DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle, DocsCode } from '@/components/docs'
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+  DocsCode,
+  DocsTable,
+  DocsTableBody,
+  DocsTableCell,
+  DocsTableHead,
+  DocsTableHeader,
+  DocsTableRow,
+} from '@/components/docs'
 import { Tag } from '@/ui'
 import { Metadata } from 'next'
 import Link from 'next/link'
 import {
+  AlertTriangle,
+  ArrowLeft,
   ArrowUpCircle,
+  Container,
   Database,
+  RotateCcw,
   ShieldCheck,
   Terminal,
-  Container,
-  RotateCcw,
-  AlertTriangle,
-  CheckCircle2,
-  ArrowLeft,
 } from 'lucide-react'
 
 export const metadata: Metadata = {
   title: 'Upgrading - Aelion Cloud',
-  description: 'Safely upgrade Aelion Cloud panel, daemon, and Docker stacks with cryptographic verification and rollback',
+  description: 'Signed self-updater, fleet remote node upgrades, SELinux restorecon, and rollback runbook',
 }
+
+const CHANNELS = [
+  { channel: 'stable', tag: 'vX.Y.Z', docker: 'latest / X.Y.Z', target: 'Production hosts' },
+  { channel: 'rc', tag: 'vX.Y.Z-rc.N', docker: 'rc', target: 'Staging and pre-release validation' },
+  { channel: 'nightly', tag: 'vX.Y.Z-nightly.N', docker: 'nightly', target: 'Development and early testing' },
+] as const
 
 export default function UpgradingPage() {
   return (
     <div className="space-y-8">
       <div>
-        <div className="flex items-center gap-3 mb-2">
-          <ArrowUpCircle strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
-          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Upgrading Aelion Cloud</h1>
+        <div className="mb-2 flex items-center gap-3">
+          <ArrowUpCircle strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Upgrading</h1>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          Verified upgrade procedures for bare-metal binaries, the official installer script, and Docker Compose stacks
+          Signed binary self-upgrades, fleet remote node rollouts, Docker Compose updates, and rollback steps.
         </p>
       </div>
 
-      {/* Pre-upgrade PostgreSQL Backup */}
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+      {/* Zero-Impact Panel Upgrades */}
+      <DocsAlert tone="live">
+        <ShieldCheck strokeWidth={1.5} aria-hidden="true" />
+        <DocsAlertTitle>Panel-only upgrades do not interrupt running game servers</DocsAlertTitle>
+        <DocsAlertDescription>
+          Minecraft processes are owned by <code className="text-[var(--ae-text-primary)]">aelion-daemon</code> on each node, not by{' '}
+          <code className="text-[var(--ae-text-primary)]">aelion-panel</code>. Upgrading and restarting the panel only pauses web UI/API access for a few seconds;
+          connected daemons keep every game server online and automatically reconnect their Connect-RPC sessions once the panel comes back.
+          Daemon upgrades restart <code className="text-[var(--ae-text-primary)]">aelion-daemon</code>, so drain nodes first (<code className="text-[var(--ae-text-primary)]">drainFirst: true</code>) when upgrading daemons in production.
+        </DocsAlertDescription>
+      </DocsAlert>
+
+      {/* 1. Database Backup */}
+      <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Database strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" />
-            <DocsCardTitle className="text-[var(--ae-status-warn)]">1. Back Up PostgreSQL Before Upgrading</DocsCardTitle>
+            <Database strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" aria-hidden="true" />
+            <DocsCardTitle>1. Back Up PostgreSQL First</DocsCardTitle>
           </div>
-          <DocsCardDescription>
-            Always take a database snapshot before upgrading aelion-panel
-          </DocsCardDescription>
+          <DocsCardDescription>Goose SQL and River migrations run automatically at panel startup and are forward-only</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
-          <p className="text-sm text-[var(--ae-text-primary)]">
-            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">aelion-panel</code> applies Goose SQL and River queue migrations automatically at startup.
-            Binary rollbacks restore the previous executable, but schema migrations are forward-only — keep a fresh{' '}
-            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">pg_dump</code> archive so you can downgrade cleanly if needed.
+          <p className="text-sm text-[var(--ae-text-secondary)]">
+            Binary rollback restores the previous executable, not database schema changes. Create and verify a{' '}
+            <code className="text-[var(--ae-text-primary)]">pg_dump</code> snapshot before every panel upgrade.
           </p>
           <DocsCode
             lang="bash"
-            code={`# Bare-metal host (using DATABASE_URL from /etc/aelion/panel.env)
-set -a && source /etc/aelion/panel.env && set +a
+            filename="Bare-metal PostgreSQL snapshot"
+            code={`set -a && source /etc/aelion/panel.env && set +a
 BACKUP_FILE="/var/backups/aelion-db-$(date +%Y%m%d-%H%M%S).dump"
 pg_dump --format=custom --no-owner --file="$BACKUP_FILE" "$DATABASE_URL"
-
-# Verify the dump archive is readable
-pg_restore --list "$BACKUP_FILE" >/dev/null && echo "Backup verified: $BACKUP_FILE"`}
+pg_restore --list "$BACKUP_FILE" >/dev/null && echo "Verified: $BACKUP_FILE"`}
           />
           <DocsCode
             lang="bash"
-            code={`# Docker Compose stack
-docker compose -f docker/docker-compose.prod.yml exec -T postgres \
-  pg_dump -U aelion -d aelion --format=custom \
+            filename="Docker Compose PostgreSQL snapshot"
+            code={`docker compose -f docker/docker-compose.prod.yml exec -T postgres \\
+  pg_dump -U aelion -d aelion --format=custom \\
   > "aelion-db-$(date +%Y%m%d-%H%M%S).dump"`}
           />
         </DocsCardContent>
       </DocsCard>
 
-      {/* Release Channels & Cryptographic Verification */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      {/* 2. Release Channels & Verification */}
+      <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <ShieldCheck strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">2. Release Channels &amp; Signature Verification</DocsCardTitle>
+            <ShieldCheck strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" aria-hidden="true" />
+            <DocsCardTitle>2. Release Channels and Cryptographic Verification</DocsCardTitle>
           </div>
-          <DocsCardDescription>How Aelion Cloud verifies release integrity</DocsCardDescription>
+          <DocsCardDescription>Fail-closed Ed25519 signature and SHA256 verification</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Channel</th>
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Tag Pattern</th>
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Docker Tag</th>
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Recommended For</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">stable</td>
-                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">vX.Y.Z</td>
-                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">latest / X.Y.Z</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Production hosts</td>
-                </tr>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">rc</td>
-                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">vX.Y.Z-rc.N</td>
-                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">rc</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Staging / pre-release testing</td>
-                </tr>
-                <tr>
-                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">nightly</td>
-                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">vX.Y.Z-nightly.N</td>
-                  <td className="py-2 px-3 font-mono text-[var(--ae-text-primary)]">nightly</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Development / early adopters</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead>Channel</DocsTableHead>
+                <DocsTableHead>Git Tag Pattern</DocsTableHead>
+                <DocsTableHead>Docker Tag</DocsTableHead>
+                <DocsTableHead>Intended Use</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {CHANNELS.map((row) => (
+                <DocsTableRow key={row.channel}>
+                  <DocsTableCell className="font-mono text-xs text-[var(--ae-text-primary)]">{row.channel}</DocsTableCell>
+                  <DocsTableCell className="font-mono text-xs">{row.tag}</DocsTableCell>
+                  <DocsTableCell className="font-mono text-xs">{row.docker}</DocsTableCell>
+                  <DocsTableCell>{row.target}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
 
-          <ul className="space-y-2 text-sm text-[var(--ae-text-secondary)]">
-            <li className="flex items-start gap-2">
-              <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)] mt-0.5 shrink-0" />
-              <span>
-                Every release ships <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">SHA256SUMS</code>, an Ed25519 signature{' '}
-                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">SHA256SUMS.sig</code>, and GitHub SLSA build provenance attestations.
-              </span>
+          <ul className="list-disc space-y-1.5 pl-5 text-sm text-[var(--ae-text-secondary)]">
+            <li>
+              Every release publishes <code className="text-[var(--ae-text-primary)]">SHA256SUMS</code>, an Ed25519 signature{' '}
+              <code className="text-[var(--ae-text-primary)]">SHA256SUMS.sig</code>, and GitHub SLSA provenance attestations.
             </li>
-            <li className="flex items-start gap-2">
-              <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)] mt-0.5 shrink-0" />
-              <span>
-                The built-in upgrader fails closed on missing or invalid Ed25519 signatures unless{' '}
-                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">--allow-unsigned</code> is explicitly passed, and always enforces SHA256 checksums.
-              </span>
+            <li>
+              The built-in updater verifies the Ed25519 signature with its compiled-in public key and validates the archive SHA256 before staging any binary.
+              Missing or invalid signatures abort immediately unless <code className="text-[var(--ae-text-primary)]">--allow-unsigned</code> is explicitly supplied (SHA256 remains mandatory).
             </li>
-            <li className="flex items-start gap-2">
-              <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)] mt-0.5 shrink-0" />
-              <span>
-                Administrators with <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">settings.read</code> can query{' '}
-                <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">GET /api/system/update-status</code> for a read-only, 1-hour cached update check (never auto-mutates).
-              </span>
+            <li>
+              <code className="text-[var(--ae-text-primary)]">GET /api/system/update-status</code> (requires <code className="text-[var(--ae-text-primary)]">settings.read</code>) returns a 1-hour cached version matrix for the panel and every registered node without mutating hosts.
             </li>
           </ul>
         </DocsCardContent>
       </DocsCard>
 
-      {/* Bare-Metal Built-in Self-Upgrade */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      {/* 3. Built-in Signed Self-Updater */}
+      <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Terminal strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">3. Bare-Metal Upgrade (Built-in CLI)</DocsCardTitle>
+            <Terminal strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <DocsCardTitle>3. Built-In Signed Self-Updater (Bare Metal)</DocsCardTitle>
           </div>
-          <DocsCardDescription>
-            Atomic binary replacement with SELinux restorecon and automatic health-check rollback
-          </DocsCardDescription>
+          <DocsCardDescription>Atomic binary swap, .bak retention, restorecon, and 15-second health-check rollback</DocsCardDescription>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-6">
-          <div className="space-y-3">
+        <DocsCardContent className="space-y-5">
+          <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-status-live)] border-[var(--ae-border-subtle)]">Panel</Tag>
-              <h4 className="font-semibold text-[var(--ae-text-primary)]">Upgrading aelion-panel</h4>
+              <Tag tone="live">Panel</Tag>
+              <span className="font-medium text-[var(--ae-text-primary)]">aelion-panel upgrade</span>
             </div>
             <DocsCode
               lang="bash"
-              code={`# Check whether a newer release is available (no changes made)
+              code={`# Check for a newer release without modifying disk
 /opt/aelion/bin/aelion-panel upgrade --check
 
-# Verify download, Ed25519 signature, and SHA256 without replacing the binary
+# Download and verify Ed25519 signature + SHA256 only
 sudo /opt/aelion/bin/aelion-panel upgrade --channel stable --dry-run
 
-# Perform signed upgrade (backs up .bak, runs restorecon, restarts systemd, polls /api/health)
+# Atomic upgrade: backup .bak, restorecon -F, restart systemd, poll /api/health (15s timeout)
 sudo /opt/aelion/bin/aelion-panel upgrade --channel stable
 
-# Pin a specific tag or custom health endpoint
+# Pin a specific version or override the local health probe URL
 sudo /opt/aelion/bin/aelion-panel upgrade --version v0.8.0 --health-url http://127.0.0.1:8080/api/health`}
             />
           </div>
 
-          <div className="space-y-3">
+          <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-status-active)] border-[var(--ae-border-subtle)]">Daemon</Tag>
-              <h4 className="font-semibold text-[var(--ae-text-primary)]">Upgrading aelion-daemon &amp; daemonctl</h4>
+              <Tag tone="active">Daemon</Tag>
+              <span className="font-medium text-[var(--ae-text-primary)]">daemonctl upgrade</span>
             </div>
             <p className="text-sm text-[var(--ae-text-secondary)]">
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">daemonctl upgrade</code> replaces both{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">aelion-daemon</code> and{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">daemonctl</code> atomically from the signed{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">aelion-daemon</code> release archive and rolls both back if health verification fails.
+              Replaces both <code className="text-[var(--ae-text-primary)]">aelion-daemon</code> and{' '}
+              <code className="text-[var(--ae-text-primary)]">daemonctl</code> atomically from the signed daemon archive. If the post-restart health probe fails, both binaries roll back together.
             </p>
             <DocsCode
               lang="bash"
               code={`# Check for daemon updates
 /opt/aelion/bin/daemonctl upgrade --check
 
-# Upgrade both aelion-daemon and daemonctl on the stable channel
+# Upgrade both binaries and restart aelion-daemon
 sudo /opt/aelion/bin/daemonctl upgrade --channel stable
 
-# Upgrade without restarting the service yet
+# Stage binaries without restarting the service yet
 sudo /opt/aelion/bin/daemonctl upgrade --channel rc --no-restart`}
             />
           </div>
         </DocsCardContent>
       </DocsCard>
 
-      {/* Remote Fleet Updates via Panel UI & API */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      {/* 4. Fleet Remote Node Updater */}
+      <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <ArrowUpCircle strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">4. Remote Fleet Updates (Panel UI &amp; API)</DocsCardTitle>
+            <ArrowUpCircle strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" aria-hidden="true" />
+            <DocsCardTitle>4. Fleet Remote Updates (UI and API)</DocsCardTitle>
           </div>
-          <DocsCardDescription>
-            Check versions and trigger signed panel and node daemon upgrades directly from Admin → Updates
-          </DocsCardDescription>
+          <DocsCardDescription>Orchestrate panel and node daemon upgrades from Administration &rarr; Updates</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
           <p className="text-sm text-[var(--ae-text-secondary)]">
-            Superadmins with <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">system.update</code>{' '}
-            can orchestrate fleet-wide updates without SSH access. Navigate to{' '}
-            <strong className="text-[var(--ae-text-primary)]">Admin → Updates</strong> to view current vs. latest
-            versions across the panel and every connected node, dry-run releases, or trigger node
-            updates with optional automatic cordon-and-drain (<code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">drainFirst: true</code>).
+            Users with <code className="text-[var(--ae-text-primary)]">system.update</code> permission can trigger signed upgrades without SSH.
+            When <code className="text-[var(--ae-text-primary)]">drainFirst: true</code> is passed on a node update, the panel cordons the node,
+            evacuates group-managed servers onto healthy peers, dispatches the signed daemon upgrade over Connect-RPC, and automatically undrains the node once the daemon reconnects on the new version (up to 5 minutes).
           </p>
           <DocsCode
             lang="bash"
-            code={`# Inspect panel and node update availability
+            code={`# Inspect panel and per-node daemon versions
 curl -H "Authorization: Bearer <TOKEN>" \\
   "https://panel.example.com/api/system/update-status?channel=stable"
 
-# Trigger a panel self-upgrade (supports dryRun: true)
+# Dry-run or apply panel self-upgrade (defers systemd restart 500ms so response completes)
 curl -X POST -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \\
   -d '{"channel":"stable","dryRun":true}' \\
   "https://panel.example.com/api/system/update"
 
-# Trigger a remote daemon upgrade on a node with automatic drain first
+# Trigger remote daemon upgrade with automatic drain and post-reconnect undrain
 curl -X POST -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \\
   -d '{"channel":"stable","drainFirst":true}' \\
   "https://panel.example.com/api/nodes/<node-id>/update"`}
@@ -235,119 +233,88 @@ curl -X POST -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/js
         </DocsCardContent>
       </DocsCard>
 
-      {/* Official install.sh Script */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      {/* 5. install.sh & SELinux */}
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">5. Official Installer &amp; Upgrader Script (install.sh)</DocsCardTitle>
-          <DocsCardDescription>
-            Automated installation and upgrades on Linux hosts (including Rocky Linux / RHEL with SELinux)
-          </DocsCardDescription>
+          <DocsCardTitle>5. Installer Script and SELinux (RHEL / Rocky / Fedora)</DocsCardTitle>
+          <DocsCardDescription>Scripted upgrades and mandatory SELinux bin_t context labeling</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
           <DocsCode
             lang="bash"
-            code={`# Download and inspect the script first
-curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/master/scripts/install.sh -o install.sh
-chmod +x install.sh
-
-# Upgrade the panel with Ed25519 + SHA256 verification and automatic health-check rollback
-sudo ./install.sh --component panel --channel stable --upgrade --pubkey "<RELEASE_PUBLIC_KEY_BASE64>"
-
-# Upgrade a daemon node (updates both aelion-daemon and daemonctl)
-sudo ./install.sh --component daemon --channel stable --upgrade --pubkey "<RELEASE_PUBLIC_KEY_BASE64>"
-
-# Upgrade both components on an all-in-one host to a pinned tag
-sudo ./install.sh --component all --version v0.8.0 --upgrade --pubkey "<RELEASE_PUBLIC_KEY_BASE64>"`}
+            code={`# Upgrade panel, daemon, or both via scripts/install.sh
+sudo ./install.sh --component panel --channel stable --upgrade
+sudo ./install.sh --component daemon --channel stable --upgrade
+sudo ./install.sh --component all --version v0.8.0 --upgrade`}
           />
-          <div className="p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)] text-sm text-[var(--ae-text-secondary)]">
-            <strong className="text-[var(--ae-text-primary)]">SELinux hosts (Rocky Linux / RHEL / Fedora):</strong>{' '}
-            Both the Go upgrader and <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">install.sh</code> run{' '}
-            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">restorecon -F</code> after replacing binaries.
-            On first-time setup, register the persistent file context once:
-            <div className="mt-2">
+
+          <DocsAlert tone="warn">
+            <AlertTriangle strokeWidth={1.5} aria-hidden="true" />
+            <DocsAlertTitle>SELinux enforcing hosts (RHEL, Rocky Linux, AlmaLinux, Fedora)</DocsAlertTitle>
+            <DocsAlertDescription className="space-y-2">
+              <p>
+                systemd cannot execute binaries under <code className="text-[var(--ae-text-primary)]">/opt/aelion/bin</code> if they inherit{' '}
+                <code className="text-[var(--ae-text-primary)]">usr_t</code> or <code className="text-[var(--ae-text-primary)]">var_t</code> instead of{' '}
+                <code className="text-[var(--ae-text-primary)]">bin_t</code>. Register the persistent file context once on initial setup; both the Go updater and{' '}
+                <code className="text-[var(--ae-text-primary)]">install.sh</code> automatically invoke{' '}
+                <code className="text-[var(--ae-text-primary)]">restorecon -F</code> after every binary swap.
+              </p>
               <DocsCode
                 lang="bash"
                 code={`sudo semanage fcontext -a -t bin_t '/opt/aelion/bin(/.*)?'
 sudo restorecon -Rv /opt/aelion/bin`}
               />
-            </div>
-          </div>
+            </DocsAlertDescription>
+          </DocsAlert>
         </DocsCardContent>
       </DocsCard>
 
-      {/* Docker Upgrade & Cosign / Attestation Verification */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      {/* 6. Docker Compose & Provenance */}
+      <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Container strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">6. Docker Compose Upgrade &amp; Provenance Verification</DocsCardTitle>
+            <Container strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <DocsCardTitle>6. Docker Compose Upgrades and Attestation Verification</DocsCardTitle>
           </div>
-          <DocsCardDescription>
-            Verify published GHCR image provenance with Sigstore / Cosign or GitHub CLI before pulling
-          </DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
-          <p className="text-sm text-[var(--ae-text-secondary)]">
-            Official images published to{' '}
-            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">ghcr.io/aelion-solutions/aelion-cloud/panel</code> and{' '}
-            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">ghcr.io/aelion-solutions/aelion-cloud/daemon</code> include
-            SLSA provenance and SBOM attestations.
-          </p>
           <DocsCode
             lang="bash"
-            code={`# Verify release archive build provenance (Sigstore / GitHub Attestations)
-gh attestation verify aelion-panel-v0.8.0-linux-amd64.tar.gz \
-  --owner Aelion-Solutions
+            code={`# Verify release archive SLSA attestation with GitHub CLI
+gh attestation verify aelion-panel-v0.8.0-linux-amd64.tar.gz --owner Aelion-Solutions
 
-# Verify GHCR container image provenance with cosign (Sigstore)
-cosign verify-attestation \
-  --type slsaprovenance \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github.com/Aelion-Solutions/aelion-cloud/' \
-  ghcr.io/aelion-solutions/aelion-cloud/panel:v0.8.0`}
-          />
-          <DocsCode
-            lang="bash"
-            code={`# Pull verified images and recreate containers with minimal downtime
+# Verify GHCR image SLSA provenance with cosign
+cosign verify-attestation \\
+  --type slsaprovenance \\
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \\
+  --certificate-identity-regexp '^https://github.com/Aelion-Solutions/aelion-cloud/' \\
+  ghcr.io/aelion-solutions/aelion-cloud/panel:v0.8.0
+
+# Pull updated images and recreate services
 docker compose -f docker/docker-compose.prod.yml pull
 docker compose -f docker/docker-compose.prod.yml up -d
-
-# Confirm health after rollout
-curl -fsS http://127.0.0.1/api/health
-docker compose -f docker/docker-compose.prod.yml ps`}
+curl -fsS http://127.0.0.1/api/health`}
           />
         </DocsCardContent>
       </DocsCard>
 
-      {/* Manual Rollback */}
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+      {/* 7. Manual Rollback */}
+      <DocsCard className="bg-[var(--ae-bg-elevated)]">
         <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <RotateCcw strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-primary)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">7. Manual Rollback</DocsCardTitle>
+            <RotateCcw strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-primary)]" aria-hidden="true" />
+            <DocsCardTitle>7. Manual Rollback</DocsCardTitle>
           </div>
-          <DocsCardDescription>
-            Restore the preserved .bak binary and PostgreSQL dump if you ever need to downgrade manually
-          </DocsCardDescription>
+          <DocsCardDescription>Only needed for downgrades after an upgrade already passed its startup health check</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
-          <div className="flex items-start gap-2 p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)] text-sm text-[var(--ae-text-secondary)]">
-            <AlertTriangle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)] mt-0.5 shrink-0" />
-            <span>
-              If an upgrade fails its 15-second post-restart health check, both{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">aelion-panel upgrade</code> and{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">daemonctl upgrade</code> roll back automatically.
-              Use the commands below only for manual downgrades after a successful start.
-            </span>
-          </div>
           <DocsCode
             lang="bash"
-            code={`# Restore previous panel binary
-sudo systemctl stop aelion-panel
+            code={`sudo systemctl stop aelion-panel
 sudo cp -p /opt/aelion/bin/aelion-panel.bak /opt/aelion/bin/aelion-panel
 sudo restorecon -F /opt/aelion/bin/aelion-panel 2>/dev/null || true
 
-# (Optional) Restore pre-upgrade PostgreSQL snapshot if schema changed
+# Restore pre-upgrade PostgreSQL snapshot if schema migrations ran
 pg_restore --clean --if-exists --no-owner --dbname="$DATABASE_URL" "$BACKUP_FILE"
 
 sudo systemctl start aelion-panel
@@ -357,14 +324,20 @@ curl -fsS http://127.0.0.1/api/health`}
       </DocsCard>
 
       {/* Navigation Footer */}
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
-        <DocsCardContent className="pt-6">
-          <div className="flex items-center justify-between">
-            <Link href="/docs/deployment" className="flex items-center gap-1 text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] text-sm">
-              <ArrowLeft strokeWidth={1.5} className="h-4 w-4" /> Deployment overview
+      <DocsCard className="bg-[var(--ae-bg-elevated)]">
+        <DocsCardContent className="pt-5">
+          <div className="flex items-center justify-between text-sm">
+            <Link
+              href="/docs/deployment"
+              className="inline-flex items-center gap-1 text-[var(--ae-text-secondary)] transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
+            >
+              <ArrowLeft strokeWidth={1.5} className="h-4 w-4" aria-hidden="true" /> Deployment overview
             </Link>
-            <Link href="/docs/deployment/docker" className="text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)] text-sm">
-              Docker deployment guide
+            <Link
+              href="/docs/deployment/docker"
+              className="text-[var(--ae-text-secondary)] transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
+            >
+              Docker deployment
             </Link>
           </div>
         </DocsCardContent>

@@ -1,368 +1,383 @@
-import { DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle, DocsCode } from '@/components/docs'
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+  DocsCode,
+  DocsTable,
+  DocsTableBody,
+  DocsTableCell,
+  DocsTableHead,
+  DocsTableHeader,
+  DocsTableRow,
+} from '@/components/docs'
 import { Tag } from '@/ui'
 import { Metadata } from 'next'
-import { 
+import Link from 'next/link'
+import {
+  ArrowRight,
+  Container,
+  Globe,
+  HardDrive,
   Package,
   Server,
-  Monitor,
-  HardDrive,
-  Globe,
   Shield,
   Terminal,
-  FileCode,
-  CheckCircle2,
-  AlertCircle
 } from 'lucide-react'
 
 export const metadata: Metadata = {
   title: 'Deployment - Aelion Cloud',
-  description: 'Learn how to deploy Aelion Cloud in various environments',
+  description: 'Production deployment runbook for Aelion Cloud panel and daemon hosts',
 }
+
+const FHS_PATHS = [
+  { role: 'Binaries', linux: '/opt/aelion/bin', windows: '%ProgramFiles%\\Aelion' },
+  { role: 'Environment files', linux: '/etc/aelion/panel.env, /etc/aelion/daemon.env', windows: '%ProgramData%\\Aelion\\panel\\.env' },
+  { role: 'State and server data', linux: '/var/lib/aelion/panel, /var/lib/aelion/daemon, /var/lib/aelion/servers', windows: '%ProgramData%\\Aelion' },
+  { role: 'Logs', linux: '/var/log/aelion/panel, /var/log/aelion/daemon', windows: '%ProgramData%\\Aelion\\panel\\logs' },
+] as const
+
+const CORE_ENV_VARS = [
+  { name: 'AELION_ENV', required: 'Yes', defaultValue: 'development', notes: 'Set to production on live hosts (switches default PORT to 80 and enforces TLS/proxy rules).' },
+  { name: 'DATABASE_URL', required: 'Yes', defaultValue: '-', notes: 'PostgreSQL 14+ connection URI (also hosts River background job queues).' },
+  { name: 'REDIS_URL', required: 'Yes', defaultValue: '-', notes: 'Redis connection URI for sessions, pub/sub console fan-out, and HA leader locks.' },
+  { name: 'JWT_SECRET / JWT_REFRESH_SECRET', required: 'Yes', defaultValue: '-', notes: 'Independent random strings (minimum 32 bytes each).' },
+  { name: 'PORT', required: 'No', defaultValue: '80 (prod) / 8080 (dev)', notes: 'Unified HTTP/h2c listener for embedded UI, REST /api, and Connect-RPC /rpc.' },
+  { name: 'TRUST_PROXY', required: 'Proxy only', defaultValue: 'false', notes: 'Set true behind Caddy, Nginx, or a TLS load balancer.' },
+  { name: 'AELION_PUBLIC_URL', required: 'Recommended', defaultValue: '-', notes: 'Public HTTPS origin advertised for links, OAuth/callbacks, and node setup snippets.' },
+  { name: 'TLS_CERT / TLS_KEY', required: 'Direct TLS', defaultValue: '-', notes: 'Enables native HTTPS on HTTPS_PORT (default 443) and redirects PORT to HTTPS.' },
+] as const
+
+const PORT_SUMMARY = [
+  { port: '80 / 443', component: 'aelion-panel', exposure: 'Public or VPN', notes: 'Single origin for dashboard UI, REST /api, and Connect-RPC /rpc.' },
+  { port: '8080', component: 'aelion-panel (dev)', exposure: 'Local / internal', notes: 'Default listener for yarn dev:panel.' },
+  { port: '25565+', component: 'Game servers', exposure: 'Public', notes: 'Minecraft Java proxy or backend ports on daemon hosts.' },
+  { port: '2222', component: 'Daemon SFTP', exposure: 'Optional', notes: 'Enabled only when AELION_SFTP_ENABLED=true.' },
+] as const
 
 export default function DeploymentPage() {
   return (
     <div className="space-y-8">
       <div>
-        <div className="flex items-center gap-3 mb-2">
-          <Package strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
-          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Deployment Guide</h1>
+        <div className="mb-2 flex items-center gap-3">
+          <Package strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Deployment</h1>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          How to deploy Aelion Cloud in production environments
+          Install and run Aelion Cloud on bare-metal Linux (systemd), Windows services, or Docker Compose.
         </p>
       </div>
 
-      {/* Release Package */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      {/* Runtime Components */}
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Runtime Components</DocsCardTitle>
-          <DocsCardDescription>What runs in an Aelion Cloud deployment</DocsCardDescription>
+          <DocsCardTitle>Runtime Components</DocsCardTitle>
+          <DocsCardDescription>Two Go binaries cover the entire control plane and node fleet</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
-          <p className="text-[var(--ae-text-primary)]">
-            Aelion Cloud ships two binaries: `aelion-panel` (embedded dashboard + API + daemon RPC)
-            on the panel host, and `aelion-daemon` on game-server nodes. Docker images match those binaries.
-          </p>
-          
           <div className="grid gap-3 md:grid-cols-2">
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <div className="flex items-center gap-2 mb-2">
-                <Server strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-secondary)]" />
-                <span className="font-medium text-[var(--ae-text-primary)]">Backend (Go)</span>
+            <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <div className="mb-2 flex items-center gap-2">
+                <Server strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+                <span className="font-medium text-[var(--ae-text-primary)]">aelion-panel</span>
+                <Tag tone="mono">Control Plane</Tag>
               </div>
               <p className="text-sm text-[var(--ae-text-secondary)]">
-                chi REST API, Connect-RPC (panel + daemon) on one listener, River jobs, sqlc/Postgres, required Redis. Embedded static UI.
+                Single Go binary embedding the static Next.js dashboard, chi REST API (<code className="text-[var(--ae-text-primary)]">/api</code>),
+                Connect-RPC server (<code className="text-[var(--ae-text-primary)]">/rpc</code>) for browsers and daemons, and River job workers.
+                Requires PostgreSQL 14+ and Redis. No Node.js runtime is required in production.
               </p>
             </div>
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <div className="flex items-center gap-2 mb-2">
-                <Monitor strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" />
-                <span className="font-medium text-[var(--ae-text-primary)]">Web UI (Frontend)</span>
+            <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <div className="mb-2 flex items-center gap-2">
+                <HardDrive strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" aria-hidden="true" />
+                <span className="font-medium text-[var(--ae-text-primary)]">aelion-daemon + daemonctl</span>
+                <Tag tone="mono">Node Agent</Tag>
               </div>
               <p className="text-sm text-[var(--ae-text-secondary)]">
-                Static Next.js export embedded in `aelion-panel`. Product ports are 80/443. `yarn dev:ui` on :3000 is HMR only (no product SSR).
-              </p>
-            </div>
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <div className="flex items-center gap-2 mb-2">
-                <HardDrive strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-text-secondary)]" />
-                <span className="font-medium text-[var(--ae-text-primary)]">aelion-daemon</span>
-              </div>
-              <p className="text-sm text-[var(--ae-text-secondary)]">
-                Node agent executable. Deploy on each machine that will host game servers.
-              </p>
-            </div>
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <div className="flex items-center gap-2 mb-2">
-                <FileCode strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
-                <span className="font-medium text-[var(--ae-text-primary)]">Configuration Files</span>
-              </div>
-              <p className="text-sm text-[var(--ae-text-secondary)]">
-                Sample .env files and configuration templates for both components.
+                Outbound-only Go agent deployed on each game-server host. Supervises Java server
+                processes, streams console output and host telemetry over Connect-RPC, syncs
+                templates, and serves optional SFTP access.
               </p>
             </div>
           </div>
         </DocsCardContent>
       </DocsCard>
 
-      {/* Deployment Options */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Deployment Options</DocsCardTitle>
-          <DocsCardDescription>Choose the approach that fits your infrastructure</DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-6">
-          {/* Standalone */}
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <div className="flex items-center gap-2 mb-3">
-              <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-status-live)] border-[var(--ae-border-subtle)]">Development</Tag>
-              <h4 className="font-semibold text-[var(--ae-text-primary)]">From Source</h4>
-            </div>
-            <p className="text-[var(--ae-text-secondary)] mb-3">
-              Run the panel and optional UI HMR separately. Requires PostgreSQL and Redis.
-            </p>
-            <DocsCode lang="bash" code={`yarn dev:ui      # http://localhost:3000 (HMR only)
-yarn dev:panel   # http://localhost:8080 (UI + /api + /rpc)`} />
-          </div>
-
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">Node/Yarn Panel</h4>
-            <p className="text-[var(--ae-text-secondary)] mb-3">
-              Build the panel with `yarn build:panel` and run `aelion-panel`. Configure PostgreSQL via DATABASE_URL before starting.
-            </p>
-            <DocsCode lang="bash" code={`cp .env.example .env
-# Edit DATABASE_URL and secrets
-
-yarn install
-yarn build:panel
-./backend/bin/aelion-panel          # :8080 in development
-# aelion-panel install               # systemd / Windows service`} />
-          </div>
-
-          {/* Reverse Proxy */}
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">With Reverse Proxy (Production)</h4>
-            <p className="text-[var(--ae-text-secondary)] mb-3">
-              For production environments, place a reverse proxy (Caddy, nginx, Traefik) in front
-              of the panel for SSL termination and additional security. The production Docker Caddyfile routes API and RPC paths to the correct backend ports.
-            </p>
-                        <DocsCode
-              lang="nginx"
-              code={/* nosemgrep: javascript.lang.correctness.missing-template-string-indicator.missing-template-string-indicator */ `# Minimal nginx panel routes (Connect-RPC needs HTTP/2)
-server {
-    listen 443 ssl http2;
-    server_name panel.yourdomain.com;
-    
-    ssl_certificate /path/to/cert.pem;
-    ssl_certificate_key /path/to/key.pem;
-
-    location /rpc/ {
-        grpc_pass grpc://127.0.0.1:80;
-        grpc_set_header Host $host;
-    }
-
-    location / {
-        proxy_pass http://127.0.0.1:80;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-    }
-}`}
-            />
-            <ul className="mt-3 space-y-1 text-sm text-[var(--ae-text-secondary)]">
-              <li className="flex items-center gap-2">
-                <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" />
-                <span>SSL/TLS encryption</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" />
-                <span>Better security with additional headers</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" />
-                <span>Load balancing capabilities</span>
-              </li>
-            </ul>
-          </div>
-
-          {/* Docker */}
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">Docker</h4>
-            <p className="text-[var(--ae-text-secondary)] mb-3">
-              Official images: <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">aelion-cloud/panel</code> and{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">aelion-cloud/daemon</code> (node agent).
-              See the <a href="/docs/deployment/docker" className="text-[var(--ae-text-primary)] underline-offset-2 hover:text-[var(--ae-text-primary)] hover:underline">Docker deployment guide</a> for compose files and ports.
-            </p>
-          </div>
-
-          {/* Multi-Panel HA */}
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <div className="flex items-center gap-2 mb-2">
-              <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-status-live)] border-[var(--ae-border-subtle)]">High Availability</Tag>
-              <h4 className="font-semibold text-[var(--ae-text-primary)]">Multi-Panel Replicas</h4>
-            </div>
-            <p className="text-sm text-[var(--ae-text-secondary)]">
-              When running multiple <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">aelion-panel</code>{' '}
-              instances behind Nginx, Caddy, or a cloud load balancer, point every replica at the
-              same PostgreSQL database and Redis server. Redis leader leases automatically prevent
-              duplicate autoscaling, cron executions, or backup jobs, and{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">GET /api/system/health</code>{' '}
-              reports each replica&apos;s <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">instanceId</code>{' '}
-              and <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">activeLocks</code>.
-            </p>
-          </div>
-
-          {/* Upgrading */}
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">Upgrading &amp; Signed Releases</h4>
-            <p className="text-[var(--ae-text-secondary)] mb-3">
-              Upgrade bare-metal hosts with{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">aelion-panel upgrade</code>,{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">daemonctl upgrade</code>, or{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">scripts/install.sh --upgrade</code>{' '}
-              with Ed25519 signature verification, SELinux context preservation, and automatic health-check rollback.
-              See the <a href="/docs/deployment/upgrading" className="text-[var(--ae-text-primary)] underline-offset-2 hover:text-[var(--ae-text-primary)] hover:underline">Upgrading guide</a> for full instructions and pre-upgrade PostgreSQL backup steps.
-            </p>
-          </div>
-        </DocsCardContent>
-      </DocsCard>
-
-      {/* Service Management */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <div className="flex items-center gap-3">
-            <Terminal strokeWidth={1.5} className="h-6 w-6 text-[var(--ae-text-secondary)]" />
-            <div>
-              <DocsCardTitle className="text-[var(--ae-text-primary)]">Service Management</DocsCardTitle>
-              <DocsCardDescription>Running Aelion Cloud as a system service</DocsCardDescription>
-            </div>
-          </div>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <p className="text-[var(--ae-text-primary)]">
-            For production use, configure Aelion Cloud to run as a system service for automatic 
-            startup and process management.
-          </p>
-
-          {/* Linux systemd */}
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <h4 className="font-medium text-[var(--ae-text-primary)] mb-3">Linux panel (systemd)</h4>
-            <p className="text-sm text-[var(--ae-text-secondary)] mb-3">
-              Put the binary in <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/opt/aelion/bin</code>. Config, data, and
-              logs use FHS (<code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/etc/aelion</code>,{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/var/lib/aelion</code>,{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">/var/log/aelion</code>). Prefer{' '}
-              <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">aelion-panel install</code> over a hand-written unit.
-            </p>
-                        <DocsCode lang="bash" code={`sudo install -D -m 755 aelion-panel /opt/aelion/bin/aelion-panel
-sudo /opt/aelion/bin/aelion-panel install
-sudo systemctl enable --now aelion-panel
-sudo systemctl status aelion-panel`} />
-          </div>
-
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <h4 className="font-medium text-[var(--ae-text-primary)] mb-3">Linux node (systemd + AEmon)</h4>
-                        <DocsCode lang="bash" code={`sudo install -D -m 755 aelion-daemon /opt/aelion/bin/aelion-daemon
-sudo /opt/aelion/bin/aelion-daemon install
-sudo systemctl enable --now aelion-daemon`} />
-          </div>
-
-          {/* Windows */}
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <h4 className="font-medium text-[var(--ae-text-primary)] mb-3">Windows service</h4>
-            <p className="text-[var(--ae-text-secondary)] mb-3">
-              Install the exe under <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">%ProgramFiles%\Aelion</code>.
-              Service data uses <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">%ProgramData%\Aelion</code> (not Program Files).
-            </p>
-                        <DocsCode lang="bash" code={`aelion-panel.exe install
-sc start aelion-panel
-
-aelion-daemon.exe install
-sc start aelion-daemon`} />
-          </div>
-        </DocsCardContent>
-      </DocsCard>
-
-      {/* Network Configuration */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <div className="flex items-center gap-3">
-            <Globe strokeWidth={1.5} className="h-6 w-6 text-[var(--ae-text-secondary)]" />
-            <div>
-              <DocsCardTitle className="text-[var(--ae-text-primary)]">Network Configuration</DocsCardTitle>
-              <DocsCardDescription>Firewall and port settings</DocsCardDescription>
-            </div>
-          </div>
-        </DocsCardHeader>
-        <DocsCardContent>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Port</th>
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Component</th>
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Exposure</th>
-                  <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Notes</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <td className="py-2 px-3 text-[var(--ae-text-primary)] font-mono">80 / 443</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Panel</td>
-                  <td className="py-2 px-3">
-                    <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)] border-[var(--ae-border-subtle)]">Public</Tag>
-                  </td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">UI, /api, and /rpc (or via reverse proxy)</td>
-                </tr>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <td className="py-2 px-3 text-[var(--ae-text-primary)] font-mono">8080</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Panel (dev)</td>
-                  <td className="py-2 px-3">
-                    <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)] border-[var(--ae-border-subtle)]">Internal</Tag>
-                  </td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">yarn dev:backend</td>
-                </tr>
-                <tr className="border-b border-[var(--ae-border-subtle)]">
-                  <td className="py-2 px-3 text-[var(--ae-text-primary)] font-mono">3000</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Next.js HMR</td>
-                  <td className="py-2 px-3">
-                    <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)] border-[var(--ae-border-subtle)]">Dev only</Tag>
-                  </td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Not a production port</td>
-                </tr>
-                <tr>
-                  <td className="py-2 px-3 text-[var(--ae-text-primary)] font-mono">25565+</td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Game Servers</td>
-                  <td className="py-2 px-3">
-                    <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-status-live)] border-[var(--ae-border-subtle)]">Public</Tag>
-                  </td>
-                  <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Player connections</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </DocsCardContent>
-      </DocsCard>
-
-      {/* Security Checklist */}
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+      {/* Bare-Metal Linux & Systemd */}
+      <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Shield strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" />
-            <DocsCardTitle className="text-[var(--ae-status-warn)]">Production Security Checklist</DocsCardTitle>
+            <Terminal strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <DocsCardTitle>Bare-Metal Linux (systemd)</DocsCardTitle>
           </div>
+          <DocsCardDescription>
+            Automated installer with --install-service or direct binary registration with sd_notify watchdog
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <p className="text-sm text-[var(--ae-text-secondary)]">
+            Use <code className="text-[var(--ae-text-primary)]">scripts/install.sh</code> to verify Ed25519 release signatures,
+            install binaries into <code className="text-[var(--ae-text-primary)]">/opt/aelion/bin</code>, create starter env files under{' '}
+            <code className="text-[var(--ae-text-primary)]">/etc/aelion/</code>, register the systemd unit, and optionally start the service.
+          </p>
+          <DocsCode
+            lang="bash"
+            filename="Install panel or daemon via scripts/install.sh"
+            code={`# Download and inspect the installer
+curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/master/scripts/install.sh -o install.sh
+chmod +x install.sh
+
+# Install panel binary, generate /etc/aelion/panel.env, and register systemd unit
+sudo ./install.sh --component panel --channel stable --install-service
+
+# Edit /etc/aelion/panel.env (DATABASE_URL, REDIS_URL, JWT_SECRET, JWT_REFRESH_SECRET)
+sudo systemctl enable --now aelion-panel
+
+# Or install and start immediately when /etc/aelion/panel.env is already populated
+sudo ./install.sh --component panel --channel stable --install-service --start
+
+# On dedicated game-server hosts, install aelion-daemon + daemonctl
+sudo ./install.sh --component daemon --channel stable --install-service`}
+          />
+
+          <p className="text-sm text-[var(--ae-text-secondary)]">
+            Both binaries also ship built-in service registration (<code className="text-[var(--ae-text-primary)]">install</code> /{' '}
+            <code className="text-[var(--ae-text-primary)]">uninstall</code>) that writes the official systemd unit instead of a hand-written file:
+          </p>
+          <DocsCode
+            lang="bash"
+            code={`sudo install -D -m 755 aelion-panel /opt/aelion/bin/aelion-panel
+sudo /opt/aelion/bin/aelion-panel install
+sudo systemctl enable --now aelion-panel
+
+sudo install -D -m 755 aelion-daemon /opt/aelion/bin/aelion-daemon
+sudo /opt/aelion/bin/aelion-daemon install
+sudo systemctl enable --now aelion-daemon`}
+          />
+
+          <DocsCode
+            lang="properties"
+            filename="Generated /etc/systemd/system/aelion-panel.service"
+            code={`[Unit]
+Description=Aelion Cloud panel (dashboard, API, and daemon RPC)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/opt/aelion/bin/aelion-panel service
+WorkingDirectory=/var/lib/aelion/panel
+WatchdogSec=30s
+TimeoutStartSec=60s
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5s
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+Environment=AELION_SYSTEM=1
+EnvironmentFile=-/etc/aelion/panel.env
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target`}
+          />
+
+          <DocsAlert tone="neutral">
+            <Terminal strokeWidth={1.5} aria-hidden="true" />
+            <DocsAlertTitle>systemd Type=notify and WatchdogSec=30s</DocsAlertTitle>
+            <DocsAlertDescription>
+              Both <code className="text-[var(--ae-text-primary)]">aelion-panel</code> and <code className="text-[var(--ae-text-primary)]">aelion-daemon</code> emit{' '}
+              <code className="text-[var(--ae-text-primary)]">sd_notify</code> readiness (<code className="text-[var(--ae-text-primary)]">READY=1</code>) and periodic{' '}
+              <code className="text-[var(--ae-text-primary)]">WATCHDOG=1</code> pings. If the event loop stalls for more than 30 seconds, systemd restarts the unit automatically.
+              The daemon unit uses <code className="text-[var(--ae-text-primary)]">TimeoutStopSec=90</code> so running Minecraft servers finish saving before shutdown.
+            </DocsAlertDescription>
+          </DocsAlert>
+        </DocsCardContent>
+      </DocsCard>
+
+      {/* Windows & FHS Layout */}
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>Host Directory Layout and Windows Services</DocsCardTitle>
+          <DocsCardDescription>
+            Standard FHS paths on Linux and ProgramData on Windows (override with AELION_DATA_DIR)
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead>Role</DocsTableHead>
+                <DocsTableHead>Linux (systemd)</DocsTableHead>
+                <DocsTableHead>Windows (SCM)</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {FHS_PATHS.map((row) => (
+                <DocsTableRow key={row.role}>
+                  <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">{row.role}</DocsTableCell>
+                  <DocsTableCell className="font-mono text-xs text-[var(--ae-text-primary)]">{row.linux}</DocsTableCell>
+                  <DocsTableCell className="font-mono text-xs text-[var(--ae-text-secondary)]">{row.windows}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
+
+          <DocsCode
+            lang="bash"
+            filename="Windows Service Control Manager (elevated PowerShell)"
+            code={`& "$env:ProgramFiles\\Aelion\\aelion-panel.exe" install
+sc.exe start aelion-panel
+
+& "$env:ProgramFiles\\Aelion\\aelion-daemon.exe" install
+sc.exe start aelion-daemon`}
+          />
+        </DocsCardContent>
+      </DocsCard>
+
+      {/* Core Environment Variables */}
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle>Panel Environment Variables</DocsCardTitle>
+          <DocsCardDescription>Set in /etc/aelion/panel.env on Linux or container environment in Docker</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent>
-          <ul className="space-y-2 text-sm text-[var(--ae-text-secondary)]">
-            <li className="flex items-center gap-2">
-              <AlertCircle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
-              <span>Use HTTPS in production (reverse proxy with SSL)</span>
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead>Variable</DocsTableHead>
+                <DocsTableHead>Required</DocsTableHead>
+                <DocsTableHead>Default</DocsTableHead>
+                <DocsTableHead>Notes</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {CORE_ENV_VARS.map((item) => (
+                <DocsTableRow key={item.name}>
+                  <DocsTableCell className="font-mono text-xs text-[var(--ae-text-primary)]">{item.name}</DocsTableCell>
+                  <DocsTableCell>
+                    <Tag tone={item.required === 'Yes' ? 'warn' : 'neutral'}>{item.required}</Tag>
+                  </DocsTableCell>
+                  <DocsTableCell className="font-mono text-xs">{item.defaultValue}</DocsTableCell>
+                  <DocsTableCell>{item.notes}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
+        </DocsCardContent>
+      </DocsCard>
+
+      {/* Multi-Panel High Availability */}
+      <DocsCard>
+        <DocsCardHeader>
+          <div className="flex items-center gap-2">
+            <Shield strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" aria-hidden="true" />
+            <DocsCardTitle>High Availability (Multi-Panel Replicas)</DocsCardTitle>
+          </div>
+          <DocsCardDescription>Horizontal panel replicas sharing PostgreSQL and Redis</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-3 text-sm text-[var(--ae-text-secondary)]">
+          <p>
+            Run multiple <code className="text-[var(--ae-text-primary)]">aelion-panel</code> instances behind a reverse proxy or load balancer
+            by pointing every replica at the same <code className="text-[var(--ae-text-primary)]">DATABASE_URL</code>,{' '}
+            <code className="text-[var(--ae-text-primary)]">REDIS_URL</code>, and identical JWT signing secrets.
+          </p>
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li>
+              Redis leader leases coordinate background loops (auto-scaler, backup scheduler,
+              reconciliation, console pruner) so only one replica executes each loop at a time.
             </li>
-            <li className="flex items-center gap-2">
-              <AlertCircle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
-              <span>Set strong JWT_SECRET (minimum 32 random characters)</span>
+            <li>
+              Query <code className="text-[var(--ae-text-primary)]">GET /api/system/health</code> to inspect each replica&apos;s{' '}
+              <code className="text-[var(--ae-text-primary)]">instanceId</code> and <code className="text-[var(--ae-text-primary)]">activeLocks</code>.
             </li>
-            <li className="flex items-center gap-2">
-              <AlertCircle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
-              <span>Keep panel port internal or behind VPN</span>
-            </li>
-            <li className="flex items-center gap-2">
-              <AlertCircle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
-              <span>Use unique daemon tokens for each node</span>
-            </li>
-            <li className="flex items-center gap-2">
-              <AlertCircle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
-              <span>Regular backups of the data directory</span>
-            </li>
-            <li className="flex items-center gap-2">
-              <AlertCircle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
-              <span>Keep the panel and daemons updated</span>
+            <li>
+              Keep HTTP/2 enabled end-to-end between the load balancer and replicas so Connect-RPC daemon sessions stay alive.
             </li>
           </ul>
         </DocsCardContent>
       </DocsCard>
+
+      {/* Ports Summary */}
+      <DocsCard>
+        <DocsCardHeader>
+          <div className="flex items-center gap-2">
+            <Globe strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <DocsCardTitle>Port Summary</DocsCardTitle>
+          </div>
+          <DocsCardDescription>Full firewall and proxy rules are covered in the Networking guide</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent>
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead>Port</DocsTableHead>
+                <DocsTableHead>Component</DocsTableHead>
+                <DocsTableHead>Exposure</DocsTableHead>
+                <DocsTableHead>Notes</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {PORT_SUMMARY.map((row) => (
+                <DocsTableRow key={row.port}>
+                  <DocsTableCell className="font-mono text-xs text-[var(--ae-text-primary)]">{row.port}</DocsTableCell>
+                  <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">{row.component}</DocsTableCell>
+                  <DocsTableCell><Tag tone="neutral">{row.exposure}</Tag></DocsTableCell>
+                  <DocsTableCell>{row.notes}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
+        </DocsCardContent>
+      </DocsCard>
+
+      {/* Next Guides */}
+      <div className="grid gap-4 md:grid-cols-3">
+        {[
+          {
+            href: '/docs/deployment/docker',
+            icon: Container,
+            title: 'Docker Compose',
+            desc: 'Official GHCR images, compose stacks, and daemon containers.',
+          },
+          {
+            href: '/docs/deployment/expose',
+            icon: Globe,
+            title: 'Reverse Proxy & TLS',
+            desc: 'Caddy h2c, Nginx grpc_pass timeouts, native TLS, and Cloudflare Tunnel.',
+          },
+          {
+            href: '/docs/deployment/upgrading',
+            icon: Package,
+            title: 'Safe Upgrading',
+            desc: 'Signed self-updater, fleet remote updates, SELinux restorecon, and rollbacks.',
+          },
+        ].map((item) => (
+          <Link key={item.href} href={item.href} className="group block">
+            <DocsCard className="h-full transition-[color,background-color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:border-[var(--ae-border-control)]">
+              <DocsCardHeader>
+                <div className="flex items-center justify-between">
+                  <item.icon strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+                  <ArrowRight
+                    strokeWidth={1.5}
+                    className="h-4 w-4 text-[var(--ae-text-muted)] transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] group-hover:text-[var(--ae-text-primary)]"
+                    aria-hidden="true"
+                  />
+                </div>
+                <DocsCardTitle>{item.title}</DocsCardTitle>
+                <DocsCardDescription>{item.desc}</DocsCardDescription>
+              </DocsCardHeader>
+            </DocsCard>
+          </Link>
+        ))}
+      </div>
     </div>
   )
 }

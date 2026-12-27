@@ -1,63 +1,93 @@
-import { DocsAlert, DocsAlertDescription, DocsAlertTitle, DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle } from '@/components/docs'
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+  DocsTable,
+  DocsTableBody,
+  DocsTableCell,
+  DocsTableHead,
+  DocsTableHeader,
+  DocsTableRow,
+} from '@/components/docs'
 import { Tag } from '@/ui'
 import { Metadata } from 'next'
-import { AlertCircle, Cloud, Wrench } from 'lucide-react'
+import { AlertCircle, Cloud } from 'lucide-react'
 
 export const metadata: Metadata = {
-  title: 'VMware ESXi (Planned) - Aelion Cloud',
-  description: 'Planned VMware ESXi support status',
+  title: 'VMware ESXi Host Tuning - Aelion Cloud',
+  description: 'Memory reservation, PVSCSI storage, VMXNET3 networking, and CPU scheduling guidance for VMware ESXi guests',
 }
+
+const VMWARE_SETTINGS = [
+  { subsystem: 'Memory reservation', setting: 'Reserve all guest memory (All locked)', reason: 'Disables ESXi ballooning (vmmemctl) and host swap files so JVM heaps never stall on page faults.' },
+  { subsystem: 'vCPU sizing', setting: 'Stay within one physical NUMA node; Latency Sensitivity = High', reason: 'Minimizes CPU Ready (%RDY) time and keeps Minecraft main-thread tick jitter low.' },
+  { subsystem: 'Storage controller', setting: 'VMware Paravirtual (PVSCSI) + Eager Zeroed Thick disk', reason: 'Lower CPU overhead per IOPS and avoids first-write zeroing pauses during world generation.' },
+  { subsystem: 'Network adapter', setting: 'VMXNET3 with RSS enabled', reason: 'Paravirtualized 10 GbE NIC with far lower interrupt latency than E1000e.' },
+  { subsystem: 'Snapshots', setting: 'Do not leave ESXi VM snapshots open on active game nodes', reason: 'Delta VMDK chains degrade random write throughput and cause TPS drops during autosaves; use Aelion snapshots instead.' },
+  { subsystem: 'Time sync', setting: 'Disable VMware Tools periodic time sync; run chrony in guest', reason: 'Prevents sudden backward clock jumps that disrupt Minecraft tick loops and JWT token validation.' },
+] as const
 
 export default function VMwarePage() {
   return (
     <div className="space-y-8">
       <div>
-        <div className="flex items-center gap-3 mb-2">
-          <Cloud strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-status-warn)]" />
-          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">VMware ESXi</h1>
-          <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-status-warn)] border-[var(--ae-border-subtle)]">Planned / not available</Tag>
+        <div className="mb-2 flex items-center gap-3">
+          <Cloud strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">VMware ESXi / vSphere</h1>
+          <Tag tone="neutral">Guest VM Host</Tag>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          VMware and vSphere integration is planned for a future add-on system, but it does not ship today.
+          Guest configuration, storage, and networking settings for Linux VMs running <code className="text-[var(--ae-text-primary)]">aelion-daemon</code> on ESXi or vSphere.
         </p>
       </div>
 
-      <DocsAlert className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
-        <AlertCircle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)]" />
-        <DocsAlertTitle className="text-[var(--ae-status-warn)]">No current VMware integration</DocsAlertTitle>
-        <DocsAlertDescription className="text-[var(--ae-text-secondary)]">
-          Aelion Cloud does not connect to vCenter or ESXi, clone templates, run vMotion, or manage VMware networking.
+      <DocsAlert tone="warn">
+        <AlertCircle strokeWidth={1.5} aria-hidden="true" />
+        <DocsAlertTitle>No vSphere or ESXi API integration</DocsAlertTitle>
+        <DocsAlertDescription>
+          Aelion Cloud does not connect to vCenter, trigger vMotion, or clone VMware templates. Provision Linux guests in vSphere, apply the settings below, and register <code className="text-[var(--ae-text-primary)]">aelion-daemon</code> as a normal node.
         </DocsAlertDescription>
       </DocsAlert>
 
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="flex items-center gap-2 text-[var(--ae-text-primary)]">
-            <Wrench strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            What to do today
-          </DocsCardTitle>
-          <DocsCardDescription className="text-[var(--ae-text-secondary)]">Treat VMware guests as normal nodes</DocsCardDescription>
+          <DocsCardTitle>ESXi Guest Configuration</DocsCardTitle>
+          <DocsCardDescription>Settings that directly affect tick stability and disk I/O</DocsCardDescription>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-3 text-[var(--ae-text-secondary)]">
-          <p>
-            If your infrastructure runs on VMware, provision the virtual machine yourself and install
-            the Aelion daemon inside the guest operating system.
-          </p>
-          <ul className="list-disc list-inside space-y-2">
-            <li>Allocate CPU, memory, storage, and networking in VMware tools.</li>
-            <li>Install Java and the daemon on the guest.</li>
-            <li>Register the node from the Aelion panel before creating servers.</li>
-          </ul>
+        <DocsCardContent>
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead>Subsystem</DocsTableHead>
+                <DocsTableHead>Recommended Setting</DocsTableHead>
+                <DocsTableHead>Operational Impact</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {VMWARE_SETTINGS.map((row) => (
+                <DocsTableRow key={row.subsystem}>
+                  <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">{row.subsystem}</DocsTableCell>
+                  <DocsTableCell className="font-mono text-xs text-[var(--ae-text-primary)]">{row.setting}</DocsTableCell>
+                  <DocsTableCell>{row.reason}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
         </DocsCardContent>
       </DocsCard>
 
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+      <DocsCard className="bg-[var(--ae-bg-elevated)]">
         <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-secondary)]">Future direction</DocsCardTitle>
+          <DocsCardTitle>Maintenance and vMotion</DocsCardTitle>
         </DocsCardHeader>
-        <DocsCardContent className="text-[var(--ae-text-secondary)]">
-          VMware support may arrive through a future add-on or hypervisor system. Until then,
-          keep VMware lifecycle automation outside Aelion Cloud.
+        <DocsCardContent className="text-sm text-[var(--ae-text-secondary)]">
+          Before evacuating an ESXi host or running live vMotion on high-player nodes, cordon or drain the node in Aelion Cloud
+          (<code className="text-[var(--ae-text-primary)]">POST /api/nodes/:id/drain</code>) so active players are transferred cleanly rather than experiencing vMotion stun timeouts.
         </DocsCardContent>
       </DocsCard>
     </div>

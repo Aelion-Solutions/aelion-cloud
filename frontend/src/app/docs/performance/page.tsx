@@ -1,390 +1,291 @@
-import { DocsCard, DocsCardContent, DocsCardDescription, DocsCardHeader, DocsCardTitle, DocsCode } from '@/components/docs'
+import {
+  DocsAlert,
+  DocsAlertDescription,
+  DocsAlertTitle,
+  DocsCard,
+  DocsCardContent,
+  DocsCardDescription,
+  DocsCardHeader,
+  DocsCardTitle,
+  DocsCode,
+  DocsTable,
+  DocsTableBody,
+  DocsTableCell,
+  DocsTableHead,
+  DocsTableHeader,
+  DocsTableRow,
+} from '@/components/docs'
 import { Tag } from '@/ui'
 import { Metadata } from 'next'
-import { 
-  Gauge,
-  Cpu,
-  Zap,
-  Server,
-  Database,
+import {
   AlertTriangle,
-  CheckCircle2,
+  Cpu,
+  Database,
+  Gauge,
+  HardDrive,
   Settings,
-  MemoryStick
+  Zap,
 } from 'lucide-react'
 
 export const metadata: Metadata = {
   title: 'Performance Tuning - Aelion Cloud',
-  description: 'Optimize Aelion Cloud and Minecraft server performance',
+  description: 'JVM G1GC/ZGC/Aikar flags, daemon telemetry buffers, PostgreSQL/Redis sizing, and template sync bandwidth',
 }
+
+const SIZING_TIERS = [
+  { scale: 'Small (< 20 servers)', panel: '1 vCPU, 512 MB RAM', postgres: '1 vCPU, 1 GB RAM (shared_buffers 256 MB)', redis: '256 MB maxmemory' },
+  { scale: 'Medium (20–100 servers)', panel: '2 vCPU, 1–2 GB RAM', postgres: '2 vCPU, 2–4 GB RAM (shared_buffers 1 GB)', redis: '512 MB maxmemory (allkeys-lru)' },
+  { scale: 'Large (100+ servers)', panel: '2+ replicas × 2–4 vCPU, 2–4 GB RAM', postgres: '4+ vCPU, 8+ GB RAM on NVMe', redis: '1–2 GB maxmemory + AOF' },
+] as const
+
+const MEMORY_GUIDELINES = [
+  { type: 'Proxy (Velocity / BungeeCord)', players: 'Any', ram: '512 MB – 2 GB' },
+  { type: 'Vanilla', players: '1 – 10', ram: '2 – 4 GB' },
+  { type: 'Paper / Purpur', players: '10 – 50', ram: '4 – 8 GB' },
+  { type: 'Modded (Light)', players: '1 – 20', ram: '6 – 10 GB' },
+  { type: 'Modded (Heavy)', players: '1 – 20', ram: '10 – 16 GB' },
+] as const
+
+const TELEMETRY_BUFFERS = [
+  { param: 'CONSOLE_BUFFER_SIZE', defaultValue: '1000 lines (batch max 200)', behavior: 'In-memory ring per server on daemon; outbound RPC batches cap at 200 lines per flush.' },
+  { param: 'CONSOLE_FLUSH_INTERVAL', defaultValue: '100 ms (min 10 ms)', behavior: 'Coalesces console lines into batches before sending to panel.' },
+  { param: 'Stats push throttle', defaultValue: '1000 ms (min 100 ms)', behavior: 'Throttles per-server CPU/memory stats events inside telemetryBuffer.' },
+  { param: 'Daemon outbound telemetry queue', defaultValue: '256 events (drop-oldest)', behavior: 'Control events (start/stop/drain) preempt telemetry; oldest telemetry drops under congestion.' },
+  { param: 'Panel inbound telemetry queue', defaultValue: '2048 events per node (drop-oldest)', behavior: 'Prevents console floods from starving RPC stream reads or delaying status updates.' },
+] as const
 
 export default function PerformancePage() {
   return (
     <div className="space-y-8">
       <div>
-        <div className="flex items-center gap-3 mb-2">
-          <Gauge strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" />
+        <div className="mb-2 flex items-center gap-3">
+          <Gauge strokeWidth={1.5} className="h-8 w-8 text-[var(--ae-text-secondary)]" aria-hidden="true" />
           <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Performance Tuning</h1>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          Optimize your infrastructure for maximum performance
+          JVM garbage collection (G1GC, Generational ZGC, Aikar), daemon telemetry buffers, PostgreSQL/Redis sizing, and template sync bandwidth.
         </p>
       </div>
 
-      {/* Overview */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <DocsCardTitle className="text-[var(--ae-text-primary)]">Performance Overview</DocsCardTitle>
-          <DocsCardDescription>Key areas affecting performance</DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <p className="text-[var(--ae-text-primary)]">
-            Performance optimization in Aelion Cloud involves tuning multiple layers: the panel 
-            itself, the daemon nodes, and the individual Minecraft servers.
-          </p>
-          
-          <div className="grid gap-3 md:grid-cols-3">
-            {[
-              { icon: Server, title: 'Panel', desc: 'API server & database', color: 'blue' },
-              { icon: Cpu, title: 'Nodes', desc: 'Daemon resource management', color: 'purple' },
-              { icon: Zap, title: 'Game Servers', desc: 'JVM & Minecraft tuning', color: 'emerald' },
-            ].map((item) => (
-              <div key={item.title} className="p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)] text-center">
-                <item.icon className={`h-8 w-8 text-${item.color}-500 mx-auto mb-2`} />
-                <span className="font-medium text-[var(--ae-text-primary)] block">{item.title}</span>
-                <span className="text-sm text-[var(--ae-text-secondary)]">{item.desc}</span>
-              </div>
-            ))}
-          </div>
-        </DocsCardContent>
-      </DocsCard>
-
-      {/* Panel Performance */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <div className="flex items-center gap-2">
-            <Database strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">Panel Performance</DocsCardTitle>
-          </div>
-          <DocsCardDescription>Optimizing the control panel</DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">Database Optimization</h4>
-            <ul className="space-y-2 text-sm text-[var(--ae-text-secondary)]">
-              <li className="flex items-start gap-2">
-                <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)] mt-0.5" />
-                <span><strong className="text-[var(--ae-text-primary)]">PostgreSQL:</strong> Required. Use connection pooling and regular VACUUM/ANALYZE for larger deployments.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)] mt-0.5" />
-                <span><strong className="text-[var(--ae-text-primary)]">SSD storage:</strong> Keep Postgres and panel data on fast disks for best I/O.</span>
-              </li>
-            </ul>
-          </div>
-
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">Resource Requirements</h4>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--ae-border-subtle)]">
-                    <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Scale</th>
-                    <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Servers</th>
-                    <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">RAM</th>
-                    <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">CPU</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="border-b border-[var(--ae-border-subtle)]">
-                    <td className="py-2 px-3 text-[var(--ae-text-primary)]">Small</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">&lt;20</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">512MB</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">1 core</td>
-                  </tr>
-                  <tr className="border-b border-[var(--ae-border-subtle)]">
-                    <td className="py-2 px-3 text-[var(--ae-text-primary)]">Medium</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">20-100</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">1-2GB</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">2 cores</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 px-3 text-[var(--ae-text-primary)]">Large</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">100+</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">2-4GB</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">4+ cores</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </DocsCardContent>
-      </DocsCard>
-
       {/* JVM Tuning */}
-      <DocsCard className="bg-[var(--ae-bg-elevated)] border-[var(--ae-border-subtle)]">
+      <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Zap strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">JVM Tuning for Minecraft</DocsCardTitle>
+            <Zap strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" aria-hidden="true" />
+            <DocsCardTitle>JVM Tuning (G1GC, Aikar, and Generational ZGC)</DocsCardTitle>
           </div>
-          <DocsCardDescription>Optimize Java Virtual Machine settings</DocsCardDescription>
+          <DocsCardDescription>Heap sizing rules and validated JVM flags in Aelion Cloud</DocsCardDescription>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <p className="text-[var(--ae-text-primary)]">
-            Proper JVM configuration is critical for Minecraft server performance. The daemon always sets
-            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded mx-1">-Xmx&#123;memory&#125;M</code> and sets
-            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded mx-1">-Xms</code> to the server memory when it is 512 MB or lower, otherwise it caps
-            <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded mx-1">-Xms</code> at 512 MB. Additional JVM arguments are optional tuning.
-          </p>
+        <DocsCardContent className="space-y-4 text-sm text-[var(--ae-text-secondary)]">
+          <DocsAlert tone="warn">
+            <AlertTriangle strokeWidth={1.5} aria-hidden="true" />
+            <DocsAlertTitle>Do not pass -Xmx or -Xms in custom JVM arguments</DocsAlertTitle>
+            <DocsAlertDescription>
+              The daemon injects <code className="text-[var(--ae-text-primary)]">-Xmx&lt;memory&gt;M</code> automatically from the server&apos;s allocated memory field
+              (with startup <code className="text-[var(--ae-text-primary)]">-Xms</code> capped at <code className="text-[var(--ae-text-primary)]">512M</code> unless server memory is lower).
+              The backend validator intentionally rejects <code className="text-[var(--ae-text-primary)]">-Xmx</code>, <code className="text-[var(--ae-text-primary)]">-Xms</code>,{' '}
+              <code className="text-[var(--ae-text-primary)]">-XX:MaxRAM*</code>, <code className="text-[var(--ae-text-primary)]">-javaagent</code>, and classpath overrides in custom{' '}
+              <code className="text-[var(--ae-text-primary)]">jvmArgs</code> so memory reservations stay enforced.
+            </DocsAlertDescription>
+          </DocsAlert>
 
-          {/* Recommended Flags */}
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <div className="flex items-center gap-2 mb-3">
-              <Tag className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-secondary)] border-[var(--ae-border-subtle)]">Optional</Tag>
-              <span className="font-medium text-[var(--ae-text-primary)]">Aikar&apos;s Flags (Manual Tuning)</span>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Tag tone="live">4–12 GB Heaps (Java 17 / 21)</Tag>
+              <span className="font-medium text-[var(--ae-text-primary)]">Aikar&apos;s G1GC Flags</span>
             </div>
-                          <DocsCode lang="text" code={`java -Xms512M -Xmx4096M -XX:+UseG1GC -XX:+ParallelRefProcEnabled \
--XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions \
--XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 \
--XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M \
--XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 \
--XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 \
--XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 \
--XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem \
--XX:MaxTenuringThreshold=1 -Dusing.aikars.flags=https://mcflags.emc.gs \
--jar server.jar nogui`} />
-            <p className="text-xs text-[var(--ae-text-secondary)] mt-2">
-              Aikar flags are advice you can add to a server or template configuration; they are not panel defaults.
+            <DocsCode
+              lang="text"
+              filename="Paste into Server or Template JVM Arguments"
+              code={`-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1`}
+            />
+            <p className="text-xs text-[var(--ae-text-muted)]">
+              For heaps above 12 GB on G1GC, increase <code className="text-[var(--ae-text-primary)]">G1NewSizePercent=40</code>,{' '}
+              <code className="text-[var(--ae-text-primary)]">G1MaxNewSizePercent=50</code>, <code className="text-[var(--ae-text-primary)]">G1HeapRegionSize=16M</code>,{' '}
+              <code className="text-[var(--ae-text-primary)]">G1ReservePercent=15</code>, and <code className="text-[var(--ae-text-primary)]">InitiatingHeapOccupancyPercent=20</code>.
             </p>
           </div>
 
-          {/* Memory Guidelines */}
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">
-              <MemoryStick strokeWidth={1.5} className="h-4 w-4 inline mr-2 text-[var(--ae-text-secondary)]" />
-              Memory Allocation Guidelines
-            </h4>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--ae-border-subtle)]">
-                    <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Server Type</th>
-                    <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Players</th>
-                    <th className="text-left py-2 px-3 text-[var(--ae-text-secondary)]">Recommended RAM</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="border-b border-[var(--ae-border-subtle)]">
-                    <td className="py-2 px-3 text-[var(--ae-text-primary)]">Vanilla</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">1-10</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">2-4GB</td>
-                  </tr>
-                  <tr className="border-b border-[var(--ae-border-subtle)]">
-                    <td className="py-2 px-3 text-[var(--ae-text-primary)]">Paper/Spigot</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">10-50</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">4-8GB</td>
-                  </tr>
-                  <tr className="border-b border-[var(--ae-border-subtle)]">
-                    <td className="py-2 px-3 text-[var(--ae-text-primary)]">Modded (Light)</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">1-20</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">6-10GB</td>
-                  </tr>
-                  <tr className="border-b border-[var(--ae-border-subtle)]">
-                    <td className="py-2 px-3 text-[var(--ae-text-primary)]">Modded (Heavy)</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">1-20</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">10-16GB</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 px-3 text-[var(--ae-text-primary)]">Proxy (Velocity/BungeeCord)</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">Any</td>
-                    <td className="py-2 px-3 text-[var(--ae-text-secondary)]">512MB-2GB</td>
-                  </tr>
-                </tbody>
-              </table>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Tag tone="active">12 GB+ Heaps (Java 21 / 25)</Tag>
+              <span className="font-medium text-[var(--ae-text-primary)]">Generational ZGC</span>
             </div>
-          </div>
-
-          <div className="flex items-start gap-2 p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <AlertTriangle strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-warn)] mt-0.5" />
-            <p className="text-sm text-[var(--ae-text-secondary)]">
-              <strong className="text-[var(--ae-status-warn)]">Important:</strong> Do not assume <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">-Xms</code> equals <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">-Xmx</code>. Aelion sets <code className="bg-[var(--ae-bg-elevated)] text-[var(--ae-text-primary)] px-1 rounded">-Xmx</code> to the configured memory and keeps startup heap lower for servers above 512 MB.
+            <DocsCode
+              lang="text"
+              filename="Low-pause Generational ZGC (Java 21+; ZGenerational is default on Java 23+)"
+              code={`-XX:+UseZGC -XX:+ZGenerational -XX:+AlwaysPreTouch -XX:+DisableExplicitGC -XX:+PerfDisableSharedMem`}
+            />
+            <p className="text-xs text-[var(--ae-text-muted)]">
+              ZGC trades ~10–15% higher CPU and memory overhead for sub-millisecond GC pauses. Leave at least 20% headroom inside the allocated heap and keep extra CPU cores available for concurrent GC threads.
             </p>
           </div>
+
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead>Server Profile</DocsTableHead>
+                <DocsTableHead>Concurrent Players</DocsTableHead>
+                <DocsTableHead>Recommended Allocation</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {MEMORY_GUIDELINES.map((row) => (
+                <DocsTableRow key={row.type}>
+                  <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">{row.type}</DocsTableCell>
+                  <DocsTableCell>{row.players}</DocsTableCell>
+                  <DocsTableCell className="font-mono text-xs">{row.ram}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
         </DocsCardContent>
       </DocsCard>
 
-      {/* Node Optimization */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
+      {/* Daemon Telemetry Buffers */}
+      <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
-            <Cpu strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">Node Optimization</DocsCardTitle>
+            <Cpu strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <DocsCardTitle>Daemon Telemetry Buffers and Backpressure</DocsCardTitle>
           </div>
-          <DocsCardDescription>Daemon and system-level tuning</DocsCardDescription>
+          <DocsCardDescription>How aelion-daemon and aelion-panel isolate control commands from console bursts</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">Storage</h4>
-              <ul className="space-y-1 text-sm text-[var(--ae-text-secondary)]">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" />
-                  <span>Use NVMe SSDs for server data</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" />
-                  <span>Separate OS and server drives</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" />
-                  <span>RAID 10 for redundancy + speed</span>
-                </li>
-              </ul>
-            </div>
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">CPU</h4>
-              <ul className="space-y-1 text-sm text-[var(--ae-text-secondary)]">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" />
-                  <span>High single-core performance</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" />
-                  <span>1-2 cores per server instance</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 strokeWidth={1.5} className="h-4 w-4 text-[var(--ae-status-live)]" />
-                  <span>Disable CPU power saving</span>
-                </li>
-              </ul>
-            </div>
-          </div>
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead>Buffer / Parameter</DocsTableHead>
+                <DocsTableHead>Default</DocsTableHead>
+                <DocsTableHead>Behavior</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {TELEMETRY_BUFFERS.map((row) => (
+                <DocsTableRow key={row.param}>
+                  <DocsTableCell className="font-mono text-xs text-[var(--ae-text-primary)]">{row.param}</DocsTableCell>
+                  <DocsTableCell className="font-mono text-xs">{row.defaultValue}</DocsTableCell>
+                  <DocsTableCell>{row.behavior}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
+          <p className="text-sm text-[var(--ae-text-secondary)]">
+            Adjust <code className="text-[var(--ae-text-primary)]">Console Buffer Size</code> and{' '}
+            <code className="text-[var(--ae-text-primary)]">Flush Interval</code> per node in the{' '}
+            <strong className="font-medium text-[var(--ae-text-primary)]">Remote Config &rarr; Performance</strong> tab.
+            Increasing flush interval from 100 ms to 250–500 ms cuts RPC framing overhead on high-density nodes with chatty plugins.
+          </p>
+        </DocsCardContent>
+      </DocsCard>
 
-          {/* Linux Tuning */}
-          <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">Linux System Tuning</h4>
-            <DocsCode lang="properties" code={`# Add to /etc/sysctl.conf
-# Increase network buffers
+      {/* PostgreSQL and Redis Sizing */}
+      <DocsCard>
+        <DocsCardHeader>
+          <div className="flex items-center gap-2">
+            <Database strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <DocsCardTitle>Panel, PostgreSQL, and Redis Sizing</DocsCardTitle>
+          </div>
+          <DocsCardDescription>Control-plane capacity guidelines across fleet sizes</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <DocsTable>
+            <DocsTableHeader>
+              <DocsTableRow>
+                <DocsTableHead>Fleet Scale</DocsTableHead>
+                <DocsTableHead>aelion-panel</DocsTableHead>
+                <DocsTableHead>PostgreSQL 14–18</DocsTableHead>
+                <DocsTableHead>Redis 7–8</DocsTableHead>
+              </DocsTableRow>
+            </DocsTableHeader>
+            <DocsTableBody>
+              {SIZING_TIERS.map((row) => (
+                <DocsTableRow key={row.scale}>
+                  <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">{row.scale}</DocsTableCell>
+                  <DocsTableCell>{row.panel}</DocsTableCell>
+                  <DocsTableCell>{row.postgres}</DocsTableCell>
+                  <DocsTableCell>{row.redis}</DocsTableCell>
+                </DocsTableRow>
+              ))}
+            </DocsTableBody>
+          </DocsTable>
+
+          <ul className="list-disc space-y-1.5 pl-5 text-sm text-[var(--ae-text-secondary)]">
+            <li>
+              PostgreSQL stores state, audit logs, metrics time series, and River job queues. Place <code className="text-[var(--ae-text-primary)]">PGDATA</code> on NVMe storage and keep autovacuum active so console-pruning and job-completion churn never bloat tables.
+            </li>
+            <li>
+              Redis handles live console pub/sub, Aero player/TPS telemetry caching, session lookups, and HA leader locks. Configure <code className="text-[var(--ae-text-primary)]">--maxmemory-policy allkeys-lru</code> with AOF enabled (<code className="text-[var(--ae-text-primary)]">--appendonly yes</code>).
+            </li>
+          </ul>
+        </DocsCardContent>
+      </DocsCard>
+
+      {/* Template Sync Bandwidth */}
+      <DocsCard>
+        <DocsCardHeader>
+          <div className="flex items-center gap-2">
+            <HardDrive strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <DocsCardTitle>Template Sync Bandwidth and Storage</DocsCardTitle>
+          </div>
+          <DocsCardDescription>Minimizing panel egress and sync latency across large node fleets</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-3 text-sm text-[var(--ae-text-secondary)]">
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li>
+              The panel builds compressed <code className="text-[var(--ae-text-primary)]">.archives/&lt;checksum&gt;.tar.gz</code> bundles on demand using singleflight deduplication (retaining the active archive plus at most one previous revision) and skips transfers whenever a daemon&apos;s cached manifest checksum already matches.
+            </li>
+            <li>
+              Keep mutable worlds, dynmap tiles, and multi-gigabyte logs out of templates so minor plugin or config edits do not trigger large re-transfers to every node.
+            </li>
+            <li>
+              For fleets syncing heavy modpack templates across WAN links, place nodes on private gigabit peering where possible and roll out template updates gradually by group instead of syncing every node simultaneously.
+            </li>
+          </ul>
+        </DocsCardContent>
+      </DocsCard>
+
+      {/* Host & Minecraft Tuning */}
+      <DocsCard>
+        <DocsCardHeader>
+          <div className="flex items-center gap-2">
+            <Settings strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <DocsCardTitle>Linux Host and Minecraft Server Tuning</DocsCardTitle>
+          </div>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <DocsCode
+            lang="properties"
+            filename="/etc/sysctl.d/99-aelion-node.conf"
+            code={`# Socket buffer sizing for busy game and proxy nodes
 net.core.rmem_max = 16777216
 net.core.wmem_max = 16777216
-
-# Increase file descriptor limits
-fs.file-max = 100000
-
-# Optimize for many connections
 net.core.somaxconn = 65535
-net.ipv4.tcp_max_syn_backlog = 65535`} />
-          </div>
-        </DocsCardContent>
-      </DocsCard>
+net.ipv4.tcp_max_syn_backlog = 65535
+fs.file-max = 1048576
+vm.swappiness = 1`}
+          />
 
-      {/* Server-Specific Tuning */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <div className="flex items-center gap-2">
-            <Settings strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">Minecraft Server Tuning</DocsCardTitle>
-          </div>
-          <DocsCardDescription>In-game performance optimization</DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            {/* server.properties */}
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">server.properties</h4>
-              <div className="space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <code className="text-[var(--ae-status-warn)]">view-distance</code>
-                  <span className="text-[var(--ae-text-secondary)]">6-10 (lower = better)</span>
-                </div>
-                <div className="flex justify-between">
-                  <code className="text-[var(--ae-status-warn)]">simulation-distance</code>
-                  <span className="text-[var(--ae-text-secondary)]">6-8 (Paper only)</span>
-                </div>
-                <div className="flex justify-between">
-                  <code className="text-[var(--ae-status-warn)]">max-tick-time</code>
-                  <span className="text-[var(--ae-text-secondary)]">-1 (disable watchdog)</span>
-                </div>
-                <div className="flex justify-between">
-                  <code className="text-[var(--ae-status-warn)]">network-compression-threshold</code>
-                  <span className="text-[var(--ae-text-secondary)]">256 (default is good)</span>
-                </div>
-              </div>
+          <div className="grid gap-3 md:grid-cols-2 text-sm">
+            <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <p className="mb-2 font-medium text-[var(--ae-text-primary)]">server.properties &amp; Paper baselines</p>
+              <ul className="space-y-1 text-xs text-[var(--ae-text-secondary)]">
+                <li><code className="text-[var(--ae-text-primary)]">view-distance</code>: 6–10 chunks (primary CPU/RAM lever)</li>
+                <li><code className="text-[var(--ae-text-primary)]">simulation-distance</code>: 5–8 chunks</li>
+                <li><code className="text-[var(--ae-text-primary)]">network-compression-threshold</code>: 256 (or -1 behind Velocity on same LAN)</li>
+                <li><code className="text-[var(--ae-text-primary)]">tick-inactive-villagers</code>: false (Paper world config)</li>
+              </ul>
             </div>
-
-            {/* Paper-specific */}
-            <div className="p-4 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <h4 className="font-semibold text-[var(--ae-text-primary)] mb-3">Paper/Spigot Configs</h4>
-              <div className="space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <code className="text-[var(--ae-status-warn)]">entity-activation-range</code>
-                  <span className="text-[var(--ae-text-secondary)]">Reduce ranges</span>
-                </div>
-                <div className="flex justify-between">
-                  <code className="text-[var(--ae-status-warn)]">mob-spawn-range</code>
-                  <span className="text-[var(--ae-text-secondary)]">6 (match view-distance)</span>
-                </div>
-                <div className="flex justify-between">
-                  <code className="text-[var(--ae-status-warn)]">tick-inactive-villagers</code>
-                  <span className="text-[var(--ae-text-secondary)]">false</span>
-                </div>
-                <div className="flex justify-between">
-                  <code className="text-[var(--ae-status-warn)]">hopper.disable-move-event</code>
-                  <span className="text-[var(--ae-text-secondary)]">true</span>
-                </div>
-              </div>
+            <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <p className="mb-2 font-medium text-[var(--ae-text-primary)]">Target Runtime Thresholds</p>
+              <ul className="space-y-1 text-xs text-[var(--ae-text-secondary)]">
+                <li><strong className="font-medium text-[var(--ae-text-primary)]">TPS:</strong> 20.0 steady (investigate plugins below 19.0)</li>
+                <li><strong className="font-medium text-[var(--ae-text-primary)]">MSPT:</strong> &lt; 35 ms average, &lt; 50 ms p95</li>
+                <li><strong className="font-medium text-[var(--ae-text-primary)]">CPU governor:</strong> <code className="text-[var(--ae-text-primary)]">performance</code> on bare-metal nodes</li>
+                <li><strong className="font-medium text-[var(--ae-text-primary)]">Profiler:</strong> Use Spark (<code className="text-[var(--ae-text-primary)]">/spark profiler</code>) to pinpoint tick spikes</li>
+              </ul>
             </div>
           </div>
-
-          <div className="p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-            <p className="text-sm text-[var(--ae-text-secondary)]">
-              <strong className="text-[var(--ae-text-primary)]">Recommended:</strong> Use{' '}
-              <a href="https://github.com/YouHaveTrouble/minecraft-optimization" target="_blank" rel="noopener noreferrer" className="text-[var(--ae-text-primary)] underline-offset-2 hover:text-[var(--ae-text-primary)] hover:underline">
-                YouHaveTrouble&apos;s optimization guide
-              </a>{' '}
-              for detailed Paper/Spigot configuration recommendations.
-            </p>
-          </div>
-        </DocsCardContent>
-      </DocsCard>
-
-      {/* Monitoring */}
-      <DocsCard className="border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">
-        <DocsCardHeader>
-          <div className="flex items-center gap-2">
-            <Gauge strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            <DocsCardTitle className="text-[var(--ae-text-primary)]">Performance Monitoring</DocsCardTitle>
-          </div>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <p className="text-[var(--ae-text-secondary)]">
-            Monitor key metrics to identify bottlenecks and track improvements.
-          </p>
-
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <span className="font-medium text-[var(--ae-text-primary)]">TPS (Ticks Per Second)</span>
-              <p className="text-sm text-[var(--ae-text-secondary)]">Target: 20.0 (any drop indicates lag)</p>
-            </div>
-            <div className="p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <span className="font-medium text-[var(--ae-text-primary)]">MSPT (Milliseconds Per Tick)</span>
-              <p className="text-sm text-[var(--ae-text-secondary)]">Target: &lt;50ms (20 TPS = 50ms/tick)</p>
-            </div>
-            <div className="p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <span className="font-medium text-[var(--ae-text-primary)]">Memory Usage</span>
-              <p className="text-sm text-[var(--ae-text-secondary)]">70-80% is healthy (too low = wasted)</p>
-            </div>
-            <div className="p-3 rounded-lg bg-[var(--ae-bg-elevated)] border border-[var(--ae-border-subtle)]">
-              <span className="font-medium text-[var(--ae-text-primary)]">CPU Usage</span>
-              <p className="text-sm text-[var(--ae-text-secondary)]">Per-server core usage (MC is single-threaded)</p>
-            </div>
-          </div>
-
-                      <DocsCode lang="text" code={`/tps                    # Check TPS (Paper/Spigot)
-/mspt                   # Check MSPT (Paper)
-/timings on             # Start profiling
-/timings report         # Generate timing report`} />
         </DocsCardContent>
       </DocsCard>
     </div>
