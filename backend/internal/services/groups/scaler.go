@@ -920,7 +920,7 @@ func (a *AutoScaler) handleCapacityDrain(ctx context.Context, group db.ListServe
 		return
 	}
 	for _, srv := range groupManaged {
-		if srv.CurrentPlayers == 0 && livestatus.IsServerLiveStopped(srv.ID, srv.NodeID, string(srv.Status), runtimeMap) {
+		if livestatus.IsServerLiveStopped(srv.ID, srv.NodeID, string(srv.Status), runtimeMap) {
 			_ = a.svc.servers.Delete(ctx, srv.ID, true)
 			a.svc.publishUpdated(ctx, group.ID)
 			return
@@ -940,7 +940,7 @@ func (a *AutoScaler) handleCapacityDrain(ctx context.Context, group db.ListServe
 	}
 	occupied := make([]db.ListGroupServersForScalerRow, 0)
 	for _, srv := range groupManaged {
-		if srv.CurrentPlayers > 0 {
+		if srv.CurrentPlayers > 0 && !livestatus.IsServerLiveStopped(srv.ID, srv.NodeID, string(srv.Status), runtimeMap) {
 			occupied = append(occupied, srv)
 		}
 	}

@@ -69,7 +69,7 @@ func (e routeNodeDrainEvacuator) SurgeReplacementForGroupServer(ctx context.Cont
 		}
 		return errors.New("no eligible healthy node available for replacement surge")
 	}
-	name := fmt.Sprintf("%s-%s-drain", row.Name, strconv.FormatInt(time.Now().UnixMilli(), 36))
+	name := fmt.Sprintf("%s-%s", row.Name, strconv.FormatInt(time.Now().UnixMilli(), 36))
 	if _, svcErr := e.d.Groups.CreateGroupManagedServer(ctx, db.ListServerGroupsForScalerRow(row), name, targetNodeID); svcErr != nil {
 		return errors.New(svcErr.Message)
 	}

@@ -425,6 +425,30 @@ func (d *Deps) RegisterServers(r chi.Router) {
 			respond.Success(w, mapped)
 		})
 
+		// POST /api/servers/{id}/release
+		r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.update")).Post("/{id}/release", func(w http.ResponseWriter, r *http.Request) {
+			id := chi.URLParam(r, "id")
+			existing, err := d.q().GetServerByID(r.Context(), id)
+			if err != nil {
+				respond.NotFound(w, "Server")
+				return
+			}
+			if !ensureServerAccess(w, r, access, id, serverssvc.AccessOwner) {
+				return
+			}
+			if existing.ManagementType != db.ServerManagementTypeGROUP {
+				respond.Error(w, http.StatusBadRequest, "NOT_GROUP_MANAGED", "Server is not managed by a group")
+				return
+			}
+			updated, err := d.q().ReleaseServerFromGroup(r.Context(), id)
+			if err != nil {
+				respond.Error(w, http.StatusInternalServerError, "RELEASE_ERROR", "Failed to release server from group")
+				return
+			}
+			serversAudit(r, "release", id, map[string]any{"serverName": existing.Name, "previousGroupId": existing.GroupID})
+			respond.Success(w, mapServerResponse(updated, nil, d.Nodes.Manager()))
+		})
+
 		// DELETE /api/servers/{id}
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.delete")).Delete("/{id}", func(w http.ResponseWriter, r *http.Request) {
 			id := chi.URLParam(r, "id")

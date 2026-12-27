@@ -97,8 +97,15 @@ UPDATE servers SET status = 'STARTING', last_error = NULL WHERE id = $1;
 UPDATE servers SET
   status = sqlc.arg('status')::server_status,
   stopped_at = $2,
+  current_players = 0,
   last_error = COALESCE(sqlc.narg('last_error'), last_error)
 WHERE id = $1;
+
+-- name: ReleaseServerFromGroup :one
+UPDATE servers
+SET group_id = NULL, management_type = 'STANDALONE'
+WHERE id = $1 AND management_type = 'GROUP'
+RETURNING *;
 
 -- name: UpdateServerStatusOnly :exec
 UPDATE servers SET status = sqlc.arg('status')::server_status WHERE id = $1;

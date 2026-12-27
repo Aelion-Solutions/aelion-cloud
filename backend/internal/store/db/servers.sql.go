@@ -856,6 +856,70 @@ func (q *Queries) PersistPlayerCountIfChanged(ctx context.Context, arg PersistPl
 	return err
 }
 
+const releaseServerFromGroup = `-- name: ReleaseServerFromGroup :one
+UPDATE servers
+SET group_id = NULL, management_type = 'STANDALONE'
+WHERE id = $1 AND management_type = 'GROUP'
+RETURNING id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode, aero_enabled, aero_token_hash, aero_token_prefix, aero_panel_token, aero_control_token, aero_control_port, aero_config_hash, status, last_error, management_type, port, memory, disk, cores, max_players, current_players, owner_id, template_id, template_revision, java_path, jvm_args, server_args, environment, auto_start, auto_start_on_boot, restart_on_crash, max_restarts, snapshot_schedule_enabled, snapshot_schedule_interval_minutes, snapshot_schedule_include_worlds, snapshot_schedule_include_logs, snapshot_schedule_include_cache, snapshot_schedule_last_run_at, snapshot_offsite_enabled, snapshot_offsite_target, snapshot_offsite_config, started_at, stopped_at, last_boot_duration_ms, created_at, updated_at
+`
+
+func (q *Queries) ReleaseServerFromGroup(ctx context.Context, id string) (Server, error) {
+	row := q.db.QueryRow(ctx, releaseServerFromGroup, id)
+	var i Server
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.GroupID,
+		&i.NodeID,
+		&i.Software,
+		&i.Version,
+		&i.CustomJarUrl,
+		&i.ProxyMode,
+		&i.AeroEnabled,
+		&i.AeroTokenHash,
+		&i.AeroTokenPrefix,
+		&i.AeroPanelToken,
+		&i.AeroControlToken,
+		&i.AeroControlPort,
+		&i.AeroConfigHash,
+		&i.Status,
+		&i.LastError,
+		&i.ManagementType,
+		&i.Port,
+		&i.Memory,
+		&i.Disk,
+		&i.Cores,
+		&i.MaxPlayers,
+		&i.CurrentPlayers,
+		&i.OwnerID,
+		&i.TemplateID,
+		&i.TemplateRevision,
+		&i.JavaPath,
+		&i.JvmArgs,
+		&i.ServerArgs,
+		&i.Environment,
+		&i.AutoStart,
+		&i.AutoStartOnBoot,
+		&i.RestartOnCrash,
+		&i.MaxRestarts,
+		&i.SnapshotScheduleEnabled,
+		&i.SnapshotScheduleIntervalMinutes,
+		&i.SnapshotScheduleIncludeWorlds,
+		&i.SnapshotScheduleIncludeLogs,
+		&i.SnapshotScheduleIncludeCache,
+		&i.SnapshotScheduleLastRunAt,
+		&i.SnapshotOffsiteEnabled,
+		&i.SnapshotOffsiteTarget,
+		&i.SnapshotOffsiteConfig,
+		&i.StartedAt,
+		&i.StoppedAt,
+		&i.LastBootDurationMs,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const setServerErrorStatus = `-- name: SetServerErrorStatus :exec
 UPDATE servers SET status = 'ERROR', last_error = $2 WHERE id = $1
 `
@@ -1076,6 +1140,7 @@ const updateServerStatusTerminal = `-- name: UpdateServerStatusTerminal :exec
 UPDATE servers SET
   status = $3::server_status,
   stopped_at = $2,
+  current_players = 0,
   last_error = COALESCE($4, last_error)
 WHERE id = $1
 `

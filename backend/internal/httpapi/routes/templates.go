@@ -32,6 +32,8 @@ func handleTemplateServiceErr(w http.ResponseWriter, err *common.ServiceError) {
 	case "CONFLICT", "TEMPLATE_IN_USE":
 		respond.Conflict(w, err.Message)
 	case "NO_UPDATES", "NO_FILES", "INVALID_PATH", "INVALID_FILE", "FILE_NOT_FOUND",
+		"INVALID_NAME", "INVALID_SOFTWARE", "INVALID_CATEGORY", "INVALID_VERSION",
+		"INVALID_COMPATIBILITY", "INVALID_DEFAULT_CONFIG",
 		"NOT_EDITABLE", "FILE_TOO_LARGE", "CONTENT_TOO_LARGE", "SIZE_LIMIT",
 		"FILE_COUNT_LIMIT", "ZIP_BOMB_DETECTED", "EXTRACTION_TIMEOUT":
 		respond.Error(w, http.StatusBadRequest, err.Code, err.Message)
