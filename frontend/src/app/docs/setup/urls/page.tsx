@@ -40,8 +40,8 @@ const environments = [
   },
   {
     scenario: 'LAN / private network',
-    url: 'http://192.168.1.50:8080',
-    notes: 'Use the host LAN IP or internal DNS name. Cookie login allows HTTP on localhost and RFC 1918 private networks.',
+    url: 'https://panel.home.arpa',
+    notes: 'Use an internal DNS name or LAN address. Cookie login also allows HTTP on localhost and RFC 1918 private networks.',
   },
   {
     scenario: 'Production (HTTPS)',

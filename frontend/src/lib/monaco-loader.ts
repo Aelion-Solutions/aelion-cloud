@@ -53,11 +53,11 @@ function registerCustomMonacoLanguages(monaco: MonacoModule): void {
       tokenPostfix: '.properties',
       tokenizer: {
         root: [
-          [/^\s*[#!].*$/, 'comment'],
+          [/^[ \t]*[#!][^\r\n]*/, 'comment'],
           [/\{\{[A-Z0-9_]+\}\}/, 'variable'],
-          [/^([ \t]*)([^#!=:\s][^=:\n]*)([ \t]*[=:])/, ['', 'key', 'delimiter']],
+          [/^([ \t]*)([^#!=:\s][^=:\r\n \t]*)([ \t]*[=:])/, ['', 'key', 'delimiter']],
           [/\b(?:true|false)\b/i, 'keyword'],
-          [/-?\d+(?:\.\d+)?\b/, 'number'],
+          [/-?\d+(?:\.\d+)?/, 'number'],
           [/"/, 'string', '@doubleString'],
           [/'/, 'string', '@singleString'],
         ],
@@ -99,13 +99,13 @@ function registerCustomMonacoLanguages(monaco: MonacoModule): void {
       tokenPostfix: '.toml',
       tokenizer: {
         root: [
-          [/#.*$/, 'comment'],
-          [/^\s*\[\[[^\]]*\]\]/, 'metatag'],
-          [/^\s*\[[^\]]*\]/, 'metatag'],
+          [/#[^\r\n]*/, 'comment'],
+          [/^[ \t]*\[\[[^[\]\r\n]*\]\]/, 'metatag'],
+          [/^[ \t]*\[[^[\]\r\n]*\]/, 'metatag'],
           [/^([ \t]*)([A-Za-z0-9_.-]+)([ \t]*=)/, ['', 'key', 'delimiter']],
           [/\b(?:true|false)\b/, 'keyword'],
           [/\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)?\b/, 'number'],
-          [/-?\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?\b/, 'number'],
+          [/-?\d[\d_]*(?:\.[\d_]+)?/, 'number'],
           [/"/, 'string', '@doubleString'],
           [/'/, 'string', '@singleString'],
         ],
@@ -139,7 +139,7 @@ function registerCustomMonacoLanguages(monaco: MonacoModule): void {
           [/\b(?:WARN|WARNING)\b/, 'keyword'],
           [/\bINFO\b/, 'type'],
           [/\b(?:DEBUG|TRACE)\b/, 'comment'],
-          [/\[[^\]]+\]/, 'metatag'],
+          [/\[[^[\]\r\n]{1,64}\]/, 'metatag'],
         ],
       },
     })
