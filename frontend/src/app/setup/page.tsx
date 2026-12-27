@@ -620,7 +620,7 @@ export default function SetupPage() {
       </main>
 
       <footer className="border-t border-[var(--ae-border-subtle)] py-3 text-center">
-        <CopyrightFooter variant="minimal" showInfoButton />
+        <CopyrightFooter variant="minimal" showInfoButton showLogo={false} />
       </footer>
     </div>
   )

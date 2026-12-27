@@ -535,7 +535,7 @@ export function ConsoleTab({
         data-slot="console-toolbar"
         className="relative flex min-h-9 flex-wrap items-center justify-between gap-2 border-b border-[var(--ae-console-border)] bg-[var(--ae-bg-console-header)] px-3 py-1.5"
       >
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:min-w-[290px]">
           <div
             role="group"
             aria-label="Log level filter"
@@ -640,13 +640,15 @@ export function ConsoleTab({
             />
           </div>
 
-          <div className="hidden items-center gap-2 border-l border-[var(--ae-border-subtle)] pl-2 xl:flex">
+          <div className="hidden items-center gap-2 border-l border-[var(--ae-border-subtle)] pl-2 lg:flex">
             <SwitchControl
               aria-label="Dark console"
               checked={darkConsole}
               onCheckedChange={setDarkConsole}
             />
-            <span className="text-[0.75rem] text-[var(--ae-text-secondary)]">Dark console</span>
+            <span className="whitespace-nowrap text-[0.75rem] text-[var(--ae-text-secondary)]">
+              Dark console
+            </span>
           </div>
 
           <Divider orientation="vertical" className="hidden h-4 md:block" />
@@ -701,7 +703,7 @@ export function ConsoleTab({
               <Eraser size={14} strokeWidth={1.5} aria-hidden="true" />
             </ActionButton>
 
-            <div className="relative md:hidden">
+            <div className="relative lg:hidden">
               <ActionButton
                 type="button"
                 variant="secondary"
@@ -720,22 +722,24 @@ export function ConsoleTab({
                   aria-label="Console display options"
                   className="absolute right-0 top-full z-30 mt-1.5 flex w-48 flex-col gap-1.5 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-2 shadow-lg"
                 >
-                  <ToggleChip
-                    pressed={showTimestamps}
-                    label="Timestamps"
-                    onClick={() => setShowTimestamps((prev) => !prev)}
-                  />
-                  <ToggleChip
-                    pressed={wrapLines}
-                    label="Wrap"
-                    onClick={() => setWrapLines((prev) => !prev)}
-                  />
-                  <ToggleChip
-                    pressed={autoScroll.enabled}
-                    label={autoScroll.enabled ? 'Auto-scroll' : 'Manual'}
-                    onClick={() => autoScroll.onChange(!autoScroll.enabled)}
-                  />
-                  <div className="flex items-center justify-between border-t border-[var(--ae-border-subtle)] pt-1.5 text-[0.75rem] text-[var(--ae-text-secondary)]">
+                  <div className="flex flex-col gap-1.5 md:hidden">
+                    <ToggleChip
+                      pressed={showTimestamps}
+                      label="Timestamps"
+                      onClick={() => setShowTimestamps((prev) => !prev)}
+                    />
+                    <ToggleChip
+                      pressed={wrapLines}
+                      label="Wrap"
+                      onClick={() => setWrapLines((prev) => !prev)}
+                    />
+                    <ToggleChip
+                      pressed={autoScroll.enabled}
+                      label={autoScroll.enabled ? 'Auto-scroll' : 'Manual'}
+                      onClick={() => autoScroll.onChange(!autoScroll.enabled)}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between border-t border-[var(--ae-border-subtle)] pt-1.5 text-[0.75rem] text-[var(--ae-text-secondary)] md:border-t-0 md:pt-0">
                     <span>Dark console</span>
                     <SwitchControl
                       aria-label="Dark console"

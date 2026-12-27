@@ -1,66 +1,95 @@
 /* Aelion Vantage V2 — Hover-Expanding Sightline, Status-Line Rows, Console Instrument & Accessibility */
 
-/* Precision Horizontal Sightline: 14px x 2px rounded-full bar expanding via GPU scaleX(1.75) */
-.ae-sightline {
-  display: block;
-  width: 14px;
-  height: 2px;
-  border-radius: var(--ae-radius-full);
-  background-color: var(--ae-accent);
-  transform: scaleX(1);
-  transform-origin: center;
-  transition: transform var(--ae-duration-fast) var(--ae-ease), opacity var(--ae-duration-fast) var(--ae-ease);
-  pointer-events: none;
-  flex-shrink: 0;
-  will-change: transform;
-}
-
-.ae-sightline-host:hover .ae-sightline,
-.ae-sightline-host:focus-visible .ae-sightline {
-  transform: scaleX(1.75);
-}
-
-/* Generic Vertical Sightline */
-.ae-sightline-vertical {
-  display: block;
-  width: 2px;
-  height: 14px;
-  border-radius: var(--ae-radius-full);
-  background-color: var(--ae-accent);
-  transform: scaleY(1);
-  transform-origin: center;
-  transition: transform var(--ae-duration-fast) var(--ae-ease), opacity var(--ae-duration-fast) var(--ae-ease);
-  pointer-events: none;
-  flex-shrink: 0;
-  will-change: transform;
-}
-
-/* Semantic Inset Left Vertical Status-Line (replaces redundant status dots on server/rail rows)
- * Resting: 10px (1x) -> Hover/Focus: 15px (scaleY 1.5) -> Active/Selected: 18px (scaleY 1.8)
+/* Base Sightline & Status-Line geometry lives in @layer components so Tailwind v4
+ * @layer utilities (and explicit [data-tone] rules) always win the cascade cleanly.
  */
-.ae-status-line {
-  position: absolute;
-  left: 8px;
-  top: 50%;
-  width: 2px;
-  height: 10px;
-  border-radius: var(--ae-radius-full);
-  background-color: var(--ae-text-muted);
-  transform: translateY(-50%) scaleY(1);
-  transform-origin: center;
-  transition: transform var(--ae-duration-fast) var(--ae-ease);
-  pointer-events: none;
-  will-change: transform;
-}
+@layer components {
+  /* Precision Horizontal Sightline: 14px x 2px rounded-full bar expanding via GPU scaleX(1.75) */
+  .ae-sightline {
+    display: block;
+    width: 14px;
+    height: 2px;
+    border-radius: var(--ae-radius-full);
+    background-color: var(--ae-accent);
+    transform: scaleX(1);
+    transform-origin: center;
+    transition: transform var(--ae-duration-fast) var(--ae-ease), opacity var(--ae-duration-fast) var(--ae-ease);
+    pointer-events: none;
+    flex-shrink: 0;
+    will-change: transform;
+  }
 
-.ae-status-row:hover .ae-status-line,
-.ae-status-row:focus-visible .ae-status-line {
-  transform: translateY(-50%) scaleY(1.5);
-}
+  .ae-sightline-host:hover .ae-sightline,
+  .ae-sightline-host:focus-visible .ae-sightline {
+    transform: scaleX(1.75);
+  }
 
-.ae-status-row[data-active="true"] .ae-status-line,
-.ae-status-row[aria-current="page"] .ae-status-line {
-  transform: translateY(-50%) scaleY(1.8);
+  /* Generic Vertical Sightline */
+  .ae-sightline-vertical {
+    display: block;
+    width: 2px;
+    height: 14px;
+    border-radius: var(--ae-radius-full);
+    background-color: var(--ae-accent);
+    transform: scaleY(1);
+    transform-origin: center;
+    transition: transform var(--ae-duration-fast) var(--ae-ease), opacity var(--ae-duration-fast) var(--ae-ease);
+    pointer-events: none;
+    flex-shrink: 0;
+    will-change: transform;
+  }
+
+  /* Semantic Inset Left Vertical Status-Line (replaces redundant status dots on server/rail rows)
+   * Resting: 10px (1x) -> Hover/Focus: 15px (scaleY 1.5) -> Active/Selected: 18px (scaleY 1.8)
+   */
+  .ae-status-line {
+    position: absolute;
+    left: 8px;
+    top: 50%;
+    width: 2px;
+    height: 10px;
+    border-radius: var(--ae-radius-full);
+    background-color: var(--ae-text-muted);
+    transform: translateY(-50%) scaleY(1);
+    transform-origin: center;
+    transition: transform var(--ae-duration-fast) var(--ae-ease);
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  .ae-status-row:hover .ae-status-line,
+  .ae-status-row:focus-visible .ae-status-line {
+    transform: translateY(-50%) scaleY(1.5);
+  }
+
+  .ae-status-row[data-active="true"] .ae-status-line,
+  .ae-status-row[aria-current="page"] .ae-status-line {
+    transform: translateY(-50%) scaleY(1.8);
+  }
+
+  [data-slot="sightline"][data-tone="accent"] {
+    background-color: var(--ae-accent);
+  }
+
+  [data-slot="sightline"][data-tone="live"] {
+    background-color: var(--ae-status-live);
+  }
+
+  [data-slot="sightline"][data-tone="warn"] {
+    background-color: var(--ae-status-warn);
+  }
+
+  [data-slot="sightline"][data-tone="fault"] {
+    background-color: var(--ae-status-fault);
+  }
+
+  [data-slot="sightline"][data-tone="active"] {
+    background-color: var(--ae-status-active);
+  }
+
+  [data-slot="sightline"][data-tone="muted"] {
+    background-color: var(--ae-text-muted);
+  }
 }
 
 /* Live Console Instrument — Chalk Slate in Light, Obsidian in Dark, or Obsidian via [data-console-theme="dark"] */

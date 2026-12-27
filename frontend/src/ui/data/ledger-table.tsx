@@ -182,7 +182,6 @@ export function LedgerTable<T>({
               <div
                 key={key}
                 data-active={isSelected ? 'true' : undefined}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
                 className={cn(
                   'ae-status-row relative py-3 pl-6 pr-4',
                   isSelected ? 'bg-[var(--ae-bg-elevated)]' : undefined,
@@ -191,7 +190,23 @@ export function LedgerTable<T>({
                 {status ? (
                   <Sightline orientation="status-line" tone={status as SightlineTone} />
                 ) : null}
-                {renderMobileCard(row)}
+                {onRowClick ? (
+                  <button
+                    type="button"
+                    aria-label="Select row"
+                    onClick={() => onRowClick(row)}
+                    className="absolute inset-0 z-0 cursor-pointer rounded-none border-0 bg-transparent p-0"
+                  />
+                ) : null}
+                <div
+                  className={cn(
+                    onRowClick
+                      ? 'relative z-10 pointer-events-none [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_input]:pointer-events-auto'
+                      : undefined,
+                  )}
+                >
+                  {renderMobileCard(row)}
+                </div>
               </div>
             )
           }
@@ -200,7 +215,6 @@ export function LedgerTable<T>({
             <div
               key={key}
               data-active={isSelected ? 'true' : undefined}
-              onClick={onRowClick ? () => onRowClick(row) : undefined}
               className={cn(
                 'ae-status-row relative space-y-2 py-3 pl-6 pr-4',
                 isSelected ? 'bg-[var(--ae-bg-elevated)]' : undefined,
@@ -210,9 +224,19 @@ export function LedgerTable<T>({
                 <Sightline orientation="status-line" tone={status as SightlineTone} />
               ) : null}
               <div className="flex items-center justify-between gap-2">
-                <div className="font-medium text-[var(--ae-text-primary)]">
-                  {columns[0]?.render(row)}
-                </div>
+                {onRowClick ? (
+                  <button
+                    type="button"
+                    onClick={() => onRowClick(row)}
+                    className="cursor-pointer border-0 bg-transparent p-0 text-left font-medium text-[var(--ae-text-primary)] after:absolute after:inset-0 after:content-['']"
+                  >
+                    {columns[0]?.render(row)}
+                  </button>
+                ) : (
+                  <div className="font-medium text-[var(--ae-text-primary)]">
+                    {columns[0]?.render(row)}
+                  </div>
+                )}
                 {degradedLabel ? (
                   <span
                     className={cn(
@@ -225,7 +249,7 @@ export function LedgerTable<T>({
                   </span>
                 ) : null}
               </div>
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[0.8125rem]">
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[0.8125rem] [&_a]:relative [&_a]:z-10 [&_button]:relative [&_button]:z-10 [&_input]:relative [&_input]:z-10">
                 {columns.slice(1).map((col) => (
                   <div key={col.id} className="min-w-0">
                     <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">{col.header}</dt>

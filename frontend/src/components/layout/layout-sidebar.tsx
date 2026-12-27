@@ -193,7 +193,7 @@ export function LayoutSidebar({ children }: { children: React.ReactNode }) {
     <Link
       href="/dashboard"
       onClick={(event) => handleNavClick(event, '/dashboard')}
-      className="inline-flex items-center gap-2 text-[var(--ae-text-primary)]"
+      className="ae-hit-target inline-flex items-center justify-center gap-2 rounded-[var(--ae-radius-sm)] text-[var(--ae-text-primary)] lg:justify-start"
     >
       {logoUrl ? (
         <>

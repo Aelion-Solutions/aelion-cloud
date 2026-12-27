@@ -196,8 +196,54 @@
 
 /* Optional Obsidian Console override inside Light Mode via data-console-theme="dark" */
 [data-console-theme="dark"] {
+  /* Obsidian Console Surfaces & Controls */
+  --ae-bg-recessed: #0B0D11;
+  --ae-bg-canvas: #111318;
+  --ae-bg-surface: #181B22;
+  --ae-bg-elevated: #222630;
+  --ae-bg-hover: #1D212A;
+  --ae-bg-overlay: #1C1F27;
   --ae-bg-console: #0D0E12;
   --ae-bg-console-header: #13151B;
+
+  /* Ink — Obsidian */
+  --ae-text-primary: #EDEFF4;
+  --ae-text-secondary: #B0B7C5;
+  --ae-text-muted: #949CAE;
+  --ae-text-placeholder: #9098AA;
+
+  /* Borders — Obsidian */
+  --ae-border-subtle: rgba(237, 239, 244, 0.08);
+  --ae-border-control: #6D7588;
+  --ae-border-control-hover: #8C95A9;
+
+  /* Brand Accent & Semantic Status — Obsidian */
+  --ae-accent: #A98FFF;
+  --ae-accent-hover: #BEA9FF;
+  --ae-accent-fg: #111318;
+  --ae-accent-soft: #25203A;
+  --ae-accent-soft-fg: #C4B3FF;
+
+  --ae-status-live: #4CC38A;
+  --ae-status-live-soft: #152820;
+  --ae-status-live-soft-fg: #5FD19A;
+
+  --ae-status-warn: #E5A93B;
+  --ae-status-warn-soft: #2B2214;
+  --ae-status-warn-soft-fg: #F0BA54;
+
+  --ae-status-fault: #F26B70;
+  --ae-status-fault-btn: #B8252C;
+  --ae-status-fault-btn-hover: #CF2D35;
+  --ae-status-fault-btn-fg: #FFFFFF;
+  --ae-status-fault-soft: #2E181A;
+  --ae-status-fault-soft-fg: #F9868B;
+
+  --ae-status-active: #68AFFA;
+  --ae-status-active-soft: #162333;
+  --ae-status-active-soft-fg: #85C0FF;
+
+  /* Console Well & Primary Action — Obsidian */
   --ae-console-bg: #0D0E12;
   --ae-console-surface: #13151B;
   --ae-console-presence: #101217;
@@ -209,7 +255,6 @@
   --ae-console-warn: #ECB54C;
   --ae-console-err: #F67A7F;
   --ae-console-ok: #58CF96;
-  --ae-text-placeholder: #9098AA;
   --ae-action-primary-bg: #E4E7EE;
   --ae-action-primary-hover: #FFFFFF;
   --ae-action-primary-active: #CFD5E0;
@@ -290,8 +335,30 @@
 
   .dark,
   [data-console-theme="dark"] {
+    --ae-bg-recessed: #000000;
+    --ae-bg-canvas: #050608;
+    --ae-bg-surface: #0A0B0E;
+    --ae-bg-elevated: #16181F;
+    --ae-bg-hover: #16181F;
+    --ae-bg-overlay: #0A0B0E;
     --ae-bg-console: #000000;
     --ae-bg-console-header: #0A0B0E;
+    --ae-text-primary: #FFFFFF;
+    --ae-text-secondary: #D8DCE6;
+    --ae-text-muted: #B6BCCB;
+    --ae-text-placeholder: #B6BCCB;
+    --ae-border-subtle: #9299AA;
+    --ae-border-control: #9299AA;
+    --ae-border-control-hover: #FFFFFF;
+    --ae-action-primary-bg: #FFFFFF;
+    --ae-action-primary-hover: #E6E9EF;
+    --ae-action-primary-active: #CFD5E0;
+    --ae-action-primary-fg: #000000;
+    --ae-accent: #C4B3FF;
+    --ae-accent-hover: #DDD2FF;
+    --ae-accent-fg: #050608;
+    --ae-accent-soft: #2C244A;
+    --ae-accent-soft-fg: #D7CBFF;
     --ae-console-bg: #000000;
     --ae-console-surface: #0A0B0E;
     --ae-console-presence: #0A0B0E;

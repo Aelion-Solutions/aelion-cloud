@@ -304,7 +304,57 @@ describe('Aelion Vantage V2 token contract (WCAG 2.1, geometry, accessibility)',
       )
     }
 
-    expect(allAssertions.length).toBeGreaterThanOrEqual(190)
+    // Light Mode + [data-console-theme="dark"] toolbar controls & surfaces (WCAG AA/AAA)
+    const darkConsoleToolbarSurfaces = [
+      { name: 'console-header', hex: forceDarkConsoleTokens['--ae-bg-console-header'] },
+      { name: 'surface', hex: forceDarkConsoleTokens['--ae-bg-surface'] },
+      { name: 'recessed', hex: forceDarkConsoleTokens['--ae-bg-recessed'] },
+      { name: 'elevated', hex: forceDarkConsoleTokens['--ae-bg-elevated'] },
+    ]
+    for (const s of darkConsoleToolbarSurfaces) {
+      allAssertions.push(
+        {
+          label: `Force-Dark Console text-primary / ${s.name}`,
+          fg: forceDarkConsoleTokens['--ae-text-primary'],
+          bg: s.hex,
+          minRatio: 7.0,
+        },
+        {
+          label: `Force-Dark Console text-secondary / ${s.name}`,
+          fg: forceDarkConsoleTokens['--ae-text-secondary'],
+          bg: s.hex,
+          minRatio: 4.5,
+        },
+        {
+          label: `Force-Dark Console text-muted / ${s.name}`,
+          fg: forceDarkConsoleTokens['--ae-text-muted'],
+          bg: s.hex,
+          minRatio: 4.5,
+        },
+        {
+          label: `Force-Dark Console border-control / ${s.name}`,
+          fg: forceDarkConsoleTokens['--ae-border-control'],
+          bg: s.hex,
+          minRatio: 3.0,
+        },
+      )
+    }
+    allAssertions.push(
+      {
+        label: 'Force-Dark Console action-primary fg/bg',
+        fg: forceDarkConsoleTokens['--ae-action-primary-fg'],
+        bg: forceDarkConsoleTokens['--ae-action-primary-bg'],
+        minRatio: 7.0,
+      },
+      {
+        label: 'Force-Dark Console accent / console-header',
+        fg: forceDarkConsoleTokens['--ae-accent'],
+        bg: forceDarkConsoleTokens['--ae-bg-console-header'],
+        minRatio: 4.5,
+      },
+    )
+
+    expect(allAssertions.length).toBeGreaterThanOrEqual(200)
 
     const failures: string[] = []
     for (const item of allAssertions) {
@@ -399,5 +449,33 @@ describe('Aelion Vantage V2 token contract (WCAG 2.1, geometry, accessibility)',
 
     // Universal 2px offset focus-visible ring
     expect(vantageCss).toMatch(/:focus-visible\s*\{[\s\S]*outline:\s*var\(--ae-focus-width\)\s+solid\s+var\(--ae-accent\);[\s\S]*outline-offset:\s*var\(--ae-focus-offset\);/)
+  })
+
+  it('scopes .ae-status-line and .ae-sightline inside @layer components so Tailwind v4 utilities and semantic tones never get overridden', () => {
+    const componentsLayer = extractMatchingBlock(vantageCss, /@layer\s+components\s*\{/)
+    expect(componentsLayer).toContain('.ae-sightline')
+    expect(componentsLayer).toContain('.ae-sightline-vertical')
+    expect(componentsLayer).toContain('.ae-status-line')
+
+    // Verify all semantic data-tone rules exist inside @layer components
+    for (const [tone, token] of [
+      ['accent', '--ae-accent'],
+      ['live', '--ae-status-live'],
+      ['warn', '--ae-status-warn'],
+      ['fault', '--ae-status-fault'],
+      ['active', '--ae-status-active'],
+      ['muted', '--ae-text-muted'],
+    ] as const) {
+      expect(componentsLayer).toMatch(
+        new RegExp(
+          `\\[data-slot="sightline"\\]\\[data-tone="${tone}"\\]\\s*\\{[\\s\\S]*background-color:\\s*var\\(${token}\\);`,
+        ),
+      )
+    }
+
+    // Ensure NO unlayered .ae-status-line or .ae-sightline background-color declarations exist outside @layer components
+    const unlayeredCss = vantageCss.replace(componentsLayer, '')
+    expect(unlayeredCss).not.toMatch(/\.ae-status-line\s*\{[^}]*background-color\s*:/i)
+    expect(unlayeredCss).not.toMatch(/\.ae-sightline(?:-vertical)?\s*\{[^}]*background-color\s*:/i)
   })
 })

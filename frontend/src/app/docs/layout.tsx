@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { AelionLogo } from '@/components/aelion-logo'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { useMounted } from '@/hooks/use-mounted'
 import { useAuthStore } from '@/stores/auth'
 import { CREDITS_INFO } from '@/lib/constants'
 import { CopyrightFooter } from '@/components/copyright-footer'
@@ -171,6 +172,11 @@ const ICON_BY_HREF: Record<string, LucideIcon> = {
   '/docs/faq': HelpCircle,
 }
 
+function normalizeDocsPathname(pathname: string | null): string {
+  if (!pathname) return '/docs'
+  return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
+}
+
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false
@@ -324,10 +330,12 @@ function DocsSearchResults({
 }
 
 export default function DocsLayout({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname()
+  const rawPathname = usePathname()
+  const pathname = normalizeDocsPathname(rawPathname)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const searchInputRef = useRef<HTMLInputElement | null>(null)
+  const mounted = useMounted()
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
 
   const trimmedQuery = searchQuery.trim()
@@ -366,7 +374,7 @@ export default function DocsLayout({ children }: { children: React.ReactNode }) 
   }, [])
 
   const horizonItems = useMemo<HorizonNavItem[]>(() => {
-    const current = pathname ?? '/docs'
+    const current = pathname
     return [
       {
         id: 'overview',
@@ -441,7 +449,7 @@ export default function DocsLayout({ children }: { children: React.ReactNode }) 
   const brandNode = (
     <Link
       href="/docs"
-      className="inline-flex items-center gap-2 text-[var(--ae-text-primary)]"
+      className="ae-hit-target inline-flex items-center justify-center gap-2 rounded-[var(--ae-radius-sm)] text-[var(--ae-text-primary)] lg:justify-start"
     >
       <AelionLogo size="sm" variant="icon" />
       <span className="truncate text-[0.875rem] font-medium tracking-[-0.015em]">
@@ -450,8 +458,9 @@ export default function DocsLayout({ children }: { children: React.ReactNode }) 
     </Link>
   )
 
-  const backHref = isAuthenticated ? '/dashboard' : '/login'
-  const backLabel = isAuthenticated ? 'Dashboard' : 'Login'
+  const showDashboardBack = mounted && isAuthenticated
+  const backHref = showDashboardBack ? '/dashboard' : '/login'
+  const backLabel = showDashboardBack ? 'Dashboard' : 'Login'
 
   const mobileDrawer = drawerOpen ? (
     <div data-slot="docs-mobile-drawer" className="fixed inset-0 z-40 lg:hidden">

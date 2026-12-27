@@ -439,7 +439,7 @@ function LoginContent() {
 
       {/* Copyright Footer */}
       <footer className="border-t border-[var(--ae-border-subtle)] py-5 text-center">
-        <CopyrightFooter variant="minimal" showInfoButton />
+        <CopyrightFooter variant="minimal" showInfoButton showLogo={false} />
         <div className="mt-2 text-[0.75rem] text-[var(--ae-text-muted)]">
           <Link
             href="/docs"

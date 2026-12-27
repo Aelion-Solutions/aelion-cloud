@@ -29,7 +29,7 @@ export function DocsCardHeader({ className, ...props }: React.ComponentProps<'di
   )
 }
 
-export function DocsCardTitle({ className, ...props }: React.ComponentProps<'h2'>) {
+export function DocsCardTitle({ className, children, ...props }: React.ComponentProps<'h2'>) {
   return (
     <h2
       data-slot="docs-card-title"
@@ -38,7 +38,9 @@ export function DocsCardTitle({ className, ...props }: React.ComponentProps<'h2'
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+    </h2>
   )
 }
 
