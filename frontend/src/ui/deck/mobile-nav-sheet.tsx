@@ -29,6 +29,9 @@ export interface MobileNavSheetProps {
   sections: readonly MobileNavSheetSection[]
   onNavigate?: (event: React.MouseEvent<HTMLAnchorElement>, href: string) => void
   footer?: React.ReactNode
+  secondaryNavLabel?: string
+  closeOverlayLabel?: string
+  closeMenuLabel?: string
 }
 
 /**
@@ -44,6 +47,9 @@ export function MobileNavSheet({
   sections,
   onNavigate,
   footer,
+  secondaryNavLabel = 'Secondary navigation',
+  closeOverlayLabel = 'Close navigation menu',
+  closeMenuLabel = 'Close menu',
 }: MobileNavSheetProps) {
   React.useEffect(() => {
     if (!open) return
@@ -64,21 +70,21 @@ export function MobileNavSheet({
     <div data-slot="mobile-nav-sheet" className="fixed inset-0 z-40 lg:hidden">
       <button
         type="button"
-        aria-label="Close navigation menu"
+        aria-label={closeOverlayLabel}
         onClick={onClose}
         className="fixed inset-0 border-0 bg-black/50 p-0 cursor-default"
       />
 
       <aside
         id={id}
-        aria-label="Secondary navigation"
+        aria-label={secondaryNavLabel}
         className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col border-r border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] text-[var(--ae-text-primary)] shadow-xl"
       >
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--ae-border-subtle)] px-4">
           <div className="min-w-0 truncate text-[0.9375rem] font-medium">{title}</div>
           <button
             type="button"
-            aria-label="Close menu"
+            aria-label={closeMenuLabel}
             onClick={onClose}
             className="ae-hit-target inline-flex h-11 w-11 items-center justify-center rounded-[var(--ae-radius-sm)] text-[var(--ae-text-secondary)] hover:bg-[var(--ae-bg-elevated)] hover:text-[var(--ae-text-primary)]"
           >

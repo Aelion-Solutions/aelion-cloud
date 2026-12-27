@@ -29,6 +29,11 @@ export interface HorizonBarProps {
   mobileMenuControlsId?: string
   mobileMenuLabel?: string
   mobileActionsSlot?: React.ReactNode
+  primaryNavLabel?: string
+  searchLabel?: string
+  searchAriaLabel?: string
+  openSearchLabel?: string
+  adminLabel?: string
   className?: string
 }
 
@@ -57,6 +62,11 @@ export function HorizonBar({
   mobileMenuControlsId = 'ae-mobile-nav-sheet',
   mobileMenuLabel = 'Toggle navigation menu',
   mobileActionsSlot,
+  primaryNavLabel = 'Primary navigation',
+  searchLabel = 'Search',
+  searchAriaLabel = 'Search (Cmd+K)',
+  openSearchLabel = 'Open search',
+  adminLabel = 'Administration',
   className,
 }: HorizonBarProps) {
   const navRef = React.useRef<HTMLElement>(null)
@@ -162,7 +172,7 @@ export function HorizonBar({
           {items.length > 0 ? (
             <nav
               ref={navRef}
-              aria-label="Primary navigation"
+              aria-label={primaryNavLabel}
               data-pill-ready="false"
               className="group/nav relative inline-flex items-center gap-0.5 rounded-[var(--ae-radius-seg)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-[3px]"
             >
@@ -207,7 +217,7 @@ export function HorizonBar({
             <button
               type="button"
               onClick={onOpenCommand}
-              aria-label="Search (Cmd+K)"
+              aria-label={searchAriaLabel}
               className={cn(
                 'inline-flex h-8 w-[76px] items-center justify-between gap-1.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-surface)] px-2 text-[0.8125rem] text-[var(--ae-text-placeholder)] xl:w-[144px] xl:px-2.5',
                 'transition-[border-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
@@ -216,7 +226,7 @@ export function HorizonBar({
             >
               <span className="inline-flex items-center gap-1.5 min-w-0">
                 <Search size={14} strokeWidth={1.5} aria-hidden="true" className="shrink-0" />
-                <span className="hidden truncate xl:inline">Search</span>
+                <span className="hidden truncate xl:inline">{searchLabel}</span>
               </span>
               <Keycap>⌘K</Keycap>
             </button>
@@ -227,10 +237,10 @@ export function HorizonBar({
           {adminHref ? (
             <Link
               href={adminHref}
-              aria-label="Administration"
+              aria-label={adminLabel}
               aria-current={adminActive ? 'page' : undefined}
               onClick={(event) => onNavigate?.(event, adminHref)}
-              title="Administration"
+              title={adminLabel}
               className={cn(
                 'relative inline-flex h-8 w-8 items-center justify-center rounded-[var(--ae-radius-sm)] border',
                 'transition-[background-color,color,border-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
@@ -276,7 +286,7 @@ export function HorizonBar({
             <button
               type="button"
               onClick={onOpenCommand}
-              aria-label="Open search"
+              aria-label={openSearchLabel}
               className="ae-hit-target inline-flex h-11 w-11 items-center justify-center rounded-[var(--ae-radius-sm)] text-[var(--ae-text-secondary)] hover:bg-[var(--ae-bg-elevated)] hover:text-[var(--ae-text-primary)]"
             >
               <Search size={18} strokeWidth={1.5} aria-hidden="true" />

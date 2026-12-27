@@ -38,6 +38,7 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { createDebugHeaders } from '@/lib/debug-request-source'
+import { useT } from '@/lib/i18n'
 import { normalizeServersFromApi } from '@/lib/server-normalize'
 import { buildWorkloadHealthIssues } from '@/lib/workload-health'
 
@@ -128,6 +129,7 @@ interface HealthIssue {
 }
 
 export function SystemHealthIndicator() {
+  const t = useT()
   const user = useAuthStore((state) => state.user)
   const connectionStatus = useConnectionStore((state) => state.status)
   const dismissedForSession = useSecurityNoticeStore((state) => state.dismissedForSession)
@@ -246,8 +248,8 @@ export function SystemHealthIndicator() {
       result.push({
         id: 'offline',
         type: 'critical',
-        title: 'Server Offline',
-        description: 'Cannot connect to the API server',
+        title: t('vigil.serverOfflineTitle'),
+        description: t('vigil.serverOfflineDesc'),
         icon: WifiOff,
       })
     }
@@ -256,8 +258,8 @@ export function SystemHealthIndicator() {
       result.push({
         id: 'health-error',
         type: 'warning',
-        title: 'Health Check Failed',
-        description: 'Could not fetch system health status',
+        title: t('vigil.healthCheckFailedTitle'),
+        description: t('vigil.healthCheckFailedDesc'),
         icon: AlertTriangle,
       })
     }
@@ -294,8 +296,10 @@ export function SystemHealthIndicator() {
         result.push({
           id: 'public-ip',
           type: 'warning',
-          title: 'Public IP Detected',
-          description: `Server accessible via: ${publicIPs.map((ip) => ip.address).join(', ')}`,
+          title: t('vigil.publicIpTitle'),
+          description: t('vigil.publicIpDesc', {
+            ips: publicIPs.map((ip) => ip.address).join(', '),
+          }),
           icon: Shield,
           dismissible: true,
         })
@@ -312,6 +316,7 @@ export function SystemHealthIndicator() {
     canReadServers,
     canReadGroups,
     isPublicIpDismissed,
+    t,
   ])
 
   const fleetCounts = useMemo(() => {
@@ -351,8 +356,12 @@ export function SystemHealthIndicator() {
         totalNodes={fleetCounts.totalNodes}
         onlinePlayers={fleetCounts.onlinePlayers}
         status="live"
-        title="System Healthy"
-        aria-label="System Healthy"
+        nodesUnitLabel={t('vigil.nodesUnit')}
+        onlineUnitLabel={t('vigil.onlineUnit')}
+        alertSingularLabel={t('vigil.alertSingular')}
+        alertPluralLabel={t('vigil.alertPlural')}
+        title={t('vigil.systemHealthy')}
+        aria-label={t('vigil.systemHealthy')}
       />
     )
   }
@@ -360,8 +369,12 @@ export function SystemHealthIndicator() {
   const capsuleStatus = criticalCount > 0 ? 'fault' : 'warn'
   const capsuleTitle =
     criticalCount > 0
-      ? `${criticalCount} Critical Issue${criticalCount > 1 ? 's' : ''}`
-      : `${warningCount} Warning${warningCount > 1 ? 's' : ''}`
+      ? t(criticalCount > 1 ? 'vigil.criticalPlural' : 'vigil.criticalSingle', {
+          count: criticalCount,
+        })
+      : t(warningCount > 1 ? 'vigil.warningPlural' : 'vigil.warningSingle', {
+          count: warningCount,
+        })
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
@@ -372,6 +385,10 @@ export function SystemHealthIndicator() {
           onlinePlayers={fleetCounts.onlinePlayers}
           status={capsuleStatus}
           issueCount={totalIssues}
+          nodesUnitLabel={t('vigil.nodesUnit')}
+          onlineUnitLabel={t('vigil.onlineUnit')}
+          alertSingularLabel={t('vigil.alertSingular')}
+          alertPluralLabel={t('vigil.alertPlural')}
           title={capsuleTitle}
           aria-label={capsuleTitle}
         />
@@ -385,12 +402,18 @@ export function SystemHealthIndicator() {
         <div className="flex items-center justify-between border-b border-[var(--ae-border-subtle)] px-3.5 py-3">
           <div className="flex items-center gap-2">
             <Activity size={16} strokeWidth={1.5} className="text-[var(--ae-text-muted)]" aria-hidden="true" />
-            <span className="text-[0.875rem] font-medium">System Status</span>
+            <span className="text-[0.875rem] font-medium">{t('vigil.systemStatus')}</span>
           </div>
           <StatusMark
             tone={criticalCount > 0 ? 'fault' : warningCount > 0 ? 'warn' : 'live'}
             variant="tag"
-            label={criticalCount > 0 ? 'Critical' : warningCount > 0 ? 'Warning' : 'Healthy'}
+            label={
+              criticalCount > 0
+                ? t('vigil.statusCritical')
+                : warningCount > 0
+                  ? t('vigil.statusWarning')
+                  : t('vigil.statusHealthy')
+            }
           />
         </div>
 
@@ -421,7 +444,7 @@ export function SystemHealthIndicator() {
                         onClick={() => dismissPermanently()}
                         className="shrink-0 text-[0.75rem] font-medium text-[var(--ae-text-muted)] transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
                       >
-                        Ignore
+                        {t('vigil.ignore')}
                       </button>
                     ) : null}
                   </div>
@@ -465,13 +488,13 @@ export function SystemHealthIndicator() {
         <div className="space-y-1 p-2">
           <ActionButton variant="ghost" size="sm" asChild className="w-full justify-between">
             <Link href="/dashboard" onClick={() => setOpen(false)}>
-              <span>View Dashboard</span>
+              <span>{t('vigil.viewDashboard')}</span>
               <ChevronRight size={14} strokeWidth={1.5} aria-hidden="true" />
             </Link>
           </ActionButton>
           <ActionButton variant="ghost" size="sm" asChild className="w-full justify-between">
             <Link href="/admin" onClick={() => setOpen(false)}>
-              <span>Administration</span>
+              <span>{t('nav.administration')}</span>
               <ChevronRight size={14} strokeWidth={1.5} aria-hidden="true" />
             </Link>
           </ActionButton>

@@ -6,6 +6,7 @@ import { Moon, Sun, Monitor, Check } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { ActionButton } from '@/ui'
 import { useMounted } from '@/hooks'
+import { useT, type MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 export interface ThemeToggleProps {
@@ -13,22 +14,23 @@ export interface ThemeToggleProps {
   className?: string
 }
 
-const THEME_OPTIONS = [
-  { id: 'light', label: 'Light', icon: Sun },
-  { id: 'dark', label: 'Dark', icon: Moon },
-  { id: 'system', label: 'System', icon: Monitor },
+const THEME_OPTIONS: ReadonlyArray<{ id: 'light' | 'dark' | 'system'; labelKey: MessageKey; icon: typeof Sun }> = [
+  { id: 'light', labelKey: 'nav.theme.light', icon: Sun },
+  { id: 'dark', labelKey: 'nav.theme.dark', icon: Moon },
+  { id: 'system', labelKey: 'nav.theme.system', icon: Monitor },
 ] as const
 
 export function ThemeToggle({ variant = 'dropdown', className }: ThemeToggleProps = {}) {
   const { theme, setTheme } = useTheme()
   const mounted = useMounted()
+  const t = useT()
   const activeTheme = mounted ? (theme ?? 'system') : 'system'
 
   if (variant === 'segmented') {
     return (
       <div
         role="group"
-        aria-label="Appearance theme"
+        aria-label={t('nav.theme.groupLabel')}
         data-slot="theme-toggle-segmented"
         className={cn(
           'inline-flex w-full items-center gap-0.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-0.5',
@@ -45,15 +47,15 @@ export function ThemeToggle({ variant = 'dropdown', className }: ThemeToggleProp
               aria-pressed={active}
               onClick={() => setTheme(opt.id)}
               className={cn(
-                'flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[var(--ae-radius-xs)] px-2 text-[0.75rem] font-medium',
+                'flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[var(--ae-radius-xs)] px-2 text-[0.75rem] font-medium whitespace-nowrap',
                 'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
                 active
                   ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
                   : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
               )}
             >
-              <Icon size={13} strokeWidth={1.5} aria-hidden="true" />
-              <span>{opt.label}</span>
+              <Icon size={13} strokeWidth={1.5} aria-hidden="true" className="shrink-0" />
+              <span className="truncate">{t(opt.labelKey)}</span>
             </button>
           )
         })}
@@ -65,7 +67,7 @@ export function ThemeToggle({ variant = 'dropdown', className }: ThemeToggleProp
     return (
       <ActionButton variant="ghost" size="icon" disabled className={className}>
         <Sun size={16} strokeWidth={1.5} aria-hidden="true" />
-        <span className="sr-only">Toggle theme</span>
+        <span className="sr-only">{t('nav.theme.toggleLabel')}</span>
       </ActionButton>
     )
   }
@@ -86,7 +88,7 @@ export function ThemeToggle({ variant = 'dropdown', className }: ThemeToggleProp
             aria-hidden="true"
             className="absolute rotate-90 scale-0 transition-[transform,opacity] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] dark:rotate-0 dark:scale-100"
           />
-          <span className="sr-only">Toggle theme</span>
+          <span className="sr-only">{t('nav.theme.toggleLabel')}</span>
         </ActionButton>
       </DropdownMenuPrimitive.Trigger>
       <DropdownMenuPrimitive.Portal>
@@ -115,7 +117,7 @@ export function ThemeToggle({ variant = 'dropdown', className }: ThemeToggleProp
                     className="text-[var(--ae-text-secondary)]"
                     aria-hidden="true"
                   />
-                  <span>{opt.label}</span>
+                  <span>{t(opt.labelKey)}</span>
                 </span>
                 {active ? (
                   <Check

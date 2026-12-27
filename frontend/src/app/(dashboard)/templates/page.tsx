@@ -10,6 +10,7 @@ import { api, getApiErrorMessage } from '@/lib/api'
 import { formatRelativeTime } from '@/lib/format-date'
 import { formatError } from '@/lib/format-error'
 import { formatBytes, formatMemoryMiB } from '@/lib/format-memory'
+import { useI18n } from '@/lib/i18n'
 import { useJob } from '@/hooks/use-job'
 import { toast } from 'sonner'
 import {
@@ -136,6 +137,7 @@ function formatSoftwareLabel(value: string | number | undefined): string {
 }
 
 export default function TemplatesPage() {
+  const { intlLocale, t } = useI18n()
   const queryClient = useQueryClient()
   const [createOpen, setCreateOpen] = useState(false)
   const [editTemplate, setEditTemplate] = useState<EditableTemplate | null>(null)
@@ -212,13 +214,13 @@ export default function TemplatesPage() {
 
   const categoryOptions = useMemo(
     () => [
-      { value: 'all', label: `All categories (${templates?.length ?? 0})` },
+      { value: 'all', label: t('templates.allCategories', { count: templates?.length ?? 0 }) },
       ...TEMPLATE_CATEGORY_OPTIONS.map((category) => ({
         value: templateCategoryToJSON(category),
         label: getTemplateCategoryLabel(category),
       })),
     ],
-    [templates?.length],
+    [templates?.length, t],
   )
 
   const filteredTemplates = useMemo(() => {
@@ -260,11 +262,11 @@ export default function TemplatesPage() {
       const requestId = extractRequestId(error)
       return (
         <div className="space-y-4">
-          <PageBand title="Templates" className="pb-0" />
+          <PageBand title={t('templates.title')} className="pb-0" />
           <EmptyView
             icon={ShieldX}
-            title="Access denied"
-            description="You don't have permission to view server templates"
+            title={t('common.accessDenied')}
+            description={t('templates.forbiddenDesc')}
             action={requestId ? <Tag tone="mono">Ref {requestId}</Tag> : undefined}
           />
         </div>
@@ -273,10 +275,10 @@ export default function TemplatesPage() {
 
     return (
       <div className="space-y-4">
-        <PageBand title="Templates" className="pb-0" />
+        <PageBand title={t('templates.title')} className="pb-0" />
         <EmptyView
           icon={AlertCircle}
-          title="Failed to load templates"
+          title={t('templates.loadErrorTitle')}
           description={formatError(error, 'Unable to load templates')}
           action={
             <ActionButton
@@ -285,7 +287,7 @@ export default function TemplatesPage() {
               leadingIcon={<RefreshCw size={15} strokeWidth={1.5} />}
               onClick={() => void refetch()}
             >
-              Retry
+              {t('common.retry')}
             </ActionButton>
           }
         />
@@ -296,12 +298,14 @@ export default function TemplatesPage() {
   return (
     <div className="space-y-4">
       <PageBand
-        title="Templates"
+        title={t('templates.title')}
         className="pb-0"
         meta={
           templates ? (
             <Tag tone="mono">
-              {templates.length} {templates.length === 1 ? 'template' : 'templates'}
+              {t(templates.length === 1 ? 'templates.countSingular' : 'templates.countPlural', {
+                count: templates.length,
+              })}
             </Tag>
           ) : undefined
         }
@@ -309,7 +313,7 @@ export default function TemplatesPage() {
           <>
             <RefreshButton
               iconOnly
-              label="Refresh"
+              label={t('common.refresh')}
               onRefresh={() => refetch()}
               isRefreshing={isFetching}
             />
@@ -318,7 +322,7 @@ export default function TemplatesPage() {
               leadingIcon={<Plus size={15} strokeWidth={1.5} />}
               onClick={() => setCreateOpen(true)}
             >
-              Create template
+              {t('templates.create')}
             </ActionButton>
           </>
         }
@@ -335,19 +339,19 @@ export default function TemplatesPage() {
           <Field
             wrapperClassName="max-w-md flex-1"
             leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
-            placeholder="Filter templates"
-            aria-label="Filter templates"
+            placeholder={t('templates.filterPlaceholder')}
+            aria-label={t('templates.filterPlaceholder')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
           <div className="flex flex-wrap items-center gap-2">
             <SelectField
-              aria-label="Filter by category"
+              aria-label={t('templates.filterByCategory')}
               className="w-full sm:w-[196px]"
               value={categoryFilter}
               onValueChange={setCategoryFilter}
               options={categoryOptions}
-              placeholder={`All categories (${templates?.length ?? 0})`}
+              placeholder={t('templates.allCategories', { count: templates?.length ?? 0 })}
             />
             {hasFilters ? (
               <ActionButton
@@ -358,7 +362,7 @@ export default function TemplatesPage() {
                   setSearchQuery('')
                 }}
               >
-                Clear
+                {t('common.clear')}
               </ActionButton>
             ) : null}
           </div>
@@ -385,23 +389,23 @@ export default function TemplatesPage() {
       ) : !templates?.length ? (
         <EmptyView
           icon={FileCode}
-          title="No templates created"
-          description="Create a template to package server files and default settings"
+          title={t('templates.emptyTitle')}
+          description={t('templates.emptyDesc')}
           action={
             <ActionButton
               variant="primary"
               leadingIcon={<Plus size={15} strokeWidth={1.5} />}
               onClick={() => setCreateOpen(true)}
             >
-              Create your first template
+              {t('templates.createFirst')}
             </ActionButton>
           }
         />
       ) : !filteredTemplates.length ? (
         <EmptyView
           icon={Filter}
-          title="No templates found"
-          description="No templates match the selected filters"
+          title={t('templates.noMatchesTitle')}
+          description={t('templates.noMatchesDesc')}
           action={
             <ActionButton
               variant="secondary"
@@ -411,7 +415,7 @@ export default function TemplatesPage() {
                 setSearchQuery('')
               }}
             >
-              Clear filter
+              {t('common.clearFilter')}
             </ActionButton>
           }
         />
@@ -447,11 +451,18 @@ export default function TemplatesPage() {
                         <Tag tone="mono">rev {template.revision}</Tag>
                       ) : null}
                       {syncSummary.outdated > 0 ? (
-                        <Tag tone="warn">{syncSummary.outdated} outdated</Tag>
+                        <Tag tone="warn">
+                          {t('templates.outdated', { count: syncSummary.outdated })}
+                        </Tag>
                       ) : null}
                       {syncSummary.errors > 0 ? (
                         <Tag tone="fault">
-                          {syncSummary.errors} error{syncSummary.errors > 1 ? 's' : ''}
+                          {t(
+                            syncSummary.errors === 1
+                              ? 'templates.errorSingular'
+                              : 'templates.errorPlural',
+                            { count: syncSummary.errors },
+                          )}
                         </Tag>
                       ) : null}
                     </div>
@@ -477,7 +488,7 @@ export default function TemplatesPage() {
                             className={MENU_ITEM_CLASS}
                             onSelect={() => setEditTemplate(template)}
                           >
-                            <span>Edit</span>
+                            <span>{t('common.edit')}</span>
                           </DropdownMenuPrimitive.Item>
                           <DropdownMenuPrimitive.Item
                             className={MENU_ITEM_CLASS}
@@ -489,7 +500,7 @@ export default function TemplatesPage() {
                               className="text-[var(--ae-text-secondary)]"
                               aria-hidden="true"
                             />
-                            <span>Manage files</span>
+                            <span>{t('templates.action.manageFiles')}</span>
                           </DropdownMenuPrimitive.Item>
                           <DropdownMenuPrimitive.Item
                             className={MENU_ITEM_CLASS}
@@ -503,7 +514,9 @@ export default function TemplatesPage() {
                               aria-hidden="true"
                             />
                             <span>
-                              {syncingTemplate === template.id ? 'Syncing' : 'Sync to nodes'}
+                              {syncingTemplate === template.id
+                                ? t('templates.action.syncing')
+                                : t('templates.action.syncToNodes')}
                             </span>
                           </DropdownMenuPrimitive.Item>
                           <DropdownMenuPrimitive.Item
@@ -516,14 +529,14 @@ export default function TemplatesPage() {
                               className="text-[var(--ae-text-secondary)]"
                               aria-hidden="true"
                             />
-                            <span>Check Drift</span>
+                            <span>{t('templates.action.checkDrift')}</span>
                           </DropdownMenuPrimitive.Item>
                           <DropdownMenuPrimitive.Separator className="my-1 h-px bg-[var(--ae-border-subtle)]" />
                           <DropdownMenuPrimitive.Item
                             className={MENU_DANGER_CLASS}
                             onSelect={() => setDeleteTemplate(template)}
                           >
-                            <span>Delete</span>
+                            <span>{t('common.delete')}</span>
                           </DropdownMenuPrimitive.Item>
                         </DropdownMenuPrimitive.Content>
                       </DropdownMenuPrimitive.Portal>
@@ -540,15 +553,17 @@ export default function TemplatesPage() {
                 {isEmpty ? (
                   <InlineNotice
                     tone="fault"
-                    title="No files uploaded"
-                    description="Add files before deploying or rolling out"
+                    title={t('templates.noFilesTitle')}
+                    description={t('templates.noFilesDesc')}
                   />
                 ) : null}
 
                 {/* Tabular Metadata Strip */}
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-[0.8125rem] sm:grid-cols-3 lg:grid-cols-6">
                   <div className="min-w-0">
-                    <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">Software</dt>
+                    <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">
+                      {t('templates.col.software')}
+                    </dt>
                     <dd className="mt-0.5 truncate font-medium text-[var(--ae-text-primary)]">
                       {formatSoftwareLabel(template.serverSoftware || template.type)}{' '}
                       <span className="font-mono tabular-nums text-[var(--ae-text-secondary)]">
@@ -558,7 +573,9 @@ export default function TemplatesPage() {
                   </div>
 
                   <div className="min-w-0">
-                    <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">Category</dt>
+                    <dt className="text-[0.75rem] text-[var(--ae-text-muted)]">
+                      {t('templates.col.category')}
+                    </dt>
                     <dd className="mt-0.5 truncate text-[var(--ae-text-primary)]">
                       {getTemplateCategoryLabel(template.category || TemplateCategory.GAME)}
                     </dd>
@@ -567,10 +584,10 @@ export default function TemplatesPage() {
                   <div className="min-w-0">
                     <dt className="flex items-center gap-1 text-[0.75rem] text-[var(--ae-text-muted)]">
                       <Files size={12} strokeWidth={1.5} aria-hidden="true" />
-                      <span>Files</span>
+                      <span>{t('templates.col.files')}</span>
                     </dt>
                     <dd className="mt-0.5 font-mono tabular-nums text-[var(--ae-text-primary)]">
-                      {template.fileCount || 0} files
+                      {t('templates.filesCount', { count: template.fileCount || 0 })}
                       {Number(template.totalSize ?? 0) > 0 ? (
                         <span className="ml-1 text-[var(--ae-text-muted)]">
                           ({formatBytes(Number(template.totalSize))})
@@ -582,7 +599,7 @@ export default function TemplatesPage() {
                   <div className="min-w-0">
                     <dt className="flex items-center gap-1 text-[0.75rem] text-[var(--ae-text-muted)]">
                       <MemoryStick size={12} strokeWidth={1.5} aria-hidden="true" />
-                      <span>Memory</span>
+                      <span>{t('templates.col.memory')}</span>
                     </dt>
                     <dd className="mt-0.5 font-mono tabular-nums text-[var(--ae-text-primary)]">
                       {formatMemoryMiB(memoryMiB)}
@@ -592,17 +609,19 @@ export default function TemplatesPage() {
                   <div className="min-w-0">
                     <dt className="flex items-center gap-1 text-[0.75rem] text-[var(--ae-text-muted)]">
                       <Server size={12} strokeWidth={1.5} aria-hidden="true" />
-                      <span>Allowed nodes</span>
+                      <span>{t('templates.col.allowedNodes')}</span>
                     </dt>
                     <dd className="mt-0.5 font-mono tabular-nums text-[var(--ae-text-primary)]">
-                      {allowedNodeIds.length > 0 ? `${allowedNodeIds.length} allowed` : 'All nodes'}
+                      {allowedNodeIds.length > 0
+                        ? t('templates.allowedCount', { count: allowedNodeIds.length })
+                        : t('templates.allNodes')}
                     </dd>
                   </div>
 
                   <div className="min-w-0">
                     <dt className="flex items-center gap-1 text-[0.75rem] text-[var(--ae-text-muted)]">
                       <HardDrive size={12} strokeWidth={1.5} aria-hidden="true" />
-                      <span>Sync status</span>
+                      <span>{t('templates.col.syncStatus')}</span>
                     </dt>
                     <dd className="mt-0.5">
                       <VantageTooltip
@@ -621,8 +640,11 @@ export default function TemplatesPage() {
                           className="ae-row-action inline-flex items-center rounded-[var(--ae-radius-xs)] px-1.5 py-0.5 font-mono text-[0.75rem] tabular-nums"
                         >
                           {syncSummary.total > 0
-                            ? `${syncSummary.synced}/${syncSummary.total} nodes`
-                            : 'No nodes'}
+                            ? t('templates.syncedNodes', {
+                                synced: syncSummary.synced,
+                                total: syncSummary.total,
+                              })
+                            : t('templates.noNodes')}
                         </button>
                       </VantageTooltip>
                     </dd>
@@ -645,15 +667,25 @@ export default function TemplatesPage() {
 
                     <span className="inline-flex items-center gap-1 font-mono tabular-nums">
                       <Clock size={12} strokeWidth={1.5} aria-hidden="true" />
-                      <span>Updated {formatRelativeTime(normalizeUpdatedAt(template.updatedAt))}</span>
+                      <span>
+                        {t('templates.updated', {
+                          time: formatRelativeTime(normalizeUpdatedAt(template.updatedAt), {
+                            locale: intlLocale,
+                          }),
+                        })}
+                      </span>
                     </span>
 
                     {template.usageCount &&
                     template.usageCount.groups != null &&
                     template.usageCount.groups > 0 ? (
                       <span className="font-mono tabular-nums text-[var(--ae-text-secondary)]">
-                        Used by {template.usageCount.groups} group
-                        {template.usageCount.groups > 1 ? 's' : ''}
+                        {t(
+                          template.usageCount.groups === 1
+                            ? 'templates.usedByGroup'
+                            : 'templates.usedByGroups',
+                          { count: template.usageCount.groups },
+                        )}
                       </span>
                     ) : null}
                   </div>
@@ -666,7 +698,7 @@ export default function TemplatesPage() {
                       leadingIcon={<GitCompareArrows size={13} strokeWidth={1.5} />}
                       onClick={() => setSelectedTemplateForDrift(template)}
                     >
-                      Check Drift
+                      {t('templates.action.checkDrift')}
                     </ActionButton>
 
                     {needsSync ? (
@@ -678,7 +710,9 @@ export default function TemplatesPage() {
                         leadingIcon={<CloudUpload size={13} strokeWidth={1.5} />}
                         onClick={() => handleSync(template.id)}
                       >
-                        {syncingTemplate === template.id ? 'Syncing' : 'Sync now'}
+                        {syncingTemplate === template.id
+                          ? t('templates.action.syncing')
+                          : t('templates.action.syncNow')}
                       </ActionButton>
                     ) : null}
                   </div>

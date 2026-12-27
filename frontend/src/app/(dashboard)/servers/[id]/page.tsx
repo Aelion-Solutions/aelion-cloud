@@ -21,6 +21,7 @@ import { ConnectError } from '@connectrpc/connect'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
 import { formatMemoryMiB, formatMemoryRatio } from '@/lib/format-memory'
+import { useT, type MessageKey, type TranslateFn } from '@/lib/i18n'
 import { getIdempotencyKey } from '@/lib/idempotency'
 import { resolveDynamicRouteParam } from '@/lib/route-param'
 import {
@@ -158,8 +159,9 @@ function renderLifecycleControls(params: {
   displayRaw?: string
   pendingAction: string | null
   onAction: (action: string) => void
+  t: TranslateFn
 }) {
-  const { isGroupManaged, displayStatus, displayRaw, pendingAction, onAction } = params
+  const { isGroupManaged, displayStatus, displayRaw, pendingAction, onAction, t } = params
   const busy = pendingAction !== null
 
   if (isGroupManaged) {
@@ -172,7 +174,9 @@ function renderLifecycleControls(params: {
           leadingIcon={<RotateCcw size={14} strokeWidth={1.5} />}
           onClick={() => onAction('restart')}
         >
-          {pendingAction === 'restart' ? 'Restarting…' : 'Restart'}
+          {pendingAction === 'restart'
+            ? t('serverDetail.action.restarting')
+            : t('serverDetail.action.restart')}
         </ActionButton>
       )
     }
@@ -185,7 +189,9 @@ function renderLifecycleControls(params: {
           leadingIcon={<Play size={14} strokeWidth={1.5} />}
           onClick={() => onAction('start')}
         >
-          {pendingAction === 'start' ? 'Starting…' : 'Start'}
+          {pendingAction === 'start'
+            ? t('serverDetail.action.startingEllipsis')
+            : t('serverDetail.action.start')}
         </ActionButton>
       )
     }
@@ -196,7 +202,7 @@ function renderLifecycleControls(params: {
         size="sm"
         leadingIcon={<Lock size={14} strokeWidth={1.5} />}
       >
-        Managed
+        {t('serverDetail.action.managed')}
       </ActionButton>
     )
   }
@@ -214,7 +220,9 @@ function renderLifecycleControls(params: {
         leadingIcon={<Play size={14} strokeWidth={1.5} />}
         onClick={() => onAction('start')}
       >
-        {pendingAction === 'start' ? 'Starting' : 'Start'}
+        {pendingAction === 'start'
+          ? t('serverDetail.action.starting')
+          : t('serverDetail.action.start')}
       </ActionButton>
     )
   }
@@ -229,7 +237,9 @@ function renderLifecycleControls(params: {
           leadingIcon={<RotateCcw size={14} strokeWidth={1.5} />}
           onClick={() => onAction('restart')}
         >
-          {pendingAction === 'restart' ? 'Restarting…' : 'Restart'}
+          {pendingAction === 'restart'
+            ? t('serverDetail.action.restarting')
+            : t('serverDetail.action.restart')}
         </ActionButton>
         <ActionButton
           variant="secondary"
@@ -238,7 +248,9 @@ function renderLifecycleControls(params: {
           leadingIcon={<Square size={14} strokeWidth={1.5} />}
           onClick={() => onAction('stop')}
         >
-          {pendingAction === 'stop' ? 'Stopping…' : 'Stop'}
+          {pendingAction === 'stop'
+            ? t('serverDetail.action.stopping')
+            : t('serverDetail.action.stop')}
         </ActionButton>
       </>
     )
@@ -304,19 +316,20 @@ const SERVER_DETAIL_TABS = [
 
 type ServerDetailTabId = (typeof SERVER_DETAIL_TABS)[number]
 
-const TAB_LABELS: Record<ServerDetailTabId, string> = {
-  console: 'Console',
-  files: 'Files',
-  config: 'Config',
-  metrics: 'Metrics',
-  proxy: 'Proxy',
-  backups: 'Snapshots',
-  activity: 'Activity',
-  access: 'Access',
-  advanced: 'Advanced',
+const TAB_LABEL_KEYS: Record<ServerDetailTabId, MessageKey> = {
+  console: 'serverDetail.tab.console',
+  files: 'serverDetail.tab.files',
+  config: 'serverDetail.tab.config',
+  metrics: 'serverDetail.tab.metrics',
+  proxy: 'serverDetail.tab.proxy',
+  backups: 'serverDetail.tab.backups',
+  activity: 'serverDetail.tab.activity',
+  access: 'serverDetail.tab.access',
+  advanced: 'serverDetail.tab.advanced',
 }
 
 function ServerDetailContent() {
+  const t = useT()
   const queryClient = useQueryClient()
   const params = useParams()
   const pathname = usePathname()
@@ -602,7 +615,7 @@ function ServerDetailContent() {
     return (
       <EmptyView
         icon={AlertTriangle}
-        title="Failed to load server"
+        title={t('serverDetail.loadErrorTitle')}
         description={formatError(
           getApiErrorMessage(error, 'Unable to load server details'),
           'Unable to load server details',
@@ -615,10 +628,10 @@ function ServerDetailContent() {
               leadingIcon={<RefreshCw size={14} strokeWidth={1.5} />}
               onClick={() => void refetch()}
             >
-              Retry
+              {t('common.retry')}
             </ActionButton>
             <ActionButton variant="ghost" size="sm" asChild>
-              <Link href="/servers">Back to Servers</Link>
+              <Link href="/servers">{t('serverDetail.backToServers')}</Link>
             </ActionButton>
           </div>
         }
@@ -629,10 +642,10 @@ function ServerDetailContent() {
   if (!server) {
     return (
       <EmptyView
-        title="Server not found"
+        title={t('serverDetail.notFoundTitle')}
         action={
           <ActionButton variant="secondary" size="sm" asChild>
-            <Link href="/servers">Back to Servers</Link>
+            <Link href="/servers">{t('serverDetail.backToServers')}</Link>
           </ActionButton>
         }
       />
@@ -687,7 +700,7 @@ function ServerDetailContent() {
           tone="active"
           title={
             <span className="inline-flex flex-wrap items-center gap-2">
-              <span>Group-Managed Server</span>
+              <span>{t('serverDetail.groupManagedTitle')}</span>
               {server.group && (
                 <Tag tone="neutral">
                   <Layers size={12} strokeWidth={1.5} aria-hidden="true" />
@@ -726,7 +739,7 @@ function ServerDetailContent() {
             href="/servers"
             className="transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
           >
-            Servers
+            {t('nav.servers')}
           </Link>
           <ChevronRight size={12} strokeWidth={1.5} aria-hidden="true" />
           <span className="truncate font-medium text-[var(--ae-text-primary)]">
@@ -751,14 +764,14 @@ function ServerDetailContent() {
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[0.8125rem] text-[var(--ae-text-secondary)]">
               <span className="tabular-nums text-[var(--ae-text-primary)]">
                 {playerCount} / {server.maxPlayers || 20}{' '}
-                <span className="text-[var(--ae-text-muted)]">players</span>
+                <span className="text-[var(--ae-text-muted)]">{t('serverDetail.playersUnit')}</span>
               </span>
               <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
                 ·
               </span>
               <span className="tabular-nums text-[var(--ae-text-primary)]">
                 {memoryDisplay}{' '}
-                <span className="text-[var(--ae-text-muted)]">memory</span>
+                <span className="text-[var(--ae-text-muted)]">{t('serverDetail.memoryUnit')}</span>
               </span>
               {tpsValue && (
                 <>
@@ -785,7 +798,7 @@ function ServerDetailContent() {
               </span>
               <span className="inline-flex items-center gap-1 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-primary)]">
                 {connectionAddress}
-                <InlineCopyButton value={connectionAddress} label="Copy address" />
+                <InlineCopyButton value={connectionAddress} label={t('serverDetail.copyAddress')} />
               </span>
               {server.nodeId ? (
                 <>
@@ -826,7 +839,7 @@ function ServerDetailContent() {
                     ·
                   </span>
                   <span className="text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
-                    Up {formatDuration(liveStats.uptime)}
+                    {t('serverDetail.upPrefix', { duration: formatDuration(liveStats.uptime) })}
                   </span>
                 </>
               ) : null}
@@ -836,13 +849,14 @@ function ServerDetailContent() {
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
-            <RefreshButton iconOnly onRefresh={() => refetch()} />
+            <RefreshButton iconOnly label={t('common.refresh')} onRefresh={() => refetch()} />
             {renderLifecycleControls({
               isGroupManaged,
               displayStatus,
               displayRaw,
               pendingAction,
               onAction: (action) => void handleAction(action),
+              t,
             })}
             {displayStatus === ServerStatus.RUNNING && (
               <ActionButton
@@ -852,7 +866,7 @@ function ServerDetailContent() {
                 leadingIcon={<LogOut size={14} strokeWidth={1.5} />}
                 onClick={() => setGracefulDialogAction('restart')}
               >
-                Graceful drain
+                {t('serverDetail.action.gracefulDrain')}
               </ActionButton>
             )}
 
@@ -862,7 +876,7 @@ function ServerDetailContent() {
                   variant="secondary"
                   size="sm"
                   className="h-7 w-7 p-0"
-                  aria-label="More server actions"
+                  aria-label={t('serverDetail.action.moreActions')}
                 >
                   <MoreHorizontal size={15} strokeWidth={1.5} aria-hidden="true" />
                 </ActionButton>
@@ -879,7 +893,7 @@ function ServerDetailContent() {
                       onSelect={() => setEditOpen(true)}
                     >
                       <Pencil size={14} strokeWidth={1.5} aria-hidden="true" />
-                      Edit server
+                      {t('serverDetail.menu.edit')}
                     </DropdownMenuPrimitive.Item>
                   )}
                   {displayStatus === ServerStatus.RUNNING && (
@@ -892,7 +906,7 @@ function ServerDetailContent() {
                         onSelect={() => setGracefulDialogAction('restart')}
                       >
                         <LogOut size={14} strokeWidth={1.5} aria-hidden="true" />
-                        Graceful restart (drain)
+                        {t('serverDetail.menu.gracefulRestart')}
                       </DropdownMenuPrimitive.Item>
                       {!isGroupManaged && (
                         <DropdownMenuPrimitive.Item
@@ -900,7 +914,7 @@ function ServerDetailContent() {
                           onSelect={() => setGracefulDialogAction('stop')}
                         >
                           <LogOut size={14} strokeWidth={1.5} aria-hidden="true" />
-                          Graceful stop (drain)
+                          {t('serverDetail.menu.gracefulStop')}
                         </DropdownMenuPrimitive.Item>
                       )}
                     </>
@@ -919,7 +933,7 @@ function ServerDetailContent() {
                         onSelect={() => setKillConfirmOpen(true)}
                       >
                         <OctagonX size={14} strokeWidth={1.5} aria-hidden="true" />
-                        Force stop
+                        {t('serverDetail.menu.forceStop')}
                       </DropdownMenuPrimitive.Item>
                     </>
                   )}
@@ -931,7 +945,7 @@ function ServerDetailContent() {
                         onSelect={() => setDeleteOpen(true)}
                       >
                         <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
-                        Delete server
+                        {t('serverDetail.menu.delete')}
                       </DropdownMenuPrimitive.Item>
                     </>
                   )}
@@ -946,7 +960,7 @@ function ServerDetailContent() {
       <div className="space-y-4">
         <div
           role="tablist"
-          aria-label="Server sections"
+          aria-label={t('serverDetail.sectionsLabel')}
           className="flex items-center gap-5 overflow-x-auto border-b border-[var(--ae-border-subtle)]"
         >
           {visibleTabs.map((tabId) => {
@@ -966,7 +980,7 @@ function ServerDetailContent() {
                     : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
                 )}
               >
-                {TAB_LABELS[tabId]}
+                {t(TAB_LABEL_KEYS[tabId])}
                 <span className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center">
                   <Sightline orientation="horizontal" tone="accent" active={active} />
                 </span>
@@ -1116,12 +1130,12 @@ function ServerDetailContent() {
       <ConfirmModal
         open={killConfirmOpen}
         onOpenChange={setKillConfirmOpen}
-        title="Force stop server?"
-        description="This immediately terminates the server process without a graceful shutdown. Use only when stop is stuck"
-        confirmLabel="Force stop"
+        title={t('serverDetail.forceStopTitle')}
+        description={t('serverDetail.forceStopDesc')}
+        confirmLabel={t('serverDetail.menu.forceStop')}
         metadata={[
-          { label: 'Server', value: server.name },
-          { label: 'Players', value: `${playerCount}/${server.maxPlayers || 20}` },
+          { label: t('dashboard.servers.col.server'), value: server.name },
+          { label: t('dashboard.servers.col.players'), value: `${playerCount}/${server.maxPlayers || 20}` },
         ]}
         onConfirm={() => {
           setKillConfirmOpen(false)

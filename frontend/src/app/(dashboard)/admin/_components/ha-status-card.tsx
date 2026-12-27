@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { ArrowUpRight, ShieldCheck } from 'lucide-react'
 import { KeyValueRow, SkeletonBlock, Tag } from '@/ui'
+import { useT } from '@/lib/i18n'
 import type { SystemHaStatus } from '@/types/api-responses'
 import { AdminPanel, AdminPanelBody, AdminPanelHeader } from './admin-surface'
 
@@ -47,22 +48,23 @@ export function HighAvailabilityCard({
   isLoading = false,
   isBackendOffline = false,
 }: HighAvailabilityCardProps) {
+  const t = useT()
   const activeLocks = ha?.activeLocks ?? []
   const isRedisLocksEnabled = Boolean(ha?.enabled)
   const reportedReplicas = ha?.replicaCount ?? ha?.activeReplicas ?? 1
   const isMultiReplica = isRedisLocksEnabled && reportedReplicas > 1
 
   const badgeLabel = isMultiReplica
-    ? `${reportedReplicas} panel instances`
+    ? t('admin.ha.multiReplica', { count: reportedReplicas })
     : isRedisLocksEnabled
-      ? 'Redis locks active'
-      : 'Single instance'
+      ? t('admin.ha.redisActive')
+      : t('admin.ha.singleInstance')
 
   return (
     <AdminPanel muted={isBackendOffline}>
       <AdminPanelHeader
         icon={ShieldCheck}
-        title="Panel coordination"
+        title={t('admin.ha.title')}
         actions={!isLoading ? <Tag tone="neutral">{badgeLabel}</Tag> : null}
       />
 
@@ -75,15 +77,12 @@ export function HighAvailabilityCard({
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[0.8125rem] text-[var(--ae-text-secondary)]">
-              <p>
-                Prevents background jobs from running twice when multiple panel instances share
-                Redis.
-              </p>
+              <p>{t('admin.ha.description')}</p>
               <Link
                 href="/docs/observability"
                 className="inline-flex shrink-0 items-center gap-1 text-[0.75rem] font-medium text-[var(--ae-text-secondary)] transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
               >
-                <span>Learn more</span>
+                <span>{t('common.learnMore')}</span>
                 <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
               </Link>
             </div>
@@ -92,8 +91,13 @@ export function HighAvailabilityCard({
               <div className="space-y-2">
                 <p className="text-[0.8125rem] text-[var(--ae-text-muted)]">
                   {activeLocks.length > 0
-                    ? `${activeLocks.length} background ${activeLocks.length === 1 ? 'task' : 'tasks'} coordinated`
-                    : 'Standby — another panel instance is running background tasks'}
+                    ? t(
+                        activeLocks.length === 1
+                          ? 'admin.ha.tasksSingular'
+                          : 'admin.ha.tasksPlural',
+                        { count: activeLocks.length },
+                      )
+                    : t('admin.ha.standby')}
                 </p>
 
                 {activeLocks.length > 0 ? (
@@ -117,7 +121,7 @@ export function HighAvailabilityCard({
             {ha?.instanceId ? (
               <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 px-3">
                 <KeyValueRow
-                  label="Instance ID"
+                  label={t('admin.ha.instanceId')}
                   value={ha.instanceId}
                   mono
                   copyValue={ha.instanceId}

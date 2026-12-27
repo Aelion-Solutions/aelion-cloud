@@ -21,18 +21,13 @@ import {
 import { api } from '@/lib/api'
 import { formatChartAxisTime, type TelemetryRange } from '@/lib/format-date'
 import { formatBytes, formatBytesRatio } from '@/lib/format-memory'
+import { useI18n } from '@/lib/i18n'
 import type { FleetMetricsResponse, MetricsRange } from '@/types/api-responses'
 import { formatDeltaBaseline } from './dashboard-helpers'
 
 const FLEET_RANGES: readonly TelemetryRange[] = ['1h', '24h', '7d', '30d']
 
 type FleetMetricTab = 'players' | 'resources' | 'tick'
-
-const FLEET_TABS: readonly TelemetryMetricTab[] = [
-  { id: 'players', label: 'Players & servers' },
-  { id: 'resources', label: 'Memory & CPU' },
-  { id: 'tick', label: 'TPS & MSPT' },
-]
 
 interface FleetChartPoint {
   time: string
@@ -149,8 +144,18 @@ export interface FleetMetricsPanelProps {
 }
 
 export function FleetMetricsPanel({ enabled = true, className }: FleetMetricsPanelProps) {
+  const { intlLocale, t } = useI18n()
   const [range, setRange] = useState<MetricsRange>('24h')
   const [activeTab, setActiveTab] = useState<FleetMetricTab>('players')
+
+  const fleetTabs = useMemo<readonly TelemetryMetricTab[]>(
+    () => [
+      { id: 'players', label: t('dashboard.telemetry.tab.players') },
+      { id: 'resources', label: t('dashboard.telemetry.tab.resources') },
+      { id: 'tick', label: t('dashboard.telemetry.tab.tick') },
+    ],
+    [t],
+  )
 
   const fleetQuery = useQuery({
     queryKey: ['fleet-metrics', range],
@@ -180,7 +185,7 @@ export function FleetMetricsPanel({ enabled = true, className }: FleetMetricsPan
       const memPct =
         memCapBytes > 0 ? Math.min(100, Math.max(0, (memUsedBytes / memCapBytes) * 100)) : 0
       return {
-        time: formatChartAxisTime(pt.timestamp, range),
+        time: formatChartAxisTime(pt.timestamp, range, { locale: intlLocale }),
         totalPlayers: pt.totalPlayers ?? 0,
         runningServers: pt.runningServers ?? 0,
         avgCpuPercent: roundOneDecimal(pt.avgCpuPercent ?? 0),
@@ -199,7 +204,7 @@ export function FleetMetricsPanel({ enabled = true, className }: FleetMetricsPan
             : null,
       }
     })
-  }, [rawPoints, range])
+  }, [rawPoints, range, intlLocale])
 
   const hasEnoughSamples = chartData.length >= 2
   const hasTickData = useMemo(
@@ -287,19 +292,19 @@ export function FleetMetricsPanel({ enabled = true, className }: FleetMetricsPan
       return [
         {
           id: 'active-players',
-          label: 'Active players',
-          value: latest.totalPlayers.toLocaleString('en-US'),
+          label: t('dashboard.telemetry.activePlayers'),
+          value: latest.totalPlayers.toLocaleString(intlLocale),
           delta: formatDeltaBaseline(latest.totalPlayers, summary.avgPlayers, range),
         },
         {
           id: 'peak-players',
-          label: `${range} peak`,
-          value: summary.peakPlayers.toLocaleString('en-US'),
+          label: t('dashboard.telemetry.rangePeak', { range }),
+          value: summary.peakPlayers.toLocaleString(intlLocale),
         },
         {
           id: 'running-servers',
-          label: 'Running servers',
-          value: latest.runningServers.toLocaleString('en-US'),
+          label: t('dashboard.telemetry.runningServers'),
+          value: latest.runningServers.toLocaleString(intlLocale),
         },
       ]
     }
@@ -307,7 +312,7 @@ export function FleetMetricsPanel({ enabled = true, className }: FleetMetricsPan
       return [
         {
           id: 'memory',
-          label: 'Latest memory',
+          label: t('dashboard.telemetry.latestMemory'),
           value:
             latest.memoryCapacityBytes > 0
               ? `${formatBytesRatio(latest.memoryUsedBytes, latest.memoryCapacityBytes)} (${latest.memoryPercent.toFixed(1)}%)`
@@ -315,7 +320,7 @@ export function FleetMetricsPanel({ enabled = true, className }: FleetMetricsPan
         },
         {
           id: 'avg-cpu',
-          label: 'Latest avg CPU',
+          label: t('dashboard.telemetry.latestAvgCpu'),
           value: `${latest.avgCpuPercent.toFixed(1)}%`,
           delta: formatDeltaBaseline(latest.avgCpuPercent, summary.avgCpu, range),
         },
@@ -324,16 +329,16 @@ export function FleetMetricsPanel({ enabled = true, className }: FleetMetricsPan
     return [
       {
         id: 'avg-tps',
-        label: 'Latest avg TPS',
+        label: t('dashboard.telemetry.latestAvgTps'),
         value: latest.avgTps !== null ? latest.avgTps.toFixed(1) : '—',
       },
       {
         id: 'avg-mspt',
-        label: 'Latest avg MSPT',
+        label: t('dashboard.telemetry.latestAvgMspt'),
         value: latest.avgMspt !== null ? `${latest.avgMspt.toFixed(1)} ms` : '—',
       },
     ]
-  }, [activeTab, range, summary])
+  }, [activeTab, intlLocale, range, summary, t])
 
   const peakLabel = useMemo(() => {
     if (!summary) return undefined
@@ -366,22 +371,22 @@ export function FleetMetricsPanel({ enabled = true, className }: FleetMetricsPan
 
   const valueLabel =
     activeTab === 'players'
-      ? 'Players'
+      ? t('dashboard.telemetry.players')
       : activeTab === 'resources'
         ? hasCapacityData
-          ? 'Memory %'
-          : 'Memory (GiB)'
-        : 'Avg TPS'
+          ? t('dashboard.telemetry.memoryPct')
+          : t('dashboard.telemetry.memoryGib')
+        : t('dashboard.telemetry.avgTps')
 
   const emptyMessage =
     activeTab === 'tick' && hasEnoughSamples && !hasTickData
-      ? 'No fleet TPS or MSPT telemetry yet'
-      : `Not enough fleet metrics yet for the last ${range}`
+      ? t('dashboard.telemetry.emptyTick')
+      : t('dashboard.telemetry.emptyRange', { range })
 
   if (fleetQuery.isLoading) {
     return (
       <section
-        aria-label="Fleet telemetry"
+        aria-label={t('dashboard.telemetry.title')}
         data-slot="fleet-telemetry-loading"
         className="flex flex-col rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-5"
       >
@@ -396,11 +401,11 @@ export function FleetMetricsPanel({ enabled = true, className }: FleetMetricsPan
 
   return (
     <TelemetryStage
-      title="Fleet telemetry"
+      title={t('dashboard.telemetry.title')}
       ranges={FLEET_RANGES}
       activeRange={range}
       onRangeChange={setRange}
-      metrics={FLEET_TABS}
+      metrics={fleetTabs}
       activeMetric={activeTab}
       onMetricChange={(id) => setActiveTab(id as FleetMetricTab)}
       stats={stats}
@@ -413,14 +418,24 @@ export function FleetMetricsPanel({ enabled = true, className }: FleetMetricsPan
       renderChart={() => (
         <div>
           {activeTab === 'players' ? (
-            <SeriesLegend primaryLabel="Players" secondaryLabel="Running servers" />
+            <SeriesLegend
+              primaryLabel={t('dashboard.telemetry.players')}
+              secondaryLabel={t('dashboard.telemetry.runningServers')}
+            />
           ) : activeTab === 'resources' ? (
             <SeriesLegend
-              primaryLabel={hasCapacityData ? 'Memory %' : 'Memory (GiB)'}
-              secondaryLabel="Avg CPU %"
+              primaryLabel={
+                hasCapacityData
+                  ? t('dashboard.telemetry.memoryPct')
+                  : t('dashboard.telemetry.memoryGib')
+              }
+              secondaryLabel={t('dashboard.telemetry.avgCpuPct')}
             />
           ) : (
-            <SeriesLegend primaryLabel="Avg TPS" secondaryLabel="Avg MSPT (ms)" />
+            <SeriesLegend
+              primaryLabel={t('dashboard.telemetry.avgTps')}
+              secondaryLabel={t('dashboard.telemetry.avgMspt')}
+            />
           )}
 
           <ResponsiveContainer width="100%" height={220}>

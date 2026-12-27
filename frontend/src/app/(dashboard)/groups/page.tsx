@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import type { ApiResponse, RestServerGroup, Server as CloudServer } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
+import { useT } from '@/lib/i18n'
 import { normalizeServersFromApi, type NormalizedServer } from '@/lib/server-normalize'
 import {
   ActionButton,
@@ -54,6 +55,7 @@ import {
 } from './_components'
 
 export default function GroupsPage() {
+  const t = useT()
   const router = useRouter()
   const queryClient = useQueryClient()
   const [createOpen, setCreateOpen] = useState(false)
@@ -164,22 +166,22 @@ export default function GroupsPage() {
 
   const statusOptions = useMemo(
     () => [
-      { value: 'all', label: `All statuses (${filterCounts.total})` },
-      { value: 'active', label: `Active (${filterCounts.active})` },
-      { value: 'paused', label: `Paused (${filterCounts.paused})` },
-      { value: 'scaling', label: `Scaling (${filterCounts.scaling})` },
-      { value: 'error', label: `Error (${filterCounts.error})` },
+      { value: 'all', label: t('groups.status.all', { count: filterCounts.total }) },
+      { value: 'active', label: t('groups.status.active', { count: filterCounts.active }) },
+      { value: 'paused', label: t('groups.status.paused', { count: filterCounts.paused }) },
+      { value: 'scaling', label: t('groups.status.scaling', { count: filterCounts.scaling }) },
+      { value: 'error', label: t('groups.status.error', { count: filterCounts.error }) },
     ],
-    [filterCounts],
+    [filterCounts, t],
   )
 
   const modeOptions = useMemo(
     () => [
-      { value: 'all', label: 'All modes' },
-      { value: 'autoscaled', label: `Autoscaled (${filterCounts.autoscaled})` },
-      { value: 'static', label: `Manual (${filterCounts.static})` },
+      { value: 'all', label: t('groups.mode.all') },
+      { value: 'autoscaled', label: t('groups.mode.autoscaled', { count: filterCounts.autoscaled }) },
+      { value: 'static', label: t('groups.mode.manual', { count: filterCounts.static }) },
     ],
-    [filterCounts.autoscaled, filterCounts.static],
+    [filterCounts.autoscaled, filterCounts.static, t],
   )
 
   const filteredGroups = useMemo(() => {
@@ -335,11 +337,11 @@ export default function GroupsPage() {
       const requestId = extractErrorRequestId(error)
       return (
         <div className="space-y-4">
-          <PageBand title="Groups" className="pb-0" />
+          <PageBand title={t('groups.title')} className="pb-0" />
           <EmptyView
             icon={ShieldX}
-            title="Access denied"
-            description="You don't have permission to view server groups"
+            title={t('common.accessDenied')}
+            description={t('groups.forbiddenDesc')}
             action={
               requestId ? <Tag tone="mono">Ref {requestId}</Tag> : undefined
             }
@@ -350,10 +352,10 @@ export default function GroupsPage() {
 
     return (
       <div className="space-y-4">
-        <PageBand title="Groups" className="pb-0" />
+        <PageBand title={t('groups.title')} className="pb-0" />
         <EmptyView
           icon={AlertCircle}
-          title="Failed to load groups"
+          title={t('groups.loadErrorTitle')}
           description={formatError(error, 'Unable to load server groups')}
           action={
             <ActionButton
@@ -362,7 +364,7 @@ export default function GroupsPage() {
               leadingIcon={<RefreshCw size={15} strokeWidth={1.5} />}
               onClick={() => void refetch()}
             >
-              Retry
+              {t('common.retry')}
             </ActionButton>
           }
         />
@@ -373,12 +375,14 @@ export default function GroupsPage() {
   return (
     <div className="space-y-4">
       <PageBand
-        title="Groups"
+        title={t('groups.title')}
         className="pb-0"
         meta={
           groups ? (
             <Tag tone="mono">
-              {groups.length} {groups.length === 1 ? 'group' : 'groups'}
+              {t(groups.length === 1 ? 'groups.countSingular' : 'groups.countPlural', {
+                count: groups.length,
+              })}
             </Tag>
           ) : undefined
         }
@@ -386,7 +390,7 @@ export default function GroupsPage() {
           <>
             <RefreshButton
               iconOnly
-              label="Refresh"
+              label={t('common.refresh')}
               onRefresh={() => refetch()}
               isRefreshing={isFetching}
             />
@@ -396,10 +400,10 @@ export default function GroupsPage() {
                 leadingIcon={<Plus size={15} strokeWidth={1.5} />}
                 onClick={() => setCreateOpen(true)}
               >
-                Create group
+                {t('groups.create')}
               </ActionButton>
             ) : (
-              <VantageTooltip content="You don't have permission to create groups">
+              <VantageTooltip content={t('groups.noCreatePermission')}>
                 <span className="inline-flex cursor-not-allowed">
                   <ActionButton
                     variant="primary"
@@ -407,7 +411,7 @@ export default function GroupsPage() {
                     className="pointer-events-none"
                     leadingIcon={<Plus size={15} strokeWidth={1.5} />}
                   >
-                    Create group
+                    {t('groups.create')}
                   </ActionButton>
                 </span>
               </VantageTooltip>
@@ -440,33 +444,33 @@ export default function GroupsPage() {
               <Field
                 wrapperClassName="max-w-md flex-1"
                 leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
-                placeholder="Filter groups"
-                aria-label="Filter groups"
+                placeholder={t('groups.filterPlaceholder')}
+                aria-label={t('groups.filterPlaceholder')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
 
               <SelectField
-                aria-label="Filter by status"
+                aria-label={t('groups.filterByStatus')}
                 className="w-full sm:w-[168px]"
                 value={filterStatus}
                 onValueChange={(v) => setFilterStatus(v as GroupsStatusFilter)}
                 options={statusOptions}
-                placeholder={`All statuses (${filterCounts.total})`}
+                placeholder={t('groups.status.all', { count: filterCounts.total })}
               />
 
               <SelectField
-                aria-label="Filter by mode"
+                aria-label={t('groups.filterByMode')}
                 className="w-full sm:w-[160px]"
                 value={filterMode}
                 onValueChange={(v) => setFilterMode(v as GroupsModeFilter)}
                 options={modeOptions}
-                placeholder="All modes"
+                placeholder={t('groups.mode.all')}
               />
 
               {hasActiveFilters ? (
                 <ActionButton variant="ghost" size="sm" onClick={clearFilters}>
-                  Clear filters
+                  {t('common.clearFilters')}
                 </ActionButton>
               ) : null}
             </div>
@@ -474,13 +478,13 @@ export default function GroupsPage() {
             <div className="flex items-center justify-end gap-2">
               <div
                 role="group"
-                aria-label="View layout"
+                aria-label={t('common.viewLayout')}
                 className="inline-flex items-center gap-0.5 rounded-[var(--ae-radius-seg)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-1"
               >
-                <VantageTooltip content="Card grid">
+                <VantageTooltip content={t('common.cardGrid')}>
                   <button
                     type="button"
-                    aria-label="Grid view"
+                    aria-label={t('common.gridView')}
                     aria-pressed={viewMode === 'grid'}
                     onClick={() => setViewMode('grid')}
                     className={cn(
@@ -493,10 +497,10 @@ export default function GroupsPage() {
                     <LayoutGrid size={14} strokeWidth={1.5} aria-hidden="true" />
                   </button>
                 </VantageTooltip>
-                <VantageTooltip content="Compact ledger">
+                <VantageTooltip content={t('common.compactLedger')}>
                   <button
                     type="button"
-                    aria-label="List view"
+                    aria-label={t('common.listView')}
                     aria-pressed={viewMode === 'list'}
                     onClick={() => setViewMode('list')}
                     className={cn(
@@ -516,11 +520,11 @@ export default function GroupsPage() {
           {!groups?.length ? (
             <EmptyView
               icon={Layers}
-              title="No server groups created"
+              title={t('groups.emptyTitle')}
               description={
                 canCreate
-                  ? 'Create a group to manage server fleets and auto-scaling'
-                  : 'Contact an Administrator to create groups'
+                  ? t('groups.emptyDescCreate')
+                  : t('groups.emptyDescContact')
               }
               action={
                 <ActionButton
@@ -529,17 +533,17 @@ export default function GroupsPage() {
                   onClick={() => setCreateOpen(true)}
                   disabled={!canCreate}
                 >
-                  Create your first group
+                  {t('groups.createFirst')}
                 </ActionButton>
               }
             />
           ) : filteredGroups.length === 0 ? (
             <EmptyView
               icon={Search}
-              title="No groups match your filters"
+              title={t('groups.noMatchesTitle')}
               action={
                 <ActionButton variant="secondary" size="sm" onClick={clearFilters}>
-                  Clear filters
+                  {t('common.clearFilters')}
                 </ActionButton>
               }
             />

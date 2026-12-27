@@ -14,6 +14,7 @@ import { setupGlobalErrorHandler } from '@/lib/client-logger'
 import { ConnectionMonitor, ConnectionToast } from '@/components/connection-status'
 import { UnsavedChangesDialog } from '@/components/unsaved-changes-dialog'
 import { DevConsoleEasterEgg } from '@/components/dev-console-easter-egg'
+import { LocaleSync } from '@/components/language-switcher'
 
 interface AuthContextValue {
   isReady: boolean
@@ -136,6 +137,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             <BrandingStyles />
             <UnsavedChangesDialog />
             <DevConsoleEasterEgg />
+            <LocaleSync />
             {children}
             <InlineToast />
           </AuthProvider>
