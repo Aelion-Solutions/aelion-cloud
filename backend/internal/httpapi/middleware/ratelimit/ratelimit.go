@@ -6,6 +6,8 @@ package ratelimit
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -23,7 +25,13 @@ import (
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 )
 
-const failClosedRetryAfterSeconds int64 = 5
+const (
+	failClosedRetryAfterSeconds int64 = 5
+	defaultAPIWindowMS                = 60 * 1000
+	defaultAPIMaxRequests             = 100
+	defaultAeroMaxRequests            = 300
+	defaultDaemonMaxRequests          = 300
+)
 
 // fixedWindowScript atomically increments the key and ensures it has a TTL,
 // repairing any pre-existing key with missing expiration (PTTL < 0).
@@ -47,10 +55,12 @@ func mustParseLoopbackNets() []*net.IPNet {
 	return nets
 }
 
-// Options configures trusted proxy handling for client IP extraction.
+// Options configures trusted proxy handling and default API rate limits.
 type Options struct {
 	TrustProxy     bool
 	TrustedProxies []string
+	APIWindowMS    int
+	APIMaxRequests int
 }
 
 // KeyFunc derives the rate-limit identity for a request.
@@ -66,13 +76,16 @@ type Config struct {
 
 // Limiter evaluates fixed windows in Redis.
 type Limiter struct {
-	rdb         *redis.Client
-	log         *slog.Logger
-	trustProxy  bool
-	trustedNets []*net.IPNet
+	rdb            *redis.Client
+	log            *slog.Logger
+	trustProxy     bool
+	trustedNets    []*net.IPNet
+	apiWindowMS    int
+	apiMaxRequests int
 }
 
-// NewWithOptions creates a limiter with optional trusted-proxy IP extraction.
+// NewWithOptions creates a limiter with optional trusted-proxy IP extraction
+// and configured API rate-limit window/ceiling.
 // When TrustProxy is true and TrustedProxies is empty, only loopback proxies
 // are trusted to supply forwarded headers.
 func NewWithOptions(rdb *redis.Client, opts Options) *Limiter {
@@ -91,11 +104,21 @@ func NewWithOptions(rdb *redis.Client, opts Options) *Limiter {
 			trustedNets = defaultLoopbackTrustedNets
 		}
 	}
+	apiWindowMS := opts.APIWindowMS
+	if apiWindowMS <= 0 {
+		apiWindowMS = defaultAPIWindowMS
+	}
+	apiMaxRequests := opts.APIMaxRequests
+	if apiMaxRequests <= 0 {
+		apiMaxRequests = defaultAPIMaxRequests
+	}
 	return &Limiter{
-		rdb:         rdb,
-		log:         logger,
-		trustProxy:  opts.TrustProxy,
-		trustedNets: trustedNets,
+		rdb:            rdb,
+		log:            logger,
+		trustProxy:     opts.TrustProxy,
+		trustedNets:    trustedNets,
+		apiWindowMS:    apiWindowMS,
+		apiMaxRequests: apiMaxRequests,
 	}
 }
 
@@ -346,12 +369,66 @@ func (l *Limiter) Refresh() func(http.Handler) http.Handler {
 	})
 }
 
-// API: 100 requests / minute, keyed by ip[:userId].
+// AeroTokenKey derives the rate-limit identifier for an Aero Bearer token
+// using its SHA-256 hex digest so raw tokens are never stored in Redis or logs.
+func AeroTokenKey(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return "aero:token:" + hex.EncodeToString(sum[:])
+}
+
+func extractBearerToken(header string) string {
+	const prefix = "Bearer "
+	if len(header) <= len(prefix) || !strings.EqualFold(header[:len(prefix)], prefix) {
+		return ""
+	}
+	return strings.TrimSpace(header[len(prefix):])
+}
+
+func (l *Limiter) aeroKey(r *http.Request) string {
+	if token := extractBearerToken(r.Header.Get("Authorization")); token != "" {
+		return AeroTokenKey(token)
+	}
+	return "aero:ip:" + l.clientIP(r)
+}
+
+func (l *Limiter) daemonKey(r *http.Request) string {
+	return "daemon:ip:" + l.clientIP(r)
+}
+
+// API uses the configured RATE_LIMIT_MAX_REQUESTS / RATE_LIMIT_WINDOW_MS
+// (defaulting to 100 requests / minute), keyed by ip[:userId].
 func (l *Limiter) API() func(http.Handler) http.Handler {
 	return l.Handler(Config{
-		WindowMS:    60 * 1000,
-		MaxRequests: 100,
+		WindowMS:    l.apiWindowMS,
+		MaxRequests: l.apiMaxRequests,
 		Message:     "Too many API requests, please slow down",
+	})
+}
+
+// Aero scopes /api/aero/v1/* traffic per Bearer token SHA-256 hash with a
+// generous per-server/proxy bucket (at least 300 requests / window) so
+// multiple Minecraft JVMs sharing a node IP do not exhaust one shared IP
+// bucket. Unauthenticated requests fall back to an isolated per-IP bucket.
+func (l *Limiter) Aero() func(http.Handler) http.Handler {
+	maxRequests := max(defaultAeroMaxRequests, l.apiMaxRequests)
+	return l.Handler(Config{
+		WindowMS:    l.apiWindowMS,
+		MaxRequests: maxRequests,
+		Message:     "Too many Aero API requests, please slow down",
+		KeyFunc:     l.aeroKey,
+	})
+}
+
+// Daemon scopes daemon HTTP endpoints (such as /api/daemon/templates/*) in an
+// isolated per-IP namespace so daemon template transfers do not collide with
+// user API or Aero plugin buckets.
+func (l *Limiter) Daemon() func(http.Handler) http.Handler {
+	maxRequests := max(defaultDaemonMaxRequests, l.apiMaxRequests)
+	return l.Handler(Config{
+		WindowMS:    l.apiWindowMS,
+		MaxRequests: maxRequests,
+		Message:     "Too many daemon requests, please slow down",
+		KeyFunc:     l.daemonKey,
 	})
 }
 

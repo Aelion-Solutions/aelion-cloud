@@ -152,6 +152,9 @@ func aeroGetErrStatus(code string) int {
 // RegisterAeroV1 mounts /api/aero/v1 (routes/aero.ts's router).
 func (d *Deps) RegisterAeroV1(r chi.Router) {
 	r.Route("/aero/v1", func(r chi.Router) {
+		if d.RateLimit != nil && (d.Cfg == nil || d.Cfg.RateLimit.Enabled) {
+			r.Use(d.RateLimit.Aero())
+		}
 		r.Use(d.authenticateAeroServer)
 
 		// GET /api/aero/v1/health - any valid Aero server token.

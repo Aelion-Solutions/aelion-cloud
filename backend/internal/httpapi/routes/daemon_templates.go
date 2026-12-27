@@ -45,7 +45,7 @@ func (d *Deps) RegisterDaemonTemplates(r chi.Router, auth *daemonauth.Authentica
 	}
 	r.Route("/daemon/templates", func(r chi.Router) {
 		if d.RateLimit != nil {
-			r.Use(d.RateLimit.API())
+			r.Use(d.RateLimit.Daemon())
 		}
 		r.Use(auth.HTTPMiddleware)
 

@@ -110,6 +110,8 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	limiter := ratelimit.NewWithOptions(rdb, ratelimit.Options{
 		TrustProxy:     cfg.Server.TrustProxy,
 		TrustedProxies: cfg.Server.TrustedProxies,
+		APIWindowMS:    cfg.RateLimit.WindowMs,
+		APIMaxRequests: cfg.RateLimit.MaxRequests,
 	})
 
 	dataDir := opts.DataDir
@@ -390,9 +392,12 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	daemonAuthenticator := daemonauth.New(st, rdb, settingsSvc, eventsImpl)
 
 	deps.APIRoutes = append(deps.APIRoutes, func(r chi.Router) {
-		// Health probes and signed daemon template downloads bypass the user API rate limiter.
+		// Health probes, signed daemon template downloads, and Aero plugin
+		// endpoints bypass the shared user API rate limiter (daemon and Aero
+		// routes apply their own scoped limiters).
 		routeDeps.RegisterHealth(r)
 		routeDeps.RegisterDaemonTemplates(r, daemonAuthenticator)
+		routeDeps.RegisterAeroV1(r)
 
 		r.Group(func(r chi.Router) {
 			if cfg.RateLimit.Enabled {
@@ -421,7 +426,6 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 			routeDeps.RegisterSchedules(r)
 			routeDeps.RegisterSoftwareVersions(r)
 			routeDeps.RegisterClientHealth(r)
-			routeDeps.RegisterAeroV1(r)
 		})
 	})
 
