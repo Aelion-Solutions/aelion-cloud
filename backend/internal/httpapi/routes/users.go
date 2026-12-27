@@ -440,7 +440,13 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 			if len(body.Permissions) > 0 && !d.checkGrantable(w, r, body.Permissions) {
 				return
 			}
-			if !d.checkAssignableUserRole(w, r, users.UpdateInput{RoleID: body.RoleID, Role: body.Role}) {
+			roleCheck := users.UpdateInput{RoleID: body.RoleID, Role: body.Role}
+			if roleCheck.RoleID == "" && roleCheck.Role == "" {
+				if defRole, defErr := d.Roles.Default(r.Context()); defErr == nil && defRole != nil {
+					roleCheck.RoleID = defRole.ID
+				}
+			}
+			if !d.checkAssignableUserRole(w, r, roleCheck) {
 				return
 			}
 
@@ -546,37 +552,71 @@ func (d *Deps) decodeAPIKeyBody(w http.ResponseWriter, r *http.Request) (*apiKey
 	return &body, true
 }
 
-// grantablePermissions ports getGrantablePermissions.
+// grantablePermissions computes the caller's live effective grantable
+// permissions. For API keys, permissions are strictly bounded by the key's
+// explicit scopes intersected with the owner's live DB permissions. For JWT
+// sessions, permissions come from live DB role + live DB user permissions
+// (never stale JWT claims).
 func (d *Deps) grantablePermissions(r *http.Request) (map[string]struct{}, error) {
 	p := principal(r)
 	out := map[string]struct{}{}
 	if p == nil {
 		return out, nil
 	}
+
+	ctx := r.Context()
+	liveRoleID := p.RoleID
+	liveRoleSlug := p.Role
+	var dbUserPerms []string
+	if d.Store != nil && d.Store.Queries != nil && p.UserID != "" {
+		if u, uErr := d.q().GetUserWithRoleByID(ctx, p.UserID); uErr == nil {
+			if u.RoleID != nil && *u.RoleID != "" {
+				liveRoleID = *u.RoleID
+			}
+			if u.RoleSlug != nil && *u.RoleSlug != "" {
+				liveRoleSlug = *u.RoleSlug
+			}
+			dbUserPerms = common.StringsFromJSON(u.Permissions)
+		} else if !errors.Is(uErr, pgx.ErrNoRows) {
+			return nil, uErr
+		}
+	}
+
+	var rolePermissions []string
+	var err error
+	if liveRoleID != "" {
+		rolePermissions, err = d.Roles.PermissionsByID(ctx, liveRoleID)
+	}
+	if err == nil && len(rolePermissions) == 0 && liveRoleSlug != "" {
+		rolePermissions, err = d.Roles.PermissionsBySlug(ctx, liveRoleSlug)
+	}
+	if err != nil {
+		return nil, err
+	}
+	ownerEffective := auth.UnionPermissions(rolePermissions, dbUserPerms)
+	if liveRoleSlug == "admin" {
+		ownerEffective = auth.UnionPermissions(ownerEffective, []string{"*"})
+	}
+
 	if p.Method == auth.MethodAPIKey {
-		for _, perm := range p.Permissions {
+		for _, perm := range auth.IntersectPermissions(p.Permissions, ownerEffective) {
 			out[perm] = struct{}{}
 		}
 		return out, nil
 	}
 
-	var rolePermissions []string
-	var err error
-	if p.RoleID != "" {
-		rolePermissions, err = d.Roles.PermissionsByID(r.Context(), p.RoleID)
-	} else {
-		rolePermissions, err = d.Roles.PermissionsBySlug(r.Context(), p.Role)
-	}
-	if err != nil {
-		return nil, err
-	}
-	for _, perm := range rolePermissions {
-		out[perm] = struct{}{}
-	}
-	for _, perm := range p.Permissions {
+	for _, perm := range ownerEffective {
 		out[perm] = struct{}{}
 	}
 	return out, nil
+}
+
+func grantableSlice(grantable map[string]struct{}) []string {
+	out := make([]string, 0, len(grantable))
+	for perm := range grantable {
+		out = append(out, perm)
+	}
+	return out
 }
 
 // checkGrantable ports validateRequestedPermissions + the 400 response.
@@ -589,9 +629,10 @@ func (d *Deps) checkGrantable(w http.ResponseWriter, r *http.Request, requested 
 	if _, ok := grantable["*"]; ok {
 		return true
 	}
+	callerList := grantableSlice(grantable)
 	disallowed := []string{}
 	for _, perm := range requested {
-		if _, ok := grantable[perm]; !ok {
+		if !auth.HasPermission(callerList, perm) {
 			disallowed = append(disallowed, perm)
 		}
 	}
@@ -605,6 +646,10 @@ func (d *Deps) checkGrantable(w http.ResponseWriter, r *http.Request, requested 
 
 func (d *Deps) callerHierarchy(ctx context.Context, p *auth.Principal) int32 {
 	if p == nil {
+		return 0
+	}
+	// Never inherit the owner's role hierarchy for scoped API keys lacking '*'.
+	if p.Method == auth.MethodAPIKey && !auth.HasPermission(p.Permissions, "*") {
 		return 0
 	}
 	if p.RoleID != "" {
@@ -621,8 +666,27 @@ func (d *Deps) callerHierarchy(ctx context.Context, p *auth.Principal) int32 {
 	return 0
 }
 
+// checkAssignablePermissions ensures the caller's effective grantable
+// permissions are a superset of targetPermissions.
+func (d *Deps) checkAssignablePermissions(w http.ResponseWriter, r *http.Request, targetPermissions []string, forbiddenMsg string) bool {
+	grantable, err := d.grantablePermissions(r)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "AUTH_ERROR", "Authorization failed")
+		return false
+	}
+	if _, ok := grantable["*"]; ok {
+		return true
+	}
+	if !auth.PermissionsSubset(grantableSlice(grantable), targetPermissions) {
+		respond.Error(w, http.StatusForbidden, "FORBIDDEN", forbiddenMsg)
+		return false
+	}
+	return true
+}
+
 // checkAssignableUserRole prevents privilege escalation via roleId/role updates:
-// the actor must outrank the role being assigned. Callers with effective "*" pass.
+// the actor must outrank the role being assigned AND hold a superset of its
+// permissions. Callers with effective "*" pass.
 func (d *Deps) checkAssignableUserRole(w http.ResponseWriter, r *http.Request, input users.UpdateInput) bool {
 	if input.RoleID == "" && input.Role == "" {
 		return true
@@ -657,6 +721,10 @@ func (d *Deps) checkAssignableUserRole(w http.ResponseWriter, r *http.Request, i
 		respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Cannot assign a role at or above your own hierarchy")
 		return false
 	}
+	if !auth.PermissionsSubset(grantableSlice(grantable), target.Permissions) {
+		respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Cannot assign a role with permissions you do not hold")
+		return false
+	}
 	return true
 }
 
@@ -688,13 +756,20 @@ func (d *Deps) checkOutranksUser(w http.ResponseWriter, r *http.Request, targetU
 
 	actorHierarchy := d.callerHierarchy(r.Context(), p)
 	targetHierarchy := int32(0)
+	var targetRolePerms []string
 	if target.RoleID != nil {
 		if role, rerr := d.Roles.ByID(r.Context(), *target.RoleID); rerr == nil && role != nil {
 			targetHierarchy = role.Hierarchy
+			targetRolePerms = role.Permissions
 		}
 	}
 	if targetHierarchy >= actorHierarchy {
 		respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Cannot modify a user at or above your own hierarchy")
+		return false
+	}
+	targetEffective := auth.UnionPermissions(targetRolePerms, common.StringsFromJSON(target.Permissions))
+	if !auth.PermissionsSubset(grantableSlice(grantable), targetEffective) {
+		respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Cannot modify a user with permissions you do not hold")
 		return false
 	}
 	return true

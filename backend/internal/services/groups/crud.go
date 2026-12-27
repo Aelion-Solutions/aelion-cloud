@@ -3,6 +3,7 @@ package groups
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -145,6 +146,9 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Data, *common.Ser
 	}
 
 	if svcErr := s.topology.ValidateProxyServerID(ctx, in.ServerConfig["proxyServerId"]); svcErr != nil {
+		return Data{}, svcErr
+	}
+	if svcErr := s.authorizeProxyServerAccess(ctx, in.CreatorUserID, in.ServerConfig); svcErr != nil {
 		return Data{}, svcErr
 	}
 
@@ -505,6 +509,9 @@ func (s *Service) applyGroupMetadataUpdates(ctx context.Context, id string, in U
 		if svcErr := s.topology.ValidateProxyServerID(ctx, in.ServerConfig["proxyServerId"]); svcErr != nil {
 			return false, svcErr
 		}
+		if svcErr := s.authorizeProxyServerAccess(ctx, in.ActorUserID, in.ServerConfig); svcErr != nil {
+			return false, svcErr
+		}
 		params.ServerConfig = marshalServerConfig(in.ServerConfig)
 		hasUpdate = true
 	}
@@ -598,6 +605,32 @@ func (s *Service) ReleaseServers(ctx context.Context, id string) (int, *common.S
 		s.publisher.PublishServerUpdated(serverID)
 	}
 	return len(ids), nil
+}
+
+func (s *Service) authorizeProxyServerAccess(ctx context.Context, userID string, cfg ServerConfig) *common.ServiceError {
+	if userID == "" || s.access == nil || cfg == nil {
+		return nil
+	}
+	raw, ok := cfg["proxyServerId"]
+	if !ok || raw == nil {
+		return nil
+	}
+	proxyID, ok := raw.(string)
+	if !ok {
+		return nil
+	}
+	proxyID = strings.TrimSpace(proxyID)
+	if proxyID == "" {
+		return nil
+	}
+	allowed, err := s.access.CanAccessServer(ctx, userID, proxyID, servers.AccessOperator)
+	if err != nil {
+		return common.Err("Failed to verify proxy server access", "AUTH_ERROR")
+	}
+	if !allowed {
+		return common.Err("You do not have operator access to the specified proxy server", "FORBIDDEN")
+	}
+	return nil
 }
 
 // DataToRestGroup is an alias for API compatibility with TS groupDataToRestGroup.

@@ -327,25 +327,40 @@ func (s *Service) Revoke(ctx context.Context, id string) (map[string]any, *commo
 		return nil, common.Err("Failed to revoke node", "REVOKE_ERROR")
 	}
 
-	tx, err := s.st.Pool.Begin(ctx)
-	if err != nil {
-		s.log.Error("revoke error", "error", err)
-		return nil, common.Err("Failed to revoke node", "REVOKE_ERROR")
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	qtx := s.q.WithTx(tx)
+	if s.st != nil && s.st.Pool != nil {
+		tx, err := s.st.Pool.Begin(ctx)
+		if err != nil {
+			s.log.Error("revoke error", "error", err)
+			return nil, common.Err("Failed to revoke node", "REVOKE_ERROR")
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		qtx := s.q.WithTx(tx)
 
-	if err := qtx.RevokeNodeSecurity(ctx, id); err != nil {
-		s.log.Error("revoke error", "error", err)
-		return nil, common.Err("Failed to revoke node", "REVOKE_ERROR")
+		if err := qtx.RevokeNodeSecurity(ctx, id); err != nil {
+			s.log.Error("revoke error", "error", err)
+			return nil, common.Err("Failed to revoke node", "REVOKE_ERROR")
+		}
+		if err := qtx.UpdateNodeStatus(ctx, db.UpdateNodeStatusParams{ID: id, Status: nil}); err != nil {
+			s.log.Error("revoke error", "error", err)
+			return nil, common.Err("Failed to revoke node", "REVOKE_ERROR")
+		}
+		if err := tx.Commit(ctx); err != nil {
+			s.log.Error("revoke error", "error", err)
+			return nil, common.Err("Failed to revoke node", "REVOKE_ERROR")
+		}
+	} else {
+		if err := s.q.RevokeNodeSecurity(ctx, id); err != nil {
+			s.log.Error("revoke error", "error", err)
+			return nil, common.Err("Failed to revoke node", "REVOKE_ERROR")
+		}
+		if err := s.q.UpdateNodeStatus(ctx, db.UpdateNodeStatusParams{ID: id, Status: nil}); err != nil {
+			s.log.Error("revoke error", "error", err)
+			return nil, common.Err("Failed to revoke node", "REVOKE_ERROR")
+		}
 	}
-	if err := qtx.UpdateNodeStatus(ctx, db.UpdateNodeStatusParams{ID: id, Status: nil}); err != nil {
-		s.log.Error("revoke error", "error", err)
-		return nil, common.Err("Failed to revoke node", "REVOKE_ERROR")
-	}
-	if err := tx.Commit(ctx); err != nil {
-		s.log.Error("revoke error", "error", err)
-		return nil, common.Err("Failed to revoke node", "REVOKE_ERROR")
+
+	if s.manager != nil {
+		s.manager.RevokeConnection(id, "Node revoked")
 	}
 
 	s.log.Info(fmt.Sprintf("Node revoked: %s (%s)", node.Name, id))

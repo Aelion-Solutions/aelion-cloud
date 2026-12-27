@@ -197,6 +197,7 @@ type UpdateInput struct {
 	StaticTemplatePolicy *string
 	ClearCapacityDrain   bool
 	ResetHealCircuit     bool
+	ActorUserID          string
 }
 
 // RolloutStartResult mirrors GroupRolloutStartResult.

@@ -69,5 +69,6 @@ func AuthenticateAPIKey(ctx context.Context, q *db.Queries, rawHeader string) (*
 		RoleID:      roleID,
 		Permissions: permissions,
 		Method:      MethodAPIKey,
+		APIKeyID:    keyRecord.ID,
 	}, nil
 }

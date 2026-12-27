@@ -21,8 +21,8 @@ const (
 var (
 	customIDRE        = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 	githubRepoRE      = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	allowedEnvRE      = regexp.MustCompile(`^[A-Z][A-Z0-9_]*(?:_TOKEN|_PAT)$`)
-	allowedUserEnvRE  = regexp.MustCompile(`^[A-Z][A-Z0-9_]*(?:_USER|_USERNAME)$`)
+	allowedEnvRE      = regexp.MustCompile(`^(?:AELION_PLUGIN_SOURCE_|AELION_MAVEN_)[A-Z0-9_]+$`)
+	allowedUserEnvRE  = regexp.MustCompile(`^(?:AELION_PLUGIN_SOURCE_|AELION_MAVEN_)[A-Z0-9_]+$`)
 	mavenGroupIDRE    = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 	mavenArtifactIDRE = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 	mavenClassifierRE = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
@@ -214,10 +214,10 @@ func ValidateCustomSource(src CustomSource) error {
 		}
 	}
 	if envName := strings.TrimSpace(src.TokenEnv); envName != "" && !allowedEnvRE.MatchString(envName) {
-		return fmt.Errorf("tokenEnv %q must match *_TOKEN or *_PAT", envName)
+		return fmt.Errorf("tokenEnv %q must start with AELION_PLUGIN_SOURCE_ or AELION_MAVEN_", envName)
 	}
 	if envName := strings.TrimSpace(src.UsernameEnv); envName != "" && !allowedUserEnvRE.MatchString(envName) {
-		return fmt.Errorf("usernameEnv %q must match *_USER or *_USERNAME", envName)
+		return fmt.Errorf("usernameEnv %q must start with AELION_PLUGIN_SOURCE_ or AELION_MAVEN_", envName)
 	}
 	if src.Scope != nil {
 		if err := ValidatePluginScope(*src.Scope); err != nil {

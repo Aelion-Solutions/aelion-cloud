@@ -134,8 +134,10 @@ func TestRouterMountsAPIRoutesTrustProxyCORSAndRecoverer(t *testing.T) {
 		},
 	})
 
-	// Mounted handler receives forwarded IP when TrustProxy is enabled.
+	// Mounted handler receives forwarded IP from a loopback reverse proxy when
+	// TrustProxy is enabled without explicit TRUSTED_PROXIES.
 	req := httptest.NewRequest(http.MethodGet, "/rpc/ping", nil)
+	req.RemoteAddr = "127.0.0.1:43210"
 	forwarded := strings.Join([]string{"203", "0", "113", "42"}, ".")
 	req.Header.Set("X-Forwarded-For", forwarded)
 	rec := httptest.NewRecorder()

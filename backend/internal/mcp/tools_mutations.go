@@ -470,6 +470,21 @@ func (h *Handler) toolTransferAeroPlayer(ctx context.Context, p *auth.Principal,
 	if !ok {
 		return errRes
 	}
+	if h.deps.ServersAccess == nil {
+		return errorToolResult("server access service unavailable")
+	}
+	if targetServerID != "" {
+		allowed, err := h.deps.ServersAccess.CanAccessServer(ctx, p.UserID, targetServerID, servers.AccessOperator)
+		if err != nil || !allowed {
+			return errorToolResult("permission denied for destination server")
+		}
+	}
+	if targetGroupID != "" {
+		allowed, err := h.deps.ServersAccess.CanAccessGroup(ctx, p.UserID, targetGroupID, servers.AccessOperator)
+		if err != nil || !allowed {
+			return errorToolResult("permission denied for destination group")
+		}
+	}
 	res, svcErr := h.deps.Aero.TransferAeroPlayer(ctx, aero.AeroTransferPlayerInput{
 		ServerID:       srv.ID,
 		UUID:           playerUUID,

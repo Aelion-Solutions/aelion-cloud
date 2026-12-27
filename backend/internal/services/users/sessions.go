@@ -86,7 +86,7 @@ func (s *Service) signAccessTokenFor(ctx context.Context, user db.User, roleSlug
 	if user.RoleID != nil {
 		roleRef = *user.RoleID
 	}
-	permissions, err := s.roles.EffectivePermissions(ctx, roleRef, []string{})
+	permissions, err := s.roles.EffectivePermissions(ctx, roleRef, common.StringsFromJSON(user.Permissions))
 	if err != nil {
 		return "", err
 	}

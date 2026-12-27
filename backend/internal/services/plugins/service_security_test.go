@@ -125,3 +125,98 @@ func TestPluginRepoPinBodyLimitsAndNonPanickingPaths(t *testing.T) {
 		t.Fatalf("readLimitedBody exact limit: %q err=%v", string(got), err)
 	}
 }
+
+func TestCustomSourceEnvVarPrefixRestriction(t *testing.T) {
+	// Host secrets matching generic *_TOKEN / *_PAT / *_USER must be rejected.
+	blockedTokenEnvs := []string{
+		"GITHUB_TOKEN",
+		"AERO_GITHUB_TOKEN",
+		"SETUP_TOKEN",
+		"METRICS_TOKEN",
+		"FORGEJO_PAT",
+		"MAVEN_TOKEN",
+		"JWT_SECRET",
+	}
+	for _, envName := range blockedTokenEnvs {
+		err := ValidateCustomSource(CustomSource{
+			ID:            "custom-test",
+			Provider:      ProviderForgejo,
+			BaseURL:       "https://git.example.com",
+			Repo:          "org/repo",
+			TokenEnv:      envName,
+			AssetPrefixes: map[string]string{"PAPER": "p-"},
+		})
+		if err == nil {
+			t.Fatalf("ValidateCustomSource MUST reject host tokenEnv %q", envName)
+		}
+		if tok := ResolveCustomToken(CustomSource{TokenEnv: envName}, "", func(string) string { return "leaked-secret" }); tok != "" {
+			t.Fatalf("ResolveCustomToken MUST NOT read blocked env %q, got %q", envName, tok)
+		}
+	}
+
+	blockedUserEnvs := []string{
+		"POSTGRES_USER",
+		"SMTP_USER",
+		"MAVEN_USER",
+		"MAVEN_USERNAME",
+		"REPO_USER",
+	}
+	for _, envName := range blockedUserEnvs {
+		err := ValidateCustomSource(CustomSource{
+			ID:           "maven-test",
+			Provider:     ProviderMaven,
+			MavenRepoURL: "https://maven.example.com/private",
+			GroupID:      "com.example",
+			Artifacts:    map[string]string{"PAPER": "plug"},
+			UsernameEnv:  envName,
+		})
+		if err == nil {
+			t.Fatalf("ValidateCustomSource MUST reject host usernameEnv %q", envName)
+		}
+		if user := ResolveCustomUsername(CustomSource{UsernameEnv: envName}, func(string) string { return "leaked-user" }); user != "" {
+			t.Fatalf("ResolveCustomUsername MUST NOT read blocked env %q, got %q", envName, user)
+		}
+	}
+
+	// Dedicated AELION_PLUGIN_SOURCE_* and AELION_MAVEN_* prefixes are accepted.
+	for _, allowed := range []string{"AELION_PLUGIN_SOURCE_FORGEJO_PAT", "AELION_MAVEN_TOKEN"} {
+		if err := ValidateCustomSource(CustomSource{
+			ID:            "allowed-tok",
+			Provider:      ProviderForgejo,
+			BaseURL:       "https://git.example.com",
+			Repo:          "org/repo",
+			TokenEnv:      allowed,
+			AssetPrefixes: map[string]string{"PAPER": "p-"},
+		}); err != nil {
+			t.Fatalf("ValidateCustomSource should accept tokenEnv %q: %v", allowed, err)
+		}
+		if tok := ResolveCustomToken(CustomSource{TokenEnv: allowed}, "", func(k string) string {
+			if k == allowed {
+				return "ok-secret"
+			}
+			return ""
+		}); tok != "ok-secret" {
+			t.Fatalf("ResolveCustomToken(%q) = %q, want ok-secret", allowed, tok)
+		}
+	}
+	for _, allowed := range []string{"AELION_PLUGIN_SOURCE_USER", "AELION_MAVEN_USER"} {
+		if err := ValidateCustomSource(CustomSource{
+			ID:           "allowed-user",
+			Provider:     ProviderMaven,
+			MavenRepoURL: "https://maven.example.com/private",
+			GroupID:      "com.example",
+			Artifacts:    map[string]string{"PAPER": "plug"},
+			UsernameEnv:  allowed,
+		}); err != nil {
+			t.Fatalf("ValidateCustomSource should accept usernameEnv %q: %v", allowed, err)
+		}
+		if user := ResolveCustomUsername(CustomSource{UsernameEnv: allowed}, func(k string) string {
+			if k == allowed {
+				return "ok-user"
+			}
+			return ""
+		}); user != "ok-user" {
+			t.Fatalf("ResolveCustomUsername(%q) = %q, want ok-user", allowed, user)
+		}
+	}
+}

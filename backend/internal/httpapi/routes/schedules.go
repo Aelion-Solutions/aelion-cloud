@@ -8,9 +8,77 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
 	schedsvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/schedules"
+	serverssvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 )
+
+// authorizeScheduleOperation enforces action-specific operational RBAC
+// permissions AND per-server/per-group/fleet ACLs before creating, updating,
+// deleting, or manually triggering a scheduled task.
+func (d *Deps) authorizeScheduleOperation(w http.ResponseWriter, r *http.Request, targetType string, targetID *string, action string, payload map[string]any) bool {
+	p := principal(r)
+	if p == nil {
+		respond.Unauthorized(w, "")
+		return false
+	}
+
+	grantable, err := d.grantablePermissions(r)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "AUTH_ERROR", "Authorization failed")
+		return false
+	}
+	callerPerms := grantableSlice(grantable)
+	hasWildcard := auth.HasPermission(callerPerms, "*")
+
+	// 1. Require action-specific operational permission (not just settings.update).
+	normAction := schedsvc.ActionType(strings.ToLower(strings.TrimSpace(action)))
+	if reqPerm := schedsvc.RequiredActionPermission(normAction); reqPerm != "" && !hasWildcard {
+		if !auth.HasPermission(callerPerms, reqPerm) {
+			respond.Forbidden(w, "Insufficient permissions for scheduled action: "+reqPerm+" required")
+			return false
+		}
+	}
+
+	// 2. Enforce target ACLs (server, group, or fleet/tag).
+	normTarget := schedsvc.TargetType(strings.ToLower(strings.TrimSpace(targetType)))
+	tid := ""
+	if targetID != nil {
+		tid = strings.TrimSpace(*targetID)
+	}
+	switch normTarget {
+	case schedsvc.TargetServer:
+		if tid == "" {
+			return true // let service validation return 400
+		}
+		if !hasWildcard && !ensureServerAccess(w, r, d.ServersAccess, tid, serverssvc.AccessOperator) {
+			return false
+		}
+	case schedsvc.TargetGroup:
+		if tid == "" {
+			return true // let service validation return 400
+		}
+		if !hasWildcard && !ensureGroupAccess(w, r, d.ServersAccess, tid, serverssvc.AccessOperator) {
+			return false
+		}
+	case schedsvc.TargetFleet, schedsvc.TargetTag:
+		if !hasWildcard && !auth.HasPermission(callerPerms, "servers.access.all") {
+			respond.Forbidden(w, "Fleet and tag schedules require full administrative access")
+			return false
+		}
+	}
+
+	// 3. Validate destination group ACL if graceful_restart specifies transferGroupId.
+	if !hasWildcard && normAction == schedsvc.ActionGracefulRestart && payload != nil {
+		if rawGroup, ok := payload["transferGroupId"].(string); ok && strings.TrimSpace(rawGroup) != "" {
+			if !ensureGroupAccess(w, r, d.ServersAccess, strings.TrimSpace(rawGroup), serverssvc.AccessOperator) {
+				return false
+			}
+		}
+	}
+	return true
+}
 
 // RegisterSchedules mounts /api/schedules/*.
 func (d *Deps) RegisterSchedules(r chi.Router) {
@@ -44,6 +112,9 @@ func (d *Deps) RegisterSchedules(r chi.Router) {
 			if !decodeJSON(w, r, &in) {
 				return
 			}
+			if !d.authorizeScheduleOperation(w, r, in.TargetType, in.TargetID, in.Action, in.Payload) {
+				return
+			}
 			created, svcErr := svc.Create(r.Context(), in)
 			if svcErr != nil {
 				handleScheduleErr(w, svcErr.Code, svcErr.Message)
@@ -73,6 +144,33 @@ func (d *Deps) RegisterSchedules(r chi.Router) {
 				return
 			}
 			id := chi.URLParam(r, "id")
+			existing, getErr := svc.Get(r.Context(), id)
+			if getErr != nil {
+				handleScheduleErr(w, getErr.Code, getErr.Message)
+				return
+			}
+			if !d.authorizeScheduleOperation(w, r, existing.TargetType, existing.TargetID, existing.Action, existing.Payload) {
+				return
+			}
+			effTargetType := existing.TargetType
+			if in.TargetType != nil {
+				effTargetType = *in.TargetType
+			}
+			effTargetID := existing.TargetID
+			if in.HasTarget {
+				effTargetID = in.TargetID
+			}
+			effAction := existing.Action
+			if in.Action != nil {
+				effAction = *in.Action
+			}
+			effPayload := existing.Payload
+			if in.HasPayload {
+				effPayload = in.Payload
+			}
+			if !d.authorizeScheduleOperation(w, r, effTargetType, effTargetID, effAction, effPayload) {
+				return
+			}
 			updated, svcErr := svc.Update(r.Context(), id, in)
 			if svcErr != nil {
 				handleScheduleErr(w, svcErr.Code, svcErr.Message)
@@ -92,6 +190,14 @@ func (d *Deps) RegisterSchedules(r chi.Router) {
 		// DELETE /api/schedules/{id}
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("settings.update")).Delete("/{id}", func(w http.ResponseWriter, r *http.Request) {
 			id := chi.URLParam(r, "id")
+			existing, getErr := svc.Get(r.Context(), id)
+			if getErr != nil {
+				handleScheduleErr(w, getErr.Code, getErr.Message)
+				return
+			}
+			if !d.authorizeScheduleOperation(w, r, existing.TargetType, existing.TargetID, existing.Action, existing.Payload) {
+				return
+			}
 			if svcErr := svc.Delete(r.Context(), id); svcErr != nil {
 				handleScheduleErr(w, svcErr.Code, svcErr.Message)
 				return
@@ -103,6 +209,14 @@ func (d *Deps) RegisterSchedules(r chi.Router) {
 		// POST /api/schedules/{id}/run
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("settings.update")).Post("/{id}/run", func(w http.ResponseWriter, r *http.Request) {
 			id := chi.URLParam(r, "id")
+			existing, getErr := svc.Get(r.Context(), id)
+			if getErr != nil {
+				handleScheduleErr(w, getErr.Code, getErr.Message)
+				return
+			}
+			if !d.authorizeScheduleOperation(w, r, existing.TargetType, existing.TargetID, existing.Action, existing.Payload) {
+				return
+			}
 			triggeredBy := "manual"
 			if p := principal(r); p != nil && p.Username != "" {
 				triggeredBy = "manual:" + p.Username

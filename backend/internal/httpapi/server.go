@@ -5,6 +5,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net"
 	"net/http"
 	"runtime/debug"
@@ -53,8 +54,12 @@ func NewRouter(d *Deps) http.Handler {
 
 	trustedNets, err := config.ParseTrustedProxies(d.Config.Server.TrustedProxies)
 	if err != nil {
-		logger.Warn("Invalid TRUSTED_PROXIES configuration; ignoring proxy trust entries", "error", err)
+		logger.Warn("Invalid TRUSTED_PROXIES configuration; defaulting trusted proxy peers to loopback", "error", err)
 		trustedNets = nil
+	}
+	if d.Config.Server.TrustProxy && len(trustedNets) == 0 {
+		logger.Warn("TRUST_PROXY=true without explicit TRUSTED_PROXIES; defaulting trusted proxy peers to loopback (127.0.0.1/8, ::1/128)")
+		trustedNets = defaultLoopbackProxyNets()
 	}
 
 	if uiHandler, ok := d.UI.(*ui.Handler); ok {
@@ -67,24 +72,7 @@ func NewRouter(d *Deps) http.Handler {
 	r.Use(securityHeadersMiddleware(d.Config.Server.TrustProxy))
 	r.Use(requestLogger(logger))
 	r.Use(jsonRecoverer(logger))
-	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins: d.Config.CORS.Origins,
-		AllowedMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowedHeaders: []string{
-			"Accept", "Authorization", "Content-Type",
-			"X-API-Key", "X-CSRF-Token", "X-Request-Id",
-			"Idempotency-Key", "X-Setup-Token",
-			"Connect-Protocol-Version", "Connect-Timeout-Ms",
-			"Mcp-Protocol-Version", "Mcp-Session-Id",
-		},
-		ExposedHeaders: []string{
-			"X-Request-Id", "Retry-After",
-			"X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset",
-			"Mcp-Session-Id",
-		},
-		AllowCredentials: d.Config.CORS.Credentials,
-		MaxAge:           600,
-	}))
+	r.Use(cors.Handler(buildCORSOptions(d.Config.CORS, logger)))
 
 	for pattern, h := range d.Mounts {
 		r.Mount(pattern, h)
@@ -165,6 +153,9 @@ func isSecureTransport(r *http.Request, trustProxy bool) bool {
 // trustedProxyMiddleware resolves client IP safely and strips spoofed
 // forwarding headers whenever the peer is not an authorized reverse proxy.
 func trustedProxyMiddleware(trustProxy bool, trustedNets []*net.IPNet) func(http.Handler) http.Handler {
+	if trustProxy && len(trustedNets) == 0 {
+		trustedNets = defaultLoopbackProxyNets()
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !trustProxy {
@@ -172,7 +163,7 @@ func trustedProxyMiddleware(trustProxy bool, trustedNets []*net.IPNet) func(http
 				next.ServeHTTP(w, r)
 				return
 			}
-			if len(trustedNets) > 0 && !peerInTrustedNets(r.RemoteAddr, trustedNets) {
+			if !peerInTrustedNets(r.RemoteAddr, trustedNets) {
 				stripForwardedHeaders(r)
 				next.ServeHTTP(w, r)
 				return
@@ -184,6 +175,80 @@ func trustedProxyMiddleware(trustProxy bool, trustedNets []*net.IPNet) func(http
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+func defaultLoopbackProxyNets() []*net.IPNet {
+	nets, err := config.ParseTrustedProxies([]string{"127.0.0.1/8", "::1/128"})
+	if err != nil {
+		panic(err)
+	}
+	return nets
+}
+
+// buildCORSOptions constructs a safe go-chi/cors configuration that never emits
+// Access-Control-Allow-Origin: * alongside Access-Control-Allow-Credentials: true
+// and never silently widens an empty origin list into a wildcard.
+func buildCORSOptions(cfg config.CORS, logger *slog.Logger) cors.Options {
+	opts := cors.Options{
+		AllowedMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowedHeaders: []string{
+			"Accept", "Authorization", "Content-Type",
+			"X-API-Key", "X-CSRF-Token", "X-Request-Id",
+			"Idempotency-Key", "X-Setup-Token",
+			"Connect-Protocol-Version", "Connect-Timeout-Ms",
+			"Mcp-Protocol-Version", "Mcp-Session-Id",
+		},
+		ExposedHeaders: []string{
+			"X-Request-Id", "Retry-After",
+			"X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset",
+			"Mcp-Session-Id",
+		},
+		MaxAge: 600,
+	}
+
+	explicit := make([]string, 0, len(cfg.Origins))
+	hasWildcard := false
+	for _, raw := range cfg.Origins {
+		origin := strings.TrimSpace(raw)
+		if origin == "" {
+			continue
+		}
+		if origin == "*" {
+			hasWildcard = true
+			continue
+		}
+		explicit = append(explicit, origin)
+	}
+
+	if cfg.Credentials {
+		if hasWildcard && logger != nil {
+			logger.Warn("CORS wildcard '*' is incompatible with AllowCredentials=true; ignoring wildcard origin")
+		}
+		if len(explicit) == 0 {
+			// Deny all cross-origin requests rather than letting go-chi/cors
+			// default an empty AllowedOrigins list to "*".
+			opts.AllowOriginFunc = func(*http.Request, string) bool { return false }
+			opts.AllowCredentials = false
+			return opts
+		}
+		opts.AllowedOrigins = explicit
+		opts.AllowCredentials = true
+		return opts
+	}
+
+	if hasWildcard {
+		opts.AllowedOrigins = []string{"*"}
+		opts.AllowCredentials = false
+		return opts
+	}
+	if len(explicit) == 0 {
+		opts.AllowOriginFunc = func(*http.Request, string) bool { return false }
+		opts.AllowCredentials = false
+		return opts
+	}
+	opts.AllowedOrigins = explicit
+	opts.AllowCredentials = false
+	return opts
 }
 
 func stripForwardedHeaders(r *http.Request) {

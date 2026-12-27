@@ -15,10 +15,33 @@ import (
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
+
+// BackupCodeTxBeginner abstracts pgxpool.Pool.Begin for atomic backup-code consumption.
+type BackupCodeTxBeginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+var (
+	backupCodeLocksMu sync.Mutex
+	backupCodeLocks   = map[string]*sync.Mutex{}
+)
+
+func userBackupCodeMutex(userID string) *sync.Mutex {
+	backupCodeLocksMu.Lock()
+	defer backupCodeLocksMu.Unlock()
+	mu, ok := backupCodeLocks[userID]
+	if !ok {
+		mu = &sync.Mutex{}
+		backupCodeLocks[userID] = mu
+	}
+	return mu
+}
 
 const (
 	// pending2FAKeyPrefix stores pending 2FA login tokens in Redis with TTL
@@ -305,44 +328,138 @@ func (s *Service) completeLogin(ctx context.Context, userID, userAgent, ipAddres
 	}, nil
 }
 
-// verifyTOTP checks a code against the decrypted secret (window 0, like the
-// TS otplib default).
-func verifyTOTP(code, secret string) bool {
-	ok, err := totp.ValidateCustom(code, secret, time.Now(), totp.ValidateOpts{
+// verifyTOTPWithStep checks a code against the decrypted secret (window 0,
+// like the TS otplib default) and returns the validated 30-second RFC 6238
+// timestep.
+func verifyTOTPWithStep(code, secret string) (bool, int64) {
+	now := time.Now().UTC()
+	ok, err := totp.ValidateCustom(code, secret, now, totp.ValidateOpts{
 		Period:    30,
 		Skew:      0,
 		Digits:    otp.DigitsSix,
 		Algorithm: otp.AlgorithmSHA1,
 	})
-	return err == nil && ok
+	if err != nil || !ok {
+		return false, 0
+	}
+	return true, auth.TOTPStep(now)
 }
 
-// checkBackupCode compares the normalized code against hashed backup codes;
-// on match the code is consumed (removed and persisted).
-func (s *Service) checkBackupCode(ctx context.Context, user db.User, normalizedCode string) bool {
-	if user.TwoFactorBackupCodes == nil {
-		return false
+// verifyTOTP checks a code against the decrypted secret (window 0, like the
+// TS otplib default).
+func verifyTOTP(code, secret string) bool {
+	ok, _ := verifyTOTPWithStep(code, secret)
+	return ok
+}
+
+// ConsumeBackupCode atomically verifies and consumes a single-use 2FA backup
+// code. When a PostgreSQL pool is available in non-test environments (or an
+// explicit tx beginner is supplied), the user row is locked with
+// SELECT ... FOR UPDATE inside a transaction; in all modes, a per-user mutex
+// serializes concurrent in-process attempts to prevent TOCTOU reuse.
+func (s *Service) ConsumeBackupCode(ctx context.Context, userID string, fallbackCodes []byte, normalizedCode string) (bool, error) {
+	if userID == "" || normalizedCode == "" {
+		return false, nil
 	}
-	backupCodes := common.StringsFromJSON(user.TwoFactorBackupCodes)
+	mu := userBackupCodeMutex(userID)
+	mu.Lock()
+	defer mu.Unlock()
+
+	if txBeginner := s.backupCodeTxBeginner(); txBeginner != nil {
+		return consumeBackupCodeTx(ctx, txBeginner, s.q, userID, normalizedCode)
+	}
+
+	rawCodes := fallbackCodes
+	if s.q != nil {
+		if freshUser, err := s.q.GetUserByID(ctx, userID); err == nil && freshUser.TwoFactorBackupCodes != nil {
+			rawCodes = freshUser.TwoFactorBackupCodes
+		}
+	}
+	if rawCodes == nil {
+		return false, nil
+	}
+	remaining, matched := matchAndRemoveBackupCode(common.StringsFromJSON(rawCodes), normalizedCode)
+	if !matched {
+		return false, nil
+	}
+	if err := s.q.UpdateTwoFactorBackupCodes(ctx, db.UpdateTwoFactorBackupCodesParams{
+		ID:                   userID,
+		TwoFactorBackupCodes: common.StringsToJSON(remaining),
+	}); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Service) backupCodeTxBeginner() BackupCodeTxBeginner {
+	if s.backupTx != nil {
+		return s.backupTx
+	}
+	if s.pool != nil && (s.cfg == nil || s.cfg.Server.Env != config.EnvTest) {
+		return s.pool
+	}
+	return nil
+}
+
+func consumeBackupCodeTx(ctx context.Context, beginner BackupCodeTxBeginner, q *db.Queries, userID, normalizedCode string) (bool, error) {
+	tx, err := beginner.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var rawCodes []byte
+	if err := tx.QueryRow(ctx, `SELECT two_factor_backup_codes FROM users WHERE id = $1 FOR UPDATE`, userID).Scan(&rawCodes); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	if rawCodes == nil {
+		return false, nil
+	}
+	remaining, matched := matchAndRemoveBackupCode(common.StringsFromJSON(rawCodes), normalizedCode)
+	if !matched {
+		return false, nil
+	}
+	if err := q.WithTx(tx).UpdateTwoFactorBackupCodes(ctx, db.UpdateTwoFactorBackupCodesParams{
+		ID:                   userID,
+		TwoFactorBackupCodes: common.StringsToJSON(remaining),
+	}); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func matchAndRemoveBackupCode(backupCodes []string, normalizedCode string) ([]string, bool) {
 	for i, hashed := range backupCodes {
 		if bcrypt.CompareHashAndPassword([]byte(hashed), []byte(normalizedCode)) != nil {
 			continue
 		}
-		remaining := append(append([]string{}, backupCodes[:i]...), backupCodes[i+1:]...)
-		if err := s.q.UpdateTwoFactorBackupCodes(ctx, db.UpdateTwoFactorBackupCodesParams{
-			ID:                   user.ID,
-			TwoFactorBackupCodes: common.StringsToJSON(remaining),
-		}); err != nil {
-			s.log.Error("Failed to consume backup code", "error", err)
-			return false
-		}
-		return true
+		remaining := make([]string, 0, len(backupCodes)-1)
+		remaining = append(remaining, backupCodes[:i]...)
+		remaining = append(remaining, backupCodes[i+1:]...)
+		return remaining, true
 	}
-	return false
+	return nil, false
 }
 
-// Verify2FA ports verify2FA: consumes a pending token, checks TOTP then
-// backup codes, and creates the session.
+// checkBackupCode compares the normalized code against hashed backup codes;
+// on match the code is consumed atomically.
+func (s *Service) checkBackupCode(ctx context.Context, user db.User, normalizedCode string) bool {
+	matched, err := s.ConsumeBackupCode(ctx, user.ID, user.TwoFactorBackupCodes, normalizedCode)
+	if err != nil {
+		s.log.Error("Failed to consume backup code", "error", err)
+		return false
+	}
+	return matched
+}
+
+// Verify2FA ports verify2FA: consumes a pending token, checks TOTP (rejecting
+// same-window replays) then backup codes, and creates the session.
 func (s *Service) Verify2FA(ctx context.Context, token, code, userAgent, ipAddress string, rememberMe bool) (*LoginSuccess, *common.ServiceError) {
 	userID := s.Validate2FAToken(ctx, token)
 	if userID == "" {
@@ -369,7 +486,8 @@ func (s *Service) Verify2FA(ctx context.Context, token, code, userAgent, ipAddre
 	}
 
 	normalizedCode := strings.ToUpper(strings.ReplaceAll(code, "-", ""))
-	isValid := verifyTOTP(normalizedCode, secret)
+	totpOK, totpStep := verifyTOTPWithStep(normalizedCode, secret)
+	isValid := totpOK && auth.ClaimTOTPStep(ctx, s.rdb, user.ID, totpStep)
 
 	if !isValid && s.checkBackupCode(ctx, user, normalizedCode) {
 		isValid = true

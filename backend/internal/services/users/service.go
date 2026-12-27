@@ -25,6 +25,7 @@ import (
 type Service struct {
 	q        *db.Queries
 	pool     *pgxpool.Pool
+	backupTx BackupCodeTxBeginner
 	rdb      *redis.Client
 	cfg      *config.Config
 	roles    *roles.Service
