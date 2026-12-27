@@ -68,14 +68,13 @@ func inspectProcess(pid int) (processIdentity, bool) {
 }
 
 func terminateProcess(pid int) error {
-	if pid <= 0 {
+	if pid <= 0 || !processAlive(pid) {
 		return nil
 	}
 	cmd := exec.Command("taskkill", "/PID", fmt.Sprintf("%d", pid), "/T", "/F")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if err := cmd.Run(); err != nil {
-		proc, findErr := exec.Command("tasklist", "/FI", fmt.Sprintf("PID eq %d", pid)).Output()
-		if findErr != nil || len(proc) == 0 {
+		if !processAlive(pid) {
 			return nil
 		}
 		return err

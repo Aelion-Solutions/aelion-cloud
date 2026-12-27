@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/file"
@@ -147,6 +148,7 @@ func mkdirAllInRoot(root *os.Root, rel string) error {
 }
 
 type boundedFileWriter struct {
+	mu         sync.Mutex
 	f          *os.File
 	maxSize    int64
 	appendMode bool
@@ -156,16 +158,25 @@ func (w *boundedFileWriter) WriteAt(p []byte, off int64) (int, error) {
 	if off < 0 {
 		return 0, fmt.Errorf("invalid negative write offset")
 	}
+	if w.appendMode {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if w.maxSize > 0 {
+			st, err := w.f.Stat()
+			if err != nil {
+				return 0, err
+			}
+			if st.Size() > w.maxSize || int64(len(p)) > w.maxSize-st.Size() {
+				return 0, fmt.Errorf("file size exceeds maximum limit (%d bytes)", w.maxSize)
+			}
+		}
+		// Go's (*os.File).WriteAt explicitly rejects files opened with O_APPEND;
+		// Write appends atomically via the OS kernel O_APPEND descriptor.
+		return w.f.Write(p)
+	}
 	if w.maxSize > 0 {
 		if off > w.maxSize || int64(len(p)) > w.maxSize-off {
 			return 0, fmt.Errorf("file size exceeds maximum limit (%d bytes)", w.maxSize)
-		}
-		if w.appendMode {
-			if st, err := w.f.Stat(); err == nil {
-				if st.Size() > w.maxSize || int64(len(p)) > w.maxSize-st.Size() {
-					return 0, fmt.Errorf("file size exceeds maximum limit (%d bytes)", w.maxSize)
-				}
-			}
 		}
 	}
 	return w.f.WriteAt(p, off)

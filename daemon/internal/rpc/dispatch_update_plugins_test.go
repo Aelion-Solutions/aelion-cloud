@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,10 +19,18 @@ import (
 func TestHandleTriggerDaemonUpdateFlows(t *testing.T) {
 	origRun := runDaemonUpdaterFn
 	origRestart := restartDaemonServiceFn
+	origHealth := checkDaemonHealthFn
+	origLaunch := launchDaemonRestartHelperFn
+	origResolve := resolveDaemonUpgradePathsFn
+	origOS := daemonUpdateOS
 	origDelay := daemonUpdateRestartDelay
 	t.Cleanup(func() {
 		runDaemonUpdaterFn = origRun
 		restartDaemonServiceFn = origRestart
+		checkDaemonHealthFn = origHealth
+		launchDaemonRestartHelperFn = origLaunch
+		resolveDaemonUpgradePathsFn = origResolve
+		daemonUpdateOS = origOS
 		daemonUpdateRestartDelay = origDelay
 		daemonUpdateInProgress.Store(false)
 	})
@@ -146,6 +156,95 @@ func TestHandleTriggerDaemonUpdateFlows(t *testing.T) {
 			}
 		case <-time.After(time.Second):
 			t.Fatal("timed out waiting for deferred daemon restart")
+		}
+	})
+
+	t.Run("windows host without restart hook reports applied not restarting", func(t *testing.T) {
+		restartDaemonServiceFn = nil
+		launchDaemonRestartHelperFn = nil
+		checkDaemonHealthFn = nil
+		daemonUpdateOS = func() string { return "windows" }
+		runDaemonUpdaterFn = func(_ context.Context, opts daemonupdater.Options) (*daemonupdater.Result, error) {
+			return &daemonupdater.Result{
+				CurrentVersion:    "0.8.0",
+				TargetVersion:     "v0.9.0",
+				Channel:           opts.Channel,
+				UpdateAvailable:   true,
+				VerifiedSignature: true,
+				VerifiedChecksum:  true,
+				Applied:           true,
+			}, nil
+		}
+
+		ch := "stable"
+		var payload TriggerDaemonUpdateResult
+		var ok bool
+		handleTriggerDaemonUpdate(context.Background(), &services.ControlEvent_TriggerDaemonUpdate{
+			TriggerDaemonUpdate: &services.TriggerDaemonUpdateRequest{Channel: &ch, DryRun: false},
+		}, func(success bool, _ string, p any) {
+			ok = success
+			raw, _ := json.Marshal(p)
+			_ = json.Unmarshal(raw, &payload)
+		})
+		if !ok || !payload.Applied || payload.RestartScheduled || payload.Status != "applied" {
+			t.Fatalf("windows host must report applied without restartScheduled: ok=%v payload=%+v", ok, payload)
+		}
+	})
+
+	t.Run("linux host launches detached rollback-capable helper", func(t *testing.T) {
+		daemonUpdateInProgress.Store(false)
+		restartDaemonServiceFn = nil
+		daemonUpdateOS = func() string { return "linux" }
+
+		dir := t.TempDir()
+		daemonBin := filepath.Join(dir, "aelion-daemon")
+		ctlBin := filepath.Join(dir, "daemonctl")
+		_ = os.WriteFile(daemonBin+".bak", []byte("old-d"), 0o755)
+		_ = os.WriteFile(ctlBin+".bak", []byte("old-c"), 0o755)
+		resolveDaemonUpgradePathsFn = func() (string, string) { return daemonBin, ctlBin }
+
+		launched := make(chan pkgupdater.CompleteRestartOptions, 1)
+		launchDaemonRestartHelperFn = func(_ context.Context, helperBin string, opts pkgupdater.CompleteRestartOptions) error {
+			if helperBin != ctlBin {
+				return errors.New("expected daemonctl helper")
+			}
+			launched <- opts
+			return nil
+		}
+		runDaemonUpdaterFn = func(_ context.Context, opts daemonupdater.Options) (*daemonupdater.Result, error) {
+			return &daemonupdater.Result{
+				CurrentVersion:  "0.8.0",
+				TargetVersion:   "v0.9.0",
+				Channel:         opts.Channel,
+				UpdateAvailable: true,
+				Applied:         true,
+				BackupPaths: map[string]string{
+					"aelion-daemon": daemonBin + ".bak",
+					"daemonctl":     ctlBin + ".bak",
+				},
+			}, nil
+		}
+
+		ch := "stable"
+		var payload TriggerDaemonUpdateResult
+		var ok bool
+		handleTriggerDaemonUpdate(context.Background(), &services.ControlEvent_TriggerDaemonUpdate{
+			TriggerDaemonUpdate: &services.TriggerDaemonUpdateRequest{Channel: &ch, DryRun: false},
+		}, func(success bool, _ string, p any) {
+			ok = success
+			raw, _ := json.Marshal(p)
+			_ = json.Unmarshal(raw, &payload)
+		})
+		if !ok || !payload.RestartScheduled || payload.Status != "restarting" {
+			t.Fatalf("unexpected linux apply payload: ok=%v payload=%+v", ok, payload)
+		}
+		select {
+		case gotOpts := <-launched:
+			if len(gotOpts.Targets) != 2 || gotOpts.ServiceName != daemonupdater.DefaultServiceName {
+				t.Fatalf("unexpected detached helper opts: %+v", gotOpts)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for detached helper launch")
 		}
 	})
 }

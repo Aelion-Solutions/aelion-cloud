@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	pkgsftp "github.com/pkg/sftp"
@@ -32,6 +33,7 @@ var (
 	acceptBackoffMin     = 5 * time.Millisecond
 	acceptBackoffMax     = 1 * time.Second
 	maxPerIPConns        = 16
+	maxChannelsPerConn   = 4
 	maxAuthFailuresPerIP = 10
 	authFailureWindow    = 1 * time.Minute
 	maxTrackedAuthIPs    = 4096
@@ -68,21 +70,22 @@ type authFailureRecord struct {
 
 // Server is the one-per-daemon SFTP listener.
 type Server struct {
-	mu           sync.RWMutex
-	accounts     map[string]Account
-	listener     net.Listener
-	stopCh       chan struct{}
-	sshConfig    *ssh.ServerConfig
-	hostKey      ssh.Signer
-	fingerprint  string
-	bindHost     string // empty in production (all interfaces); loopback in tests
-	running      atomic.Bool
-	sessions     atomic.Int32
-	loginFn      func(username string)
-	pendingConns map[net.Conn]struct{}
-	activeConns  map[*ssh.ServerConn]string
-	perIPConns   map[string]int
-	authFailures map[string]authFailureRecord
+	mu             sync.RWMutex
+	accounts       map[string]Account
+	listener       net.Listener
+	stopCh         chan struct{}
+	sshConfig      *ssh.ServerConfig
+	hostKey        ssh.Signer
+	fingerprint    string
+	bindHost       string // empty in production (all interfaces); loopback in tests
+	running        atomic.Bool
+	sessions       atomic.Int32
+	activeChannels atomic.Int32
+	loginFn        func(username string)
+	pendingConns   map[net.Conn]struct{}
+	activeConns    map[*ssh.ServerConn]string
+	perIPConns     map[string]int
+	authFailures   map[string]authFailureRecord
 }
 
 // Default is the process-wide SFTP server.
@@ -430,16 +433,44 @@ func (s *Server) handleConn(conn net.Conn) {
 	wrapped.enableIdle(sftpIdleTimeout)
 	go ssh.DiscardRequests(reqs)
 
+	chanLimit := maxChannelsPerConn
+	if chanLimit <= 0 {
+		chanLimit = 1
+	}
+	chanSem := make(chan struct{}, chanLimit)
+
 	for newChannel := range chans {
 		if newChannel.ChannelType() != "session" {
 			_ = newChannel.Reject(ssh.UnknownChannelType, "unknown channel type")
 			continue
 		}
+		select {
+		case chanSem <- struct{}{}:
+		default:
+			log.Warn("SFTP channel rejected: per-connection channel limit", "username", sanitizeLogField(username), "max", chanLimit)
+			_ = newChannel.Reject(ssh.ResourceShortage, "too many concurrent channels")
+			continue
+		}
+		if s.activeChannels.Add(1) > maxConcurrentSessions {
+			s.activeChannels.Add(-1)
+			<-chanSem
+			log.Warn("SFTP channel rejected: global session limit", "username", sanitizeLogField(username), "max", maxConcurrentSessions)
+			_ = newChannel.Reject(ssh.ResourceShortage, "too many concurrent sessions")
+			continue
+		}
 		channel, requests, err := newChannel.Accept()
 		if err != nil {
+			s.activeChannels.Add(-1)
+			<-chanSem
 			return
 		}
-		go s.serveSessionChannel(channel, requests, username)
+		go func(ch ssh.Channel, chReqs <-chan *ssh.Request) {
+			defer func() {
+				s.activeChannels.Add(-1)
+				<-chanSem
+			}()
+			s.serveSessionChannel(ch, chReqs, username)
+		}(channel, requests)
 	}
 }
 
@@ -642,10 +673,10 @@ func loadOrCreateHostKey(path string) (ssh.Signer, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := fsperm.MkdirPrivate(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(path, pem.EncodeToMemory(priv), 0o600); err != nil {
+	if err := fsperm.WriteFilePrivate(path, pem.EncodeToMemory(priv)); err != nil {
 		return nil, err
 	}
 	return ssh.NewSignerFromKey(key)

@@ -24,13 +24,38 @@ const (
 	maxZipOutputSize       = 100 * 1024 * 1024
 )
 
+var (
+	errZipOutputLimitExceeded = errors.New("compressed archive exceeds size limit")
+	// Bound concurrent Compress operations so parallel RPC handlers cannot
+	// multiply in-memory archive buffers into host OOM.
+	compressSem = make(chan struct{}, 2)
+)
+
+type limitedZipWriter struct {
+	w        io.Writer
+	written  int64
+	maxBytes int64
+}
+
+func (l *limitedZipWriter) Write(p []byte) (int, error) {
+	if l.maxBytes > 0 && l.written+int64(len(p)) > l.maxBytes {
+		return 0, errZipOutputLimitExceeded
+	}
+	n, err := l.w.Write(p)
+	l.written += int64(n)
+	return n, err
+}
+
 type zipBuilder struct {
-	buf        *bytes.Buffer
-	zw         *zip.Writer
-	basePath   string
-	realBase   string
-	root       *os.Root
-	entryCount int
+	buf               *bytes.Buffer
+	zw                *zip.Writer
+	basePath          string
+	realBase          string
+	root              *os.Root
+	entryCount        int
+	totalUncompressed int64
+	maxUncompressed   int64
+	maxOutput         int64
 }
 
 func (zb *zipBuilder) addFile(relFromBase, zipName string) error {
@@ -48,8 +73,20 @@ func (zb *zipBuilder) addFile(relFromBase, zipName string) error {
 	if zb.entryCount > maxZipFileCount {
 		return fmt.Errorf("too many files to compress (max %d)", maxZipFileCount)
 	}
-	if zb.buf.Len() > maxZipOutputSize {
-		return errors.New("compressed archive exceeds size limit")
+	maxOut := zb.maxOutput
+	if maxOut <= 0 {
+		maxOut = maxZipOutputSize
+	}
+	maxUncomp := zb.maxUncompressed
+	if maxUncomp <= 0 {
+		maxUncomp = maxZipUncompressedSize
+	}
+	if int64(zb.buf.Len()) > maxOut {
+		return errZipOutputLimitExceeded
+	}
+	remainingUncomp := maxUncomp - zb.totalUncompressed
+	if remainingUncomp < 0 {
+		return errZipOutputLimitExceeded
 	}
 	f, err := zb.root.Open(relFromBase)
 	if err != nil {
@@ -60,12 +97,13 @@ func (zb *zipBuilder) addFile(relFromBase, zipName string) error {
 	if err != nil {
 		return err
 	}
-	written, err := io.Copy(w, io.LimitReader(f, maxZipUncompressedSize+1))
+	written, err := io.Copy(w, io.LimitReader(f, remainingUncomp+1))
 	if err != nil {
 		return err
 	}
-	if written > maxZipUncompressedSize || zb.buf.Len() > maxZipOutputSize {
-		return errors.New("compressed archive exceeds size limit")
+	zb.totalUncompressed += written
+	if zb.totalUncompressed > maxUncomp || int64(zb.buf.Len()) > maxOut {
+		return errZipOutputLimitExceeded
 	}
 	return nil
 }
@@ -159,9 +197,16 @@ func zipArchiveName(paths []string) string {
 }
 
 func (m *Manager) Compress(serverID string, paths []string) (string, []byte, error) {
+	return m.compressWithLimits(serverID, paths, maxZipUncompressedSize, maxZipOutputSize)
+}
+
+func (m *Manager) compressWithLimits(serverID string, paths []string, maxUncompressed, maxOutput int64) (string, []byte, error) {
 	if len(paths) == 0 {
 		return "", nil, errors.New("no paths to compress")
 	}
+	compressSem <- struct{}{}
+	defer func() { <-compressSem }()
+
 	basePath := m.Root(serverID)
 	root, realBase, err := m.openServerRoot(serverID)
 	if err != nil {
@@ -170,13 +215,16 @@ func (m *Manager) Compress(serverID string, paths []string) (string, []byte, err
 	defer func() { _ = root.Close() }()
 
 	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
+	lw := &limitedZipWriter{w: &buf, maxBytes: maxOutput}
+	zw := zip.NewWriter(lw)
 	zb := &zipBuilder{
-		buf:      &buf,
-		zw:       zw,
-		basePath: basePath,
-		realBase: realBase,
-		root:     root,
+		buf:             &buf,
+		zw:              zw,
+		basePath:        basePath,
+		realBase:        realBase,
+		root:            root,
+		maxUncompressed: maxUncompressed,
+		maxOutput:       maxOutput,
 	}
 	for _, p := range paths {
 		if err := zb.addPath(p); err != nil {
@@ -187,8 +235,8 @@ func (m *Manager) Compress(serverID string, paths []string) (string, []byte, err
 	if err := zw.Close(); err != nil {
 		return "", nil, err
 	}
-	if buf.Len() > maxZipOutputSize {
-		return "", nil, errors.New("compressed archive exceeds size limit")
+	if maxOutput > 0 && int64(buf.Len()) > maxOutput {
+		return "", nil, errZipOutputLimitExceeded
 	}
 	name := zipArchiveName(paths)
 	log.Info("files compressed", "server", serverID, "entries", zb.entryCount, "bytes", buf.Len())

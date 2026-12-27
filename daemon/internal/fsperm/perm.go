@@ -40,13 +40,46 @@ func MkdirAll(path string) error {
 	return nil
 }
 
-// WriteFile writes data with File and best-effort tightens permissions on existing files.
-func WriteFile(path string, data []byte) error {
-	if err := os.WriteFile(path, data, File); err != nil {
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
 		return err
 	}
-	ChmodFile(path)
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	_ = os.Chmod(path, perm)
 	return nil
+}
+
+// WriteFile atomically writes data with File permissions (temp file + Sync + Chmod + Rename).
+func WriteFile(path string, data []byte) error {
+	return writeFileAtomic(path, data, File)
 }
 
 // CreateFile creates or truncates path with File and best-effort tightens permissions.
@@ -80,13 +113,9 @@ func MkdirPrivate(path string) error {
 	return nil
 }
 
-// WriteFilePrivate writes data with owner-only file permissions (PrivateFile).
+// WriteFilePrivate atomically writes data with owner-only file permissions (PrivateFile).
 func WriteFilePrivate(path string, data []byte) error {
-	if err := os.WriteFile(path, data, PrivateFile); err != nil {
-		return err
-	}
-	_ = os.Chmod(path, PrivateFile)
-	return nil
+	return writeFileAtomic(path, data, PrivateFile)
 }
 
 // CopyFile copies src to dst, creating parent directories with Dir and dst with File.
@@ -103,7 +132,15 @@ func CopyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = out.Close() }()
-	_, err = io.Copy(out, in)
-	return err
+	_, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	if copyErr != nil {
+		_ = os.Remove(dst)
+		return copyErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(dst)
+		return closeErr
+	}
+	return nil
 }

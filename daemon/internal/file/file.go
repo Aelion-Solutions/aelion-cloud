@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -817,9 +818,31 @@ func (m *Manager) CopyFile(serverID, sourcePath, destPath string) error {
 		return errSymlinkNotAllowed
 	}
 	if linfo.IsDir() {
+		if isSameOrDescendantPath(fullSource, fullDest) {
+			return errors.New("cannot copy directory into itself")
+		}
 		return copyDirFiltered(fullSource, fullDest, sourcePath, true)
 	}
 	return copyFile(fullSource, fullDest)
+}
+
+func isSameOrDescendantPath(src, dst string) bool {
+	absSrc, err1 := filepath.Abs(src)
+	absDst, err2 := filepath.Abs(dst)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	if realSrc, err := filepath.EvalSymlinks(absSrc); err == nil {
+		absSrc = realSrc
+	}
+	if realDst, err := filepath.EvalSymlinks(absDst); err == nil {
+		absDst = realDst
+	}
+	if runtime.GOOS == "windows" {
+		absSrc = strings.ToLower(absSrc)
+		absDst = strings.ToLower(absDst)
+	}
+	return pathWithin(absSrc, absDst)
 }
 
 func copyDirFiltered(src, dst, relPrefix string, skipProtected bool) error {
