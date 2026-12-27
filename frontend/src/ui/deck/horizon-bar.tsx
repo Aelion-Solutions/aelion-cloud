@@ -131,8 +131,9 @@ export function HorizonBar({
     }
 
     let cancelled = false
-    if (typeof document !== 'undefined' && document.fonts?.ready) {
-      void document.fonts.ready.then(() => {
+    const fontSet = typeof document !== 'undefined' ? document.fonts : undefined
+    if (fontSet && typeof fontSet.ready?.then === 'function') {
+      void fontSet.ready.then(() => {
         if (!cancelled) {
           syncPillRef.current(false)
         }
