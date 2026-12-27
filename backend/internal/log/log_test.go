@@ -266,9 +266,6 @@ func TestDBSinkHandlerAndSetSink(t *testing.T) {
 	}
 
 	// Error values in context must serialize as strings, never empty JSON objects {}.
-	type customErr struct{ msg string }
-	var typedNilErr *customErr
-	_ = typedNilErr
 	r3 := slog.NewRecord(time.Now(), slog.LevelError, "sync failed", 0)
 	r3.AddAttrs(
 		slog.Any("error", fmt.Errorf("timeout: %w", errors.New("deadline exceeded"))),

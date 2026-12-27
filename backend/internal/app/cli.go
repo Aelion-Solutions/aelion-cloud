@@ -135,10 +135,6 @@ func handleInfoCommand(binaryName string, args []string, out io.Writer) bool {
 	}
 }
 
-func printPanelHelp(name string) {
-	printPanelHelpTo(os.Stdout, name)
-}
-
 func printPanelHelpTo(out io.Writer, name string) {
 	_, _ = fmt.Fprintf(out, `
   Aelion Cloud Panel

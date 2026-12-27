@@ -14,7 +14,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ServerStatus, type ApiResponse } from '@aelion/shared'
 import { api } from '@/lib/api'
 import { formatTime } from '@/lib/format-date'
-import { inferConsoleLogLevel, type ConsoleMessage, type StreamConnectionStatus } from '@/lib/rpc'
+import { classifyLogLines, type ConsoleMessage, type StreamConnectionStatus } from '@/lib/rpc'
 import { getAnsiSegmentClassName, parseAnsiSegments, stripAnsi } from '@/lib/ansi'
 import { cn } from '@/lib/utils'
 import type { LivePlayersResponse } from '@/types/api-responses'
@@ -103,13 +103,6 @@ function getBaseLineColorClass(type: ConsoleMessage['type']): string {
   }
 }
 
-function resolveEffectiveLevel(msg: ConsoleMessage): ConsoleMessage['type'] {
-  if (msg.type === 'info') {
-    return inferConsoleLogLevel(msg.content)
-  }
-  return msg.type
-}
-
 function getLevelBadgeInfo(
   type: ConsoleMessage['type'],
 ): { label: string; colorClass: string } {
@@ -127,9 +120,8 @@ function getLevelBadgeInfo(
   }
 }
 
-function matchesLevelFilter(msg: ConsoleMessage, filter: LogLevelFilter): boolean {
+function matchesLevelFilter(effectiveType: ConsoleMessage['type'], filter: LogLevelFilter): boolean {
   if (filter === 'all') return true
-  const effectiveType = resolveEffectiveLevel(msg)
   if (filter === 'warn') return effectiveType === 'warn'
   if (filter === 'error') return effectiveType === 'error'
   return effectiveType === 'info' || effectiveType === 'system' || effectiveType === 'command'
@@ -442,22 +434,28 @@ export function ConsoleTab({
   const normalizedQuery = searchQuery.trim().toLowerCase()
   const isFilterActive = normalizedQuery.length > 0 || levelFilter !== 'all'
 
-  const filteredMessages = useMemo(() => {
-    if (!isFilterActive) return messages
-    return messages.filter((msg) => {
-      if (!matchesLevelFilter(msg, levelFilter)) return false
+  const classifiedMessages = useMemo(() => classifyLogLines(messages), [messages])
+
+  const filteredEntries = useMemo(() => {
+    if (!isFilterActive) return classifiedMessages
+    return classifiedMessages.filter((entry) => {
+      if (!matchesLevelFilter(entry.effectiveLevel, levelFilter)) return false
       if (!normalizedQuery) return true
-      return stripAnsi(msg.content).toLowerCase().includes(normalizedQuery)
+      return stripAnsi(entry.message.content).toLowerCase().includes(normalizedQuery)
     })
-  }, [messages, isFilterActive, levelFilter, normalizedQuery])
+  }, [classifiedMessages, isFilterActive, levelFilter, normalizedQuery])
+
+  const filteredMessages = useMemo(
+    () => filteredEntries.map((entry) => entry.message),
+    [filteredEntries],
+  )
 
   const errorAndWarnMessages = useMemo(
     () =>
-      messages.filter((msg) => {
-        const level = resolveEffectiveLevel(msg)
-        return level === 'error' || level === 'warn'
-      }),
-    [messages],
+      classifiedMessages
+        .filter((entry) => entry.effectiveLevel === 'error' || entry.effectiveLevel === 'warn')
+        .map((entry) => entry.message),
+    [classifiedMessages],
   )
 
   const scrollToBottom = useCallback(() => {
@@ -855,14 +853,14 @@ export function ConsoleTab({
             </div>
           ) : (
             <ol className="space-y-0.5">
-              {filteredMessages.map((msg, idx) => {
-                const effectiveLevel = resolveEffectiveLevel(msg)
+              {filteredEntries.map((entry, idx) => {
+                const { message: msg, effectiveLevel } = entry
                 const badge = getLevelBadgeInfo(effectiveLevel)
                 return (
                   <li
                     key={`${msg.timestamp}-${idx}`}
                     className={cn(
-                      `console-output ${msg.type} flex items-start gap-2.5`,
+                      `console-output ${effectiveLevel} flex items-start gap-2.5`,
                       wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
                     )}
                   >
@@ -882,7 +880,7 @@ export function ConsoleTab({
                     >
                       {badge.label}
                     </span>
-                    <span className={cn('min-w-0 flex-1', getBaseLineColorClass(msg.type))}>
+                    <span className={cn('min-w-0 flex-1', getBaseLineColorClass(effectiveLevel))}>
                       {renderAnsiContent(msg.content, normalizedQuery, playersByLowerName)}
                     </span>
                   </li>
