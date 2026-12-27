@@ -3,6 +3,8 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
 	"path"
 	"strings"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/files"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/logs"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/schedules"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers/livestatus"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
@@ -295,15 +298,36 @@ func argInt(args map[string]any, key string, fallback, minVal, maxVal int) int {
 	return n
 }
 
+func argIntStrict(args map[string]any, key string, minVal, maxVal int) (int, error) {
+	raw, ok := args[key]
+	if !ok || raw == nil {
+		return 0, fmt.Errorf("%s must be an integer", key)
+	}
+	var n int
+	switch v := raw.(type) {
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) || math.Trunc(v) != v {
+			return 0, fmt.Errorf("%s must be a whole integer", key)
+		}
+		if v < float64(minVal) || (maxVal > 0 && v > float64(maxVal)) {
+			return 0, fmt.Errorf("%s must be between %d and %d", key, minVal, maxVal)
+		}
+		n = int(v)
+	case int:
+		if v < minVal || (maxVal > 0 && v > maxVal) {
+			return 0, fmt.Errorf("%s must be between %d and %d", key, minVal, maxVal)
+		}
+		n = v
+	default:
+		return 0, fmt.Errorf("%s must be an integer", key)
+	}
+	return n, nil
+}
+
 func sliceRange[T any](items []T, args map[string]any) ([]T, map[string]any) {
 	total := len(items)
 	if items == nil {
 		items = make([]T, 0)
-	}
-	_, hasLimit := args["limit"]
-	_, hasOffset := args["offset"]
-	if !hasLimit && !hasOffset {
-		return items, map[string]any{"total": total, "limit": total, "offset": 0, "hasMore": false}
 	}
 	limit := argInt(args, "limit", 50, 1, 500)
 	offset := argInt(args, "offset", 0, 0, 0)
@@ -319,18 +343,32 @@ func sliceRange[T any](items []T, args map[string]any) ([]T, map[string]any) {
 }
 
 // isBlockedAelionFilePath blocks reading internal Aelion credential/token files
-// (any path segment starting with ".aelion-").
+// and common secret files (forwarding.secret, .env*, private key/keystore files).
 func isBlockedAelionFilePath(relPath string) bool {
 	cleaned := path.Clean(strings.ReplaceAll(strings.TrimSpace(relPath), "\\", "/"))
-	for _, seg := range strings.Split(cleaned, "/") {
-		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(seg)), ".aelion-") {
+	segs := strings.Split(cleaned, "/")
+	for _, seg := range segs {
+		lower := strings.ToLower(strings.TrimSpace(seg))
+		if strings.HasPrefix(lower, ".aelion-") {
+			return true
+		}
+	}
+	last := strings.ToLower(strings.TrimSpace(segs[len(segs)-1]))
+	if last == "aero.ae" || last == "forwarding.secret" || last == ".env" || strings.HasPrefix(last, ".env.") {
+		return true
+	}
+	for _, ext := range []string{".pem", ".key", ".p12", ".pfx", ".jks"} {
+		if strings.HasSuffix(last, ext) {
 			return true
 		}
 	}
 	return false
 }
 
-func (h *Handler) toolHealthCheck(ctx context.Context, _ *auth.Principal, _ map[string]any) toolCallResult {
+func (h *Handler) toolHealthCheck(ctx context.Context, p *auth.Principal, _ map[string]any) toolCallResult {
+	if ok, res := h.requirePerm(ctx, p, "logs.read"); !ok {
+		return res
+	}
 	if h.deps.Health == nil {
 		return errorToolResult("health service unavailable")
 	}
@@ -554,6 +592,10 @@ func (h *Handler) toolListServerFiles(ctx context.Context, p *auth.Principal, ar
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		return jsonTextResult(map[string]any{"entries": []any{}})
 	}
+	if entries, ok := decoded.([]any); ok {
+		page, pagination := sliceRange(entries, args)
+		return jsonTextResult(map[string]any{"entries": page, "pagination": pagination})
+	}
 	return jsonTextResult(decoded)
 }
 
@@ -601,7 +643,7 @@ func (h *Handler) toolListPlugins(ctx context.Context, p *auth.Principal, _ map[
 	})
 }
 
-func (h *Handler) toolListAeroProxies(ctx context.Context, p *auth.Principal, _ map[string]any) toolCallResult {
+func (h *Handler) toolListAeroProxies(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
 	list, errRes, ok := h.listAccessibleServers(ctx, p, servers.ListFilter{})
 	if !ok {
 		return errRes
@@ -613,7 +655,8 @@ func (h *Handler) toolListAeroProxies(ctx context.Context, p *auth.Principal, _ 
 			proxies = append(proxies, srv)
 		}
 	}
-	return jsonTextResult(map[string]any{"proxies": proxies})
+	page, pagination := sliceRange(proxies, args)
+	return jsonTextResult(map[string]any{"proxies": page, "pagination": pagination})
 }
 
 func (h *Handler) toolListServerBackups(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
@@ -629,7 +672,8 @@ func (h *Handler) toolListServerBackups(ctx context.Context, p *auth.Principal, 
 	for _, row := range rows {
 		out = append(out, servers.MapSnapshotToResponse(row))
 	}
-	return jsonTextResult(map[string]any{"backups": out})
+	page, pagination := sliceRange(out, args)
+	return jsonTextResult(map[string]any{"backups": page, "pagination": pagination})
 }
 
 func (h *Handler) toolListAuditLogs(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
@@ -710,6 +754,25 @@ func (h *Handler) toolGetNodeInventory(ctx context.Context, p *auth.Principal, a
 		})
 	}
 	serverIDs := hb.RunningServers
+	if h.deps.ServersAccess != nil && len(serverIDs) > 0 {
+		allAccessible, allowedIDs, aclErr := h.deps.ServersAccess.AccessibleServerIDs(ctx, p.UserID, servers.AccessViewer)
+		if aclErr != nil {
+			return errorToolResult("failed to resolve server access")
+		}
+		if !allAccessible {
+			allowedSet := make(map[string]struct{}, len(allowedIDs))
+			for _, id := range allowedIDs {
+				allowedSet[id] = struct{}{}
+			}
+			filtered := make([]string, 0, len(serverIDs))
+			for _, sid := range serverIDs {
+				if _, ok := allowedSet[sid]; ok {
+					filtered = append(filtered, sid)
+				}
+			}
+			serverIDs = filtered
+		}
+	}
 	inventory := make([]map[string]any, 0, len(serverIDs))
 	if len(serverIDs) > 0 {
 		srvRows, listErr := h.deps.Queries.ListServersBasicByIDs(ctx, serverIDs)
@@ -844,7 +907,13 @@ func (h *Handler) toolListTemplateFiles(ctx context.Context, p *auth.Principal, 
 	if svcErr != nil {
 		return errorToolResult(svcErr.Message)
 	}
-	return jsonTextResult(data)
+	page, pagination := sliceRange(data.Files, args)
+	return jsonTextResult(map[string]any{
+		"files":      page,
+		"totalSize":  data.TotalSize,
+		"fileCount":  data.FileCount,
+		"pagination": pagination,
+	})
 }
 
 func (h *Handler) toolReadTemplateFile(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
@@ -888,7 +957,7 @@ func (h *Handler) toolGetServerMetrics(ctx context.Context, p *auth.Principal, a
 }
 
 func (h *Handler) toolGetFleetMetrics(ctx context.Context, p *auth.Principal, args map[string]any) toolCallResult {
-	if ok, res := h.requirePerm(ctx, p, "servers.read"); !ok {
+	if ok, res := h.requirePerm(ctx, p, "system.metrics.read"); !ok {
 		return res
 	}
 	if h.deps.Metrics == nil {
@@ -962,7 +1031,35 @@ func (h *Handler) toolListSchedules(ctx context.Context, p *auth.Principal, args
 	if err != nil {
 		return errorToolResult("failed to list schedules")
 	}
-	page, pagination := sliceRange(rows, args)
+	hasAllAccess, _ := h.hasPermission(ctx, p, "servers.access.all")
+	filtered := rows
+	if !hasAllAccess {
+		filtered = make([]schedules.TaskResponse, 0, len(rows))
+		for _, row := range rows {
+			if h.deps.ServersAccess == nil {
+				continue
+			}
+			tid := ""
+			if row.TargetID != nil {
+				tid = strings.TrimSpace(*row.TargetID)
+			}
+			switch schedules.TargetType(strings.ToLower(strings.TrimSpace(row.TargetType))) {
+			case schedules.TargetServer:
+				if tid != "" {
+					if ok, aErr := h.deps.ServersAccess.CanAccessServer(ctx, p.UserID, tid, servers.AccessViewer); aErr == nil && ok {
+						filtered = append(filtered, row)
+					}
+				}
+			case schedules.TargetGroup:
+				if tid != "" {
+					if ok, aErr := h.deps.ServersAccess.CanAccessGroup(ctx, p.UserID, tid, servers.AccessViewer); aErr == nil && ok {
+						filtered = append(filtered, row)
+					}
+				}
+			}
+		}
+	}
+	page, pagination := sliceRange(filtered, args)
 	return jsonTextResult(map[string]any{
 		"schedules":  page,
 		"pagination": pagination,

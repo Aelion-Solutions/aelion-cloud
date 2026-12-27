@@ -47,25 +47,34 @@ func (s *Service) mailSettings(ctx context.Context) resolvedMailSettings {
 	if out.From == "" {
 		out.From = "noreply@example.com"
 	}
-	if v, ok := stored["enabled"].(bool); ok {
-		out.Enabled = v
+	dbHost, _ := stored["host"].(string)
+	dbEnabled, hasDBEnabled := stored["enabled"].(bool)
+	// Seeded default rows (mail.enabled=false, mail.host="") must not clobber
+	// explicit SMTP_* environment configuration unless mail settings were
+	// actually configured in the database.
+	dbConfigured := dbHost != "" || (hasDBEnabled && dbEnabled)
+	if !dbConfigured && out.Host != "" {
+		return out
 	}
-	if v, ok := stored["host"].(string); ok {
+	if hasDBEnabled {
+		out.Enabled = dbEnabled
+	}
+	if v, ok := stored["host"].(string); ok && (v != "" || out.Host == "") {
 		out.Host = v
 	}
-	if v, ok := stored["port"].(int); ok {
+	if v, ok := stored["port"].(int); ok && v > 0 {
 		out.Port = v
 	}
 	if v, ok := stored["secure"].(bool); ok {
 		out.Secure = v
 	}
-	if v, ok := stored["user"].(string); ok {
+	if v, ok := stored["user"].(string); ok && (v != "" || out.User == "") {
 		out.User = v
 	}
-	if v, ok := stored["password"].(string); ok {
+	if v, ok := stored["password"].(string); ok && (v != "" || out.Password == "") {
 		out.Password = v
 	}
-	if v, ok := stored["from"].(string); ok {
+	if v, ok := stored["from"].(string); ok && v != "" {
 		out.From = v
 	}
 	return out

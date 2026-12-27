@@ -36,7 +36,7 @@ func CachedList(ctx context.Context, rdb *redis.Client, software string) ([]Vers
 		return nil, nil
 	}
 
-	if rdb != nil {
+	if rdb != nil && (len(versions) > 0 || strings.EqualFold(strings.TrimSpace(software), "custom")) {
 		if raw, err := json.Marshal(versions); err == nil {
 			_ = rdb.Set(ctx, key, raw, catalogCacheTTL).Err()
 		}

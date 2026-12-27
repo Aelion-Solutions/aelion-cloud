@@ -457,6 +457,21 @@ func checkMergeCompatibility(stageDir, destDir string) error {
 }
 
 func mergeStageIntoDest(stageDir, destDir string) error {
+	stageRoot, err := os.OpenRoot(stageDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = stageRoot.Close() }()
+
+	if err := fsperm.MkdirAll(destDir); err != nil {
+		return err
+	}
+	destRoot, err := os.OpenRoot(destDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = destRoot.Close() }()
+
 	return filepath.Walk(stageDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -465,17 +480,13 @@ func mergeStageIntoDest(stageDir, destDir string) error {
 		if err != nil || rel == "." {
 			return err
 		}
-		dst := filepath.Join(destDir, rel)
+		if info.Mode()&os.ModeSymlink != 0 {
+			return errSymlinkNotAllowed
+		}
 		if info.IsDir() {
-			return fsperm.MkdirAll(dst)
+			return mkdirAllInServerRoot(destRoot, rel)
 		}
-		if err := fsperm.MkdirAll(filepath.Dir(dst)); err != nil {
-			return err
-		}
-		if err := os.Rename(path, dst); err != nil {
-			return copyFile(path, dst)
-		}
-		return nil
+		return copyFileBetweenRoots(stageRoot, rel, destRoot, rel)
 	})
 }
 

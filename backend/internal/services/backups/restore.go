@@ -1,7 +1,6 @@
 package backups
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,7 +10,9 @@ import (
 	"strings"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 // ErrInvalidBackup indicates a backup payload failed structural or security validation.
@@ -138,8 +139,8 @@ func validateRestoreRole(m map[string]any) (db.UpsertRoleFromBackupParams, error
 	}, nil
 }
 
-func restoreRoles(ctx context.Context, q *db.Queries, rows []any) (int, error) {
-	count := 0
+func prepareRestoreRoles(rows []any) ([]db.UpsertRoleFromBackupParams, error) {
+	out := make([]db.UpsertRoleFromBackupParams, 0, len(rows))
 	for _, raw := range rows {
 		m, ok := raw.(map[string]any)
 		if !ok {
@@ -150,51 +151,98 @@ func restoreRoles(ctx context.Context, q *db.Queries, rows []any) (int, error) {
 		}
 		params, err := validateRestoreRole(m)
 		if err != nil {
-			return count, err
+			return nil, err
 		}
-		if err := q.UpsertRoleFromBackup(ctx, params); err != nil {
-			return count, err
-		}
-		count++
+		out = append(out, params)
 	}
-	return count, nil
+	return out, nil
 }
 
-func restoreTemplates(ctx context.Context, q *db.Queries, rows []any) (int, error) {
-	count := 0
+func validateRestoredServerConfigJSON(label string, raw []byte) error {
+	if len(raw) == 0 || string(raw) == "{}" {
+		return nil
+	}
+	var cfg struct {
+		JvmArgs     []string          `json:"jvmArgs"`
+		ServerArgs  []string          `json:"serverArgs"`
+		JavaPath    *string           `json:"javaPath"`
+		Environment map[string]string `json:"environment"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return fmt.Errorf("%w: invalid %s JSON: %v", ErrInvalidBackup, label, err)
+	}
+	if err := servers.ValidateJvmArgs(cfg.JvmArgs); err != nil {
+		return fmt.Errorf("%w: %s jvmArgs invalid: %v", ErrInvalidBackup, label, err)
+	}
+	if err := servers.ValidateServerArgs(cfg.ServerArgs); err != nil {
+		return fmt.Errorf("%w: %s serverArgs invalid: %v", ErrInvalidBackup, label, err)
+	}
+	if cfg.JavaPath != nil && strings.TrimSpace(*cfg.JavaPath) != "" {
+		if err := servers.ValidateJavaPath(strings.TrimSpace(*cfg.JavaPath), ""); err != nil {
+			return fmt.Errorf("%w: %s javaPath invalid: %v", ErrInvalidBackup, label, err)
+		}
+	}
+	if err := servers.ValidateProcessEnvironment(cfg.Environment); err != nil {
+		return fmt.Errorf("%w: %s environment invalid: %v", ErrInvalidBackup, label, err)
+	}
+	return nil
+}
+
+func prepareRestoreTemplates(rows []any) ([]db.UpsertTemplateFromBackupParams, error) {
+	out := make([]db.UpsertTemplateFromBackupParams, 0, len(rows))
 	for _, raw := range rows {
 		m, ok := raw.(map[string]any)
 		if !ok {
 			continue
 		}
-		software := mappers.ServerSoftwareToDb(mappers.ServerSoftwareFromJSON(coerceWireOrDb(m["serverSoftware"], "paper")))
-		category := templateCategoryFromBackup(coerceWireOrDb(m["category"], "game"))
+		id, err := requiredStrField(m, "id")
+		if err != nil {
+			return nil, err
+		}
+		name, err := requiredStrField(m, "name")
+		if err != nil {
+			return nil, err
+		}
+		software := parseBackupServerSoftware(m["serverSoftware"])
+		category := templateCategoryFromBackup(optionalStrField(m["category"], "game"))
 		defaultConfig := []byte("{}")
 		if dc := m["defaultConfig"]; dc != nil {
 			switch v := dc.(type) {
 			case string:
-				defaultConfig = []byte(v)
-			default:
-				if b, err := json.Marshal(v); err == nil {
-					defaultConfig = b
+				if strings.TrimSpace(v) != "" {
+					if !json.Valid([]byte(v)) {
+						return nil, fmt.Errorf("%w: template defaultConfig must be valid JSON", ErrInvalidBackup)
+					}
+					defaultConfig = []byte(v)
 				}
+			default:
+				b, mErr := json.Marshal(v)
+				if mErr != nil {
+					return nil, fmt.Errorf("%w: invalid template defaultConfig", ErrInvalidBackup)
+				}
+				defaultConfig = b
 			}
 		}
+		if err := validateRestoredServerConfigJSON("template defaultConfig", defaultConfig); err != nil {
+			return nil, err
+		}
 		defaultRam := int32(2048)
-		if v, ok := m["defaultRam"].(float64); ok {
+		if v, ok := m["defaultRam"].(float64); ok && v >= 256 && v <= 1048576 {
 			defaultRam = int32(v)
 		}
 		defaultDisk := int64(10240)
 		if v := m["defaultDisk"]; v != nil {
-			defaultDisk = parseBackupDisk(v)
+			if parsed := parseBackupDisk(v); parsed >= 256 && parsed <= 104857600 {
+				defaultDisk = parsed
+			}
 		}
 		defaultCores := 2.0
-		if v, ok := m["defaultCores"].(float64); ok {
+		if v, ok := m["defaultCores"].(float64); ok && v >= 0.25 && v <= 256 {
 			defaultCores = v
 		}
-		if err := q.UpsertTemplateFromBackup(ctx, db.UpsertTemplateFromBackupParams{
-			ID:               strField(m, "id"),
-			Name:             strField(m, "name"),
+		out = append(out, db.UpsertTemplateFromBackupParams{
+			ID:               id,
+			Name:             name,
 			Description:      strPtrField(m, "description"),
 			ServerSoftware:   software,
 			MinecraftVersion: strDefault(m["minecraftVersion"], "1.21"),
@@ -203,76 +251,150 @@ func restoreTemplates(ctx context.Context, q *db.Queries, rows []any) (int, erro
 			DefaultRam:       defaultRam,
 			DefaultDisk:      defaultDisk,
 			DefaultCores:     defaultCores,
-		}); err != nil {
-			return count, err
-		}
-		count++
+		})
 	}
-	return count, nil
+	return out, nil
 }
 
-func restoreGroups(ctx context.Context, q *db.Queries, rows []any) (int, error) {
-	count := 0
+func prepareRestoreGroups(rows []any) ([]db.UpsertServerGroupFromBackupParams, error) {
+	out := make([]db.UpsertServerGroupFromBackupParams, 0, len(rows))
 	for _, raw := range rows {
 		m, ok := raw.(map[string]any)
 		if !ok {
 			continue
 		}
+		id, err := requiredStrField(m, "id")
+		if err != nil {
+			return nil, err
+		}
+		name, err := requiredStrField(m, "name")
+		if err != nil {
+			return nil, err
+		}
+		templateID, err := requiredStrField(m, "templateId")
+		if err != nil {
+			return nil, err
+		}
 		scaling := []byte("{}")
 		if v := m["scaling"]; v != nil {
 			if s, ok := v.(string); ok {
-				scaling = []byte(s)
-			} else if b, err := json.Marshal(v); err == nil {
+				if strings.TrimSpace(s) != "" {
+					if !json.Valid([]byte(s)) {
+						return nil, fmt.Errorf("%w: group scaling must be valid JSON", ErrInvalidBackup)
+					}
+					scaling = []byte(s)
+				}
+			} else if b, mErr := json.Marshal(v); mErr == nil {
 				scaling = b
 			}
 		}
 		serverConfig := []byte("{}")
 		if v := m["serverConfig"]; v != nil {
 			if s, ok := v.(string); ok {
-				serverConfig = []byte(s)
-			} else if b, err := json.Marshal(v); err == nil {
+				if strings.TrimSpace(s) != "" {
+					if !json.Valid([]byte(s)) {
+						return nil, fmt.Errorf("%w: group serverConfig must be valid JSON", ErrInvalidBackup)
+					}
+					serverConfig = []byte(s)
+				}
+			} else if b, mErr := json.Marshal(v); mErr == nil {
 				serverConfig = b
 			}
+		}
+		if err := validateRestoredServerConfigJSON("group serverConfig", serverConfig); err != nil {
+			return nil, err
 		}
 		var nodeSelector []byte
 		if v := m["nodeSelector"]; v != nil {
 			if s, ok := v.(string); ok {
-				nodeSelector = []byte(s)
-			} else if b, err := json.Marshal(v); err == nil {
+				if strings.TrimSpace(s) != "" {
+					if !json.Valid([]byte(s)) {
+						return nil, fmt.Errorf("%w: group nodeSelector must be valid JSON", ErrInvalidBackup)
+					}
+					nodeSelector = []byte(s)
+				}
+			} else if b, mErr := json.Marshal(v); mErr == nil {
 				nodeSelector = b
 			}
 		}
-		groupType := mappers.ServerTypeToDb(mappers.ServerTypeFromJSON(coerceWireOrDb(m["type"], "java")))
-		playerDist := mappers.PlayerDistributionStrategyToDb(mappers.PlayerDistributionStrategyFromJSON(coerceWireOrDb(m["playerDistribution"], "balance")))
-		status := mappers.GroupStatusToDb(mappers.GroupStatusFromJSON(coerceWireOrDb(m["status"], "paused")))
-		if err := q.UpsertServerGroupFromBackup(ctx, db.UpsertServerGroupFromBackupParams{
-			ID:                 strField(m, "id"),
-			Name:               strField(m, "name"),
+		groupType := parseBackupServerType(m["type"])
+		playerDist := parseBackupPlayerDistribution(m["playerDistribution"])
+		status := parseBackupGroupStatus(m["status"])
+		out = append(out, db.UpsertServerGroupFromBackupParams{
+			ID:                 id,
+			Name:               name,
 			Description:        strPtrField(m, "description"),
 			Type:               groupType,
-			TemplateID:         strField(m, "templateId"),
+			TemplateID:         templateID,
 			Scaling:            scaling,
 			ServerConfig:       serverConfig,
 			NodeSelector:       nodeSelector,
 			PlayerDistribution: playerDist,
 			Status:             status,
-		}); err != nil {
-			return count, err
-		}
-		count++
+		})
 	}
-	return count, nil
+	return out, nil
 }
 
-func coerceWireOrDb(v any, fallback string) string {
-	s := strings.TrimSpace(fmt.Sprint(v))
-	if s == "" {
-		return fallback
+func optionalStrField(v any, fallback string) string {
+	if s, ok := v.(string); ok {
+		if trimmed := strings.TrimSpace(s); trimmed != "" {
+			return trimmed
+		}
 	}
-	if s == strings.ToUpper(s) && strings.Contains(s, "_") {
-		return mappers.ServerTypeToJSON(mappers.ServerTypeFromDb(s))
+	return fallback
+}
+
+func parseBackupServerSoftware(v any) db.ServerSoftware {
+	s := optionalStrField(v, "paper")
+	if proto := mappers.ServerSoftwareFromDb(strings.ToUpper(s)); proto != types.ServerSoftware_SERVER_SOFTWARE_UNSPECIFIED {
+		return mappers.ServerSoftwareToDb(proto)
 	}
-	return s
+	if proto := mappers.ServerSoftwareFromJSON(strings.ToLower(s)); proto != types.ServerSoftware_SERVER_SOFTWARE_UNSPECIFIED {
+		return mappers.ServerSoftwareToDb(proto)
+	}
+	return db.ServerSoftwarePAPER
+}
+
+func parseBackupServerType(v any) db.ServerType {
+	s := optionalStrField(v, "java")
+	if proto := mappers.ServerTypeFromDb(strings.ToUpper(s)); proto != types.ServerType_SERVER_TYPE_UNSPECIFIED {
+		return mappers.ServerTypeToDb(proto)
+	}
+	if proto := mappers.ServerTypeFromJSON(strings.ToLower(s)); proto != types.ServerType_SERVER_TYPE_UNSPECIFIED {
+		return mappers.ServerTypeToDb(proto)
+	}
+	return db.ServerTypeJAVA
+}
+
+func parseBackupPlayerDistribution(v any) db.PlayerDistributionStrategy {
+	s := optionalStrField(v, "balance")
+	if proto := mappers.PlayerDistributionStrategyFromDb(strings.ToUpper(s)); proto != types.PlayerDistributionStrategy_PLAYER_DISTRIBUTION_STRATEGY_UNSPECIFIED {
+		return mappers.PlayerDistributionStrategyToDb(proto)
+	}
+	if proto := mappers.PlayerDistributionStrategyFromJSON(strings.ToLower(s)); proto != types.PlayerDistributionStrategy_PLAYER_DISTRIBUTION_STRATEGY_UNSPECIFIED {
+		return mappers.PlayerDistributionStrategyToDb(proto)
+	}
+	return db.PlayerDistributionStrategyBALANCE
+}
+
+func parseBackupGroupStatus(v any) db.GroupStatus {
+	s := optionalStrField(v, "paused")
+	if proto := mappers.GroupStatusFromDb(strings.ToUpper(s)); proto != types.GroupStatus_GROUP_STATUS_UNSPECIFIED {
+		return mappers.GroupStatusToDb(proto)
+	}
+	if proto := mappers.GroupStatusFromJSON(strings.ToLower(s)); proto != types.GroupStatus_GROUP_STATUS_UNSPECIFIED {
+		return mappers.GroupStatusToDb(proto)
+	}
+	return db.GroupStatusPAUSED
+}
+
+func requiredStrField(m map[string]any, key string) (string, error) {
+	v, ok := m[key].(string)
+	if !ok || strings.TrimSpace(v) == "" {
+		return "", fmt.Errorf("%w: missing required field %q", ErrInvalidBackup, key)
+	}
+	return strings.TrimSpace(v), nil
 }
 
 func parseBackupDisk(v any) int64 {
@@ -285,13 +407,6 @@ func parseBackupDisk(v any) int64 {
 		}
 	}
 	return 10240
-}
-
-func strField(m map[string]any, key string) string {
-	if v, ok := m[key].(string); ok {
-		return v
-	}
-	return fmt.Sprint(m[key])
 }
 
 func strPtrField(m map[string]any, key string) *string {

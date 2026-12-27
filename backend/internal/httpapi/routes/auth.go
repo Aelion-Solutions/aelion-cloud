@@ -50,13 +50,39 @@ func (d *Deps) RegisterAuth(r chi.Router) {
 					return
 				}
 				body.Username = strings.TrimSpace(body.Username)
-				if body.Username == "" || body.Password == "" {
+				if body.TOTPCode != "" && (len(body.TOTPCode) < 6 || len(body.TOTPCode) > 10) {
 					validationFailed(w)
 					return
 				}
 
 				userAgent := r.UserAgent()
 				ipAddress := auth.ClientIP(r)
+
+				if body.TOTPCode != "" && body.TwoFactorToken != "" {
+					verified, svcErr := d.Users.Verify2FA(r.Context(), body.TwoFactorToken, body.TOTPCode, userAgent, ipAddress, false)
+					if svcErr != nil {
+						write2FAVerifyError(w, svcErr)
+						return
+					}
+					d.Audit.Log(audit.Entry{
+						UserID:    verified.User.ID,
+						Username:  verified.User.Username,
+						Action:    "login",
+						Resource:  "auth",
+						Details:   map[string]any{"viaCli": true, "viaTwoFactor": true},
+						IPAddress: ipAddress,
+						UserAgent: userAgent,
+					})
+					recoveryKey := d.maybeInitSecrets(verified.User.Role)
+					log.Info("User logged in via CLI with 2FA: "+verified.User.Username, "userId", verified.User.ID, "role", verified.User.Role)
+					respond.Success(w, loginSuccessBody{LoginSuccess: *verified, RecoveryKey: recoveryKey})
+					return
+				}
+
+				if body.Username == "" || body.Password == "" {
+					validationFailed(w)
+					return
+				}
 
 				result, svcErr := d.Users.Login(r.Context(), body.Username, body.Password, userAgent, ipAddress, false)
 				if svcErr != nil {
@@ -97,6 +123,9 @@ func (d *Deps) RegisterAuth(r chi.Router) {
 				if tok := strings.TrimSpace(body.RefreshToken); tok != "" {
 					_ = d.Users.RevokeTokenForUser(r.Context(), p.UserID, tok)
 				}
+				if p.TokenID != "" {
+					_ = auth.RevokeJWTByJTI(r.Context(), d.Redis, p.TokenID, p.TokenExpiresAt)
+				}
 
 				d.Audit.Log(audit.Entry{
 					UserID:    p.UserID,
@@ -118,7 +147,7 @@ func (d *Deps) RegisterAuth(r chi.Router) {
 					return
 				}
 				body.Username = strings.TrimSpace(body.Username)
-				if body.TOTPCode != "" && (len(body.TOTPCode) < 6 || len(body.TOTPCode) > 8) {
+				if body.TOTPCode != "" && (len(body.TOTPCode) < 6 || len(body.TOTPCode) > 10) {
 					validationFailed(w)
 					return
 				}
@@ -129,16 +158,7 @@ func (d *Deps) RegisterAuth(r chi.Router) {
 				if body.TOTPCode != "" && body.TwoFactorToken != "" {
 					verified, svcErr := d.Users.Verify2FA(r.Context(), body.TwoFactorToken, body.TOTPCode, userAgent, ipAddress, body.RememberMe)
 					if svcErr != nil {
-						switch svcErr.Code {
-						case "INVALID_2FA_TOKEN":
-							respond.Error(w, http.StatusUnauthorized, "2FA_TOKEN_EXPIRED", "Two-factor verification expired. Please sign in again.")
-						case "ACCOUNT_DISABLED":
-							respond.Error(w, http.StatusUnauthorized, svcErr.Code, svcErr.Message)
-						case "INVALID_2FA_CODE":
-							respond.Error(w, http.StatusBadRequest, svcErr.Code, svcErr.Message)
-						default:
-							respond.Error(w, http.StatusInternalServerError, svcErr.Code, svcErr.Message)
-						}
+						write2FAVerifyError(w, svcErr)
 						return
 					}
 
@@ -152,9 +172,10 @@ func (d *Deps) RegisterAuth(r chi.Router) {
 						IPAddress: ipAddress,
 						UserAgent: userAgent,
 					})
+					recoveryKey := d.maybeInitSecrets(verified.User.Role)
 					log.Info("User logged in with 2FA: "+verified.User.Username, "userId", verified.User.ID, "role", verified.User.Role)
 
-					out := *verified
+					out := loginSuccessBody{LoginSuccess: *verified, RecoveryKey: recoveryKey}
 					out.RefreshToken = ""
 					respond.Success(w, out)
 					return
@@ -221,19 +242,26 @@ func (d *Deps) RegisterAuth(r chi.Router) {
 				}
 				d.Cookies.SetRefreshToken(w, r, result.RefreshToken, cookieExpiry)
 
+				lifetime := 15 * time.Minute
+				if d.Auth != nil && d.Auth.AccessTokenLifetime > 0 {
+					lifetime = d.Auth.AccessTokenLifetime
+				}
 				respond.Success(w, map[string]any{
 					"accessToken": result.AccessToken,
-					"expiresAt":   common.ISO(time.Now().Add(15 * time.Minute)),
+					"expiresAt":   common.ISO(time.Now().Add(lifetime)),
 				})
 			})
 
 		// POST /api/auth/logout
-		r.With(d.Cookies.RequireSecureCookieRequest, d.CSRF.Require, d.Auth.Authenticate).
+		r.With(d.Cookies.RequireSecureCookieRequest, d.CSRF.Require, d.Auth.Authenticate, d.Auth.RequireInteractiveSession).
 			Post("/logout", func(w http.ResponseWriter, r *http.Request) {
 				p := principal(r)
 
 				if cookie, err := r.Cookie(auth.RefreshTokenCookie); err == nil && cookie.Value != "" {
 					_ = d.Users.RevokeToken(r.Context(), cookie.Value)
+				}
+				if p.TokenID != "" {
+					_ = auth.RevokeJWTByJTI(r.Context(), d.Redis, p.TokenID, p.TokenExpiresAt)
 				}
 
 				d.Cookies.ClearRefreshToken(w, r)
@@ -338,6 +366,21 @@ func writeLoginError(w http.ResponseWriter, svcErr *common.ServiceError) {
 		respond.Error(w, http.StatusUnauthorized, svcErr.Code, svcErr.Message)
 	case "ACCOUNT_LOCKED":
 		respond.Error(w, http.StatusTooManyRequests, svcErr.Code, svcErr.Message)
+	default:
+		respond.Error(w, http.StatusInternalServerError, svcErr.Code, svcErr.Message)
+	}
+}
+
+func write2FAVerifyError(w http.ResponseWriter, svcErr *common.ServiceError) {
+	switch svcErr.Code {
+	case "INVALID_2FA_TOKEN":
+		respond.Error(w, http.StatusUnauthorized, "2FA_TOKEN_EXPIRED", "Two-factor verification expired. Please sign in again.")
+	case "ACCOUNT_DISABLED":
+		respond.Error(w, http.StatusUnauthorized, svcErr.Code, svcErr.Message)
+	case "ACCOUNT_LOCKED":
+		respond.Error(w, http.StatusTooManyRequests, svcErr.Code, svcErr.Message)
+	case "INVALID_2FA_CODE", "2FA_NOT_CONFIGURED":
+		respond.Error(w, http.StatusBadRequest, svcErr.Code, svcErr.Message)
 	default:
 		respond.Error(w, http.StatusInternalServerError, svcErr.Code, svcErr.Message)
 	}

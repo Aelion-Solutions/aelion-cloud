@@ -145,7 +145,28 @@ type ConnectionInfo struct {
 	NodeName    string `json:"nodeName,omitempty"`
 }
 
+func (s *Service) isUserActive(ctx context.Context, userID string) (bool, error) {
+	if s.store == nil || s.store.Queries == nil || userID == "" {
+		return false, nil
+	}
+	active, err := s.q().GetUserAuthStatus(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return active, nil
+}
+
 func (s *Service) GetAccount(ctx context.Context, userID string) (*AccountInfo, *common.ServiceError) {
+	active, err := s.isUserActive(ctx, userID)
+	if err != nil {
+		return nil, common.Err("Failed to load SFTP account", "INTERNAL_ERROR")
+	}
+	if !active {
+		return &AccountInfo{Enabled: false, Nodes: []NodeConnection{}}, nil
+	}
 	cred, err := s.q().GetSftpCredentials(ctx, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return &AccountInfo{Enabled: false, Nodes: []NodeConnection{}}, nil
@@ -183,12 +204,34 @@ func (s *Service) Enable(ctx context.Context, userID string) (*CredentialResult,
 }
 
 func (s *Service) Rotate(ctx context.Context, userID string) (*CredentialResult, *common.ServiceError) {
-	if _, err := s.q().GetSftpCredentials(ctx, userID); errors.Is(err, pgx.ErrNoRows) {
+	cred, err := s.q().GetSftpCredentials(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !cred.Enabled) {
 		return nil, common.Err("SFTP is not enabled", "VALIDATION_ERROR")
 	} else if err != nil {
 		return nil, common.Err("Failed to load SFTP account", "INTERNAL_ERROR")
 	}
 	return s.saveAndSyncCredentials(ctx, userID, "Failed to rotate SFTP password")
+}
+
+// RevokeOnDaemons revokes a user's active daemon SFTP accounts and deletes
+// their node account rows (used when a user is disabled or deleted).
+func (s *Service) RevokeOnDaemons(ctx context.Context, userID string) {
+	if s == nil || s.store == nil || s.store.Queries == nil || userID == "" {
+		return
+	}
+	accounts, err := s.q().ListSftpNodeAccountsByUserID(ctx, userID)
+	if err != nil {
+		s.logger().Warn("Failed to load SFTP node accounts for user revocation", "userId", userID, "error", err)
+		return
+	}
+	if len(accounts) > 0 {
+		if err := s.q().DeleteSftpNodeAccountsByUserID(ctx, userID); err != nil {
+			s.logger().Warn("Failed to delete SFTP node accounts for user revocation", "userId", userID, "error", err)
+		}
+		for _, acct := range accounts {
+			s.pushRevoke(ctx, acct.NodeID, acct.Username)
+		}
+	}
 }
 
 func (s *Service) Revoke(ctx context.Context, userID string) *common.ServiceError {
@@ -227,6 +270,13 @@ func (s *Service) GetForServer(ctx context.Context, userID, serverID string) (*C
 	}
 	if err != nil {
 		return nil, common.Err("Failed to load SFTP account", "INTERNAL_ERROR")
+	}
+	active, err := s.isUserActive(ctx, userID)
+	if err != nil {
+		return nil, common.Err("Failed to load SFTP account", "INTERNAL_ERROR")
+	}
+	if !active {
+		return info, nil
 	}
 	jails, svcErr := s.jailsForUserOnNode(ctx, userID, server.NodeID)
 	if svcErr != nil {
@@ -388,7 +438,10 @@ func (s *Service) buildNodeSyncAccounts(
 			s.logger().Warn("SFTP node sync cancelled before completion", "nodeId", nodeID, "error", ctx.Err())
 			return nil, nil, false
 		}
-		acct, req, ok := s.resolveSyncedAccountForUser(ctx, nodeID, cred, byUser, eligibleServers)
+		acct, req, ok, abort := s.resolveSyncedAccountForUser(ctx, nodeID, cred, byUser, eligibleServers)
+		if abort {
+			return nil, nil, false
+		}
 		if !ok {
 			continue
 		}
@@ -404,20 +457,35 @@ func (s *Service) resolveSyncedAccountForUser(
 	cred db.UserSftpCredential,
 	byUser map[string]db.ListEnabledSftpNodeAccountsByNodeIDRow,
 	eligibleServers []db.ListSftpEligibleServersByNodeIDRow,
-) (db.UserSftpNodeAccount, *types.UpsertSftpAccountRequest, bool) {
+) (db.UserSftpNodeAccount, *types.UpsertSftpAccountRequest, bool, bool) {
+	active, activeErr := s.isUserActive(ctx, cred.UserID)
+	if activeErr != nil {
+		s.logger().Warn("SFTP node sync aborted on user active status error", "nodeId", nodeID, "userId", cred.UserID, "error", activeErr)
+		return db.UserSftpNodeAccount{}, nil, false, true
+	}
+	if !active {
+		if row, ok := byUser[cred.UserID]; ok {
+			s.deleteNodeAccountLogged(ctx, nodeID, row.ID, "inactive_user")
+		}
+		return db.UserSftpNodeAccount{}, nil, false, false
+	}
 	jails, svcErr := s.jailsForUserWithServers(ctx, cred.UserID, eligibleServers)
-	if svcErr != nil || len(jails) == 0 {
+	if svcErr != nil {
+		s.logger().Warn("SFTP node sync aborted on transient access resolution error", "nodeId", nodeID, "userId", cred.UserID, "error", svcErr.Message)
+		return db.UserSftpNodeAccount{}, nil, false, true
+	}
+	if len(jails) == 0 {
 		if row, ok := byUser[cred.UserID]; ok {
 			s.deleteNodeAccountLogged(ctx, nodeID, row.ID, "stale")
 		}
-		return db.UserSftpNodeAccount{}, nil, false
+		return db.UserSftpNodeAccount{}, nil, false, false
 	}
 	acct, svcErr := s.ensureNodeAccount(ctx, cred.UserID, nodeID)
 	if svcErr != nil {
 		s.logger().Warn("Failed to ensure SFTP node account during sync", "nodeId", nodeID, "userId", cred.UserID, "error", svcErr.Message)
-		return db.UserSftpNodeAccount{}, nil, false
+		return db.UserSftpNodeAccount{}, nil, false, true
 	}
-	return acct, protoAccount(acct.Username, cred.PasswordHash, jails), true
+	return acct, protoAccount(acct.Username, cred.PasswordHash, jails), true, false
 }
 
 func (s *Service) pruneOrphanNodeAccounts(ctx context.Context, nodeID string, existing []db.ListEnabledSftpNodeAccountsByNodeIDRow, keep map[string]bool) {

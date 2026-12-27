@@ -4,7 +4,9 @@ package files
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	stdpath "path"
 	"strings"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
@@ -14,6 +16,38 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
+
+// IsServerPropertiesPath canonicalizes relativePath (stripping repeated ./,
+// redundant slashes, and parent traversals) and checks if it targets root
+// server.properties.
+func IsServerPropertiesPath(relativePath string) bool {
+	norm := strings.ReplaceAll(strings.TrimSpace(relativePath), "\\", "/")
+	norm = strings.TrimPrefix(stdpath.Clean("/"+norm), "/")
+	return strings.EqualFold(norm, "server.properties")
+}
+
+// IsProtectedInternalPath mirrors daemon sandbox protection for internal
+// credential and metadata files (including Velocity forwarding.secret).
+func IsProtectedInternalPath(relativePath string) bool {
+	trimmed := strings.TrimSpace(relativePath)
+	if trimmed == "" || trimmed == "." || trimmed == "/" {
+		return false
+	}
+	norm := strings.ReplaceAll(trimmed, "\\", "/")
+	norm = strings.TrimPrefix(stdpath.Clean("/"+norm), "/")
+	if norm == "" || norm == "." {
+		return false
+	}
+	parts := strings.Split(norm, "/")
+	for _, part := range parts {
+		lower := strings.ToLower(part)
+		if strings.HasPrefix(lower, ".aelion-") && strings.HasSuffix(lower, ".ae") {
+			return true
+		}
+	}
+	last := strings.ToLower(parts[len(parts)-1])
+	return last == "aero.ae" || last == "forwarding.secret"
+}
 
 // Service performs file operations via daemon control events.
 type Service struct {
@@ -84,9 +118,75 @@ func (s *Service) Read(ctx context.Context, server db.Server, relativePath strin
 	if PathUnsafe(relativePath) {
 		return nil, common.Err("Invalid or unsafe file path", "VALIDATION_ERROR")
 	}
+	if IsProtectedInternalPath(relativePath) {
+		return nil, common.Err("Access denied: protected internal file", "VALIDATION_ERROR")
+	}
 	return s.call(ctx, server.NodeID,
 		controls.ReadFile(&types.ReadFileRequest{ServerId: server.ID, Path: relativePath}),
 		"FILE_READ_FAILED", "Failed to read file")
+}
+
+func (s *Service) checkOnlineModeBlocked(ctx context.Context, server db.Server, relativePath, content, encoding string) *common.ServiceError {
+	if !IsServerPropertiesPath(relativePath) {
+		return nil
+	}
+	decoded := content
+	if encoding == "base64" {
+		raw, err := base64.StdEncoding.DecodeString(content)
+		if err != nil {
+			return common.Err("Invalid base64 content", "VALIDATION_ERROR")
+		}
+		decoded = string(raw)
+	}
+	if !servers.PropertiesRequestsOnlineModeTrue(decoded) {
+		return nil
+	}
+	behindProxy, err := servers.ServerHasProxyInFront(ctx, s.q, server.ID, server.ProxyMode)
+	if err != nil {
+		return common.Err("Failed to write server file", "FILE_WRITE_ERROR")
+	}
+	if behindProxy {
+		return common.Err(
+			"Cannot set online-mode=true while this server is behind a proxy. Detach it from the proxy first (or disable proxy mode).",
+			"ONLINE_MODE_BLOCKED",
+		)
+	}
+	return nil
+}
+
+func (s *Service) checkMoveOrCopyIntoServerProperties(ctx context.Context, server db.Server, source, dest string) *common.ServiceError {
+	if !IsServerPropertiesPath(dest) {
+		return nil
+	}
+	behindProxy, err := servers.ServerHasProxyInFront(ctx, s.q, server.ID, server.ProxyMode)
+	if err != nil {
+		return common.Err("Failed to verify proxy mode", "FILE_WRITE_ERROR")
+	}
+	if !behindProxy {
+		return nil
+	}
+	rawData, svcErr := s.call(ctx, server.NodeID,
+		controls.ReadFile(&types.ReadFileRequest{ServerId: server.ID, Path: source}),
+		"ONLINE_MODE_BLOCKED",
+		"Cannot overwrite server.properties while server is behind a proxy without verifying online-mode")
+	if svcErr != nil {
+		return svcErr
+	}
+	var payload struct {
+		Content  string `json:"content"`
+		Encoding string `json:"encoding"`
+	}
+	if err := json.Unmarshal(rawData, &payload); err != nil {
+		return common.Err(
+			"Cannot overwrite server.properties while this server is behind a proxy without verifying online-mode.",
+			"ONLINE_MODE_BLOCKED",
+		)
+	}
+	enc := payload.Encoding
+	if enc == "" {
+		enc = "utf-8"
+	}
+	return s.checkOnlineModeBlocked(ctx, server, dest, payload.Content, enc)
 }
 
 func (s *Service) Write(ctx context.Context, server db.Server, path, content, encoding string) *common.ServiceError {
@@ -99,18 +199,14 @@ func (s *Service) Write(ctx context.Context, server db.Server, path, content, en
 	if PathUnsafe(path) {
 		return common.Err("Invalid or unsafe file path", "VALIDATION_ERROR")
 	}
+	if IsProtectedInternalPath(path) {
+		return common.Err("Access denied: protected internal file", "VALIDATION_ERROR")
+	}
 	if encoding != "utf-8" && encoding != "base64" {
 		return common.Err("invalid encoding", "VALIDATION_ERROR")
 	}
-	blocked, err := servers.ShouldRejectOnlineModeBehindProxy(ctx, s.q, server.ID, server.ProxyMode, path, content, encoding)
-	if err != nil {
-		return common.Err("Failed to write server file", "FILE_WRITE_ERROR")
-	}
-	if blocked {
-		return common.Err(
-			"Cannot set online-mode=true while this server is behind a proxy. Detach it from the proxy first (or disable proxy mode).",
-			"ONLINE_MODE_BLOCKED",
-		)
+	if svcErr := s.checkOnlineModeBlocked(ctx, server, path, content, encoding); svcErr != nil {
+		return svcErr
 	}
 	_, svcErr := s.call(ctx, server.NodeID,
 		controls.WriteFile(&types.WriteFileRequest{ServerId: server.ID, Path: path, Content: content, Encoding: &encoding}),
@@ -144,6 +240,12 @@ func (s *Service) Move(ctx context.Context, server db.Server, source, dest strin
 	if PathUnsafe(source) || PathUnsafe(dest) {
 		return common.Err("Invalid or unsafe file path", "VALIDATION_ERROR")
 	}
+	if IsProtectedInternalPath(source) || IsProtectedInternalPath(dest) {
+		return common.Err("Access denied: protected internal file", "VALIDATION_ERROR")
+	}
+	if svcErr := s.checkMoveOrCopyIntoServerProperties(ctx, server, source, dest); svcErr != nil {
+		return svcErr
+	}
 	_, svcErr := s.call(ctx, server.NodeID,
 		controls.MoveFile(&types.MoveFileRequest{ServerId: server.ID, Source: source, Destination: dest}),
 		"FILE_MOVE_FAILED", "Failed to move file or directory")
@@ -160,6 +262,12 @@ func (s *Service) Copy(ctx context.Context, server db.Server, source, dest strin
 	if PathUnsafe(source) || PathUnsafe(dest) {
 		return common.Err("Invalid or unsafe file path", "VALIDATION_ERROR")
 	}
+	if IsProtectedInternalPath(source) || IsProtectedInternalPath(dest) {
+		return common.Err("Access denied: protected internal file", "VALIDATION_ERROR")
+	}
+	if svcErr := s.checkMoveOrCopyIntoServerProperties(ctx, server, source, dest); svcErr != nil {
+		return svcErr
+	}
 	_, svcErr := s.call(ctx, server.NodeID,
 		controls.CopyFile(&types.CopyFileRequest{ServerId: server.ID, Source: source, Destination: dest}),
 		"FILE_COPY_FAILED", "Failed to copy file")
@@ -170,11 +278,15 @@ func (s *Service) Delete(ctx context.Context, server db.Server, relativePath str
 	if err := GroupManaged(server); err != nil {
 		return err
 	}
-	if relativePath == "" {
-		return common.Err("path is required", "VALIDATION_ERROR")
+	trimmed := strings.TrimSpace(relativePath)
+	if trimmed == "" || trimmed == "." || trimmed == "/" {
+		return common.Err("Invalid or unsafe file path", "VALIDATION_ERROR")
 	}
 	if PathUnsafe(relativePath) {
 		return common.Err("Invalid or unsafe file path", "VALIDATION_ERROR")
+	}
+	if IsProtectedInternalPath(relativePath) {
+		return common.Err("Access denied: protected internal file", "VALIDATION_ERROR")
 	}
 	_, svcErr := s.call(ctx, server.NodeID,
 		controls.DeleteFile(&types.DeleteFileRequest{ServerId: server.ID, Path: relativePath}),

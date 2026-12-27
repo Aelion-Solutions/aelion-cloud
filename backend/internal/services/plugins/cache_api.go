@@ -157,10 +157,14 @@ func (s *Service) DeleteCachedVersion(packageID PackageID, version string) (map[
 		return nil, common.Err("Unknown plugin package", "PLUGIN_UNKNOWN")
 	}
 	version = strings.TrimSpace(version)
-	if version == "" || strings.Contains(version, "..") || strings.ContainsAny(version, `/\`) {
+	if version == "" || version == "." || version == ".." || strings.Contains(version, "..") || strings.ContainsAny(version, `/\`+"\x00") {
 		return nil, common.Err("Invalid version", "PLUGIN_CACHE_VERSION_INVALID")
 	}
-	dir := filepath.Join(s.cacheRoot(), string(packageID), version)
+	pkgRoot := filepath.Clean(filepath.Join(s.cacheRoot(), string(packageID)))
+	dir := filepath.Clean(filepath.Join(pkgRoot, version))
+	if dir == pkgRoot || !strings.HasPrefix(dir, pkgRoot+string(filepath.Separator)) {
+		return nil, common.Err("Invalid version", "PLUGIN_CACHE_VERSION_INVALID")
+	}
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
 		return nil, common.Err("Cached version not found", "PLUGIN_CACHE_NOT_FOUND")
 	}
@@ -196,6 +200,9 @@ func (s *Service) ClearCache(ctx context.Context, packageID PackageID, mode stri
 			return nil, common.Err("Failed to clear plugin cache", "PLUGIN_CACHE_CLEAR_ERROR")
 		}
 		deleted = append(deleted, ver)
+	}
+	if mode == "all" {
+		kept = ""
 	}
 	return map[string]any{
 		"packageId": packageID, "mode": mode, "keptVersion": kept, "deletedVersions": deleted,

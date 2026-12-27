@@ -223,7 +223,10 @@ func TestPanelBackupExportValidateAndRestore(t *testing.T) {
 			t.Errorf("templateCategoryFromBackup(%q) = %q, want %q", cat, got, want)
 		}
 	}
-	if parseBackupDisk("bad") != 10240 || coerceWireOrDb("", "fallback") != "fallback" || strField(map[string]any{"k": 42}, "k") != "42" || strDefault("", "def") != "def" {
+	if parseBackupDisk("bad") != 10240 || optionalStrField("", "fallback") != "fallback" || strDefault("", "def") != "def" {
 		t.Fatal("backup coercion helpers mismatch")
+	}
+	if _, err := requiredStrField(map[string]any{"k": nil}, "k"); err == nil {
+		t.Fatal("expected requiredStrField to reject nil")
 	}
 }

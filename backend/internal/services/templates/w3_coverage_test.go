@@ -485,9 +485,15 @@ func TestW3TemplatesCRUDFilesAndSyncErrors(t *testing.T) {
 		t.Fatalf("MoveFile target exists: %+v", err)
 	}
 
-	// moveUploadedFile fallback copy error when source missing.
-	if err := moveUploadedFile(filepath.Join(t.TempDir(), "no-such-file"), filepath.Join(t.TempDir(), "dest")); err == nil {
-		t.Fatal("expected moveUploadedFile error on missing source")
+	// moveUploadedFileIntoRoot error when source missing.
+	tmpRootDir := t.TempDir()
+	tmpRoot, rootErr := os.OpenRoot(tmpRootDir)
+	if rootErr != nil {
+		t.Fatal(rootErr)
+	}
+	defer func() { _ = tmpRoot.Close() }()
+	if err := moveUploadedFileIntoRoot(tmpRoot, filepath.Join(t.TempDir(), "no-such-file"), "dest"); err == nil {
+		t.Fatal("expected moveUploadedFileIntoRoot error on missing source")
 	}
 	// UploadFiles validation errors: empty files, disallowed extension, invalid target path.
 	if _, err := svc.UploadFiles(ctx, tplID, nil, UploadOptions{}); err == nil || err.Code != "NO_FILES" {

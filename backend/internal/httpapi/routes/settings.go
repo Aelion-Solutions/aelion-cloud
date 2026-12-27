@@ -129,14 +129,19 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 
 			prefixed := map[string]any{}
 			updatedRoles := []string{}
+			requestedPerms := []string{}
 			for key, raw := range updates {
-				var value []any
+				var value []string
 				if err := json.Unmarshal(raw, &value); err != nil {
 					respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Permissions for "+key+" must be an array")
 					return
 				}
+				requestedPerms = append(requestedPerms, value...)
 				prefixed["roles."+key] = value
 				updatedRoles = append(updatedRoles, key)
+			}
+			if len(requestedPerms) > 0 && !d.checkGrantable(w, r, requestedPerms) {
+				return
 			}
 
 			if err := d.Settings.SetMany(r.Context(), prefixed, principal(r).UserID); err != nil {
@@ -224,7 +229,7 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 			switch {
 			case strings.HasPrefix(databaseURL, "mysql://"):
 				databaseType = "mysql"
-			case strings.HasPrefix(databaseURL, "postgresql://"):
+			case strings.HasPrefix(databaseURL, "postgresql://"), strings.HasPrefix(databaseURL, "postgres://"):
 				databaseType = "postgresql"
 			case strings.HasPrefix(databaseURL, "mongodb://"):
 				databaseType = "mongodb"
@@ -295,6 +300,11 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 		// PUT /api/settings/:key
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("settings.update")).Put("/{key}", func(w http.ResponseWriter, r *http.Request) {
 			key := chi.URLParam(r, "key")
+			cat, rest, hasDot := strings.Cut(key, ".")
+			if !hasDot || strings.TrimSpace(rest) == "" || (!validSettingCategories[cat] && cat != "plugins") {
+				respond.ValidationError(w, "Invalid setting key")
+				return
+			}
 			var body map[string]json.RawMessage
 			if !decodeJSON(w, r, &body) {
 				return
@@ -305,7 +315,7 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 				return
 			}
 			var value any
-			if err := json.Unmarshal(raw, &value); err != nil {
+			if err := json.Unmarshal(raw, &value); err != nil || !isSettingValue(value) {
 				validationFailed(w)
 				return
 			}

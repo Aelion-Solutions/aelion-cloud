@@ -22,6 +22,8 @@ import (
 // "newly created servers are not in the ACL snapshot from subscribe time"
 // handling) - no locking is needed as long as only that goroutine touches it.
 type panelAcl struct {
+	userID string
+
 	canReadServers   bool
 	allServers       bool
 	allowedServerIDs map[string]struct{}
@@ -75,12 +77,9 @@ func (s *Service) resolvePanelSubscribeAcl(ctx context.Context, user *auth.Claim
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	canReadAllJobs := !isAPIKeyCaller(ctx) && user.Role == "admin"
-	if !canReadAllJobs {
-		canReadAllJobs, err = s.hasCallerPermission(ctx, user, "jobs.read.all")
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, err)
-		}
+	canReadAllJobs, err := s.hasCallerPermission(ctx, user, "jobs.read.all")
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
 	if req.GetIncludeJobs() && !canReadJobs {
@@ -115,6 +114,7 @@ func (s *Service) resolvePanelSubscribeAcl(ctx context.Context, user *auth.Claim
 	}
 
 	return buildPanelAcl(req, panelAclInputs{
+		userID:               user.UserID,
 		canReadServers:       canReadServers,
 		accessibleAllServers: allServers,
 		accessibleServerIDs:  allowedServerIDs,
@@ -131,6 +131,7 @@ func (s *Service) resolvePanelSubscribeAcl(ctx context.Context, user *auth.Claim
 // into the pure composition step (buildPanelAcl), keeping the branching
 // logic in resolvePanelSubscribeAcl unit-testable without a database.
 type panelAclInputs struct {
+	userID               string
 	canReadServers       bool
 	accessibleAllServers bool
 	accessibleServerIDs  []string
@@ -172,6 +173,7 @@ func buildPanelAcl(req *services.PanelSubscribeRequest, in panelAclInputs) *pane
 	}
 
 	return &panelAcl{
+		userID:           in.userID,
 		canReadServers:   in.canReadServers,
 		allServers:       allServers,
 		allowedServerIDs: allowedServerIDs,
@@ -267,7 +269,17 @@ func isJobUpdated(event *services.PanelEvent) bool {
 // the source's branching so future TS changes are easy to diff against).
 func matchesPanelSubscription(event *services.PanelEvent, req *services.PanelSubscribeRequest, acl *panelAcl) bool {
 	if isJobUpdated(event) {
-		return acl.includeJobs
+		if !acl.includeJobs {
+			return false
+		}
+		if acl.includeAllJobs {
+			return true
+		}
+		if acl.userID == "" {
+			return true
+		}
+		createdBy := event.GetJobUpdated().GetCreatedBy()
+		return createdBy != "" && createdBy == acl.userID
 	}
 
 	serverID := extractServerID(event)
@@ -327,21 +339,25 @@ func matchesPanelSubscription(event *services.PanelEvent, req *services.PanelSub
 		return true
 	}
 
-	if serverID != "" && serverFilter && !containsStr(req.GetServerIds(), serverID) {
-		return false
-	}
-	if nodeID != "" && nodeFilter && !containsStr(req.GetNodeIds(), nodeID) {
-		return false
-	}
-
-	if !serverFilter && nodeID != "" && nodeFilter {
-		return containsStr(req.GetNodeIds(), nodeID)
-	}
-	if !nodeFilter && serverID != "" && serverFilter {
-		return containsStr(req.GetServerIds(), serverID)
+	if serverID != "" {
+		if serverFilter && !containsStr(req.GetServerIds(), serverID) {
+			return false
+		}
+		if nodeID != "" && nodeFilter && !containsStr(req.GetNodeIds(), nodeID) {
+			return false
+		}
+		return serverFilter || (nodeID != "" && nodeFilter)
 	}
 
-	return !serverFilter && !nodeFilter
+	if nodeID != "" {
+		return nodeFilter && containsStr(req.GetNodeIds(), nodeID)
+	}
+
+	if groupID != "" {
+		return true
+	}
+
+	return false
 }
 
 // matchesLogFilter ports matchesLogFilter.

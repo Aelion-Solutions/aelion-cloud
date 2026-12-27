@@ -63,26 +63,11 @@ func (h *sftpHandler) Fileread(r *sftp.Request) (io.ReaderAt, error) {
 	if err != nil {
 		return nil, err
 	}
-	if loc.root {
+	if loc.root || loc.rel == "" {
 		return nil, fmt.Errorf("is a directory")
 	}
-	abs, err := resolveAbs(loc.jail.ServerID, loc.rel)
-	if err != nil {
-		return nil, err
-	}
-	return os.Open(abs)
-}
-
-func (h *sftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
-	loc, err := h.resolve(r.Filepath)
-	if err != nil {
-		return nil, err
-	}
-	if loc.root || loc.jail == nil || !loc.jail.Writable {
-		return nil, fmt.Errorf("permission denied")
-	}
-	if loc.rel == "" {
-		return nil, fmt.Errorf("is a directory")
+	if file.IsProtectedInternalPath(loc.rel) {
+		return nil, fmt.Errorf("access denied: protected internal file")
 	}
 	if _, err := resolveAbs(loc.jail.ServerID, loc.rel); err != nil {
 		return nil, err
@@ -98,11 +83,76 @@ func (h *sftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 	defer func() { _ = root.Close() }()
 
 	nativeRel := filepath.FromSlash(loc.rel)
+	st, err := root.Lstat(nativeRel)
+	if err != nil {
+		return nil, err
+	}
+	if st.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("symlinks are not allowed")
+	}
+	if st.IsDir() {
+		return nil, fmt.Errorf("is a directory")
+	}
+	return root.Open(nativeRel)
+}
+
+func (h *sftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
+	loc, err := h.resolve(r.Filepath)
+	if err != nil {
+		return nil, err
+	}
+	if loc.root || loc.jail == nil || !loc.jail.Writable {
+		return nil, fmt.Errorf("permission denied")
+	}
+	if loc.rel == "" {
+		return nil, fmt.Errorf("is a directory")
+	}
+	if file.IsProtectedInternalPath(loc.rel) {
+		return nil, fmt.Errorf("access denied: protected internal file")
+	}
+	if _, err := resolveAbs(loc.jail.ServerID, loc.rel); err != nil {
+		return nil, err
+	}
+	serverRootAbs, err := resolveAbs(loc.jail.ServerID, "")
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(serverRootAbs)
+	if err != nil {
+		return nil, err
+	}
+
+	nativeRel := filepath.FromSlash(loc.rel)
 	if parent := filepath.Dir(nativeRel); parent != "." && parent != "" {
 		if err := mkdirAllInRoot(root, parent); err != nil {
+			_ = root.Close()
 			return nil, err
 		}
 	}
+	if st, statErr := root.Lstat(nativeRel); statErr == nil && st.Mode()&os.ModeSymlink != 0 {
+		_ = root.Close()
+		return nil, fmt.Errorf("symlinks are not allowed")
+	}
+
+	if file.IsServerPropertiesPath(loc.rel) && file.IsProxyManagedServerRoot(root) {
+		var initial []byte
+		pf := r.Pflags()
+		if !pf.Trunc {
+			if existing, openErr := root.Open(nativeRel); openErr == nil {
+				initial, _ = io.ReadAll(io.LimitReader(existing, 256*1024))
+				_ = existing.Close()
+			}
+		}
+		return &proxyModePropertiesWriter{
+			root:       root,
+			rel:        nativeRel,
+			buf:        initial,
+			maxSize:    256 * 1024,
+			appendMode: pf.Append,
+		}, nil
+	}
+
+	defer func() { _ = root.Close() }()
 	flags := openFlags(r.Pflags())
 	f, err := root.OpenFile(nativeRel, flags, 0o644)
 	if err != nil {
@@ -113,6 +163,61 @@ func (h *sftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 		maxSize:    maxSFTPFileSize,
 		appendMode: flags&os.O_APPEND != 0,
 	}, nil
+}
+
+type proxyModePropertiesWriter struct {
+	mu         sync.Mutex
+	root       *os.Root
+	rel        string
+	buf        []byte
+	maxSize    int64
+	appendMode bool
+	closed     bool
+}
+
+func (w *proxyModePropertiesWriter) WriteAt(p []byte, off int64) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if off < 0 {
+		return 0, fmt.Errorf("invalid negative write offset")
+	}
+	if w.appendMode {
+		off = int64(len(w.buf))
+	}
+	end := off + int64(len(p))
+	if end > w.maxSize {
+		return 0, fmt.Errorf("file size exceeds maximum limit (%d bytes)", w.maxSize)
+	}
+	if int(end) > len(w.buf) {
+		grown := make([]byte, end)
+		copy(grown, w.buf)
+		w.buf = grown
+	}
+	copy(w.buf[off:], p)
+	return len(p), nil
+}
+
+func (w *proxyModePropertiesWriter) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return nil
+	}
+	w.closed = true
+	defer func() { _ = w.root.Close() }()
+	if file.PropertiesRequestsOnlineModeTrue(w.buf) {
+		return file.ErrOnlineModeBlocked
+	}
+	f, err := w.root.OpenFile(w.rel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	_, writeErr := f.Write(w.buf)
+	closeErr := f.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	return closeErr
 }
 
 func mkdirAllInRoot(root *os.Root, rel string) error {
@@ -288,6 +393,13 @@ func (h *sftpHandler) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 	}
 }
 
+func sanitizeSFTPMode(perm os.FileMode, isDir bool) os.FileMode {
+	if isDir {
+		return (perm & 0o755) | 0o700
+	}
+	return (perm & 0o644) | 0o600
+}
+
 func applySetstat(serverID, rel string, r *sftp.Request) error {
 	if _, err := resolveAbs(serverID, rel); err != nil {
 		return err
@@ -317,7 +429,7 @@ func applySetstat(serverID, rel string, r *sftp.Request) error {
 			return fmt.Errorf("symlinks are not allowed")
 		}
 		if flags.Permissions {
-			if err := os.Chmod(serverRootAbs, attrs.FileMode().Perm()); err != nil {
+			if err := os.Chmod(serverRootAbs, sanitizeSFTPMode(attrs.FileMode().Perm(), true)); err != nil {
 				return err
 			}
 		}
@@ -338,7 +450,7 @@ func applySetstat(serverID, rel string, r *sftp.Request) error {
 		return fmt.Errorf("symlinks are not allowed")
 	}
 	if flags.Permissions {
-		if err := root.Chmod(nativeRel, attrs.FileMode().Perm()); err != nil {
+		if err := root.Chmod(nativeRel, sanitizeSFTPMode(attrs.FileMode().Perm(), st.IsDir())); err != nil {
 			return err
 		}
 	}

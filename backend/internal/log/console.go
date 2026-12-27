@@ -13,7 +13,7 @@ import (
 // consoleHandler renders compact human-readable lines for terminals,
 // optionally with ANSI colors in development.
 type consoleHandler struct {
-	mu     sync.Mutex
+	mu     *sync.Mutex
 	out    io.Writer
 	level  slog.Level
 	color  bool
@@ -21,7 +21,7 @@ type consoleHandler struct {
 }
 
 func newConsoleHandler(out io.Writer, level slog.Level, color bool) slog.Handler {
-	return &consoleHandler{out: out, level: level, color: color}
+	return &consoleHandler{mu: &sync.Mutex{}, out: out, level: level, color: color}
 }
 
 func (c *consoleHandler) Enabled(_ context.Context, level slog.Level) bool {
@@ -59,6 +59,7 @@ func (c *consoleHandler) Handle(_ context.Context, rec slog.Record) error {
 
 func (c *consoleHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	return &consoleHandler{
+		mu:     c.mu,
 		out:    c.out,
 		level:  c.level,
 		color:  c.color,

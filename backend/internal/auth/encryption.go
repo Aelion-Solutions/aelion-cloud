@@ -73,6 +73,9 @@ func (c *TOTPCipher) Decrypt(encrypted string) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if len(nonce) != cryptoutil.NonceSize256 {
+			return "", errors.New("invalid TOTP nonce length")
+		}
 		sealed, err := hex.DecodeString(parts[3])
 		if err != nil {
 			return "", err
@@ -98,6 +101,9 @@ func (c *TOTPCipher) Decrypt(encrypted string) (string, error) {
 		aead, err := c.gcm()
 		if err != nil {
 			return "", err
+		}
+		if len(iv) != aead.NonceSize() {
+			return "", errors.New("invalid TOTP IV length")
 		}
 		plain, err := aead.Open(nil, iv, append(ct, tag...), nil)
 		if err != nil {

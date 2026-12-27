@@ -46,7 +46,7 @@ func (s *Service) UploadFiles(ctx context.Context, id string, files []UploadedFi
 		return UploadFilesResult{}, common.Err("Invalid target path", "INVALID_PATH")
 	}
 
-	type plannedMove struct{ temp, dest string }
+	type plannedMove struct{ temp, rel string }
 	planned := make([]plannedMove, 0, len(files))
 	stagingDirs := map[string]struct{}{}
 
@@ -72,17 +72,34 @@ func (s *Service) UploadFiles(ctx context.Context, id string, files []UploadedFi
 		if !IsPathSafeDescendant(id, destRel) {
 			return UploadFilesResult{}, common.Err("Invalid target path", "INVALID_PATH")
 		}
-		dest := filepath.Join(StorageDir, id, filepath.FromSlash(destRel))
-		planned = append(planned, plannedMove{temp: file.TempPath, dest: dest})
+		planned = append(planned, plannedMove{temp: file.TempPath, rel: filepath.FromSlash(destRel)})
 		stagingDirs[filepath.Dir(file.TempPath)] = struct{}{}
 	}
 
+	mu := lockTemplate(id)
+	mu.Lock()
+	defer mu.Unlock()
+
+	templateDir := filepath.Clean(filepath.Join(StorageDir, filepath.Base(id)))
+	if err := os.MkdirAll(templateDir, 0o755); err != nil {
+		return UploadFilesResult{}, common.Err(err.Error(), "UPLOAD_ERROR")
+	}
+	tplRoot, err := os.OpenRoot(templateDir)
+	if err != nil {
+		return UploadFilesResult{}, common.Err(err.Error(), "UPLOAD_ERROR")
+	}
+	defer func() { _ = tplRoot.Close() }()
+
 	for _, move := range planned {
-		if err := os.MkdirAll(filepath.Dir(move.dest), 0o755); err != nil {
-			return UploadFilesResult{}, common.Err(err.Error(), "UPLOAD_ERROR")
+		if parent := filepath.Dir(move.rel); parent != "." && parent != "" {
+			if err := mkdirAllInRoot(tplRoot, parent); err != nil {
+				return UploadFilesResult{}, common.Err(err.Error(), "UPLOAD_ERROR")
+			}
 		}
-		_ = os.Remove(move.dest)
-		if err := moveUploadedFile(move.temp, move.dest); err != nil {
+		if st, statErr := tplRoot.Lstat(move.rel); statErr == nil && st.Mode()&os.ModeSymlink != 0 {
+			return UploadFilesResult{}, common.Err("Symlinks are not allowed in template paths", "INVALID_PATH")
+		}
+		if err := moveUploadedFileIntoRoot(tplRoot, move.temp, move.rel); err != nil {
 			return UploadFilesResult{}, common.Err(err.Error(), "UPLOAD_ERROR")
 		}
 	}
@@ -93,24 +110,29 @@ func (s *Service) UploadFiles(ctx context.Context, id string, files []UploadedFi
 	return s.finalizeFileMutation(ctx, id)
 }
 
-func moveUploadedFile(source, dest string) error {
-	if err := os.Rename(source, dest); err == nil {
-		return nil
-	}
+func moveUploadedFileIntoRoot(tplRoot *os.Root, source, destRel string) error {
 	in, err := os.Open(source)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = in.Close() }()
-	out, err := os.Create(dest)
+	out, err := tplRoot.OpenFile(destRel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
+		_ = in.Close()
 		return err
 	}
-	if _, err := out.ReadFrom(in); err != nil {
-		_ = out.Close()
-		return err
+	_, copyErr := io.Copy(out, in)
+	closeInErr := in.Close()
+	closeOutErr := out.Close()
+	if copyErr != nil {
+		_ = tplRoot.Remove(destRel)
+		return copyErr
 	}
-	_ = out.Close()
+	if closeOutErr != nil {
+		return closeOutErr
+	}
+	if closeInErr != nil {
+		return closeInErr
+	}
 	return os.Remove(source)
 }
 
@@ -125,6 +147,10 @@ func (s *Service) ExtractZip(ctx context.Context, id string, zipPath string, cle
 	if !IsPathSafe(template.ID, "") {
 		return UploadFilesResult{}, common.Err("Invalid template ID", "INVALID_PATH")
 	}
+	mu := lockTemplate(id)
+	mu.Lock()
+	defer mu.Unlock()
+
 	templateDir := filepath.Clean(filepath.Join(filepath.Clean(StorageDir), filepath.Base(template.ID)))
 	if err := os.MkdirAll(templateDir, 0o755); err != nil {
 		return UploadFilesResult{}, common.Err("Failed to extract ZIP file", "EXTRACT_ERROR")
@@ -142,13 +168,24 @@ func (s *Service) ExtractZip(ctx context.Context, id string, zipPath string, cle
 		}
 		return UploadFilesResult{}, common.Err("Failed to extract ZIP file", "EXTRACT_ERROR")
 	}
+	stagedSize := directorySizeBytes(stagingDir)
+	if stagedSize > MaxTemplateSize {
+		return UploadFilesResult{}, common.Err("Extracted content exceeds maximum size limit of 5GB", "SIZE_LIMIT")
+	}
+	if !clearExisting {
+		existingSize := directorySizeBytes(templateDir) - stagedSize
+		if existingSize+stagedSize > MaxTemplateSize {
+			return UploadFilesResult{}, common.Err("Extracted content exceeds maximum size limit of 5GB", "SIZE_LIMIT")
+		}
+	}
 	if clearExisting {
 		entries, _ := os.ReadDir(templateDir)
 		for _, entry := range entries {
-			if entry.Name() == stagingName {
+			name := entry.Name()
+			if name == stagingName || IsHiddenTemplatePath(name) {
 				continue
 			}
-			_ = os.RemoveAll(filepath.Join(templateDir, entry.Name()))
+			_ = os.RemoveAll(filepath.Join(templateDir, name))
 		}
 	}
 	if err := moveDirectoryContents(stagingDir, templateDir); err != nil {
@@ -160,12 +197,29 @@ func (s *Service) ExtractZip(ctx context.Context, id string, zipPath string, cle
 	if svcErr != nil {
 		return result, svcErr
 	}
-	if result.TotalSize > MaxTemplateSize {
-		_ = os.RemoveAll(templateDir)
-		return UploadFilesResult{}, common.Err("Extracted content exceeds maximum size limit of 5GB", "SIZE_LIMIT")
-	}
 	_ = template
 	return result, nil
+}
+
+func directorySizeBytes(rootDir string) int64 {
+	var total int64
+	_ = filepath.Walk(rootDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info == nil {
+			return nil
+		}
+		rel, rErr := filepath.Rel(rootDir, path)
+		if rErr == nil && rel != "." && IsHiddenTemplatePath(filepath.ToSlash(rel)) {
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
 }
 
 func (s *Service) finalizeFileMutation(ctx context.Context, id string) (UploadFilesResult, *common.ServiceError) {
@@ -278,6 +332,9 @@ func (s *Service) WriteFileContent(ctx context.Context, id, filePath, content st
 	if int64(len(content)) > MaxEditableFileSize {
 		return nil, common.Err("Content is too large (max 1MB)", "CONTENT_TOO_LARGE")
 	}
+	mu := lockTemplate(id)
+	mu.Lock()
+	defer mu.Unlock()
 	templateDir := filepath.Clean(filepath.Join(StorageDir, filepath.Base(id)))
 	if err := os.MkdirAll(templateDir, 0o755); err != nil {
 		return nil, common.Err("Failed to save file content", "WRITE_ERROR")
@@ -323,6 +380,9 @@ func (s *Service) DeleteFile(ctx context.Context, id, filePath string) *common.S
 	if !IsPathSafeDescendant(id, normalized) {
 		return common.Err("Invalid file path", "INVALID_PATH")
 	}
+	mu := lockTemplate(id)
+	mu.Lock()
+	defer mu.Unlock()
 	templateDir := filepath.Clean(filepath.Join(StorageDir, filepath.Base(id)))
 	tplRoot, err := os.OpenRoot(templateDir)
 	if err != nil {
@@ -361,6 +421,12 @@ func (s *Service) MoveFile(ctx context.Context, id, sourcePath, targetPath strin
 	if !IsPathSafeDescendant(id, src) || !IsPathSafeDescendant(id, dst) {
 		return common.Err("Invalid file path", "INVALID_PATH")
 	}
+	if !IsRelativeUploadPathValid(dst) {
+		return common.Err("Invalid target file path or extension", "INVALID_FILE")
+	}
+	mu := lockTemplate(id)
+	mu.Lock()
+	defer mu.Unlock()
 	templateDir := filepath.Clean(filepath.Join(StorageDir, filepath.Base(id)))
 	tplRoot, err := os.OpenRoot(templateDir)
 	if err != nil {
@@ -426,6 +492,15 @@ func (s *Service) CopyFile(ctx context.Context, id, sourcePath, destPath string)
 	if !IsPathSafeDescendant(id, src) || !IsPathSafeDescendant(id, dst) {
 		return common.Err("Invalid file path", "INVALID_PATH")
 	}
+	if !IsRelativeUploadPathValid(dst) {
+		return common.Err("Invalid target file path or extension", "INVALID_FILE")
+	}
+	if dst == src || strings.HasPrefix(dst, src+"/") {
+		return common.Err("Cannot copy a directory into itself", "INVALID_PATH")
+	}
+	mu := lockTemplate(id)
+	mu.Lock()
+	defer mu.Unlock()
 	storageAbs, err := filepath.Abs(StorageDir)
 	if err != nil {
 		return common.Err("Invalid file path", "INVALID_PATH")
@@ -458,11 +533,13 @@ func (s *Service) CopyFile(ctx context.Context, id, sourcePath, destPath string)
 		}
 	}
 	if info.IsDir() {
-		if err := copyTemplateDirInRoot(tplRoot, relSrc, relDst); err != nil {
+		var copiedBytes int64
+		if err := copyTemplateDirInRoot(tplRoot, relSrc, relDst, 0, &copiedBytes); err != nil {
 			return common.Err("Failed to copy file", "COPY_ERROR")
 		}
 	} else {
-		if err := copyTemplateFileInRoot(tplRoot, relSrc, relDst); err != nil {
+		var copiedBytes int64
+		if err := copyTemplateFileInRoot(tplRoot, relSrc, relDst, &copiedBytes); err != nil {
 			return common.Err("Failed to copy file", "COPY_ERROR")
 		}
 	}
@@ -470,13 +547,17 @@ func (s *Service) CopyFile(ctx context.Context, id, sourcePath, destPath string)
 	return svcErr
 }
 
-func copyTemplateFileInRoot(root *os.Root, relSrc, relDst string) error {
+func copyTemplateFileInRoot(root *os.Root, relSrc, relDst string, totalBytes *int64) error {
 	st, err := root.Lstat(relSrc)
 	if err != nil {
 		return err
 	}
 	if st.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("symlinks are not allowed in template paths")
+	}
+	remaining := int64(MaxTemplateSize) - *totalBytes
+	if remaining < 0 || st.Size() > MaxFileSize {
+		return fmt.Errorf("template copy exceeds maximum size limit")
 	}
 	in, err := root.Open(relSrc)
 	if err != nil {
@@ -488,15 +569,27 @@ func copyTemplateFileInRoot(root *os.Root, relSrc, relDst string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
+	written, copyErr := io.Copy(out, io.LimitReader(in, remaining+1))
+	closeErr := out.Close()
+	if copyErr != nil {
 		_ = root.Remove(relDst)
-		return err
+		return copyErr
 	}
-	return out.Close()
+	if written > remaining {
+		_ = root.Remove(relDst)
+		return fmt.Errorf("template copy exceeds maximum size limit")
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	*totalBytes += written
+	return nil
 }
 
-func copyTemplateDirInRoot(root *os.Root, relSrc, relDst string) error {
+func copyTemplateDirInRoot(root *os.Root, relSrc, relDst string, depth int, totalBytes *int64) error {
+	if depth > maxPathDepth {
+		return fmt.Errorf("template directory depth limit exceeded")
+	}
 	if err := mkdirAllInRoot(root, relDst); err != nil {
 		return err
 	}
@@ -516,10 +609,10 @@ func copyTemplateDirInRoot(root *os.Root, relSrc, relDst string) error {
 		s := filepath.Join(relSrc, e.Name())
 		d := filepath.Join(relDst, e.Name())
 		if e.IsDir() {
-			if err := copyTemplateDirInRoot(root, s, d); err != nil {
+			if err := copyTemplateDirInRoot(root, s, d, depth+1, totalBytes); err != nil {
 				return err
 			}
-		} else if err := copyTemplateFileInRoot(root, s, d); err != nil {
+		} else if err := copyTemplateFileInRoot(root, s, d, totalBytes); err != nil {
 			return err
 		}
 	}
