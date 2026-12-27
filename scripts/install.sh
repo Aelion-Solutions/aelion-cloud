@@ -34,6 +34,7 @@ UPGRADE=0
 INSTALL_DIR="/opt/aelion/bin"
 RELEASE_PUBLIC_KEY="${AELION_RELEASE_PUBKEY:-${AELION_RELEASE_PUBLIC_KEY:-nxs46zrzWzGhUhfYgmpK3wUgBXNTp/iYLNUt0JWZmyw=}}"
 ALLOW_UNSIGNED=0
+ALLOW_DOWNGRADE=0
 HEALTH_URL="${AELION_HEALTH_URL:-}"
 HEALTH_RESOLVE=""
 HEALTH_CA_CERT=""
@@ -60,7 +61,102 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 curl_https() {
-  curl --proto '=https' --tlsv1.2 -fsSL "$@"
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "$@"
+}
+
+validate_repo() {
+  local repo="$1"
+  if [[ ! "${repo}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || [[ "${repo}" == *".."* ]]; then
+    die "Invalid --repo '${repo}' (expected owner/repo)"
+  fi
+}
+
+validate_version_tag() {
+  local tag="$1"
+  local label="$2"
+  if [[ ! "${tag}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || [[ "${tag}" == *".."* ]]; then
+    die "Invalid ${label} '${tag}' (expected semver tag like v1.2.3)"
+  fi
+}
+
+validate_health_url() {
+  local url="$1"
+  if [[ -z "${url}" ]]; then
+    return 0
+  fi
+  if [[ ! "${url}" =~ ^https?://[^[:space:]]+$ ]]; then
+    die "Invalid --health-url '${url}' (must start with http:// or https://)"
+  fi
+}
+
+check_not_downgrade() {
+  local target_bin="$1"
+  local target_tag="$2"
+  if [[ "${UPGRADE}" -ne 1 || "${ALLOW_DOWNGRADE}" -eq 1 ]]; then
+    return 0
+  fi
+  if [[ ! -x "${target_bin}" || -L "${target_bin}" ]]; then
+    return 0
+  fi
+  local raw_ver installed_ver
+  raw_ver="$("${target_bin}" --version 2>/dev/null || "${target_bin}" version 2>/dev/null || true)"
+  installed_ver="$(printf '%s\n' "${raw_ver}" | grep -Eo 'v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?' | head -n 1 || true)"
+  if [[ -z "${installed_ver}" ]]; then
+    return 0
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    if ! python3 - "${installed_ver}" "${target_tag}" <<'PY'
+import sys
+def key(v):
+    s = v.lstrip("v").split("+", 1)[0]
+    core, _, pre = s.partition("-")
+    parts = core.split(".")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        return None
+    nums = tuple(int(p) for p in parts)
+    if not pre:
+        return nums + (1, ())
+    pre_key = tuple((0, int(p)) if p.isdigit() else (1, p) for p in pre.split("."))
+    return nums + (0, pre_key)
+cur, tgt = key(sys.argv[1]), key(sys.argv[2])
+if cur is not None and tgt is not None and tgt < cur:
+    sys.exit(1)
+PY
+    then
+      die "Refusing downgrade of ${target_bin} from ${installed_ver} to ${target_tag} (pass --allow-downgrade to override)"
+    fi
+  elif command -v node >/dev/null 2>&1; then
+    if ! node - "${installed_ver}" "${target_tag}" <<'JS'
+function parse(v) {
+  const s = v.replace(/^v/, '').split('+', 1)[0];
+  const [core, pre = ''] = s.split('-', 2);
+  const parts = core.split('.').map((x) => (/^\d+$/.test(x) ? Number(x) : NaN));
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+  return { parts, pre: pre ? pre.split('.') : [] };
+}
+function cmp(a, b) {
+  for (let i = 0; i < 3; i++) if (a.parts[i] !== b.parts[i]) return a.parts[i] - b.parts[i];
+  if (a.pre.length === 0 && b.pre.length === 0) return 0;
+  if (a.pre.length === 0) return 1;
+  if (b.pre.length === 0) return -1;
+  const n = Math.min(a.pre.length, b.pre.length);
+  for (let i = 0; i < n; i++) {
+    if (a.pre[i] === b.pre[i]) continue;
+    const an = /^\d+$/.test(a.pre[i]), bn = /^\d+$/.test(b.pre[i]);
+    if (an && bn) return Number(a.pre[i]) - Number(b.pre[i]);
+    if (an) return -1;
+    if (bn) return 1;
+    return a.pre[i] < b.pre[i] ? -1 : 1;
+  }
+  return a.pre.length - b.pre.length;
+}
+const cur = parse(process.argv[2]), tgt = parse(process.argv[3]);
+if (cur && tgt && cmp(tgt, cur) < 0) process.exit(1);
+JS
+    then
+      die "Refusing downgrade of ${target_bin} from ${installed_ver} to ${target_tag} (pass --allow-downgrade to override)"
+    fi
+  fi
 }
 
 log() {
@@ -136,6 +232,10 @@ parse_args() {
         ALLOW_UNSIGNED=1
         shift
         ;;
+      --allow-downgrade)
+        ALLOW_DOWNGRADE=1
+        shift
+        ;;
       --health-url)
         HEALTH_URL="${2:-}"
         shift 2
@@ -191,6 +291,12 @@ parse_args() {
   if [[ "${START_SERVICE}" -eq 1 && "${INSTALL_SERVICE}" -eq 0 ]]; then
     die "--start requires --install-service"
   fi
+
+  validate_repo "${REPO}"
+  if [[ -n "${VERSION}" ]]; then
+    validate_version_tag "${VERSION}" "--version"
+  fi
+  validate_health_url "${HEALTH_URL}"
 }
 
 require_cmd() {
@@ -279,11 +385,11 @@ fetch_release_json() {
   if [[ -n "${VERSION}" ]]; then
     local tag="${VERSION}"
     if ! curl_https -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
-      "${API_BASE}/repos/${REPO}/releases/tags/${tag}" -o "${out}" 2>/dev/null; then
+      -o "${out}" -- "${API_BASE}/repos/${REPO}/releases/tags/${tag}" 2>/dev/null; then
       if [[ "${tag}" != v* ]]; then
         tag="v${tag}"
         curl_https -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
-          "${API_BASE}/repos/${REPO}/releases/tags/${tag}" -o "${out}" \
+          -o "${out}" -- "${API_BASE}/repos/${REPO}/releases/tags/${tag}" \
           || die "Release tag '${VERSION}' not found in ${REPO}"
       else
         die "Release tag '${VERSION}' not found in ${REPO}"
@@ -291,7 +397,7 @@ fetch_release_json() {
     fi
   else
     curl_https -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
-      "${API_BASE}/repos/${REPO}/releases?per_page=30" -o "${out}" \
+      -o "${out}" -- "${API_BASE}/repos/${REPO}/releases?per_page=30" \
       || die "Failed to fetch releases from ${API_BASE}/repos/${REPO}/releases"
   fi
 }
@@ -542,12 +648,22 @@ verify_sha256() {
       sub(/^\*/, "", name)
       sub(/^\.\//, "", name)
       if (name == target) {
-        print tolower($1)
-        exit
+        h = tolower($1)
+        if (found != "" && found != h) {
+          print "CONFLICT"
+          exit
+        }
+        found = h
+      }
+    }
+    END {
+      if (found != "") {
+        print found
       }
     }
   ' "${sums_file}")"
 
+  [[ "${expected}" != "CONFLICT" ]] || die "Conflicting duplicate SHA256 entries found for '${archive_name}' in SHA256SUMS"
   [[ -n "${expected}" ]] || die "No SHA256 entry found for '${archive_name}' in SHA256SUMS"
 
   if command -v sha256sum >/dev/null 2>&1; then
@@ -568,20 +684,27 @@ safe_extract_tar() {
   local dest_dir="$2"
   mkdir -p "${dest_dir}"
 
-  # Inspect archive members before extracting to block traversal and symlinks/hardlinks.
+  # Inspect archive members before extracting to block traversal, drive letters, and non-file entries.
   while IFS= read -r entry; do
     case "${entry}" in
-      /*|*/..|../*|..|*/../*)
+      /*|*/..|../*|..|*/../*|*\\*|*:*)
         die "Refusing unsafe archive entry path: ${entry}"
         ;;
     esac
   done < <(tar -tzf "${archive_file}")
 
-  if tar -tvzf "${archive_file}" | grep -Eq '^[lhcbps]'; then
+  if tar -tvzf "${archive_file}" | grep -Eqv '^[-d]'; then
     die "Refusing archive containing symlinks, hardlinks, or special device entries"
   fi
+  if tar -tvzf "${archive_file}" | grep -Eq ' (link to|->) '; then
+    die "Refusing archive containing link entries"
+  fi
 
-  tar -xzf "${archive_file}" -C "${dest_dir}"
+  tar --no-same-owner --no-same-permissions -xzf "${archive_file}" -C "${dest_dir}"
+
+  if [[ -n "$(find "${dest_dir}" -type l 2>/dev/null)" ]]; then
+    die "Refusing extracted archive containing symlinks"
+  fi
 }
 
 apply_selinux_context() {
@@ -605,14 +728,13 @@ install_binary_atomic() {
   local target="$2"
   local dir base mode staged bak bak_tmp
 
+  [[ ! -L "${target}" ]] || die "Refusing to overwrite symlink binary target: ${target}"
+
   dir="$(dirname "${target}")"
   base="$(basename "${target}")"
   mkdir -p "${dir}"
 
   mode="0755"
-  if [[ -f "${target}" ]]; then
-    mode="$(stat -c '%a' "${target}" 2>/dev/null || echo '0755')"
-  fi
 
   staged="$(mktemp "${dir}/.${base}.new.XXXXXX")"
   STAGED_FILES+=("${staged}")
@@ -667,7 +789,7 @@ ensure_env_template() {
     return 0
   fi
 
-  install -m 0640 /dev/null "${env_file}"
+  install -m 0600 /dev/null "${env_file}"
   if [[ "${component}" == "panel" ]]; then
     cat > "${env_file}" <<'EOF'
 # Aelion Cloud Panel environment configuration
@@ -689,8 +811,8 @@ AELION_DATA_DIR=/var/lib/aelion/daemon
 # AELION_LOG_LEVEL=info
 EOF
   fi
-  chmod 0640 "${env_file}"
-  log "Created template ${env_file} (mode 0640)"
+  chmod 0600 "${env_file}"
+  log "Created template ${env_file} (mode 0600)"
 }
 
 env_has_required_config() {
@@ -763,8 +885,9 @@ install_systemd_service() {
 
 poll_panel_health() {
   local url="$1"
+  validate_health_url "${url}"
   local deadline=$((SECONDS + HEALTH_TIMEOUT))
-  local curl_args=(-fsS --max-time 3)
+  local curl_args=(--proto '=http,https' --proto-redir '=http,https' -fsS --max-time 3)
   if [[ -n "${HEALTH_RESOLVE}" ]]; then
     curl_args+=(--resolve "${HEALTH_RESOLVE}")
   fi
@@ -772,7 +895,7 @@ poll_panel_health() {
     curl_args+=(--cacert "${HEALTH_CA_CERT}")
   fi
   while (( SECONDS <= deadline )); do
-    if curl "${curl_args[@]}" "${url}" >/dev/null 2>&1; then
+    if curl "${curl_args[@]}" -- "${url}" >/dev/null 2>&1; then
       return 0
     fi
     sleep 1
@@ -803,6 +926,8 @@ install_panel() {
   local json_file="$2"
   local sums_file="$3"
 
+  local target="${INSTALL_DIR}/aelion-panel"
+  check_not_downgrade "${target}" "${tag}"
   local archive_name="aelion-panel-${tag}-linux-${ARCH}.tar.gz"
   local archive_url
   archive_url="$(asset_download_url "${json_file}" "${tag}" "${archive_name}")"
@@ -810,7 +935,7 @@ install_panel() {
 
   local archive_path="${WORK_DIR}/${archive_name}"
   log "Downloading ${archive_name}..."
-  curl_https -H 'User-Agent: aelion-install-script' "${archive_url}" -o "${archive_path}"
+  curl_https -H 'User-Agent: aelion-install-script' -o "${archive_path}" -- "${archive_url}"
   verify_sha256 "${sums_file}" "${archive_path}" "${archive_name}"
 
   local extract_dir="${WORK_DIR}/extract-panel"
@@ -823,7 +948,6 @@ install_panel() {
     return 0
   fi
 
-  local target="${INSTALL_DIR}/aelion-panel"
   install_binary_atomic "${extract_dir}/aelion-panel" "${target}"
 
   if [[ "${UPGRADE}" -eq 1 && "${NO_RESTART}" -eq 0 ]]; then
@@ -854,6 +978,9 @@ install_daemon() {
   local json_file="$2"
   local sums_file="$3"
 
+  local daemon_target="${INSTALL_DIR}/aelion-daemon"
+  local ctl_target="${INSTALL_DIR}/daemonctl"
+  check_not_downgrade "${daemon_target}" "${tag}"
   local archive_name="aelion-daemon-${tag}-linux-${ARCH}.tar.gz"
   local archive_url
   archive_url="$(asset_download_url "${json_file}" "${tag}" "${archive_name}")"
@@ -861,7 +988,7 @@ install_daemon() {
 
   local archive_path="${WORK_DIR}/${archive_name}"
   log "Downloading ${archive_name}..."
-  curl_https -H 'User-Agent: aelion-install-script' "${archive_url}" -o "${archive_path}"
+  curl_https -H 'User-Agent: aelion-install-script' -o "${archive_path}" -- "${archive_url}"
   verify_sha256 "${sums_file}" "${archive_path}" "${archive_name}"
 
   local extract_dir="${WORK_DIR}/extract-daemon"
@@ -876,8 +1003,6 @@ install_daemon() {
     return 0
   fi
 
-  local daemon_target="${INSTALL_DIR}/aelion-daemon"
-  local ctl_target="${INSTALL_DIR}/daemonctl"
   install_binary_atomic "${extract_dir}/aelion-daemon" "${daemon_target}"
   install_binary_atomic "${extract_dir}/daemonctl" "${ctl_target}"
 
@@ -946,25 +1071,28 @@ main() {
   local tag
   tag="$(resolve_release_tag "${release_json}")"
   [[ -n "${tag}" ]] || die "No matching release found for channel '${CHANNEL}'"
+  validate_version_tag "${tag}" "release tag"
   log "Selected release: ${tag} (linux/${ARCH})"
 
   local sums_url sums_file
   sums_url="$(asset_download_url "${release_json}" "${tag}" "SHA256SUMS")"
   [[ -n "${sums_url}" ]] || die "Release ${tag} is missing SHA256SUMS"
   sums_file="${WORK_DIR}/SHA256SUMS"
-  curl_https -H 'User-Agent: aelion-install-script' "${sums_url}" -o "${sums_file}"
+  curl_https -H 'User-Agent: aelion-install-script' -o "${sums_file}" -- "${sums_url}"
 
-  if [[ "${ALLOW_UNSIGNED}" -eq 1 ]]; then
-    warn "Ed25519 signature verification bypassed via --allow-unsigned (SHA256 is still verified)"
-  elif [[ -n "${RELEASE_PUBLIC_KEY//[[:space:]]/}" ]]; then
-    local sig_url sig_file
-    sig_url="$(asset_download_url "${release_json}" "${tag}" "SHA256SUMS.sig")"
-    [[ -n "${sig_url}" ]] || die "Release ${tag} is missing SHA256SUMS.sig (pass --allow-unsigned to bypass)"
+  local sig_url sig_file
+  sig_url="$(asset_download_url "${release_json}" "${tag}" "SHA256SUMS.sig")"
+  if [[ -n "${sig_url}" ]]; then
+    if [[ -z "${RELEASE_PUBLIC_KEY//[[:space:]]/}" ]]; then
+      die "Release ${tag} includes SHA256SUMS.sig but Ed25519 release public key is empty; refusing unverified signature"
+    fi
     sig_file="${WORK_DIR}/SHA256SUMS.sig"
-    curl_https -H 'User-Agent: aelion-install-script' "${sig_url}" -o "${sig_file}"
+    curl_https -H 'User-Agent: aelion-install-script' -o "${sig_file}" -- "${sig_url}"
     verify_ed25519_signature "${sums_file}" "${sig_file}" "${RELEASE_PUBLIC_KEY}"
+  elif [[ "${ALLOW_UNSIGNED}" -eq 1 ]]; then
+    warn "Release ${tag} has no SHA256SUMS.sig; continuing under --allow-unsigned (SHA256 is still verified)"
   else
-    die "Ed25519 release public key is empty; refusing unverified download (pass --allow-unsigned to bypass)"
+    die "Release ${tag} is missing SHA256SUMS.sig (pass --allow-unsigned only for unsigned releases)"
   fi
 
   case "${COMPONENT}" in

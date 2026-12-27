@@ -65,6 +65,15 @@ func TestValidateJvmArg_BlocksDangerousFlags(t *testing.T) {
 		"-Dhttp.proxyHost=127.0.0.1",
 		"-Dhttps.proxyHost=127.0.0.1",
 		"-DsocksProxyHost=127.0.0.1",
+		"-Djava.library.path=/tmp",
+		"-Djavax.script.engine=evil",
+		"-Dio.netty.native.workdir=/tmp/evil",
+		"-Dorg.sqlite.lib.path=/tmp/evil",
+		"-Dorg.sqlite.lib.name=evil.so",
+		"-Dlibrary.jansi.path=/tmp/evil",
+		"-Dlibrary.jansi.name=evil.so",
+		"-Dorg.lwjgl.librarypath=/tmp/evil",
+		"-Dorg.apache.commons.logging.LogFactory=com.evil.Factory",
 		"-XX:+UseG1GC;id",
 		"-XX:+UseG1GC\n-Xmx16G",
 		"-XX:+UseG1GC\x00",
@@ -72,6 +81,52 @@ func TestValidateJvmArg_BlocksDangerousFlags(t *testing.T) {
 	for _, flag := range blocked {
 		if err := ValidateJvmArg(flag); err == nil {
 			t.Errorf("ValidateJvmArg(%q) = nil, want rejection", flag)
+		}
+	}
+}
+
+func TestValidateServerArgs(t *testing.T) {
+	t.Parallel()
+	allowed := []string{
+		"nogui",
+		"--nogui",
+		"--noconsole",
+		"--nojline",
+		"--forceUpgrade",
+		"--eraseCache",
+		"--safeMode",
+	}
+	if err := ValidateServerArgs(allowed); err != nil {
+		t.Fatalf("expected standard safe server args allowed, got %v", err)
+	}
+
+	blocked := []string{
+		"",
+		"--plugins",
+		"-P",
+		"--plugins=../victim/plugins",
+		"-P=/tmp",
+		"--config",
+		"-c",
+		"--world-dir",
+		"-W",
+		"--bukkit-settings",
+		"--spigot-settings",
+		"--paper-settings",
+		"--universe",
+		"--port",
+		"-p",
+		"--host",
+		"-h",
+		"--online-mode",
+		"-o",
+		"../escape",
+		"/etc/passwd",
+		"nogui --port 25565",
+	}
+	for _, arg := range blocked {
+		if err := ValidateServerArg(arg); err == nil {
+			t.Errorf("ValidateServerArg(%q) = nil, want rejection", arg)
 		}
 	}
 }

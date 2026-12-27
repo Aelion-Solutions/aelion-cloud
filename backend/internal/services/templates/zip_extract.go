@@ -105,6 +105,11 @@ func extractZipEntry(f *zip.File, st *zipExtractState) error {
 	if f.FileInfo().IsDir() {
 		return mkdirAllInRoot(st.destRoot, cleanRel)
 	}
+	if ext := strings.ToLower(filepath.Ext(cleanRel)); ext != "" {
+		if _, ok := AllowedExtensions[ext]; !ok {
+			return &ZipSecurityError{Code: "INVALID_FILE", Message: "File type " + ext + " is not allowed in template archives"}
+		}
+	}
 	return writeZipFileBounded(f, cleanRel, st)
 }
 
@@ -133,6 +138,9 @@ func resolveSafeZipRelPath(destDir, rawName string) (string, bool, error) {
 	}
 	if normalized == ".." || strings.HasPrefix(normalized, "../") || filepath.IsAbs(normalized) {
 		return "", false, &ZipSecurityError{Code: "INVALID_PATH", Message: "Invalid path in ZIP: " + rawName}
+	}
+	if IsHiddenTemplatePath(normalized) {
+		return "", false, &ZipSecurityError{Code: "INVALID_PATH", Message: "Hidden internal template entry is not allowed in ZIP: " + rawName}
 	}
 	segments := strings.Split(normalized, "/")
 	if len(segments) > maxPathDepth {
@@ -367,7 +375,7 @@ func compressTemplatePathsToFile(root, templateID string, paths []string) (strin
 	}
 	for _, p := range paths {
 		rel := normalizeTemplatePath(p)
-		if !IsPathSafe(templateID, rel) || strings.Contains(rel, "..") || strings.HasPrefix(rel, "/") {
+		if !IsPathSafeDescendant(templateID, rel) || strings.Contains(rel, "..") || strings.HasPrefix(rel, "/") {
 			_ = zw.Close()
 			cleanupTmp()
 			return "", nil, 0, fmt.Errorf("invalid path: %s", p)

@@ -51,6 +51,9 @@ func TestHandlerServesIndex(t *testing.T) {
 	if strings.Contains(csp, "upgrade-insecure-requests") {
 		t.Fatalf("CSP must not emit upgrade-insecure-requests on HTTP deployments: %q", csp)
 	}
+	if strings.Contains(csp, "cdn.jsdelivr.net") {
+		t.Fatalf("CSP must not allow unused cdn.jsdelivr.net origin: %q", csp)
+	}
 	if got := rec.Header().Get("Strict-Transport-Security"); got != "" {
 		t.Fatalf("HSTS must not be emitted on plain HTTP, got %q", got)
 	}

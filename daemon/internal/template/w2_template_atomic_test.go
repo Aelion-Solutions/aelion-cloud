@@ -2,6 +2,7 @@ package template
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -122,5 +123,36 @@ func TestW2TemplateAtomicSwapPreservesExistingOnFailure(t *testing.T) {
 	}
 	if m, err := mgr.GetManifest("tpl-atomic"); err != nil || m.EntryPointJar != "server.jar" || m.Checksum != "chk-v1-meta" {
 		t.Fatalf("manifest-only SyncTemplate manifest mismatch: m=%+v err=%v", m, err)
+	}
+
+	// DeleteTemplate(".") / ("..") must be rejected without wiping the templates cache root.
+	for _, badID := range []string{".", "..", "../templates", ".hidden", "a/b"} {
+		if res := mgr.DeleteTemplate(badID); res.Success {
+			t.Errorf("DeleteTemplate(%q) must fail", badID)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "tpl-atomic", "server.jar")); err != nil {
+		t.Fatalf("DeleteTemplate('.') damaged cached templates: %v", err)
+	}
+
+	// SyncTemplateFromArchive must reject archives containing extra unmanifested files.
+	extraArch := buildManifestArchive(t, map[string]string{
+		"server.jar": "v1-stable-jar",
+		"sneaky.jar": "unmanifested-payload",
+	})
+	if res := mgr.SyncTemplateFromArchive(goodManifest, extraArch); res.Success {
+		t.Fatal("SyncTemplateFromArchive must reject unmanifested files")
+	}
+
+	// SyncTemplateStream must reject non-directory entries with empty checksum.
+	emptyChkManifest := CachedTemplateManifest{
+		TemplateID: "tpl-empty-chk",
+		Files:      []CachedTemplateFile{{Path: "server.jar", Size: 4, Checksum: ""}},
+	}
+	if res := mgr.SyncTemplateStream(emptyChkManifest, func(_ string, dst io.Writer) error {
+		_, err := dst.Write([]byte("data"))
+		return err
+	}); res.Success {
+		t.Fatal("SyncTemplateStream must reject missing checksum")
 	}
 }

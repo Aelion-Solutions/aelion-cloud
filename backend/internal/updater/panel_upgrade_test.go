@@ -10,12 +10,21 @@ import (
 func TestTriggerPanelUpdateValidationPreflightAndApply(t *testing.T) {
 	t.Cleanup(func() { panelUpgradeActive.Store(false) })
 
-	t.Run("invalid channel and targetVersion rejected", func(t *testing.T) {
+	t.Run("invalid channel, targetVersion, and downgrade rejected", func(t *testing.T) {
 		if _, err := TriggerPanelUpdate(context.Background(), PanelUpdateInput{Channel: "invalid"}, PanelUpgradeConfig{CurrentVersion: "0.8.0"}); err == nil {
 			t.Fatal("expected error for invalid channel")
 		}
 		if _, err := TriggerPanelUpdate(context.Background(), PanelUpdateInput{TargetVersion: "../bad"}, PanelUpgradeConfig{CurrentVersion: "0.8.0"}); err == nil {
 			t.Fatal("expected error for invalid targetVersion")
+		}
+		if _, err := TriggerPanelUpdate(context.Background(), PanelUpdateInput{TargetVersion: "v0.7.0"}, PanelUpgradeConfig{
+			CurrentVersion: "0.8.0",
+			RunUpdater: func(context.Context, Options, string) (*Result, error) {
+				t.Fatal("RunUpdater must not be called on downgrade")
+				return nil, nil
+			},
+		}); err == nil {
+			t.Fatal("expected downgrade rejection for targetVersion v0.7.0 < 0.8.0")
 		}
 	})
 

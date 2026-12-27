@@ -89,6 +89,14 @@ func TestValidateJvmArg_BlocksRCEAndQuotaBypassFlags(t *testing.T) {
 		"-Dhttps.proxyHost=169.254.169.254",
 		"-DsocksProxyHost=10.0.0.1",
 		"-Djava.library.path=/tmp",
+		"-Djavax.script.engine=evil",
+		"-Dio.netty.native.workdir=/tmp/evil",
+		"-Dorg.sqlite.lib.path=/tmp/evil",
+		"-Dorg.sqlite.lib.name=evil.so",
+		"-Dlibrary.jansi.path=/tmp/evil",
+		"-Dlibrary.jansi.name=evil.so",
+		"-Dorg.lwjgl.librarypath=/tmp/evil",
+		"-Dorg.apache.commons.logging.LogFactory=com.evil.Factory",
 		"-Dcom.sun.management.jmxremote.port=9999",
 		"-Dlog4j2.configurationFile=/etc/passwd",
 		"-Duser.home=/root",
@@ -146,6 +154,36 @@ func TestBuildLaunchArgs_FiltersUnsafeJvmArgs(t *testing.T) {
 	for _, a := range args {
 		if a == "-Xmx16G" || strings.HasPrefix(a, "-XX:OnOutOfMemoryError") || strings.HasPrefix(a, "-javaagent") || strings.HasPrefix(a, "@") {
 			t.Fatalf("unsafe flag leaked into launch args: %q in %v", a, args)
+		}
+	}
+}
+
+func TestValidateServerArgsAndBuildLaunchArgsFiltering(t *testing.T) {
+	if err := profile.ValidateServerArgs([]string{"nogui", "--nogui", "--noconsole", "--forceUpgrade", "--eraseCache"}); err != nil {
+		t.Fatalf("safe server args rejected: %v", err)
+	}
+	for _, bad := range []string{
+		"--plugins", "-P", "--plugins=../other/plugins", "--config", "-c",
+		"--world-dir", "-W", "--bukkit-settings", "--spigot-settings",
+		"--paper-settings", "--universe", "--port", "-p", "--host", "-h",
+		"--online-mode", "-o", "../escape",
+	} {
+		if err := profile.ValidateServerArg(bad); err == nil {
+			t.Errorf("ValidateServerArg(%q) = nil, want rejection", bad)
+		}
+	}
+
+	p := profile.ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER)
+	args := p.BuildLaunchArgs("server.jar", profile.LaunchInput{
+		Memory:     2048,
+		ServerArgs: []string{"--plugins", "../victim/plugins", "--online-mode", "false", "--forceUpgrade", "--nogui"},
+	})
+	if !slices.Contains(args, "--forceUpgrade") || !slices.Contains(args, "--nogui") {
+		t.Fatalf("expected safe server args retained in %v", args)
+	}
+	for _, banned := range []string{"--plugins", "../victim/plugins", "--online-mode", "false"} {
+		if slices.Contains(args, banned) {
+			t.Fatalf("unsafe server arg %q leaked into launch args %v", banned, args)
 		}
 	}
 }

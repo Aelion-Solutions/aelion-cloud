@@ -185,29 +185,34 @@ func (h *sftpHandler) Filecmd(r *sftp.Request) error {
 	}
 	switch r.Method {
 	case "Setstat":
-		if loc.jail == nil || !loc.jail.Writable {
+		if loc.jail == nil || !loc.jail.Writable || loc.rel == "" {
 			return fmt.Errorf("permission denied")
 		}
 		return applySetstat(loc.jail.ServerID, loc.rel, r)
 	case "Rename":
-		if loc.jail == nil || !loc.jail.Writable {
+		if loc.jail == nil || !loc.jail.Writable || loc.rel == "" {
 			return fmt.Errorf("permission denied")
 		}
 		target, err := h.resolve(r.Target)
 		if err != nil {
 			return err
 		}
-		if target.root || target.jail == nil || target.jail.ServerID != loc.jail.ServerID {
+		if target.root || target.jail == nil || target.jail.ServerID != loc.jail.ServerID || target.rel == "" {
 			return fmt.Errorf("invalid rename target")
 		}
 		return file.Default.Rename(loc.jail.ServerID, loc.rel, target.rel)
-	case "Rmdir", "Remove":
-		if loc.jail == nil || !loc.jail.Writable {
+	case "Rmdir":
+		if loc.jail == nil || !loc.jail.Writable || loc.rel == "" {
+			return fmt.Errorf("permission denied")
+		}
+		return file.Default.RemoveEmptyDir(loc.jail.ServerID, loc.rel)
+	case "Remove":
+		if loc.jail == nil || !loc.jail.Writable || loc.rel == "" {
 			return fmt.Errorf("permission denied")
 		}
 		return file.Default.Remove(loc.jail.ServerID, loc.rel)
 	case "Mkdir":
-		if loc.jail == nil || !loc.jail.Writable {
+		if loc.jail == nil || !loc.jail.Writable || loc.rel == "" {
 			return fmt.Errorf("permission denied")
 		}
 		return file.Default.Mkdir(loc.jail.ServerID, loc.rel)

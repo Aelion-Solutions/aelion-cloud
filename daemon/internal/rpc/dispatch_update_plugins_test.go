@@ -49,6 +49,23 @@ func TestHandleTriggerDaemonUpdateFlows(t *testing.T) {
 		if gotSuccess || gotErr == "" {
 			t.Fatalf("expected invalid targetVersion failure, got success=%v err=%q", gotSuccess, gotErr)
 		}
+
+		// Downgrade must be rejected with AllowDowngrade=false.
+		oldVer := "v0.0.1"
+		runDaemonUpdaterFn = func(_ context.Context, opts daemonupdater.Options) (*daemonupdater.Result, error) {
+			if opts.AllowDowngrade {
+				t.Fatal("remote daemon update must never set AllowDowngrade=true")
+			}
+			return nil, pkgupdater.ErrDowngradeNotAllowed
+		}
+		handleTriggerDaemonUpdate(context.Background(), &services.ControlEvent_TriggerDaemonUpdate{
+			TriggerDaemonUpdate: &services.TriggerDaemonUpdateRequest{TargetVersion: &oldVer},
+		}, func(success bool, errMsg string, _ any) {
+			gotSuccess, gotErr = success, errMsg
+		})
+		if gotSuccess || gotErr == "" {
+			t.Fatalf("expected downgrade rejection, got success=%v err=%q", gotSuccess, gotErr)
+		}
 	})
 
 	t.Run("dryRun verifies release without restarting", func(t *testing.T) {

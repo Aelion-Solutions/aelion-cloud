@@ -210,3 +210,42 @@ func TestSetstatWritableEmptyAttrs(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFilecmdRejectsJailRootMutationsAndNonEmptyRmdir(t *testing.T) {
+	log.InitTest()
+	root := t.TempDir()
+	config.C.Paths.Servers = root
+	serverID := "srv-jail-root"
+	srvRoot := filepath.Join(root, serverID)
+	if err := os.MkdirAll(filepath.Join(srvRoot, "nonempty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(srvRoot, "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srvRoot, "nonempty", "keep.txt"), []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	h := &sftpHandler{jails: []Jail{{ServerID: serverID, Folder: "lobby", Writable: true}}}
+	for _, method := range []string{"Remove", "Rmdir", "Mkdir", "Setstat"} {
+		if err := h.Filecmd(&pkgsftp.Request{Method: method, Filepath: "/lobby"}); err == nil {
+			t.Errorf("%s on jail root /lobby must fail", method)
+		}
+	}
+	if err := h.Filecmd(&pkgsftp.Request{Method: "Rename", Filepath: "/lobby", Target: "/lobby/other"}); err == nil {
+		t.Fatal("Rename from jail root /lobby must fail")
+	}
+	if err := h.Filecmd(&pkgsftp.Request{Method: "Rename", Filepath: "/lobby/empty", Target: "/lobby"}); err == nil {
+		t.Fatal("Rename onto jail root /lobby must fail")
+	}
+	if err := h.Filecmd(&pkgsftp.Request{Method: "Rmdir", Filepath: "/lobby/nonempty"}); err == nil {
+		t.Fatal("Rmdir on non-empty directory must fail")
+	}
+	if _, err := os.Stat(filepath.Join(srvRoot, "nonempty", "keep.txt")); err != nil {
+		t.Fatalf("non-empty dir contents must remain intact: %v", err)
+	}
+	if err := h.Filecmd(&pkgsftp.Request{Method: "Rmdir", Filepath: "/lobby/empty"}); err != nil {
+		t.Fatalf("Rmdir on empty directory should succeed: %v", err)
+	}
+}

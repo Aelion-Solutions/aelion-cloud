@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -35,7 +36,10 @@ func ScanTemplateDirectory(templateID string) (ScanResult, error) {
 			return err
 		}
 		for _, entry := range entries {
-			if _, hidden := HiddenTemplateEntries[entry.Name()]; hidden {
+			if entry.Type()&os.ModeSymlink != 0 {
+				continue
+			}
+			if _, hidden := HiddenTemplateEntries[entry.Name()]; hidden || strings.HasPrefix(entry.Name(), ".extract-staging-") {
 				continue
 			}
 			fullPath := filepath.Join(dir, entry.Name())

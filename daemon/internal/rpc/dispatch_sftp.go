@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	sftpsvc "github.com/Aelion-Solutions/aelion-cloud/daemon/internal/sftp"
 	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
@@ -12,6 +13,9 @@ func protoJails(req *types.UpsertSftpAccountRequest) []sftpsvc.Jail {
 		if j == nil || j.GetServerId() == "" || j.GetFolder() == "" {
 			continue
 		}
+		if paths.ValidateResourceID(j.GetServerId()) != nil {
+			continue
+		}
 		jails = append(jails, sftpsvc.Jail{
 			ServerID: j.GetServerId(),
 			Folder:   j.GetFolder(),
@@ -19,7 +23,7 @@ func protoJails(req *types.UpsertSftpAccountRequest) []sftpsvc.Jail {
 		})
 	}
 	legacyID := req.GetServerId() //nolint:staticcheck // SA1019: accept legacy single-server accounts
-	if len(jails) == 0 && legacyID != "" {
+	if len(jails) == 0 && legacyID != "" && paths.ValidateResourceID(legacyID) == nil {
 		jails = append(jails, sftpsvc.Jail{ServerID: legacyID, Folder: legacyID, Writable: true})
 	}
 	return jails

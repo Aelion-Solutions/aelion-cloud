@@ -300,3 +300,106 @@ func TestReadFile_NonExistentServerDirReturnsErrNotExistNotAccessDenied(t *testi
 		}
 	}
 }
+
+func TestDanglingSymlinkRootWipeAndProtectedClearExistingHardening(t *testing.T) {
+	m, srvID, srvRoot := w3SetupFileManager(t)
+
+	// 1. Server ID traversal rejected across file operations.
+	for _, badID := range []string{"../daemon", ".", "..", "a/b", ".hidden"} {
+		if err := m.WriteFile(badID, "a.txt", "x", "utf-8"); err == nil {
+			t.Errorf("WriteFile with invalid serverID %q must fail", badID)
+		}
+		if err := m.DeleteFile(badID, "a.txt"); err == nil {
+			t.Errorf("DeleteFile with invalid serverID %q must fail", badID)
+		}
+	}
+
+	// 2. Root-wipe protection: DeleteFile/WriteFile/CreateDirectory reject "" and ".".
+	if err := m.WriteFile(srvID, "keep.txt", "safe", "utf-8"); err != nil {
+		t.Fatal(err)
+	}
+	for _, rootRel := range []string{"", ".", "/"} {
+		if err := m.DeleteFile(srvID, rootRel); err == nil {
+			t.Errorf("DeleteFile(%q) must fail", rootRel)
+		}
+		if err := m.WriteFile(srvID, rootRel, "x", "utf-8"); err == nil {
+			t.Errorf("WriteFile(%q) must fail", rootRel)
+		}
+		if err := m.CreateDirectory(srvID, rootRel); err == nil {
+			t.Errorf("CreateDirectory(%q) must fail", rootRel)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(srvRoot, "keep.txt")); err != nil {
+		t.Fatalf("server root files must survive rejected root DeleteFile: %v", err)
+	}
+
+	// 3. ExtractZip(..., clearExisting=true) preserves nested plugins/AelionAero/aero.ae at root and plugins/.
+	aeroPath := filepath.Join(srvRoot, "plugins", "AelionAero", "aero.ae")
+	if err := os.MkdirAll(filepath.Dir(aeroPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(aeroPath, []byte(`{"token":"keep-me"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var goodZip bytes.Buffer
+	zw := zip.NewWriter(&goodZip)
+	w, _ := zw.Create("fresh.txt")
+	_, _ = w.Write([]byte("fresh"))
+	_ = zw.Close()
+
+	if err := m.ExtractZip(srvID, "", goodZip.Bytes(), true); err != nil {
+		t.Fatalf("ExtractZip root clearExisting: %v", err)
+	}
+	if got, err := os.ReadFile(aeroPath); err != nil || string(got) != `{"token":"keep-me"}` {
+		t.Fatalf("root ExtractZip(clearExisting=true) wiped plugins/AelionAero/aero.ae: got=%q err=%v", string(got), err)
+	}
+	if err := m.ExtractZip(srvID, "plugins", goodZip.Bytes(), true); err != nil {
+		t.Fatalf("ExtractZip plugins clearExisting: %v", err)
+	}
+	if got, err := os.ReadFile(aeroPath); err != nil || string(got) != `{"token":"keep-me"}` {
+		t.Fatalf("plugins ExtractZip(clearExisting=true) wiped plugins/AelionAero/aero.ae: got=%q err=%v", string(got), err)
+	}
+
+	// 4. Dangling symlink pointing outside sandbox blocked for mutating ops; DeleteFile unlinks symlink only.
+	outsideDir := t.TempDir()
+	outsideMissing := filepath.Join(outsideDir, "escaped.txt")
+	danglingLink := filepath.Join(srvRoot, "dangling.txt")
+	if err := os.Symlink(outsideMissing, danglingLink); err != nil {
+		t.Skipf("symlinks unavailable in test environment: %v", err)
+	}
+
+	if err := m.WriteFile(srvID, "dangling.txt", "pwned", "utf-8"); err == nil {
+		t.Fatal("WriteFile through dangling symlink must fail")
+	}
+	if err := m.WriteChunk(srvID, "dangling.txt", 0, []byte("pwned"), true); err == nil {
+		t.Fatal("WriteChunk through dangling symlink must fail")
+	}
+	if err := m.CreateDirectory(srvID, "dangling.txt"); err == nil {
+		t.Fatal("CreateDirectory through dangling symlink must fail")
+	}
+	if err := m.MoveFile(srvID, "fresh.txt", "dangling.txt"); err == nil {
+		t.Fatal("MoveFile onto dangling symlink must fail")
+	}
+	if _, err := os.Stat(outsideMissing); !os.IsNotExist(err) {
+		t.Fatal("dangling symlink target outside sandbox must not be created")
+	}
+
+	// DeleteFile on a symlink pointing to an existing outside file unlinks ONLY the symlink, never the target.
+	outsideVictim := filepath.Join(outsideDir, "victim.txt")
+	if err := os.WriteFile(outsideVictim, []byte("precious"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	liveLink := filepath.Join(srvRoot, "live-link.txt")
+	if err := os.Symlink(outsideVictim, liveLink); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.DeleteFile(srvID, "live-link.txt"); err != nil {
+		t.Fatalf("DeleteFile on symlink should unlink symlink itself: %v", err)
+	}
+	if _, err := os.Lstat(liveLink); !os.IsNotExist(err) {
+		t.Fatal("symlink itself should have been removed")
+	}
+	if got, err := os.ReadFile(outsideVictim); err != nil || string(got) != "precious" {
+		t.Fatalf("DeleteFile followed symlink and damaged target: got=%q err=%v", string(got), err)
+	}
+}

@@ -65,6 +65,10 @@ func TriggerPanelUpdate(ctx context.Context, input PanelUpdateInput, cfg PanelUp
 	if targetVer != "" && !isSafeVersionTag(targetVer) {
 		return nil, errors.New("invalid targetVersion format")
 	}
+	if targetVer != "" && strings.TrimSpace(cfg.CurrentVersion) != "" &&
+		pkgupdater.CompareSemver(targetVer, cfg.CurrentVersion) < 0 {
+		return nil, fmt.Errorf("%w: target %s is older than current %s", pkgupdater.ErrDowngradeNotAllowed, targetVer, cfg.CurrentVersion)
+	}
 
 	if !panelUpgradeActive.CompareAndSwap(false, true) {
 		return nil, ErrUpgradeInProgress
@@ -106,6 +110,7 @@ func TriggerPanelUpdate(ctx context.Context, input PanelUpdateInput, cfg PanelUp
 		Channel:        ch,
 		Version:        targetVer,
 		DryRun:         input.DryRun,
+		AllowDowngrade: false,
 		NoRestart:      true,
 		ServiceName:    serviceName,
 		Stdout:         io.Discard,

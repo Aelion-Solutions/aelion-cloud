@@ -7,8 +7,10 @@ import (
 )
 
 const (
-	maxJvmArgsCount = 64
-	maxJvmArgLength = 256
+	maxJvmArgsCount    = 64
+	maxJvmArgLength    = 256
+	maxServerArgsCount = 16
+	maxServerArgLength = 64
 )
 
 // blockedJvmArgPrefixes lists case-insensitive prefixes that enable host RCE,
@@ -53,6 +55,12 @@ var blockedJvmArgPrefixes = []string{
 	"-cp",
 	"-djava.security.",
 	"-djavax.net.",
+	"-djavax.script.",
+	"-dio.netty.native.",
+	"-dorg.sqlite.lib.",
+	"-dlibrary.jansi.",
+	"-dorg.lwjgl.library",
+	"-dorg.apache.commons.logging.",
 	"-dhttp.proxy",
 	"-dhttps.proxy",
 	"-dsocksproxy",
@@ -196,6 +204,7 @@ var allowedUserNamespaceProps = map[string]struct{}{
 // blockedPropPrefixes are dangerous JVM/JDK/network/native/logging-config namespaces.
 var blockedPropPrefixes = []string{
 	"javax.",
+	"javax.script.",
 	"com.sun.",
 	"sun.",
 	"jdk.",
@@ -205,6 +214,11 @@ var blockedPropPrefixes = []string{
 	"socks",
 	"jna.",
 	"awt.",
+	"io.netty.native.",
+	"org.sqlite.lib.",
+	"library.jansi.",
+	"org.lwjgl.library",
+	"org.apache.commons.logging.",
 	"org.apache.logging.",
 	"org.xml.",
 	"org.omg.",
@@ -231,7 +245,29 @@ var blockedPropSubstrings = []string{
 	"keystore",
 	"classpath",
 	"library.path",
+	"librarypath",
+	"lib.path",
+	"lib.name",
+	"native.workdir",
+	"logfactory",
 	"class.loader",
+}
+
+// allowedServerArgs is the strict allow-list of safe boolean CLI flags accepted
+// after `-jar <startupJar>`. Value/path/network flags (--plugins, -P, --config,
+// --world-dir, --port, --host, --online-mode, etc.) are always rejected.
+var allowedServerArgs = map[string]struct{}{
+	"nogui":                 {},
+	"--nogui":               {},
+	"--noconsole":           {},
+	"--nojline":             {},
+	"--forceupgrade":        {},
+	"--erasecache":          {},
+	"--safemode":            {},
+	"--bonuschest":          {},
+	"--demo":                {},
+	"--recreateregionfiles": {},
+	"--initsettings":        {},
 }
 
 var (
@@ -251,6 +287,35 @@ func ValidateJvmArgs(args []string) error {
 		if err := ValidateJvmArg(arg); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// ValidateServerArgs verifies every post-JAR server argument against the strict
+// allow-list so server flags cannot escape the server directory or override
+// network/auth controls.
+func ValidateServerArgs(args []string) error {
+	if len(args) > maxServerArgsCount {
+		return fmt.Errorf("too many server arguments (max %d)", maxServerArgsCount)
+	}
+	for _, arg := range args {
+		if err := ValidateServerArg(arg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ValidateServerArg validates a single post-JAR server argument.
+func ValidateServerArg(arg string) error {
+	if arg == "" || len(arg) > maxServerArgLength {
+		return fmt.Errorf("invalid server argument length")
+	}
+	if strings.ContainsAny(arg, " \t\r\n\x00/\\=") || strings.Contains(arg, "..") {
+		return fmt.Errorf("server argument %q is not allowed", arg)
+	}
+	if _, ok := allowedServerArgs[strings.ToLower(arg)]; !ok {
+		return fmt.Errorf("server argument %q is not permitted", arg)
 	}
 	return nil
 }

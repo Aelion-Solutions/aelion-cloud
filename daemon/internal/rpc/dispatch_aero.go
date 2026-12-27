@@ -6,6 +6,7 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/aero"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/server"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/servermetadata"
 	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
@@ -16,6 +17,10 @@ func handleEnsureAeroConfig(ev *services.ControlEvent_EnsureAeroConfig, respond 
 	serverID := strings.TrimSpace(req.GetServerId())
 	if serverID == "" {
 		respond(false, "server_id is required", nil)
+		return
+	}
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		respond(false, "invalid server_id", nil)
 		return
 	}
 	token := strings.TrimSpace(req.GetToken())
@@ -68,6 +73,10 @@ func loadAeroSidecar(rawServerID string, respond respondFn) (aero.Config, bool) 
 	serverID := strings.TrimSpace(rawServerID)
 	if serverID == "" {
 		respond(false, "server_id is required", nil)
+		return aero.Config{}, false
+	}
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		respond(false, "invalid server_id", nil)
 		return aero.Config{}, false
 	}
 	serverPath := filepath.Join(config.C.Paths.Servers, serverID)
@@ -147,6 +156,10 @@ func handleAeroListPlayers(ev *services.ControlEvent_AeroListPlayers, respond re
 	serverID := strings.TrimSpace(req.GetServerId())
 	if serverID == "" {
 		respond(false, "server_id is required", nil)
+		return
+	}
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		respond(false, "invalid server_id", nil)
 		return
 	}
 	serverPath := filepath.Join(config.C.Paths.Servers, serverID)

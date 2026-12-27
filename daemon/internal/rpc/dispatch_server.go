@@ -10,6 +10,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/aero"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/provision"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/server"
 	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
@@ -28,6 +29,10 @@ func handleConsoleCommand(ev *services.ControlEvent_ConsoleCommand, respond resp
 
 func handleStartServer(ev *services.ControlEvent_StartServer, respond respondFn) {
 	cfg := ev.StartServer
+	if err := paths.ValidateResourceID(cfg.GetId()); err != nil {
+		respond(false, "invalid server_id", nil)
+		return
+	}
 	unsuppressServerTelemetry(cfg.GetId())
 	info := server.Info{
 		ID: cfg.GetId(), Name: cfg.GetName(), Port: int(cfg.GetPort()), Memory: int(cfg.GetMemory()),
@@ -40,6 +45,10 @@ func handleStartServer(ev *services.ControlEvent_StartServer, respond respondFn)
 
 func handleStopServer(ev *services.ControlEvent_StopServer, respond respondFn) {
 	sid := ev.StopServer.GetServerId()
+	if err := paths.ValidateResourceID(sid); err != nil {
+		respond(false, "invalid server_id", nil)
+		return
+	}
 	respond(true, "", map[string]bool{"accepted": true})
 	go func() {
 		ok, err := server.Default.StopServer(sid, true)
@@ -57,6 +66,10 @@ func handleStopServer(ev *services.ControlEvent_StopServer, respond respondFn) {
 
 func handleRestartServer(ev *services.ControlEvent_RestartServer, respond respondFn) {
 	sid := ev.RestartServer.GetServerId()
+	if err := paths.ValidateResourceID(sid); err != nil {
+		respond(false, "invalid server_id", nil)
+		return
+	}
 	respond(true, "", map[string]bool{"accepted": true})
 	go func() {
 		ok, err := server.Default.RestartServer(sid)
@@ -77,6 +90,10 @@ func handleKillServer(ev *services.ControlEvent_KillServer, respond respondFn) {
 
 func handleDeleteServer(ev *services.ControlEvent_DeleteServer, respond respondFn) {
 	serverID := ev.DeleteServer.GetServerId()
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		respond(false, "invalid server_id", nil)
+		return
+	}
 	ok, err := server.Default.DeleteServer(serverID, false)
 	switch {
 	case err != nil:
@@ -92,6 +109,10 @@ func handleDeleteServer(ev *services.ControlEvent_DeleteServer, respond respondF
 
 func handleProvisionServer(ev *services.ControlEvent_ProvisionServer, push func(*services.DaemonEvent), respond respondFn) {
 	req := ev.ProvisionServer
+	if err := paths.ValidateResourceID(req.GetServerId()); err != nil {
+		respond(false, "invalid server_id", nil)
+		return
+	}
 	unsuppressServerTelemetry(req.GetServerId())
 	respond(true, "", map[string]bool{"accepted": true})
 	go func() {

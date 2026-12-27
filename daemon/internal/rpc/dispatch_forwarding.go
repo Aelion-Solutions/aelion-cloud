@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/profile"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/servermetadata"
 	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
@@ -16,6 +17,10 @@ func handleEnsureVelocityForwarding(ev *services.ControlEvent_EnsureVelocityForw
 	serverID := req.GetServerId()
 	if serverID == "" {
 		respond(false, "server_id is required", nil)
+		return
+	}
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		respond(false, "invalid server_id", nil)
 		return
 	}
 	meta := servermetadata.Load(serverID, 0)
@@ -39,6 +44,10 @@ func handleConfigureBackendProxyMode(ev *services.ControlEvent_ConfigureBackendP
 	serverID := req.GetServerId()
 	if serverID == "" {
 		respond(false, "server_id is required", nil)
+		return
+	}
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		respond(false, "invalid server_id", nil)
 		return
 	}
 	serverPath := filepath.Join(config.C.Paths.Servers, serverID)

@@ -12,6 +12,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 )
 
 const (
@@ -23,6 +24,7 @@ const (
 var (
 	errProtectedInternalPath = errors.New("access denied: protected internal file")
 	errSymlinkNotAllowed     = errors.New("access denied: symlinks are not allowed")
+	errInvalidServerRootPath = errors.New("access denied: cannot modify server root directory")
 )
 
 type Entry struct {
@@ -162,6 +164,12 @@ func validateMissingTarget(realBase, resolvedTarget string) (string, error) {
 		if !os.IsNotExist(err) {
 			return "", err
 		}
+		if linfo, lerr := os.Lstat(cur); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
+			log.Warn("dangling symlink escape attempt blocked", "target", resolvedTarget, "link", cur)
+			return "", errSymlinkNotAllowed
+		} else if lerr != nil && !os.IsNotExist(lerr) {
+			return "", lerr
+		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
 			return "", errors.New("access denied: path outside server directory")
@@ -195,7 +203,19 @@ func checkProtectedTarget(basePath, relativePath, validatedPath string) error {
 	return nil
 }
 
+func isRootRelativePath(relativePath string) bool {
+	trimmed := strings.TrimSpace(relativePath)
+	if trimmed == "" {
+		return true
+	}
+	norm := filepath.ToSlash(filepath.Clean(filepath.FromSlash(trimmed)))
+	return norm == "" || norm == "." || norm == "/"
+}
+
 func (m *Manager) resolve(serverID, relativePath string) (basePath, fullPath string, err error) {
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		return "", "", err
+	}
 	basePath = m.Root(serverID)
 	fullPath = filepath.Join(basePath, filepath.FromSlash(relativePath))
 	validated, err := validatePath(basePath, fullPath)
@@ -211,6 +231,9 @@ func (m *Manager) resolve(serverID, relativePath string) (basePath, fullPath str
 // ResolvePath returns an absolute path under the server root after symlink evaluation.
 // Callers that open the path directly (e.g. SFTP) must use this instead of Join alone.
 func (m *Manager) ResolvePath(serverID, relativePath string) (string, error) {
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		return "", err
+	}
 	basePath := m.Root(serverID)
 	fullPath := filepath.Join(basePath, filepath.FromSlash(relativePath))
 	validated, err := validatePath(basePath, fullPath)
@@ -224,6 +247,9 @@ func (m *Manager) ResolvePath(serverID, relativePath string) (string, error) {
 }
 
 func (m *Manager) openServerRoot(serverID string) (*os.Root, string, error) {
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		return nil, "", err
+	}
 	basePath := m.Root(serverID)
 	realBase, err := filepath.EvalSymlinks(basePath)
 	if err != nil {
@@ -234,6 +260,42 @@ func (m *Manager) openServerRoot(serverID string) (*os.Root, string, error) {
 		return nil, "", err
 	}
 	return root, realBase, nil
+}
+
+func mkdirAllInServerRoot(root *os.Root, rel string) error {
+	clean := filepath.Clean(rel)
+	if clean == "" || clean == "." {
+		return nil
+	}
+	parts := strings.Split(filepath.ToSlash(clean), "/")
+	cur := ""
+	for _, p := range parts {
+		if p == "" || p == "." {
+			continue
+		}
+		if cur == "" {
+			cur = p
+		} else {
+			cur = filepath.Join(cur, p)
+		}
+		info, err := root.Lstat(cur)
+		if err == nil {
+			if info.Mode()&os.ModeSymlink != 0 {
+				return errSymlinkNotAllowed
+			}
+			if !info.IsDir() {
+				return errors.New("path component is not a directory")
+			}
+			continue
+		}
+		if !os.IsNotExist(err) {
+			return err
+		}
+		if err := root.Mkdir(cur, fsperm.Dir); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (m *Manager) List(serverID, relativePath string) ([]Entry, error) {
@@ -296,6 +358,9 @@ func (m *Manager) resolveStat(serverID, relativePath string) (string, os.FileInf
 }
 
 func (m *Manager) resolvePair(serverID, sourcePath, destPath string) (fullSource, fullDest string, err error) {
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		return "", "", err
+	}
 	basePath := m.Root(serverID)
 	fullSource = filepath.Join(basePath, filepath.FromSlash(sourcePath))
 	fullDest = filepath.Join(basePath, filepath.FromSlash(destPath))
@@ -313,7 +378,7 @@ func (m *Manager) resolvePair(serverID, sourcePath, destPath string) (fullSource
 	if err := checkProtectedTarget(basePath, destPath, valDst); err != nil {
 		return "", "", err
 	}
-	return fullSource, fullDest, nil
+	return valSrc, valDst, nil
 }
 
 func containsProtectedDescendant(dirPath, relPrefix string) bool {
@@ -382,11 +447,11 @@ func (m *Manager) Write(serverID, relativePath, content, encoding string) error 
 }
 
 func (m *Manager) WriteFile(serverID, relativePath, content, encoding string) error {
-	_, fullPath, err := m.resolve(serverID, relativePath)
-	if err != nil {
-		return err
+	if isRootRelativePath(relativePath) {
+		return errInvalidServerRootPath
 	}
-	if err := fsperm.MkdirAll(filepath.Dir(fullPath)); err != nil {
+	validated, err := m.ResolvePath(serverID, relativePath)
+	if err != nil {
 		return err
 	}
 	var data []byte
@@ -399,15 +464,48 @@ func (m *Manager) WriteFile(serverID, relativePath, content, encoding string) er
 	} else {
 		data = []byte(content)
 	}
-	if err := fsperm.WriteFile(fullPath, data); err != nil {
+	if err := fsperm.MkdirAll(m.Root(serverID)); err != nil {
 		return err
 	}
-	log.Info("file written", "path", fullPath)
+	root, realBase, err := m.openServerRoot(serverID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	rel, err := filepath.Rel(realBase, validated)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return errors.New("access denied: path outside server directory")
+	}
+	if parent := filepath.Dir(rel); parent != "." {
+		if err := mkdirAllInServerRoot(root, parent); err != nil {
+			return err
+		}
+	}
+	if linfo, lerr := root.Lstat(rel); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
+		return errSymlinkNotAllowed
+	}
+	f, err := root.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fsperm.File)
+	if err != nil {
+		return err
+	}
+	_, writeErr := f.Write(data)
+	closeErr := f.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	_ = root.Chmod(rel, fsperm.File)
+	log.Info("file written", "path", validated)
 	return nil
 }
 
 func (m *Manager) WriteChunk(serverID, relativePath string, offset int64, data []byte, final bool) error {
-	_, fullPath, err := m.resolve(serverID, relativePath)
+	if isRootRelativePath(relativePath) {
+		return errInvalidServerRootPath
+	}
+	validated, err := m.ResolvePath(serverID, relativePath)
 	if err != nil {
 		return err
 	}
@@ -417,14 +515,31 @@ func (m *Manager) WriteChunk(serverID, relativePath string, offset int64, data [
 	if offset+int64(len(data)) > maxFileSize {
 		return errors.New("file too large")
 	}
-	if err := fsperm.MkdirAll(filepath.Dir(fullPath)); err != nil {
+	if err := fsperm.MkdirAll(m.Root(serverID)); err != nil {
 		return err
+	}
+	root, realBase, err := m.openServerRoot(serverID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	rel, err := filepath.Rel(realBase, validated)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return errors.New("access denied: path outside server directory")
+	}
+	if parent := filepath.Dir(rel); parent != "." {
+		if err := mkdirAllInServerRoot(root, parent); err != nil {
+			return err
+		}
+	}
+	if linfo, lerr := root.Lstat(rel); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
+		return errSymlinkNotAllowed
 	}
 	var f *os.File
 	if offset == 0 {
-		f, err = fsperm.CreateFile(fullPath)
+		f, err = root.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fsperm.File)
 	} else {
-		f, err = os.OpenFile(fullPath, os.O_RDWR, 0o644)
+		f, err = root.OpenFile(rel, os.O_RDWR, fsperm.File)
 	}
 	if err != nil {
 		return err
@@ -445,7 +560,8 @@ func (m *Manager) WriteChunk(serverID, relativePath string, offset int64, data [
 		if err := f.Sync(); err != nil {
 			return err
 		}
-		log.Info("file chunk write complete", "path", fullPath, "size", offset+int64(len(data)))
+		_ = root.Chmod(rel, fsperm.File)
+		log.Info("file chunk write complete", "path", validated, "size", offset+int64(len(data)))
 	}
 	return nil
 }
@@ -509,23 +625,104 @@ func (m *Manager) Remove(serverID, relativePath string) error {
 	return m.DeleteFile(serverID, relativePath)
 }
 
+func (m *Manager) resolveDeleteTarget(serverID, relativePath string) (*os.Root, string, string, os.FileInfo, error) {
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		return nil, "", "", nil, err
+	}
+	if isRootRelativePath(relativePath) {
+		return nil, "", "", nil, errInvalidServerRootPath
+	}
+	if IsProtectedInternalPath(relativePath) {
+		return nil, "", "", nil, errProtectedInternalPath
+	}
+	basePath := m.Root(serverID)
+	fullPath := filepath.Join(basePath, filepath.FromSlash(relativePath))
+	resolvedBase, err := filepath.Abs(basePath)
+	if err != nil {
+		return nil, "", "", nil, err
+	}
+	resolvedTarget, err := filepath.Abs(fullPath)
+	if err != nil {
+		return nil, "", "", nil, err
+	}
+	if !pathWithin(resolvedBase, resolvedTarget) || resolvedTarget == resolvedBase {
+		return nil, "", "", nil, errors.New("access denied: path outside server directory")
+	}
+	validatedParent, err := validatePath(basePath, filepath.Dir(resolvedTarget))
+	if err != nil {
+		return nil, "", "", nil, err
+	}
+	root, realBase, err := m.openServerRoot(serverID)
+	if err != nil {
+		return nil, "", "", nil, err
+	}
+	candidate := filepath.Join(validatedParent, filepath.Base(resolvedTarget))
+	rel, err := filepath.Rel(realBase, candidate)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		_ = root.Close()
+		return nil, "", "", nil, errors.New("access denied: path outside server directory")
+	}
+	if err := checkProtectedTarget(basePath, relativePath, candidate); err != nil {
+		_ = root.Close()
+		return nil, "", "", nil, err
+	}
+	linfo, err := root.Lstat(rel)
+	if err != nil {
+		_ = root.Close()
+		return nil, "", "", nil, err
+	}
+	return root, realBase, rel, linfo, nil
+}
+
 func (m *Manager) DeleteFile(serverID, relativePath string) error {
-	validated, info, err := m.resolveStat(serverID, relativePath)
+	root, realBase, rel, linfo, err := m.resolveDeleteTarget(serverID, relativePath)
 	if err != nil {
 		return err
 	}
-	if info.IsDir() {
-		if containsProtectedDescendant(validated, relativePath) {
+	defer func() { _ = root.Close() }()
+
+	if linfo.Mode()&os.ModeSymlink != 0 {
+		// Unlink the symlink itself without following or touching its target.
+		if err := root.Remove(rel); err != nil {
+			return err
+		}
+		log.Info("symlink unlinked", "path", filepath.Join(realBase, rel))
+		return nil
+	}
+	targetAbs := filepath.Join(realBase, rel)
+	if linfo.IsDir() {
+		if containsProtectedDescendant(targetAbs, filepath.ToSlash(rel)) {
 			return errProtectedInternalPath
 		}
-		err = os.RemoveAll(validated)
+		err = root.RemoveAll(rel)
 	} else {
-		err = os.Remove(validated)
+		err = root.Remove(rel)
 	}
 	if err != nil {
 		return err
 	}
-	log.Info("file deleted", "path", validated)
+	log.Info("file deleted", "path", targetAbs)
+	return nil
+}
+
+// RemoveEmptyDir removes an empty directory under the server root (used by SFTP Rmdir).
+func (m *Manager) RemoveEmptyDir(serverID, relativePath string) error {
+	root, realBase, rel, linfo, err := m.resolveDeleteTarget(serverID, relativePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+
+	if linfo.Mode()&os.ModeSymlink != 0 {
+		return errSymlinkNotAllowed
+	}
+	if !linfo.IsDir() {
+		return errors.New("not a directory")
+	}
+	if err := root.Remove(rel); err != nil {
+		return err
+	}
+	log.Info("empty directory removed", "path", filepath.Join(realBase, rel))
 	return nil
 }
 
@@ -534,14 +731,29 @@ func (m *Manager) Mkdir(serverID, relativePath string) error {
 }
 
 func (m *Manager) CreateDirectory(serverID, relativePath string) error {
-	_, fullPath, err := m.resolve(serverID, relativePath)
+	if isRootRelativePath(relativePath) {
+		return errInvalidServerRootPath
+	}
+	validated, err := m.ResolvePath(serverID, relativePath)
 	if err != nil {
 		return err
 	}
-	if err := fsperm.MkdirAll(fullPath); err != nil {
+	if err := fsperm.MkdirAll(m.Root(serverID)); err != nil {
 		return err
 	}
-	log.Info("directory created", "path", fullPath)
+	root, realBase, err := m.openServerRoot(serverID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	rel, err := filepath.Rel(realBase, validated)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return errors.New("access denied: path outside server directory")
+	}
+	if err := mkdirAllInServerRoot(root, rel); err != nil {
+		return err
+	}
+	log.Info("directory created", "path", validated)
 	return nil
 }
 
@@ -550,22 +762,50 @@ func (m *Manager) Rename(serverID, source, dest string) error {
 }
 
 func (m *Manager) MoveFile(serverID, sourcePath, destPath string) error {
-	fullSource, fullDest, err := m.resolvePair(serverID, sourcePath, destPath)
+	if isRootRelativePath(sourcePath) || isRootRelativePath(destPath) {
+		return errInvalidServerRootPath
+	}
+	valSrc, valDst, err := m.resolvePair(serverID, sourcePath, destPath)
 	if err != nil {
 		return err
 	}
-	if info, statErr := os.Lstat(fullSource); statErr == nil && info.IsDir() {
-		if containsProtectedDescendant(fullSource, sourcePath) {
+	root, realBase, err := m.openServerRoot(serverID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	relSrc, err := filepath.Rel(realBase, valSrc)
+	if err != nil || relSrc == "." || relSrc == ".." || strings.HasPrefix(relSrc, ".."+string(os.PathSeparator)) {
+		return errors.New("access denied: path outside server directory")
+	}
+	relDst, err := filepath.Rel(realBase, valDst)
+	if err != nil || relDst == "." || relDst == ".." || strings.HasPrefix(relDst, ".."+string(os.PathSeparator)) {
+		return errors.New("access denied: path outside server directory")
+	}
+	srcInfo, err := root.Lstat(relSrc)
+	if err != nil {
+		return err
+	}
+	if srcInfo.Mode()&os.ModeSymlink != 0 {
+		return errSymlinkNotAllowed
+	}
+	if srcInfo.IsDir() {
+		if containsProtectedDescendant(filepath.Join(realBase, relSrc), filepath.ToSlash(relSrc)) {
 			return errProtectedInternalPath
 		}
 	}
-	if err := fsperm.MkdirAll(filepath.Dir(fullDest)); err != nil {
+	if parent := filepath.Dir(relDst); parent != "." {
+		if err := mkdirAllInServerRoot(root, parent); err != nil {
+			return err
+		}
+	}
+	if dstInfo, dstErr := root.Lstat(relDst); dstErr == nil && dstInfo.Mode()&os.ModeSymlink != 0 {
+		return errSymlinkNotAllowed
+	}
+	if err := root.Rename(relSrc, relDst); err != nil {
 		return err
 	}
-	if err := os.Rename(fullSource, fullDest); err != nil {
-		return err
-	}
-	log.Info("file moved", "from", fullSource, "to", fullDest)
+	log.Info("file moved", "from", valSrc, "to", valDst)
 	return nil
 }
 
@@ -574,6 +814,9 @@ func (m *Manager) Copy(serverID, source, dest string) error {
 }
 
 func (m *Manager) CopyFile(serverID, sourcePath, destPath string) error {
+	if isRootRelativePath(sourcePath) || isRootRelativePath(destPath) {
+		return errInvalidServerRootPath
+	}
 	fullSource, fullDest, err := m.resolvePair(serverID, sourcePath, destPath)
 	if err != nil {
 		return err

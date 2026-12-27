@@ -196,6 +196,9 @@ func newTemplateHTTPClient(timeout time.Duration) (*http.Client, error) {
 	return &http.Client{
 		Timeout:   timeout,
 		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}, nil
 }
 

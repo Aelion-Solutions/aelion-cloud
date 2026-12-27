@@ -299,6 +299,164 @@ function trySkipHtmlBreakout(input: string, index: number): number {
   return closeTag === -1 ? input.length : closeTag + 1
 }
 
+const MAX_SANITIZE_PASSES = 6
+
+function stripHtmlBreakouts(input: string): string {
+  const out: string[] = []
+  let i = 0
+  while (i < input.length) {
+    const htmlNext = trySkipHtmlBreakout(input, i)
+    if (htmlNext !== -1) {
+      i = htmlNext
+      continue
+    }
+    out.push(input[i]!)
+    i += 1
+  }
+  return out.join('')
+}
+
+function isSafeImageSetMimeType(rawMime: string): boolean {
+  const decoded = decodeCssString(rawMime.trim()).trim().toLowerCase()
+  if (!decoded.startsWith('image/')) {
+    return false
+  }
+  const sub = decoded.slice('image/'.length)
+  if (!sub || sub.length > 64) {
+    return false
+  }
+  for (let i = 0; i < sub.length; i += 1) {
+    const c = sub.charCodeAt(i)
+    const ok =
+      (c >= 0x30 && c <= 0x39)
+      || (c >= 0x61 && c <= 0x7a)
+      || c === 0x2d
+      || c === 0x2e
+      || c === 0x2b
+    if (!ok) {
+      return false
+    }
+  }
+  return true
+}
+
+function readQuotedLiteral(input: string, start: number): { value: string; next: number } {
+  const quote = input[start]!
+  let cursor = start + 1
+  while (cursor < input.length) {
+    const step = advanceInQuotedString(input, cursor, quote)
+    cursor = step.nextCursor
+    if (step.nextQuote === null) {
+      return { value: input.slice(start, cursor), next: cursor }
+    }
+  }
+  return { value: input.slice(start), next: input.length }
+}
+
+/**
+ * Validates arguments of `image-set(...)` / `-webkit-image-set(...)` / `cross-fade(...)`.
+ * Every quoted string URL (outside `type("image/...")`) and every nested `url(...)` / `src(...)`
+ * must satisfy `isSafeCssUrl`; any unsafe external/scheme URL fails closed.
+ */
+function areImageSetArgsSafe(rawArgs: string): boolean {
+  let i = 0
+  while (i < rawArgs.length) {
+    const ch = rawArgs[i]!
+    const prevCode = i > 0 ? rawArgs.charCodeAt(i - 1) : -1
+
+    if (ch === '"' || ch === "'") {
+      const lit = readQuotedLiteral(rawArgs, i)
+      if (!isSafeCssUrl(lit.value)) {
+        return false
+      }
+      i = lit.next
+      continue
+    }
+
+    if (prevCode === -1 || !isIdentCharCode(prevCode)) {
+      const typeEnd = matchCssKeyword(rawArgs, i, 'type')
+      if (typeEnd !== -1) {
+        const afterWs = skipWhitespace(rawArgs, typeEnd)
+        if (rawArgs[afterWs] === '(') {
+          const pEnd = findMatchingParenEnd(rawArgs, afterWs + 1)
+          const hasClose = pEnd > afterWs + 1 && rawArgs[pEnd - 1] === ')'
+          let inner = rawArgs.slice(afterWs + 1, hasClose ? pEnd - 1 : pEnd).trim()
+          if (
+            inner.length >= 2
+            && ((inner.startsWith('"') && inner.endsWith('"'))
+              || (inner.startsWith("'") && inner.endsWith("'")))
+          ) {
+            inner = inner.slice(1, -1)
+          }
+          if (!isSafeImageSetMimeType(inner)) {
+            return false
+          }
+          i = pEnd
+          continue
+        }
+      }
+
+      const fnRes = tryMatchUrlLikeFunction(rawArgs, i)
+      if (fnRes !== null) {
+        if (!fnRes.safe) {
+          return false
+        }
+        i = fnRes.nextIndex
+        continue
+      }
+
+      const exprEnd = matchCssKeyword(rawArgs, i, 'expression')
+      if (exprEnd !== -1 && rawArgs[skipWhitespace(rawArgs, exprEnd)] === '(') {
+        return false
+      }
+    }
+
+    i += 1
+  }
+  return true
+}
+
+function tryMatchUrlLikeFunction(
+  input: string,
+  index: number,
+): { nextIndex: number; safe: boolean } | null {
+  for (const name of ['url', 'src']) {
+    const end = matchCssKeyword(input, index, name)
+    if (end !== -1) {
+      const afterWs = skipWhitespace(input, end)
+      if (input[afterWs] === '(') {
+        const parenEnd = findMatchingParenEnd(input, afterWs + 1)
+        const hasClosingParen = parenEnd > afterWs + 1 && input[parenEnd - 1] === ')'
+        const rawArg = input.slice(afterWs + 1, hasClosingParen ? parenEnd - 1 : parenEnd)
+        return { nextIndex: parenEnd, safe: isSafeCssUrl(rawArg) }
+      }
+    }
+  }
+  return null
+}
+
+function tryMatchImageSetFunction(
+  input: string,
+  index: number,
+): { nextIndex: number; replacement: string } | null {
+  for (const name of ['image-set', '-webkit-image-set', 'cross-fade']) {
+    const end = matchCssKeyword(input, index, name)
+    if (end !== -1) {
+      const afterWs = skipWhitespace(input, end)
+      if (input[afterWs] === '(') {
+        const parenEnd = findMatchingParenEnd(input, afterWs + 1)
+        const hasClosingParen = parenEnd > afterWs + 1 && input[parenEnd - 1] === ')'
+        const rawArgs = input.slice(afterWs + 1, hasClosingParen ? parenEnd - 1 : parenEnd)
+        if (!areImageSetArgsSafe(rawArgs)) {
+          return { nextIndex: parenEnd, replacement: 'none' }
+        }
+        return { nextIndex: parenEnd, replacement: input.slice(index, parenEnd) }
+      }
+    }
+  }
+  return null
+}
+
 function tryMatchDangerousFunction(
   input: string,
   index: number,
@@ -316,21 +474,15 @@ function tryMatchDangerousFunction(
     }
   }
 
-  const urlEnd = matchCssKeyword(input, index, 'url')
-  if (urlEnd !== -1) {
-    const afterWs = skipWhitespace(input, urlEnd)
-    if (input[afterWs] === '(') {
-      const parenEnd = findMatchingParenEnd(input, afterWs + 1)
-      const hasClosingParen = parenEnd > afterWs + 1 && input[parenEnd - 1] === ')'
-      const rawArg = input.slice(afterWs + 1, hasClosingParen ? parenEnd - 1 : parenEnd)
-      if (!isSafeCssUrl(rawArg)) {
-        return { nextIndex: parenEnd, replacement: 'none' }
-      }
-      return { nextIndex: parenEnd, replacement: input.slice(index, parenEnd) }
+  const urlMatch = tryMatchUrlLikeFunction(input, index)
+  if (urlMatch !== null) {
+    if (!urlMatch.safe) {
+      return { nextIndex: urlMatch.nextIndex, replacement: 'none' }
     }
+    return { nextIndex: urlMatch.nextIndex, replacement: input.slice(index, urlMatch.nextIndex) }
   }
 
-  return null
+  return tryMatchImageSetFunction(input, index)
 }
 
 function tryMatchDangerousProperty(input: string, index: number, prevCode: number): number {
@@ -371,30 +523,28 @@ function tryMatchDangerousScheme(input: string, index: number, prevCode: number)
   return afterWs + 1
 }
 
-function trySkipAtImport(input: string, index: number): number {
+function trySkipBlockedAtRule(input: string, index: number): number {
   if (input[index] !== '@') return -1
-  const importEnd = matchCssKeyword(input, index + 1, 'import')
-  if (importEnd === -1) return -1
-  if (importEnd < input.length && isIdentCharCode(input.charCodeAt(importEnd))) {
-    return -1
+  for (const rule of ['import', 'charset', 'namespace']) {
+    const ruleEnd = matchCssKeyword(input, index + 1, rule)
+    if (ruleEnd === -1) continue
+    if (ruleEnd < input.length && isIdentCharCode(input.charCodeAt(ruleEnd))) {
+      continue
+    }
+    return skipDeclarationOrAtRule(input, ruleEnd, false)
   }
-  return skipDeclarationOrAtRule(input, importEnd, false)
+  return -1
 }
 
-export function sanitizeCustomCss(rawCss: string): string {
-  if (!rawCss || typeof rawCss !== 'string') {
-    return ''
-  }
-
-  const input = stripCssComments(rawCss)
+function sanitizeCustomCssPass(rawInput: string): string {
+  const input = stripHtmlBreakouts(stripCssComments(rawInput))
   const out: string[] = []
   let i = 0
 
   while (i < input.length) {
     const prevCode = i > 0 ? input.charCodeAt(i - 1) : -1
 
-    const htmlNext = trySkipHtmlBreakout(input, i)
-    const skippedNext = htmlNext === -1 ? trySkipAtImport(input, i) : htmlNext
+    const skippedNext = trySkipBlockedAtRule(input, i)
     if (skippedNext !== -1) {
       i = skippedNext
       continue
@@ -425,5 +575,23 @@ export function sanitizeCustomCss(rawCss: string): string {
     i += 1
   }
 
-  return out.join('').trim()
+  return out.join('')
+}
+
+export function sanitizeCustomCss(rawCss: string): string {
+  if (!rawCss || typeof rawCss !== 'string') {
+    return ''
+  }
+
+  let current = rawCss
+  for (let pass = 0; pass < MAX_SANITIZE_PASSES; pass += 1) {
+    const next = sanitizeCustomCssPass(current)
+    if (next === current) {
+      return next.trim()
+    }
+    current = next
+  }
+
+  // Fail closed if adversarial nesting prevents convergence within bounded passes.
+  return ''
 }

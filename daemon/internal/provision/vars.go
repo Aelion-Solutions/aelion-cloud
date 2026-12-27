@@ -2,6 +2,7 @@ package provision
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -9,12 +10,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/aero"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/file"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
 	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 	"github.com/google/uuid"
 )
+
+const maxInterpolateFileBytes = 5 * 1024 * 1024
 
 var templatePlaceholderRe = regexp.MustCompile(`\{\{([A-Z][A-Z0-9_]*)\}\}`)
 
@@ -98,7 +103,11 @@ func varsFromSetup(req SetupRequest) map[string]string {
 		"NODE_NAME":      config.C.Node.Name,
 		"SERVER_IP":      config.C.PublicIP,
 	}
-	for k, v := range req.Environment {
+	_, safeEnv := aero.ExtractFromEnv(req.Environment)
+	for k, v := range safeEnv {
+		if strings.HasPrefix(strings.ToUpper(k), "AELION_") {
+			continue
+		}
 		if !templatePlaceholderRe.MatchString("{{" + k + "}}") {
 			continue
 		}
@@ -141,29 +150,72 @@ func interpolateTextFiles(root string, vars map[string]string) {
 	if len(vars) == 0 {
 		return
 	}
+	rootDir, err := os.OpenRoot(root)
+	if err != nil {
+		log.Warn("template interpolate: cannot open root", "path", root, "error", err)
+		return
+	}
+	defer func() { _ = rootDir.Close() }()
+
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
+		if d.Type()&os.ModeSymlink != 0 {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil || rel == "." {
+			return nil
+		}
+		relSlash := filepath.ToSlash(rel)
 		if d.IsDir() {
 			if d.Name() == ".manifest.ae" {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if !isInterpolatableFile(path) {
+		if file.IsProtectedInternalPath(relSlash) || !isInterpolatableFile(path) {
 			return nil
 		}
-		raw, readErr := os.ReadFile(path)
+		linfo, lerr := rootDir.Lstat(rel)
+		if lerr != nil || !linfo.Mode().IsRegular() {
+			return nil
+		}
+		if linfo.Size() > maxInterpolateFileBytes {
+			log.Warn("template interpolate: skip oversized file", "path", path, "size", linfo.Size())
+			return nil
+		}
+		in, openErr := rootDir.Open(rel)
+		if openErr != nil {
+			log.Warn("template interpolate: skip unreadable file", "path", path, "error", openErr)
+			return nil
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(in, maxInterpolateFileBytes+1))
+		_ = in.Close()
 		if readErr != nil {
 			log.Warn("template interpolate: skip unreadable file", "path", path, "error", readErr)
+			return nil
+		}
+		if int64(len(raw)) > maxInterpolateFileBytes {
+			log.Warn("template interpolate: skip oversized file", "path", path, "size", len(raw))
 			return nil
 		}
 		updated, unknown := interpolateContent(string(raw), vars)
 		if updated == string(raw) {
 			return nil
 		}
-		if writeErr := fsperm.WriteFile(path, []byte(updated)); writeErr != nil {
+		out, writeOpenErr := rootDir.OpenFile(rel, os.O_WRONLY|os.O_TRUNC, fsperm.File)
+		if writeOpenErr != nil {
+			log.Warn("template interpolate: write failed", "path", path, "error", writeOpenErr)
+			return nil
+		}
+		_, writeErr := out.Write([]byte(updated))
+		closeErr := out.Close()
+		if writeErr != nil || closeErr != nil {
 			log.Warn("template interpolate: write failed", "path", path, "error", writeErr)
 			return nil
 		}
