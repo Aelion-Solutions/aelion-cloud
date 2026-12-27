@@ -129,15 +129,22 @@ func TestHeartbeatPriorityLaneNeverBlockedBySlowProvision(t *testing.T) {
 	dctx := &daemonauth.Context{NodeID: "node-hol", NodeName: "hol"}
 	mgr.RegisterNode("node-hol")
 
-	// Simulate slow ProvisionProgress("complete") dispatched on the async slow pool
+	// Simulate slow ProvisionProgress("complete") dispatched on the bounded async slow pool
 	// while a Heartbeat arrives on the dedicated heartbeat lane.
-	slowSem := make(chan struct{}, maxConcurrentSlowEvents)
+	workerCtx, cancelWorkers := context.WithCancel(context.Background())
+	defer cancelWorkers()
+	slowCh := make(chan *services.DaemonEvent, slowEventQueueCapacity)
+	slowWG := h.startSlowEventPool(workerCtx, dctx, slowCh)
+	defer func() {
+		close(slowCh)
+		slowWG.Wait()
+	}()
 	complete := "complete"
 	h.dispatchSlowEvent(dctx, &services.DaemonEvent{
 		Event: &services.DaemonEvent_ProvisionProgress{
 			ProvisionProgress: &types.ProvisionProgress{ServerId: "srv-1", Stage: &complete},
 		},
-	}, slowSem)
+	}, slowCh)
 
 	select {
 	case <-ev.provisionStarted:
@@ -147,7 +154,7 @@ func TestHeartbeatPriorityLaneNeverBlockedBySlowProvision(t *testing.T) {
 	}
 
 	hbQ := newBoundedEventQueue(heartbeatQueueCapacity, true)
-	hbDone := h.startQueueWorker(hbQ, dctx)
+	hbDone := h.startQueueWorker(workerCtx, hbQ, dctx)
 	hbQ.push(&services.DaemonEvent{
 		Event: &services.DaemonEvent_Heartbeat{Heartbeat: &types.NodeHeartbeat{NodeId: "node-hol"}},
 	})

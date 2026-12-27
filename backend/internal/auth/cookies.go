@@ -3,7 +3,6 @@ package auth
 import (
 	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -60,21 +59,14 @@ func isTrustedInsecureHost(host string) bool {
 	if h == "" {
 		return false
 	}
-	if h == "localhost" || h == "127.0.0.1" || h == "::1" {
+	if h == "localhost" {
 		return true
 	}
-	if strings.HasPrefix(h, "10.") || strings.HasPrefix(h, "192.168.") || strings.HasPrefix(h, "127.") {
-		return true
+	ip := net.ParseIP(h)
+	if ip == nil {
+		return false
 	}
-	if strings.HasPrefix(h, "172.") {
-		parts := strings.Split(h, ".")
-		if len(parts) > 1 {
-			if n, err := strconv.Atoi(parts[1]); err == nil {
-				return n >= 16 && n <= 31
-			}
-		}
-	}
-	return false
+	return ip.IsLoopback() || ip.IsPrivate()
 }
 
 // IsSecureRequest mirrors isSecureCookieRequest.

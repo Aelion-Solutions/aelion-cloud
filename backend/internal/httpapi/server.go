@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -29,6 +30,9 @@ const (
 	templateUploadBodyLimit   int64 = (5 << 30) + (32 << 20) // 5 GiB max template + multipart overhead
 	maxErrorEnvelopeWrapBytes int   = 64 << 10               // 64 KiB cap for JSON error envelope enrichment
 	standardAPITimeout              = 120 * time.Second
+	rpcRateLimitWindow              = time.Minute
+	rpcRateLimitMaxRequests         = 600
+	rpcRateLimitMaxEntries          = 4096
 )
 
 // Deps carries everything route modules need. Fields are added per phase.
@@ -74,7 +78,12 @@ func NewRouter(d *Deps) http.Handler {
 	r.Use(jsonRecoverer(logger))
 	r.Use(cors.Handler(buildCORSOptions(d.Config.CORS, logger)))
 
+	rpcGuard := newRPCGuardMiddleware(defaultAPIBodyLimit, rpcRateLimitMaxRequests, rpcRateLimitWindow)
 	for pattern, h := range d.Mounts {
+		if pattern == "/rpc" || strings.HasPrefix(pattern, "/rpc/") {
+			r.Mount(pattern, rpcGuard(h))
+			continue
+		}
 		r.Mount(pattern, h)
 	}
 
@@ -201,7 +210,7 @@ func buildCORSOptions(cfg config.CORS, logger *slog.Logger) cors.Options {
 		ExposedHeaders: []string{
 			"X-Request-Id", "Retry-After",
 			"X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset",
-			"Mcp-Session-Id",
+			"Mcp-Session-Id", "Content-Disposition",
 		},
 		MaxAge: 600,
 	}
@@ -386,7 +395,87 @@ func isLongTransferPath(p string) bool {
 	if strings.HasPrefix(p, "/api/templates/") && strings.Contains(p, "/files") {
 		return true
 	}
+	if strings.HasPrefix(p, "/api/nodes/") && (strings.HasSuffix(p, "/drain") || strings.HasSuffix(p, "/update")) {
+		return true
+	}
+	if p == "/api/system/update" || (strings.HasPrefix(p, "/api/plugins/custom/") && strings.HasSuffix(p, "/sync-group")) {
+		return true
+	}
 	return false
+}
+
+type rpcIPWindow struct {
+	count   int
+	resetAt time.Time
+}
+
+// newRPCGuardMiddleware applies per-IP rate limiting and a request body size
+// cap to /rpc requests without interfering with the bidirectional daemon
+// Session stream.
+func newRPCGuardMiddleware(maxBodyBytes int64, maxReq int, window time.Duration) func(http.Handler) http.Handler {
+	var mu sync.Mutex
+	buckets := make(map[string]*rpcIPWindow)
+
+	allowIP := func(ip string) bool {
+		if maxReq <= 0 || window <= 0 {
+			return true
+		}
+		now := time.Now()
+		mu.Lock()
+		defer mu.Unlock()
+		if len(buckets) >= rpcRateLimitMaxEntries {
+			for k, b := range buckets {
+				if !now.Before(b.resetAt) {
+					delete(buckets, k)
+				}
+			}
+			if len(buckets) >= rpcRateLimitMaxEntries {
+				clear(buckets)
+			}
+		}
+		b, ok := buckets[ip]
+		if !ok || !now.Before(b.resetAt) {
+			buckets[ip] = &rpcIPWindow{count: 1, resetAt: now.Add(window)}
+			return true
+		}
+		if b.count >= maxReq {
+			return false
+		}
+		b.count++
+		return true
+	}
+
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ip := r.RemoteAddr
+			if parsed := parseIPFromAddr(r.RemoteAddr); parsed != nil {
+				ip = parsed.String()
+			}
+			if !allowIP(ip) {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"code":"resource_exhausted","message":"rate limit exceeded"}` + "\n"))
+				return
+			}
+			// Cap request body size on all unary and server-streaming Connect-RPC
+			// endpoints; leave only the bidirectional DaemonService/Session stream
+			// unbounded in total lifetime bytes.
+			if maxBodyBytes > 0 && r.Body != nil && r.Body != http.NoBody && !isBidiRPCStreamPath(r.URL.Path) {
+				if r.ContentLength > maxBodyBytes {
+					w.Header().Set("Content-Type", "application/json; charset=utf-8")
+					w.WriteHeader(http.StatusRequestEntityTooLarge)
+					_, _ = w.Write([]byte(`{"code":"resource_exhausted","message":"request body exceeds maximum allowed size"}` + "\n"))
+					return
+				}
+				r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func isBidiRPCStreamPath(p string) bool {
+	return strings.HasSuffix(p, "/aelion.cloud.v2.DaemonService/Session")
 }
 
 type jsonErrorBody struct {

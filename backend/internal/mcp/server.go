@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -40,6 +41,7 @@ type Deps struct {
 	JWTSecret      string
 	StrictAuth     bool
 	AllowMutations bool
+	AllowedOrigins []string
 
 	Queries            *db.Queries
 	Redis              *redis.Client
@@ -134,6 +136,36 @@ func (h *Handler) allowServerPowerAction(ctx context.Context, serverID string) b
 	return true
 }
 
+func (h *Handler) isAllowedOrigin(r *http.Request, rawOrigin string) bool {
+	origin := strings.TrimSpace(rawOrigin)
+	if origin == "" {
+		return true
+	}
+	if strings.EqualFold(origin, "null") {
+		return false
+	}
+	parsed, err := url.Parse(origin)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return false
+	}
+	normOrigin := strings.ToLower(parsed.Scheme + "://" + parsed.Host)
+	for _, allowed := range h.deps.AllowedOrigins {
+		trimmed := strings.TrimSpace(allowed)
+		if trimmed == "" || trimmed == "*" {
+			continue
+		}
+		if aURL, aErr := url.Parse(trimmed); aErr == nil && aURL.Host != "" {
+			if strings.EqualFold(aURL.Scheme+"://"+aURL.Host, normOrigin) {
+				return true
+			}
+		}
+	}
+	if reqHost := strings.TrimSpace(r.Host); reqHost != "" && strings.EqualFold(parsed.Host, reqHost) {
+		return true
+	}
+	return false
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
@@ -141,9 +173,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if origin := r.Header.Get("Origin"); origin != "" && !h.isAllowedOrigin(r, origin) {
+		writeHTTPJSONError(w, http.StatusForbidden, "FORBIDDEN_ORIGIN", "Cross-origin MCP request rejected")
+		return
+	}
+
 	principal, status, errMsg := h.authenticateRequest(r)
 	if status != http.StatusOK {
-		writeHTTPJSONError(w, status, "UNAUTHORIZED", errMsg)
+		errCode := "UNAUTHORIZED"
+		switch {
+		case status == http.StatusServiceUnavailable:
+			errCode = "SERVICE_UNAVAILABLE"
+		case status >= http.StatusInternalServerError:
+			errCode = "INTERNAL_ERROR"
+		}
+		writeHTTPJSONError(w, status, errCode, errMsg)
 		return
 	}
 

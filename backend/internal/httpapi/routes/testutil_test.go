@@ -413,6 +413,8 @@ func newRouteTestEnv(t *testing.T) *routeTestEnv {
 	}
 
 	// Default AccessService query: map admin-1 -> admin role so admin requests pass ACL checks.
+	mdb.onRow("GetUserAuthStatus", true, nil)
+	mdb.onRow("CountServerRelationsForChild", int64(0), nil)
 	mdb.onRowFn("GetUserRoleAndPermissions", func(args ...any) (any, error) {
 		if len(args) > 0 && args[0] == "admin-1" {
 			slug := "admin"

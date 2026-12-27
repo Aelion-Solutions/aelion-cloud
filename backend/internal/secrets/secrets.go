@@ -228,6 +228,9 @@ func decryptSecret(encrypted, iv, authTag string, key []byte) (string, error) {
 	}
 
 	if authTag == "" {
+		if len(ivBytes) != cryptoutil.NonceSize256 {
+			return "", errors.New("invalid AEGIS-256 nonce length")
+		}
 		plain, err := cryptoutil.OpenAEGIS256(key, ivBytes, ct, nil)
 		if err != nil {
 			return "", err
@@ -235,6 +238,9 @@ func decryptSecret(encrypted, iv, authTag string, key []byte) (string, error) {
 		return string(plain), nil
 	}
 
+	if len(ivBytes) == 0 || len(ivBytes) > 64 {
+		return "", errors.New("invalid AES-GCM IV length")
+	}
 	tag, err := base64.StdEncoding.DecodeString(authTag)
 	if err != nil {
 		return "", err

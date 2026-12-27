@@ -78,7 +78,9 @@ func (d *Deps) RegisterHealth(r chi.Router) {
 			var body struct {
 				Cache string `json:"cache"`
 			}
-			_ = decodeJSON(w, r, &body)
+			if !decodeOptionalJSONResponse(w, r, &body) {
+				return
+			}
 			health.ClearCache()
 			respond.OK(w, "Cache '"+body.Cache+"' cleared successfully")
 		})

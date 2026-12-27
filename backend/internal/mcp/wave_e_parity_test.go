@@ -516,7 +516,7 @@ func TestMCPWaveE_ResourcesPromptsAndNewReadTools(t *testing.T) {
 	assert.True(t, callTool(roHdr, "list_alerts", nil).IsError)
 	assert.True(t, callTool(roHdr, "list_schedules", nil).IsError)
 	assert.False(t, callTool(roHdr, "list_aero_players", nil).IsError)
-	assert.False(t, callTool(roHdr, "get_fleet_metrics", nil).IsError)
+	assert.True(t, callTool(roHdr, "get_fleet_metrics", nil).IsError)
 }
 
 func TestMCPWaveE_NewMutationToolsAndConfirmGuard(t *testing.T) {

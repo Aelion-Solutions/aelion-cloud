@@ -208,7 +208,7 @@ func TestW3SFTPServiceErrorAndAccessPaths(t *testing.T) {
 				"srv-op": {ID: "srv-op", Name: "OpSrv", NodeID: "n1"},
 				"srv-no": {ID: "srv-no", Name: "NoAccess", NodeID: "n1"},
 			},
-			usersByID: map[string]db.User{"u1": {ID: "u1", Username: "bob"}},
+			usersByID: map[string]db.User{"u1": {ID: "u1", Username: "bob", IsActive: true}},
 		},
 		accessBySrv: map[string]db.GetServerAccessContextRow{
 			"srv-op": {ServerMemberLevel: &opLevel},

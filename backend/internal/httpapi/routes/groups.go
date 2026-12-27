@@ -341,7 +341,9 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 			var body struct {
 				KickMessage *string `json:"kickMessage"`
 			}
-			_ = decodeJSON(w, r, &body)
+			if !decodeOptionalJSONResponse(w, r, &body) {
+				return
+			}
 			data, err := svc.StartCapacityDrain(r.Context(), id, body.KickMessage)
 			if err != nil {
 				handleGroupServiceErr(w, err)
@@ -377,7 +379,10 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 				DrainTimeoutSeconds int    `json:"drainTimeoutSeconds"`
 				DrainPlayers        *bool  `json:"drainPlayers"`
 			}
-			if !decodeJSON(w, r, &body) || (body.Mode != "gradual" && body.Mode != "full") {
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			if body.Mode != "gradual" && body.Mode != "full" {
 				validationFailed(w)
 				return
 			}

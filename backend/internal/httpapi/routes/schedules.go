@@ -80,6 +80,40 @@ func (d *Deps) authorizeScheduleOperation(w http.ResponseWriter, r *http.Request
 	return true
 }
 
+func (d *Deps) canReadScheduleTask(r *http.Request, targetType string, targetID *string) (bool, error) {
+	p := principal(r)
+	if p == nil {
+		return false, nil
+	}
+	grantable, err := d.grantablePermissions(r)
+	if err != nil {
+		return false, err
+	}
+	callerPerms := grantableSlice(grantable)
+	if auth.HasPermission(callerPerms, "*") || auth.HasPermission(callerPerms, "servers.access.all") {
+		return true, nil
+	}
+	normTarget := schedsvc.TargetType(strings.ToLower(strings.TrimSpace(targetType)))
+	tid := ""
+	if targetID != nil {
+		tid = strings.TrimSpace(*targetID)
+	}
+	switch normTarget {
+	case schedsvc.TargetServer:
+		if tid == "" || d.ServersAccess == nil {
+			return false, nil
+		}
+		return d.ServersAccess.CanAccessServer(r.Context(), p.UserID, tid, serverssvc.AccessViewer)
+	case schedsvc.TargetGroup:
+		if tid == "" || d.ServersAccess == nil {
+			return false, nil
+		}
+		return d.ServersAccess.CanAccessGroup(r.Context(), p.UserID, tid, serverssvc.AccessViewer)
+	default:
+		return false, nil
+	}
+}
+
 // RegisterSchedules mounts /api/schedules/*.
 func (d *Deps) RegisterSchedules(r chi.Router) {
 	if d.Schedules == nil {
@@ -103,7 +137,18 @@ func (d *Deps) RegisterSchedules(r chi.Router) {
 				respond.Error(w, http.StatusInternalServerError, "FETCH_ERROR", "Failed to fetch scheduled tasks")
 				return
 			}
-			respond.Success(w, rows)
+			filtered := make([]schedsvc.TaskResponse, 0, len(rows))
+			for _, row := range rows {
+				allowed, aErr := d.canReadScheduleTask(r, row.TargetType, row.TargetID)
+				if aErr != nil {
+					respond.Error(w, http.StatusInternalServerError, "AUTH_ERROR", "Authorization failed")
+					return
+				}
+				if allowed {
+					filtered = append(filtered, row)
+				}
+			}
+			respond.Success(w, filtered)
 		})
 
 		// POST /api/schedules
@@ -239,6 +284,20 @@ func (d *Deps) RegisterSchedules(r chi.Router) {
 		// GET /api/schedules/{id}/runs?limit=25
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("settings.read")).Get("/{id}/runs", func(w http.ResponseWriter, r *http.Request) {
 			id := chi.URLParam(r, "id")
+			existing, getErr := svc.Get(r.Context(), id)
+			if getErr != nil {
+				handleScheduleErr(w, getErr.Code, getErr.Message)
+				return
+			}
+			allowed, aErr := d.canReadScheduleTask(r, existing.TargetType, existing.TargetID)
+			if aErr != nil {
+				respond.Error(w, http.StatusInternalServerError, "AUTH_ERROR", "Authorization failed")
+				return
+			}
+			if !allowed {
+				respond.Forbidden(w, "You do not have access to this scheduled task")
+				return
+			}
 			var limit int32 = 25
 			if rawLimit := strings.TrimSpace(r.URL.Query().Get("limit")); rawLimit != "" {
 				n, err := strconv.ParseInt(rawLimit, 10, 32)

@@ -41,7 +41,10 @@ const (
 	heartbeatQueueCapacity   = 4
 	telemetryQueueCapacity   = 2048
 	businessQueueCapacity    = 4096
+	slowEventQueueCapacity   = 64
+	maxOutboundControlQueue  = 1024
 	maxConcurrentSlowEvents  = 8
+	maxConcurrentSftpTouches = 8
 	slowEventHandlerTimeout  = 2 * time.Minute
 	telemetryDropLogInterval = 10 * time.Second
 )
@@ -58,10 +61,12 @@ type Handler struct {
 	log        *slog.Logger
 
 	sftpLogins SftpLoginTouch
+	sftpSem    chan struct{}
 
 	mu                  sync.Mutex
 	pendingConnectSync  map[string]bool
 	connectSyncInFlight map[string]bool
+	hbPersistInFlight   map[string]bool
 }
 
 func New(
@@ -85,8 +90,10 @@ func New(
 		secrets:             secretsMgr,
 		settings:            settingsSvc,
 		log:                 applog.With("rpc"),
+		sftpSem:             make(chan struct{}, maxConcurrentSftpTouches),
 		pendingConnectSync:  map[string]bool{},
 		connectSyncInFlight: map[string]bool{},
+		hbPersistInFlight:   map[string]bool{},
 	}
 }
 
@@ -125,6 +132,10 @@ func (q *controlQueue) push(event *services.ControlEvent) error {
 	if q.closed {
 		q.mu.Unlock()
 		return errors.New("node session closed")
+	}
+	if len(q.items) >= maxOutboundControlQueue {
+		q.mu.Unlock()
+		return errors.New("node outbound control queue full")
 	}
 	q.items = append(q.items, event)
 	q.mu.Unlock()
@@ -257,14 +268,22 @@ func (q *eventQueue) take() (*services.DaemonEvent, bool) {
 
 // ---- node connect sync (ports runNodeConnectSync / onNodeConnect) ----
 
-func (h *Handler) onNodeConnect(nodeID, daemonVersion string) {
+func (h *Handler) onNodeConnect(nodeID, daemonVersion string, generation uint64) {
+	if curGen, ok := h.registry.Generation(nodeID); !ok || curGen != generation {
+		return
+	}
 	h.manager.RegisterNode(nodeID)
 	h.manager.SetDaemonVersion(nodeID, daemonVersion)
 	h.mu.Lock()
 	h.pendingConnectSync[nodeID] = true
 	h.mu.Unlock()
 	go h.runNodeConnectSync(nodeID)
-	time.AfterFunc(NodeConnectSyncFallback, func() { h.runNodeConnectSync(nodeID) })
+	time.AfterFunc(NodeConnectSyncFallback, func() {
+		if curGen, ok := h.registry.Generation(nodeID); !ok || curGen != generation {
+			return
+		}
+		h.runNodeConnectSync(nodeID)
+	})
 }
 
 func (h *Handler) runNodeConnectSync(nodeID string) {
@@ -341,6 +360,23 @@ func buildHeartbeatSnapshot(nodeID string, hb *types.NodeHeartbeat, now time.Tim
 }
 
 func (h *Handler) persistHeartbeatAsync(nodeID string, now time.Time, hb *types.NodeHeartbeat) {
+	h.mu.Lock()
+	if h.hbPersistInFlight == nil {
+		h.hbPersistInFlight = map[string]bool{}
+	}
+	if h.hbPersistInFlight[nodeID] {
+		h.mu.Unlock()
+		return
+	}
+	h.hbPersistInFlight[nodeID] = true
+	h.mu.Unlock()
+
+	defer func() {
+		h.mu.Lock()
+		delete(h.hbPersistInFlight, nodeID)
+		h.mu.Unlock()
+	}()
+
 	total := hb.GetResources()
 	bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -470,11 +506,22 @@ func (h *Handler) HandleDaemonEvent(ctx context.Context, dctx *daemonauth.Contex
 	case *services.DaemonEvent_SftpLogin:
 		if h.sftpLogins != nil && ev.SftpLogin != nil {
 			username := ev.SftpLogin.GetUsername()
-			go func() {
+			if h.sftpSem != nil {
+				select {
+				case h.sftpSem <- struct{}{}:
+					go func() {
+						defer func() { <-h.sftpSem }()
+						touchCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+						defer cancel()
+						h.sftpLogins.TouchLastUsed(touchCtx, nodeID, username)
+					}()
+				default:
+				}
+			} else {
 				touchCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
 				h.sftpLogins.TouchLastUsed(touchCtx, nodeID, username)
-			}()
+			}
 		}
 	case *services.DaemonEvent_HardwareUpdate:
 		h.handleHardwareUpdateEvent(ctx, dctx, ev.HardwareUpdate)
@@ -505,7 +552,7 @@ func isTelemetryEvent(event *services.DaemonEvent) bool {
 	}
 }
 
-func (h *Handler) startQueueWorker(q *eventQueue, dctx *daemonauth.Context) <-chan struct{} {
+func (h *Handler) startQueueWorker(workerCtx context.Context, q *eventQueue, dctx *daemonauth.Context) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -514,20 +561,35 @@ func (h *Handler) startQueueWorker(q *eventQueue, dctx *daemonauth.Context) <-ch
 			if !ok {
 				return
 			}
-			h.HandleDaemonEvent(context.Background(), dctx, event)
+			h.HandleDaemonEvent(workerCtx, dctx, event)
 		}
 	}()
 	return done
 }
 
-func (h *Handler) dispatchSlowEvent(dctx *daemonauth.Context, event *services.DaemonEvent, sem chan struct{}) {
-	go func() {
-		sem <- struct{}{}
-		defer func() { <-sem }()
-		evCtx, cancel := context.WithTimeout(context.Background(), slowEventHandlerTimeout)
-		defer cancel()
-		h.HandleDaemonEvent(evCtx, dctx, event)
-	}()
+func (h *Handler) dispatchSlowEvent(dctx *daemonauth.Context, event *services.DaemonEvent, slowCh chan *services.DaemonEvent) {
+	select {
+	case slowCh <- event:
+	default:
+		h.log.Warn("Daemon slow lifecycle event queue full; dropping event",
+			"source", "rpc", "nodeId", dctx.NodeID, "capacity", cap(slowCh))
+	}
+}
+
+func (h *Handler) startSlowEventPool(workerCtx context.Context, dctx *daemonauth.Context, slowCh <-chan *services.DaemonEvent) *sync.WaitGroup {
+	var wg sync.WaitGroup
+	for i := 0; i < maxConcurrentSlowEvents; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for event := range slowCh {
+				evCtx, cancel := context.WithTimeout(workerCtx, slowEventHandlerTimeout)
+				h.HandleDaemonEvent(evCtx, dctx, event)
+				cancel()
+			}
+		}()
+	}
+	return &wg
 }
 
 func (h *Handler) runSessionInbound(
@@ -542,14 +604,18 @@ func (h *Handler) runSessionInbound(
 	//   - Telemetry (ConsoleOutput/Batch/ServerStats): bounded drop-oldest lane
 	//   - Slow terminal Provision/TemplateSync events: bounded async worker pool
 	//   - Other lifecycle events: bounded business lane
+	workerCtx, cancelWorkers := context.WithCancel(context.Background())
+	defer cancelWorkers()
+
 	heartbeatQ := newBoundedEventQueue(heartbeatQueueCapacity, true)
 	telemetryQ := newBoundedEventQueue(telemetryQueueCapacity, true)
 	businessQ := newBoundedEventQueue(businessQueueCapacity, false)
-	slowSem := make(chan struct{}, maxConcurrentSlowEvents)
+	slowCh := make(chan *services.DaemonEvent, slowEventQueueCapacity)
 
-	heartbeatDone := h.startQueueWorker(heartbeatQ, dctx)
-	telemetryDone := h.startQueueWorker(telemetryQ, dctx)
-	businessDone := h.startQueueWorker(businessQ, dctx)
+	heartbeatDone := h.startQueueWorker(workerCtx, heartbeatQ, dctx)
+	telemetryDone := h.startQueueWorker(workerCtx, telemetryQ, dctx)
+	businessDone := h.startQueueWorker(workerCtx, businessQ, dctx)
+	slowWG := h.startSlowEventPool(workerCtx, dctx, slowCh)
 
 	var lastTelemetryDropLog time.Time
 
@@ -576,7 +642,7 @@ func (h *Handler) runSessionInbound(
 				continue
 			}
 			if isSlowLifecycleEvent(event) {
-				h.dispatchSlowEvent(dctx, event, slowSem)
+				h.dispatchSlowEvent(dctx, event, slowCh)
 				continue
 			}
 			if businessQ.push(event) {
@@ -586,13 +652,19 @@ func (h *Handler) runSessionInbound(
 		}
 	}
 
+	// Disconnect immediately before draining worker queues so any in-flight
+	// business/slow handler calling RequestNodeControl wakes immediately
+	// instead of deadlocking for 30s waiting on a dead stream.
+	disconnect()
+	cancelWorkers()
 	heartbeatQ.close()
 	telemetryQ.close()
 	businessQ.close()
+	close(slowCh)
 	<-heartbeatDone
 	<-telemetryDone
 	<-businessDone
-	disconnect()
+	slowWG.Wait()
 }
 
 // Session ports daemonServiceHandlers.session.
@@ -607,7 +679,7 @@ func (h *Handler) Session(ctx context.Context, stream *connect.BidiStream[servic
 	generation := h.registry.Register(nodeID, outbound.push, outbound.close)
 
 	h.log.Info(fmt.Sprintf("Daemon RPC session opened: %s", nodeID), "source", "rpc", "nodeId", nodeID, "generation", generation)
-	go h.onNodeConnect(nodeID, dctx.DaemonVersion)
+	go h.onNodeConnect(nodeID, dctx.DaemonVersion, generation)
 
 	var disconnectOnce sync.Once
 	disconnect := func() {

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -33,7 +34,12 @@ import (
 	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
-const defaultStreamReauthInterval = 30 * time.Second
+const (
+	defaultStreamReauthInterval = 30 * time.Second
+	defaultMaxStreamsPerUser    = 16
+	defaultMaxStreamsGlobal     = 1024
+	maxConsoleCommandBytes      = 4096
+)
 
 // Service implements cloudv2connect.PanelServiceHandler (ports
 // panelServiceHandlers).
@@ -52,6 +58,68 @@ type Service struct {
 	limiter           *servers.ConsoleCommandLimiter
 	audit             *audit.Logger
 	log               *slog.Logger
+
+	streamMu          sync.Mutex
+	maxStreamsPerUser int
+	maxStreamsGlobal  int
+	globalStreams     int
+	userStreams       map[string]int
+}
+
+// SetStreamLimits overrides the per-user and global concurrent stream caps
+// (defaults: 16 per user, 1024 global).
+func (s *Service) SetStreamLimits(perUser, global int) {
+	if s == nil {
+		return
+	}
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	if perUser > 0 {
+		s.maxStreamsPerUser = perUser
+	}
+	if global > 0 {
+		s.maxStreamsGlobal = global
+	}
+}
+
+func (s *Service) acquireStreamSlot(userID string) (func(), error) {
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	maxPerUser := s.maxStreamsPerUser
+	if maxPerUser <= 0 {
+		maxPerUser = defaultMaxStreamsPerUser
+	}
+	maxGlobal := s.maxStreamsGlobal
+	if maxGlobal <= 0 {
+		maxGlobal = defaultMaxStreamsGlobal
+	}
+	if s.userStreams == nil {
+		s.userStreams = make(map[string]int)
+	}
+	if s.globalStreams >= maxGlobal || (userID != "" && s.userStreams[userID] >= maxPerUser) {
+		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("maximum concurrent stream limit reached"))
+	}
+	s.globalStreams++
+	if userID != "" {
+		s.userStreams[userID]++
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.streamMu.Lock()
+			defer s.streamMu.Unlock()
+			if s.globalStreams > 0 {
+				s.globalStreams--
+			}
+			if userID != "" {
+				if n := s.userStreams[userID]; n <= 1 {
+					delete(s.userStreams, userID)
+				} else {
+					s.userStreams[userID] = n - 1
+				}
+			}
+		})
+	}, nil
 }
 
 // SetReauthInterval overrides the periodic authentication/ACL re-verification
@@ -136,6 +204,8 @@ func (s *Service) verifyStreamAuth(ctx context.Context, user *auth.Claims) error
 			return connect.NewError(connect.CodeUnauthenticated, errors.New("user account is inactive"))
 		case errors.Is(err, auth.ErrTokenRevoked):
 			return connect.NewError(connect.CodeUnauthenticated, errors.New("token has been revoked"))
+		case errors.Is(err, auth.ErrRevocationCheckFailed):
+			return connect.NewError(connect.CodeUnavailable, errors.New("authentication service temporarily unavailable"))
 		default:
 			return connect.NewError(connect.CodeInternal, err)
 		}
@@ -184,6 +254,12 @@ func (s *Service) Subscribe(ctx context.Context, req *connect.Request[services.P
 		return err
 	}
 
+	releaseSlot, err := s.acquireStreamSlot(user.UserID)
+	if err != nil {
+		return err
+	}
+	defer releaseSlot()
+
 	ch, unsubscribe := s.bus.SubscribePanelForUser(eventbus.PanelSubscribeOpts{
 		UserID:         user.UserID,
 		IncludeJobs:    acl.includeJobs,
@@ -193,7 +269,8 @@ func (s *Service) Subscribe(ctx context.Context, req *connect.Request[services.P
 
 	s.log.Info(fmt.Sprintf("%s subscribed to panel RPC stream", user.Username), "userId", user.UserID)
 
-	// Replay last known daemon stats so Metrics is not blank until the next push.
+	// Replay last known daemon stats so Metrics is not blank until the next push,
+	// honoring the same subscription filter as live events.
 	if acl.canReadServers {
 		cached := s.stats.List(func(serverID string) bool {
 			if acl.allServers {
@@ -203,7 +280,11 @@ func (s *Service) Subscribe(ctx context.Context, req *connect.Request[services.P
 			return ok
 		})
 		for _, stat := range cached {
-			if err := stream.Send(&services.PanelEvent{Event: &services.PanelEvent_ServerStats{ServerStats: stat}}); err != nil {
+			ev := &services.PanelEvent{Event: &services.PanelEvent_ServerStats{ServerStats: stat}}
+			if !matchesPanelSubscription(ev, req.Msg, acl) {
+				continue
+			}
+			if err := stream.Send(ev); err != nil {
 				return nil
 			}
 		}
@@ -479,12 +560,19 @@ func (s *Service) OpenConsole(ctx context.Context, req *connect.Request[types.Co
 		return nil
 	}
 
+	releaseSlot, err := s.acquireStreamSlot(user.UserID)
+	if err != nil {
+		return err
+	}
+	defer releaseSlot()
+
+	ch, unsubscribe := s.bus.SubscribeConsole(serverID)
+	defer unsubscribe()
+
 	latest, err := s.console.GetLatestMessages(ctx, serverID, 100)
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, err)
 	}
-	ch, unsubscribe := s.bus.SubscribeConsole(serverID)
-	defer unsubscribe()
 
 	lines := make([]*types.ConsoleLine, 0, len(latest.Messages))
 	for _, m := range latest.Messages {
@@ -560,6 +648,10 @@ func (s *Service) SendConsoleCommand(ctx context.Context, req *connect.Request[t
 		errMsg := "Command cannot be empty"
 		return connect.NewResponse(&types.ActionResult{Success: false, Error: &errMsg}), nil
 	}
+	if len(commandText) > maxConsoleCommandBytes || strings.ContainsAny(commandText, "\r\n") {
+		errMsg := "Invalid console command"
+		return connect.NewResponse(&types.ActionResult{Success: false, Error: &errMsg}), nil
+	}
 
 	echoedLine := &types.ConsoleLine{
 		ServerId:  serverID,
@@ -615,6 +707,12 @@ func (s *Service) SubscribeLogs(ctx context.Context, req *connect.Request[types.
 	if !canReadLogs {
 		return connect.NewError(connect.CodePermissionDenied, errors.New("permission denied: logs.read required"))
 	}
+
+	releaseSlot, err := s.acquireStreamSlot(user.UserID)
+	if err != nil {
+		return err
+	}
+	defer releaseSlot()
 
 	ch, unsubscribe := s.bus.SubscribeLogs()
 	defer unsubscribe()

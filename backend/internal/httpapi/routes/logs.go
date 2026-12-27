@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/logs"
@@ -165,6 +166,15 @@ func (d *Deps) RegisterLogs(r chi.Router) {
 				}
 			}
 			if body.IncludeSystem {
+				grantable, gErr := d.grantablePermissions(r)
+				if gErr != nil {
+					respond.Error(w, http.StatusInternalServerError, "AUTH_ERROR", "Authorization failed")
+					return
+				}
+				if !auth.HasPermission(grantableSlice(grantable), "logs.read") {
+					respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Permission denied: logs.read required to export system logs")
+					return
+				}
 				body.SystemFilters.Limit = 10000
 				if rows, err := svc.GetSystemLogs(r.Context(), body.SystemFilters); err == nil {
 					payload["systemLogs"] = rows.Logs

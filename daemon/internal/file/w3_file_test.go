@@ -186,27 +186,21 @@ func TestW3FileOperationsErrorAndEdgeBranches(t *testing.T) {
 	if err := m.CopyFile(srvID, "missing-src", "dst"); err == nil {
 		t.Fatal("expected CopyFile missing src error")
 	}
-	if err := copyDirFiltered(filepath.Join(srvRoot, "missing"), filepath.Join(srvRoot, "dst"), "", false); err == nil {
-		t.Fatal("expected copyDirFiltered missing src error")
+	if err := m.CopyFile(srvID, "tree", "chunks.txt/dst"); err == nil {
+		t.Fatal("expected CopyFile MkdirAll error")
 	}
-	if err := copyDirFiltered(filepath.Join(srvRoot, "tree"), filepath.Join(srvRoot, "chunks.txt", "dst"), "", false); err == nil {
-		t.Fatal("expected copyDirFiltered MkdirAll error")
-	}
-	// Block nested file copy inside copyDirFiltered.
+	// Block nested file copy inside CopyFile.
 	if err := fsperm.MkdirAll(filepath.Join(srvRoot, "tree-blocked", "nested", "f.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if err := copyDirFiltered(filepath.Join(srvRoot, "tree"), filepath.Join(srvRoot, "tree-blocked"), "", false); err == nil {
-		t.Fatal("expected copyDirFiltered nested file-over-dir error")
+	if err := m.CopyFile(srvID, "tree", "tree-blocked"); err == nil {
+		t.Fatal("expected CopyFile nested file-over-dir error")
 	}
-	if err := copyFile(filepath.Join(srvRoot, "missing"), filepath.Join(srvRoot, "out")); err == nil {
-		t.Fatal("expected copyFile missing src error")
-	}
-	if err := copyFile(filepath.Join(srvRoot, "chunks.txt"), filepath.Join(srvRoot, "chunks.txt", "out")); err == nil {
+	if err := m.CopyFile(srvID, "chunks.txt", "chunks.txt/out"); err == nil {
 		t.Fatal("expected copyFile MkdirAll error")
 	}
-	if err := copyFile(filepath.Join(srvRoot, "chunks.txt"), filepath.Join(srvRoot, "sub")); err == nil {
-		t.Fatal("expected copyFile dst-is-dir error")
+	if err := m.CopyFile(srvID, "chunks.txt", "sub"); err == nil {
+		t.Fatal("expected CopyFile dst-is-dir error")
 	}
 
 	// DeleteFile on dir, file, missing, traversal.

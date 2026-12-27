@@ -71,11 +71,24 @@ type sfStubDB struct {
 	touchCount             int
 	eligibleServersQueries int
 	getNodeByIDCtx         context.Context
+	errOn                  map[string]error
+}
+
+func (d *sfStubDB) matchErr(sql string) error {
+	for k, err := range d.errOn {
+		if strings.Contains(sql, k) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (d *sfStubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if err := d.matchErr(sql); err != nil {
+		return pgconn.CommandTag{}, err
+	}
 	if strings.Contains(sql, "TouchSftpCredentialsLastUsed") {
 		d.touchCount++
 	}
@@ -84,6 +97,13 @@ func (d *sfStubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.Comm
 	}
 	if strings.Contains(sql, "DeleteSftpNodeAccountsByUserID") {
 		d.accts = map[string]db.UserSftpNodeAccount{}
+	} else if strings.Contains(sql, "DeleteSftpNodeAccount") && len(args) > 0 {
+		id, _ := args[0].(string)
+		for k, a := range d.accts {
+			if a.ID == id {
+				delete(d.accts, k)
+			}
+		}
 	}
 	return pgconn.CommandTag{}, nil
 }
@@ -91,6 +111,9 @@ func (d *sfStubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.Comm
 func (d *sfStubDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if err := d.matchErr(sql); err != nil {
+		return nil, err
+	}
 	toAny := func(slice any) []any {
 		rv := reflect.ValueOf(slice)
 		out := make([]any, rv.Len())
@@ -133,6 +156,9 @@ func (d *sfStubDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows, 
 func (d *sfStubDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if err := d.matchErr(sql); err != nil {
+		return sfRow{scan: func(...any) error { return err }}
+	}
 	strArg := ""
 	if len(args) > 0 {
 		if s, ok := args[0].(string); ok {
@@ -186,6 +212,16 @@ func (d *sfStubDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Ro
 			}
 		}
 		return sfRow{scan: func(...any) error { return pgx.ErrNoRows }}
+	case strings.Contains(sql, "GetUserAuthStatus"):
+		u, ok := d.usersByID[strArg]
+		if !ok {
+			return sfRow{scan: func(...any) error { return pgx.ErrNoRows }}
+		}
+		active := u.IsActive
+		return sfRow{scan: func(dest ...any) error {
+			*(dest[0].(*bool)) = active
+			return nil
+		}}
 	case strings.Contains(sql, "GetUserByID"):
 		u, ok := d.usersByID[strArg]
 		if !ok {
@@ -211,7 +247,7 @@ func TestSFTPServiceLifecycle(t *testing.T) {
 			"n1": {{ID: "srv-1", Name: "Lobby 1"}},
 		},
 		serversByID:  map[string]db.Server{"srv-1": {ID: "srv-1", Name: "Lobby 1", NodeID: "n1"}},
-		usersByID:    map[string]db.User{"u1": {ID: "u1", Username: "alice"}},
+		usersByID:    map[string]db.User{"u1": {ID: "u1", Username: "alice", IsActive: true}},
 		userRoleSlug: "admin",
 	}
 
