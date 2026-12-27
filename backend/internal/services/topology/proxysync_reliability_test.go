@@ -168,3 +168,62 @@ func TestWithBoundedTimeoutAppliesCap(t *testing.T) {
 		t.Fatalf("expected shorter caller deadline preserved: got %v want %v", boundedDL, shortDL)
 	}
 }
+
+func TestSyncProxyBackendsRetriesTransientAeroStartupError(t *testing.T) {
+	applog.InitTest()
+	origDelays := proxySyncRetryDelays
+	proxySyncRetryDelays = []time.Duration{5 * time.Millisecond, 5 * time.Millisecond}
+	t.Cleanup(func() { proxySyncRetryDelays = origDelays })
+
+	now := time.Now().UTC()
+	stub := &topoStubDB{
+		serversByID: map[string]db.Server{
+			"proxy-vel": {ID: "proxy-vel", Name: "Velocity", NodeID: "n1", Software: db.ServerSoftwareVELOCITY, Status: db.ServerStatusSTARTING},
+		},
+		children: []db.ListChildrenOfProxyRow{
+			{
+				ID: "rel-1", ParentID: "proxy-vel", ChildID: "child-1", Role: db.ProxyRelationRoleLOBBY,
+				CreatedAt: now, ParentName: "Velocity", ChildName: "Lobby 1", ChildStatus: db.ServerStatusRUNNING,
+				ChildPort: 25566, ChildHostname: "10.0.0.5", ChildMaxPlayers: 20, ChildCurrentPlayers: 0,
+			},
+		},
+	}
+	q := db.New(stub)
+	reg := sessionregistry.New()
+	var attempts atomic.Int32
+	reg.Register("n1", func(ev *services.ControlEvent) error {
+		n := attempts.Add(1)
+		var resp *services.ControlResponse
+		if n == 1 {
+			errMsg := "failed to apply backends to running proxy"
+			resp = &services.ControlResponse{CorrelationId: ev.GetCorrelationId(), Success: false, Error: &errMsg}
+		} else {
+			resp = &services.ControlResponse{
+				CorrelationId: ev.GetCorrelationId(),
+				Success:       true,
+				PayloadJson:   []byte(`{"count":1,"diskSynced":true,"aeroApplied":true}`),
+			}
+		}
+		go reg.HandleDaemonEvent("n1", &services.DaemonEvent{
+			Event: &services.DaemonEvent_ControlResponse{ControlResponse: resp},
+		})
+		return nil
+	}, func() {})
+
+	mgr := nodes.NewManager(reg, q, nil, 0)
+	svc := NewService(q, mgr, nil)
+
+	res, svcErr := svc.syncProxyBackends(context.Background(), "proxy-vel")
+	if svcErr != nil {
+		t.Fatalf("expected transient retry to succeed, got %+v", svcErr)
+	}
+	if res.Count != 1 || attempts.Load() != 2 {
+		t.Fatalf("expected 2 attempts and count=1, got attempts=%d res=%+v", attempts.Load(), res)
+	}
+	if !isTransientProxyApplyError("dial tcp 127.0.0.1:25580: connect: connection refused") {
+		t.Fatal("expected connection refused to be classified transient")
+	}
+	if isTransientProxyApplyError("server is not proxy software") {
+		t.Fatal("non-transient error should not be classified transient")
+	}
+}

@@ -21,6 +21,17 @@ func (q *Queries) CountNodes(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countRunningServers = `-- name: CountRunningServers :one
+SELECT count(*) FROM servers WHERE status = 'RUNNING'
+`
+
+func (q *Queries) CountRunningServers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countRunningServers)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countServerGroups = `-- name: CountServerGroups :one
 SELECT count(*) FROM server_groups
 `

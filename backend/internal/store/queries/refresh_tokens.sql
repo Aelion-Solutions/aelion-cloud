@@ -24,3 +24,8 @@ UPDATE refresh_tokens SET is_revoked = true WHERE user_id = $1 AND is_revoked = 
 
 -- name: ListUserSessions :many
 SELECT * FROM refresh_tokens WHERE user_id = $1 AND is_revoked = false ORDER BY last_used_at DESC;
+
+-- name: DeleteExpiredOrRevokedRefreshTokensBefore :execrows
+DELETE FROM refresh_tokens
+WHERE expires_at < sqlc.arg('expired_before')
+   OR (is_revoked = true AND last_used_at < sqlc.arg('revoked_before'));

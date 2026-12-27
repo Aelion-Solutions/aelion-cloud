@@ -148,8 +148,10 @@ function untrackAbort(controller: AbortController): void {
 
 const CONSOLE_ERROR_TOKEN = /\b(?:ERROR|FATAL|SEVERE)\b/i
 const CONSOLE_WARN_TOKEN = /\bWARN(?:ING)?\b/i
+const CONSOLE_INFO_TOKEN = /\b(?:INFO|DEBUG|TRACE|FINE|FINER|FINEST)\b/i
 const CONSOLE_ERROR_DELIMITED = /\b(?:ERROR|FATAL|SEVERE)\b\s*[:\]/]/i
 const CONSOLE_WARN_DELIMITED = /\bWARN(?:ING)?\b\s*[:\]/]/i
+const CONSOLE_INFO_DELIMITED = /\b(?:INFO|DEBUG|TRACE)\b\s*[:\]/]/i
 
 function hasBracketedToken(text: string, tokenPattern: RegExp): boolean {
   let openIdx = text.indexOf('[')
@@ -173,6 +175,99 @@ export function inferConsoleLogLevel(content: string): 'error' | 'warn' | 'info'
     return 'warn'
   }
   return 'info'
+}
+
+/**
+ * Pure linear detector for Java/JVM stack-trace continuation or header lines
+ * (`at ...`, `Caused by: ...`, `Suppressed: ...`, `... N more`, or qualified
+ * exception/error class names like `java.lang.NoSuchFieldError: ...`).
+ */
+function isJavaStackTraceLine(plain: string): boolean {
+  const trimmed = plain.trim()
+  if (!trimmed) return false
+  if (
+    trimmed.startsWith('at ') ||
+    trimmed.startsWith('Caused by:') ||
+    trimmed.startsWith('Suppressed:')
+  ) {
+    return true
+  }
+  if (trimmed.startsWith('... ') && trimmed.endsWith(' more')) {
+    return true
+  }
+  const colonIdx = trimmed.indexOf(':')
+  const spaceIdx = trimmed.indexOf(' ')
+  let tokenEnd = trimmed.length
+  if (colonIdx !== -1 && colonIdx < tokenEnd) tokenEnd = colonIdx
+  if (spaceIdx !== -1 && spaceIdx < tokenEnd) tokenEnd = spaceIdx
+  const head = trimmed.slice(0, tokenEnd)
+  if (!head.includes('.')) return false
+  return (
+    head.endsWith('Exception') ||
+    head.endsWith('Error') ||
+    head.endsWith('Throwable')
+  )
+}
+
+function hasExplicitInfoHeader(plain: string): boolean {
+  return hasBracketedToken(plain, CONSOLE_INFO_TOKEN) || CONSOLE_INFO_DELIMITED.test(plain)
+}
+
+export interface ClassifiedConsoleLine<T extends ConsoleMessage = ConsoleMessage> {
+  message: T
+  effectiveLevel: ConsoleMessage['type']
+}
+
+/**
+ * Statefully classifies console log lines so multi-line WARN paragraphs and
+ * Java ERROR stack traces (lines without an explicit `[LEVEL]` prefix) inherit
+ * their parent line's `warn`/`error` level instead of resetting to `info`.
+ *
+ * Pass `keySelector` (e.g. `(m) => m.serverId`) for interleaved multi-server
+ * streams so continuation state stays isolated per server.
+ */
+export function classifyLogLines<T extends ConsoleMessage>(
+  messages: readonly T[],
+  keySelector?: (message: T) => string,
+): ClassifiedConsoleLine<T>[] {
+  const continuationByKey = new Map<string, 'warn' | 'error'>()
+  const out: ClassifiedConsoleLine<T>[] = new Array(messages.length)
+
+  for (let i = 0; i < messages.length; i += 1) {
+    const msg = messages[i]!
+    const key = keySelector ? keySelector(msg) : ''
+    let effectiveLevel: ConsoleMessage['type'] = msg.type
+
+    if (msg.type === 'command' || msg.type === 'system') {
+      continuationByKey.delete(key)
+    } else if (msg.type === 'error' || msg.type === 'warn') {
+      continuationByKey.set(key, msg.type)
+    } else {
+      const plain = stripAnsi(msg.content)
+      const explicit = inferConsoleLogLevel(plain)
+      if (explicit === 'error' || explicit === 'warn') {
+        effectiveLevel = explicit
+        continuationByKey.set(key, explicit)
+      } else if (hasExplicitInfoHeader(plain)) {
+        effectiveLevel = 'info'
+        continuationByKey.delete(key)
+      } else {
+        const active = continuationByKey.get(key)
+        if (active) {
+          effectiveLevel = active
+        } else if (isJavaStackTraceLine(plain)) {
+          effectiveLevel = 'error'
+          continuationByKey.set(key, 'error')
+        } else {
+          effectiveLevel = 'info'
+        }
+      }
+    }
+
+    out[i] = { message: msg, effectiveLevel }
+  }
+
+  return out
 }
 
 function consoleLineMessageType(type: ConsoleLineType, content: string): ConsoleMessage['type'] {

@@ -175,16 +175,14 @@ func playerAvatarHandler(svc *playeravatar.Service, limiter *avatarRateLimiter) 
 			}
 		}
 
-		rawUUID := chi.URLParam(r, "uuid")
-		canonicalUUID, _, err := playeravatar.ParseUUID(rawUUID)
-		if err != nil {
-			respond.Error(w, http.StatusBadRequest, "INVALID_UUID", "Invalid Minecraft player UUID")
-			return
-		}
-
+		rawID := chi.URLParam(r, "uuid")
 		size := playeravatar.ParseSize(r.URL.Query().Get("size"))
-		res, err := svc.GetAvatar(r.Context(), canonicalUUID, size)
+		res, err := svc.GetAvatarByIdentifier(r.Context(), rawID, size)
 		if err != nil {
+			if errors.Is(err, playeravatar.ErrInvalidUUID) {
+				respond.Error(w, http.StatusBadRequest, "INVALID_UUID", "Invalid Minecraft player UUID or username")
+				return
+			}
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				respond.Error(w, http.StatusServiceUnavailable, "AVATAR_TIMEOUT", "Avatar request timed out")
 				return

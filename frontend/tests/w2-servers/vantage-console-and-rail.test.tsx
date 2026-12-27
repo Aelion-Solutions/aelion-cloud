@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { ServerStatus } from '@aelion/shared'
+import { classifyLogLines } from '@/lib/rpc'
 import { VantageDeck } from '@/ui'
 import { renderWithProviders } from '../utils/render'
 import { getTestMocks } from '../vitest.mocks'
@@ -286,6 +287,183 @@ describe('Vantage ConsoleTab presence strip, inline PlayerHead, dark console swi
       target: { value: 'AlexPvP' },
     })
     expect(screen.getAllByTestId('console-search-highlight').length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('keeps sticky UUIDs from /api/players after disconnect and falls back to username proxy endpoint instead of Steve', async () => {
+    apiMocks.get.mockResolvedValueOnce({
+      data: {
+        data: {
+          total: 1,
+          players: [{ uuid: '069a79f4-44e9-4726-a5be-fca90e38aaf5', username: 'Variiuz' }],
+        },
+      },
+    })
+
+    const initialMessages = [
+      {
+        type: 'info' as const,
+        content: '[12:00:00 INFO]: Variiuz joined the game',
+        timestamp: '2026-12-20T12:00:00.000Z',
+      },
+    ]
+
+    const { rerender } = renderWithProviders(
+      <ConsoleTab
+        serverId="srv-lobby"
+        serverName="lobby-01"
+        serverStatus={ServerStatus.RUNNING}
+        messages={initialMessages}
+        command=""
+        onCommandChange={vi.fn()}
+        onSubmit={(e) => e.preventDefault()}
+        onClear={vi.fn()}
+        autoScroll={{ enabled: true, onChange: vi.fn() }}
+        streamStatus="connected"
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Online (1)')).toBeInTheDocument()
+    })
+
+    // Simulate player disconnect + an unseen player disconnecting:
+    // Variiuz retains sticky UUID from /api/players; GuestUser resolves by username via /api/players/GuestUser/avatar.
+    rerender(
+      <ConsoleTab
+        serverId="srv-lobby"
+        serverName="lobby-01"
+        serverStatus={ServerStatus.STOPPED}
+        messages={[
+          ...initialMessages,
+          {
+            type: 'info' as const,
+            content: '[12:05:00 INFO]: Variiuz lost connection: Disconnected',
+            timestamp: '2026-12-20T12:05:00.000Z',
+          },
+          {
+            type: 'info' as const,
+            content: '[12:06:00 INFO]: GuestUser lost connection: Timed out',
+            timestamp: '2026-12-20T12:06:00.000Z',
+          },
+        ]}
+        command=""
+        onCommandChange={vi.fn()}
+        onSubmit={(e) => e.preventDefault()}
+        onClear={vi.fn()}
+        autoScroll={{ enabled: true, onChange: vi.fn() }}
+        streamStatus="connected"
+      />,
+    )
+
+    const heads = Array.from(document.querySelectorAll('[data-slot="player-head"]'))
+    const srcs = heads.map((h) => h.getAttribute('src'))
+    expect(srcs).toContain('/api/players/069a79f444e94726a5befca90e38aaf5/avatar?size=16')
+    expect(srcs).toContain('/api/players/GuestUser/avatar?size=16')
+  })
+
+  it('preserves multi-line WARN paragraphs and full Java ERROR stack traces with tinting and level filters', () => {
+    const messages = [
+      {
+        type: 'info' as const,
+        content: '[12:00:01 WARN]: [LegacyPlugin] Legacy API usage detected',
+        timestamp: '2026-12-20T12:00:01.000Z',
+      },
+      {
+        type: 'info' as const,
+        content: 'While it may work on this version, please update soon.',
+        timestamp: '2026-12-20T12:00:01.001Z',
+      },
+      {
+        type: 'info' as const,
+        content: '[12:00:02 INFO]: Server startup continuing normally',
+        timestamp: '2026-12-20T12:00:02.000Z',
+      },
+      {
+        type: 'info' as const,
+        content: '[12:00:03 ERROR]: Could not pass event PlayerJoinEvent',
+        timestamp: '2026-12-20T12:00:03.000Z',
+      },
+      {
+        type: 'info' as const,
+        content: 'java.lang.NoSuchFieldError: PLAYER_INFO',
+        timestamp: '2026-12-20T12:00:03.001Z',
+      },
+      {
+        type: 'info' as const,
+        content: '\tat org.bukkit.plugin.EventExecutor.execute(EventExecutor.java:10)',
+        timestamp: '2026-12-20T12:00:03.002Z',
+      },
+      {
+        type: 'info' as const,
+        content: 'Caused by: java.lang.IllegalStateException: missing field',
+        timestamp: '2026-12-20T12:00:03.003Z',
+      },
+      {
+        type: 'info' as const,
+        content: '\t... 14 more',
+        timestamp: '2026-12-20T12:00:03.004Z',
+      },
+      {
+        type: 'info' as const,
+        content: '[12:00:04 INFO]: Done (2.100s)!',
+        timestamp: '2026-12-20T12:00:04.000Z',
+      },
+    ]
+
+    const classified = classifyLogLines(messages)
+    expect(classified.map((c) => c.effectiveLevel)).toEqual([
+      'warn',
+      'warn',
+      'info',
+      'error',
+      'error',
+      'error',
+      'error',
+      'error',
+      'info',
+    ])
+
+    // Multi-console per-server key isolation prevents cross-server level bleed.
+    const interleaved = classifyLogLines(
+      [
+        { serverId: 's1', type: 'error' as const, content: '[12:00:01 ERROR]: Boom', timestamp: '2026-12-20T12:00:01.000Z' },
+        { serverId: 's2', type: 'info' as const, content: 'plain line on server 2', timestamp: '2026-12-20T12:00:01.001Z' },
+        { serverId: 's1', type: 'info' as const, content: '\tat com.example.S1(S1.java:9)', timestamp: '2026-12-20T12:00:01.002Z' },
+      ],
+      (m) => m.serverId,
+    )
+    expect(interleaved.map((c) => c.effectiveLevel)).toEqual(['error', 'info', 'error'])
+
+    renderWithProviders(
+      <ConsoleTab
+        serverId="srv-lobby"
+        serverName="lobby-01"
+        serverStatus={ServerStatus.RUNNING}
+        messages={messages}
+        command=""
+        onCommandChange={vi.fn()}
+        onSubmit={(e) => e.preventDefault()}
+        onClear={vi.fn()}
+        autoScroll={{ enabled: true, onChange: vi.fn() }}
+        streamStatus="connected"
+      />,
+    )
+
+    // Clicking Error filter keeps the entire Java stack trace visible and hides WARN/INFO lines.
+    fireEvent.click(screen.getByRole('button', { name: 'Error' }))
+    expect(screen.getByText(/Could not pass event PlayerJoinEvent/)).toBeInTheDocument()
+    expect(screen.getByText(/java\.lang\.NoSuchFieldError: PLAYER_INFO/)).toBeInTheDocument()
+    expect(screen.getByText(/EventExecutor\.java:10/)).toBeInTheDocument()
+    expect(screen.getByText(/Caused by: java\.lang\.IllegalStateException/)).toBeInTheDocument()
+    expect(screen.getByText(/\.\.\. 14 more/)).toBeInTheDocument()
+    expect(screen.queryByText(/While it may work/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Done \(2\.100s\)!/)).not.toBeInTheDocument()
+
+    // Clicking Warn filter keeps the multi-line WARN paragraph intact.
+    fireEvent.click(screen.getByRole('button', { name: 'Warn' }))
+    expect(screen.getByText(/Legacy API usage detected/)).toBeInTheDocument()
+    expect(screen.getByText(/While it may work on this version/)).toBeInTheDocument()
+    expect(screen.queryByText(/NoSuchFieldError/)).not.toBeInTheDocument()
   })
 })
 

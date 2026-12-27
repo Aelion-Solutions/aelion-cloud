@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"time"
 
@@ -532,6 +533,9 @@ func (s *Service) buildServerSamples(ctx context.Context) ([]serverSampleJSON, m
 				players = *aero.CurrentPlayers
 			}
 		}
+		if tps == nil {
+			tps = deriveTPSFromMSPT(mspt)
+		}
 		memBytes := int64(st.GetMemory()) * 1024 * 1024
 		if memBytes < 0 {
 			memBytes = 0
@@ -582,18 +586,103 @@ func (s *Service) buildNodeSamples(ctx context.Context, serverPlayersByID map[st
 				playerCount += serverPlayersByID[srvID]
 			}
 		}
+		cpuPercent, memUsedMB, memTotalMB, diskUsedMB, diskTotalMB := resolveNodeMetrics(conn, s.stats)
 		samples = append(samples, nodeSampleJSON{
 			NodeID:        nodeID,
-			CPUPercent:    hb.Allocated.Cpu,
-			MemoryUsedMB:  hb.Allocated.Memory,
-			MemoryTotalMB: hb.Total.Memory,
-			DiskUsedMB:    int64(hb.Allocated.Disk),
-			DiskTotalMB:   int64(hb.Total.Disk),
+			CPUPercent:    cpuPercent,
+			MemoryUsedMB:  memUsedMB,
+			MemoryTotalMB: memTotalMB,
+			DiskUsedMB:    diskUsedMB,
+			DiskTotalMB:   diskTotalMB,
 			ServerCount:   int32(len(hb.RunningServers)),
 			PlayerCount:   playerCount,
 		})
 	}
 	return samples
+}
+
+// deriveTPSFromMSPT derives Minecraft TPS (capped at 20.0, rounded to 2 decimals)
+// when positive MSPT telemetry is reported without an explicit TPS value.
+func deriveTPSFromMSPT(mspt *float64) *float64 {
+	if mspt == nil || *mspt <= 0 || math.IsNaN(*mspt) || math.IsInf(*mspt, 0) {
+		return nil
+	}
+	raw := math.Min(20.0, 1000.0/(*mspt))
+	rounded := math.Round(raw*100) / 100
+	return &rounded
+}
+
+func clampPercent(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+		return 0
+	}
+	if v > 100 {
+		return 100
+	}
+	return math.Round(v*100) / 100
+}
+
+func resolveNodeMetrics(conn *nodes.Connection, stats *servers.StatsCache) (cpuPercent float64, memUsedMB, memTotalMB int32, diskUsedMB, diskTotalMB int64) {
+	hb := conn.LastHeartbeatData
+	hw := conn.LastHardwareSnapshot
+
+	cpuPercent = clampPercent(hb.Allocated.Cpu)
+	if cpuPercent == 0 && stats != nil && len(hb.RunningServers) > 0 {
+		var sumCPU float64
+		for _, srvID := range hb.RunningServers {
+			if st := stats.Get(srvID); st != nil && st.GetCpu() > 0 {
+				sumCPU += st.GetCpu()
+			}
+		}
+		if sumCPU > 0 {
+			cores := hb.Total.Cpu
+			if hw != nil && hw.GetCpu() != nil && hw.GetCpu().GetCores() > 0 {
+				cores = float64(hw.GetCpu().GetCores())
+			}
+			if cores <= 0 {
+				cores = 1
+			}
+			cpuPercent = clampPercent(sumCPU / cores)
+		}
+	}
+
+	memUsedMB = hb.Allocated.Memory
+	memTotalMB = hb.Total.Memory
+	if hw != nil && hw.GetMemory() != nil && hw.GetMemory().GetTotal() > 0 {
+		total := hw.GetMemory().GetTotal()
+		avail := hw.GetMemory().GetAvailable()
+		if avail < 0 {
+			avail = 0
+		}
+		if avail > total {
+			avail = total
+		}
+		memTotalMB = total
+		memUsedMB = total - avail
+	}
+	if memUsedMB < 0 {
+		memUsedMB = 0
+	}
+
+	diskUsedMB = int64(hb.Allocated.Disk)
+	diskTotalMB = int64(hb.Total.Disk)
+	if hw != nil && hw.GetStorage() != nil && hw.GetStorage().GetTotal() > 0 {
+		total := int64(hw.GetStorage().GetTotal())
+		avail := int64(hw.GetStorage().GetAvailable())
+		if avail < 0 {
+			avail = 0
+		}
+		if avail > total {
+			avail = total
+		}
+		diskTotalMB = total
+		diskUsedMB = total - avail
+	}
+	if diskUsedMB < 0 {
+		diskUsedMB = 0
+	}
+
+	return cpuPercent, memUsedMB, memTotalMB, diskUsedMB, diskTotalMB
 }
 
 func (s *Service) loadAeroTelemetry(ctx context.Context, serverIDs []string) map[string]aeroSelfStatusTelemetry {

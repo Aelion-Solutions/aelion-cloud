@@ -4,6 +4,7 @@
 package servers
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -195,5 +196,35 @@ func TestRuntimeFor_MissingNodeReturnsZeroValue(t *testing.T) {
 	rt := RuntimeFor(m, "unknown-node")
 	if rt.NodeConnected {
 		t.Errorf("RuntimeFor missing node: NodeConnected = true, want false")
+	}
+}
+
+func TestToResponse_PopulatesTemplateRevisionAndAeroFields(t *testing.T) {
+	server := baseServer()
+	tplID := "tpl-lobby"
+	tplRev := int32(42)
+	server.TemplateID = &tplID
+	server.TemplateRevision = &tplRev
+	server.AeroEnabled = true
+	server.AeroControlPort = 25582
+
+	resp := ToResponse(server, &GroupRef{ID: "grp-1", Name: "lobby"}, livestatus.Runtime{NodeConnected: true, RunningServerIDs: []string{"srv-1"}})
+	if resp.TemplateRevision == nil || *resp.TemplateRevision != 42 {
+		t.Fatalf("TemplateRevision = %v, want 42", resp.TemplateRevision)
+	}
+	if !resp.AeroEnabled || resp.AeroControlPort != 25582 {
+		t.Fatalf("Aero fields = (%v, %d), want (true, 25582)", resp.AeroEnabled, resp.AeroControlPort)
+	}
+
+	raw, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatalf("marshal response: %v", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if decoded["templateRevision"] != float64(42) || decoded["aeroEnabled"] != true || decoded["aeroControlPort"] != float64(25582) {
+		t.Fatalf("JSON wire fields mismatch: %+v", decoded)
 	}
 }

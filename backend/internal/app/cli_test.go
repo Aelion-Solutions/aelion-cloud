@@ -43,3 +43,31 @@ func TestUpgradeCLIHelp(t *testing.T) {
 		t.Fatalf("expected upgrade flags in help output, got %q", stderr.String())
 	}
 }
+
+func TestHandleInfoCommandVersionAndHelp(t *testing.T) {
+	for _, flag := range []string{"--version", "-v", "version"} {
+		var out bytes.Buffer
+		if !handleInfoCommand("aelion-panel", []string{flag}, &out) {
+			t.Fatalf("expected %q to be handled", flag)
+		}
+		if !strings.HasPrefix(out.String(), "aelion-panel ") {
+			t.Fatalf("%q output = %q, want binary name + version", flag, out.String())
+		}
+	}
+
+	var helpOut bytes.Buffer
+	if !handleInfoCommand("aelion-panel", []string{"--help"}, &helpOut) {
+		t.Fatal("expected --help to be handled")
+	}
+	if !strings.Contains(helpOut.String(), "--version") {
+		t.Fatalf("help output missing --version: %q", helpOut.String())
+	}
+
+	var noneOut bytes.Buffer
+	if handleInfoCommand("aelion-panel", []string{"install"}, &noneOut) {
+		t.Fatal("install must not be handled as info command")
+	}
+	if handleInfoCommand("aelion-panel", nil, &noneOut) {
+		t.Fatal("empty args must not be handled as info command")
+	}
+}

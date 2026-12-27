@@ -51,6 +51,9 @@ type Response struct {
 	MaxPlayers         int32             `json:"maxPlayers"`
 	CurrentPlayers     int32             `json:"currentPlayers"`
 	TemplateID         *string           `json:"templateId"`
+	TemplateRevision   *int32            `json:"templateRevision"`
+	AeroEnabled        bool              `json:"aeroEnabled"`
+	AeroControlPort    int32             `json:"aeroControlPort,omitempty"`
 	JavaPath           *string           `json:"javaPath"`
 	JvmArgs            []string          `json:"jvmArgs"`
 	ServerArgs         []string          `json:"serverArgs"`
@@ -132,6 +135,9 @@ func ToResponse(server db.Server, group *GroupRef, runtime livestatus.Runtime) R
 		MaxPlayers:         server.MaxPlayers,
 		CurrentPlayers:     server.CurrentPlayers,
 		TemplateID:         server.TemplateID,
+		TemplateRevision:   server.TemplateRevision,
+		AeroEnabled:        server.AeroEnabled,
+		AeroControlPort:    server.AeroControlPort,
 		JavaPath:           server.JavaPath,
 		JvmArgs:            common.StringsFromJSON(server.JvmArgs),
 		ServerArgs:         common.StringsFromJSON(server.ServerArgs),

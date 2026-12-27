@@ -138,14 +138,27 @@ func (p *Profile) QueryPlayerCount(ctx context.Context, rc RuntimeContext) (onli
 	return queryStatusPing(queryCtx, host, rc.Port)
 }
 
+func isNoguiArg(arg string) bool {
+	trimmed := strings.TrimSpace(arg)
+	return strings.EqualFold(trimmed, "nogui") || strings.EqualFold(trimmed, "--nogui")
+}
+
 func ensureNogui(args []string) []string {
+	out := make([]string, 0, len(args)+1)
+	seen := false
 	for _, a := range args {
-		if strings.EqualFold(strings.TrimSpace(a), "nogui") {
-			return append([]string(nil), args...)
+		if isNoguiArg(a) {
+			if seen {
+				continue
+			}
+			seen = true
 		}
+		out = append(out, a)
 	}
-	out := append([]string(nil), args...)
-	return append(out, "nogui")
+	if !seen {
+		out = append(out, "nogui")
+	}
+	return out
 }
 
 func compilePatterns(patterns ...string) []*regexp.Regexp {

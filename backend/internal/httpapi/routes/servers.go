@@ -7,6 +7,7 @@
 package routes
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -31,6 +32,36 @@ func handleServersServiceErr(w http.ResponseWriter, err *common.ServiceError) {
 func mapServerResponse(server db.Server, group *serverssvc.GroupRef, manager *nodessvc.Manager) serverssvc.Response {
 	runtimeMap := serverssvc.BuildRuntimeMap(manager)
 	return serverssvc.ToResponse(server, group, serverssvc.RuntimeFor(runtimeMap, server.NodeID))
+}
+
+func resolveServerGroupRefs(ctx context.Context, q *db.Queries, rows []db.Server) map[string]*serverssvc.GroupRef {
+	if q == nil || len(rows) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{})
+	ids := make([]string, 0)
+	for _, row := range rows {
+		if row.GroupID == nil || *row.GroupID == "" {
+			continue
+		}
+		gid := *row.GroupID
+		if _, ok := seen[gid]; !ok {
+			seen[gid] = struct{}{}
+			ids = append(ids, gid)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	groups, err := q.ListServerGroups(ctx, ids)
+	if err != nil || len(groups) == 0 {
+		return nil
+	}
+	out := make(map[string]*serverssvc.GroupRef, len(groups))
+	for _, g := range groups {
+		out[g.ID] = &serverssvc.GroupRef{ID: g.ID, Name: g.Name}
+	}
+	return out
 }
 
 // ensureServerAccess ports helpers.ensureServerAccess.
@@ -134,9 +165,14 @@ func (d *Deps) RegisterServers(r chi.Router) {
 			}
 			manager := d.Nodes.Manager()
 			runtimeMap := serverssvc.BuildRuntimeMap(manager)
+			groupRefs := resolveServerGroupRefs(r.Context(), d.q(), rows)
 			mapped := make([]serverssvc.Response, 0, len(rows))
 			for _, row := range rows {
-				mapped = append(mapped, serverssvc.ToResponse(row, nil, serverssvc.RuntimeFor(runtimeMap, row.NodeID)))
+				var group *serverssvc.GroupRef
+				if row.GroupID != nil {
+					group = groupRefs[*row.GroupID]
+				}
+				mapped = append(mapped, serverssvc.ToResponse(row, group, serverssvc.RuntimeFor(runtimeMap, row.NodeID)))
 			}
 			page, meta := paginateSlice(mapped, pq)
 			respond.SuccessPaginated(w, page, meta)

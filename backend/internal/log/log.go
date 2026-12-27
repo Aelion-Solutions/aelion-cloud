@@ -7,6 +7,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"reflect"
 	"sync"
 	"sync/atomic"
 
@@ -159,7 +160,7 @@ func (d *dbSinkHandler) Handle(_ context.Context, rec slog.Record) error {
 			out.Source = a.Value.String()
 			return
 		}
-		out.Context[a.Key] = a.Value.Any()
+		out.Context[a.Key] = normalizeSinkAttrValue(a.Value)
 	}
 	d.mu.Lock()
 	for _, a := range d.attrs {
@@ -182,6 +183,22 @@ func (d *dbSinkHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 }
 
 func (d *dbSinkHandler) WithGroup(string) slog.Handler { return d }
+
+func normalizeSinkAttrValue(v slog.Value) any {
+	val := v.Resolve().Any()
+	err, ok := val.(error)
+	if !ok {
+		return val
+	}
+	if err == nil {
+		return nil
+	}
+	rv := reflect.ValueOf(err)
+	if rv.Kind() == reflect.Ptr && rv.IsNil() {
+		return nil
+	}
+	return err.Error()
+}
 
 func levelString(l slog.Level) string {
 	switch {

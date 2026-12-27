@@ -81,8 +81,10 @@ func (c *Checker) Detailed(ctx context.Context) DetailedHealth {
 
 	totalNodes64, _ := c.q.CountNodes(ctx)
 	totalServers64, _ := c.q.CountServers(ctx)
+	activeServers64, _ := c.q.CountRunningServers(ctx)
 	totalNodes := int(totalNodes64)
 	totalServers := int(totalServers64)
+	activeServers := int(activeServers64)
 	connected := len(c.nodes.Connections())
 
 	issues := []StatusIssue{}
@@ -110,7 +112,7 @@ func (c *Checker) Detailed(ctx context.Context) DetailedHealth {
 		ServerInfo:        serverInfo(),
 		NetworkInterfaces: listNetworkInterfaces(),
 		Database:          map[string]any{"connected": dbOK, "responseTime": dbMs},
-		ConnectedNodes:    connected, TotalNodes: totalNodes, ActiveServers: 0, TotalServers: totalServers,
+		ConnectedNodes:    connected, TotalNodes: totalNodes, ActiveServers: activeServers, TotalServers: totalServers,
 	}
 	cacheMu.Lock()
 	cp := out

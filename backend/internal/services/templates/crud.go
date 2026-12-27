@@ -114,7 +114,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Data, *common.
 	}
 
 	defaultConfigJSON, _ := json.Marshal(input.DefaultConfig)
-	allowedJSON, _ := json.Marshal(input.AllowedNodeIDs)
+	allowedJSON := marshalStringSliceJSON(input.AllowedNodeIDs)
 	mem := int32(2048)
 	if memRaw, ok := input.DefaultConfig["memory"].(float64); ok && memRaw > 0 {
 		mem = int32(memRaw)
@@ -271,8 +271,7 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (Dat
 		hasUpdate = true
 	}
 	if input.SetAllowedNodes {
-		raw, _ := json.Marshal(input.AllowedNodeIDs)
-		params.AllowedNodeIds = raw
+		params.AllowedNodeIds = marshalStringSliceJSON(input.AllowedNodeIDs)
 		hasUpdate = true
 	}
 	if !hasUpdate {
@@ -367,6 +366,14 @@ func (s *Service) Delete(ctx context.Context, id string) *common.ServiceError {
 		return common.Err("Failed to delete template", "DELETE_ERROR")
 	}
 	return nil
+}
+
+func marshalStringSliceJSON(items []string) []byte {
+	if items == nil {
+		items = []string{}
+	}
+	raw, _ := json.Marshal(items)
+	return raw
 }
 
 func stringsTrim(s string) string {

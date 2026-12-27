@@ -76,7 +76,19 @@ func (s *Service) RenderPrometheus(ctx context.Context) (string, error) {
 			totalMB = int64(res.TotalMemoryMb)
 		}
 		if s.nodes != nil {
-			if hb := s.nodes.LastHeartbeat(n.ID); hb != nil {
+			if conn := s.nodes.GetConnection(n.ID); conn != nil && conn.LastHardwareSnapshot != nil &&
+				conn.LastHardwareSnapshot.GetMemory() != nil && conn.LastHardwareSnapshot.GetMemory().GetTotal() > 0 {
+				total := int64(conn.LastHardwareSnapshot.GetMemory().GetTotal())
+				avail := int64(conn.LastHardwareSnapshot.GetMemory().GetAvailable())
+				if avail < 0 {
+					avail = 0
+				}
+				if avail > total {
+					avail = total
+				}
+				usedMB = total - avail
+				totalMB = total
+			} else if hb := s.nodes.LastHeartbeat(n.ID); hb != nil {
 				if hb.Allocated.Memory > 0 {
 					usedMB = int64(hb.Allocated.Memory)
 				}
@@ -171,6 +183,9 @@ func (s *Service) RenderPrometheus(ctx context.Context) (string, error) {
 			if players == 0 && aero.CurrentPlayers != nil && *aero.CurrentPlayers > 0 {
 				players = *aero.CurrentPlayers
 			}
+		}
+		if tps == nil {
+			tps = deriveTPSFromMSPT(mspt)
 		}
 		snaps = append(snaps, srvSnap{
 			srv:      srv,

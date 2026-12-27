@@ -66,6 +66,45 @@ func TestUIDoesNotStealAPI(t *testing.T) {
 	}
 }
 
+func TestUIDoesNotStealDisabledMetricsEndpoint(t *testing.T) {
+	applog.InitTest()
+	uiHandler, err := ui.New("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRouter(&Deps{Config: testRouterConfig(), UI: uiHandler})
+	for _, path := range []string{"/metrics", "/metrics/extra"} {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s status = %d, want 404", path, rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), `"success":false`) {
+			t.Fatalf("%s expected JSON 404, got %q", path, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), "Panel UI is not built") {
+			t.Fatalf("UI HTML stole %s 404", path)
+		}
+	}
+
+	// When Prometheus is mounted at /metrics, requests hit the mounted handler.
+	rMounted := NewRouter(&Deps{
+		Config: testRouterConfig(),
+		UI:     uiHandler,
+		Mounts: map[string]http.Handler{
+			"/metrics": http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte("aelion_nodes_connected 2\n"))
+			}),
+		},
+	})
+	rec := httptest.NewRecorder()
+	rMounted.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "aelion_nodes_connected 2") {
+		t.Fatalf("mounted /metrics failed: status=%d body=%q", rec.Code, rec.Body.String())
+	}
+}
+
 func TestRouterMountsAPIRoutesTrustProxyCORSAndRecoverer(t *testing.T) {
 	applog.InitTest()
 	cfg := &config.Config{

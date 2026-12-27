@@ -95,7 +95,7 @@ func (s *Service) Subscribe(ctx context.Context, req *connect.Request[services.P
 	})
 	defer unsubscribe()
 
-	s.log.Info(fmt.Sprintf("%s subscribed to panel RPC stream", user.Username), "source", "rpc", "userId", user.UserID)
+	s.log.Info(fmt.Sprintf("%s subscribed to panel RPC stream", user.Username), "userId", user.UserID)
 
 	// Replay last known daemon stats so Metrics is not blank until the next push.
 	if acl.canReadServers {
@@ -483,7 +483,7 @@ func (s *Service) SubscribeLogs(ctx context.Context, req *connect.Request[types.
 	ch, unsubscribe := s.bus.SubscribeLogs()
 	defer unsubscribe()
 
-	s.log.Info(fmt.Sprintf("%s subscribed to RPC log stream", user.Username), "source", "rpc", "userId", user.UserID)
+	s.log.Info(fmt.Sprintf("%s subscribed to RPC log stream", user.Username), "userId", user.UserID)
 
 	filter := req.Msg.GetFilter()
 	for {

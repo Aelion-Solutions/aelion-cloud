@@ -72,6 +72,45 @@ func TestBuildLaunchArgs_AppendNogui(t *testing.T) {
 	}
 }
 
+func TestBuildLaunchArgs_DeduplicatesNoguiVariants(t *testing.T) {
+	paper := profile.ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER)
+
+	cases := []struct {
+		name      string
+		inArgs    []string
+		wantCount int
+		wantArg   string
+	}{
+		{"double-dash preserved without duplicate", []string{"--nogui"}, 1, "--nogui"},
+		{"bare nogui preserved without duplicate", []string{"nogui"}, 1, "nogui"},
+		{"both forms deduplicated", []string{"--port", "25565", "--nogui", "nogui"}, 1, "--nogui"},
+		{"case-insensitive dedupe", []string{"--NoGui", "NOGUI"}, 1, "--NoGui"},
+		{"missing nogui appended", []string{"--world", "hub"}, 1, "nogui"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args := paper.BuildLaunchArgs("paper.jar", profile.LaunchInput{
+				Memory:     1024,
+				ServerArgs: tc.inArgs,
+			})
+			count := 0
+			first := ""
+			for _, a := range args {
+				if a == "nogui" || a == "--nogui" || a == "--NoGui" || a == "NOGUI" {
+					if first == "" {
+						first = a
+					}
+					count++
+				}
+			}
+			if count != tc.wantCount || first != tc.wantArg {
+				t.Fatalf("args = %v (nogui count=%d first=%q), want count=%d first=%q", args, count, first, tc.wantCount, tc.wantArg)
+			}
+		})
+	}
+}
+
 func TestStopCommands(t *testing.T) {
 	if got := profile.ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER).StopCommand; got != "stop" {
 		t.Fatalf("paper stop = %q", got)

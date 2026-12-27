@@ -3,7 +3,9 @@ package log
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -261,6 +263,26 @@ func TestDBSinkHandlerAndSetSink(t *testing.T) {
 	}
 	if _, exists := sink.records[1].Context["source"]; exists {
 		t.Fatal("source attr should not be duplicated into Context map")
+	}
+
+	// Error values in context must serialize as strings, never empty JSON objects {}.
+	r3 := slog.NewRecord(time.Now(), slog.LevelError, "sync failed", 0)
+	r3.AddAttrs(
+		slog.Any("error", fmt.Errorf("timeout: %w", errors.New("deadline exceeded"))),
+		slog.Any("nilErr", error(nil)),
+	)
+	if err := h.Handle(context.Background(), r3); err != nil {
+		t.Fatalf("Handle r3: %v", err)
+	}
+	rawCtx, err := json.Marshal(sink.records[2].Context)
+	if err != nil {
+		t.Fatalf("marshal context: %v", err)
+	}
+	if !strings.Contains(string(rawCtx), `"error":"timeout: deadline exceeded"`) {
+		t.Fatalf("expected stringified error in JSON context, got %s", string(rawCtx))
+	}
+	if got := normalizeSinkAttrValue(slog.AnyValue((*os.PathError)(nil))); got != nil {
+		t.Fatalf("expected nil for typed-nil error pointer, got %#v", got)
 	}
 }
 

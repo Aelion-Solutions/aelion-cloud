@@ -172,3 +172,71 @@ MemAvailable:        256 kB
 		})
 	}
 }
+
+func TestParseLinuxCPUInfoAndProcStat(t *testing.T) {
+	x86Info := `processor	: 0
+vendor_id	: AuthenticAMD
+model name	: AMD EPYC 7763 64-Core Processor
+cpu MHz		: 2445.406
+processor	: 1
+model name	: AMD EPYC 7763 64-Core Processor
+cpu MHz		: 3200.600
+`
+	model, mhz := parseLinuxCPUInfo(x86Info)
+	if model != "AMD EPYC 7763 64-Core Processor" || mhz != 3201 {
+		t.Fatalf("x86 parseLinuxCPUInfo = (%q, %d)", model, mhz)
+	}
+
+	armInfo := `processor : 0
+Hardware  : BCM2711
+clock     : 1800.000MHz
+`
+	armModel, armMHz := parseLinuxCPUInfo(armInfo)
+	if armModel != "BCM2711" || armMHz != 1800 {
+		t.Fatalf("arm parseLinuxCPUInfo = (%q, %d)", armModel, armMHz)
+	}
+
+	if m, f := parseLinuxCPUInfo("processor : 0\nmalformed\n"); m != "" || f != 0 {
+		t.Fatalf("malformed parseLinuxCPUInfo = (%q, %d)", m, f)
+	}
+
+	if got := parseLinuxCPUFreqMaxKHz("3400000\n"); got != 3400 {
+		t.Fatalf("parseLinuxCPUFreqMaxKHz = %d, want 3400", got)
+	}
+	if got := parseLinuxCPUFreqMaxKHz("500"); got != 0 {
+		t.Fatalf("sub-1000 kHz should return 0, got %d", got)
+	}
+
+	statContent := `cpu  1000 50 450 8000 500 0 0 0 0 0
+cpu0 500 25 225 4000 250 0 0 0 0 0
+`
+	idle, total, ok := parseLinuxProcStatCPU(statContent)
+	if !ok || idle != 8500 || total != 10000 {
+		t.Fatalf("parseLinuxProcStatCPU = (%d, %d, %v), want (8500, 10000, true)", idle, total, ok)
+	}
+	if _, _, ok := parseLinuxProcStatCPU("intr 123\n"); ok {
+		t.Fatal("expected ok=false when cpu line absent")
+	}
+
+	// Delta: total +1000, idle +750 => 25% busy
+	if pct := computeHostCPUPercent(8500, 10000, 9250, 11000); pct != 25.0 {
+		t.Fatalf("computeHostCPUPercent = %v, want 25.0", pct)
+	}
+	if pct := computeHostCPUPercent(100, 1000, 100, 1000); pct != 0 {
+		t.Fatalf("zero delta should be 0, got %v", pct)
+	}
+	if pct := computeHostCPUPercent(100, 1000, 1200, 1500); pct != 0 {
+		t.Fatalf("idle delta >= total delta should be 0, got %v", pct)
+	}
+
+	mgr := &Manager{prevProc: make(map[int]*processSample)}
+	usage := mgr.CollectHostUsage(".")
+	if usage.MemoryTotalMB <= 0 || usage.MemoryUsedMB < 0 {
+		t.Fatalf("unexpected CollectHostUsage memory: %+v", usage)
+	}
+	// Second call computes delta without panicking.
+	usage2 := mgr.CollectHostUsage(".")
+	if usage2.CPUPercent < 0 || usage2.CPUPercent > 100 {
+		t.Fatalf("unexpected CollectHostUsage CPU%%: %+v", usage2)
+	}
+}

@@ -62,6 +62,15 @@ func (w *SystemCleanupWorker) Work(ctx context.Context, job *river.Job[SystemCle
 			w.Log.Warn("failed to prune old metrics during system cleanup", "error", err)
 		}
 	}
+	now := time.Now().UTC()
+	if deletedTokens, err := w.Queries.DeleteExpiredOrRevokedRefreshTokensBefore(ctx, db.DeleteExpiredOrRevokedRefreshTokensBeforeParams{
+		ExpiredBefore: now,
+		RevokedBefore: now.Add(-24 * time.Hour),
+	}); err != nil {
+		w.Log.Warn("failed to prune expired refresh tokens during system cleanup", "error", err)
+	} else if deletedTokens > 0 {
+		w.Log.Info("cleaned up expired or revoked refresh tokens", "count", deletedTokens)
+	}
 	w.Log.Info("cleaned up old jobs", "count", deleted)
 	return nil
 }

@@ -397,6 +397,9 @@ func buildUpsertHardwareParams(nodeID, daemonVersion string, hardware *types.Det
 		if model := cpu.GetModel(); model != "" {
 			params.CpuModel = &model
 		}
+		if arch := cpu.GetArchitecture(); arch != "" {
+			params.Architecture = &arch
+		}
 		cores, threads, speed := cpu.GetCores(), cpu.GetThreads(), cpu.GetSpeed()
 		params.CpuCores = &cores
 		params.CpuThreads = &threads

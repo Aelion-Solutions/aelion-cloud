@@ -22,8 +22,8 @@ import (
 	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
-// PanelVersion is generated from spec/project.tsp (see backend/internal/project).
-const PanelVersion = project.Version
+// PanelVersion is derived from spec/project.tsp with VCS source-build metadata.
+var PanelVersion = project.ResolvedVersion()
 
 // AeroHealthPayload ports AeroHealthPayload.
 type AeroHealthPayload struct {

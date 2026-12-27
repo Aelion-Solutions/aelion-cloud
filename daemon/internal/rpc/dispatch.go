@@ -176,7 +176,7 @@ func bindServiceEvents(nodeID string, push func(*services.DaemonEvent)) func() {
 
 // UNTESTED: reads from global singletons (server.Default, monitor, config.C).
 func sendHeartbeat(nodeID string, push func(*services.DaemonEvent)) {
-	cpu, mem, disk := server.Default.GetAllocatedResources()
+	cpuPct, memUsed, diskUsed := server.Default.GetHostResourceUsage()
 	totalCPU := int(monitor.CollectDetectedHardware().GetCpu().GetCores())
 	if totalCPU <= 0 {
 		totalCPU = config.C.Resources.CPUCores
@@ -188,7 +188,7 @@ func sendHeartbeat(nodeID string, push func(*services.DaemonEvent)) {
 		Resources: &cloudv2.NodeResources{
 			Cpu: float64(totalCPU), Memory: int32(config.C.Resources.Memory), Disk: int32(config.C.Resources.Disk),
 		},
-		AllocatedResources: &cloudv2.NodeResources{Cpu: float64(cpu), Memory: mem, Disk: disk},
+		AllocatedResources: &cloudv2.NodeResources{Cpu: cpuPct, Memory: memUsed, Disk: diskUsed},
 		RunningServers:     server.Default.GetRunningServers(),
 		Timestamp:          timestamppb.Now(),
 		Sftp: &cloudv2.SftpListenerStatus{

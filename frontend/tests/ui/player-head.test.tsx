@@ -81,8 +81,21 @@ describe('PlayerHead', () => {
     expect(img.getAttribute('src')).toBe(getFallbackPlayerHeadDataUri(ALEX_UUID))
   })
 
-  it('uses fallback immediately when uuid is missing and sets decorative alt="" when not standalone', () => {
-    const { container } = render(<PlayerHead uuid={null} username="OfflinePlayer" />)
+  it('resolves by username via same-origin proxy when uuid is missing and username is valid', () => {
+    const { container } = render(<PlayerHead uuid={null} username="Variiuz" size="xs" />)
+    const img = container.querySelector('img')
+    expect(img).not.toBeNull()
+    expect(img).toHaveAttribute('alt', '')
+    expect(img).not.toHaveAttribute('data-fallback')
+    expect(img?.getAttribute('src')).toBe('/api/players/Variiuz/avatar?size=16')
+
+    fireEvent.error(img!)
+    expect(img).toHaveAttribute('data-fallback', 'steve')
+    expect(img?.getAttribute('src')).toBe(getFallbackPlayerHeadDataUri(null))
+  })
+
+  it('uses fallback immediately when uuid is missing and username is absent or invalid', () => {
+    const { container } = render(<PlayerHead uuid={null} username="bad-name!" />)
     const img = container.querySelector('img')
     expect(img).not.toBeNull()
     expect(img).toHaveAttribute('alt', '')

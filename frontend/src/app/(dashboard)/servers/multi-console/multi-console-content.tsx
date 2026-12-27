@@ -10,7 +10,7 @@ import { api, getApiErrorMessage } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
 import { formatTime } from '@/lib/format-date'
 import { getAnsiSegmentClassName, parseAnsiSegments, stripAnsi } from '@/lib/ansi'
-import { sendConsoleCommand, usePanelSubscription, type ConsoleMessage } from '@/lib/rpc'
+import { classifyLogLines, sendConsoleCommand, usePanelSubscription, type ConsoleMessage } from '@/lib/rpc'
 import { config } from '@/config'
 import {
   appendTaggedConsoleLine,
@@ -291,17 +291,27 @@ export function MultiConsoleContent() {
     [messages, focusedServerId],
   )
 
+  const classifiedFocusedEntries = useMemo(
+    () => classifyLogLines(focusedMessages, (m) => m.serverId),
+    [focusedMessages],
+  )
+
   const normalizedQuery = searchQuery.trim().toLowerCase()
 
-  const visibleMessages = useMemo(() => {
-    if (!normalizedQuery) return focusedMessages
-    return focusedMessages.filter((msg) => {
+  const visibleEntries = useMemo(() => {
+    if (!normalizedQuery) return classifiedFocusedEntries
+    return classifiedFocusedEntries.filter(({ message: msg }) => {
       const clean = stripAnsi(msg.content).toLowerCase()
       return (
         clean.includes(normalizedQuery) || msg.serverName.toLowerCase().includes(normalizedQuery)
       )
     })
-  }, [focusedMessages, normalizedQuery])
+  }, [classifiedFocusedEntries, normalizedQuery])
+
+  const visibleMessages = useMemo(
+    () => visibleEntries.map((entry) => entry.message),
+    [visibleEntries],
+  )
 
   const scrollToBottom = useCallback(() => {
     const viewport = viewportRef.current
@@ -721,11 +731,11 @@ export function MultiConsoleContent() {
                 </ActionButton>
               </div>
             ) : (
-              visibleMessages.map((msg) => (
+              visibleEntries.map(({ message: msg, effectiveLevel }) => (
                 <div
                   key={`${msg.serverId}-${msg.seq}`}
                   className={cn(
-                    `console-output ${msg.type}`,
+                    `console-output ${effectiveLevel}`,
                     wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
                   )}
                 >
@@ -737,7 +747,7 @@ export function MultiConsoleContent() {
                       [{msg.serverName}]
                     </span>
                   )}
-                  <span className={getBaseLineColorClass(msg.type)}>
+                  <span className={getBaseLineColorClass(effectiveLevel)}>
                     {renderAnsiContent(msg.content)}
                   </span>
                 </div>

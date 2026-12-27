@@ -223,8 +223,8 @@ SELECT * FROM node_hardware;
 INSERT INTO node_hardware (
   id, node_id, cpu_model, cpu_cores, cpu_threads, cpu_frequency_mhz,
   total_memory_mb, available_memory_mb, total_disk_mb, available_disk_mb,
-  disk_type, platform, platform_version, hostname, daemon_version
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+  disk_type, platform, platform_version, architecture, hostname, daemon_version
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 ON CONFLICT (node_id) DO UPDATE SET
   cpu_model           = COALESCE(EXCLUDED.cpu_model, node_hardware.cpu_model),
   cpu_cores           = COALESCE(EXCLUDED.cpu_cores, node_hardware.cpu_cores),
@@ -237,6 +237,7 @@ ON CONFLICT (node_id) DO UPDATE SET
   disk_type           = COALESCE(EXCLUDED.disk_type, node_hardware.disk_type),
   platform            = COALESCE(EXCLUDED.platform, node_hardware.platform),
   platform_version    = COALESCE(EXCLUDED.platform_version, node_hardware.platform_version),
+  architecture        = COALESCE(EXCLUDED.architecture, node_hardware.architecture),
   hostname            = COALESCE(EXCLUDED.hostname, node_hardware.hostname),
   daemon_version      = COALESCE(EXCLUDED.daemon_version, node_hardware.daemon_version);
 

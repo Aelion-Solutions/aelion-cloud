@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -60,17 +61,13 @@ func Main(binaryName string) {
 		_ = os.Setenv("SERVE_UI", "false")
 	}
 
+	if handleInfoCommand(binaryName, args, os.Stdout) {
+		return
+	}
+
 	cmd := ""
-	if len(args) > 0 {
-		switch args[0] {
-		case "help", "--help", "-h":
-			printPanelHelp(binaryName)
-			return
-		default:
-			if !strings.HasPrefix(args[0], "-") {
-				cmd = args[0]
-			}
-		}
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		cmd = args[0]
 	}
 
 	svcCfg := osservice.PanelConfig(binaryName)
@@ -99,7 +96,7 @@ func Main(binaryName string) {
 		}
 		return
 	case "upgrade":
-		if err := updater.RunCLI(binaryName, args[1:], project.Version, os.Stdout, os.Stderr); err != nil {
+		if err := updater.RunCLI(binaryName, args[1:], project.ResolvedVersion(), os.Stdout, os.Stderr); err != nil {
 			fatal("upgrade: %v", err)
 		}
 		return
@@ -122,8 +119,24 @@ func peelNoUI(args []string) (rest []string, noUI bool) {
 	return rest, noUI
 }
 
-func printPanelHelp(name string) {
-	fmt.Printf(`
+func handleInfoCommand(binaryName string, args []string, out io.Writer) bool {
+	if len(args) == 0 {
+		return false
+	}
+	switch args[0] {
+	case "help", "--help", "-h":
+		printPanelHelpTo(out, binaryName)
+		return true
+	case "version", "--version", "-v":
+		_, _ = fmt.Fprintf(out, "%s %s\n", binaryName, project.ResolvedVersion())
+		return true
+	default:
+		return false
+	}
+}
+
+func printPanelHelpTo(out io.Writer, name string) {
+	_, _ = fmt.Fprintf(out, `
   Aelion Cloud Panel
 
   Usage:
@@ -132,6 +145,7 @@ func printPanelHelp(name string) {
     %s install         Install as an OS service (systemd / Windows SCM)
     %s uninstall       Remove the OS service
     %s upgrade         Upgrade panel binary from a signed GitHub release
+    %s --version       Print panel version and exit
 
   Linux production is a systemd service (aelion-panel install).
   Data, logs, and a starter env file follow the host conventions
@@ -150,7 +164,7 @@ func printPanelHelp(name string) {
   on PORT (dev default 8080, production 80). When TLS_CERT/TLS_KEY are set,
   HTTPS_PORT (443) terminates TLS and PORT redirects to HTTPS.
 
-`, name, name, name, name, name)
+`, name, name, name, name, name, name)
 }
 
 func fatal(format string, args ...any) {

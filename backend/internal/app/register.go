@@ -262,6 +262,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	trackingRecovery := loops.NewTrackingRecovery(st.Queries, 0)
 	consolePruner := loops.NewConsoleLogPruner(consoleSvc, 0, 0)
 	consolePruner.SetLeader(haLeader)
+	consolePruner.SetRefreshTokenPruner(st.Queries, 0)
 	pluginUpdateChecker := loops.NewPluginUpdateChecker(pluginsSvc, 0)
 	pluginUpdateChecker.SetLeader(haLeader)
 	metricsSvc.SetLeader(haLeader)
@@ -360,7 +361,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 		Logs:              logsSvc,
 		Health:            healthChecker,
 		ClientHealth:      clientHealthSvc,
-		UpdateChecker:     updater.NewStatusChecker(updater.StatusCheckerConfig{CurrentVersion: project.Version}),
+		UpdateChecker:     updater.NewStatusChecker(updater.StatusCheckerConfig{CurrentVersion: project.ResolvedVersion()}),
 		Backup:            backupSvc,
 		OffsiteUploader:   offsiteUploader,
 		Notifications:     notificationsSvc,

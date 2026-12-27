@@ -44,7 +44,41 @@ func hostDiskMb(path string) (total, available int32) {
 }
 
 func cpuModel() string {
+	if runtime.GOOS == "linux" {
+		if data, err := os.ReadFile("/proc/cpuinfo"); err == nil {
+			if model, _ := parseLinuxCPUInfo(string(data)); model != "" {
+				return model
+			}
+		}
+	}
 	return runtime.GOARCH + " host"
+}
+
+func cpuSpeedMhz() int32 {
+	if runtime.GOOS == "linux" {
+		if data, err := os.ReadFile("/proc/cpuinfo"); err == nil {
+			if _, mhz := parseLinuxCPUInfo(string(data)); mhz > 0 {
+				return mhz
+			}
+		}
+		if data, err := os.ReadFile("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq"); err == nil {
+			if mhz := parseLinuxCPUFreqMaxKHz(string(data)); mhz > 0 {
+				return mhz
+			}
+		}
+	}
+	return 0
+}
+
+func sampleHostCPUTimes() (idle, total uint64, ok bool) {
+	if runtime.GOOS != "linux" {
+		return 0, 0, false
+	}
+	data, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0, 0, false
+	}
+	return parseLinuxProcStatCPU(string(data))
 }
 
 func systemOSLabel() string {
