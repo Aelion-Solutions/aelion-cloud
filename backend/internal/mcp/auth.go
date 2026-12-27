@@ -83,7 +83,7 @@ func (h *Handler) hasPermission(ctx context.Context, p *auth.Principal, required
 	liveRoleSlug := p.Role
 	var dbUserPerms []string
 	if h.deps.Queries != nil && p.UserID != "" {
-		if userRow, err := h.deps.Queries.GetUserWithRoleByID(ctx, p.UserID); err == nil {
+		if userRow, err := h.deps.Queries.GetUserWithRoleByID(ctx, p.UserID); err == nil && userRow.ID == p.UserID {
 			if !userRow.IsActive {
 				return false, nil
 			}
@@ -94,7 +94,7 @@ func (h *Handler) hasPermission(ctx context.Context, p *auth.Principal, required
 				liveRoleSlug = *userRow.RoleSlug
 			}
 			dbUserPerms = common.StringsFromJSON(userRow.Permissions)
-		} else if !errors.Is(err, pgx.ErrNoRows) {
+		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return false, err
 		}
 	}

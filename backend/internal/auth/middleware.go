@@ -297,7 +297,7 @@ func (m *Middleware) Authorize(requiredPermissions ...string) func(http.Handler)
 			var dbUserPermissions []string
 			if m.q != nil && principal.UserID != "" {
 				userRow, uErr := m.q.GetUserWithRoleByID(ctx, principal.UserID)
-				if uErr == nil {
+				if uErr == nil && userRow.ID == principal.UserID {
 					if !userRow.IsActive {
 						respond.Error(w, http.StatusUnauthorized, "USER_INACTIVE", "User account is inactive")
 						return
@@ -309,7 +309,7 @@ func (m *Middleware) Authorize(requiredPermissions ...string) func(http.Handler)
 						liveRoleSlug = *userRow.RoleSlug
 					}
 					dbUserPermissions = common.StringsFromJSON(userRow.Permissions)
-				} else if !errors.Is(uErr, pgx.ErrNoRows) {
+				} else if uErr != nil && !errors.Is(uErr, pgx.ErrNoRows) {
 					respond.Internal(w, "AUTH_ERROR", "Authorization failed")
 					return
 				}

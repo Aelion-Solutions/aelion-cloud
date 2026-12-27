@@ -569,7 +569,7 @@ func (d *Deps) grantablePermissions(r *http.Request) (map[string]struct{}, error
 	liveRoleSlug := p.Role
 	var dbUserPerms []string
 	if d.Store != nil && d.Store.Queries != nil && p.UserID != "" {
-		if u, uErr := d.q().GetUserWithRoleByID(ctx, p.UserID); uErr == nil {
+		if u, uErr := d.q().GetUserWithRoleByID(ctx, p.UserID); uErr == nil && u.ID == p.UserID {
 			if u.RoleID != nil && *u.RoleID != "" {
 				liveRoleID = *u.RoleID
 			}
@@ -577,25 +577,27 @@ func (d *Deps) grantablePermissions(r *http.Request) (map[string]struct{}, error
 				liveRoleSlug = *u.RoleSlug
 			}
 			dbUserPerms = common.StringsFromJSON(u.Permissions)
-		} else if !errors.Is(uErr, pgx.ErrNoRows) {
+		} else if uErr != nil && !errors.Is(uErr, pgx.ErrNoRows) {
 			return nil, uErr
 		}
 	}
 
-	var rolePermissions []string
-	var err error
-	if liveRoleID != "" {
-		rolePermissions, err = d.Roles.PermissionsByID(ctx, liveRoleID)
-	}
-	if err == nil && len(rolePermissions) == 0 && liveRoleSlug != "" {
-		rolePermissions, err = d.Roles.PermissionsBySlug(ctx, liveRoleSlug)
-	}
-	if err != nil {
-		return nil, err
-	}
-	ownerEffective := auth.UnionPermissions(rolePermissions, dbUserPerms)
-	if liveRoleSlug == "admin" {
-		ownerEffective = auth.UnionPermissions(ownerEffective, []string{"*"})
+	var ownerEffective []string
+	if liveRoleSlug == "admin" || auth.HasPermission(dbUserPerms, "*") {
+		ownerEffective = []string{"*"}
+	} else {
+		var rolePermissions []string
+		var err error
+		if liveRoleID != "" {
+			rolePermissions, err = d.Roles.PermissionsByID(ctx, liveRoleID)
+		}
+		if err == nil && len(rolePermissions) == 0 && liveRoleSlug != "" {
+			rolePermissions, err = d.Roles.PermissionsBySlug(ctx, liveRoleSlug)
+		}
+		if err != nil {
+			return nil, err
+		}
+		ownerEffective = auth.UnionPermissions(rolePermissions, dbUserPerms)
 	}
 
 	if p.Method == auth.MethodAPIKey {

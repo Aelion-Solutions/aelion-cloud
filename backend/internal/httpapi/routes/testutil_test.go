@@ -324,7 +324,13 @@ func newRouteTestEnv(t *testing.T) *routeTestEnv {
 
 	rolesSvc := roles.NewStaticService(
 		roles.Role{ID: "r-admin", Slug: "admin", Name: "Admin", Permissions: []string{"*"}, Hierarchy: 1000},
-		roles.Role{ID: "r-dev", Slug: "developer", Name: "Developer", Permissions: []string{"users.read", "users.create", "users.update", "users.delete", "settings.read", "settings.update", "api_keys.read", "api_keys.create", "api_keys.delete", "api_keys.manage_all"}, Hierarchy: 300},
+		roles.Role{ID: "r-dev", Slug: "developer", Name: "Developer", Permissions: []string{
+			"users.read", "users.create", "users.update", "users.delete",
+			"settings.read", "settings.update",
+			"api_keys.read", "api_keys.create", "api_keys.delete", "api_keys.manage_all",
+			"servers.read", "servers.update", "servers.execute", "servers.console",
+			"nodes.read", "jobs.read", "jobs.create", "tags.read", "tags.update",
+		}, Hierarchy: 300},
 		roles.Role{ID: "r-op", Slug: "operator", Name: "Operator", Permissions: []string{"servers.read", "servers.update", "servers.execute", "servers.console", "nodes.read", "jobs.read", "jobs.create", "tags.read", "tags.update"}, Hierarchy: 200},
 		roles.Role{ID: "r-viewer", Slug: "viewer", Name: "Viewer", Permissions: []string{"servers.read", "nodes.read", "logs.read"}, Hierarchy: 100},
 	)
