@@ -3,6 +3,7 @@ package nodes
 import (
 	"encoding/json"
 	"math"
+	"time"
 
 	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
@@ -119,6 +120,18 @@ func ToProto(bundle *Bundle, isConnected bool, connection *Connection) *types.No
 			out.PortRangeEnd = res.PortRangeEnd
 		}
 		out.ReservedPorts = common.Int32sFromJSON(res.ReservedPorts)
+	}
+	if bundle.Security != nil {
+		sec := bundle.Security
+		isRegistered := sec.IsRegistered
+		out.IsRegistered = &isRegistered
+		if sec.LastAuthAt != nil {
+			out.LastAuthAt = timestamppb.New(*sec.LastAuthAt)
+		}
+		authFailures := sec.AuthFailures
+		out.AuthFailures = &authFailures
+		isLocked := sec.LockedUntil != nil && sec.LockedUntil.After(time.Now())
+		out.IsLocked = &isLocked
 	}
 	connected := isConnected
 	out.IsConnected = &connected

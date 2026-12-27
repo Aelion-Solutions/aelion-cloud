@@ -449,6 +449,12 @@ func TestLoadBundleToProtoAndRemoteConfig(t *testing.T) {
 		protoNode.GetReservedCores() != 1 {
 		t.Fatalf("ToProto capacity fields mismatch: %+v", protoNode)
 	}
+	if protoNode.IsRegistered == nil || !protoNode.GetIsRegistered() ||
+		protoNode.AuthFailures == nil || protoNode.GetAuthFailures() != 0 ||
+		protoNode.IsLocked == nil || protoNode.GetIsLocked() ||
+		protoNode.GetLastAuthAt() == nil || !protoNode.GetLastAuthAt().AsTime().Equal(now) {
+		t.Fatalf("ToProto security fields mismatch: %+v", protoNode)
+	}
 	bundle.Node.Status = &errStat
 	if ToProto(bundle, false, nil).GetLiveStatus() != types.NodeLiveStatus_NODE_LIVE_STATUS_ERROR {
 		t.Fatal("expected ERROR live status")
@@ -521,4 +527,121 @@ func TestLoadBundleToProtoAndRemoteConfig(t *testing.T) {
 	if _, err := json.Marshal(nds); err != nil {
 		t.Fatalf("json marshal nds: %v", err)
 	}
+}
+
+func TestToProtoSecurityFields(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	lastAuth := now.Add(-10 * time.Minute)
+	futureLock := now.Add(30 * time.Minute)
+	pastLock := now.Add(-5 * time.Minute)
+
+	baseNode := db.Node{
+		ID:        "node-sec-1",
+		Name:      "edge-1",
+		Hostname:  "edge-1.example.com",
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+
+	t.Run("registered node", func(t *testing.T) {
+		got := ToProto(&Bundle{
+			Node: baseNode,
+			Security: &db.NodeSecurity{
+				NodeID:       baseNode.ID,
+				IsRegistered: true,
+				LastAuthAt:   &lastAuth,
+				AuthFailures: 0,
+			},
+		}, true, nil)
+
+		if got.IsRegistered == nil || !got.GetIsRegistered() {
+			t.Fatalf("expected IsRegistered=true, got %v", got.IsRegistered)
+		}
+		if got.GetLastAuthAt() == nil || !got.GetLastAuthAt().AsTime().Equal(lastAuth) {
+			t.Fatalf("expected LastAuthAt=%v, got %v", lastAuth, got.GetLastAuthAt())
+		}
+		if got.AuthFailures == nil || got.GetAuthFailures() != 0 {
+			t.Fatalf("expected AuthFailures=0, got %v", got.AuthFailures)
+		}
+		if got.IsLocked == nil || got.GetIsLocked() {
+			t.Fatalf("expected IsLocked=false, got %v", got.IsLocked)
+		}
+	})
+
+	t.Run("unregistered node", func(t *testing.T) {
+		got := ToProto(&Bundle{
+			Node: baseNode,
+			Security: &db.NodeSecurity{
+				NodeID:       baseNode.ID,
+				IsRegistered: false,
+				AuthFailures: 0,
+			},
+		}, false, nil)
+
+		if got.IsRegistered == nil || got.GetIsRegistered() {
+			t.Fatalf("expected IsRegistered=false, got %v", got.IsRegistered)
+		}
+		if got.GetLastAuthAt() != nil {
+			t.Fatalf("expected LastAuthAt=nil, got %v", got.GetLastAuthAt())
+		}
+		if got.AuthFailures == nil || got.GetAuthFailures() != 0 {
+			t.Fatalf("expected AuthFailures=0, got %v", got.AuthFailures)
+		}
+		if got.IsLocked == nil || got.GetIsLocked() {
+			t.Fatalf("expected IsLocked=false, got %v", got.IsLocked)
+		}
+	})
+
+	t.Run("locked node", func(t *testing.T) {
+		got := ToProto(&Bundle{
+			Node: baseNode,
+			Security: &db.NodeSecurity{
+				NodeID:       baseNode.ID,
+				IsRegistered: true,
+				LastAuthAt:   &lastAuth,
+				AuthFailures: 5,
+				LockedUntil:  &futureLock,
+			},
+		}, false, nil)
+
+		if got.IsRegistered == nil || !got.GetIsRegistered() {
+			t.Fatalf("expected IsRegistered=true, got %v", got.IsRegistered)
+		}
+		if got.GetLastAuthAt() == nil || !got.GetLastAuthAt().AsTime().Equal(lastAuth) {
+			t.Fatalf("expected LastAuthAt=%v, got %v", lastAuth, got.GetLastAuthAt())
+		}
+		if got.AuthFailures == nil || got.GetAuthFailures() != 5 {
+			t.Fatalf("expected AuthFailures=5, got %v", got.AuthFailures)
+		}
+		if got.IsLocked == nil || !got.GetIsLocked() {
+			t.Fatalf("expected IsLocked=true, got %v", got.IsLocked)
+		}
+	})
+
+	t.Run("expired lock is not locked", func(t *testing.T) {
+		got := ToProto(&Bundle{
+			Node: baseNode,
+			Security: &db.NodeSecurity{
+				NodeID:       baseNode.ID,
+				IsRegistered: true,
+				AuthFailures: 3,
+				LockedUntil:  &pastLock,
+			},
+		}, false, nil)
+
+		if got.AuthFailures == nil || got.GetAuthFailures() != 3 {
+			t.Fatalf("expected AuthFailures=3, got %v", got.AuthFailures)
+		}
+		if got.IsLocked == nil || got.GetIsLocked() {
+			t.Fatalf("expected IsLocked=false for expired lock, got %v", got.IsLocked)
+		}
+	})
+
+	t.Run("nil security leaves optional fields unset", func(t *testing.T) {
+		got := ToProto(&Bundle{Node: baseNode}, false, nil)
+
+		if got.IsRegistered != nil || got.LastAuthAt != nil || got.AuthFailures != nil || got.IsLocked != nil {
+			t.Fatalf("expected nil security fields when bundle.Security is nil, got %+v", got)
+		}
+	})
 }
