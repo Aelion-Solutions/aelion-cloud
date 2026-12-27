@@ -151,6 +151,9 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Data, *common.Ser
 	if svcErr := s.authorizeProxyServerAccess(ctx, in.CreatorUserID, in.ServerConfig); svcErr != nil {
 		return Data{}, svcErr
 	}
+	if _, err := servers.ValidateReadinessGateMap(in.ServerConfig); err != nil {
+		return Data{}, common.Err(err.Error(), "VALIDATION_ERROR")
+	}
 
 	scaling := applyScalingDefaults(in.Scaling)
 	if err := ValidateScalingConfig(scaling); err != nil {
@@ -302,6 +305,9 @@ func (s *Service) Update(ctx context.Context, id string, in UpdateInput) (Data, 
 	}
 	if (in.Scaling != nil || resetCircuit) && s.scaler != nil {
 		s.scaler.TriggerForGroup(id, "scaling_bounds_changed")
+	}
+	if in.ServerConfig != nil && s.aero != nil {
+		s.aero.InvalidateAllFleetCache()
 	}
 
 	data, loadErr := s.loadGroupData(ctx, id)
@@ -511,6 +517,9 @@ func (s *Service) applyGroupMetadataUpdates(ctx context.Context, id string, in U
 		}
 		if svcErr := s.authorizeProxyServerAccess(ctx, in.ActorUserID, in.ServerConfig); svcErr != nil {
 			return false, svcErr
+		}
+		if _, err := servers.ValidateReadinessGateMap(in.ServerConfig); err != nil {
+			return false, common.Err(err.Error(), "VALIDATION_ERROR")
 		}
 		params.ServerConfig = marshalServerConfig(in.ServerConfig)
 		hasUpdate = true

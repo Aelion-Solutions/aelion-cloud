@@ -50,7 +50,6 @@ enum ServerAccessLevel {
   SERVER_ACCESS_LEVEL_OWNER = 3;
 }
 message Server {
-
   string id = 1;
   string name = 2;
   optional string group_id = 3;
@@ -82,7 +81,6 @@ message Server {
 }
 
 message ServerStats {
-
   string server_id = 1;
   double cpu = 2;
   int32 memory = 3;
@@ -94,7 +92,6 @@ message ServerStats {
 }
 
 message ServerStatusEvent {
-
   string server_id = 1;
   ServerStatus status = 2;
   optional string reason = 3;
@@ -104,7 +101,6 @@ message ServerStatusEvent {
 }
 
 message ServerStartConfig {
-
   string id = 1;
   string name = 2;
   int32 port = 3;
@@ -118,7 +114,6 @@ message ServerStartConfig {
 }
 
 message CreateServerRequest {
-
   string name = 1;
   optional string group_id = 2;
   optional string node_id = 3;
@@ -142,7 +137,6 @@ message CreateServerRequest {
 }
 
 message UpdateServerRequest {
-
   optional string name = 1;
   optional string group_id = 2;
   optional bool proxy_mode = 3;
@@ -160,7 +154,6 @@ message UpdateServerRequest {
 }
 
 message ProvisionProgress {
-
   string node_id = 1;
   string server_id = 2;
   optional string stage = 3;
@@ -177,7 +170,6 @@ enum ProxyRelationRole {
 }
 
 message ProxyBackend {
-
   string name = 1;
   string address = 2; // host:port reachable from the proxy JVM
   ProxyRelationRole role = 3;
@@ -196,14 +188,12 @@ message ProxyBackend {
 }
 
 message UpdateProxyBackendsRequest {
-
   string server_id = 1; // proxy server on this node
   repeated ProxyBackend backends = 2;
 }
 
 // Replace only the server JAR (keep world/plugins/config). Used for version switches.
 message ReplaceServerJarRequest {
-
   string server_id = 1;
   ServerSoftware software = 2;
   string version = 3;
@@ -212,7 +202,6 @@ message ReplaceServerJarRequest {
 
 // Ensure Velocity modern player-info forwarding; returns secret in ControlResponse payload.
 message EnsureVelocityForwardingRequest {
-
   string server_id = 1;
 }
 
@@ -221,7 +210,6 @@ message EnsureVelocityForwardingRequest {
 // content_hash is sha256 hex of the canonical JSON
 // {"panelUrl","serverId","token","panelInsecureSsl","control":{"enabled","bind","port","token"}}.
 message EnsureAeroConfigRequest {
-
   string server_id = 1;
   string content_hash = 2;
   string panel_url = 3;
@@ -231,11 +219,11 @@ message EnsureAeroConfigRequest {
   int32 control_port = 7;
   string control_token = 8;
   bool panel_insecure_ssl = 9;
+  optional string readiness_gate_json = 10;
 }
 
 // Kick a player via localhost Aero control API (POST /v1/players/kick).
 message AeroKickPlayerRequest {
-
   string server_id = 1;
   string player_uuid = 2;
   string message = 3;
@@ -243,7 +231,6 @@ message AeroKickPlayerRequest {
 
 // Transfer a player via localhost Aero control API (POST /v1/players/transfer).
 message AeroTransferPlayerRequest {
-
   string server_id = 1;
   string player_uuid = 2;
   string proxy_server_name = 3;
@@ -255,12 +242,10 @@ message AeroTransferPlayerRequest {
 
 // List online players via localhost Aero control API (GET /v1/players).
 message AeroListPlayersRequest {
-
   string server_id = 1;
 }
 
 message AeroPlayerEntry {
-
   string uuid = 1;
   string name = 2;
   optional int64 ping_ms = 3;
@@ -269,7 +254,6 @@ message AeroPlayerEntry {
 }
 
 message AeroListPlayersResponse {
-
   repeated AeroPlayerEntry players = 1;
 }
 
@@ -287,7 +271,6 @@ message AeroBroadcastRequest {
 
 // Push fleet lifecycle chat to a proxy Aero (POST /v1/fleet-notify).
 message AeroFleetNotifyEvent {
-
   string id = 1;
   string name = 2;
   string status = 3;
@@ -296,14 +279,12 @@ message AeroFleetNotifyEvent {
 }
 
 message AeroFleetNotifyRequest {
-
   string server_id = 1;
   repeated AeroFleetNotifyEvent events = 2;
 }
 
 // Configure Paper (etc.) for Velocity modern forwarding (paper-global.yml proxies.velocity).
 message ConfigureBackendProxyModeRequest {
-
   string server_id = 1;
   bool enabled = 2;
   string forwarding_secret = 3;

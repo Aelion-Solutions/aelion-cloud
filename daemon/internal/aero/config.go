@@ -34,13 +34,27 @@ type Control struct {
 	Token   string `json:"token"`
 }
 
+// ReadinessGate holds optional startup readiness gate enforcement injected from
+// panel group serverConfig into aero.ae. Field order is canonical for hashing.
+type ReadinessGate struct {
+	Enabled               bool     `json:"enabled"`
+	RequiredPlugins       []string `json:"requiredPlugins,omitempty"`
+	RequireSignals        []string `json:"requireSignals,omitempty"`
+	TimeoutSeconds        int      `json:"timeoutSeconds,omitempty"`
+	ActionOnFailure       string   `json:"actionOnFailure,omitempty"`
+	BlockLoginsUntilReady *bool    `json:"blockLoginsUntilReady,omitempty"`
+	UnreadyKickMessage    string   `json:"unreadyKickMessage,omitempty"`
+	FailedKickMessage     string   `json:"failedKickMessage,omitempty"`
+}
+
 // Config is the Aero plugin identity written to aero.ae (+ daemon-private sidecar).
 type Config struct {
-	PanelURL         string  `json:"panelUrl"`
-	ServerID         string  `json:"serverId"`
-	Token            string  `json:"token"`
-	PanelInsecureSsl bool    `json:"panelInsecureSsl"`
-	Control          Control `json:"control"`
+	PanelURL         string         `json:"panelUrl"`
+	ServerID         string         `json:"serverId"`
+	Token            string         `json:"token"`
+	PanelInsecureSsl bool           `json:"panelInsecureSsl"`
+	Control          Control        `json:"control"`
+	ReadinessGate    *ReadinessGate `json:"readinessGate,omitempty"`
 }
 
 // canonicalConfigJSON matches panel hashAeroPluginConfig field order exactly.
@@ -55,6 +69,7 @@ type canonicalConfigJSON struct {
 		Port    int    `json:"port"`
 		Token   string `json:"token"`
 	} `json:"control"`
+	ReadinessGate *ReadinessGate `json:"readinessGate,omitempty"`
 }
 
 // IdentityRelativePath returns the plugin data-folder aero.ae path.
@@ -134,6 +149,7 @@ func HashConfig(cfg Config) string {
 	payload.Control.Bind = cfg.Control.Bind
 	payload.Control.Port = cfg.Control.Port
 	payload.Control.Token = cfg.Control.Token
+	payload.ReadinessGate = cfg.ReadinessGate
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -181,6 +197,14 @@ func ExtractFromEnv(environment map[string]string) (*Config, map[string]string) 
 	enabled := strings.EqualFold(strings.TrimSpace(aeroKeys[EnvPrefix+"CONTROL_ENABLED"]), "true")
 	insecure := strings.EqualFold(strings.TrimSpace(aeroKeys[EnvPrefix+"PANEL_INSECURE_SSL"]), "true")
 
+	var readinessGate *ReadinessGate
+	if rawRG := strings.TrimSpace(aeroKeys[EnvPrefix+"READINESS_GATE"]); rawRG != "" {
+		var parsed ReadinessGate
+		if err := json.Unmarshal([]byte(rawRG), &parsed); err == nil {
+			readinessGate = &parsed
+		}
+	}
+
 	return &Config{
 		PanelURL:         panelURL,
 		ServerID:         serverID,
@@ -192,6 +216,7 @@ func ExtractFromEnv(environment map[string]string) (*Config, map[string]string) 
 			Port:    port,
 			Token:   strings.TrimSpace(aeroKeys[EnvPrefix+"CONTROL_TOKEN"]),
 		},
+		ReadinessGate: readinessGate,
 	}, remaining
 }
 

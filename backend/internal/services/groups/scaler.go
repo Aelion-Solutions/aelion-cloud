@@ -64,6 +64,7 @@ type AutoScaler struct {
 	pendingTerminalTriggers     map[string]*time.Timer
 	pendingRetryAfterInProgress map[string]struct{}
 	transitionalSince           map[string]transitionalState
+	surgeReadinessWaitSince     map[string]time.Time
 	healHistory                 map[string][]time.Time
 	healCircuitOpen             map[string]bool
 }
@@ -108,6 +109,7 @@ func (a *AutoScaler) Start(ctx context.Context, interval time.Duration) {
 	a.pendingTerminalTriggers = map[string]*time.Timer{}
 	a.pendingRetryAfterInProgress = map[string]struct{}{}
 	a.transitionalSince = map[string]transitionalState{}
+	a.surgeReadinessWaitSince = map[string]time.Time{}
 	a.healHistory = map[string][]time.Time{}
 	a.healCircuitOpen = map[string]bool{}
 	stop := make(chan struct{})
@@ -606,7 +608,7 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 		}
 	}
 	a.recoverStuckTransitionalMembers(ctx, group.ID, autoscale, runtimeMap, now)
-	healthy := filterHealthy(autoscale, runtimeMap)
+	healthy := a.filterHealthyWithReadiness(ctx, autoscale, runtimeMap)
 	healthyCount := len(healthy)
 	if hasLiveRunningMember(healthy, runtimeMap) {
 		a.mu.Lock()
@@ -706,6 +708,21 @@ func filterHealthy(rows []db.ListGroupServersForScalerRow, m livestatus.RuntimeM
 		if !livestatus.IsGroupMemberUnhealthy(s.ID, s.NodeID, string(s.Status), m) {
 			out = append(out, s)
 		}
+	}
+	return out
+}
+
+func (a *AutoScaler) filterHealthyWithReadiness(ctx context.Context, rows []db.ListGroupServersForScalerRow, m livestatus.RuntimeMap) []db.ListGroupServersForScalerRow {
+	base := filterHealthy(rows, m)
+	if a == nil || a.svc == nil || (a.svc.aero == nil && a.svc.readinessLookup == nil) {
+		return base
+	}
+	out := make([]db.ListGroupServersForScalerRow, 0, len(base))
+	for _, s := range base {
+		if snap, ok := a.svc.getServerReadiness(ctx, s.ID); ok && snap.State == servers.ReadinessStateFailed {
+			continue
+		}
+		out = append(out, s)
 	}
 	return out
 }

@@ -37,7 +37,27 @@ const (
 
 	// staleStartTimeTolerance accounts for OS tick quantization / RFC3339 rounding.
 	staleStartTimeTolerance = 10 * time.Second
+
+	// readinessGateFailedMarker is emitted by AelionAero when a server hard-fails
+	// its configured readiness gate before/after startup.
+	readinessGateFailedMarker = "[AelionAero] Readiness gate FAILED:"
+	maxReadinessFailureLen    = 256
 )
+
+func parseReadinessGateFailureLine(content string) (string, bool) {
+	idx := strings.Index(content, readinessGateFailedMarker)
+	if idx < 0 {
+		return "", false
+	}
+	detail := strings.TrimSpace(content[idx+len(readinessGateFailedMarker):])
+	if detail == "" {
+		return "Readiness gate failed", true
+	}
+	if len(detail) > maxReadinessFailureLen {
+		detail = detail[:maxReadinessFailureLen]
+	}
+	return "Readiness gate failed: " + detail, true
+}
 
 // Test-only switches (always false in non-test production binaries because
 // testing.Testing() is false outside `go test`). Security tests toggle these
@@ -105,27 +125,29 @@ type startupConfig struct {
 }
 
 type runtimeRecord struct {
-	ServerID       string `json:"serverId"`
-	PID            int    `json:"pid"`
-	StartedAt      string `json:"startedAt"`
-	ProcessStartNS int64  `json:"processStartNs,omitempty"`
-	ExecutablePath string `json:"executablePath,omitempty"`
-	RestartCount   int    `json:"restartCount"`
-	ServerInfo     Info   `json:"serverInfo"`
+	ServerID              string `json:"serverId"`
+	PID                   int    `json:"pid"`
+	StartedAt             string `json:"startedAt"`
+	ProcessStartNS        int64  `json:"processStartNs,omitempty"`
+	ExecutablePath        string `json:"executablePath,omitempty"`
+	RestartCount          int    `json:"restartCount"`
+	ReadinessFailedReason string `json:"readinessFailedReason,omitempty"`
+	ServerInfo            Info   `json:"serverInfo"`
 }
 
 type runningServer struct {
-	info         Info
-	cmd          *exec.Cmd
-	pid          int
-	status       cloudv2.ServerStatus
-	restartCount int
-	startedAt    time.Time
-	runningAt    time.Time
-	players      *PlayerCount
-	stdin        io.WriteCloser
-	stopping     bool
-	ioWG         *sync.WaitGroup
+	info                  Info
+	cmd                   *exec.Cmd
+	pid                   int
+	status                cloudv2.ServerStatus
+	restartCount          int
+	startedAt             time.Time
+	runningAt             time.Time
+	players               *PlayerCount
+	stdin                 io.WriteCloser
+	stopping              bool
+	readinessFailedReason string
+	ioWG                  *sync.WaitGroup
 }
 
 // Manager handles Minecraft server process lifecycle with callback-based events.
@@ -650,17 +672,21 @@ func normalizeStartupJar(jar string) (string, error) {
 }
 
 func (m *Manager) writeRuntimeRecord(s *runningServer) error {
-	if s.pid == 0 {
+	m.mu.RLock()
+	pid := s.pid
+	rec := runtimeRecord{
+		ServerID:              s.info.ID,
+		PID:                   pid,
+		StartedAt:             s.startedAt.UTC().Format(time.RFC3339),
+		RestartCount:          s.restartCount,
+		ReadinessFailedReason: s.readinessFailedReason,
+		ServerInfo:            s.info,
+	}
+	m.mu.RUnlock()
+	if pid == 0 {
 		return nil
 	}
-	rec := runtimeRecord{
-		ServerID:     s.info.ID,
-		PID:          s.pid,
-		StartedAt:    s.startedAt.UTC().Format(time.RFC3339),
-		RestartCount: s.restartCount,
-		ServerInfo:   s.info,
-	}
-	if ident, ok := inspectProcess(s.pid); ok {
+	if ident, ok := inspectProcess(pid); ok {
 		rec.ProcessStartNS = ident.StartTimeUnixNS
 		rec.ExecutablePath = ident.ExePath
 	}
@@ -668,8 +694,8 @@ func (m *Manager) writeRuntimeRecord(s *runningServer) error {
 	if err != nil {
 		return err
 	}
-	_ = os.Remove(m.legacyRuntimeRecordPath(s.info.ID))
-	return fsperm.WriteFilePrivate(m.runtimeRecordPath(s.info.ID), data)
+	_ = os.Remove(m.legacyRuntimeRecordPath(rec.ServerID))
+	return fsperm.WriteFilePrivate(m.runtimeRecordPath(rec.ServerID), data)
 }
 
 func (m *Manager) removeRuntimeRecord(serverID string) {
@@ -992,6 +1018,19 @@ func (m *Manager) readOutput(serverID string, r io.Reader, lineType cloudv2.Cons
 		m.emitConsole(ConsoleMessage{
 			ServerID: serverID, Timestamp: time.Now(), Type: lineType, Content: content,
 		})
+		if reason, failed := parseReadinessGateFailureLine(content); failed {
+			m.mu.Lock()
+			matched := false
+			if cur, ok := m.servers[serverID]; ok && cur == rs {
+				rs.readinessFailedReason = reason
+				matched = true
+			}
+			m.mu.Unlock()
+			if matched {
+				_ = m.writeRuntimeRecord(rs)
+				log.Warn("server readiness gate failed", "serverId", serverID, "reason", reason)
+			}
+		}
 		if prof.IsReadyLine(content) {
 			m.mu.Lock()
 			if cur, ok := m.servers[serverID]; ok && cur == rs && !rs.stopping && rs.status == cloudv2.ServerStatus_SERVER_STATUS_STARTING {
@@ -1072,7 +1111,14 @@ func (m *Manager) waitProcess(info Info, rs *runningServer) {
 	wasRunning := s.status == cloudv2.ServerStatus_SERVER_STATUS_RUNNING
 	startedAt := s.startedAt
 	runningAt := s.runningAt
+	readinessFailedReason := s.readinessFailedReason
 	delete(m.servers, info.ID)
+	if readinessFailedReason != "" {
+		m.clearCrashStateLocked(info.ID)
+		m.mu.Unlock()
+		m.emitReadinessFailedExit(info.ID, exitCode, readinessFailedReason)
+		return
+	}
 	decision := m.evaluateCrashExitLocked(info.ID, info, wasRunning, startedAt, runningAt, exitCode)
 	m.mu.Unlock()
 
@@ -1141,6 +1187,22 @@ func (m *Manager) waitProcess(info Info, rs *runningServer) {
 		ServerID: info.ID,
 		Status:   status,
 		Reason:   decision.reason,
+		ExitCode: &code,
+	})
+}
+
+func (m *Manager) emitReadinessFailedExit(serverID string, exitCode int, reason string) {
+	m.removeRuntimeRecord(serverID)
+	code := int32(exitCode)
+	log.Warn("server exited after readiness gate failure",
+		"serverId", serverID,
+		"exitCode", exitCode,
+		"reason", reason,
+	)
+	m.emitStatus(StatusEvent{
+		ServerID: serverID,
+		Status:   cloudv2.ServerStatus_SERVER_STATUS_CRASHED,
+		Reason:   reason,
 		ExitCode: &code,
 	})
 }
