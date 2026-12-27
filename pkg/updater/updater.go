@@ -10,6 +10,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
@@ -50,7 +51,7 @@ const (
 	DefaultUserAgent       = "aelion-updater"
 	DefaultHealthTimeout   = 15 * time.Second
 	DefaultHealthInterval  = 500 * time.Millisecond
-	rollbackRestartTimeout = 30 * time.Second
+	rollbackRestartTimeout = 105 * time.Second
 	maxUpdaterRedirects    = 10
 
 	checksumsAssetName    = "SHA256SUMS"
@@ -158,6 +159,7 @@ type Options struct {
 	// (127.0.0.1, ::1, localhost) and ONLY when running under `go test`.
 	AllowInsecureLoopback bool
 	HealthURL             string
+	HealthTLSServerName   string
 	HealthTimeout         time.Duration
 	HealthInterval        time.Duration
 	ServiceName           string
@@ -276,6 +278,11 @@ func parseSemver(raw string) semver {
 		pre = strings.Split(prePart, ".")
 	}
 	return semver{major: maj, minor: minVal, patch: pat, pre: pre, valid: true}
+}
+
+// IsValidSemver reports whether raw parses as a valid SemVer 2.0.0 version.
+func IsValidSemver(raw string) bool {
+	return parseSemver(raw).valid
 }
 
 // CompareSemver compares two version strings per SemVer 2.0.0.
@@ -1154,7 +1161,7 @@ func applyDefaultOptions(opts *Options) {
 		opts.RestartService = DefaultRestartService
 	}
 	if opts.CheckHealth == nil && opts.HealthURL != "" {
-		opts.CheckHealth = DefaultCheckHealthHTTP(opts.HTTPClient)
+		opts.CheckHealth = DefaultCheckHealthHTTPWithServerName(opts.HTTPClient, opts.HealthTLSServerName)
 	}
 }
 
@@ -1621,16 +1628,174 @@ func PollHealth(
 	}
 }
 
+// RollbackTarget pairs an installed binary path with its pre-upgrade backup.
+type RollbackTarget struct {
+	TargetPath string
+	BackupPath string
+}
+
+// CompleteRestartOptions configures a post-swap service restart with health
+// verification and automatic rollback of swapped binaries on failure.
+type CompleteRestartOptions struct {
+	Delay               time.Duration
+	ServiceName         string
+	Targets             []RollbackTarget
+	HealthURL           string
+	HealthTLSServerName string
+	HealthTimeout       time.Duration
+	HealthInterval      time.Duration
+	HTTPClient          *http.Client
+	Restorecon          func(path string) error
+	RestartService      func(ctx context.Context, serviceName string) error
+	CheckHealth         func(ctx context.Context, healthURL string) error
+}
+
+// CompleteRestart waits for Delay, restarts ServiceName, polls health, and
+// rolls back Targets (restarting ServiceName again) if restart or health fails.
+func CompleteRestart(ctx context.Context, opts CompleteRestartOptions) error {
+	if !IsValidServiceName(opts.ServiceName) {
+		return fmt.Errorf("invalid service name %q", opts.ServiceName)
+	}
+	if opts.Delay > 0 {
+		timer := time.NewTimer(opts.Delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	if opts.HealthTimeout <= 0 {
+		opts.HealthTimeout = DefaultHealthTimeout
+	}
+	if opts.HealthInterval <= 0 {
+		opts.HealthInterval = DefaultHealthInterval
+	}
+	if opts.Restorecon == nil {
+		opts.Restorecon = DefaultRestorecon
+	}
+	if opts.RestartService == nil {
+		opts.RestartService = DefaultRestartService
+	}
+	if opts.CheckHealth == nil && strings.TrimSpace(opts.HealthURL) != "" {
+		opts.CheckHealth = DefaultCheckHealthHTTPWithServerName(opts.HTTPClient, opts.HealthTLSServerName)
+	}
+
+	swapped := make([]swappedBinary, 0, len(opts.Targets))
+	for _, t := range opts.Targets {
+		target := strings.TrimSpace(t.TargetPath)
+		if target == "" {
+			continue
+		}
+		backup := strings.TrimSpace(t.BackupPath)
+		if backup == "" {
+			candidate := target + ".bak"
+			if _, err := os.Stat(candidate); err == nil {
+				backup = candidate
+			}
+		}
+		swapped = append(swapped, swappedBinary{
+			archiveName: filepath.Base(target),
+			targetPath:  target,
+			backupPath:  backup,
+			hadExisting: backup != "",
+		})
+	}
+
+	runOpts := &Options{
+		ServiceName:         opts.ServiceName,
+		HealthURL:           opts.HealthURL,
+		HealthTLSServerName: opts.HealthTLSServerName,
+		HealthTimeout:       opts.HealthTimeout,
+		HealthInterval:      opts.HealthInterval,
+		Restorecon:          opts.Restorecon,
+		RestartService:      opts.RestartService,
+		CheckHealth:         opts.CheckHealth,
+	}
+	res := &Result{Applied: true}
+	return restartAndCheckHealth(ctx, runOpts, swapped, res)
+}
+
+// BuildCompleteRestartArgs builds the CLI argument vector for invoking
+// `<binary> upgrade --complete-restart ...` in a detached helper process.
+func BuildCompleteRestartArgs(opts CompleteRestartOptions) []string {
+	args := []string{
+		"upgrade",
+		"--complete-restart",
+		"--service", opts.ServiceName,
+	}
+	if opts.Delay > 0 {
+		args = append(args, "--delay", opts.Delay.String())
+	}
+	if strings.TrimSpace(opts.HealthURL) != "" {
+		args = append(args, "--health-url", strings.TrimSpace(opts.HealthURL))
+	}
+	if strings.TrimSpace(opts.HealthTLSServerName) != "" {
+		args = append(args, "--health-tls-server-name", strings.TrimSpace(opts.HealthTLSServerName))
+	}
+	for _, t := range opts.Targets {
+		if target := strings.TrimSpace(t.TargetPath); target != "" {
+			args = append(args, "--rollback-target", target)
+		}
+	}
+	return args
+}
+
+// LaunchDetachedCompleteRestart launches `<helperBin> upgrade --complete-restart`
+// inside a transient systemd unit via systemd-run so the helper survives
+// `systemctl restart <service>` killing the triggering service's cgroup.
+func LaunchDetachedCompleteRestart(ctx context.Context, helperBin string, opts CompleteRestartOptions) error {
+	if runtime.GOOS != osLinux {
+		return fmt.Errorf("detached systemd restart helper is only supported on Linux")
+	}
+	if !IsValidServiceName(opts.ServiceName) {
+		return fmt.Errorf("invalid service name %q", opts.ServiceName)
+	}
+	helper := strings.TrimSpace(helperBin)
+	if helper == "" {
+		return errors.New("helper binary path is required")
+	}
+	systemdRun, err := exec.LookPath("systemd-run")
+	if err != nil {
+		return fmt.Errorf("systemd-run not found: %w", err)
+	}
+	unit := fmt.Sprintf("aelion-upgrade-%s-%d", opts.ServiceName, time.Now().UnixNano())
+	cmdArgs := []string{"--no-block", "--collect", "--unit=" + unit, "--", helper}
+	cmdArgs = append(cmdArgs, BuildCompleteRestartArgs(opts)...)
+	out, err := exec.CommandContext(ctx, systemdRun, cmdArgs...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("systemd-run %s: %w: %s", unit, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // DefaultCheckHealthHTTP performs a simple HTTP 200 GET probe against healthURL.
 func DefaultCheckHealthHTTP(client *http.Client) func(context.Context, string) error {
-	healthClient := wrapHealthHTTPClient(client)
+	return DefaultCheckHealthHTTPWithServerName(client, "")
+}
+
+// DefaultCheckHealthHTTPWithServerName performs an HTTP 200 GET probe against
+// healthURL. When tlsServerName is non-empty and healthURL targets an HTTPS
+// loopback address (e.g. https://127.0.0.1/api/health), TLS SNI/certificate
+// verification and the HTTP Host header use tlsServerName while still dialing
+// loopback directly.
+func DefaultCheckHealthHTTPWithServerName(client *http.Client, tlsServerName string) func(context.Context, string) error {
+	serverName := strings.TrimSpace(tlsServerName)
 	return func(ctx context.Context, healthURL string) error {
 		if err := validateHealthURL(healthURL); err != nil {
 			return err
 		}
+		parsed, err := url.Parse(strings.TrimSpace(healthURL))
+		if err != nil {
+			return err
+		}
+		healthClient := wrapHealthHTTPClient(client, serverName, parsed)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil)
 		if err != nil {
 			return err
+		}
+		if serverName != "" && parsed.Scheme == "https" && isLoopbackHost(parsed.Hostname()) {
+			req.Host = serverName
 		}
 		resp, err := healthClient.Do(req)
 		if err != nil {
@@ -1644,12 +1809,15 @@ func DefaultCheckHealthHTTP(client *http.Client) func(context.Context, string) e
 	}
 }
 
-func wrapHealthHTTPClient(base *http.Client) *http.Client {
+func wrapHealthHTTPClient(base *http.Client, tlsServerName string, parsed *url.URL) *http.Client {
 	var clone http.Client
 	if base != nil {
 		clone = *base
 	} else {
 		clone = http.Client{Timeout: 5 * time.Second}
+	}
+	if tlsServerName != "" && parsed != nil && parsed.Scheme == "https" && isLoopbackHost(parsed.Hostname()) {
+		clone.Transport = cloneTransportWithServerName(clone.Transport, tlsServerName)
 	}
 	clone.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= maxUpdaterRedirects {
@@ -1673,6 +1841,34 @@ func wrapHealthHTTPClient(base *http.Client) *http.Client {
 		return nil
 	}
 	return &clone
+}
+
+func cloneTransportWithServerName(rt http.RoundTripper, serverName string) http.RoundTripper {
+	var tr *http.Transport
+	switch typed := rt.(type) {
+	case *http.Transport:
+		tr = typed.Clone()
+	case nil:
+		if def, ok := http.DefaultTransport.(*http.Transport); ok {
+			tr = def.Clone()
+		} else {
+			tr = &http.Transport{}
+		}
+	default:
+		return rt
+	}
+	var tlsCfg *tls.Config
+	if tr.TLSClientConfig != nil {
+		tlsCfg = tr.TLSClientConfig.Clone()
+	} else {
+		tlsCfg = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+	if tlsCfg.MinVersion == 0 {
+		tlsCfg.MinVersion = tls.VersionTLS12
+	}
+	tlsCfg.ServerName = serverName
+	tr.TLSClientConfig = tlsCfg
+	return tr
 }
 
 // DefaultRestorecon runs restorecon -F on Linux hosts when available.

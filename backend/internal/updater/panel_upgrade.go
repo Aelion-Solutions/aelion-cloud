@@ -41,13 +41,20 @@ type PanelUpdateResult struct {
 
 // PanelUpgradeConfig configures TriggerPanelUpdate (and enables clean test injection).
 type PanelUpgradeConfig struct {
-	CurrentVersion   string
-	ServiceName      string
-	TargetBinaryPath string
-	PreflightCheck   func(ctx context.Context) error
-	RunUpdater       func(ctx context.Context, opts Options, targetBinaryPath string) (*Result, error)
-	RestartService   func(ctx context.Context, serviceName string) error
-	RestartDelay     time.Duration
+	CurrentVersion      string
+	ServiceName         string
+	TargetBinaryPath    string
+	HealthURL           string
+	HealthTLSServerName string
+	HealthTimeout       time.Duration
+	HealthInterval      time.Duration
+	PreflightCheck      func(ctx context.Context) error
+	RunUpdater          func(ctx context.Context, opts Options, targetBinaryPath string) (*Result, error)
+	RestartService      func(ctx context.Context, serviceName string) error
+	CheckHealth         func(ctx context.Context, healthURL string) error
+	Restorecon          func(path string) error
+	LaunchRestartHelper func(ctx context.Context, helperBin string, opts pkgupdater.CompleteRestartOptions) error
+	RestartDelay        time.Duration
 }
 
 var panelUpgradeActive atomic.Bool
@@ -65,7 +72,8 @@ func TriggerPanelUpdate(ctx context.Context, input PanelUpdateInput, cfg PanelUp
 	if targetVer != "" && !isSafeVersionTag(targetVer) {
 		return nil, errors.New("invalid targetVersion format")
 	}
-	if targetVer != "" && strings.TrimSpace(cfg.CurrentVersion) != "" &&
+	if targetVer != "" && pkgupdater.IsValidSemver(cfg.CurrentVersion) &&
+		pkgupdater.IsValidSemver(targetVer) &&
 		pkgupdater.CompareSemver(targetVer, cfg.CurrentVersion) < 0 {
 		return nil, fmt.Errorf("%w: target %s is older than current %s", pkgupdater.ErrDowngradeNotAllowed, targetVer, cfg.CurrentVersion)
 	}
@@ -145,25 +153,10 @@ func TriggerPanelUpdate(ctx context.Context, input PanelUpdateInput, cfg PanelUp
 	}
 
 	if res.Applied {
-		restartFn := cfg.RestartService
-		if restartFn == nil && runtime.GOOS == "linux" {
-			restartFn = pkgupdater.DefaultRestartService
-		}
-		if restartFn != nil {
-			delay := cfg.RestartDelay
-			if delay <= 0 {
-				delay = 500 * time.Millisecond
-			}
+		if schedulePanelRestartWithRollback(cfg, serviceName, targetPath, res.BackupPaths) {
 			out.RestartScheduled = true
 			out.Status = "restarting"
 			releaseLock = false
-			go func() {
-				defer panelUpgradeActive.Store(false)
-				time.Sleep(delay)
-				restartCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-				defer cancel()
-				_ = restartFn(restartCtx, serviceName)
-			}()
 			return out, nil
 		}
 		out.Status = "applied"
@@ -172,6 +165,88 @@ func TriggerPanelUpdate(ctx context.Context, input PanelUpdateInput, cfg PanelUp
 
 	out.Status = "checked"
 	return out, nil
+}
+
+const panelCompleteRestartTimeout = 120 * time.Second
+
+func buildPanelRollbackTargets(targetPath string, backupPaths map[string]string) []pkgupdater.RollbackTarget {
+	if strings.TrimSpace(targetPath) == "" {
+		return nil
+	}
+	binKey := PanelBinaryName(runtime.GOOS)
+	return []pkgupdater.RollbackTarget{{
+		TargetPath: targetPath,
+		BackupPath: backupPaths[binKey],
+	}}
+}
+
+func schedulePanelRestartWithRollback(cfg PanelUpgradeConfig, serviceName, targetPath string, backupPaths map[string]string) bool {
+	delay := cfg.RestartDelay
+	if delay <= 0 {
+		delay = 500 * time.Millisecond
+	}
+	targets := buildPanelRollbackTargets(targetPath, backupPaths)
+
+	if cfg.RestartService != nil {
+		completeOpts := pkgupdater.CompleteRestartOptions{
+			Delay:               delay,
+			ServiceName:         serviceName,
+			Targets:             targets,
+			HealthURL:           strings.TrimSpace(cfg.HealthURL),
+			HealthTLSServerName: strings.TrimSpace(cfg.HealthTLSServerName),
+			HealthTimeout:       cfg.HealthTimeout,
+			HealthInterval:      cfg.HealthInterval,
+			Restorecon:          cfg.Restorecon,
+			RestartService:      cfg.RestartService,
+			CheckHealth:         cfg.CheckHealth,
+		}
+		go func() {
+			defer panelUpgradeActive.Store(false)
+			restartCtx, cancel := context.WithTimeout(context.Background(), panelCompleteRestartTimeout)
+			defer cancel()
+			_ = pkgupdater.CompleteRestart(restartCtx, completeOpts)
+		}()
+		return true
+	}
+
+	if runtime.GOOS != "linux" && cfg.LaunchRestartHelper == nil {
+		return false
+	}
+
+	healthURL := pkgupdater.FirstNonEmpty(cfg.HealthURL, defaultPanelHealthURL())
+	tlsServerName := pkgupdater.FirstNonEmpty(cfg.HealthTLSServerName, defaultPanelHealthTLSServerName())
+	completeOpts := pkgupdater.CompleteRestartOptions{
+		Delay:               delay,
+		ServiceName:         serviceName,
+		Targets:             targets,
+		HealthURL:           healthURL,
+		HealthTLSServerName: tlsServerName,
+		HealthTimeout:       cfg.HealthTimeout,
+		HealthInterval:      cfg.HealthInterval,
+		Restorecon:          cfg.Restorecon,
+		RestartService:      pkgupdater.DefaultRestartService,
+		CheckHealth:         cfg.CheckHealth,
+	}
+	launchFn := cfg.LaunchRestartHelper
+	if launchFn == nil {
+		launchFn = pkgupdater.LaunchDetachedCompleteRestart
+	}
+
+	go func() {
+		defer panelUpgradeActive.Store(false)
+		if targetPath != "" {
+			launchCtx, launchCancel := context.WithTimeout(context.Background(), 15*time.Second)
+			err := launchFn(launchCtx, targetPath, completeOpts)
+			launchCancel()
+			if err == nil {
+				return
+			}
+		}
+		restartCtx, cancel := context.WithTimeout(context.Background(), panelCompleteRestartTimeout)
+		defer cancel()
+		_ = pkgupdater.CompleteRestart(restartCtx, completeOpts)
+	}()
+	return true
 }
 
 func resolveUpdateChannel(raw, currentVersion string) (Channel, error) {

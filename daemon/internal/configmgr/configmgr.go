@@ -88,9 +88,5 @@ func (m *Manager) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(m.configPath, data, fsperm.File); err != nil {
-		return err
-	}
-	fsperm.ChmodFile(m.configPath)
-	return nil
+	return fsperm.WriteFile(m.configPath, data)
 }

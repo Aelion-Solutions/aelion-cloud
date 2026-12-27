@@ -91,7 +91,7 @@ func TestSyncTemplate_FullLifecycleAndProgress(t *testing.T) {
 		t.Fatalf("GetManifest = %+v err=%v", gotManifest, err)
 	}
 
-	// ListCached returns valid entry, skips plain files, and cleans up corrupted dirs.
+	// ListCached returns valid entry, skips plain files, and skips unreadable dirs without deleting them.
 	if err := fsperm.WriteFile(filepath.Join(config.C.Paths.Templates, "stray.txt"), []byte("x")); err != nil {
 		t.Fatal(err)
 	}
@@ -107,8 +107,8 @@ func TestSyncTemplate_FullLifecycleAndProgress(t *testing.T) {
 	if len(cached) != 1 || cached[0].TemplateID != "tpl-lobby" {
 		t.Fatalf("ListCached = %+v", cached)
 	}
-	if _, err := os.Stat(corruptDir); !os.IsNotExist(err) {
-		t.Fatal("expected corrupted template dir to be removed")
+	if _, err := os.Stat(corruptDir); err != nil {
+		t.Fatalf("read-only ListCached must not delete unreadable template dir: %v", err)
 	}
 
 	// DeleteTemplate rejects invalid IDs and removes valid template.

@@ -218,9 +218,10 @@ func (m *Manager) emitStats(st Stats) {
 }
 
 var (
-	unsafeJavaPathRE = regexp.MustCompile(`[;|&$` + "`" + `<>(){}*?!~'"\\\n\r\x00-\x1f\x7f]`)
-	windowsAbsPathRE = regexp.MustCompile(`^[A-Za-z]:/`)
-	javaVersionBinRE = regexp.MustCompile(`^java([0-9]+|-[0-9]+)?(\.exe)?$`)
+	unsafeJavaPathRE          = regexp.MustCompile(`[;|&$` + "`" + `<>(){}*?!~'"\\\n\r\x00-\x1f\x7f]`)
+	windowsAbsPathRE          = regexp.MustCompile(`^[A-Za-z]:/`)
+	windowsBackslashAbsPathRE = regexp.MustCompile(`^[A-Za-z]:\\`)
+	javaVersionBinRE          = regexp.MustCompile(`^java([0-9]+|-[0-9]+)?(\.exe)?$`)
 )
 
 func isJavaExecutableName(name string) bool {
@@ -247,24 +248,37 @@ func stripLegacyDefaultXms(args []string) ([]string, bool) {
 	return out, stripped
 }
 
+func normalizeJavaPathForValidation(javaPath string) string {
+	// Normalize standard Windows drive-letter backslash paths (e.g. C:\Program Files\...\java.exe)
+	// while preserving strict rejection of UNC paths (\\server\share) and backslashes in Unix paths.
+	if windowsBackslashAbsPathRE.MatchString(javaPath) && !strings.HasPrefix(javaPath, `\\`) {
+		return strings.ReplaceAll(javaPath, `\`, "/")
+	}
+	return javaPath
+}
+
 func isValidJavaPath(javaPath string) bool {
 	if javaPath == "" || len(javaPath) > 512 {
 		return false
 	}
-	if unsafeJavaPathRE.MatchString(javaPath) {
+	if strings.HasPrefix(javaPath, `\\`) {
 		return false
 	}
-	if strings.Contains(javaPath, "..") {
+	normalized := normalizeJavaPathForValidation(javaPath)
+	if unsafeJavaPathRE.MatchString(normalized) {
 		return false
 	}
-	lower := strings.ToLower(javaPath)
+	if strings.Contains(normalized, "..") {
+		return false
+	}
+	lower := strings.ToLower(normalized)
 	if lower == "java" || lower == "java.exe" {
 		return true
 	}
-	if !strings.HasPrefix(javaPath, "/") && !windowsAbsPathRE.MatchString(javaPath) {
+	if !strings.HasPrefix(normalized, "/") && !windowsAbsPathRE.MatchString(normalized) {
 		return false
 	}
-	base := strings.ToLower(filepath.Base(javaPath))
+	base := strings.ToLower(filepath.Base(normalized))
 	return base == "java" || base == "java.exe"
 }
 
@@ -302,16 +316,17 @@ var trustedJavaPrefixes = []string{
 }
 
 func isAllowedJavaLocation(javaPath string) bool {
-	lower := strings.ToLower(strings.TrimSpace(javaPath))
+	normInput := strings.ReplaceAll(filepath.ToSlash(strings.TrimSpace(javaPath)), `\`, "/")
+	lower := strings.ToLower(normInput)
 	if lower == "java" || lower == "java.exe" {
 		return true
 	}
-	if def := strings.TrimSpace(config.C.Java.DefaultPath); def != "" && strings.EqualFold(filepath.ToSlash(def), filepath.ToSlash(javaPath)) {
+	if def := strings.TrimSpace(config.C.Java.DefaultPath); def != "" && strings.EqualFold(strings.ReplaceAll(filepath.ToSlash(def), `\`, "/"), normInput) {
 		return true
 	}
 	if allowEnv := strings.TrimSpace(os.Getenv("AELION_ALLOWED_JAVA_PATHS")); allowEnv != "" {
 		for _, entry := range strings.Split(allowEnv, ",") {
-			p := strings.ToLower(strings.TrimSpace(filepath.ToSlash(entry)))
+			p := strings.ToLower(strings.TrimSpace(strings.ReplaceAll(filepath.ToSlash(entry), `\`, "/")))
 			if p == "" {
 				continue
 			}
@@ -320,7 +335,7 @@ func isAllowedJavaLocation(javaPath string) bool {
 			}
 		}
 	}
-	norm := strings.ToLower(filepath.ToSlash(javaPath))
+	norm := lower
 	if norm == "/opt/java" {
 		return true
 	}
@@ -704,6 +719,10 @@ func verifyStaleProcessIdentity(rec runtimeRecord) bool {
 }
 
 func waitProcessExit(pid int, timeout time.Duration) {
+	waitProcessExitContext(context.Background(), pid, timeout)
+}
+
+func waitProcessExitContext(ctx context.Context, pid int, timeout time.Duration) {
 	if pid == 0 {
 		return
 	}
@@ -712,7 +731,24 @@ func waitProcessExit(pid int, timeout time.Duration) {
 		if !processAlive(pid) {
 			return
 		}
-		time.Sleep(100 * time.Millisecond)
+		if !sleepContext(ctx, 100*time.Millisecond) {
+			return
+		}
+	}
+}
+
+func sleepContext(ctx context.Context, d time.Duration) bool {
+	if ctx == nil {
+		time.Sleep(d)
+		return true
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
 	}
 }
 
@@ -958,7 +994,7 @@ func (m *Manager) readOutput(serverID string, r io.Reader, lineType cloudv2.Cons
 		})
 		if prof.IsReadyLine(content) {
 			m.mu.Lock()
-			if rs.status != cloudv2.ServerStatus_SERVER_STATUS_RUNNING {
+			if cur, ok := m.servers[serverID]; ok && cur == rs && !rs.stopping && rs.status == cloudv2.ServerStatus_SERVER_STATUS_STARTING {
 				rs.status = cloudv2.ServerStatus_SERVER_STATUS_RUNNING
 				rs.runningAt = m.effectiveCrashPolicy().now()
 				bootMs := time.Since(rs.startedAt).Milliseconds()
@@ -1065,7 +1101,28 @@ func (m *Manager) waitProcess(info Info, rs *runningServer) {
 		if m.shuttingDown.Load() {
 			return
 		}
-		_, _ = m.startServerQueuedInternal(info, true)
+		started, startErr := m.startServerQueuedInternal(info, true)
+		if startErr != nil && !m.shuttingDown.Load() {
+			log.Error("crash auto-restart failed", "serverId", info.ID, "error", startErr)
+			m.emitStatus(StatusEvent{
+				ServerID: info.ID,
+				Status:   cloudv2.ServerStatus_SERVER_STATUS_ERROR,
+				Reason:   startErr.Error(),
+			})
+		} else if !started && !m.shuttingDown.Load() {
+			m.mu.RLock()
+			_, active := m.servers[info.ID]
+			_, inFlight := m.starting[info.ID]
+			m.mu.RUnlock()
+			if !active && !inFlight {
+				log.Warn("crash auto-restart did not start server", "serverId", info.ID)
+				m.emitStatus(StatusEvent{
+					ServerID: info.ID,
+					Status:   cloudv2.ServerStatus_SERVER_STATUS_ERROR,
+					Reason:   "crash auto-restart failed to start server",
+				})
+			}
+		}
 		return
 	}
 
@@ -1089,6 +1146,13 @@ func (m *Manager) waitProcess(info Info, rs *runningServer) {
 }
 
 func (m *Manager) StopServer(serverID string, graceful bool) (bool, error) {
+	return m.stopServerContext(context.Background(), serverID, graceful)
+}
+
+func (m *Manager) stopServerContext(ctx context.Context, serverID string, graceful bool) (bool, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	m.mu.Lock()
 	hadPendingRestart := m.crashTracker != nil && m.crashTracker[serverID] != nil && m.crashTracker[serverID].backoffCancel != nil
 	m.clearCrashStateLocked(serverID)
@@ -1112,16 +1176,16 @@ func (m *Manager) StopServer(serverID string, graceful bool) (bool, error) {
 	m.emitStatus(StatusEvent{ServerID: serverID, Status: cloudv2.ServerStatus_SERVER_STATUS_STOPPING})
 
 	if s.cmd == nil || s.cmd.Process == nil {
-		ok, err := m.stopPID(serverID, s.pid, graceful)
+		ok, err := m.stopPIDContext(ctx, serverID, s.pid, graceful)
 		if ok && err == nil {
 			log.Info("stopped server", "name", name, "id", serverID)
 		}
 		return ok, err
 	}
-	if graceful {
-		tryAeroPluginShutdown(serverID)
+	if graceful && ctx.Err() == nil {
+		tryAeroPluginShutdownContext(ctx, serverID)
 	}
-	if graceful && s.stdin != nil {
+	if graceful && s.stdin != nil && ctx.Err() == nil {
 		stopCmd := profile.ForSoftware(s.info.Software).StopCommand
 		if stopCmd == "" {
 			stopCmd = "stop"
@@ -1132,15 +1196,17 @@ func (m *Manager) StopServer(serverID string, graceful bool) (bool, error) {
 			if !processAlive(pid) {
 				break
 			}
-			time.Sleep(250 * time.Millisecond)
+			if !sleepContext(ctx, 250*time.Millisecond) {
+				break
+			}
 		}
 	}
 	if processAlive(pid) {
 		log.Warn("graceful stop timed out; force-killing", "serverId", serverID, "pid", pid)
 		_ = terminateProcess(pid)
-		waitProcessExit(pid, 10*time.Second)
+		waitProcessExitContext(ctx, pid, 10*time.Second)
 	} else {
-		waitProcessExit(pid, 10*time.Second)
+		waitProcessExitContext(ctx, pid, 10*time.Second)
 	}
 
 	m.mu.Lock()
@@ -1157,6 +1223,10 @@ func (m *Manager) StopServer(serverID string, graceful bool) (bool, error) {
 // tryAeroPluginShutdown asks Aero to drain + shutdown before stdin stop.
 // Failures are logged and ignored so /stop + kill still run.
 func tryAeroPluginShutdown(serverID string) {
+	tryAeroPluginShutdownContext(context.Background(), serverID)
+}
+
+func tryAeroPluginShutdownContext(ctx context.Context, serverID string) {
 	serverPath := filepath.Join(config.C.Paths.Servers, serverID)
 	cfg, err := aero.ReadSidecar(serverPath)
 	if err != nil {
@@ -1171,10 +1241,10 @@ func tryAeroPluginShutdown(serverID string) {
 		return
 	}
 	log.Info("aero plugin shutdown notified", "serverId", serverID)
-	time.Sleep(2 * time.Second)
+	sleepContext(ctx, 2*time.Second)
 }
 
-func (m *Manager) stopPID(serverID string, pid int, graceful bool) (bool, error) {
+func (m *Manager) stopPIDContext(ctx context.Context, serverID string, pid int, graceful bool) (bool, error) {
 	if pid == 0 || !processAlive(pid) {
 		m.mu.Lock()
 		delete(m.servers, serverID)
@@ -1183,22 +1253,26 @@ func (m *Manager) stopPID(serverID string, pid int, graceful bool) (bool, error)
 		m.emitStatus(StatusEvent{ServerID: serverID, Status: cloudv2.ServerStatus_SERVER_STATUS_STOPPED})
 		return true, nil
 	}
-	_ = signalStopProcess(pid)
-	timeout := 3 * time.Second
-	if graceful {
-		timeout = 30 * time.Second
-	}
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if !processAlive(pid) {
-			break
+	if ctx.Err() == nil {
+		_ = signalStopProcess(pid)
+		timeout := 3 * time.Second
+		if graceful {
+			timeout = 30 * time.Second
 		}
-		time.Sleep(250 * time.Millisecond)
+		deadline := time.Now().Add(timeout)
+		for time.Now().Before(deadline) {
+			if !processAlive(pid) {
+				break
+			}
+			if !sleepContext(ctx, 250*time.Millisecond) {
+				break
+			}
+		}
 	}
 	if processAlive(pid) {
 		_ = terminateProcess(pid)
 	}
-	waitProcessExit(pid, 10*time.Second)
+	waitProcessExitContext(ctx, pid, 10*time.Second)
 	m.mu.Lock()
 	delete(m.servers, serverID)
 	m.mu.Unlock()
@@ -1231,17 +1305,37 @@ func (m *Manager) RestartServer(serverID string) (bool, error) {
 }
 
 func (m *Manager) KillServer(serverID string) bool {
-	m.mu.RLock()
+	m.mu.Lock()
+	hadPendingRestart := m.crashTracker != nil && m.crashTracker[serverID] != nil && m.crashTracker[serverID].backoffCancel != nil
+	m.clearCrashStateLocked(serverID)
 	s, ok := m.servers[serverID]
-	m.mu.RUnlock()
 	if !ok || s.pid == 0 {
+		m.mu.Unlock()
+		if hadPendingRestart {
+			log.Info("cancelled pending crash-restart via KillServer", "serverId", serverID)
+			m.emitStatus(StatusEvent{ServerID: serverID, Status: cloudv2.ServerStatus_SERVER_STATUS_STOPPED})
+			return true
+		}
 		return false
 	}
 	pid := s.pid
-	if err := terminateProcess(pid); err != nil {
+	s.stopping = true
+	s.status = cloudv2.ServerStatus_SERVER_STATUS_STOPPING
+	m.mu.Unlock()
+
+	m.emitStatus(StatusEvent{ServerID: serverID, Status: cloudv2.ServerStatus_SERVER_STATUS_STOPPING})
+	if err := terminateProcess(pid); err != nil && processAlive(pid) {
 		return false
 	}
 	waitProcessExit(pid, 10*time.Second)
+
+	m.mu.Lock()
+	if cur, exists := m.servers[serverID]; exists && cur.pid == pid {
+		delete(m.servers, serverID)
+	}
+	m.mu.Unlock()
+	m.removeRuntimeRecord(serverID)
+	m.emitStatus(StatusEvent{ServerID: serverID, Status: cloudv2.ServerStatus_SERVER_STATUS_STOPPED})
 	return true
 }
 
@@ -1320,6 +1414,8 @@ func (m *Manager) GetHostResourceUsage() (cpuPercent float64, memoryUsedMB, disk
 }
 
 // StopAll gracefully stops every running server in parallel (profile stop command, then force-kill).
+// It honors ctx cancellation by escalating remaining processes to force-terminate and returning
+// promptly instead of blocking past the caller's deadline.
 func (m *Manager) StopAll(ctx context.Context) {
 	ids := m.GetRunningServers()
 	if len(ids) == 0 {
@@ -1329,9 +1425,11 @@ func (m *Manager) StopAll(ctx context.Context) {
 		ctx = context.Background()
 	}
 	var wg sync.WaitGroup
+	aborted := false
 	for i, id := range ids {
 		if ctx.Err() != nil {
 			log.Warn("StopAll aborted: context cancelled", "skipped", len(ids)-i)
+			aborted = true
 			break
 		}
 		wg.Add(1)
@@ -1340,7 +1438,7 @@ func (m *Manager) StopAll(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			ok, err := m.StopServer(serverID, true)
+			ok, err := m.stopServerContext(ctx, serverID, true)
 			if err != nil {
 				log.Warn("StopAll: stop failed", "serverId", serverID, "error", err)
 				return
@@ -1350,6 +1448,10 @@ func (m *Manager) StopAll(ctx context.Context) {
 			}
 		}(id)
 	}
+	if aborted {
+		m.forceTerminateRemaining()
+		return
+	}
 	done := make(chan struct{})
 	go func() {
 		wg.Wait()
@@ -1358,7 +1460,25 @@ func (m *Manager) StopAll(ctx context.Context) {
 	select {
 	case <-done:
 	case <-ctx.Done():
-		log.Warn("StopAll: context deadline reached while waiting for servers to stop")
-		<-done
+		log.Warn("StopAll: context deadline reached while waiting for servers to stop; force-terminating remaining processes")
+		m.forceTerminateRemaining()
+	}
+}
+
+func (m *Manager) forceTerminateRemaining() {
+	m.mu.Lock()
+	pids := make([]int, 0, len(m.servers))
+	for _, s := range m.servers {
+		if s.pid > 0 {
+			s.stopping = true
+			s.status = cloudv2.ServerStatus_SERVER_STATUS_STOPPING
+			pids = append(pids, s.pid)
+		}
+	}
+	m.mu.Unlock()
+	for _, pid := range pids {
+		if processAlive(pid) {
+			_ = terminateProcess(pid)
+		}
 	}
 }

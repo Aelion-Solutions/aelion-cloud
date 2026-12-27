@@ -549,8 +549,7 @@ func (m *Manager) ListCached() []CachedEntry {
 		}
 		manifest, err := m.GetManifest(entry.Name())
 		if err != nil || manifest == nil {
-			log.Info("cleaning up corrupted template directory", "templateId", entry.Name())
-			_ = os.RemoveAll(filepath.Join(templatesPath, entry.Name()))
+			log.Warn("skipping unreadable or incomplete cached template", "templateId", entry.Name(), "error", err)
 			continue
 		}
 		out = append(out, CachedEntry{TemplateID: entry.Name(), Manifest: *manifest})
