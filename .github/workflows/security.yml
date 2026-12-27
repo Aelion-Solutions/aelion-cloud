@@ -38,6 +38,7 @@ jobs:
           cache-dependency-path: |
             backend/go.sum
             daemon/go.sum
+            gen/go/go.sum
 
       - name: Run govulncheck (backend & daemon)
         continue-on-error: true
@@ -99,6 +100,7 @@ jobs:
           cache-dependency-path: |
             backend/go.sum
             daemon/go.sum
+            gen/go/go.sum
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4

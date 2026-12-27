@@ -21,7 +21,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/netutil"
@@ -30,6 +29,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 // Timing constants port STOP_WAIT_MS / STOP_POLL_MS / REPLACE_TIMEOUT_MS.

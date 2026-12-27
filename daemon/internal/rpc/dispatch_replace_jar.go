@@ -1,8 +1,8 @@
 package rpc
 
 import (
-	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/provision"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 )
 
 func handleReplaceServerJar(ev *services.ControlEvent_ReplaceServerJar, respond respondFn) {

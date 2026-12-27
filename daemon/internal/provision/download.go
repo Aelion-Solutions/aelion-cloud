@@ -21,7 +21,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/version"
 
-	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
+	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 const (

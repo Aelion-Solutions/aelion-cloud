@@ -13,8 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	services "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/services"
-	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/heartbeats"
@@ -22,6 +20,8 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 func scanNodeStruct(v any, dest []any) error {
@@ -644,4 +644,135 @@ func TestToProtoSecurityFields(t *testing.T) {
 			t.Fatalf("expected nil security fields when bundle.Security is nil, got %+v", got)
 		}
 	})
+}
+
+func TestToProtoCoversAllSecurityAndCoreFields(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	lastHeartbeat := now.Add(-15 * time.Second)
+	lastAuth := now.Add(-5 * time.Minute)
+	lockedUntil := now.Add(20 * time.Minute)
+	hwDetected := now.Add(-2 * time.Minute)
+	maint := db.PersistedNodeStatusMAINTENANCE
+	loc := "eu-west-1"
+	maxRam := int32(28672)
+	maxDisk := int64(204800)
+	maxCores := 14.0
+	memType := "DDR5"
+	memSpeed := int32(5200)
+	diskType := "nvme"
+	mac := "aa:bb:cc:dd:ee:01"
+
+	bundle := &Bundle{
+		Node: db.Node{
+			ID:            "node-full-1",
+			Name:          "edge-full",
+			Hostname:      "edge-full.example.com",
+			Status:        &maint,
+			Location:      &loc,
+			Tags:          []byte(`["eu","nvme"]`),
+			LastHeartbeat: &lastHeartbeat,
+			CreatedAt:     now.Add(-24 * time.Hour),
+			UpdatedAt:     now,
+		},
+		Resources: &db.NodeResource{
+			NodeID:                 "node-full-1",
+			TotalCpuCores:          16,
+			TotalMemoryMb:          32768,
+			TotalDiskMb:            256000,
+			AllocatedCpuCores:      6,
+			AllocatedMemoryMb:      12288,
+			AllocatedDiskMb:        65536,
+			MaxAllocatableMemoryMb: &maxRam,
+			MaxAllocatableDiskMb:   &maxDisk,
+			MaxAllocatableCpuCores: &maxCores,
+			ReservedMemoryMb:       2048,
+			ReservedDiskMb:         16384,
+			ReservedCpuCores:       2,
+			PortRangeStart:         25565,
+			PortRangeEnd:           25700,
+			ReservedPorts:          []byte(`[25565,25575]`),
+		},
+		Security: &db.NodeSecurity{
+			NodeID:       "node-full-1",
+			IsRegistered: true,
+			LastAuthAt:   &lastAuth,
+			AuthFailures: 2,
+			LockedUntil:  &lockedUntil,
+		},
+		Hardware: &db.NodeHardware{
+			NodeID:     "node-full-1",
+			DiskType:   &diskType,
+			DetectedAt: hwDetected,
+			UpdatedAt:  hwDetected,
+		},
+		Config: &db.NodeConfig{
+			ID:            "cfg-full-1",
+			NodeID:        "node-full-1",
+			Config:        []byte(`{"logLevel":"info"}`),
+			ConfigVersion: 4,
+			PushedAt:      &now,
+		},
+	}
+
+	liveHW := &types.DetectedHardware{
+		Cpu:        &types.CpuInfo{Model: "EPYC 9654", Cores: 16, Threads: 32, Speed: 3400, Architecture: "x86_64"},
+		Memory:     &types.MemoryInfo{Total: 32768, Available: 20480, Type: &memType, Speed: &memSpeed},
+		Storage:    &types.StorageInfo{Total: 256000, Available: 190000, Type: &diskType, Path: "/var/lib/aelion"},
+		System:     &types.SystemInfo{Os: "Ubuntu 24.04", Kernel: "6.8", Hostname: "edge-full", Uptime: 4200},
+		Network:    &types.NetworkInfo{Interfaces: []*types.NetworkInterface{{Name: "eth0", Ip: "198.51.100.42", Mac: &mac}}},
+		Java:       []*types.JavaInstallation{{Version: "21.0.5", Vendor: "Temurin", Path: "/usr/bin/java", IsDefault: true}},
+		DetectedAt: hwDetected.Format(time.RFC3339Nano),
+	}
+	conn := &Connection{
+		NodeID:               bundle.Node.ID,
+		ConnectedAt:          now.Add(-time.Hour),
+		LastHeartbeat:        lastHeartbeat,
+		LastHardwareSnapshot: liveHW,
+	}
+
+	got := ToProto(bundle, true, conn)
+	if got == nil {
+		t.Fatal("ToProto returned nil for populated bundle")
+	}
+
+	// Proto-descriptor completeness guard: every declared field on types.Node
+	// must be populated when a full Bundle + Connection is provided so future
+	// schema additions cannot be silently dropped by ToProto.
+	msg := got.ProtoReflect()
+	fields := msg.Descriptor().Fields()
+	if fields.Len() == 0 {
+		t.Fatal("types.Node descriptor has no fields")
+	}
+	for i := 0; i < fields.Len(); i++ {
+		fd := fields.Get(i)
+		if !msg.Has(fd) {
+			t.Errorf("ToProto omitted types.Node field %q (number %d)", fd.Name(), fd.Number())
+		}
+	}
+
+	// Explicit semantic assertions for security, connectivity, capacity, and hardware.
+	if !got.GetIsRegistered() {
+		t.Fatalf("expected IsRegistered=true, got %v", got.IsRegistered)
+	}
+	if !got.GetIsLocked() {
+		t.Fatalf("expected IsLocked=true, got %v", got.IsLocked)
+	}
+	if got.GetAuthFailures() != 2 {
+		t.Fatalf("expected AuthFailures=2, got %d", got.GetAuthFailures())
+	}
+	if !got.GetLastAuthAt().AsTime().Equal(lastAuth) {
+		t.Fatalf("expected LastAuthAt=%v, got %v", lastAuth, got.GetLastAuthAt().AsTime())
+	}
+	if !got.GetIsConnected() {
+		t.Fatalf("expected IsConnected=true, got %v", got.IsConnected)
+	}
+	if got.GetResources().GetCpu() != 16 || got.GetResources().GetMemory() != 32768 || got.GetResources().GetDisk() != 256000 {
+		t.Fatalf("unexpected Resources: %+v", got.GetResources())
+	}
+	if got.GetHardware() != liveHW {
+		t.Fatalf("expected Hardware pointer to match live snapshot")
+	}
+	if !got.GetHardwareUpdatedAt().AsTime().Equal(hwDetected) {
+		t.Fatalf("expected HardwareUpdatedAt=%v, got %v", hwDetected, got.GetHardwareUpdatedAt().AsTime())
+	}
 }

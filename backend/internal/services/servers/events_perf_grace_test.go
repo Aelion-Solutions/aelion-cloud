@@ -12,14 +12,14 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	services "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/services"
-	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/sessionregistry"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/console"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 type countingEventsDB struct {

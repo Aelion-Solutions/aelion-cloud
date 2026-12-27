@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	services "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/services"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/sessionregistry"
@@ -19,6 +18,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 )
 
 func TestCatalogHelpersAndCacheManagementAPI(t *testing.T) {

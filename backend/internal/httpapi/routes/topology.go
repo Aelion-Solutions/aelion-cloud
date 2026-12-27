@@ -8,11 +8,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	apicommon "github.com/Aelion-Solutions/aelion-cloud/backend/internal/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	topologysvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/topology"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 // relationResponse ports ServerRelationData's REST shape.

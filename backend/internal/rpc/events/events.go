@@ -9,7 +9,7 @@ import (
 	"context"
 	"time"
 
-	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 // Events receives daemon telemetry and node lifecycle notifications.

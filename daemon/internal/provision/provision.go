@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/aero"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
@@ -17,6 +16,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/profile"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/servermetadata"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/template"
+	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 const (

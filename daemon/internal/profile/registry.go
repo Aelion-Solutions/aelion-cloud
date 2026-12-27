@@ -1,6 +1,6 @@
 package profile
 
-import cloudv2 "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
+import cloudv2 "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 
 var javaDedicated = &Profile{
 	Software:      cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER,

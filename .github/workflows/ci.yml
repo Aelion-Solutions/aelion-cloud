@@ -72,6 +72,9 @@ jobs:
             code:
               - 'pkg/**/*.go'
               - 'pkg/**/go.mod'
+              - 'gen/go/**/*.go'
+              - 'gen/go/go.mod'
+              - 'gen/go/go.sum'
               - 'backend/**/*.go'
               - 'backend/go.mod'
               - 'backend/go.sum'
@@ -97,17 +100,20 @@ jobs:
               - 'spec/**'
             proto:
               - 'proto/**'
+              - 'gen/go/**'
               - 'buf.gen.yaml'
               - 'buf.yaml'
             shared:
               - 'shared/**'
             backend:
               - 'backend/**'
+              - 'gen/go/**'
               - 'pkg/updater/**'
             frontend:
               - 'frontend/**'
             daemon:
               - 'daemon/**'
+              - 'gen/go/**'
               - 'pkg/updater/**'
             shared_src:
               - 'shared/src/**'
@@ -128,6 +134,9 @@ jobs:
               - 'pkg/updater/**/*.go'
               - '!pkg/updater/**/*_test.go'
               - 'pkg/updater/go.mod'
+              - 'gen/go/**/*.go'
+              - 'gen/go/go.mod'
+              - 'gen/go/go.sum'
             backend_tests:
               - 'backend/**/*_test.go'
               - 'pkg/updater/**/*_test.go'
@@ -155,6 +164,9 @@ jobs:
               - 'pkg/updater/**/*.go'
               - '!pkg/updater/**/*_test.go'
               - 'pkg/updater/go.mod'
+              - 'gen/go/**/*.go'
+              - 'gen/go/go.mod'
+              - 'gen/go/go.sum'
             daemon_tests:
               - 'daemon/**/*_test.go'
               - 'pkg/updater/**/*_test.go'
@@ -203,6 +215,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
 
       # setup-node before corepack: runners may have no system Node/corepack.
       - name: Set up Node.js
@@ -224,6 +238,7 @@ jobs:
           cache-dependency-path: |
             backend/go.sum
             daemon/go.sum
+            gen/go/go.sum
 
       - name: Install sqlc
         # Pin matches generated headers in backend/internal/store/db/*.sql.go
@@ -244,9 +259,29 @@ jobs:
         if: needs.changes.outputs.run_proto == 'true'
         run: yarn proto:lint
 
+      - name: Check proto breaking changes
+        if: needs.changes.outputs.run_proto == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_REF" ]; then
+            git fetch --no-tags origin "$BASE_REF"
+            TARGET_REF="refs/remotes/origin/${BASE_REF}"
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            TARGET_REF="$BEFORE_SHA"
+          else
+            echo "No base revision to diff proto breaking changes against; skipping."
+            exit 0
+          fi
+          echo "Checking proto breaking changes against ${TARGET_REF}..."
+          yarn proto:breaking --against ".git#ref=${TARGET_REF},subdir=proto"
+
       - name: Verify generated files are in sync
         if: needs.changes.outputs.run_proto == 'true'
-        run: git diff --exit-code shared/src/generated/ daemon/gen/go/ backend/gen/go/ || (echo '::error::Generated proto files are out of sync. Run `yarn proto:generate` and commit the changes.' && exit 1)
+        run: git diff --exit-code proto/ shared/src/generated/ gen/go/ || (echo '::error::Generated proto files are out of sync. Run `yarn proto:generate` and commit the changes.' && exit 1)
 
       - name: Lint backend
         if: needs.changes.outputs.run_backend == 'true'
@@ -275,6 +310,10 @@ jobs:
       - name: Type-check shared
         if: needs.changes.outputs.run_shared == 'true'
         run: yarn workspace @aelion/shared typecheck
+
+      - name: Type-check shared proto module
+        if: needs.changes.outputs.run_backend == 'true' || needs.changes.outputs.run_daemon == 'true' || needs.changes.outputs.run_proto == 'true'
+        run: cd gen/go && go vet ./... && go build ./...
 
       - name: Type-check shared updater
         if: needs.changes.outputs.run_backend == 'true' || needs.changes.outputs.run_daemon == 'true'
@@ -342,6 +381,7 @@ jobs:
           cache-dependency-path: |
             backend/go.sum
             daemon/go.sum
+            gen/go/go.sum
 
       - name: Run daemon tests with coverage
         if: matrix.block == 'daemon'
@@ -431,6 +471,7 @@ jobs:
           cache-dependency-path: |
             backend/go.sum
             daemon/go.sum
+            gen/go/go.sum
 
       - name: Run all package tests on Node 22
         env:
@@ -520,6 +561,7 @@ jobs:
           cache-dependency-path: |
             backend/go.sum
             daemon/go.sum
+            gen/go/go.sum
 
       - name: Build all packages
         run: yarn build
@@ -575,6 +617,7 @@ jobs:
           cache-dependency-path: |
             backend/go.sum
             daemon/go.sum
+            gen/go/go.sum
 
       - name: Build all packages
         run: yarn build

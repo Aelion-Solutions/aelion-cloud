@@ -1,9 +1,9 @@
 package rpc
 
 import (
-	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
-	types "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
 	sftpsvc "github.com/Aelion-Solutions/aelion-cloud/daemon/internal/sftp"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 func protoJails(req *types.UpsertSftpAccountRequest) []sftpsvc.Jail {

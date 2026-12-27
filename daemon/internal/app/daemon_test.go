@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/admin"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 )
 
 func TestScheduleAfterRespectsContextCancel(t *testing.T) {

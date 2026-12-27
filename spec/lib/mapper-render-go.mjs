@@ -78,7 +78,7 @@ export function renderGoMappers(enums, repoRoot) {
 package mappers
 
 import (
-\ttypes "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
+\ttypes "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 \t"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 

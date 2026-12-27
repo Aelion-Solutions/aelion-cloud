@@ -15,14 +15,14 @@ import (
 	"strings"
 	"time"
 
-	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
-	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/provision"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/server"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/snapshot"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/template"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
+	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 func handleSyncTemplate(ev *services.ControlEvent_SyncTemplate, dc *DispatchContext, respond respondFn) {

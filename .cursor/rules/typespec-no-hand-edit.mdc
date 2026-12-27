@@ -15,8 +15,7 @@ Never create, edit, patch, or "quickly fix" these paths directly:
 - `proto/**`
 - `backend/internal/store/migrations/00001_init.sql` (baseline only - see below)
 - `shared/src/generated/**`
-- `backend/gen/**`
-- `daemon/gen/**`
+- `gen/go/**`
 - `backend/internal/generated/mappers/**`
 - `backend/internal/store/db/**` (sqlc output)
 - `shared/src/project.ts`, `backend/internal/project/project_gen.go` (from `spec/project.tsp`)

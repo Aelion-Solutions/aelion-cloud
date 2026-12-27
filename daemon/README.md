@@ -65,9 +65,9 @@ yarn typecheck        # TS workspaces + daemon go build (compile check)
 
 Run `yarn fmt:daemon` before committing Go changes. `gofmt` is idempotent once applied (including normalizing `//comment` → `// comment`); CI fails only when formatted output is not committed. Go files use LF line endings (see root `.gitattributes`).
 
-`node scripts/daemon-lint.mjs` (also wired as `yarn lint:daemon`) uses a pinned `golangci-lint` v2 via `go run` (see `daemon/.golangci.yml`); no global install or `make` required. Generated code under `daemon/gen/` is excluded from lint.
+`node scripts/daemon-lint.mjs` (also wired as `yarn lint:daemon`) uses a pinned `golangci-lint` v2 via `go run` (see `daemon/.golangci.yml`); no global install or `make` required.
 
-Proto-generated Go code lives in `daemon/gen/go/` and is produced by
+Proto-generated Go code lives in the shared `gen/go/` module and is produced by
 `yarn proto:install-plugins` (once) then `yarn proto:generate` at the
 repo root. Plugins are local (`protoc-gen-go`, `protoc-gen-connect-go`); remote
 BSR codegen is not used.
@@ -160,4 +160,3 @@ Useful when running under systemd or Docker where `daemonctl` process management
 | `cmd/aelion-daemon/` | Main daemon entrypoint |
 | `cmd/daemonctl/` | Control CLI |
 | `internal/` | Application packages |
-| `gen/go/` | Generated protobuf / Connect-RPC code |

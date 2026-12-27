@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
-	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/aero"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
+	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 func TestHandleEnsureAeroConfig_MissingServerID(t *testing.T) {

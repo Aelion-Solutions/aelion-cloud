@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	services "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/services"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 )
 
 // ControlSender pushes a ControlEvent onto a session's outbound stream.

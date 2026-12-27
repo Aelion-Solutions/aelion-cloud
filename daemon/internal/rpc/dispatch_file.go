@@ -3,8 +3,8 @@ package rpc
 import (
 	"encoding/base64"
 
-	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/file"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 )
 
 func handleListFiles(ev *services.ControlEvent_ListFiles, respond respondFn) {

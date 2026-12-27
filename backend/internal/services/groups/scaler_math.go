@@ -1,8 +1,8 @@
 package groups
 
 import (
-	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 // RolloutOnlyEvaluationPeriodSec mirrors ROLLOUT_ONLY_EVALUATION_PERIOD_SEC.

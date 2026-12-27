@@ -4,6 +4,7 @@ go 1.26.1
 
 require (
 	connectrpc.com/connect v1.20.0
+	github.com/Aelion-Solutions/aelion-cloud/gen/go v0.0.0
 	github.com/Aelion-Solutions/aelion-cloud/pkg/updater v0.0.0
 	github.com/google/uuid v1.6.0
 	github.com/joho/godotenv v1.5.1
@@ -13,7 +14,7 @@ require (
 	golang.org/x/crypto v0.55.0
 	golang.org/x/net v0.58.0
 	golang.org/x/sys v0.47.0
-	google.golang.org/protobuf v1.36.11
+	google.golang.org/protobuf v1.36.12
 	gopkg.in/yaml.v3 v3.0.1
 )
 
@@ -25,4 +26,7 @@ require (
 	gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c // indirect
 )
 
-replace github.com/Aelion-Solutions/aelion-cloud/pkg/updater => ../pkg/updater
+replace (
+	github.com/Aelion-Solutions/aelion-cloud/gen/go => ../gen/go
+	github.com/Aelion-Solutions/aelion-cloud/pkg/updater => ../pkg/updater
+)

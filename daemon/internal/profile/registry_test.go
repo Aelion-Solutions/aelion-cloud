@@ -3,8 +3,8 @@ package profile_test
 import (
 	"testing"
 
-	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/profile"
+	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 func TestForSoftware_SpigotFallsBackToJavaDedicated(t *testing.T) {

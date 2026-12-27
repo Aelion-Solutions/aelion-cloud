@@ -4,8 +4,8 @@ package rpc
 // Testable after extracting a SnapshotManager interface.
 
 import (
-	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/snapshot"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 )
 
 func handleCreateSnapshot(ev *services.ControlEvent_CreateSnapshot, respond respondFn) {

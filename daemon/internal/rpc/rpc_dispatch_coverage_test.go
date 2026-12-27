@@ -20,8 +20,6 @@ import (
 	"testing"
 	"time"
 
-	services "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/services"
-	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/daemon/gen/go/aelion/cloud/v2/types"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/aero"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
@@ -32,6 +30,8 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/server"
 	sftpsvc "github.com/Aelion-Solutions/aelion-cloud/daemon/internal/sftp"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/template"
+	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
+	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 

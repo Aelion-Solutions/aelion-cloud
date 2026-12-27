@@ -5,7 +5,7 @@ package servers
 import (
 	"sync"
 
-	types "github.com/Aelion-Solutions/aelion-cloud/backend/gen/go/aelion/cloud/v2/types"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 // StatsCache ports the lastByServerId Map behind a concurrency-safe type.

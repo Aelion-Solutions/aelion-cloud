@@ -131,7 +131,7 @@ when squashing migrations into a new baseline, then delete superseded `00002+` f
 - `proto/**`
 - `backend/internal/store/migrations/00001_init.sql` (use `yarn codegen:baseline` only when squashing)
 - `shared/src/generated/**`
-- `backend/gen/**`, `daemon/gen/**`
+- `gen/go/**`
 - `backend/internal/generated/mappers/**`
 - `backend/internal/store/db/**` (sqlc-generated Go)
 
