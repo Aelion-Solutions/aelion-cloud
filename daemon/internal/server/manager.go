@@ -1244,10 +1244,6 @@ func tryAeroPluginShutdownContext(ctx context.Context, serverID string) {
 	sleepContext(ctx, 2*time.Second)
 }
 
-func (m *Manager) stopPID(serverID string, pid int, graceful bool) (bool, error) {
-	return m.stopPIDContext(context.Background(), serverID, pid, graceful)
-}
-
 func (m *Manager) stopPIDContext(ctx context.Context, serverID string, pid int, graceful bool) (bool, error) {
 	if pid == 0 || !processAlive(pid) {
 		m.mu.Lock()
