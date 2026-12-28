@@ -227,19 +227,13 @@ export const useAuthStore = create<AuthState>()(
       // Proactively refresh the access token before it expires
       // Refresh token is stored in httpOnly cookie, sent automatically
       refreshAccessToken: async () => {
-        const { isRefreshing, refreshTokenExpiresAt, _refreshPromise } = get()
+        const { isRefreshing, _refreshPromise } = get()
 
         // Join the in-flight refresh instead of spuriously failing
         if (isRefreshing && _refreshPromise) return _refreshPromise
 
-        // Don't refresh if refresh token has expired (based on stored expiry time)
-        if (refreshTokenExpiresAt && Date.now() > refreshTokenExpiresAt) {
-          console.log('Refresh token expired, logging out')
-          set({ refreshDeferred: false })
-          void get().logout()
-          return false
-        }
-
+        // Always ask the panel: another tab may have renewed the session, so the
+        // expiry stored in this one can be out of date.
         const attemptRefresh = async (): Promise<RefreshOutcome> => {
           try {
             const csrfToken = await getCsrfToken()
@@ -254,12 +248,17 @@ export const useAuthStore = create<AuthState>()(
             }))
 
             if (response.ok) {
-              const data = await parseAuthResponse<{ accessToken: string; expiresAt?: string }>(response)
-              const { accessToken, expiresAt } = data
+              const data = await parseAuthResponse<{
+                accessToken: string
+                expiresAt?: string
+                refreshExpiresAt?: string
+              }>(response)
+              const { accessToken, expiresAt, refreshExpiresAt } = data
 
               set({
                 accessToken,
                 accessTokenExpiresAt: parseExpiresAt(expiresAt),
+                refreshTokenExpiresAt: parseExpiresAt(refreshExpiresAt) ?? get().refreshTokenExpiresAt,
               })
 
               // Schedule next refresh
@@ -275,8 +274,8 @@ export const useAuthStore = create<AuthState>()(
             // Refresh failed - token might be revoked
             console.log('Token refresh failed:', response.status)
 
-            if (response.status === 401) {
-              // Token is invalid, log out
+            if (response.status === 401 || response.status === 400) {
+              // Token is invalid, or the cookie is gone (400), log out
               void get().logout()
             }
 

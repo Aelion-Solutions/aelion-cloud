@@ -12261,10 +12261,13 @@ components:
       required:
         - accessToken
         - expiresAt
+        - refreshExpiresAt
       properties:
         accessToken:
           type: string
         expiresAt:
+          type: string
+        refreshExpiresAt:
           type: string
     RegistrationTokenData:
       type: object

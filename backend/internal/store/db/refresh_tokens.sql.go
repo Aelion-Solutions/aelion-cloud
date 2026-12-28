@@ -163,9 +163,11 @@ func (q *Queries) RevokeAllUserTokens(ctx context.Context, userID string) error 
 }
 
 const revokeRefreshTokenByToken = `-- name: RevokeRefreshTokenByToken :execrows
-UPDATE refresh_tokens SET is_revoked = true WHERE token = $1
+UPDATE refresh_tokens SET is_revoked = true
+WHERE family_id = (SELECT t.family_id FROM refresh_tokens t WHERE t.token = $1)
 `
 
+// Renewals replace the row, so end the whole family and not just this token.
 func (q *Queries) RevokeRefreshTokenByToken(ctx context.Context, token string) (int64, error) {
 	result, err := q.db.Exec(ctx, revokeRefreshTokenByToken, token)
 	if err != nil {
@@ -175,7 +177,8 @@ func (q *Queries) RevokeRefreshTokenByToken(ctx context.Context, token string) (
 }
 
 const revokeSessionByIDAndUser = `-- name: RevokeSessionByIDAndUser :execrows
-UPDATE refresh_tokens SET is_revoked = true WHERE id = $1 AND user_id = $2
+UPDATE refresh_tokens SET is_revoked = true
+WHERE family_id = (SELECT t.family_id FROM refresh_tokens t WHERE t.id = $1 AND t.user_id = $2)
 `
 
 type RevokeSessionByIDAndUserParams struct {
@@ -183,6 +186,7 @@ type RevokeSessionByIDAndUserParams struct {
 	UserID string
 }
 
+// The listed ID is out of date once the session was renewed, hence the family.
 func (q *Queries) RevokeSessionByIDAndUser(ctx context.Context, arg RevokeSessionByIDAndUserParams) (int64, error) {
 	result, err := q.db.Exec(ctx, revokeSessionByIDAndUser, arg.ID, arg.UserID)
 	if err != nil {

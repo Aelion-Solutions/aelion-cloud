@@ -247,8 +247,9 @@ func (d *Deps) RegisterAuth(r chi.Router) {
 					lifetime = d.Auth.AccessTokenLifetime
 				}
 				respond.Success(w, map[string]any{
-					"accessToken": result.AccessToken,
-					"expiresAt":   common.ISO(time.Now().Add(lifetime)),
+					"accessToken":      result.AccessToken,
+					"expiresAt":        common.ISO(time.Now().Add(lifetime)),
+					"refreshExpiresAt": common.ISO(result.RefreshTokenExpiry),
 				})
 			})
 

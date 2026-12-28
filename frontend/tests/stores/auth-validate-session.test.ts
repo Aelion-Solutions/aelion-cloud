@@ -161,6 +161,14 @@ describe('auth store validateSession', () => {
       expect(useAuthStore.getState().accessToken).toBeNull()
     })
 
+    it('logs out when the refresh cookie is gone', async () => {
+      refreshResponses = [() => new Response(null, { status: 400 })]
+      const useAuthStore = await primeAuthenticatedState()
+
+      expect(await useAuthStore.getState().refreshAccessToken()).toBe(false)
+      expect(useAuthStore.getState().isAuthenticated).toBe(false)
+    })
+
     it('stops after three attempts and keeps the session', async () => {
       const useAuthStore = await primeAuthenticatedState()
 

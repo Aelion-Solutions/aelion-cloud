@@ -20216,13 +20216,17 @@
         "type": "object",
         "required": [
           "accessToken",
-          "expiresAt"
+          "expiresAt",
+          "refreshExpiresAt"
         ],
         "properties": {
           "accessToken": {
             "type": "string"
           },
           "expiresAt": {
+            "type": "string"
+          },
+          "refreshExpiresAt": {
             "type": "string"
           }
         }
