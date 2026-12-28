@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -100,6 +101,9 @@ func (s *Service) ListModuleOptions(ctx context.Context) []ModuleOption {
 	approved := s.approvedModuleVersions(ctx)
 	out := []ModuleOption{}
 	add := func(o ModuleOption, checkKey string) {
+		for i, sw := range o.Softwares {
+			o.Softwares[i] = strings.ToLower(sw)
+		}
 		sort.Strings(o.Softwares)
 		o.ApprovedVersion = approved[o.ID]
 		if rec, ok := s.GetUpdateCheckRecord(checkKey); ok {

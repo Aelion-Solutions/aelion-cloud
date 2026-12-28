@@ -31,6 +31,7 @@ import { CreateGroupDialog } from '@/components/dialogs/create-group-dialog'
 import { EditGroupDialog } from '@/components/dialogs/edit-group-dialog'
 import { DeleteGroupDialog } from '@/components/dialogs/delete-group-dialog'
 import { GroupAccessDialog } from '@/components/dialogs/group-access-dialog'
+import { GroupModulesDialog } from '@/components/dialogs/group-modules-dialog'
 import { TemplateRolloutDialog } from '@/components/dialogs/template-rollout-dialog'
 import { CapacityDrainDialog } from '@/components/dialogs/capacity-drain-dialog'
 import { RefreshButton } from '@/components/refresh-button'
@@ -63,6 +64,7 @@ export default function GroupsPage() {
   const [rolloutGroup, setRolloutGroup] = useState<GroupListItem | null>(null)
   const [rolloutMode, setRolloutMode] = useState<'gradual' | 'full' | null>(null)
   const [drainGroup, setDrainGroup] = useState<GroupListItem | null>(null)
+  const [modulesGroup, setModulesGroup] = useState<GroupListItem | null>(null)
   const [accessGroup, setAccessGroup] = useState<GroupListItem | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
 
@@ -529,6 +531,7 @@ export default function GroupsPage() {
                 isResetHealCircuitPending: resetHealCircuitMutation.isPending,
                 actions: {
                   onAccess: setAccessGroup,
+                  onModules: setModulesGroup,
                   onEdit: setEditGroup,
                   onDelete: setDeleteGroup,
                   onViewServers: (group) => router.push(`/servers?groupId=${group.id}`),
@@ -559,6 +562,7 @@ export default function GroupsPage() {
                     isResetHealCircuitPending: resetHealCircuitMutation.isPending,
                     actions: {
                       onAccess: () => setAccessGroup(group),
+                      onModules: () => setModulesGroup(group),
                       onEdit: () => setEditGroup(group),
                       onDelete: () => setDeleteGroup(group),
                       onViewServers: () => router.push(`/servers?groupId=${group.id}`),
@@ -624,6 +628,14 @@ export default function GroupsPage() {
           }
         }}
       />
+      {modulesGroup ? (
+        <GroupModulesDialog
+          groupId={modulesGroup.id}
+          groupName={modulesGroup.name}
+          open={!!modulesGroup}
+          onOpenChange={(open) => !open && setModulesGroup(null)}
+        />
+      ) : null}
       <GroupAccessDialog
         groupId={accessGroup?.id ?? null}
         groupName={accessGroup?.name ?? ''}

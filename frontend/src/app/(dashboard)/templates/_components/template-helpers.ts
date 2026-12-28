@@ -18,6 +18,7 @@ interface SyncSummary {
 export interface TemplateItemActions {
   onEdit: (template: EditableTemplate) => void
   onManageFiles: (template: EditableTemplate) => void
+  onModules: (template: EditableTemplate) => void
   onSync: (templateId: string) => void
   onOpenSyncStatus: (template: EditableTemplate) => void
   onCheckDrift: (template: EditableTemplate) => void

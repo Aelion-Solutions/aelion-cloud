@@ -89,6 +89,7 @@ import ServerDetailLoading from './loading'
 import { ServerContextRail, type ServerContextRailProxyInfo } from './_components/server-context-rail'
 import { SnapshotsTab } from './_components/snapshots-tab'
 import { MetricsTab } from './_components/metrics-tab'
+import { ModulesTab } from './_components/modules-tab'
 import { ActivityTab } from './_components/activity-tab'
 import { AccessTab } from './_components/access-tab'
 import { ConsoleTab } from './_components/console-tab'
@@ -307,6 +308,7 @@ const SERVER_DETAIL_TABS = [
   'files',
   'config',
   'metrics',
+  'modules',
   'proxy',
   'backups',
   'activity',
@@ -321,6 +323,7 @@ const TAB_LABEL_KEYS: Record<ServerDetailTabId, MessageKey> = {
   files: 'serverDetail.tab.files',
   config: 'serverDetail.tab.config',
   metrics: 'serverDetail.tab.metrics',
+  modules: 'serverDetail.tab.modules',
   proxy: 'serverDetail.tab.proxy',
   backups: 'serverDetail.tab.backups',
   activity: 'serverDetail.tab.activity',
@@ -1089,6 +1092,12 @@ function ServerDetailContent() {
                 liveStats ?? (server.liveStats ? liveStatsToPoint(server.liveStats) : null)
               }
             />
+          </div>
+        )}
+
+        {activeTab === 'modules' && (
+          <div role="tabpanel">
+            <ModulesTab serverId={serverId} />
           </div>
         )}
 

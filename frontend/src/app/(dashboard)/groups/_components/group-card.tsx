@@ -21,6 +21,7 @@ import {
   Clock,
   Pause,
   Play,
+  Puzzle,
   Activity,
   CloudUpload,
   Users,
@@ -74,6 +75,7 @@ const MENU_DANGER_CLASS =
 
 export interface GroupCardActions {
   onAccess: () => void
+  onModules: () => void
   onEdit: () => void
   onDelete: () => void
   onViewServers: () => void
@@ -119,6 +121,7 @@ export function GroupCard({ group, options }: GroupCardProps) {
     isResetHealCircuitPending = false,
     actions: {
       onAccess,
+      onModules,
       onEdit,
       onDelete,
       onViewServers,
@@ -217,6 +220,10 @@ export function GroupCard({ group, options }: GroupCardProps) {
                 <DropdownMenuPrimitive.Item className={MENU_ITEM_CLASS} onSelect={onAccess}>
                   <Users size={14} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
                   <span>Members</span>
+                </DropdownMenuPrimitive.Item>
+                <DropdownMenuPrimitive.Item className={MENU_ITEM_CLASS} onSelect={onModules}>
+                  <Puzzle size={14} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
+                  <span>Modules</span>
                 </DropdownMenuPrimitive.Item>
                 <DropdownMenuPrimitive.Item
                   className={MENU_ITEM_CLASS}
