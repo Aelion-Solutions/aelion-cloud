@@ -13,15 +13,15 @@
   "commitMessagePrefix": "chore(deps):",
   "commitMessageAction": "update",
   "prConcurrentLimit": 5,
+  "lockFileMaintenance": {
+    "enabled": true
+  },
   "packageRules": [
     {
-      "matchManagers": [
-        "github-actions"
+      "matchUpdateTypes": [
+        "lockFileMaintenance"
       ],
-      "matchPackageNames": [
-        "aquasecurity/trivy-action"
-      ],
-      "overrideDatasource": "github-releases"
+      "prPriority": 10
     },
     {
       "groupName": "GitHub Actions",
