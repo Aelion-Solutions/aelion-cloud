@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	ephemeralPurgeGrace   = nodes.HeartbeatInterval * nodes.MaxMissedHeartbeats
+	ephemeralPurgeGrace   = nodes.ReconnectGrace
 	ephemeralPurgeTimeout = 60 * time.Second
 )
 

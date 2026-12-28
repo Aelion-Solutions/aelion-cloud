@@ -349,13 +349,25 @@ func requestIP(r *http.Request) string {
 
 // Pre-configured limiters mirroring the TS exports.
 
+// authKey and refreshKey keep their own namespaces: API() runs before
+// authentication, so it counts every request under the bare client IP. Sharing
+// that key would let ordinary page loads use up the login and refresh limits,
+// and would shorten the login window to the API one.
+func (l *Limiter) authKey(r *http.Request) string {
+	return "auth:ip:" + l.clientIP(r)
+}
+
+func (l *Limiter) refreshKey(r *http.Request) string {
+	return "refresh:ip:" + l.clientIP(r)
+}
+
 // Auth: 30 attempts / 15 minutes, keyed by IP.
 func (l *Limiter) Auth() func(http.Handler) http.Handler {
 	return l.Handler(Config{
 		WindowMS:    15 * 60 * 1000,
 		MaxRequests: 30,
 		Message:     "Too many login attempts, please try again in 15 minutes",
-		KeyFunc:     l.clientIP,
+		KeyFunc:     l.authKey,
 	})
 }
 
@@ -365,7 +377,7 @@ func (l *Limiter) Refresh() func(http.Handler) http.Handler {
 		WindowMS:    60 * 1000,
 		MaxRequests: 10,
 		Message:     "Too many refresh attempts, please try again later",
-		KeyFunc:     l.clientIP,
+		KeyFunc:     l.refreshKey,
 	})
 }
 

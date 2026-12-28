@@ -612,7 +612,8 @@ async function shouldStopOnStreamAuthError(error: unknown, signal: AbortSignal):
   if (error.code === Code.Unauthenticated) {
     if (signal.aborted) return true
     const refreshed = await useAuthStore.getState().refreshAccessToken()
-    return !refreshed
+    // Keep reconnecting while the panel is only holding back the refresh
+    return !refreshed && !useAuthStore.getState().refreshDeferred
   }
   return false
 }
