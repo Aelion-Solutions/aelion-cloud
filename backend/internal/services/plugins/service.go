@@ -148,6 +148,8 @@ func probesForPackage(id PackageID) []struct{ software, version string } {
 		return []struct{ software, version string }{
 			{"SPIGOT", "1.8.8"}, {"PAPER", "1.16.5"}, {"PAPER", "1.20.4"}, {"PAPER", "1.21.4"}, {"PAPER", "26.4.1"},
 		}
+	case PackageParty:
+		return []struct{ software, version string }{{"VELOCITY", "4.4.1"}}
 	default:
 		return nil
 	}
@@ -169,8 +171,7 @@ func (s *Service) PrefetchPackage(ctx context.Context, packageID string, onProgr
 	if repo, err := s.resolveRepo(ctx, *pkg); err == nil && repo != "" {
 		s.invalidateReleaseCachePrefix("gh:" + normalizeGithubRepo(repo) + ":")
 	}
-	if pkg.ID == PackageAero || pkg.ID == PackageSigns {
-		probes := probesForPackage(pkg.ID)
+	if probes := probesForPackage(pkg.ID); len(probes) > 0 {
 		seen := map[string]struct{}{}
 		for i, probe := range probes {
 			artifact, svcErr := s.ResolveCachedArtifact(ctx, string(pkg.ID), probe.software, probe.version)
@@ -779,6 +780,9 @@ func (s *Service) InstallJarOnDaemon(ctx context.Context, serverID string, packa
 	if s.managedByModuleList(ctx, serverID, string(packageID)) {
 		return false, "", "", errManagedByList
 	}
+	if pkg := GetPackage(string(packageID)); pkg != nil && pkg.ModuleOnly {
+		return false, "", "", errModuleOnly
+	}
 	artifact, svcErr := s.ResolveCachedArtifact(ctx, string(packageID), string(server.Software), server.Version)
 	if svcErr != nil {
 		return false, "", "", svcErr
@@ -803,7 +807,7 @@ func (s *Service) InstallAllOnDaemon(ctx context.Context, serverID string) *comm
 		return pkgs[i].ID < pkgs[j].ID
 	})
 	for _, pkg := range pkgs {
-		if listed != nil && pkg.ID != PackageAero {
+		if pkg.ModuleOnly || (listed != nil && pkg.ID != PackageAero) {
 			continue
 		}
 		if hasTarget && pkg.ID != PackageAero && pkg.Role != "required" {

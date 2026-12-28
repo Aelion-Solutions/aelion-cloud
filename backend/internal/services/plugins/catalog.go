@@ -6,6 +6,7 @@ type PackageID string
 const (
 	PackageAero  PackageID = "aero"
 	PackageNPCs  PackageID = "npcs"
+	PackageParty PackageID = "party"
 	PackageSigns PackageID = "signs"
 )
 
@@ -30,6 +31,8 @@ type Package struct {
 	SoftwareArtifacts map[string]ArtifactKind
 	AssetPrefixes     map[ArtifactKind]string
 	Compat            *CompatMeta
+	// ModuleOnly packages are loaded by Aero and never go into the plugins folder.
+	ModuleOnly bool
 }
 
 // CompatMeta describes compat YAML location.
@@ -60,6 +63,14 @@ var catalog = map[PackageID]Package{
 		SoftwareArtifacts: map[string]ArtifactKind{"PAPER": "paper", "SPIGOT": "paper"},
 		AssetPrefixes:     map[ArtifactKind]string{ArtifactPaper: "aelion-npcs-"},
 	},
+	PackageParty: {
+		ID: "party", DisplayName: "Aelion Party",
+		Description: "Parties for Velocity networks: players invite friends and join games together. Loaded by Aero, so add it to the module list of the proxy.",
+		Role:        "optional", Availability: "available", DefaultGithubRepo: "Aelion-Solutions/aelion-cloud-plugins",
+		SoftwareArtifacts: map[string]ArtifactKind{"VELOCITY": "velocity"},
+		AssetPrefixes:     map[ArtifactKind]string{ArtifactVelocity: "aelion-party-"},
+		ModuleOnly:        true,
+	},
 	PackageSigns: {
 		ID: "signs", DisplayName: "Aelion Signs",
 		Description: "Server/group join and status signs via Aero fleet bridge (version bands 1.8–26.x).",
@@ -74,6 +85,7 @@ var jarCleanupPrefix = map[PackageID]string{
 	PackageAero:  "aero-",
 	PackageSigns: "aelion-signs-",
 	PackageNPCs:  "aelion-npcs-",
+	PackageParty: "aelion-party-",
 }
 
 // ListPackages returns all catalog packages.

@@ -116,6 +116,17 @@ export default function PluginsPage() {
                 </DocsTableCell>
               </DocsTableRow>
               <DocsTableRow>
+                <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">Aelion Party</DocsTableCell>
+                <DocsTableCell>
+                  <Tag tone="neutral">Optional</Tag>
+                </DocsTableCell>
+                <DocsTableCell>
+                  Parties for Velocity networks: players invite friends and join games together. It is loaded by
+                  Aelion Aero, so it only runs on proxies that have it in their module list.
+                  Source: <code className="font-mono text-[var(--ae-text-primary)]">Aelion-Solutions/aelion-cloud-plugins</code>.
+                </DocsTableCell>
+              </DocsTableRow>
+              <DocsTableRow>
                 <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">Aelion NPCs</DocsTableCell>
                 <DocsTableCell>
                   <Tag tone="neutral">Planned</Tag>

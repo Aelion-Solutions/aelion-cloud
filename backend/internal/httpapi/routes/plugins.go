@@ -39,8 +39,9 @@ func (d *Deps) RegisterPlugins(r chi.Router) {
 				row := map[string]any{
 					"id": pkg.ID, "displayName": pkg.DisplayName, "description": pkg.Description,
 					"role": pkg.Role, "availability": pkg.Availability, "defaultGithubRepo": pkg.DefaultGithubRepo,
-					"softwares": keys(pkg.SoftwareArtifacts),
-					"scope":     svc.GetPackageScope(r.Context(), pkg.ID),
+					"softwares":  keys(pkg.SoftwareArtifacts),
+					"moduleOnly": pkg.ModuleOnly,
+					"scope":      svc.GetPackageScope(r.Context(), pkg.ID),
 				}
 				artifacts := make([]map[string]string, 0)
 				for kind, prefix := range pkg.AssetPrefixes {

@@ -363,7 +363,7 @@ func (s *Service) syncBuiltinPackageToGroup(ctx context.Context, pkgID PackageID
 	}
 	var lastErr string
 	for _, srvID := range serverIDs {
-		if _, _, _, svcErr := s.InstallJarOnDaemon(ctx, srvID, pkgID); svcErr != nil && svcErr != errManagedByList {
+		if _, _, _, svcErr := s.InstallJarOnDaemon(ctx, srvID, pkgID); svcErr != nil && svcErr != errManagedByList && svcErr != errModuleOnly {
 			lastErr = svcErr.Message
 		}
 	}
@@ -591,6 +591,8 @@ func (s *Service) buildExpectedPluginMatchers(ctx context.Context) []expectedPlu
 			names = []string{"aelionsigns", "aelion-signs"}
 		case PackageNPCs:
 			names = []string{"aelionnpcs", "aelion-npcs"}
+		case PackageParty:
+			names = []string{"aelion-party"}
 		}
 		matchers = append(matchers, expectedPluginMatcher{
 			prefixes:        prefixes,

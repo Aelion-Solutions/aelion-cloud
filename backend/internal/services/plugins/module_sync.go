@@ -41,6 +41,7 @@ const (
 var (
 	errModulesUnsupported = errors.New("AEmon on this node is too old for module lists")
 	errModuleTimeout      = errors.New("not ready in time, it goes on in the background for the next start")
+	errModuleOnly         = common.Err("Aero loads this module, add it to the module list of the server", "CONFLICT")
 	errManagedByList      = common.Err("The module list of this server decides about this plugin", "CONFLICT")
 	cleanupPrefixRE       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{3,63}$`)
 )
@@ -154,7 +155,7 @@ func (p *modulePlan) cleanupPrefixes(keep []string) []string {
 		}
 	}
 	for _, pkg := range optionalPackages() {
-		if _, stays := kept[string(pkg.ID)]; !stays {
+		if _, stays := kept[string(pkg.ID)]; !stays && !pkg.ModuleOnly {
 			add(JarCleanupPrefix(pkg.ID))
 		}
 	}
@@ -314,7 +315,7 @@ func (s *Service) planModules(ctx context.Context, jarTime time.Duration, row db
 
 func optionalPackages() []Package {
 	out := []Package{}
-	for _, id := range []PackageID{PackageNPCs, PackageSigns} {
+	for _, id := range []PackageID{PackageNPCs, PackageParty, PackageSigns} {
 		if pkg := catalog[id]; pkg.Availability == pluginAvailabilityAvailable {
 			out = append(out, pkg)
 		}
