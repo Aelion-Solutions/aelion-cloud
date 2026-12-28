@@ -162,9 +162,10 @@ func (p *modulePlan) cleanupPrefixes(keep []string) []string {
 }
 
 // SyncBeforeStart sends the module list to the node, which applies it when the
-// server starts. A server without a list only costs one query.
+// server starts. A server without a list only costs one query. The start goes ahead
+// even if the caller hangs up, so the sync has to finish too.
 func (s *Service) SyncBeforeStart(ctx context.Context, serverID string) error {
-	_, err := s.syncModules(ctx, serverID, moduleStartTimeout)
+	_, err := s.syncModules(context.WithoutCancel(ctx), serverID, moduleStartTimeout)
 	return err
 }
 

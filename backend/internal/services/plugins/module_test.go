@@ -73,6 +73,9 @@ func (d *moduleStubDB) QueryRow(ctx context.Context, sql string, args ...any) pg
 	defer d.mu.Unlock()
 	row, ok := d.sources[args[0].(string)]
 	return scopeStubRow{scan: func(dest ...any) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if !ok {
 			return pgx.ErrNoRows
 		}
@@ -370,6 +373,20 @@ func TestSyncDeliversModuleOnce(t *testing.T) {
 	// The first use approved the newest release for everyone.
 	if v := env.svc.approvedModuleVersions(context.Background())["signs"]; v != "1.0.0" {
 		t.Fatalf("approved = %q", v)
+	}
+}
+
+func TestSyncFinishesAfterCallerHangsUp(t *testing.T) {
+	env := newModuleEnv(t)
+	env.signs(t, "1.0.0", signsModule("1.0.0"))
+	env.server("s1", db.GetServerModuleSourcesRow{Modules: []byte(`[{"id":"signs"}]`)})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := env.svc.SyncBeforeStart(ctx, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if f := env.node.lastSet(t).GetFiles(); len(f) != 1 || f[0].GetVersion() != "1.0.0" {
+		t.Fatalf("files = %v", f)
 	}
 }
 
