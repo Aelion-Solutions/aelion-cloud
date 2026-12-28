@@ -35,7 +35,7 @@ This project is a big scope for one person, and using AI to help with writing he
 All code is manually reviewed and tested by me to ensure quality and correctness.
 I try to keep the codebase clean and maintainable from AI garbage/artifacts/hallucinations, and I welcome contributions that fix mistakes I overlooked.
 
-Active development happens on branch **`devel`**. Pull requests and Dependabot updates target `devel`. When changes are tested by me, `devel` gets merged into **`master`** (RC line). Stable releases are cut from `master` only.
+Active development happens on branch **`devel`**. Pull requests and Renovate updates target `devel`. When changes are tested by me, `devel` gets merged into **`master`** (RC line). Stable releases are cut from `master` only.
 Nightlies publish from `devel`, RCs from `master`.
 
 ## Web UI
