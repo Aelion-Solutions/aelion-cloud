@@ -29,7 +29,7 @@ import {
 
 export const metadata: Metadata = {
   title: 'Exposing to the Internet - Aelion Cloud',
-  description: 'Reverse proxy, HTTP/2 h2c, Connect-RPC streaming timeouts, native TLS, and Cloudflare Tunnel setup',
+  description: 'Reverse proxy, HTTP/2 h2c, Connect-RPC streaming timeouts, native TLS, Cloudflare Tunnel, and VPN setup for nodes behind CGNAT',
 }
 
 const PORT_MATRIX = [
@@ -58,7 +58,7 @@ export default function ExposeToInternetPage() {
           <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Exposing to the Internet</h1>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          Terminate TLS and forward HTTP/2 Connect-RPC streams cleanly using Caddy, Nginx, native panel TLS, or Cloudflare Tunnel.
+          Terminate TLS and forward HTTP/2 Connect-RPC streams cleanly using Caddy, Nginx, native panel TLS, or Cloudflare Tunnel, or keep the panel private behind a VPN.
         </p>
       </div>
 
@@ -240,7 +240,7 @@ AELION_PUBLIC_URL=https://panel.example.com`}
               <Shield strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
               <DocsCardTitle>Option 4: Cloudflare Tunnel</DocsCardTitle>
             </div>
-            <DocsCardDescription>Outbound-only HTTPS exposure behind NAT/CGNAT</DocsCardDescription>
+            <DocsCardDescription>Dashboard access behind NAT/CGNAT, not for nodes</DocsCardDescription>
           </DocsCardHeader>
           <DocsCardContent className="space-y-3 text-sm text-[var(--ae-text-secondary)]">
             <p>
@@ -254,29 +254,85 @@ cloudflared tunnel route dns aelion-panel panel.example.com
 cloudflared tunnel run --protocol http2 aelion-panel`}
             />
             <p className="text-xs text-[var(--ae-text-muted)]">
-              Cloudflare Tunnel proxies HTTP/HTTPS only; Minecraft player ports (25565+) still require direct TCP reachability on node hosts.
+              Connect nodes over a VPN instead (Option 5). Cloudflare does not support gRPC on public tunnel hostnames, and node
+              sessions use the same kind of HTTP/2 stream. Minecraft ports (25565+) do not go through the tunnel either.
             </p>
           </DocsCardContent>
         </DocsCard>
       </div>
 
       {/* Option 5: Private Network / VPN */}
-      <DocsCard>
+      <DocsCard id="vpn" className="scroll-mt-24">
         <DocsCardHeader>
           <div className="flex items-center gap-2">
             <Shield strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" aria-hidden="true" />
-            <DocsCardTitle>Option 5: Private Network or VPN (No Public Panel Exposure)</DocsCardTitle>
+            <DocsCardTitle>Option 5: Private Network or VPN</DocsCardTitle>
           </div>
-          <DocsCardDescription>Keep the dashboard and /rpc reachable only over WireGuard, Tailscale, or a private LAN</DocsCardDescription>
+          <DocsCardDescription>No public panel, and the way to connect remote nodes when the panel is behind CGNAT</DocsCardDescription>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-3 text-sm text-[var(--ae-text-secondary)]">
+        <DocsCardContent className="space-y-4 text-sm text-[var(--ae-text-secondary)]">
           <p>
-            If only a small operator team manages your fleet, you do not need to expose the panel to the public internet at all.
-            Bind or firewall ports 80/443 to your WireGuard, Tailscale, or private management VLAN interface while keeping game ports (25565+) public on Minecraft proxy nodes.
+            Nodes always dial the panel, never the other way round. A node at another provider therefore only needs a VPN
+            address where it can reach the panel, and the panel can stay at home without a public IPv4. Player traffic never
+            passes through the panel.
           </p>
+          <p>The steps below use Tailscale. Any VPN that connects both machines works the same way.</p>
+          <ol className="list-decimal space-y-1.5 pl-5">
+            <li>
+              Install Tailscale on the panel host and on every node, then enable MagicDNS and HTTPS certificates for your tailnet.
+              Names of machines with a certificate appear in public certificate logs.
+            </li>
+            <li>
+              Set up Caddy as in Option 1, but use the panel&apos;s Tailscale name as the site address. Caddy 2.5 or newer gets the
+              certificate from Tailscale. If Caddy runs as its own user, set <code className="text-[var(--ae-text-primary)]">TS_PERMIT_CERT_UID=caddy</code> in{' '}
+              <code className="text-[var(--ae-text-primary)]">/etc/default/tailscaled</code> and restart Tailscale.
+            </li>
+            <li>
+              Use that address as the public panel URL in the setup wizard or under Admin &rarr; Settings, and set{' '}
+              <code className="text-[var(--ae-text-primary)]">TRUST_PROXY=true</code> in{' '}
+              <code className="text-[var(--ae-text-primary)]">/etc/aelion/panel.env</code>.
+            </li>
+            <li>
+              Create the node in the panel. Under <strong className="text-[var(--ae-text-primary)]">Hostname / IP</strong>, enter its
+              Tailscale IPv4 address if proxies on other nodes need to reach its servers. Do not enter a plain IPv6 address.
+            </li>
+            <li>Register the node with the Tailscale address of the panel:</li>
+          </ol>
+          <DocsCode
+            lang="bash"
+            code={`sudo /opt/aelion/bin/daemonctl register \\
+  --token "<REGISTRATION_TOKEN>" \\
+  --panel-url "https://panel.your-tailnet.ts.net"
+
+# On the node: check whether the connection is direct or relayed
+tailscale ping panel`}
+          />
+          <DocsAlert tone="warn">
+            <AlertTriangle strokeWidth={1.5} aria-hidden="true" />
+            <DocsAlertTitle>Use HTTPS on Tailscale addresses</DocsAlertTitle>
+            <DocsAlertDescription>
+              The panel only allows sign-in over plain HTTP on localhost and private addresses (10.x, 172.16-31.x, 192.168.x).
+              Tailscale&apos;s 100.x addresses are not in that list.
+            </DocsAlertDescription>
+          </DocsAlert>
           <ul className="list-disc space-y-1.5 pl-5">
-            <li>Connect both operator browsers and remote daemons over the VPN mesh (TLS recommended, or <code className="text-[var(--ae-text-primary)]">DAEMON_RPC_ALLOW_CLEARTEXT=true</code> strictly inside an encrypted VPN).</li>
-            <li>Keep host firewalls restrictive (default-deny inbound on the management interface) and still require TOTP 2FA on administrator accounts.</li>
+            <li>
+              <strong className="text-[var(--ae-text-primary)]">Keep lag low:</strong> run a proxy and its game servers in the same
+              location. Automatic placement does not consider location, so exclude the nodes at other locations in the group.
+            </li>
+            <li>
+              <strong className="text-[var(--ae-text-primary)]">Avoid relays:</strong> allow inbound UDP 41641 on nodes with a public
+              IP. Without a direct connection, Tailscale sends the traffic through a slower relay.
+            </li>
+            <li>
+              <strong className="text-[var(--ae-text-primary)]">Close the backend ports:</strong> traffic between a proxy and its game
+              servers is not encrypted. Between locations, allow those ports only on the VPN interface. Players only need the proxy port.
+            </li>
+            <li>
+              <strong className="text-[var(--ae-text-primary)]">Other VPNs:</strong> NetBird can be self-hosted. With plain WireGuard
+              and a panel behind CGNAT, the node needs the public endpoint and the panel host has to open the tunnel
+              (<code className="text-[var(--ae-text-primary)]">PersistentKeepalive = 25</code>).
+            </li>
           </ul>
         </DocsCardContent>
       </DocsCard>

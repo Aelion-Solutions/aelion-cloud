@@ -130,13 +130,13 @@ export default function NetworkingPage() {
               <p>
                 When <code className="text-[var(--ae-text-primary)]">AELION_ENV=production</code> and no TLS cert or reverse proxy is present,
                 startup fails closed unless <code className="text-[var(--ae-text-primary)]">DAEMON_RPC_ALLOW_CLEARTEXT=true</code> is explicitly set.
-                Use cleartext h2c only inside WireGuard/Tailscale/private VLANs or loopback container links.
+                Use cleartext h2c only inside a VPN, a private VLAN, or loopback container links. Browser sign-in over HTTP also needs a private address, which Tailscale&apos;s 100.x range is not.
               </p>
             </div>
           </div>
 
           <p>
-            For complete Caddyfile, Nginx <code className="text-[var(--ae-text-primary)]">grpc_pass</code> streaming timeout, and Cloudflare Tunnel configs, see{' '}
+            For complete Caddyfile, Nginx <code className="text-[var(--ae-text-primary)]">grpc_pass</code> streaming timeout, Cloudflare Tunnel, and VPN (CGNAT) configs, see{' '}
             <Link
               href="/docs/deployment/expose"
               className="inline-flex items-center gap-1 text-[var(--ae-text-primary)] underline underline-offset-2"

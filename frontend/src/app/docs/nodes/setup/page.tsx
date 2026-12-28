@@ -17,6 +17,7 @@ import {
 } from '@/components/docs'
 import { Tag } from '@/ui'
 import { Metadata } from 'next'
+import Link from 'next/link'
 import {
   AlertCircle,
   KeyRound,
@@ -59,7 +60,8 @@ export default function NodeSetupPage() {
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-[var(--ae-text-secondary)]">
             <li>Linux (systemd, x86_64 or arm64) or Windows host with reachable IP or FQDN for player traffic.</li>
             <li>Java 17 or Java 21/25 installed on the host (Eclipse Temurin recommended; bundled in the official daemon Docker image).</li>
-            <li>Outbound TCP access from the node to the panel origin (<code className="text-[var(--ae-text-primary)]">https://panel.example.com</code> over port 443, or private network HTTP port).</li>
+            <li>Outbound TCP access from the node to the panel origin (<code className="text-[var(--ae-text-primary)]">https://panel.example.com</code> over port 443, or private network HTTP port). If the panel is behind CGNAT, connect both over a{' '}
+              <Link href="/docs/deployment/expose#vpn" className="text-[var(--ae-text-primary)] underline underline-offset-2">VPN</Link>.</li>
             <li>Inbound TCP ports open for Minecraft game servers (<code className="text-[var(--ae-text-primary)]">25565+</code>) and optional SFTP (<code className="text-[var(--ae-text-primary)]">2222</code>).</li>
           </ul>
         </DocsCardContent>
