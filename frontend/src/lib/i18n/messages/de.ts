@@ -468,6 +468,7 @@ export const deMessages: MessageCatalog = {
   'account.tab.security': 'Sicherheit',
   'account.tab.apiKeys': 'API-Schlüssel',
   'account.tab.sftp': 'SFTP',
+  'account.tab.notifications': 'Benachrichtigungen',
   'account.profile.title': 'Profilinformationen',
   'account.profile.description': 'Kontodaten und Profilbild aktualisieren',
   'account.profile.uploadAvatar': 'Avatar hochladen',

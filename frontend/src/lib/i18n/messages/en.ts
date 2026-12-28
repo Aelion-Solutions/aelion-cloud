@@ -466,6 +466,7 @@ export const enMessages = {
   'account.tab.security': 'Security',
   'account.tab.apiKeys': 'API keys',
   'account.tab.sftp': 'SFTP',
+  'account.tab.notifications': 'Notifications',
   'account.profile.title': 'Profile information',
   'account.profile.description': 'Update your account details and profile picture',
   'account.profile.uploadAvatar': 'Upload avatar',

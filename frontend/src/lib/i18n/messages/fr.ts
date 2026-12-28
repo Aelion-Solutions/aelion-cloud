@@ -468,6 +468,7 @@ export const frMessages: MessageCatalog = {
   'account.tab.security': 'Sécurité',
   'account.tab.apiKeys': 'Clés API',
   'account.tab.sftp': 'SFTP',
+  'account.tab.notifications': 'Notifications',
   'account.profile.title': 'Informations du profil',
   'account.profile.description': 'Mettez à jour vos coordonnées et votre photo de profil',
   'account.profile.uploadAvatar': 'Téléverser un avatar',

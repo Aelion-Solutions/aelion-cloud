@@ -1,9 +1,15 @@
 'use client'
 
+import { useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { JobStatus } from '@aelion/shared'
 import type { JobData } from '@aelion/shared'
 import { usePanelSubscription, type PanelJobUpdate } from '@/lib/rpc'
+import {
+  classifyJobStatusNotification,
+  emitBrowserNotification,
+  formatJobStatusNotification,
+} from '@/lib/browser-notifications'
 import {
   canReadAllJobs,
   canReadJobs,
@@ -17,11 +23,14 @@ import {
 } from '@/lib/jobs-panel-cache'
 import { useAuthStore } from '@/stores/auth'
 
+const MAX_TRACKED_JOBS = 500
+
 export function useJobsPanelSync(enabled = true): void {
   const queryClient = useQueryClient()
   const user = useAuthStore((state) => state.user)
   const showAllJobs = canReadAllJobs(user)
   const canSyncJobs = canReadJobs(user)
+  const jobStatusRef = useRef<Map<string, JobStatus>>(new Map())
 
   usePanelSubscription(
     {
@@ -38,6 +47,25 @@ export function useJobsPanelSync(enabled = true): void {
       onJobUpdated: (job) => {
         if (!user?.id) return
         if (!showAllJobs && job.createdBy !== user.id) return
+
+        const status = normalizeJobStatus(job.status)
+        const cachedJob = queryClient.getQueryData<JobData | undefined>(['job', job.id])
+        const cachedRecent = queryClient
+          .getQueryData<PanelJobUpdate[]>(recentJobsQueryKey(showAllJobs, user.id))
+          ?.find((item) => item.id === job.id)
+        const prevStatus =
+          jobStatusRef.current.get(job.id)
+          ?? (cachedJob?.status !== undefined ? normalizeJobStatus(cachedJob.status) : undefined)
+          ?? (cachedRecent?.status !== undefined ? normalizeJobStatus(cachedRecent.status) : undefined)
+
+        if (!jobStatusRef.current.has(job.id) && jobStatusRef.current.size >= MAX_TRACKED_JOBS) {
+          const oldestKey = jobStatusRef.current.keys().next().value
+          if (oldestKey !== undefined) {
+            jobStatusRef.current.delete(oldestKey)
+          }
+        }
+        jobStatusRef.current.delete(job.id)
+        jobStatusRef.current.set(job.id, status)
 
         queryClient.setQueryData<JobData | undefined>(['job', job.id], (current) =>
           panelJobToJobData(job, current),
@@ -57,7 +85,21 @@ export function useJobsPanelSync(enabled = true): void {
           (current) => patchJobsListCache(current, job),
         )
 
-        const status = normalizeJobStatus(job.status)
+        const eventKey = classifyJobStatusNotification(prevStatus, status)
+        if (eventKey) {
+          const href =
+            job.resourceType === 'server' && job.resourceId
+              ? `/servers/${encodeURIComponent(job.resourceId)}`
+              : job.resourceType === 'node' && job.resourceId
+                ? `/nodes/${encodeURIComponent(job.resourceId)}`
+                : '/dashboard'
+          emitBrowserNotification(eventKey, {
+            ...formatJobStatusNotification({ ...job, status }),
+            tag: `aelion-job-${job.id}`,
+            href,
+          })
+        }
+
         if (
           status === JobStatus.COMPLETED
           || status === JobStatus.FAILED

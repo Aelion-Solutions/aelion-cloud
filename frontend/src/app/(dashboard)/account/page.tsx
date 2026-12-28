@@ -10,7 +10,7 @@ import { formatError } from '@/lib/format-error'
 import { useT, type MessageKey } from '@/lib/i18n'
 import type { PermissionCategory } from '@/components/permission-checklist'
 import { PageBand, Sightline } from '@/ui'
-import { User, Key, Shield, FolderOpen } from 'lucide-react'
+import { User, Key, Shield, FolderOpen, Bell } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { TwoFactorSetupDialog } from '@/components/two-factor-setup-dialog'
@@ -19,11 +19,12 @@ import {
   SecurityTab,
   ApiKeysTab,
   SftpTab,
+  NotificationsTab,
   type Session,
   type ApiKey,
 } from './_components'
 
-const ACCOUNT_TABS = ['profile', 'security', 'api-keys', 'sftp'] as const
+const ACCOUNT_TABS = ['profile', 'security', 'api-keys', 'sftp', 'notifications'] as const
 
 const TAB_ITEMS: ReadonlyArray<{
   id: (typeof ACCOUNT_TABS)[number]
@@ -34,6 +35,7 @@ const TAB_ITEMS: ReadonlyArray<{
   { id: 'security', labelKey: 'account.tab.security', icon: Shield },
   { id: 'api-keys', labelKey: 'account.tab.apiKeys', icon: Key },
   { id: 'sftp', labelKey: 'account.tab.sftp', icon: FolderOpen },
+  { id: 'notifications', labelKey: 'account.tab.notifications', icon: Bell },
 ] as const
 
 function AccountSettingsContent() {
@@ -471,6 +473,8 @@ function AccountSettingsContent() {
         ) : null}
 
         {activeTab === 'sftp' ? <SftpTab /> : null}
+
+        {activeTab === 'notifications' ? <NotificationsTab /> : null}
       </div>
 
       {/* Two-Factor Authentication Setup Dialog (single mount) */}
