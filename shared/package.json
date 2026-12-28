@@ -1,6 +1,6 @@
 {
   "name": "@aelion/shared",
-  "version": "0.8.0-nightly.1",
+  "version": "0.8.0-nightly.2",
   "author": "Variiuz (https://github.com/Variiuz)",
   "description": "Shared types and utilities for Aelion Cloud",
   "main": "./dist/index.js",

@@ -2,7 +2,7 @@
   "openapi": "3.0.0",
   "info": {
     "title": "Aelion Cloud REST API",
-    "version": "0.8.0-nightly.1",
+    "version": "0.8.0-nightly.2",
     "contact": {
       "name": "Aelion Cloud",
       "url": "https://github.com/Aelion-Solutions/aelion-cloud"
