@@ -44,6 +44,8 @@ type r1r2StubDB struct {
 	groupStatusHistory    []db.GroupStatus
 	scalingUpdateCount    int
 	templateDeployUpdates [][]byte
+	nodeHeartbeats        map[string]time.Time
+	nodeLookupErr         error
 }
 
 func (d *r1r2StubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
@@ -226,6 +228,18 @@ func (d *r1r2StubDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Ro
 			return roRow{scan: func(...any) error { return pgx.ErrNoRows }}
 		}
 		return roRow{scan: func(dest ...any) error { return scanGroupStruct(tpl, dest) }}
+	case strings.Contains(sql, "GetNodeByID"):
+		at, ok := d.nodeHeartbeats[arg0]
+		if d.nodeLookupErr != nil || !ok {
+			err := d.nodeLookupErr
+			if err == nil {
+				err = pgx.ErrNoRows
+			}
+			return roRow{scan: func(...any) error { return err }}
+		}
+		return roRow{scan: func(dest ...any) error {
+			return scanGroupStruct(db.Node{ID: arg0, LastHeartbeat: &at}, dest)
+		}}
 	case strings.Contains(sql, "IsNodeRecentlyActive"):
 		return roRow{scan: func(dest ...any) error { *dest[0].(*bool) = false; return nil }}
 	case strings.Contains(sql, "SumServerResourcesForNode"):

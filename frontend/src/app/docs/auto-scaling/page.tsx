@@ -251,6 +251,11 @@ export default function AutoScalingPage() {
             at a time.
           </p>
           <p>
+            Instances on nodes connected to another replica count toward the group, but only the replica
+            that holds a node&apos;s connection can stop them. When another replica takes over the
+            autoscaler, nodes get 90 seconds to reconnect before their instances are replaced.
+          </p>
+          <p>
             You can inspect which replica currently holds each leader lock under{' '}
             <strong className="font-medium text-[var(--ae-text-primary)]">
               Administration → Cluster → Overview

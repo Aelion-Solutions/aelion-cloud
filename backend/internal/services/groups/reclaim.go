@@ -27,22 +27,37 @@ func countReclaimableStaleMembers(rows []db.ListGroupServersForScalerRow, runtim
 	return count
 }
 
-// membersAwaitingNode returns RUNNING members on an offline node that is still
-// inside its reconnect grace. The game servers normally keep running while the
-// node is away, so they count as capacity until the grace is over.
-func (s *Service) membersAwaitingNode(rows []db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap) []db.ListGroupServersForScalerRow {
-	var out []db.ListGroupServersForScalerRow
+// membersOnOfflineNodes splits the RUNNING members whose node has no session on
+// this panel but whose game servers normally keep running. Both count as capacity.
+//
+//   - awaitingNode: the node is inside its reconnect grace.
+//   - onPeerPanel: the node is connected to another panel replica, so the member
+//     serves players but cannot be controlled from here.
+func (s *Service) membersOnOfflineNodes(ctx context.Context, rows []db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap) (awaitingNode, onPeerPanel []db.ListGroupServersForScalerRow, err error) {
 	if s.nodes == nil {
-		return out
+		return nil, nil, nil
 	}
+	peerNodes := map[string]bool{}
 	for _, srv := range rows {
-		if srv.Status == db.ServerStatusRUNNING &&
-			!runtimeMap.RuntimeFor(srv.NodeID).NodeConnected &&
-			s.nodes.InReconnectGrace(srv.NodeID) {
-			out = append(out, srv)
+		if srv.Status != db.ServerStatusRUNNING || srv.NodeID == "" || runtimeMap.RuntimeFor(srv.NodeID).NodeConnected {
+			continue
+		}
+		if s.nodes.InReconnectGrace(srv.NodeID) {
+			awaitingNode = append(awaitingNode, srv)
+			continue
+		}
+		peer, checked := peerNodes[srv.NodeID]
+		if !checked {
+			if peer, err = s.nodes.IsOnPeerPanel(ctx, srv.NodeID); err != nil {
+				return nil, nil, err
+			}
+			peerNodes[srv.NodeID] = peer
+		}
+		if peer {
+			onPeerPanel = append(onPeerPanel, srv)
 		}
 	}
-	return out
+	return awaitingNode, onPeerPanel, nil
 }
 
 func filterGroupManagedMembers(rows []db.ListGroupServersForScalerRow) []db.ListGroupServersForScalerRow {

@@ -6,6 +6,7 @@ package nodes
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -73,9 +74,11 @@ type Manager struct {
 	mu          sync.Mutex
 	connections map[string]*Connection
 	loopWG      sync.WaitGroup
-	// startedAt and disconnectedAt feed InReconnectGrace.
-	startedAt      time.Time
+	// graceStart (panel start or takeover) and disconnectedAt feed InReconnectGrace.
+	graceStart     time.Time
 	disconnectedAt map[string]time.Time
+	// sessionEndedAt tells a heartbeat stored by this panel from a peer's.
+	sessionEndedAt map[string]time.Time
 	now            func() time.Time
 
 	registry sessionregistry.Registry
@@ -96,8 +99,9 @@ func NewManager(registry sessionregistry.Registry, q *db.Queries, ev events.Even
 	}
 	return &Manager{
 		connections:    make(map[string]*Connection),
-		startedAt:      time.Now(),
+		graceStart:     time.Now(),
 		disconnectedAt: make(map[string]time.Time),
+		sessionEndedAt: make(map[string]time.Time),
 		now:            time.Now,
 		registry:       registry,
 		q:              q,
@@ -184,14 +188,8 @@ func (m *Manager) RegisterNode(nodeID string) {
 
 	m.log.Info(fmt.Sprintf("Node %s connected", nodeID), "source", "node", "nodeId", nodeID, "rearmed", existing != nil)
 
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := m.q.UpdateNodeLastHeartbeat(ctx, db.UpdateNodeLastHeartbeatParams{ID: nodeID, LastHeartbeat: &now}); err != nil {
-			m.log.Error("Failed to update node heartbeat", "nodeId", nodeID, "error", err)
-		}
-	}()
-
+	// last_heartbeat is only written for real heartbeats: other panels take a
+	// recent one as proof that the node is alive.
 	m.events.OnNodeConnected(nodeID)
 }
 
@@ -255,6 +253,7 @@ func (m *Manager) UnregisterNode(nodeID string, generation *uint64) bool {
 		return false
 	}
 	delete(m.connections, nodeID)
+	m.sessionEndedAt[nodeID] = m.now()
 	// Only a session that sent a heartbeat restarts the grace, so a node that
 	// keeps connecting and dying cannot extend it forever.
 	if conn != nil && conn.HeartbeatCount > 0 {
@@ -354,16 +353,18 @@ func (m *Manager) IsNodeConnected(nodeID string) bool {
 	return m.registry.IsConnected(nodeID)
 }
 
-// SetStartedAt overrides the start of the startup reconnect grace (primarily for tests).
-func (m *Manager) SetStartedAt(t time.Time) {
+// StartReconnectGrace gives every offline node a new grace beginning at t. It
+// is used when this panel takes over from another one, whose nodes still have
+// to reconnect here.
+func (m *Manager) StartReconnectGrace(t time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.startedAt = t
+	m.graceStart = t
 }
 
 // InReconnectGrace reports whether nodeID is connected or may still come back:
-// it disconnected, or the panel started, less than ReconnectGrace ago. Sessions
-// live in memory, so right after a panel start every node looks offline.
+// it disconnected, or the panel started or took over, less than ReconnectGrace
+// ago. Sessions live in memory, so right after a start every node looks offline.
 func (m *Manager) InReconnectGrace(nodeID string) bool {
 	if nodeID == "" {
 		return false
@@ -374,11 +375,31 @@ func (m *Manager) InReconnectGrace(nodeID string) bool {
 	if connected || m.connections[nodeID] != nil {
 		return true
 	}
-	goneSince := m.startedAt
-	if at, ok := m.disconnectedAt[nodeID]; ok {
+	goneSince := m.graceStart
+	if at := m.disconnectedAt[nodeID]; at.After(goneSince) {
 		goneSince = at
 	}
 	return m.now().Sub(goneSince) < ReconnectGrace
+}
+
+// IsOnPeerPanel reports whether nodeID, which has no session here, is connected
+// to another panel replica: its last stored heartbeat is recent and newer than
+// anything this panel can have stored for it.
+func (m *Manager) IsOnPeerPanel(ctx context.Context, nodeID string) (bool, error) {
+	node, err := m.q.GetNodeByID(ctx, nodeID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if node.LastHeartbeat == nil {
+		return false, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.now().Sub(*node.LastHeartbeat) < ReconnectGrace &&
+		node.LastHeartbeat.After(m.sessionEndedAt[nodeID]), nil
 }
 
 // clusterHeartbeatLivenessWindow matches the disconnect grace window so a node
