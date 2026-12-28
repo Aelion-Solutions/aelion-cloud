@@ -20,7 +20,30 @@ export function tagConsoleMessages(
   }))
 }
 
-export function replaceServerConsoleHistory(
+/**
+ * Splits a replayed history (the latest lines only) into the lines on screen
+ * that stay and the replayed lines that are new. Matches by content because
+ * live lines carry the daemon's time and replayed ones the panel's.
+ */
+export function mergeConsoleHistory<T extends ConsoleMessage>(
+  shown: readonly T[],
+  history: readonly ConsoleMessage[],
+): { kept: T[]; added: ConsoleMessage[] } {
+  for (let overlap = Math.min(shown.length, history.length); overlap > 0; overlap -= 1) {
+    const offset = shown.length - overlap
+    let index = 0
+    while (index < overlap && shown[offset + index]!.content === history[index]!.content) index += 1
+    if (index === overlap) return { kept: [...shown], added: history.slice(overlap) }
+  }
+  const start = history[0]?.timestamp
+  return {
+    kept: start ? shown.filter((message) => message.timestamp < start) : [],
+    added: [...history],
+  }
+}
+
+/** Applies a server's replayed history without repeating or reordering lines on screen. */
+export function applyServerConsoleHistory(
   messages: TaggedConsoleMessage[],
   serverId: string,
   serverName: string,
@@ -28,7 +51,11 @@ export function replaceServerConsoleHistory(
   startSeq: number,
 ): TaggedConsoleMessage[] {
   const others = messages.filter((message) => message.serverId !== serverId)
-  return [...others, ...tagConsoleMessages(serverId, serverName, history, startSeq)]
+  const { kept, added } = mergeConsoleHistory(
+    messages.filter((message) => message.serverId === serverId),
+    history,
+  )
+  return [...others, ...kept, ...tagConsoleMessages(serverId, serverName, added, startSeq)]
     .sort((a, b) => a.seq - b.seq)
 }
 

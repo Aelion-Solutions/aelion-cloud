@@ -186,6 +186,9 @@ export function useDashboardPanelSync(enabled = true): void {
     { enabled, includeJobs: false },
     {
       onConnect: () => {
+        // Changes may have been missed while disconnected; compare with refetched data instead.
+        serverStatusRef.current.clear()
+        nodeStatusRef.current.clear()
         invalidateDashboardEntityQueries(queryClient)
       },
       onServerCreated: (server) => {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 	"github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services/cloudv2connect"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 type streamRevokeDB struct {
@@ -36,6 +38,7 @@ type streamRevokeDB struct {
 	hasConsole   bool
 	hasLogs      bool
 	hasServerACL bool
+	revokedID    string
 	keyHash      string
 }
 
@@ -52,7 +55,7 @@ func (d *streamRevokeDB) Query(_ context.Context, sql string, _ ...any) (pgx.Row
 	return &panelRows{}, nil
 }
 
-func (d *streamRevokeDB) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
+func (d *streamRevokeDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 
@@ -94,7 +97,7 @@ func (d *streamRevokeDB) QueryRow(_ context.Context, sql string, _ ...any) pgx.R
 		srv := db.Server{ID: "srv-1", Name: "Lobby", NodeID: "n1"}
 		return panelRow{scan: func(dest ...any) error { return scanPanelStruct(srv, dest) }}
 	case bytes.Contains([]byte(sql), []byte("GetServerAccessContext")):
-		if !d.hasServerACL {
+		if !d.hasServerACL || slices.Contains(args, any(d.revokedID)) {
 			return panelRow{scan: func(...any) error { return pgx.ErrNoRows }}
 		}
 		row := db.GetServerAccessContextRow{ServerOwnerID: &owner}
@@ -238,6 +241,49 @@ func TestLongLivedStreamsTerminateOnRevocationAndACLRemoval(t *testing.T) {
 		}
 		if !bytes.Contains(rec.Body.Bytes(), []byte("permission_denied")) {
 			t.Fatalf("expected permission_denied end-stream frame, got %q", rec.Body.String())
+		}
+	})
+
+	t.Run("OpenConsole drops only the server whose ACL is removed", func(t *testing.T) {
+		svc, ic, stub, _ := newStreamRevokeTestHarness(t)
+		mux := http.NewServeMux()
+		path, handler := cloudv2connect.NewPanelServiceHandler(svc, connect.WithInterceptors(ic))
+		mux.Handle(path, handler)
+		srv := httptest.NewServer(mux)
+		defer srv.Close()
+
+		tok, err := auth.SignAccessToken("stream-revocation-test-secret-32!", auth.Claims{
+			UserID: "u-stream", Username: "op", Role: "operator", RoleID: "r-op",
+		}, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		req := connect.NewRequest(&types.ConsoleOpenRequest{ServerIds: []string{"srv-1", "srv-2"}})
+		req.Header().Set("Authorization", "Bearer "+tok)
+		stream, err := cloudv2connect.NewPanelServiceClient(srv.Client(), srv.URL).OpenConsole(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = stream.Close() }()
+		for range 2 {
+			if !stream.Receive() || stream.Msg().GetHistory() == nil {
+				t.Fatalf("expected history, got %v err=%v", stream.Msg(), stream.Err())
+			}
+		}
+
+		stub.mu.Lock()
+		stub.revokedID = "srv-1"
+		stub.mu.Unlock()
+		if !stream.Receive() || stream.Msg().GetServerId() != "srv-1" || stream.Msg().GetError() == nil {
+			t.Fatalf("expected error event for srv-1, got %v err=%v", stream.Msg(), stream.Err())
+		}
+		for _, id := range []string{"srv-1", "srv-2"} {
+			svc.bus.PublishConsole(id, &types.ConsoleEvent{Event: &types.ConsoleEvent_Line{Line: &types.ConsoleLine{ServerId: id}}})
+		}
+		if !stream.Receive() || stream.Msg().GetLine().GetServerId() != "srv-2" {
+			t.Fatalf("expected only the srv-2 line, got %v err=%v", stream.Msg(), stream.Err())
 		}
 	})
 

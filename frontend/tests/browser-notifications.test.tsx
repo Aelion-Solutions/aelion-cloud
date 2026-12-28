@@ -440,6 +440,13 @@ describe('panel sync browser notification wiring', () => {
     expect(instances[0]?.title).toBe('Server crashed')
     expect(instances[0]?.options?.tag).toBe('aelion-server-srv-1')
 
+    // Restart missed while the stream was closed: the refetched list decides -> alert again
+    handlers.onConnect?.()
+    queryClient.setQueryData(['servers'], [{ id: 'srv-1', name: 'Lobby-1', status: ServerStatus.RUNNING }])
+    handlers.onServerStatus?.({ serverId: 'srv-1', status: ServerStatus.CRASHED })
+    expect(instances).toHaveLength(2)
+    instances.pop()
+
     // Cached online node disconnects -> alert
     handlers.onNodeDisconnected?.('node-1')
     expect(instances).toHaveLength(2)

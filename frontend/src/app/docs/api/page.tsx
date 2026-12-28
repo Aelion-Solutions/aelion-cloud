@@ -255,7 +255,7 @@ export default function APIReferencePage() {
           <div className="grid gap-3 md:grid-cols-2">
             {[
               ['Subscribe', 'Stream live server status, resource stats, jobs, and node events.'],
-              ['OpenConsole', 'Stream real-time console output and buffered history for a server.'],
+              ['OpenConsole', 'Stream real-time console output and buffered history for one or more servers.'],
               ['SendConsoleCommand', 'Send a command line to a running Minecraft server.'],
               ['SubscribeLogs', 'Stream live panel system logs for authorized admins.'],
             ].map(([name, desc]) => (

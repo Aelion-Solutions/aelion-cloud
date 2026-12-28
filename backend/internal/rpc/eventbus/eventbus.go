@@ -123,27 +123,32 @@ func (b *Bus) PublishJobToUser(userID string, event *services.PanelEvent) {
 	}
 }
 
-// SubscribeConsole registers a console-line listener scoped to one server
-// (ports subscribeConsole).
-func (b *Bus) SubscribeConsole(serverID string) (<-chan *types.ConsoleEvent, func()) {
-	ch := make(chan *types.ConsoleEvent, SubscriberBufferSize)
+// SubscribeConsole registers a console-line listener scoped to the given
+// servers (ports subscribeConsole). All of them share one channel whose buffer
+// grows with the number of servers.
+func (b *Bus) SubscribeConsole(serverIDs ...string) (<-chan *types.ConsoleEvent, func()) {
+	ch := make(chan *types.ConsoleEvent, SubscriberBufferSize*max(1, len(serverIDs)))
 	b.mu.Lock()
 	id := b.nextID
 	b.nextID++
-	subs := b.consoleSubs[serverID]
-	if subs == nil {
-		subs = make(map[uint64]chan *types.ConsoleEvent)
-		b.consoleSubs[serverID] = subs
+	for _, serverID := range serverIDs {
+		subs := b.consoleSubs[serverID]
+		if subs == nil {
+			subs = make(map[uint64]chan *types.ConsoleEvent)
+			b.consoleSubs[serverID] = subs
+		}
+		subs[id] = ch
 	}
-	subs[id] = ch
 	b.mu.Unlock()
 
 	return ch, func() {
 		b.mu.Lock()
-		if subs := b.consoleSubs[serverID]; subs != nil {
-			delete(subs, id)
-			if len(subs) == 0 {
-				delete(b.consoleSubs, serverID)
+		for _, serverID := range serverIDs {
+			if subs := b.consoleSubs[serverID]; subs != nil {
+				delete(subs, id)
+				if len(subs) == 0 {
+					delete(b.consoleSubs, serverID)
+				}
 			}
 		}
 		b.mu.Unlock()

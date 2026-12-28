@@ -2,6 +2,7 @@ package panelservice
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -145,6 +146,7 @@ func TestPanelServiceHandlersAndStreams(t *testing.T) {
 		},
 		servers: map[string]db.Server{
 			"srv-1": {ID: "srv-1", Name: "Lobby", NodeID: "n1"},
+			"srv-2": {ID: "srv-2", Name: "Survival", NodeID: "n1"},
 		},
 		logs: []db.ConsoleLog{
 			{ID: 1, ServerID: "srv-1", Type: "STDOUT", Content: "Server started", Timestamp: time.Now().UTC()},
@@ -292,6 +294,50 @@ func TestPanelServiceHandlersAndStreams(t *testing.T) {
 	}
 	forbCancel()
 	_ = forbStream.Close()
+
+	// One stream carries several consoles: a missing server only yields its own
+	// error event, and lines of servers outside the request stay out.
+	multiCtx, multiCancel := context.WithTimeout(context.Background(), streamTimeout)
+	defer multiCancel()
+	multiReq := connect.NewRequest(&types.ConsoleOpenRequest{ServerId: "srv-1", ServerIds: []string{"missing", "srv-1", "srv-2"}})
+	multiReq.Header().Set("Authorization", "Bearer "+adminTok)
+	multiStream, err := client.OpenConsole(multiCtx, multiReq)
+	if err != nil {
+		t.Fatalf("OpenConsole multi open: %v", err)
+	}
+	if !multiStream.Receive() || multiStream.Msg().GetServerId() != "missing" || multiStream.Msg().GetError().GetCode() != "FORBIDDEN" {
+		t.Fatalf("expected error event for the missing server, got %v err=%v", multiStream.Msg(), multiStream.Err())
+	}
+	for _, want := range []string{"srv-1", "srv-2"} {
+		if !multiStream.Receive() || multiStream.Msg().GetServerId() != want || multiStream.Msg().GetHistory() == nil {
+			t.Fatalf("expected history of %s, got %v err=%v", want, multiStream.Msg(), multiStream.Err())
+		}
+	}
+	for _, id := range []string{"missing", "srv-3", "srv-2", "srv-1"} {
+		bus.PublishConsole(id, &types.ConsoleEvent{Event: &types.ConsoleEvent_Line{Line: &types.ConsoleLine{ServerId: id, Content: "from " + id}}})
+	}
+	for _, want := range []string{"from srv-2", "from srv-1"} {
+		if !multiStream.Receive() || multiStream.Msg().GetLine().GetContent() != want {
+			t.Fatalf("expected line %q, got %v err=%v", want, multiStream.Msg(), multiStream.Err())
+		}
+	}
+	multiCancel()
+	_ = multiStream.Close()
+
+	tooMany := &types.ConsoleOpenRequest{}
+	for i := range maxConsolesPerStream + 1 {
+		tooMany.ServerIds = append(tooMany.ServerIds, fmt.Sprintf("srv-%d", i))
+	}
+	tooManyReq := connect.NewRequest(tooMany)
+	tooManyReq.Header().Set("Authorization", "Bearer "+adminTok)
+	tooManyStream, err := client.OpenConsole(context.Background(), tooManyReq)
+	if err != nil {
+		t.Fatalf("OpenConsole too many open: %v", err)
+	}
+	if tooManyStream.Receive() || connect.CodeOf(tooManyStream.Err()) != connect.CodeInvalidArgument {
+		t.Fatalf("too many consoles: code = %v", connect.CodeOf(tooManyStream.Err()))
+	}
+	_ = tooManyStream.Close()
 
 	// 3) SubscribeLogs: permission denied for u-nolog, filtered live delivery for admin
 	denyLogCtx, denyLogCancel := context.WithTimeout(context.Background(), streamTimeout)

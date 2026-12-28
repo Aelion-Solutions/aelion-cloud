@@ -23,6 +23,7 @@ import { formatError } from '@/lib/format-error'
 import { formatMemoryMiB, formatMemoryRatio } from '@/lib/format-memory'
 import { useT, type MessageKey, type TranslateFn } from '@/lib/i18n'
 import { getIdempotencyKey } from '@/lib/idempotency'
+import { mergeConsoleHistory } from '@/lib/multi-console'
 import { resolveDynamicRouteParam } from '@/lib/route-param'
 import {
   useConsoleStream,
@@ -424,6 +425,10 @@ function ServerDetailContent() {
     setLiveStats((prev) => preferNewerLiveStats(prev, point))
   }, [server?.liveStats, serverId])
 
+  useEffect(() => {
+    setConsoleMessages([])
+  }, [serverId])
+
   const consoleStream = useConsoleStream(
     serverId,
     {
@@ -437,7 +442,10 @@ function ServerDetailContent() {
       },
       onHistory: (messages) => {
         setConsoleError(null)
-        setConsoleMessages(messages.slice(-500))
+        setConsoleMessages((prev) => {
+          const { kept, added } = mergeConsoleHistory(prev, messages)
+          return [...kept, ...added].slice(-500)
+        })
       },
       onError: (streamErr) => {
         const detail =

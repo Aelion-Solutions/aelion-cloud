@@ -16,7 +16,7 @@ import {
   appendTaggedConsoleLine,
   filterFocusedConsoleMessages,
   parseMultiConsoleIds,
-  replaceServerConsoleHistory,
+  applyServerConsoleHistory,
   type TaggedConsoleMessage,
 } from '@/lib/multi-console'
 import {
@@ -434,7 +434,7 @@ export function MultiConsoleContent() {
       const startSeq = seqRef.current
       seqRef.current += lines.length
       setMessages((prev) =>
-        replaceServerConsoleHistory(prev, serverId, serverName, lines, startSeq),
+        applyServerConsoleHistory(prev, serverId, serverName, lines, startSeq),
       )
       setStreamStates((prev) => ({ ...prev, [serverId]: 'live' }))
     },
