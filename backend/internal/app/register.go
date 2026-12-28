@@ -172,6 +172,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 
 	provisioner := servers.NewDaemonProvisioner(st.Queries, nodeManager, aeroSvc, proxyModeSvc)
 	serversSvc := servers.NewService(st, nodeManager, settingsSvc, provisioner, aeroSvc, publisher)
+	serversSvc.SetTopologySyncer(topologySvc)
 	serversAccess := servers.NewAccessService(st, rolesSvc)
 	sftpSvc.SetAccess(serversAccess)
 	resyncSftp := func(ctx context.Context, nodeID string) { sftpSvc.SyncNode(ctx, nodeID) }
