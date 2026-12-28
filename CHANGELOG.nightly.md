@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.0-nightly.3](https://github.com/Aelion-Solutions/aelion-cloud/compare/v0.8.0-nightly.2...v0.8.0-nightly.3) (2026-12-28)
+
+
+### Features
+
+* **frontend:** add browser desktop notifications for panel events ([#153](https://github.com/Aelion-Solutions/aelion-cloud/issues/153)) ([fc49434](https://github.com/Aelion-Solutions/aelion-cloud/commit/fc49434bc90cf16c9858b67fc35906cd8d110868))
+
+
+### Bug Fixes
+
+* **backend,frontend:** register pgx enum arrays, fix user validation, rbac, and editor cleanup ([#163](https://github.com/Aelion-Solutions/aelion-cloud/issues/163)) ([419ef4a](https://github.com/Aelion-Solutions/aelion-cloud/commit/419ef4ac700a4d56d8a23f270075b08c2c51a0fa))
+* **daemon:** limit group image cache size and age ([#168](https://github.com/Aelion-Solutions/aelion-cloud/issues/168)) ([e93e17c](https://github.com/Aelion-Solutions/aelion-cloud/commit/e93e17c548a1b1566bd832f7a4320aaf8a47df88))
+* **frontend:** replace slash-trim regex with linear scan in file-browser utils ([#164](https://github.com/Aelion-Solutions/aelion-cloud/issues/164)) ([b73081e](https://github.com/Aelion-Solutions/aelion-cloud/commit/b73081ee95488f65a8c0fbd607ab570e87135a8a))
+
 ## [0.8.0-nightly.2](https://github.com/Aelion-Solutions/aelion-cloud/compare/v0.8.0-nightly.1...v0.8.0-nightly.2) (2026-12-28)
 
 
