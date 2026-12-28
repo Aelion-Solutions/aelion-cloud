@@ -132,6 +132,7 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 	}
 
 	r.Route("/groups", func(r chi.Router) {
+		d.registerGroupModules(r)
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.read")).Get("/", func(w http.ResponseWriter, r *http.Request) {
 			pq, ok := parseOptionalPagination(r.URL.Query())
 			if !ok {

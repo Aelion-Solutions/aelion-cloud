@@ -63,7 +63,7 @@ func (s *pluginStubDB) QueryRow(_ context.Context, sql string, args ...any) pgx.
 			return nil
 		}}
 	}
-	if strings.Contains(sql, "FROM servers") {
+	if strings.Contains(sql, "FROM servers") && !strings.Contains(sql, "GetServerModuleSources") {
 		id := args[0].(string)
 		srv, ok := s.servers[id]
 		if !ok {

@@ -112,6 +112,7 @@ SELECT
   g.id, g.name, g.description, g.type, g.template_id, g.template_deploy,
   g.scaling, g.server_config, g.node_selector, g.player_distribution,
   g.static_template_policy, g.status, g.owner_id, g.created_at, g.updated_at,
+  g.module_overrides,
   t.id AS template_row_id, t.name AS template_name, t.revision AS template_revision,
   t.file_count AS template_file_count, t.checksum AS template_checksum
 FROM server_groups g
@@ -135,6 +136,7 @@ type GetServerGroupByIDRow struct {
 	OwnerID              *string
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
+	ModuleOverrides      []byte
 	TemplateRowID        *string
 	TemplateName         *string
 	TemplateRevision     *int32
@@ -161,6 +163,7 @@ func (q *Queries) GetServerGroupByID(ctx context.Context, id string) (GetServerG
 		&i.OwnerID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ModuleOverrides,
 		&i.TemplateRowID,
 		&i.TemplateName,
 		&i.TemplateRevision,
@@ -601,6 +604,7 @@ SELECT
   g.id, g.name, g.description, g.type, g.template_id, g.template_deploy,
   g.scaling, g.server_config, g.node_selector, g.player_distribution,
   g.static_template_policy, g.status, g.owner_id, g.created_at, g.updated_at,
+  g.module_overrides,
   t.id AS template_row_id, t.name AS template_name, t.revision AS template_revision,
   t.file_count AS template_file_count, t.checksum AS template_checksum
 FROM server_groups g
@@ -625,6 +629,7 @@ type ListServerGroupsRow struct {
 	OwnerID              *string
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
+	ModuleOverrides      []byte
 	TemplateRowID        *string
 	TemplateName         *string
 	TemplateRevision     *int32
@@ -658,6 +663,7 @@ func (q *Queries) ListServerGroups(ctx context.Context, ids []string) ([]ListSer
 			&i.OwnerID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ModuleOverrides,
 			&i.TemplateRowID,
 			&i.TemplateName,
 			&i.TemplateRevision,
@@ -753,7 +759,30 @@ func (q *Queries) ListServerIDsInGroup(ctx context.Context, groupID *string) ([]
 
 const releaseServersFromGroup = `-- name: ReleaseServersFromGroup :execrows
 UPDATE servers
-SET group_id = NULL, management_type = 'STANDALONE'
+SET group_id = NULL, management_type = 'STANDALONE',
+  -- The server leaves its template behind, so it keeps the list it had there. A
+  -- group with differences on a template without a list started from the plugin
+  -- rules, and what those gave the server is only known from its last start.
+  modules = (
+    SELECT CASE
+      WHEN g.module_overrides IS NULL THEN COALESCE(t.modules, servers.modules)
+      WHEN t.modules IS NULL AND servers.module_state->>'syncedAt' IS NULL THEN servers.modules
+      ELSE COALESCE((
+        SELECT jsonb_agg(CASE WHEN t.modules IS NOT NULL THEN m
+          ELSE jsonb_build_object('id', m->'id', 'required', COALESCE(m->'required', 'false'::jsonb)) END)
+        FROM jsonb_array_elements(CASE
+          WHEN t.modules IS NOT NULL THEN t.modules
+          WHEN jsonb_typeof(servers.module_state->'modules') = 'array' THEN servers.module_state->'modules'
+          ELSE '[]'::jsonb END) m
+        WHERE NOT COALESCE(g.module_overrides->'remove', '[]'::jsonb) @> jsonb_build_array(m->'id')
+          AND NOT EXISTS (
+            SELECT 1 FROM jsonb_array_elements(COALESCE(g.module_overrides->'add', '[]'::jsonb)) a WHERE a->'id' = m->'id'
+          )
+      ), '[]'::jsonb) || COALESCE(g.module_overrides->'add', '[]'::jsonb)
+    END
+    FROM server_groups g LEFT JOIN templates t ON t.id = COALESCE(servers.template_id, g.template_id)
+    WHERE g.id = servers.group_id
+  )
 WHERE group_id = $1
 `
 

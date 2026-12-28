@@ -71,9 +71,13 @@ type ChangeVersionService struct {
 	nodes   *nodes.Manager
 	catalog VersionCatalog
 	aero    AeroInjector
+	mods    ModuleSyncer
 	pub     events.Publisher
 	log     *slog.Logger
 }
+
+// SetModuleSyncer wires the module list check before the start after a version change.
+func (s *ChangeVersionService) SetModuleSyncer(m ModuleSyncer) { s.mods = m }
 
 func NewChangeVersionService(q *db.Queries, nodeManager *nodes.Manager, catalog VersionCatalog, pub events.Publisher) *ChangeVersionService {
 	if catalog == nil {
@@ -318,6 +322,7 @@ func (s *ChangeVersionService) startServerAfterVersionChange(ctx context.Context
 				"source", "server", "serverId", server.ID, "error", err)
 		}
 	}
+	syncModulesBeforeStart(ctx, s.mods, s.log, server.ID)
 
 	result := s.nodes.RequestNodeControl(ctx, server.NodeID, controls.StartServerFromConfig(buildVersionChangeStartConfig(server)), ChangeVersionStart, true)
 	if result == nil {

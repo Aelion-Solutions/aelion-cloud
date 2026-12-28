@@ -25,6 +25,7 @@ type AlertEmitter interface {
 type WorkerDeps struct {
 	Queries         *db.Queries
 	Nodes           *nodes.Manager
+	Modules         servers.ModuleSyncer
 	OffsiteUploader servers.OffsiteUploader
 	MetricsPruner   MetricsPruner
 	Alerts          AlertEmitter
@@ -47,7 +48,7 @@ func RegisterWorkers(deps WorkerDeps) *river.Workers {
 		deps.Publisher = events.NopPublisher{}
 	}
 
-	actionDeps := ServerActionDeps{Queries: deps.Queries, Nodes: deps.Nodes, Pub: deps.Publisher, Log: deps.Log}
+	actionDeps := ServerActionDeps{Queries: deps.Queries, Nodes: deps.Nodes, Modules: deps.Modules, Pub: deps.Publisher, Log: deps.Log}
 
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &ServerStartWorker{Deps: actionDeps})

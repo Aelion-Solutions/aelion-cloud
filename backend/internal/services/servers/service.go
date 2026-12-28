@@ -241,6 +241,7 @@ type resolvedCreateInput struct {
 	maxPlayers      int32
 	templateID      *string
 	templateRev     *int32
+	modules         []byte
 	customJarURL    *string
 	javaPath        string
 	jvmArgs         []string
@@ -412,6 +413,11 @@ func (s *Service) resolveCreateInput(ctx context.Context, in CreateInput) (resol
 		rev := template.Revision
 		templateRev = &rev
 	}
+	// Only group servers stay linked to the template. The others start with a copy of its list.
+	var modules []byte
+	if template != nil && managementType != db.ServerManagementTypeGROUP {
+		modules = template.Modules
+	}
 
 	return resolvedCreateInput{
 		name:            strings.TrimSpace(in.Name),
@@ -428,6 +434,7 @@ func (s *Service) resolveCreateInput(ctx context.Context, in CreateInput) (resol
 		maxPlayers:      maxPlayers,
 		templateID:      in.TemplateID,
 		templateRev:     templateRev,
+		modules:         modules,
 		customJarURL:    customJarURL,
 		javaPath:        javaPath,
 		jvmArgs:         jvmArgs,
@@ -718,6 +725,7 @@ func (s *Service) createServerRowTx(ctx context.Context, resolved resolvedCreate
 		AutoStartOnBoot:  resolved.autoStartOnBoot,
 		RestartOnCrash:   resolved.restartOnCrash,
 		MaxRestarts:      resolved.maxRestarts,
+		Modules:          resolved.modules,
 	})
 	if err != nil {
 		return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")

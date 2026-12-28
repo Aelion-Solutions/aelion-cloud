@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -66,6 +67,11 @@ type Service struct {
 	mavenVersionCache map[string]mavenVersionCacheEntry
 	artifactLockMu    sync.Mutex
 	artifactLocks     map[string]*artifactLockEntry
+
+	jarInfoMu       sync.Mutex
+	jarInfos        map[string]jarInfoEntry
+	moduleVersionMu sync.Mutex
+	moduleJobs      moduleJobs
 
 	updateMu        sync.RWMutex
 	updateChecks    map[string]PluginUpdateRecord
@@ -246,35 +252,36 @@ func (s *Service) ResolveCachedArtifact(ctx context.Context, packageID, software
 		}
 		return nil, svcErr
 	}
+	return s.builtinArtifactFromRelease(ctx, pkg, release, repo, software, version, kind)
+}
+
+func (s *Service) fetchBuiltinArtifact(ctx context.Context, pkg *Package, pin, software, mcVersion string, kind ArtifactKind) (*CachedArtifact, *common.ServiceError) {
+	repo, err := s.resolveRepo(ctx, *pkg)
+	if err != nil {
+		return nil, common.Err(err.Error(), "PLUGIN_RESOLVE_ERROR")
+	}
+	release, svcErr := s.fetchRelease(ctx, repo, pin)
+	if svcErr != nil {
+		return nil, svcErr
+	}
+	return s.builtinArtifactFromRelease(ctx, pkg, release, repo, software, mcVersion, kind)
+}
+
+func (s *Service) builtinArtifactFromRelease(ctx context.Context, pkg *Package, release ghRelease, repo, software, mcVersion string, kind ArtifactKind) (*CachedArtifact, *common.ServiceError) {
 	assetPrefix := pkg.AssetPrefixes[kind]
 	if pkg.Compat != nil {
 		matrix, svcErr := s.ensureCachedCompat(ctx, pkg, release, repo)
 		if svcErr != nil {
 			return nil, svcErr
 		}
-		switch pkg.ID {
-		case PackageAero:
-			res, fail := compat.ResolveAeroArtifact(software, version, matrix)
-			if fail != nil {
-				return nil, common.Err(fail.Message, fail.Code)
-			}
-			assetPrefix = res.AssetPrefix
-		case PackageSigns:
-			res, fail := compat.ResolveSignsArtifact(software, version, matrix)
-			if fail != nil {
-				return nil, common.Err(fail.Message, fail.Code)
-			}
-			assetPrefix = res.AssetPrefix
+		if assetPrefix, svcErr = compatAssetPrefix(pkg, kind, software, mcVersion, matrix); svcErr != nil {
+			return nil, svcErr
 		}
 	}
 	if assetPrefix == "" {
 		return nil, nil
 	}
-	artifact, svcErr := s.ensureCachedArtifact(ctx, pkg, release, kind, assetPrefix)
-	if svcErr != nil {
-		return nil, svcErr
-	}
-	return artifact, nil
+	return s.ensureCachedArtifact(ctx, pkg, release, kind, assetPrefix)
 }
 
 type ghRelease struct {
@@ -769,6 +776,9 @@ func (s *Service) InstallJarOnDaemon(ctx context.Context, serverID string, packa
 	if err != nil {
 		return false, "", "", common.Err("Server not found", "NOT_FOUND")
 	}
+	if s.managedByModuleList(ctx, serverID, string(packageID)) {
+		return false, "", "", errManagedByList
+	}
 	artifact, svcErr := s.ResolveCachedArtifact(ctx, string(packageID), string(server.Software), server.Version)
 	if svcErr != nil {
 		return false, "", "", svcErr
@@ -777,9 +787,11 @@ func (s *Service) InstallJarOnDaemon(ctx context.Context, serverID string, packa
 }
 
 // InstallAllOnDaemon injects matching built-in packages (Aero first, then scoped
-// optional packages like Signs) and matching enabled custom/private sources.
+// optional packages like Signs) and matching enabled custom/private sources. On a
+// server with a module list, the list replaces the scopes of the optional packages.
 func (s *Service) InstallAllOnDaemon(ctx context.Context, serverID string) *common.ServiceError {
 	target, hasTarget := s.resolveScopeTarget(ctx, serverID)
+	listed := s.listedModules(ctx, serverID)
 	pkgs := ListInstallablePackages()
 	sort.Slice(pkgs, func(i, j int) bool {
 		if pkgs[i].ID == PackageAero {
@@ -791,6 +803,9 @@ func (s *Service) InstallAllOnDaemon(ctx context.Context, serverID string) *comm
 		return pkgs[i].ID < pkgs[j].ID
 	})
 	for _, pkg := range pkgs {
+		if listed != nil && pkg.ID != PackageAero {
+			continue
+		}
 		if hasTarget && pkg.ID != PackageAero && pkg.Role != "required" {
 			scope := s.GetPackageScope(ctx, pkg.ID)
 			if !MatchesScope(scope, target) {
@@ -807,8 +822,15 @@ func (s *Service) InstallAllOnDaemon(ctx context.Context, serverID string) *comm
 			s.log.Info("Installed plugin JAR", "serverId", serverID, "packageId", pkg.ID)
 		}
 	}
+	if listed != nil {
+		if _, err := s.syncModules(ctx, serverID, moduleProvisionTimeout); errors.Is(err, errModulesUnsupported) {
+			s.installListedAsPlugins(ctx, serverID)
+		} else if err != nil {
+			s.log.Warn("Module list sync failed", "serverId", serverID, "error", err)
+		}
+	}
 	for _, src := range s.ListCustomSources(ctx) {
-		if !src.Enabled {
+		if !src.Enabled || listed[src.ID] {
 			continue
 		}
 		scope := EffectiveCustomScope(src)

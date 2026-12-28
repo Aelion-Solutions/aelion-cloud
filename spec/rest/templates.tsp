@@ -30,6 +30,18 @@ interface TemplateRoutes {
   @summary("Update template")
   updateTemplate(@path id: string, @body body: UpdateTemplateRequest): ApiSuccess<RestTemplate> | ApiError;
 
+  @get
+  @route("/{id}/modules")
+  @useAuth(BearerAuth)
+  @summary("Get the module list of a template")
+  getTemplateModules(@path id: string): ApiSuccess<ModuleList> | ApiError;
+
+  @put
+  @route("/{id}/modules")
+  @useAuth(BearerAuth)
+  @summary("Set the module list of a template")
+  setTemplateModules(@path id: string, @body body: ModuleList): ApiSuccess<ModuleList> | ApiError;
+
   @put
   @route("/{id}/entrypoint")
   @useAuth(BearerAuth)
@@ -207,6 +219,21 @@ interface PluginRoutes {
     @path packageId: string,
     @body body: PluginScope,
   ): ApiSuccess<PluginScopeResult> | ApiError;
+
+  @get
+  @route("/modules")
+  @useAuth(BearerAuth)
+  @summary("List modules and plugins that can be ticked in a module list")
+  listModuleOptions(): ApiSuccess<ModuleOptions> | ApiError;
+
+  @put
+  @route("/modules/{moduleId}/version")
+  @useAuth(BearerAuth)
+  @summary("Approve the version that servers with a module list get at their next start")
+  approveModuleVersion(
+    @path moduleId: string,
+    @body body: PluginPinRequest,
+  ): ApiSuccess<ModuleVersionResult> | ApiError;
 
   @post
   @route("/check-updates")

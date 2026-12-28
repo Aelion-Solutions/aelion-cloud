@@ -631,5 +631,6 @@ func (d *Deps) RegisterServers(r chi.Router) {
 		d.RegisterServerSnapshots(r)
 		d.RegisterServerSftp(r)
 		d.RegisterServerAero(r)
+		d.registerServerModules(r)
 	})
 }

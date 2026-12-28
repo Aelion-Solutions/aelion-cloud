@@ -103,8 +103,31 @@ WHERE id = $1;
 
 -- name: ReleaseServerFromGroup :one
 UPDATE servers
-SET group_id = NULL, management_type = 'STANDALONE'
-WHERE id = $1 AND management_type = 'GROUP'
+SET group_id = NULL, management_type = 'STANDALONE',
+  -- The server leaves its template behind, so it keeps the list it had there. A
+  -- group with differences on a template without a list started from the plugin
+  -- rules, and what those gave the server is only known from its last start.
+  modules = (
+    SELECT CASE
+      WHEN g.module_overrides IS NULL THEN COALESCE(t.modules, servers.modules)
+      WHEN t.modules IS NULL AND servers.module_state->>'syncedAt' IS NULL THEN servers.modules
+      ELSE COALESCE((
+        SELECT jsonb_agg(CASE WHEN t.modules IS NOT NULL THEN m
+          ELSE jsonb_build_object('id', m->'id', 'required', COALESCE(m->'required', 'false'::jsonb)) END)
+        FROM jsonb_array_elements(CASE
+          WHEN t.modules IS NOT NULL THEN t.modules
+          WHEN jsonb_typeof(servers.module_state->'modules') = 'array' THEN servers.module_state->'modules'
+          ELSE '[]'::jsonb END) m
+        WHERE NOT COALESCE(g.module_overrides->'remove', '[]'::jsonb) @> jsonb_build_array(m->'id')
+          AND NOT EXISTS (
+            SELECT 1 FROM jsonb_array_elements(COALESCE(g.module_overrides->'add', '[]'::jsonb)) a WHERE a->'id' = m->'id'
+          )
+      ), '[]'::jsonb) || COALESCE(g.module_overrides->'add', '[]'::jsonb)
+    END
+    FROM server_groups g LEFT JOIN templates t ON t.id = COALESCE(servers.template_id, g.template_id)
+    WHERE g.id = servers.group_id
+  )
+WHERE servers.id = $1 AND management_type = 'GROUP'
 RETURNING *;
 
 -- name: UpdateServerStatusOnly :exec
@@ -192,3 +215,24 @@ RETURNING *;
 -- name: SetServerModuleState :exec
 UPDATE servers SET module_state = sqlc.narg('module_state')
 WHERE id = sqlc.arg('id');
+
+-- name: GetServerModuleSources :one
+SELECT
+  s.id, s.name, s.node_id, s.software, s.version, s.group_id, s.modules, s.module_state,
+  g.type AS group_type, g.module_overrides,
+  t.id AS template_id, t.name AS template_name, t.modules AS template_modules
+FROM servers s
+LEFT JOIN server_groups g ON g.id = s.group_id
+LEFT JOIN templates t ON t.id = COALESCE(s.template_id, g.template_id)
+WHERE s.id = $1;
+
+-- name: ListGroupModuleSources :many
+SELECT
+  s.id, s.name, s.node_id, s.software, s.version, s.group_id, s.modules, s.module_state,
+  g.type AS group_type, g.module_overrides,
+  t.id AS template_id, t.name AS template_name, t.modules AS template_modules
+FROM servers s
+LEFT JOIN server_groups g ON g.id = s.group_id
+LEFT JOIN templates t ON t.id = COALESCE(s.template_id, g.template_id)
+WHERE s.group_id = $1
+ORDER BY s.name;

@@ -448,6 +448,54 @@ func (q *Queries) GetServerByIDWithGroup(ctx context.Context, id string) (GetSer
 	return i, err
 }
 
+const getServerModuleSources = `-- name: GetServerModuleSources :one
+SELECT
+  s.id, s.name, s.node_id, s.software, s.version, s.group_id, s.modules, s.module_state,
+  g.type AS group_type, g.module_overrides,
+  t.id AS template_id, t.name AS template_name, t.modules AS template_modules
+FROM servers s
+LEFT JOIN server_groups g ON g.id = s.group_id
+LEFT JOIN templates t ON t.id = COALESCE(s.template_id, g.template_id)
+WHERE s.id = $1
+`
+
+type GetServerModuleSourcesRow struct {
+	ID              string
+	Name            string
+	NodeID          string
+	Software        ServerSoftware
+	Version         string
+	GroupID         *string
+	Modules         []byte
+	ModuleState     []byte
+	GroupType       *ServerType
+	ModuleOverrides []byte
+	TemplateID      *string
+	TemplateName    *string
+	TemplateModules []byte
+}
+
+func (q *Queries) GetServerModuleSources(ctx context.Context, id string) (GetServerModuleSourcesRow, error) {
+	row := q.db.QueryRow(ctx, getServerModuleSources, id)
+	var i GetServerModuleSourcesRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.NodeID,
+		&i.Software,
+		&i.Version,
+		&i.GroupID,
+		&i.Modules,
+		&i.ModuleState,
+		&i.GroupType,
+		&i.ModuleOverrides,
+		&i.TemplateID,
+		&i.TemplateName,
+		&i.TemplateModules,
+	)
+	return i, err
+}
+
 const getTemplateDefaultsByID = `-- name: GetTemplateDefaultsByID :one
 SELECT default_ram, default_disk, default_cores, revision, modules FROM templates WHERE id = $1
 `
@@ -513,6 +561,68 @@ func (q *Queries) IncrementNodeAllocatedResources(ctx context.Context, arg Incre
 		arg.NodeID,
 	)
 	return err
+}
+
+const listGroupModuleSources = `-- name: ListGroupModuleSources :many
+SELECT
+  s.id, s.name, s.node_id, s.software, s.version, s.group_id, s.modules, s.module_state,
+  g.type AS group_type, g.module_overrides,
+  t.id AS template_id, t.name AS template_name, t.modules AS template_modules
+FROM servers s
+LEFT JOIN server_groups g ON g.id = s.group_id
+LEFT JOIN templates t ON t.id = COALESCE(s.template_id, g.template_id)
+WHERE s.group_id = $1
+ORDER BY s.name
+`
+
+type ListGroupModuleSourcesRow struct {
+	ID              string
+	Name            string
+	NodeID          string
+	Software        ServerSoftware
+	Version         string
+	GroupID         *string
+	Modules         []byte
+	ModuleState     []byte
+	GroupType       *ServerType
+	ModuleOverrides []byte
+	TemplateID      *string
+	TemplateName    *string
+	TemplateModules []byte
+}
+
+func (q *Queries) ListGroupModuleSources(ctx context.Context, groupID *string) ([]ListGroupModuleSourcesRow, error) {
+	rows, err := q.db.Query(ctx, listGroupModuleSources, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGroupModuleSourcesRow
+	for rows.Next() {
+		var i ListGroupModuleSourcesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.NodeID,
+			&i.Software,
+			&i.Version,
+			&i.GroupID,
+			&i.Modules,
+			&i.ModuleState,
+			&i.GroupType,
+			&i.ModuleOverrides,
+			&i.TemplateID,
+			&i.TemplateName,
+			&i.TemplateModules,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listNodesWithResourcesByIDs = `-- name: ListNodesWithResourcesByIDs :many
@@ -872,8 +982,31 @@ func (q *Queries) PersistPlayerCountIfChanged(ctx context.Context, arg PersistPl
 
 const releaseServerFromGroup = `-- name: ReleaseServerFromGroup :one
 UPDATE servers
-SET group_id = NULL, management_type = 'STANDALONE'
-WHERE id = $1 AND management_type = 'GROUP'
+SET group_id = NULL, management_type = 'STANDALONE',
+  -- The server leaves its template behind, so it keeps the list it had there. A
+  -- group with differences on a template without a list started from the plugin
+  -- rules, and what those gave the server is only known from its last start.
+  modules = (
+    SELECT CASE
+      WHEN g.module_overrides IS NULL THEN COALESCE(t.modules, servers.modules)
+      WHEN t.modules IS NULL AND servers.module_state->>'syncedAt' IS NULL THEN servers.modules
+      ELSE COALESCE((
+        SELECT jsonb_agg(CASE WHEN t.modules IS NOT NULL THEN m
+          ELSE jsonb_build_object('id', m->'id', 'required', COALESCE(m->'required', 'false'::jsonb)) END)
+        FROM jsonb_array_elements(CASE
+          WHEN t.modules IS NOT NULL THEN t.modules
+          WHEN jsonb_typeof(servers.module_state->'modules') = 'array' THEN servers.module_state->'modules'
+          ELSE '[]'::jsonb END) m
+        WHERE NOT COALESCE(g.module_overrides->'remove', '[]'::jsonb) @> jsonb_build_array(m->'id')
+          AND NOT EXISTS (
+            SELECT 1 FROM jsonb_array_elements(COALESCE(g.module_overrides->'add', '[]'::jsonb)) a WHERE a->'id' = m->'id'
+          )
+      ), '[]'::jsonb) || COALESCE(g.module_overrides->'add', '[]'::jsonb)
+    END
+    FROM server_groups g LEFT JOIN templates t ON t.id = COALESCE(servers.template_id, g.template_id)
+    WHERE g.id = servers.group_id
+  )
+WHERE servers.id = $1 AND management_type = 'GROUP'
 RETURNING id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode, aero_enabled, aero_token_hash, aero_token_prefix, aero_panel_token, aero_control_token, aero_control_port, aero_config_hash, status, last_error, management_type, port, memory, disk, cores, max_players, current_players, owner_id, template_id, template_revision, java_path, jvm_args, server_args, environment, auto_start, auto_start_on_boot, restart_on_crash, max_restarts, snapshot_schedule_enabled, snapshot_schedule_interval_minutes, snapshot_schedule_include_worlds, snapshot_schedule_include_logs, snapshot_schedule_include_cache, snapshot_schedule_last_run_at, snapshot_offsite_enabled, snapshot_offsite_target, snapshot_offsite_config, started_at, stopped_at, last_boot_duration_ms, created_at, updated_at, modules, module_state
 `
 

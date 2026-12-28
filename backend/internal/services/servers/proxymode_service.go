@@ -22,9 +22,13 @@ import (
 type ProxyModeService struct {
 	q     *db.Queries
 	nodes *nodes.Manager
+	mods  ModuleSyncer
 	pub   events.Publisher
 	log   *slog.Logger
 }
+
+// SetModuleSyncer wires the module list check before the start after a proxy mode change.
+func (s *ProxyModeService) SetModuleSyncer(m ModuleSyncer) { s.mods = m }
 
 func NewProxyModeService(q *db.Queries, nodeManager *nodes.Manager, pub events.Publisher) *ProxyModeService {
 	if pub == nil {
@@ -313,6 +317,7 @@ func (s *ProxyModeService) startServerAfterProxyConfig(ctx context.Context, serv
 	if err := s.q.UpdateServerStatusOnly(ctx, db.UpdateServerStatusOnlyParams{ID: server.ID, Status: db.ServerStatusSTARTING}); err != nil {
 		return err
 	}
+	syncModulesBeforeStart(ctx, s.mods, s.log, server.ID)
 	var lastErr string
 	for attempt := 1; attempt <= proxyStartRetryAttempts; attempt++ {
 		result := s.nodes.RequestNodeControl(ctx, server.NodeID, controls.StartServerFromConfig(buildProxyStartConfig(server)), 15*time.Second, true)

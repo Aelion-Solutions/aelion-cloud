@@ -48,6 +48,7 @@ type LifecycleService struct {
 	q     *db.Queries
 	nodes *nodes.Manager
 	aero  AeroInjector
+	mods  ModuleSyncer
 	pub   events.Publisher
 	log   *slog.Logger
 
@@ -58,6 +59,9 @@ type LifecycleService struct {
 	draining    map[string]struct{}
 	drainBridge GracefulDrainBridge
 }
+
+// SetModuleSyncer wires the module list check before start and restart.
+func (s *LifecycleService) SetModuleSyncer(m ModuleSyncer) { s.mods = m }
 
 func NewLifecycleService(q *db.Queries, nodeManager *nodes.Manager, aero AeroInjector, pub events.Publisher) *LifecycleService {
 	if aero == nil {
@@ -244,6 +248,7 @@ func (s *LifecycleService) performActionLocked(ctx context.Context, server db.Se
 		if err := s.aero.EnsureRuntimeConfig(ctx, server.ID); err != nil {
 			s.log.Warn("Aero runtime config inject before start failed", "source", "server", "serverId", server.ID, "error", err)
 		}
+		syncModulesBeforeStart(ctx, s.mods, s.log, server.ID)
 	}
 
 	result := s.nodes.RequestNodeControl(ctx, server.NodeID, lifecycleControl(action, server), ActionControlTimeout, true)
