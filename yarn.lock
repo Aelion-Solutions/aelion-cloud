@@ -940,11 +940,11 @@ __metadata:
   linkType: hard
 
 "@connectrpc/connect@npm:^2.1.1":
-  version: 2.1.2
-  resolution: "@connectrpc/connect@npm:2.1.2"
+  version: 2.4.2
+  resolution: "@connectrpc/connect@npm:2.4.2"
   peerDependencies:
     "@bufbuild/protobuf": ^2.7.0
-  checksum: 10c0/4e1500089023b752efd44fa940a5ae1e1fa00e1bebc4ba0ced272bb935920d8c3b85b77450e644ad442bb8ca9a275b0c17136f896ba8eff036178131db01d615
+  checksum: 10c0/6a40fd138df39eef701a2845593ec756340acb490d8c63dd4b6c267b6f2aa046d12f8ce06461bf496f0b2e91dc57adb6ec19b804688c072e324ddc354225e572
   languageName: node
   linkType: hard
 
