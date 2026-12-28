@@ -32,6 +32,8 @@ type aeroSelfStatus struct {
 	Tps             *float64 `json:"tps,omitempty"`
 	Mspt            *float64 `json:"mspt,omitempty"`
 	CustomState     string   `json:"customState,omitempty"`
+	GameGroup       string   `json:"gameGroup,omitempty"`
+	MapName         string   `json:"mapName,omitempty"`
 	LocalJoinable   *bool    `json:"localJoinable,omitempty"`
 	ReadinessState  string   `json:"readinessState,omitempty"`
 	ReadinessReason string   `json:"readinessReason,omitempty"`
@@ -49,6 +51,8 @@ type AeroSelfStatusPatch struct {
 	Tps             *float64
 	Mspt            *float64
 	CustomState     *string
+	GameGroup       *string
+	MapName         *string
 	LocalJoinable   *bool
 	ReadinessState  *string
 	ReadinessReason *string
@@ -60,6 +64,31 @@ type ReadinessSnapshot struct {
 	Reason string
 }
 
+func isBlockingReadinessState(state string) bool {
+	return state == servers.ReadinessStatePending || state == servers.ReadinessStateFailed
+}
+
+func isUnblockedReadinessState(state string) bool {
+	return state == servers.ReadinessStateReady || state == servers.ReadinessStateDisabled
+}
+
+func applyReadinessTransition(next *aeroSelfStatus, prevState string, patch AeroSelfStatusPatch) {
+	if patch.ReadinessState != nil {
+		next.ReadinessState = *patch.ReadinessState
+		if isUnblockedReadinessState(*patch.ReadinessState) {
+			if patch.ReadinessReason == nil {
+				next.ReadinessReason = ""
+			}
+			if isBlockingReadinessState(prevState) && patch.LocalJoinable == nil {
+				next.LocalJoinable = nil
+			}
+		}
+	}
+	if patch.ReadinessReason != nil {
+		next.ReadinessReason = *patch.ReadinessReason
+	}
+}
+
 func mergeAeroSelfStatus(prev aeroSelfStatus, patch AeroSelfStatusPatch, nowMs int64) aeroSelfStatus {
 	next := aeroSelfStatus{
 		Motd:            prev.Motd,
@@ -68,6 +97,8 @@ func mergeAeroSelfStatus(prev aeroSelfStatus, patch AeroSelfStatusPatch, nowMs i
 		Tps:             prev.Tps,
 		Mspt:            prev.Mspt,
 		CustomState:     prev.CustomState,
+		GameGroup:       prev.GameGroup,
+		MapName:         prev.MapName,
 		LocalJoinable:   prev.LocalJoinable,
 		ReadinessState:  prev.ReadinessState,
 		ReadinessReason: prev.ReadinessReason,
@@ -91,19 +122,17 @@ func mergeAeroSelfStatus(prev aeroSelfStatus, patch AeroSelfStatusPatch, nowMs i
 	if patch.CustomState != nil {
 		next.CustomState = *patch.CustomState
 	}
+	if patch.GameGroup != nil {
+		next.GameGroup = *patch.GameGroup
+	}
+	if patch.MapName != nil {
+		next.MapName = *patch.MapName
+	}
 	if patch.LocalJoinable != nil {
 		v := *patch.LocalJoinable
 		next.LocalJoinable = &v
 	}
-	if patch.ReadinessState != nil {
-		next.ReadinessState = *patch.ReadinessState
-		if patch.ReadinessReason == nil && (*patch.ReadinessState == servers.ReadinessStateReady || *patch.ReadinessState == servers.ReadinessStateDisabled) {
-			next.ReadinessReason = ""
-		}
-	}
-	if patch.ReadinessReason != nil {
-		next.ReadinessReason = *patch.ReadinessReason
-	}
+	applyReadinessTransition(&next, prev.ReadinessState, patch)
 	return next
 }
 
@@ -237,6 +266,8 @@ type AeroSelfStatusBody struct {
 	Tps             *float64 `json:"tps"`
 	Mspt            *float64 `json:"mspt"`
 	CustomState     *string  `json:"customState"`
+	GameGroup       *string  `json:"gameGroup"`
+	MapName         *string  `json:"mapName"`
 	LocalJoinable   *bool    `json:"localJoinable"`
 	ReadinessState  *string  `json:"readinessState"`
 	ReadinessReason *string  `json:"readinessReason"`
@@ -279,28 +310,35 @@ func sanitizeCustomState(raw string) string {
 	return sanitizeBoundedControlString(raw, maxCustomStateLen)
 }
 
-func sanitizeReadinessReason(raw string) string {
-	return sanitizeBoundedControlString(raw, maxReadinessReasonLen)
+func clampNonNegativeInt32(raw *int32) *int32 {
+	if raw == nil {
+		return nil
+	}
+	v := *raw
+	if v < 0 {
+		v = 0
+	}
+	return &v
+}
+
+func sanitizeOptionalBoundedString(raw *string, maxBytes int) *string {
+	if raw == nil {
+		return nil
+	}
+	clean := sanitizeBoundedControlString(*raw, maxBytes)
+	return &clean
 }
 
 func buildAeroSelfStatusPatch(serverID string, body AeroSelfStatusBody) AeroSelfStatusPatch {
-	patch := AeroSelfStatusPatch{ServerID: serverID}
-	if body.Motd != nil {
-		patch.Motd = body.Motd
-	}
-	if body.CurrentPlayers != nil {
-		v := *body.CurrentPlayers
-		if v < 0 {
-			v = 0
-		}
-		patch.CurrentPlayers = &v
-	}
-	if body.MaxPlayers != nil {
-		v := *body.MaxPlayers
-		if v < 0 {
-			v = 0
-		}
-		patch.MaxPlayers = &v
+	patch := AeroSelfStatusPatch{
+		ServerID:        serverID,
+		Motd:            body.Motd,
+		CurrentPlayers:  clampNonNegativeInt32(body.CurrentPlayers),
+		MaxPlayers:      clampNonNegativeInt32(body.MaxPlayers),
+		CustomState:     sanitizeOptionalBoundedString(body.CustomState, maxCustomStateLen),
+		GameGroup:       sanitizeOptionalBoundedString(body.GameGroup, maxCustomStateLen),
+		MapName:         sanitizeOptionalBoundedString(body.MapName, maxCustomStateLen),
+		ReadinessReason: sanitizeOptionalBoundedString(body.ReadinessReason, maxReadinessReasonLen),
 	}
 	if body.Tps != nil && *body.Tps >= 0 && *body.Tps <= 100 {
 		v := *body.Tps
@@ -310,10 +348,6 @@ func buildAeroSelfStatusPatch(serverID string, body AeroSelfStatusBody) AeroSelf
 		v := *body.Mspt
 		patch.Mspt = &v
 	}
-	if body.CustomState != nil {
-		clean := sanitizeCustomState(*body.CustomState)
-		patch.CustomState = &clean
-	}
 	if body.LocalJoinable != nil {
 		v := *body.LocalJoinable
 		patch.LocalJoinable = &v
@@ -322,10 +356,6 @@ func buildAeroSelfStatusPatch(serverID string, body AeroSelfStatusBody) AeroSelf
 		if normalized, ok := servers.NormalizeReadinessState(*body.ReadinessState); ok {
 			patch.ReadinessState = &normalized
 		}
-	}
-	if body.ReadinessReason != nil {
-		clean := sanitizeReadinessReason(*body.ReadinessReason)
-		patch.ReadinessReason = &clean
 	}
 	return patch
 }

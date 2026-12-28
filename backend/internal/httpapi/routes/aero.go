@@ -277,6 +277,40 @@ func aeroCreateServerErrStatus(code string) int {
 	}
 }
 
+func jsonStringPtr(raw map[string]any, key string) *string {
+	if s, ok := raw[key].(string); ok {
+		return &s
+	}
+	return nil
+}
+
+func jsonFiniteFloat64(raw map[string]any, key string) (float64, bool) {
+	if n, ok := raw[key].(float64); ok && !math.IsNaN(n) && !math.IsInf(n, 0) {
+		return n, true
+	}
+	return 0, false
+}
+
+func isValidAeroTps(n float64) bool {
+	return !math.IsNaN(n) && !math.IsInf(n, 0) && n >= 0 && n <= 100
+}
+
+func parseAeroTps(raw any) (float64, bool) {
+	switch v := raw.(type) {
+	case float64:
+		if isValidAeroTps(v) {
+			return v, true
+		}
+	case []any:
+		if len(v) > 0 {
+			if n, ok := v[0].(float64); ok && isValidAeroTps(n) {
+				return n, true
+			}
+		}
+	}
+	return 0, false
+}
+
 // decodeAeroSelfStatusBody ports recordAeroSelfStatus's dynamic-type body
 // parsing: values of the wrong JSON type are ignored (not a 400), matching
 // TS's `typeof body.x === '...'` guards instead of a strict schema decode.
@@ -284,38 +318,33 @@ func decodeAeroSelfStatusBody(r *http.Request) aerosvc.AeroSelfStatusBody {
 	var raw map[string]any
 	_ = decodeJSONOptional(r, &raw)
 
-	var body aerosvc.AeroSelfStatusBody
-	if motd, ok := raw["motd"].(string); ok {
-		body.Motd = &motd
+	body := aerosvc.AeroSelfStatusBody{
+		Motd:            jsonStringPtr(raw, "motd"),
+		CustomState:     jsonStringPtr(raw, "customState"),
+		GameGroup:       jsonStringPtr(raw, "gameGroup"),
+		MapName:         jsonStringPtr(raw, "mapName"),
+		ReadinessState:  jsonStringPtr(raw, "readinessState"),
+		ReadinessReason: jsonStringPtr(raw, "readinessReason"),
 	}
-	if n, ok := raw["currentPlayers"].(float64); ok && !math.IsNaN(n) && !math.IsInf(n, 0) {
+	if n, ok := jsonFiniteFloat64(raw, "currentPlayers"); ok {
 		v := int32(n)
 		body.CurrentPlayers = &v
 	}
-	if n, ok := raw["maxPlayers"].(float64); ok && !math.IsNaN(n) && !math.IsInf(n, 0) {
+	if n, ok := jsonFiniteFloat64(raw, "maxPlayers"); ok {
 		v := int32(n)
 		body.MaxPlayers = &v
 	}
-	if n, ok := raw["tps"].(float64); ok && !math.IsNaN(n) && !math.IsInf(n, 0) {
+	if n, ok := parseAeroTps(raw["tps"]); ok {
 		v := n
 		body.Tps = &v
 	}
-	if n, ok := raw["mspt"].(float64); ok && !math.IsNaN(n) && !math.IsInf(n, 0) {
+	if n, ok := jsonFiniteFloat64(raw, "mspt"); ok {
 		v := n
 		body.Mspt = &v
-	}
-	if state, ok := raw["customState"].(string); ok {
-		body.CustomState = &state
 	}
 	if lj, ok := raw["localJoinable"].(bool); ok {
 		v := lj
 		body.LocalJoinable = &v
-	}
-	if rs, ok := raw["readinessState"].(string); ok {
-		body.ReadinessState = &rs
-	}
-	if rr, ok := raw["readinessReason"].(string); ok {
-		body.ReadinessReason = &rr
 	}
 	return body
 }

@@ -243,6 +243,176 @@ func TestSelfStatusReadinessPatchAndMerge(t *testing.T) {
 	}
 }
 
+func TestMergeAeroSelfStatus_ClearsStaleLocalJoinableOnReadinessUnblock(t *testing.T) {
+	svc := &Service{stats: servers.NewStatsCache()}
+	runtimeMap := livestatus.RuntimeMap{
+		"node-1": {
+			NodeConnected:    true,
+			RunningServerIDs: []string{"srv-1"},
+			HeartbeatCount:   5,
+		},
+	}
+	falseVal := false
+	trueVal := true
+	pending := servers.ReadinessStatePending
+	failed := servers.ReadinessStateFailed
+	ready := servers.ReadinessStateReady
+	disabled := servers.ReadinessStateDisabled
+
+	// 1. PENDING(localJoinable=false) -> READY(localJoinable=nil) clears stale false -> joinable=true.
+	pendingEntry := mergeAeroSelfStatus(aeroSelfStatus{}, AeroSelfStatusPatch{
+		ServerID:       "srv-1",
+		ReadinessState: &pending,
+		LocalJoinable:  &falseVal,
+	}, 1000)
+	readyEntry := mergeAeroSelfStatus(pendingEntry, AeroSelfStatusPatch{
+		ServerID:       "srv-1",
+		ReadinessState: &ready,
+	}, 2000)
+	if readyEntry.LocalJoinable != nil {
+		t.Fatalf("expected stale LocalJoinable cleared on PENDING->READY, got %v", *readyEntry.LocalJoinable)
+	}
+	payload := svc.toServerPayload(context.Background(), serverPayloadInput{
+		ID:                   "srv-1",
+		Name:                 "lobby-1",
+		Status:               db.ServerStatusRUNNING,
+		Software:             db.ServerSoftwarePAPER,
+		NodeID:               "node-1",
+		MaxPlayers:           20,
+		CurrentPlayers:       1,
+		ReadinessGateEnabled: true,
+		SelfStatusLoaded:     true,
+		SelfStatus:           readyEntry,
+		RuntimeMap:           runtimeMap,
+	})
+	if !payload.Joinable {
+		t.Fatal("expected joinable=true after PENDING(localJoinable=false) -> READY(localJoinable=nil)")
+	}
+
+	// 2. FAILED(localJoinable=false) -> READY(localJoinable=nil) also clears stale false.
+	failedEntry := mergeAeroSelfStatus(aeroSelfStatus{}, AeroSelfStatusPatch{
+		ServerID:       "srv-1",
+		ReadinessState: &failed,
+		LocalJoinable:  &falseVal,
+	}, 1000)
+	recovered := mergeAeroSelfStatus(failedEntry, AeroSelfStatusPatch{
+		ServerID:       "srv-1",
+		ReadinessState: &ready,
+	}, 2000)
+	if recovered.LocalJoinable != nil {
+		t.Fatalf("expected stale LocalJoinable cleared on FAILED->READY, got %v", *recovered.LocalJoinable)
+	}
+
+	// 3. PENDING(localJoinable=false) -> DISABLED(localJoinable=nil) clears stale false.
+	disabledEntry := mergeAeroSelfStatus(pendingEntry, AeroSelfStatusPatch{
+		ServerID:       "srv-1",
+		ReadinessState: &disabled,
+	}, 2000)
+	if disabledEntry.LocalJoinable != nil {
+		t.Fatalf("expected stale LocalJoinable cleared on PENDING->DISABLED, got %v", *disabledEntry.LocalJoinable)
+	}
+
+	// 4. Explicit localJoinable=false on READY is honored -> joinable=false.
+	readyExplicitFalse := mergeAeroSelfStatus(pendingEntry, AeroSelfStatusPatch{
+		ServerID:       "srv-1",
+		ReadinessState: &ready,
+		LocalJoinable:  &falseVal,
+	}, 2000)
+	if readyExplicitFalse.LocalJoinable == nil || *readyExplicitFalse.LocalJoinable {
+		t.Fatalf("expected explicit LocalJoinable=false honored on READY, got %v", readyExplicitFalse.LocalJoinable)
+	}
+	payloadFalse := svc.toServerPayload(context.Background(), serverPayloadInput{
+		ID:                   "srv-1",
+		Name:                 "lobby-1",
+		Status:               db.ServerStatusRUNNING,
+		Software:             db.ServerSoftwarePAPER,
+		NodeID:               "node-1",
+		MaxPlayers:           20,
+		CurrentPlayers:       1,
+		ReadinessGateEnabled: true,
+		SelfStatusLoaded:     true,
+		SelfStatus:           readyExplicitFalse,
+		RuntimeMap:           runtimeMap,
+	})
+	if payloadFalse.Joinable {
+		t.Fatal("expected joinable=false when READY explicitly sets localJoinable=false")
+	}
+
+	// 5. Explicit localJoinable=true on READY is honored -> joinable=true.
+	readyExplicitTrue := mergeAeroSelfStatus(pendingEntry, AeroSelfStatusPatch{
+		ServerID:       "srv-1",
+		ReadinessState: &ready,
+		LocalJoinable:  &trueVal,
+	}, 2000)
+	if readyExplicitTrue.LocalJoinable == nil || !*readyExplicitTrue.LocalJoinable {
+		t.Fatalf("expected explicit LocalJoinable=true honored on READY, got %v", readyExplicitTrue.LocalJoinable)
+	}
+
+	// 6. READY(localJoinable=false) -> READY(localJoinable=nil) keeps explicit false.
+	readyStillFalse := mergeAeroSelfStatus(readyExplicitFalse, AeroSelfStatusPatch{
+		ServerID:       "srv-1",
+		ReadinessState: &ready,
+	}, 3000)
+	if readyStillFalse.LocalJoinable == nil || *readyStillFalse.LocalJoinable {
+		t.Fatalf("expected READY->READY without localJoinable to preserve false, got %v", readyStillFalse.LocalJoinable)
+	}
+}
+
+func TestSelfStatusGameGroupAndMapName_PreservedInFleetPayloads(t *testing.T) {
+	svc := &Service{stats: servers.NewStatsCache()}
+	runtimeMap := livestatus.RuntimeMap{
+		"node-1": {
+			NodeConnected:    true,
+			RunningServerIDs: []string{"srv-1"},
+			HeartbeatCount:   5,
+		},
+	}
+
+	gameGroup := "  bedwars-4v4\x00\n "
+	mapName := "  Airshow\t "
+	patch := buildAeroSelfStatusPatch("srv-1", AeroSelfStatusBody{
+		GameGroup: &gameGroup,
+		MapName:   &mapName,
+	})
+	merged := mergeAeroSelfStatus(aeroSelfStatus{}, patch, 1000)
+	if merged.GameGroup != "bedwars-4v4" || merged.MapName != "Airshow" {
+		t.Fatalf("unexpected gameGroup/mapName: %+v", merged)
+	}
+
+	// Unrelated push preserves gameGroup and mapName.
+	motd := "Arena 1"
+	merged2 := mergeAeroSelfStatus(merged, AeroSelfStatusPatch{ServerID: "srv-1", Motd: &motd}, 2000)
+	if merged2.GameGroup != "bedwars-4v4" || merged2.MapName != "Airshow" {
+		t.Fatalf("unrelated push clobbered gameGroup/mapName: %+v", merged2)
+	}
+
+	payload := svc.toServerPayload(context.Background(), serverPayloadInput{
+		ID:               "srv-1",
+		Name:             "bw-1",
+		Status:           db.ServerStatusRUNNING,
+		Software:         db.ServerSoftwarePAPER,
+		NodeID:           "node-1",
+		MaxPlayers:       16,
+		CurrentPlayers:   4,
+		SelfStatusLoaded: true,
+		SelfStatus:       merged2,
+		RuntimeMap:       runtimeMap,
+	})
+	if payload.GameGroup == nil || *payload.GameGroup != "bedwars-4v4" {
+		t.Fatalf("payload.GameGroup = %v, want bedwars-4v4", payload.GameGroup)
+	}
+	if payload.MapName == nil || *payload.MapName != "Airshow" {
+		t.Fatalf("payload.MapName = %v, want Airshow", payload.MapName)
+	}
+	member := toGroupMember(payload)
+	if member.GameGroup == nil || *member.GameGroup != "bedwars-4v4" {
+		t.Fatalf("member.GameGroup = %v, want bedwars-4v4", member.GameGroup)
+	}
+	if member.MapName == nil || *member.MapName != "Airshow" {
+		t.Fatalf("member.MapName = %v, want Airshow", member.MapName)
+	}
+}
+
 func TestToServerPayload_ReadinessGateFailClosed(t *testing.T) {
 	svc := &Service{stats: servers.NewStatsCache()}
 	runtimeMap := livestatus.RuntimeMap{
