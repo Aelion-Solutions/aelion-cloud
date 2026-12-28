@@ -352,6 +352,24 @@ func TestW3ConnectSyncGuardsAndDBErrorBranches(t *testing.T) {
 	dctx := &daemonauth.Context{NodeID: "node-err", DaemonVersion: "0.8.0"}
 	ctx := context.Background()
 
+	// Wait for persistHeartbeatAsync's deferred in-flight guard to clear after
+	// Exec fires; otherwise a back-to-back heartbeat can legitimately drop on
+	// hbPersistInFlight before the prior goroutine exits.
+	waitHbPersistIdle := func(nodeID string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			h.mu.Lock()
+			inFlight := h.hbPersistInFlight[nodeID]
+			h.mu.Unlock()
+			if !inFlight {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for hbPersistInFlight[%q] to clear", nodeID)
+	}
+
 	// Heartbeat with UpdateNodeLastHeartbeat error.
 	h.HandleDaemonEvent(ctx, dctx, &services.DaemonEvent{
 		Event: &services.DaemonEvent_Heartbeat{
@@ -369,6 +387,7 @@ func TestW3ConnectSyncGuardsAndDBErrorBranches(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("expected UpdateNodeLastHeartbeat exec")
 	}
+	waitHbPersistIdle("node-err")
 
 	// Heartbeat with UpdateNodeLastHeartbeat OK + UpdateNodeResourceTotals error.
 	stub.setErr("UpdateNodeLastHeartbeat", nil)
@@ -381,13 +400,24 @@ func TestW3ConnectSyncGuardsAndDBErrorBranches(t *testing.T) {
 			},
 		},
 	})
+	var gotHeartbeatExec, gotTotalsExec bool
 	for i := 0; i < 2; i++ {
 		select {
-		case <-execDone:
+		case sql := <-execDone:
+			if strings.Contains(sql, "UpdateNodeLastHeartbeat") {
+				gotHeartbeatExec = true
+			}
+			if strings.Contains(sql, "UpdateNodeResourceTotals") {
+				gotTotalsExec = true
+			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("expected heartbeat + totals exec")
 		}
 	}
+	if !gotHeartbeatExec || !gotTotalsExec {
+		t.Fatalf("expected both heartbeat and totals exec, got heartbeat=%v totals=%v", gotHeartbeatExec, gotTotalsExec)
+	}
+	waitHbPersistIdle("node-err")
 
 	// Heartbeat with nil Resources (early return after UpdateNodeLastHeartbeat).
 	h.HandleDaemonEvent(ctx, dctx, &services.DaemonEvent{
@@ -403,6 +433,7 @@ func TestW3ConnectSyncGuardsAndDBErrorBranches(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("expected UpdateNodeLastHeartbeat exec for nil resources")
 	}
+	waitHbPersistIdle("node-err")
 
 	// HardwareUpdate DB error skips OnHardwareUpdate / OnNodeUpdated.
 	beforeCalls := ev.callCount()

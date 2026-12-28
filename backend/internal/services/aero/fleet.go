@@ -54,6 +54,8 @@ type AeroServerInfoPayload struct {
 	Tps             *float64 `json:"tps,omitempty"`
 	Mspt            *float64 `json:"mspt,omitempty"`
 	CustomState     *string  `json:"customState,omitempty"`
+	GameGroup       *string  `json:"gameGroup,omitempty"`
+	MapName         *string  `json:"mapName,omitempty"`
 	ReadinessState  *string  `json:"readinessState,omitempty"`
 	ReadinessReason *string  `json:"readinessReason,omitempty"`
 }
@@ -70,6 +72,8 @@ type AeroGroupMemberPayload struct {
 	Draining        bool    `json:"draining"`
 	Motd            *string `json:"motd,omitempty"`
 	CustomState     *string `json:"customState,omitempty"`
+	GameGroup       *string `json:"gameGroup,omitempty"`
+	MapName         *string `json:"mapName,omitempty"`
 	ReadinessState  *string `json:"readinessState,omitempty"`
 	ReadinessReason *string `json:"readinessReason,omitempty"`
 }
@@ -163,22 +167,24 @@ func (s *Service) toServerPayload(ctx context.Context, in serverPayloadInput) Ae
 	}
 
 	payload := AeroServerInfoPayload{
-		ID:             in.ID,
-		Name:           in.Name,
-		Status:         mappers.ServerStatusToJSON(mappers.ServerStatusFromDb(string(in.Status))),
-		Software:       mappers.ServerSoftwareToJSON(mappers.ServerSoftwareFromDb(string(in.Software))),
-		LiveStatus:     mappers.ServerStatusToJSON(liveStatusEnum),
-		CurrentPlayers: currentPlayers,
-		MaxPlayers:     maxPlayers,
-		GroupID:        in.GroupID,
-		GroupName:      in.GroupName,
-		Joinable:       joinable,
-		Draining:       in.Draining,
-		ProxyName:      in.Name,
-	}
-	if selfStatus.Motd != "" {
-		motd := selfStatus.Motd
-		payload.Motd = &motd
+		ID:              in.ID,
+		Name:            in.Name,
+		Status:          mappers.ServerStatusToJSON(mappers.ServerStatusFromDb(string(in.Status))),
+		Software:        mappers.ServerSoftwareToJSON(mappers.ServerSoftwareFromDb(string(in.Software))),
+		LiveStatus:      mappers.ServerStatusToJSON(liveStatusEnum),
+		CurrentPlayers:  currentPlayers,
+		MaxPlayers:      maxPlayers,
+		GroupID:         in.GroupID,
+		GroupName:       in.GroupName,
+		Joinable:        joinable,
+		Draining:        in.Draining,
+		ProxyName:       in.Name,
+		Motd:            optionalNonEmptyString(selfStatus.Motd),
+		CustomState:     optionalNonEmptyString(selfStatus.CustomState),
+		GameGroup:       optionalNonEmptyString(selfStatus.GameGroup),
+		MapName:         optionalNonEmptyString(selfStatus.MapName),
+		ReadinessState:  optionalNonEmptyString(selfStatus.ReadinessState),
+		ReadinessReason: optionalNonEmptyString(selfStatus.ReadinessReason),
 	}
 	if selfStatus.Tps != nil {
 		v := *selfStatus.Tps
@@ -188,19 +194,15 @@ func (s *Service) toServerPayload(ctx context.Context, in serverPayloadInput) Ae
 		v := *selfStatus.Mspt
 		payload.Mspt = &v
 	}
-	if selfStatus.CustomState != "" {
-		cs := selfStatus.CustomState
-		payload.CustomState = &cs
-	}
-	if selfStatus.ReadinessState != "" {
-		rs := selfStatus.ReadinessState
-		payload.ReadinessState = &rs
-	}
-	if selfStatus.ReadinessReason != "" {
-		rr := selfStatus.ReadinessReason
-		payload.ReadinessReason = &rr
-	}
 	return payload
+}
+
+func optionalNonEmptyString(s string) *string {
+	if s == "" {
+		return nil
+	}
+	v := s
+	return &v
 }
 
 func toGroupMember(payload AeroServerInfoPayload) AeroGroupMemberPayload {
@@ -215,6 +217,8 @@ func toGroupMember(payload AeroServerInfoPayload) AeroGroupMemberPayload {
 		Draining:        payload.Draining,
 		Motd:            payload.Motd,
 		CustomState:     payload.CustomState,
+		GameGroup:       payload.GameGroup,
+		MapName:         payload.MapName,
 		ReadinessState:  payload.ReadinessState,
 		ReadinessReason: payload.ReadinessReason,
 	}
