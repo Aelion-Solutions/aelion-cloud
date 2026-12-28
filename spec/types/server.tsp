@@ -408,6 +408,62 @@ model EnsureAeroConfigRequest {
   readiness_gate_json?: string;
 }
 /**
+ * One JAR that a server should have. target is "module" (Aero's modules folder)
+ * or "plugin" (the plugins folder).
+ */
+model ServerModuleFile {
+  @field(1)
+  id: string;
+  @field(2)
+  version: string;
+  @field(3)
+  file: string;
+  /** Lowercase hex SHA-256 of the whole JAR. */
+  @field(4)
+  sha256: string;
+  @field(5)
+  target: string;
+  @field(6)
+  required: boolean;
+}
+/**
+ * Store the module set of a server. AEmon answers with the JARs it doesn't have yet
+ * and applies the set at the next start, before the process runs.
+ */
+model SyncServerModulesRequest {
+  @field(1)
+  server_id: string;
+  @field(2)
+  files: ServerModuleFile[];
+  /** Write modules.json if there are modules. False removes it, so Aero keeps its loader off. */
+  @field(3)
+  loader_enabled: boolean;
+  /** Plugin JARs with these name prefixes are removed unless they are in files. */
+  @field(4)
+  cleanup_prefixes: string[];
+  /** Apply once, then forget the set: the server no longer has a module list. */
+  @field(5)
+  release: boolean;
+  /** Listed ids without a JAR in files. What the server has of them stays as it is. */
+  @field(6)
+  keep_ids: string[];
+}
+/**
+ * Upload one part of a JAR into the node's module cache. Parts arrive in order.
+ */
+model PutModuleChunkRequest {
+  @field(1)
+  sha256: string;
+  @field(2)
+  upload_id: string;
+  @field(3)
+  offset: int64;
+  @field(4)
+  content: bytes;
+  @field(5)
+  final: boolean;
+}
+/**
  * Kick a player via localhost Aero control API (POST /v1/players/kick).
  */
 model AeroKickPlayerRequest {

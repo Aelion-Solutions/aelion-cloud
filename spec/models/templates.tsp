@@ -120,6 +120,9 @@ model Templates {
   @Aelion.default("'[]'")
   allowed_node_ids: string;
 
+  @Aelion.pgType("jsonb")
+  modules?: string;
+
   @Aelion.pgType("timestamptz")
   @Aelion.notNull
   @Aelion.default("now()")

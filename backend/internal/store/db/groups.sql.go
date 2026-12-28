@@ -263,7 +263,7 @@ INSERT INTO server_groups (
 ) VALUES (
   $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
 )
-RETURNING id, name, description, type, template_id, template_deploy, scaling, server_config, node_selector, player_distribution, static_template_policy, status, owner_id, created_at, updated_at
+RETURNING id, name, description, type, template_id, template_deploy, scaling, server_config, node_selector, player_distribution, static_template_policy, status, owner_id, created_at, updated_at, module_overrides
 `
 
 type InsertServerGroupParams struct {
@@ -313,6 +313,7 @@ func (q *Queries) InsertServerGroup(ctx context.Context, arg InsertServerGroupPa
 		&i.OwnerID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ModuleOverrides,
 	)
 	return i, err
 }
@@ -764,6 +765,41 @@ func (q *Queries) ReleaseServersFromGroup(ctx context.Context, groupID *string) 
 	return result.RowsAffected(), nil
 }
 
+const setServerGroupModuleOverrides = `-- name: SetServerGroupModuleOverrides :one
+UPDATE server_groups SET module_overrides = $1
+WHERE id = $2
+RETURNING id, name, description, type, template_id, template_deploy, scaling, server_config, node_selector, player_distribution, static_template_policy, status, owner_id, created_at, updated_at, module_overrides
+`
+
+type SetServerGroupModuleOverridesParams struct {
+	ModuleOverrides []byte
+	ID              string
+}
+
+func (q *Queries) SetServerGroupModuleOverrides(ctx context.Context, arg SetServerGroupModuleOverridesParams) (ServerGroup, error) {
+	row := q.db.QueryRow(ctx, setServerGroupModuleOverrides, arg.ModuleOverrides, arg.ID)
+	var i ServerGroup
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.Type,
+		&i.TemplateID,
+		&i.TemplateDeploy,
+		&i.Scaling,
+		&i.ServerConfig,
+		&i.NodeSelector,
+		&i.PlayerDistribution,
+		&i.StaticTemplatePolicy,
+		&i.Status,
+		&i.OwnerID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ModuleOverrides,
+	)
+	return i, err
+}
+
 const setServerGroupOwner = `-- name: SetServerGroupOwner :exec
 UPDATE server_groups SET owner_id = $2 WHERE id = $1
 `
@@ -793,7 +829,7 @@ SET
   static_template_policy = COALESCE($10, static_template_policy),
   status = COALESCE($11, status)
 WHERE id = $12
-RETURNING id, name, description, type, template_id, template_deploy, scaling, server_config, node_selector, player_distribution, static_template_policy, status, owner_id, created_at, updated_at
+RETURNING id, name, description, type, template_id, template_deploy, scaling, server_config, node_selector, player_distribution, static_template_policy, status, owner_id, created_at, updated_at, module_overrides
 `
 
 type UpdateServerGroupFieldsParams struct {
@@ -843,6 +879,7 @@ func (q *Queries) UpdateServerGroupFields(ctx context.Context, arg UpdateServerG
 		&i.OwnerID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ModuleOverrides,
 	)
 	return i, err
 }

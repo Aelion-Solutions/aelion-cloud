@@ -31,12 +31,12 @@ INSERT INTO servers (
   id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode,
   status, management_type, port, memory, disk, cores, max_players, current_players,
   template_id, template_revision, java_path, jvm_args, server_args, environment,
-  auto_start, auto_start_on_boot, restart_on_crash, max_restarts
+  auto_start, auto_start_on_boot, restart_on_crash, max_restarts, modules
 ) VALUES (
   $1, $2, $3, $4, $5, $6, $7, $8,
   'PROVISIONING', $9, $10, $11, $12, $13, $14, 0,
   $15, $16, $17, $18, $19, $20,
-  $21, $22, $23, $24
+  $21, $22, $23, $24, sqlc.narg('modules')
 )
 RETURNING *;
 
@@ -148,7 +148,7 @@ FROM servers
 WHERE node_id = $1;
 
 -- name: GetTemplateDefaultsByID :one
-SELECT default_ram, default_disk, default_cores, revision FROM templates WHERE id = $1;
+SELECT default_ram, default_disk, default_cores, revision, modules FROM templates WHERE id = $1;
 
 -- name: GetTemplateForApplyByID :one
 SELECT id, name, allowed_node_ids FROM templates WHERE id = $1;
@@ -183,3 +183,12 @@ WHERE snapshot_schedule_enabled = true AND snapshot_schedule_interval_minutes IS
 
 -- name: SetSnapshotScheduleLastRunAt :exec
 UPDATE servers SET snapshot_schedule_last_run_at = $2 WHERE id = $1;
+
+-- name: SetServerModules :one
+UPDATE servers SET modules = sqlc.narg('modules')
+WHERE id = sqlc.arg('id')
+RETURNING *;
+
+-- name: SetServerModuleState :exec
+UPDATE servers SET module_state = sqlc.narg('module_state')
+WHERE id = sqlc.arg('id');

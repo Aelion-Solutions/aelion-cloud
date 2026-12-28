@@ -65,6 +65,9 @@ model ServerGroups {
   @Aelion.fk("users", "id", "SET NULL")
   owner_id?: string;
 
+  @Aelion.pgType("jsonb")
+  module_overrides?: string;
+
   @Aelion.pgType("timestamptz")
   @Aelion.notNull
   @Aelion.default("now()")

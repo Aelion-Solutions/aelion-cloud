@@ -40,7 +40,7 @@ INSERT INTO templates (
 ) VALUES (
   $1, $2, $3, $4, $5, $6, '[]', 0, 0, $7, $8, $9
 )
-RETURNING id, name, description, owner_id, server_software, minecraft_version, category, files, total_size, file_count, checksum, entry_point_jar, revision, default_config, default_ram, min_ram, max_ram, default_disk, min_disk, max_disk, default_cores, min_cores, max_cores, allowed_node_ids, created_at, updated_at
+RETURNING id, name, description, owner_id, server_software, minecraft_version, category, files, total_size, file_count, checksum, entry_point_jar, revision, default_config, default_ram, min_ram, max_ram, default_disk, min_disk, max_disk, default_cores, min_cores, max_cores, allowed_node_ids, created_at, updated_at, modules
 `
 
 type CreateTemplateParams struct {
@@ -95,6 +95,7 @@ func (q *Queries) CreateTemplate(ctx context.Context, arg CreateTemplateParams) 
 		&i.AllowedNodeIds,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Modules,
 	)
 	return i, err
 }
@@ -156,7 +157,7 @@ func (q *Queries) GetTemplateAllowedNodeIDs(ctx context.Context, id string) ([]b
 }
 
 const getTemplateByID = `-- name: GetTemplateByID :one
-SELECT id, name, description, owner_id, server_software, minecraft_version, category, files, total_size, file_count, checksum, entry_point_jar, revision, default_config, default_ram, min_ram, max_ram, default_disk, min_disk, max_disk, default_cores, min_cores, max_cores, allowed_node_ids, created_at, updated_at FROM templates WHERE id = $1
+SELECT id, name, description, owner_id, server_software, minecraft_version, category, files, total_size, file_count, checksum, entry_point_jar, revision, default_config, default_ram, min_ram, max_ram, default_disk, min_disk, max_disk, default_cores, min_cores, max_cores, allowed_node_ids, created_at, updated_at, modules FROM templates WHERE id = $1
 `
 
 func (q *Queries) GetTemplateByID(ctx context.Context, id string) (Template, error) {
@@ -189,6 +190,7 @@ func (q *Queries) GetTemplateByID(ctx context.Context, id string) (Template, err
 		&i.AllowedNodeIds,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Modules,
 	)
 	return i, err
 }
@@ -449,7 +451,7 @@ func (q *Queries) ListTemplateNodeSyncRows(ctx context.Context, templateID strin
 
 const listTemplates = `-- name: ListTemplates :many
 
-SELECT id, name, description, owner_id, server_software, minecraft_version, category, files, total_size, file_count, checksum, entry_point_jar, revision, default_config, default_ram, min_ram, max_ram, default_disk, min_disk, max_disk, default_cores, min_cores, max_cores, allowed_node_ids, created_at, updated_at FROM templates ORDER BY name ASC
+SELECT id, name, description, owner_id, server_software, minecraft_version, category, files, total_size, file_count, checksum, entry_point_jar, revision, default_config, default_ram, min_ram, max_ram, default_disk, min_disk, max_disk, default_cores, min_cores, max_cores, allowed_node_ids, created_at, updated_at, modules FROM templates ORDER BY name ASC
 `
 
 // Templates domain queries (phase 6a). Ports backend/services/templates/*
@@ -490,6 +492,7 @@ func (q *Queries) ListTemplates(ctx context.Context) ([]Template, error) {
 			&i.AllowedNodeIds,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Modules,
 		); err != nil {
 			return nil, err
 		}
@@ -510,6 +513,55 @@ WHERE template_id = $1 AND status = 'SYNCED'
 func (q *Queries) MarkSyncedTemplateNodeSyncOutdated(ctx context.Context, templateID string) error {
 	_, err := q.db.Exec(ctx, markSyncedTemplateNodeSyncOutdated, templateID)
 	return err
+}
+
+const setTemplateModules = `-- name: SetTemplateModules :one
+UPDATE templates SET
+  modules = $1,
+  revision = revision + 1
+WHERE id = $2
+RETURNING id, name, description, owner_id, server_software, minecraft_version, category, files, total_size, file_count, checksum, entry_point_jar, revision, default_config, default_ram, min_ram, max_ram, default_disk, min_disk, max_disk, default_cores, min_cores, max_cores, allowed_node_ids, created_at, updated_at, modules
+`
+
+type SetTemplateModulesParams struct {
+	Modules []byte
+	ID      string
+}
+
+// A module change is a new revision, so groups show as outdated and roll out as usual.
+func (q *Queries) SetTemplateModules(ctx context.Context, arg SetTemplateModulesParams) (Template, error) {
+	row := q.db.QueryRow(ctx, setTemplateModules, arg.Modules, arg.ID)
+	var i Template
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.OwnerID,
+		&i.ServerSoftware,
+		&i.MinecraftVersion,
+		&i.Category,
+		&i.Files,
+		&i.TotalSize,
+		&i.FileCount,
+		&i.Checksum,
+		&i.EntryPointJar,
+		&i.Revision,
+		&i.DefaultConfig,
+		&i.DefaultRam,
+		&i.MinRam,
+		&i.MaxRam,
+		&i.DefaultDisk,
+		&i.MinDisk,
+		&i.MaxDisk,
+		&i.DefaultCores,
+		&i.MinCores,
+		&i.MaxCores,
+		&i.AllowedNodeIds,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Modules,
+	)
+	return i, err
 }
 
 const updateServerTemplateAssignment = `-- name: UpdateServerTemplateAssignment :exec
@@ -538,7 +590,7 @@ UPDATE templates SET
   allowed_node_ids = COALESCE($8, allowed_node_ids),
   revision = revision + 1
 WHERE id = $9
-RETURNING id, name, description, owner_id, server_software, minecraft_version, category, files, total_size, file_count, checksum, entry_point_jar, revision, default_config, default_ram, min_ram, max_ram, default_disk, min_disk, max_disk, default_cores, min_cores, max_cores, allowed_node_ids, created_at, updated_at
+RETURNING id, name, description, owner_id, server_software, minecraft_version, category, files, total_size, file_count, checksum, entry_point_jar, revision, default_config, default_ram, min_ram, max_ram, default_disk, min_disk, max_disk, default_cores, min_cores, max_cores, allowed_node_ids, created_at, updated_at, modules
 `
 
 type UpdateTemplateParams struct {
@@ -593,6 +645,7 @@ func (q *Queries) UpdateTemplate(ctx context.Context, arg UpdateTemplateParams) 
 		&i.AllowedNodeIds,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Modules,
 	)
 	return i, err
 }
@@ -627,7 +680,7 @@ UPDATE templates SET
   entry_point_jar = $2,
   revision = revision + 1
 WHERE id = $1
-RETURNING id, name, description, owner_id, server_software, minecraft_version, category, files, total_size, file_count, checksum, entry_point_jar, revision, default_config, default_ram, min_ram, max_ram, default_disk, min_disk, max_disk, default_cores, min_cores, max_cores, allowed_node_ids, created_at, updated_at
+RETURNING id, name, description, owner_id, server_software, minecraft_version, category, files, total_size, file_count, checksum, entry_point_jar, revision, default_config, default_ram, min_ram, max_ram, default_disk, min_disk, max_disk, default_cores, min_cores, max_cores, allowed_node_ids, created_at, updated_at, modules
 `
 
 type UpdateTemplateEntryPointParams struct {
@@ -665,6 +718,7 @@ func (q *Queries) UpdateTemplateEntryPoint(ctx context.Context, arg UpdateTempla
 		&i.AllowedNodeIds,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Modules,
 	)
 	return i, err
 }
@@ -678,7 +732,7 @@ UPDATE templates SET
   entry_point_jar = $6,
   revision = revision + 1
 WHERE id = $1
-RETURNING id, name, description, owner_id, server_software, minecraft_version, category, files, total_size, file_count, checksum, entry_point_jar, revision, default_config, default_ram, min_ram, max_ram, default_disk, min_disk, max_disk, default_cores, min_cores, max_cores, allowed_node_ids, created_at, updated_at
+RETURNING id, name, description, owner_id, server_software, minecraft_version, category, files, total_size, file_count, checksum, entry_point_jar, revision, default_config, default_ram, min_ram, max_ram, default_disk, min_disk, max_disk, default_cores, min_cores, max_cores, allowed_node_ids, created_at, updated_at, modules
 `
 
 type UpdateTemplateFileMetadataParams struct {
@@ -727,6 +781,7 @@ func (q *Queries) UpdateTemplateFileMetadata(ctx context.Context, arg UpdateTemp
 		&i.AllowedNodeIds,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Modules,
 	)
 	return i, err
 }

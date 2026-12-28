@@ -169,3 +169,8 @@ WHERE g.owner_id = $1
   AND g.type = 'LOBBY'
   AND g.id <> $2
 ORDER BY g.name ASC, s.name ASC;
+
+-- name: SetServerGroupModuleOverrides :one
+UPDATE server_groups SET module_overrides = sqlc.narg('module_overrides')
+WHERE id = sqlc.arg('id')
+RETURNING *;

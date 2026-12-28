@@ -122,6 +122,12 @@ model Servers {
   @Aelion.pgType("integer")
   template_revision?: int32;
 
+  @Aelion.pgType("jsonb")
+  modules?: string;
+
+  @Aelion.pgType("jsonb")
+  module_state?: string;
+
   @Aelion.pgType("text")
   java_path?: string;
 

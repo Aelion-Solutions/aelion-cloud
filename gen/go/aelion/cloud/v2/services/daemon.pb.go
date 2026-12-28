@@ -877,6 +877,8 @@ type ControlEvent struct {
 	//	*ControlEvent_TriggerDaemonUpdate
 	//	*ControlEvent_ScanServerPlugins
 	//	*ControlEvent_AeroBroadcast
+	//	*ControlEvent_SyncServerModules
+	//	*ControlEvent_PutModuleChunk
 	Event         isControlEvent_Event `protobuf_oneof:"event"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1358,6 +1360,24 @@ func (x *ControlEvent) GetAeroBroadcast() *types.AeroBroadcastRequest {
 	return nil
 }
 
+func (x *ControlEvent) GetSyncServerModules() *types.SyncServerModulesRequest {
+	if x != nil {
+		if x, ok := x.Event.(*ControlEvent_SyncServerModules); ok {
+			return x.SyncServerModules
+		}
+	}
+	return nil
+}
+
+func (x *ControlEvent) GetPutModuleChunk() *types.PutModuleChunkRequest {
+	if x != nil {
+		if x, ok := x.Event.(*ControlEvent_PutModuleChunk); ok {
+			return x.PutModuleChunk
+		}
+	}
+	return nil
+}
+
 type isControlEvent_Event interface {
 	isControlEvent_Event()
 }
@@ -1554,6 +1574,14 @@ type ControlEvent_AeroBroadcast struct {
 	AeroBroadcast *types.AeroBroadcastRequest `protobuf:"bytes,49,opt,name=aero_broadcast,json=aeroBroadcast,proto3,oneof"`
 }
 
+type ControlEvent_SyncServerModules struct {
+	SyncServerModules *types.SyncServerModulesRequest `protobuf:"bytes,50,opt,name=sync_server_modules,json=syncServerModules,proto3,oneof"`
+}
+
+type ControlEvent_PutModuleChunk struct {
+	PutModuleChunk *types.PutModuleChunkRequest `protobuf:"bytes,51,opt,name=put_module_chunk,json=putModuleChunk,proto3,oneof"`
+}
+
 func (*ControlEvent_ConsoleCommand) isControlEvent_Event() {}
 
 func (*ControlEvent_AuthRevoked) isControlEvent_Event() {}
@@ -1649,6 +1677,10 @@ func (*ControlEvent_TriggerDaemonUpdate) isControlEvent_Event() {}
 func (*ControlEvent_ScanServerPlugins) isControlEvent_Event() {}
 
 func (*ControlEvent_AeroBroadcast) isControlEvent_Event() {}
+
+func (*ControlEvent_SyncServerModules) isControlEvent_Event() {}
+
+func (*ControlEvent_PutModuleChunk) isControlEvent_Event() {}
 
 type RotateDaemonKeysRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1995,7 +2027,7 @@ const file_aelion_cloud_v2_services_daemon_proto_rawDesc = "" +
 	"\adry_run\x18\x03 \x01(\bR\x06dryRunB\n" +
 	"\n" +
 	"\b_channelB\x11\n" +
-	"\x0f_target_version\"\xf7\x1e\n" +
+	"\x0f_target_version\"\xa8 \n" +
 	"\fControlEvent\x12*\n" +
 	"\x0ecorrelation_id\x18\n" +
 	" \x01(\tH\x01R\rcorrelationId\x88\x01\x01\x12J\n" +
@@ -2052,7 +2084,9 @@ const file_aelion_cloud_v2_services_daemon_proto_rawDesc = "" +
 	"\x12sync_sftp_accounts\x18. \x01(\v2(.aelion.cloud.v2.SyncSftpAccountsRequestH\x00R\x10syncSftpAccounts\x12a\n" +
 	"\x15trigger_daemon_update\x18/ \x01(\v2+.aelion.cloud.v2.TriggerDaemonUpdateRequestH\x00R\x13triggerDaemonUpdate\x12R\n" +
 	"\x13scan_server_plugins\x180 \x01(\v2 .aelion.cloud.v2.ServerIdRequestH\x00R\x11scanServerPlugins\x12N\n" +
-	"\x0eaero_broadcast\x181 \x01(\v2%.aelion.cloud.v2.AeroBroadcastRequestH\x00R\raeroBroadcastB\a\n" +
+	"\x0eaero_broadcast\x181 \x01(\v2%.aelion.cloud.v2.AeroBroadcastRequestH\x00R\raeroBroadcast\x12[\n" +
+	"\x13sync_server_modules\x182 \x01(\v2).aelion.cloud.v2.SyncServerModulesRequestH\x00R\x11syncServerModules\x12R\n" +
+	"\x10put_module_chunk\x183 \x01(\v2&.aelion.cloud.v2.PutModuleChunkRequestH\x00R\x0eputModuleChunkB\a\n" +
 	"\x05eventB\x11\n" +
 	"\x0f_correlation_id\"?\n" +
 	"\x17RotateDaemonKeysRequest\x12$\n" +
@@ -2158,6 +2192,8 @@ var file_aelion_cloud_v2_services_daemon_proto_goTypes = []any{
 	(*types.RevokeSftpAccountRequest)(nil),         // 63: aelion.cloud.v2.RevokeSftpAccountRequest
 	(*types.SyncSftpAccountsRequest)(nil),          // 64: aelion.cloud.v2.SyncSftpAccountsRequest
 	(*types.AeroBroadcastRequest)(nil),             // 65: aelion.cloud.v2.AeroBroadcastRequest
+	(*types.SyncServerModulesRequest)(nil),         // 66: aelion.cloud.v2.SyncServerModulesRequest
+	(*types.PutModuleChunkRequest)(nil),            // 67: aelion.cloud.v2.PutModuleChunkRequest
 }
 var file_aelion_cloud_v2_services_daemon_proto_depIdxs = []int32{
 	17, // 0: aelion.cloud.v2.DaemonEvent.heartbeat:type_name -> aelion.cloud.v2.NodeHeartbeat
@@ -2222,17 +2258,19 @@ var file_aelion_cloud_v2_services_daemon_proto_depIdxs = []int32{
 	8,  // 59: aelion.cloud.v2.ControlEvent.trigger_daemon_update:type_name -> aelion.cloud.v2.TriggerDaemonUpdateRequest
 	4,  // 60: aelion.cloud.v2.ControlEvent.scan_server_plugins:type_name -> aelion.cloud.v2.ServerIdRequest
 	65, // 61: aelion.cloud.v2.ControlEvent.aero_broadcast:type_name -> aelion.cloud.v2.AeroBroadcastRequest
-	12, // 62: aelion.cloud.v2.CleanupOrphanServersResponse.failed:type_name -> aelion.cloud.v2.CleanupOrphanServersFailedRemoval
-	16, // 63: aelion.cloud.v2.HealthStatusResponse.checks:type_name -> aelion.cloud.v2.HealthStatusResponse.ChecksEntry
-	1,  // 64: aelion.cloud.v2.DaemonService.Session:input_type -> aelion.cloud.v2.DaemonEvent
-	10, // 65: aelion.cloud.v2.DaemonService.RotateDaemonKeys:input_type -> aelion.cloud.v2.RotateDaemonKeysRequest
-	9,  // 66: aelion.cloud.v2.DaemonService.Session:output_type -> aelion.cloud.v2.ControlEvent
-	11, // 67: aelion.cloud.v2.DaemonService.RotateDaemonKeys:output_type -> aelion.cloud.v2.RotateDaemonKeysResponse
-	66, // [66:68] is the sub-list for method output_type
-	64, // [64:66] is the sub-list for method input_type
-	64, // [64:64] is the sub-list for extension type_name
-	64, // [64:64] is the sub-list for extension extendee
-	0,  // [0:64] is the sub-list for field type_name
+	66, // 62: aelion.cloud.v2.ControlEvent.sync_server_modules:type_name -> aelion.cloud.v2.SyncServerModulesRequest
+	67, // 63: aelion.cloud.v2.ControlEvent.put_module_chunk:type_name -> aelion.cloud.v2.PutModuleChunkRequest
+	12, // 64: aelion.cloud.v2.CleanupOrphanServersResponse.failed:type_name -> aelion.cloud.v2.CleanupOrphanServersFailedRemoval
+	16, // 65: aelion.cloud.v2.HealthStatusResponse.checks:type_name -> aelion.cloud.v2.HealthStatusResponse.ChecksEntry
+	1,  // 66: aelion.cloud.v2.DaemonService.Session:input_type -> aelion.cloud.v2.DaemonEvent
+	10, // 67: aelion.cloud.v2.DaemonService.RotateDaemonKeys:input_type -> aelion.cloud.v2.RotateDaemonKeysRequest
+	9,  // 68: aelion.cloud.v2.DaemonService.Session:output_type -> aelion.cloud.v2.ControlEvent
+	11, // 69: aelion.cloud.v2.DaemonService.RotateDaemonKeys:output_type -> aelion.cloud.v2.RotateDaemonKeysResponse
+	68, // [68:70] is the sub-list for method output_type
+	66, // [66:68] is the sub-list for method input_type
+	66, // [66:66] is the sub-list for extension type_name
+	66, // [66:66] is the sub-list for extension extendee
+	0,  // [0:66] is the sub-list for field type_name
 }
 
 func init() { file_aelion_cloud_v2_services_daemon_proto_init() }
@@ -2306,6 +2344,8 @@ func file_aelion_cloud_v2_services_daemon_proto_init() {
 		(*ControlEvent_TriggerDaemonUpdate)(nil),
 		(*ControlEvent_ScanServerPlugins)(nil),
 		(*ControlEvent_AeroBroadcast)(nil),
+		(*ControlEvent_SyncServerModules)(nil),
+		(*ControlEvent_PutModuleChunk)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
