@@ -10,7 +10,7 @@ import (
 var (
 	// Version is the effective daemon version. Release builds may set
 	// BuildVersion via -ldflags to suppress source-build VCS metadata.
-	Version = "0.8.0-nightly.2" // x-release-please-version
+	Version = "0.8.0-nightly.3" // x-release-please-version
 
 	// BuildVersion can be injected via:
 	//   -ldflags "-X github.com/Aelion-Solutions/aelion-cloud/daemon/internal/version.BuildVersion=0.8.0-nightly.1"
