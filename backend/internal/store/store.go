@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -54,9 +55,50 @@ func resolveConnectRetryBudget(connTimeout time.Duration) time.Duration {
 	return budget
 }
 
+const listSchemaEnumTypesSQL = `
+SELECT DISTINCT t.typname
+FROM pg_type t
+JOIN pg_namespace n ON n.oid = t.typnamespace
+WHERE n.nspname = ANY(current_schemas(false))
+  AND t.typtype = 'e'
+ORDER BY t.typname`
+
+// registerPostgresEnumTypes discovers every custom PostgreSQL enum in the active
+// schema search path and registers both the scalar enum and its "_<enum>" array
+// type on the connection's TypeMap. Without this, pgx/v5 fails to encode typed
+// enum slices such as []db.ServerAccessLevel, []db.JobType, and []db.JobStatus.
+func registerPostgresEnumTypes(ctx context.Context, conn *pgx.Conn) error {
+	rows, err := conn.Query(ctx, listSchemaEnumTypesSQL, pgx.QueryExecModeSimpleProtocol)
+	if err != nil {
+		return fmt.Errorf("discover postgres enum types: %w", err)
+	}
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan postgres enum type: %w", err)
+		}
+		names = append(names, name, "_"+name)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate postgres enum types: %w", err)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	types, err := conn.LoadTypes(ctx, names)
+	if err != nil {
+		return fmt.Errorf("load postgres enum types: %w", err)
+	}
+	conn.TypeMap().RegisterTypes(types)
+	return nil
+}
+
 func applyPoolDefaults(cfg *pgxpool.Config, databaseURL string) {
 	cfg.MaxConnLifetime = time.Hour
 	cfg.MaxConnIdleTime = 5 * time.Minute
+	cfg.AfterConnect = registerPostgresEnumTypes
 	if !strings.Contains(databaseURL, "pool_max_conns") {
 		cfg.MaxConns = resolveMaxPoolConns()
 	}
@@ -153,7 +195,13 @@ func (s *Store) Migrate(ctx context.Context) error {
 	}
 	sqlDB := stdlib.OpenDBFromPool(s.Pool)
 	defer func() { _ = sqlDB.Close() }()
-	return goose.UpContext(ctx, sqlDB, "migrations")
+	if err := goose.UpContext(ctx, sqlDB, "migrations"); err != nil {
+		return err
+	}
+	// Reset pooled connections created before migrations ran so newly acquired
+	// connections execute AfterConnect and register any custom enum types.
+	s.Pool.Reset()
+	return nil
 }
 
 // MigrateDown rolls back the latest goose migration (used by integration tests).

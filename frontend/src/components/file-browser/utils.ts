@@ -166,3 +166,20 @@ export function filterFileTree(
 
   return { nodes: filterNodes(nodes), expandedPaths }
 }
+
+/**
+ * Returns true if `filePath` equals any path in `deletedPaths` or lives inside
+ * any deleted directory in `deletedPaths`.
+ */
+export function isPathAffectedByDeletion(filePath: string, deletedPaths: string[]): boolean {
+  const normalizedTarget = filePath.replace(/^\/+|\/+$/g, '')
+  if (!normalizedTarget) return false
+  return deletedPaths.some((rawDeleted) => {
+    const normalizedDeleted = rawDeleted.replace(/^\/+|\/+$/g, '')
+    if (!normalizedDeleted) return false
+    return (
+      normalizedTarget === normalizedDeleted ||
+      normalizedTarget.startsWith(`${normalizedDeleted}/`)
+    )
+  })
+}

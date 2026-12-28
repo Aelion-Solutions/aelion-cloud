@@ -218,6 +218,39 @@ describe('DeleteServerDialog & BulkDeleteServersDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
+  it('DeleteServerDialog invalidates only exact servers list so mounted detail/tags queries do not refetch 404', async () => {
+    const server = {
+      id: 'srv-del-1',
+      name: 'Disposable-01',
+      status: ServerStatus.STOPPED,
+      liveStatusRaw: 'stopped',
+    } as Server & { liveStatusRaw?: string }
+    const onOpenChange = vi.fn()
+    const onDeleted = vi.fn()
+    apiMocks.delete.mockResolvedValueOnce({ data: { success: true } })
+
+    const { queryClient } = renderWithProviders(
+      <DeleteServerDialog
+        server={server}
+        open
+        onOpenChange={onOpenChange}
+        onDeleted={onDeleted}
+      />,
+    )
+
+    const cancelSpy = vi.spyOn(queryClient, 'cancelQueries')
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+
+    fireEvent.click(screen.getByRole('button', { name: /^Delete$/i }))
+    await waitFor(() => {
+      expect(onDeleted).toHaveBeenCalledTimes(1)
+    })
+
+    expect(cancelSpy).toHaveBeenCalledWith({ queryKey: ['server', 'srv-del-1'] })
+    expect(cancelSpy).toHaveBeenCalledWith({ queryKey: ['servers', 'srv-del-1'] })
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['servers'], exact: true })
+  })
+
   it('BulkDeleteServersDialog renders preview overflow, skipped notice, partial failures, and force delete', async () => {
     const servers = Array.from({ length: 10 }, (_, idx) => ({
       id: `srv-${idx + 1}`,

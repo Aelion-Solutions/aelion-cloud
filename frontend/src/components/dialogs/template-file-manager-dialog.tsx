@@ -11,6 +11,7 @@ import {
   FileBrowser,
   createTemplateFileAdapter,
   formatRelativeTime,
+  isPathAffectedByDeletion,
 } from '@/components/file-browser'
 import { toast } from 'sonner'
 import { Files } from 'lucide-react'
@@ -46,6 +47,7 @@ export function TemplateFileManagerDialog({
         toast.success('Template sync queued')
       }
       void queryClient.invalidateQueries({ queryKey: ['templates'] })
+      setEditingFile(null)
       setHasChanges(false)
       setShowSyncPrompt(false)
       onOpenChange(false)
@@ -76,7 +78,10 @@ export function TemplateFileManagerDialog({
         setShowSyncPrompt(true)
         return
       }
-      if (!nextOpen) setHasChanges(false)
+      if (!nextOpen) {
+        setHasChanges(false)
+        setEditingFile(null)
+      }
       onOpenChange(nextOpen)
     },
     [hasChanges, onOpenChange],
@@ -117,6 +122,11 @@ export function TemplateFileManagerDialog({
             onCreateFile={(dir) => {
               setCreateFileDir(dir)
               setShowCreateFileDialog(true)
+            }}
+            onDeleted={(deletedPaths) => {
+              setEditingFile((current) =>
+                current && isPathAffectedByDeletion(current.path, deletedPaths) ? null : current,
+              )
             }}
             onChanged={() => setHasChanges(true)}
             className={
@@ -162,6 +172,7 @@ export function TemplateFileManagerDialog({
               variant="secondary"
               size="sm"
               onClick={() => {
+                setEditingFile(null)
                 setHasChanges(false)
                 setShowSyncPrompt(false)
                 onOpenChange(false)

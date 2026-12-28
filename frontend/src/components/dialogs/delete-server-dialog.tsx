@@ -30,15 +30,24 @@ export function DeleteServerDialog({
         throw new Error('No server selected')
       }
 
+      const deletedServerId = server.id
       const forceSuffix = forceDelete ? '?force=true' : ''
-      const response = await api.delete(`/api/servers/${server.id}${forceSuffix}`)
-      return response.data
+      const response = await api.delete(`/api/servers/${deletedServerId}${forceSuffix}`)
+      return { data: response.data, deletedServerId }
     },
-    onSuccess: () => {
+    onSuccess: async ({ deletedServerId }) => {
       toast.success('Server deleted successfully')
-      void queryClient.invalidateQueries({ queryKey: ['servers'] })
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: ['server', deletedServerId] }),
+        queryClient.cancelQueries({ queryKey: ['servers', deletedServerId] }),
+        queryClient.cancelQueries({ queryKey: ['proxy-parents', deletedServerId] }),
+      ])
       onOpenChange(false)
       onDeleted?.()
+      queryClient.removeQueries({ queryKey: ['server', deletedServerId], type: 'inactive' })
+      queryClient.removeQueries({ queryKey: ['servers', deletedServerId], type: 'inactive' })
+      queryClient.removeQueries({ queryKey: ['proxy-parents', deletedServerId], type: 'inactive' })
+      void queryClient.invalidateQueries({ queryKey: ['servers'], exact: true })
     },
     onError: (error: unknown) => {
       const code =

@@ -31,8 +31,8 @@ const validateUsername = (username: string): string | undefined => {
   if (!username) return 'Username is required'
   if (username.length < 3) return 'Username must be at least 3 characters'
   if (username.length > 50) return 'Username must be less than 50 characters'
-  if (!/^[a-zA-Z0-9_-]+$/.test(username)) {
-    return 'Username can only contain letters, numbers, underscores, and hyphens'
+  if (!/^[a-zA-Z0-9_]+$/.test(username)) {
+    return 'Username must contain only letters, numbers, and underscores'
   }
   return undefined
 }

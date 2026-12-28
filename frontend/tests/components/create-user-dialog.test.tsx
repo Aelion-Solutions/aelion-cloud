@@ -40,7 +40,12 @@ describe('CreateUserDialog', () => {
     expect(screen.getByText(/at least 3 characters/i)).toBeInTheDocument()
 
     fireEvent.change(usernameInput, { target: { value: 'bad name!' } })
-    expect(screen.getByText(/can only contain letters/i)).toBeInTheDocument()
+    expect(screen.getByText(/must contain only letters, numbers, and underscores/i)).toBeInTheDocument()
+
+    // Hyphens are rejected to match backend ValidateUsername (^[a-zA-Z0-9_]+$)
+    fireEvent.change(usernameInput, { target: { value: 'qa-e2e-user' } })
+    expect(screen.getByText(/must contain only letters, numbers, and underscores/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Create User/i })).toBeDisabled()
 
     fireEvent.change(emailInput, { target: { value: 'invalid-email' } })
     fireEvent.blur(emailInput)

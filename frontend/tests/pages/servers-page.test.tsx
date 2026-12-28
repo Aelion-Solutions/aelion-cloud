@@ -194,4 +194,41 @@ describe('ServersPage', () => {
     expect(screen.getByText('Creative')).toBeInTheDocument()
   })
 
+  it('hides Create Server actions across populated, empty, and error states without servers.create permission', async () => {
+    seedAuthUser({
+      ...testAdmin,
+      role: 'viewer',
+      permissions: ['servers.read', 'groups.read'],
+    })
+
+    // Populated state
+    mockServersPageApi([makeServer({ id: 'srv-1', name: 'Lobby', status: 'running' })])
+    const populated = renderWithProviders(<ServersPage />)
+    expect(await screen.findByText('Lobby')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Create Server/i })).not.toBeInTheDocument()
+    populated.unmount()
+
+    // Empty state
+    mockServersPageApi([])
+    const empty = renderWithProviders(<ServersPage />)
+    expect(await screen.findByText('No servers found')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Create Server/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Create your first server/i })).not.toBeInTheDocument()
+    empty.unmount()
+
+    // Error state
+    apiMocks.get.mockImplementation((url: string) => {
+      if (url.startsWith('/api/servers')) {
+        return Promise.reject(new Error('backend down'))
+      }
+      return Promise.resolve({ data: { data: [] } })
+    })
+    const errored = renderWithProviders(<ServersPage />)
+    expect(
+      await screen.findByText('Failed to load servers', undefined, { timeout: 4000 }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Create Server/i })).not.toBeInTheDocument()
+    errored.unmount()
+  })
+
 })
