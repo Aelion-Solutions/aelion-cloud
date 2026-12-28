@@ -1,9 +1,12 @@
+import { isAxiosError } from 'axios'
+import { toast } from 'sonner'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { config } from '@/config'
 import { buildApiUrl } from '@/lib/api-url'
 import { clearCsrfTokenCache, getCsrfToken } from '@/lib/csrf'
 import { mergeDebugHeaders } from '@/lib/debug-request-source'
+import { getRetryAfterSeconds, hasRetryAfter } from '@/lib/retry-after'
 
 /**
  * Authentication Store
@@ -46,6 +49,7 @@ interface AuthState {
   isHydrated: boolean
   isValidating: boolean
   isRefreshing: boolean
+  refreshDeferred: boolean // True if the last refresh ended without a verdict on the session (rate limited)
   requiresTwoFactorSetup: boolean // True if 2FA is enforced but user hasn't set it up
   
   // Actions
@@ -79,6 +83,26 @@ interface AuthEnvelope<T> {
 // Refresh the token 1 minute before it expires
 const TOKEN_REFRESH_MARGIN_MS = 60 * 1000
 
+const MAX_REFRESH_ATTEMPTS = 3
+const MAX_REFRESH_WAIT_SECONDS = 60
+
+// The rate limiter answers before the panel looks at the session, with a 429, or
+// a 503 with Retry-After when Redis is down. Neither means the session is invalid.
+function isRateLimited(status: number | undefined, headers: unknown): boolean {
+  return status === 429 || (status === 503 && hasRetryAfter(headers))
+}
+
+type RefreshOutcome =
+  | { kind: 'refreshed' | 'failed' }
+  | { kind: 'deferred'; retryAfterSeconds: number }
+
+function deferredOutcome(headers: unknown): RefreshOutcome {
+  return {
+    kind: 'deferred',
+    retryAfterSeconds: Math.min(getRetryAfterSeconds(headers), MAX_REFRESH_WAIT_SECONDS),
+  }
+}
+
 function parseExpiresAt(expiresAt: string | undefined): number | null {
   if (!expiresAt) return null
   const date = new Date(expiresAt)
@@ -107,6 +131,7 @@ export const useAuthStore = create<AuthState>()(
       isHydrated: false,
       isValidating: false,
       isRefreshing: false,
+      refreshDeferred: false,
       requiresTwoFactorSetup: false,
       _refreshTimerId: null,
       _refreshPromise: null,
@@ -205,7 +230,7 @@ export const useAuthStore = create<AuthState>()(
           return false
         }
 
-        const promise = (async () => {
+        const attemptRefresh = async (): Promise<RefreshOutcome> => {
           try {
             const csrfToken = await getCsrfToken()
             // Refresh token is in httpOnly cookie, sent automatically with credentials: 'include'
@@ -230,28 +255,69 @@ export const useAuthStore = create<AuthState>()(
               // Schedule next refresh
               get().startTokenRefreshTimer()
 
-              return true
-            } else {
-              // Refresh failed - token might be revoked
-              console.log('Token refresh failed:', response.status)
-
-              if (response.status === 401) {
-                // Token is invalid, log out
-                void get().logout()
-              }
-
-              return false
+              return { kind: 'refreshed' }
             }
+
+            if (isRateLimited(response.status, response.headers)) {
+              return deferredOutcome(response.headers)
+            }
+
+            // Refresh failed - token might be revoked
+            console.log('Token refresh failed:', response.status)
+
+            if (response.status === 401) {
+              // Token is invalid, log out
+              void get().logout()
+            }
+
+            return { kind: 'failed' }
           } catch (error) {
+            // Fetching the CSRF token is rate limited too
+            if (isAxiosError(error) && isRateLimited(error.response?.status, error.response?.headers)) {
+              return deferredOutcome(error.response?.headers)
+            }
             if (config.dev.debug) {
               console.debug('Token refresh error:', error)
             }
             // Don't logout on network errors - might be temporary
-            return false
+            return { kind: 'failed' }
+          }
+        }
+
+        const promise = (async () => {
+          const initialToken = get().accessToken
+
+          for (let attempt = 1; ; attempt++) {
+            const outcome = await attemptRefresh()
+            if (outcome.kind !== 'deferred') {
+              return outcome.kind === 'refreshed'
+            }
+            if (attempt === MAX_REFRESH_ATTEMPTS) {
+              set({ refreshDeferred: true })
+              return false
+            }
+
+            const { accessTokenExpiresAt } = get()
+            if (accessTokenExpiresAt && accessTokenExpiresAt <= Date.now()) {
+              toast.info(
+                `The panel is busy. Reconnecting in ${outcome.retryAfterSeconds} seconds.`,
+                { id: 'auth-refresh-deferred' },
+              )
+            }
+            await new Promise((resolve) => setTimeout(resolve, outcome.retryAfterSeconds * 1000))
+
+            // Logged out while waiting. Not a verdict on the session either, so
+            // callers must not report it as expired.
+            if (!get().isAuthenticated) {
+              set({ refreshDeferred: true })
+              return false
+            }
+            // Logged in again while waiting
+            if (get().accessToken !== initialToken) return true
           }
         })()
 
-        set({ isRefreshing: true, _refreshPromise: promise })
+        set({ isRefreshing: true, refreshDeferred: false, _refreshPromise: promise })
         try {
           return await promise
         } finally {
@@ -363,6 +429,14 @@ export const useAuthStore = create<AuthState>()(
             get().startTokenRefreshTimer()
 
             return true
+          }
+
+          // Rate limited: the panel has not rejected the session, so keep it
+          const refreshDeferred = response?.status === 401 && get().refreshDeferred
+          if (isRateLimited(response?.status, response?.headers) || refreshDeferred) {
+            set({ isValidating: false })
+            get().startTokenRefreshTimer()
+            return false
           }
 
           invalidate()
