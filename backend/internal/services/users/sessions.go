@@ -43,8 +43,12 @@ type SessionInfo struct {
 
 const (
 	sessionRememberKeyPrefix = "session:remember:"
-	errCodeAccountDisabled   = "ACCOUNT_DISABLED"
-	errMsgAccountDisabled    = "Account is disabled"
+	// renewalGrace covers browsers that delay timers in background tabs, so a
+	// tab renewing right before its access token expires is not too late.
+	renewalGrace = 5 * time.Minute
+
+	errCodeAccountDisabled = "ACCOUNT_DISABLED"
+	errMsgAccountDisabled  = "Account is disabled"
 )
 
 // RefreshResult mirrors RefreshAccessTokenResult.
@@ -77,7 +81,33 @@ func (s *Service) refreshTokenExpiry(ctx context.Context, rememberMe bool) time.
 		return time.Duration(days) * 24 * time.Hour
 	}
 	minutes := s.settings.GetNumber(ctx, "security.sessionTimeout", settings.DefaultSecurity.SessionTimeout)
-	return time.Duration(minutes) * time.Minute
+	// Clients renew once per access token, so a shorter window would end
+	// sessions that are in use.
+	return max(time.Duration(minutes)*time.Minute, s.accessTokenLifetime+renewalGrace)
+}
+
+// renewedExpiry returns when a session ends after a renewal. The timeout of a
+// session without rememberMe counts from its last renewal, up to
+// refreshTokenDays after the login: the remember key is written once at login
+// with that TTL. Without the key the login time is unknown, so the session
+// keeps its current end. Remembered sessions always do.
+func (s *Service) renewedExpiry(ctx context.Context, tokenRecord db.RefreshToken, now time.Time) time.Time {
+	if s.rdb == nil || tokenRecord.FamilyID == "" {
+		return tokenRecord.ExpiresAt
+	}
+	key := sessionRememberKeyPrefix + tokenRecord.FamilyID
+	if val, err := s.rdb.Get(ctx, key).Result(); err != nil || val != "0" {
+		return tokenRecord.ExpiresAt
+	}
+	remaining, err := s.rdb.PTTL(ctx, key).Result()
+	if err != nil || remaining <= 0 {
+		return tokenRecord.ExpiresAt
+	}
+	expiry := now.Add(min(s.refreshTokenExpiry(ctx, false), remaining))
+	if expiry.Before(tokenRecord.ExpiresAt) {
+		return tokenRecord.ExpiresAt
+	}
+	return expiry
 }
 
 // signAccessTokenFor builds the JWT claims like createSession does.
@@ -194,7 +224,8 @@ func (s *Service) CreateSession(ctx context.Context, userID, userAgent, ipAddres
 		s.log.Error("Create session error", "error", err)
 		return nil, common.Err("Failed to create session", "CREATE_SESSION_ERROR")
 	}
-	s.setSessionRememberMe(ctx, familyID, rememberMe, expiry.Sub(now))
+	// Kept for the longest the session can last, see renewedExpiry.
+	s.setSessionRememberMe(ctx, familyID, rememberMe, max(expiry.Sub(now), s.refreshTokenExpiry(ctx, true)))
 
 	if err := s.q.UpdateUserLastLogin(ctx, db.UpdateUserLastLoginParams{ID: user.ID, LastLogin: &now}); err != nil {
 		s.log.Error("Create session error", "error", err)
@@ -260,7 +291,9 @@ func (s *Service) RefreshAccessToken(ctx context.Context, refreshToken string) (
 	}
 
 	nextRefreshToken := generateRefreshToken()
-	rotated, err := s.rotateRefreshTokenAtomic(ctx, tokenRecord, nextRefreshToken, time.Now())
+	now := time.Now()
+	expiresAt := s.renewedExpiry(ctx, tokenRecord, now)
+	rotated, err := s.rotateRefreshTokenAtomic(ctx, tokenRecord, nextRefreshToken, expiresAt, now)
 	if err != nil {
 		s.log.Error("Refresh token error", "error", err)
 		return nil, common.Err("Failed to refresh token", "REFRESH_TOKEN_ERROR")
@@ -274,14 +307,14 @@ func (s *Service) RefreshAccessToken(ctx context.Context, refreshToken string) (
 	return &RefreshResult{
 		AccessToken:        accessToken,
 		RefreshToken:       nextRefreshToken,
-		RefreshTokenExpiry: tokenRecord.ExpiresAt,
+		RefreshTokenExpiry: expiresAt,
 		RememberMe:         s.isSessionRemembered(ctx, tokenRecord),
 	}, nil
 }
 
 // rotateRefreshTokenAtomic ports rotateRefreshTokenAtomic: claim the current
 // token; if already claimed, revoke the family and report failure.
-func (s *Service) rotateRefreshTokenAtomic(ctx context.Context, tokenRecord db.RefreshToken, nextRefreshToken string, now time.Time) (bool, error) {
+func (s *Service) rotateRefreshTokenAtomic(ctx context.Context, tokenRecord db.RefreshToken, nextRefreshToken string, expiresAt, now time.Time) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -301,7 +334,7 @@ func (s *Service) rotateRefreshTokenAtomic(ctx context.Context, tokenRecord db.R
 	}
 
 	if _, err := qtx.CreateRefreshToken(ctx, newRefreshTokenParams(
-		nextRefreshToken, tokenRecord.UserID, tokenRecord.FamilyID, tokenRecord.ExpiresAt,
+		nextRefreshToken, tokenRecord.UserID, tokenRecord.FamilyID, expiresAt,
 		tokenRecord.IpAddress, tokenRecord.UserAgent, tokenRecord.DeviceName, now,
 	)); err != nil {
 		return false, err

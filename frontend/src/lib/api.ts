@@ -196,7 +196,7 @@ api.interceptors.response.use(
       const wasAuthenticated = store.isAuthenticated
       const refreshTokenExpiresAt = store.refreshTokenExpiresAt
 
-      if (!refreshTokenExpiresAt || Date.now() > refreshTokenExpiresAt) {
+      if (!refreshTokenExpiresAt) {
         processQueue(error, null)
         isRefreshing = false
         handleSessionExpired(wasAuthenticated)

@@ -155,6 +155,39 @@ func TestSessionsSecurityInactiveRememberMeAndRevocation(t *testing.T) {
 		assert.False(t, svcNoRedis.isSessionRemembered(ctx, db.RefreshToken{}))
 	})
 
+	t.Run("renewal extends sessions without rememberMe up to refreshTokenDays after login", func(t *testing.T) {
+		const window = 20 * time.Minute // 15 minute access token plus renewalGrace
+		renew := func(raw string) time.Time {
+			t.Helper()
+			res, svcErr := svc.RefreshAccessToken(ctx, raw)
+			require.Nil(t, svcErr)
+			return res.RefreshTokenExpiry
+		}
+		// login creates a session and moves its end to one minute from now.
+		login := func(rememberMe bool) (raw, key string, end time.Time) {
+			t.Helper()
+			sess, svcErr := svc.CreateSession(ctx, "u-act", "ua", "127.0.0.1", rememberMe)
+			require.Nil(t, svcErr)
+			rec := stub.tokensByHash[hashRefreshToken(sess.RefreshToken)]
+			rec.ExpiresAt = time.Now().Add(time.Minute)
+			stub.tokensByHash[rec.Token] = rec
+			return sess.RefreshToken, sessionRememberKeyPrefix + rec.FamilyID, rec.ExpiresAt
+		}
+
+		raw, key, end := login(false)
+		assert.Equal(t, 7*24*time.Hour, mr.TTL(key))
+		assert.WithinDuration(t, time.Now().Add(window), renew(raw), 5*time.Second)
+
+		// Close to the cap only the remaining time is granted, then nothing.
+		mr.SetTTL(key, 5*time.Minute)
+		assert.WithinDuration(t, time.Now().Add(5*time.Minute), renew(raw), 5*time.Second)
+		mr.Del(key)
+		assert.Equal(t, end, renew(raw))
+
+		raw, _, end = login(true)
+		assert.Equal(t, end, renew(raw), "remembered sessions keep their fixed end")
+	})
+
 	t.Run("RevokeTokenForUser blocks cross-user token revocation", func(t *testing.T) {
 		assert.Nil(t, svc.RevokeTokenForUser(ctx, "u-act", ""))
 		svcErr := svc.RevokeTokenForUser(ctx, "u-act", "other-user-tok")

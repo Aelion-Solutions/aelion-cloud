@@ -224,6 +224,7 @@ model TwoFactorChallenge {
 model RefreshTokenData {
   accessToken: string;
   expiresAt: string;
+  refreshExpiresAt: string;
 }
 
 model CsrfTokenData {
