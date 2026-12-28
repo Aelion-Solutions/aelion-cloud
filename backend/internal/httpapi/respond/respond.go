@@ -52,10 +52,6 @@ func SuccessPaginated(w http.ResponseWriter, data any, meta PaginationMeta) {
 	writeJSON(w, http.StatusOK, successEnvelope{Success: true, Data: data, Pagination: &meta})
 }
 
-func SuccessStatus(w http.ResponseWriter, status int, data any) {
-	writeJSON(w, status, successEnvelope{Success: true, Data: data})
-}
-
 func Created(w http.ResponseWriter, data any) {
 	writeJSON(w, http.StatusCreated, successEnvelope{Success: true, Data: data})
 }

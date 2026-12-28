@@ -1,7 +1,6 @@
 package routes
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -222,18 +221,15 @@ func TestW3PluginsActionsPortsBackupLogsCommandHealthTagsBranches(t *testing.T) 
 	env.db.onRow("GetServerMemberLevel", nil, pgx.ErrNoRows)
 
 	t.Run("plugins custom prefetch and custom install 502 error", func(t *testing.T) {
-		// Enabled custom source with cancelled context fails upstream release fetch -> 500 on prefetch, 502 on install.
+		// Enabled custom Forgejo source pointing at blocked loopback URL fails upstream release fetch -> 200 with error on prefetch, 502 on install.
 		enabledJSON, err := json.Marshal([]map[string]any{{
-			"id": "custom-1", "displayName": "Custom", "githubRepo": "org/repo",
+			"id": "custom-1", "displayName": "Custom", "provider": "forgejo", "baseUrl": "https://127.0.0.1:1", "repo": "org/repo",
 			"enabled": true, "softwares": []string{"paper"}, "assetPrefixes": map[string]string{"paper": "plugin-"},
 		}})
 		require.NoError(t, err)
 		env.db.onRow("GetSetting", db.SystemSetting{Key: "plugins.customSources", Value: string(enabledJSON), Type: "json"}, nil)
 
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-
-		reqCustPref := httptest.NewRequest(http.MethodPost, "/api/plugins/custom/custom-1/prefetch", nil).WithContext(ctx)
+		reqCustPref := httptest.NewRequest(http.MethodPost, "/api/plugins/custom/custom-1/prefetch", nil)
 		reqCustPref.Header.Set("Authorization", "Bearer "+adminTok)
 		recCustPref := httptest.NewRecorder()
 		r.ServeHTTP(recCustPref, reqCustPref)
@@ -241,7 +237,7 @@ func TestW3PluginsActionsPortsBackupLogsCommandHealthTagsBranches(t *testing.T) 
 		assert.Contains(t, recCustPref.Body.String(), `"sourceId":"custom-1"`)
 
 		env.db.onRow("GetServerByID", db.Server{ID: "s1", Name: "S1", NodeID: "n1", Software: db.ServerSoftwarePAPER}, nil)
-		reqCustInst := httptest.NewRequest(http.MethodPost, "/api/plugins/custom/custom-1/install/s1", nil).WithContext(ctx)
+		reqCustInst := httptest.NewRequest(http.MethodPost, "/api/plugins/custom/custom-1/install/s1", nil)
 		reqCustInst.Header.Set("Authorization", "Bearer "+adminTok)
 		recCustInst := httptest.NewRecorder()
 		r.ServeHTTP(recCustInst, reqCustInst)

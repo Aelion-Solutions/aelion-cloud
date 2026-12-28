@@ -64,11 +64,3 @@ func queryStatusPing(ctx context.Context, host string, port int) (online, max in
 	}
 	return online, max, nil
 }
-
-// formatStatusAddress builds the host:port string used for SLP.
-func formatStatusAddress(host string, port int) string {
-	if host == "" {
-		host = "127.0.0.1"
-	}
-	return net.JoinHostPort(host, strconv.Itoa(port))
-}

@@ -16,19 +16,19 @@ import (
 
 var activeWG sync.WaitGroup
 
-// Start runs fn immediately in its own goroutine, then again every interval
-// until ctx is cancelled - the shape shared by every loop in this package
-// and by servers.ProvisioningRecovery.StartLoop.
+// Start runs fn immediately and then again every interval inside a single
+// goroutine until ctx is cancelled so initial and periodic ticks never overlap.
 func Start(ctx context.Context, interval time.Duration, fn func(context.Context)) {
-	activeWG.Add(2)
+	activeWG.Add(1)
 	go func() {
 		defer activeWG.Done()
-		if ctx.Err() == nil {
-			fn(ctx)
+		if ctx.Err() != nil {
+			return
 		}
-	}()
-	go func() {
-		defer activeWG.Done()
+		fn(ctx)
+		if ctx.Err() != nil {
+			return
+		}
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {

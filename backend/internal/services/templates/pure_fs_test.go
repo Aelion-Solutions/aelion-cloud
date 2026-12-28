@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
-	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
@@ -99,14 +99,9 @@ func TestExtractZipAndCompressPaths(t *testing.T) {
 		t.Fatalf("unexpected zip bomb error: %T %v", err, err)
 	}
 
-	// Staging name format
-	if name := BuildExtractStagingName(); !strings.HasPrefix(name, ".extract-staging-") {
-		t.Fatalf("unexpected staging name: %q", name)
-	}
-
 	// Compress single directory & multiple paths
 	root := filepath.Join(StorageDir, templateID)
-	name, data, err := compressTemplatePaths(root, templateID, []string{"imported"})
+	name, data, err := compressTemplatePathsForTest(root, templateID, []string{"imported"})
 	if err != nil || name != "imported.zip" || len(data) == 0 {
 		t.Fatalf("compress dir failed: name=%q len=%d err=%v", name, len(data), err)
 	}
@@ -115,14 +110,27 @@ func TestExtractZipAndCompressPaths(t *testing.T) {
 		t.Fatalf("zip contents: len=%d err=%v", len(zr.File), err)
 	}
 
-	multiName, multiData, err := compressTemplatePaths(root, templateID, []string{"imported/server.properties", "imported/plugins/config.yml"})
+	multiName, multiData, err := compressTemplatePathsForTest(root, templateID, []string{"imported/server.properties", "imported/plugins/config.yml"})
 	if err != nil || multiName != "files.zip" || len(multiData) == 0 {
 		t.Fatalf("compress multi failed: name=%q len=%d err=%v", multiName, len(multiData), err)
 	}
 
-	if _, _, err := compressTemplatePaths(root, templateID, []string{"missing.txt"}); err == nil {
+	if _, _, err := compressTemplatePathsForTest(root, templateID, []string{"missing.txt"}); err == nil {
 		t.Fatal("expected error compressing missing path")
 	}
+}
+
+func compressTemplatePathsForTest(root, templateID string, paths []string) (string, []byte, error) {
+	name, rc, _, err := compressTemplatePathsToFile(root, templateID, paths)
+	if err != nil {
+		return "", nil, err
+	}
+	defer func() { _ = rc.Close() }()
+	data, err := io.ReadAll(rc)
+	if err != nil {
+		return "", nil, err
+	}
+	return name, data, nil
 }
 
 func TestScanMetadataArchiveAndMapper(t *testing.T) {
@@ -406,8 +414,5 @@ func TestValidatorsSecurityAndPureHelpers(t *testing.T) {
 	}, jobs.TemplateDeployArgs{TemplateID: tid, OverwriteFiles: true, RestartAfterApply: true, CreateSnapshot: true})
 	if req.GetJavaPath() != javaPath || len(req.GetJvmArgs()) != 1 || req.GetEnvironment()["EULA"] != "TRUE" || !req.GetOverwriteFiles() {
 		t.Fatalf("unexpected apply request: %+v", req)
-	}
-	if _, err := (Applier{}).ApplyTemplate(context.Background(), "srv-1", tid, servers.TemplateApplyOptions{}); err == nil {
-		t.Fatal("expected error for nil Applier.Dispatcher")
 	}
 }

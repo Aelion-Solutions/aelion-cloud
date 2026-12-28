@@ -14,7 +14,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	nodessvc "github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
@@ -293,8 +292,12 @@ func (d *Deps) RegisterServers(r chi.Router) {
 			}
 			if body.JavaPath != nil && strings.TrimSpace(*body.JavaPath) != "" {
 				jp := strings.TrimSpace(*body.JavaPath)
-				p := principal(r)
-				isAdmin := p != nil && (auth.HasAllPermissions([]string{"*"}, p.Permissions) || (p.Method != auth.MethodAPIKey && p.Role == "admin"))
+				grantable, gErr := d.grantablePermissions(r)
+				if gErr != nil {
+					respond.Error(w, http.StatusInternalServerError, "AUTH_ERROR", "Authorization failed")
+					return
+				}
+				_, isAdmin := grantable["*"]
 				if !strings.EqualFold(jp, "java") && !strings.EqualFold(jp, "java.exe") && !isAdmin {
 					respond.Forbidden(w, "Only administrators can specify a custom Java path")
 					return

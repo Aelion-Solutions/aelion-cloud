@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,16 +13,9 @@ import (
 )
 
 func TestAeroConfigHelpers(t *testing.T) {
-	if got := OperatorConfigRelativePath(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY); got != filepath.Join("plugins", "aelionaero", "config.yml") {
-		t.Fatalf("velocity operator path = %q", got)
-	}
-	if got := OperatorConfigRelativePath(cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER); got != filepath.Join("plugins", "AelionAero", "config.yml") {
-		t.Fatalf("paper operator path = %q", got)
-	}
-
 	cfg := Config{PanelURL: "http://127.0.0.1:8080", ServerID: "s1", Token: "tok"}
-	if got := RenderConfigYAML(cfg); !strings.Contains(got, `"serverId": "s1"`) {
-		t.Fatalf("RenderConfigYAML = %q", got)
+	if raw, err := RenderIdentityJSON(cfg); err != nil || !strings.Contains(string(raw), `"serverId": "s1"`) {
+		t.Fatalf("RenderIdentityJSON = %q err=%v", string(raw), err)
 	}
 
 	for _, sw := range []cloudv2.ServerSoftware{

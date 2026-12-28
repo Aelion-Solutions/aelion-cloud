@@ -5,29 +5,20 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
-	"log/slog"
-	"net"
 	"os"
 	"path/filepath"
-	"reflect"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgproto3"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/sessionregistry"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
-	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
-	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 )
@@ -108,193 +99,6 @@ func writeTestZip(t *testing.T, zipPath string, files map[string]string) {
 	if err := os.WriteFile(zipPath, buf.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func startW3TplFakePgPool(t *testing.T) *pgxpool.Pool {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go func(c net.Conn) {
-				defer func() { _ = c.Close() }()
-				b := pgproto3.NewBackend(c, c)
-				for {
-					msg, err := b.ReceiveStartupMessage()
-					if err != nil {
-						return
-					}
-					if _, ok := msg.(*pgproto3.SSLRequest); ok {
-						_, _ = c.Write([]byte{'N'})
-						continue
-					}
-					break
-				}
-				b.Send(&pgproto3.AuthenticationOk{})
-				b.Send(&pgproto3.ParameterStatus{Name: "server_encoding", Value: "UTF8"})
-				b.Send(&pgproto3.ParameterStatus{Name: "client_encoding", Value: "UTF8"})
-				b.Send(&pgproto3.ParameterStatus{Name: "standard_conforming_strings", Value: "on"})
-				b.Send(&pgproto3.ParameterStatus{Name: "DateStyle", Value: "ISO, MDY"})
-				b.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
-				if err := b.Flush(); err != nil {
-					return
-				}
-				txStatus := byte('I')
-				for {
-					msg, err := b.Receive()
-					if err != nil {
-						return
-					}
-					switch m := msg.(type) {
-					case *pgproto3.Terminate:
-						return
-					case *pgproto3.Query:
-						upper := strings.ToUpper(strings.TrimSpace(m.String))
-						switch {
-						case strings.HasPrefix(upper, "BEGIN"):
-							txStatus = 'T'
-							b.Send(&pgproto3.CommandComplete{CommandTag: []byte("BEGIN")})
-						case strings.HasPrefix(upper, "COMMIT"):
-							txStatus = 'I'
-							b.Send(&pgproto3.CommandComplete{CommandTag: []byte("COMMIT")})
-						case strings.HasPrefix(upper, "ROLLBACK"):
-							txStatus = 'I'
-							b.Send(&pgproto3.CommandComplete{CommandTag: []byte("ROLLBACK")})
-						case strings.Contains(m.String, "CreateJobIdempotent"):
-							fields, row := w3StructRow(db.Job{
-								ID: "job-tpl-1", Type: db.JobTypeTEMPLATEDEPLOY, Status: db.JobStatusPENDING,
-								Payload: []byte(`{}`), MaxAttempts: 3, CreatedAt: time.Now(),
-							})
-							b.Send(&pgproto3.RowDescription{Fields: fields})
-							b.Send(&pgproto3.DataRow{Values: row})
-							b.Send(&pgproto3.CommandComplete{CommandTag: []byte("SELECT 1")})
-						case strings.Contains(m.String, "river_job") && strings.Contains(m.String, "INSERT"):
-							ts := []byte("2026-01-01 00:00:00Z")
-							fields := []pgproto3.FieldDescription{
-								{Name: []byte("id"), DataTypeOID: 20},
-								{Name: []byte("args"), DataTypeOID: 25},
-								{Name: []byte("attempt"), DataTypeOID: 21},
-								{Name: []byte("attempted_at"), DataTypeOID: 1184},
-								{Name: []byte("attempted_by"), DataTypeOID: 1009},
-								{Name: []byte("created_at"), DataTypeOID: 1184},
-								{Name: []byte("errors"), DataTypeOID: 3807},
-								{Name: []byte("finalized_at"), DataTypeOID: 1184},
-								{Name: []byte("kind"), DataTypeOID: 25},
-								{Name: []byte("max_attempts"), DataTypeOID: 21},
-								{Name: []byte("metadata"), DataTypeOID: 25},
-								{Name: []byte("priority"), DataTypeOID: 21},
-								{Name: []byte("queue"), DataTypeOID: 25},
-								{Name: []byte("state"), DataTypeOID: 25},
-								{Name: []byte("scheduled_at"), DataTypeOID: 1184},
-								{Name: []byte("tags"), DataTypeOID: 1009},
-								{Name: []byte("unique_key"), DataTypeOID: 17},
-								{Name: []byte("unique_states"), DataTypeOID: 1560},
-							}
-							row := [][]byte{
-								[]byte("55"), []byte(`{}`), []byte("0"), nil, []byte("{}"), ts, []byte("{}"), nil,
-								[]byte("template.deploy"), []byte("3"), []byte(`{}`), []byte("2"), []byte("template"),
-								[]byte("available"), ts, []byte("{}"), nil, nil,
-							}
-							if strings.Contains(m.String, "unique_skipped_as_duplicate") {
-								fields = append(fields, pgproto3.FieldDescription{Name: []byte("unique_skipped_as_duplicate"), DataTypeOID: 16})
-								row = append(row, []byte("f"))
-							}
-							b.Send(&pgproto3.RowDescription{Fields: fields})
-							b.Send(&pgproto3.DataRow{Values: row})
-							b.Send(&pgproto3.CommandComplete{CommandTag: []byte("INSERT 0 1")})
-						default:
-							b.Send(&pgproto3.CommandComplete{CommandTag: []byte("UPDATE 1")})
-						}
-						b.Send(&pgproto3.ReadyForQuery{TxStatus: txStatus})
-						if err := b.Flush(); err != nil {
-							return
-						}
-					}
-				}
-			}(conn)
-		}
-	}()
-	cfg, err := pgxpool.ParseConfig("postgres://test@" + ln.Addr().String() + "/test?sslmode=disable")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
-	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		pool.Close()
-		_ = ln.Close()
-		<-done
-	})
-	return pool
-}
-
-func w3StructRow(v any) ([]pgproto3.FieldDescription, [][]byte) {
-	rv := reflect.ValueOf(v)
-	rt := rv.Type()
-	fields := make([]pgproto3.FieldDescription, rt.NumField())
-	row := make([][]byte, rt.NumField())
-	timeType := reflect.TypeOf(time.Time{})
-	for i := 0; i < rt.NumField(); i++ {
-		f := rv.Field(i)
-		ft := rt.Field(i).Type
-		oid := uint32(25)
-		var val []byte
-		isPtr := ft.Kind() == reflect.Ptr
-		elem := ft
-		if isPtr {
-			elem = ft.Elem()
-		}
-		switch {
-		case elem == timeType:
-			oid = 1184
-		case elem.Kind() == reflect.Bool:
-			oid = 16
-		case elem.Kind() == reflect.Int32:
-			oid = 23
-		case elem.Kind() == reflect.Int64:
-			oid = 20
-		}
-		if !isPtr || !f.IsNil() {
-			fv := f
-			if isPtr {
-				fv = f.Elem()
-			}
-			switch {
-			case elem == timeType:
-				t := fv.Interface().(time.Time)
-				if t.IsZero() {
-					t = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-				}
-				val = []byte(t.UTC().Format("2006-01-02 15:04:05.999999Z07:00"))
-			case elem.Kind() == reflect.Bool:
-				if fv.Bool() {
-					val = []byte("t")
-				} else {
-					val = []byte("f")
-				}
-			case elem.Kind() == reflect.Int32 || elem.Kind() == reflect.Int64:
-				val = []byte(strconv.FormatInt(fv.Int(), 10))
-			case elem.Kind() == reflect.Slice && elem.Elem().Kind() == reflect.Uint8:
-				val = fv.Bytes()
-			default:
-				val = []byte(fmt.Sprint(fv.Interface()))
-			}
-		}
-		fields[i] = pgproto3.FieldDescription{Name: []byte(strings.ToLower(rt.Field(i).Name)), DataTypeOID: oid}
-		row[i] = val
-	}
-	return fields, row
 }
 
 func TestW3TemplatesDeploymentAndJobsFlows(t *testing.T) {
@@ -589,22 +393,6 @@ func TestW3TemplatesDeploymentAndJobsFlows(t *testing.T) {
 	if err := jd.RolloutGroupTemplate(ctx, jobs.GroupTemplateRolloutArgs{GroupID: "g1"}); err == nil {
 		t.Fatal("expected RolloutGroupTemplate exec err")
 	}
-
-	// Applier.ApplyTemplate (nil dispatcher + real Dispatcher backed by fake pg pool).
-	if _, err := (Applier{}).ApplyTemplate(ctx, "s1", tplID, servers.TemplateApplyOptions{}); err == nil {
-		t.Fatal("expected nil dispatcher error")
-	}
-	pool := startW3TplFakePgPool(t)
-	st := &store.Store{Pool: pool, Queries: q}
-	rc, err := jobs.NewClient(pool, jobs.RegisterWorkers(jobs.WorkerDeps{Log: slog.Default()}), nil, nil)
-	if err != nil {
-		t.Fatalf("jobs.NewClient: %v", err)
-	}
-	disp := jobs.NewDispatcher(st, rc)
-	jobID, err := (Applier{Dispatcher: disp}).ApplyTemplate(ctx, "srv-standalone", tplID, servers.TemplateApplyOptions{OverwriteFiles: true})
-	if err != nil || jobID == "" {
-		t.Fatalf("Applier.ApplyTemplate failed: id=%q err=%v", jobID, err)
-	}
 }
 
 func TestW3TemplatesCRUDFilesAndSyncErrors(t *testing.T) {
@@ -697,9 +485,15 @@ func TestW3TemplatesCRUDFilesAndSyncErrors(t *testing.T) {
 		t.Fatalf("MoveFile target exists: %+v", err)
 	}
 
-	// moveUploadedFile fallback copy error when source missing.
-	if err := moveUploadedFile(filepath.Join(t.TempDir(), "no-such-file"), filepath.Join(t.TempDir(), "dest")); err == nil {
-		t.Fatal("expected moveUploadedFile error on missing source")
+	// moveUploadedFileIntoRoot error when source missing.
+	tmpRootDir := t.TempDir()
+	tmpRoot, rootErr := os.OpenRoot(tmpRootDir)
+	if rootErr != nil {
+		t.Fatal(rootErr)
+	}
+	defer func() { _ = tmpRoot.Close() }()
+	if err := moveUploadedFileIntoRoot(tmpRoot, filepath.Join(t.TempDir(), "no-such-file"), "dest"); err == nil {
+		t.Fatal("expected moveUploadedFileIntoRoot error on missing source")
 	}
 	// UploadFiles validation errors: empty files, disallowed extension, invalid target path.
 	if _, err := svc.UploadFiles(ctx, tplID, nil, UploadOptions{}); err == nil || err.Code != "NO_FILES" {

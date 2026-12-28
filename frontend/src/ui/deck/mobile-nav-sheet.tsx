@@ -29,6 +29,9 @@ export interface MobileNavSheetProps {
   sections: readonly MobileNavSheetSection[]
   onNavigate?: (event: React.MouseEvent<HTMLAnchorElement>, href: string) => void
   footer?: React.ReactNode
+  secondaryNavLabel?: string
+  closeOverlayLabel?: string
+  closeMenuLabel?: string
 }
 
 /**
@@ -44,17 +47,59 @@ export function MobileNavSheet({
   sections,
   onNavigate,
   footer,
+  secondaryNavLabel = 'Secondary navigation',
+  closeOverlayLabel = 'Close navigation menu',
+  closeMenuLabel = 'Close menu',
 }: MobileNavSheetProps) {
+  const dialogRef = React.useRef<HTMLDivElement>(null)
+  const previouslyFocusedRef = React.useRef<HTMLElement | null>(null)
+
   React.useEffect(() => {
     if (!open) return
+
+    previouslyFocusedRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
+    const focusTimer = requestAnimationFrame(() => {
+      const dialog = dialogRef.current
+      if (!dialog) return
+      const firstFocusable = dialog.querySelector<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )
+      ;(firstFocusable ?? dialog).focus()
+    })
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose()
+        return
+      }
+      if (event.key === 'Tab' && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        )
+        if (focusables.length === 0) return
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault()
+          first.focus()
+        }
       }
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => {
+      cancelAnimationFrame(focusTimer)
       document.removeEventListener('keydown', handleKeyDown)
+      document.body.style.overflow = previousOverflow
+      previouslyFocusedRef.current?.focus()
     }
   }, [open, onClose])
 
@@ -64,21 +109,26 @@ export function MobileNavSheet({
     <div data-slot="mobile-nav-sheet" className="fixed inset-0 z-40 lg:hidden">
       <button
         type="button"
-        aria-label="Close navigation menu"
+        tabIndex={-1}
+        aria-label={closeOverlayLabel}
         onClick={onClose}
         className="fixed inset-0 border-0 bg-black/50 p-0 cursor-default"
       />
 
-      <aside
+      <div
+        ref={dialogRef}
         id={id}
-        aria-label="Secondary navigation"
-        className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col border-r border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] text-[var(--ae-text-primary)] shadow-xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label={secondaryNavLabel}
+        tabIndex={-1}
+        className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col border-r border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] text-[var(--ae-text-primary)] shadow-xl outline-none"
       >
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--ae-border-subtle)] px-4">
           <div className="min-w-0 truncate text-[0.9375rem] font-medium">{title}</div>
           <button
             type="button"
-            aria-label="Close menu"
+            aria-label={closeMenuLabel}
             onClick={onClose}
             className="ae-hit-target inline-flex h-11 w-11 items-center justify-center rounded-[var(--ae-radius-sm)] text-[var(--ae-text-secondary)] hover:bg-[var(--ae-bg-elevated)] hover:text-[var(--ae-text-primary)]"
           >
@@ -151,7 +201,7 @@ export function MobileNavSheet({
         {footer ? (
           <div className="shrink-0 border-t border-[var(--ae-border-subtle)] p-3">{footer}</div>
         ) : null}
-      </aside>
+      </div>
     </div>
   )
 }

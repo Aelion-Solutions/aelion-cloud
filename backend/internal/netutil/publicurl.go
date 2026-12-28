@@ -60,12 +60,6 @@ func ValidateHTTPURL(raw string, allowPrivate bool) (*url.URL, error) {
 	return u, nil
 }
 
-// ValidatePublicHost reports whether host (name or literal IP) is safe for
-// server-side fetches. Hostnames are resolved; any non-public address fails.
-func ValidatePublicHost(host string) error {
-	return ValidateHost(host, false)
-}
-
 // ValidateHost validates a hostname or literal IP using net.DefaultResolver.
 func ValidateHost(host string, allowPrivate bool) error {
 	return ValidateHostWithResolver(context.Background(), host, allowPrivate, nil)
@@ -219,10 +213,6 @@ func IsPublicIP(ip net.IP) bool {
 		return false
 	}
 	return true
-}
-
-func isPublicIP(ip net.IP) bool {
-	return IsPublicIP(ip)
 }
 
 // ValidateIP checks whether ip is permitted under the SSRF policy.

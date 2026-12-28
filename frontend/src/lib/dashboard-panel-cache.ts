@@ -180,9 +180,9 @@ export function syncGroupMembershipOnServerChange(
 export function upsertServerInList<T extends ServerLike>(
   current: NormalizedServer<T>[] | undefined,
   server: NormalizedServer<T>,
-): NormalizedServer<T>[] {
+): NormalizedServer<T>[] | undefined {
   if (!Array.isArray(current)) {
-    return [server];
+    return current;
   }
   const index = current.findIndex((item) => item.id === server.id);
   if (index === -1) {
@@ -212,9 +212,9 @@ export function mergeServerDetail<T extends ServerLike>(
 export function upsertGroupInList(
   current: RestServerGroup[] | undefined,
   group: RestServerGroup,
-): RestServerGroup[] {
+): RestServerGroup[] | undefined {
   if (!Array.isArray(current)) {
-    return [group];
+    return current;
   }
   const index = current.findIndex((item) => item.id === group.id);
   if (index === -1) {
@@ -236,9 +236,9 @@ export function removeGroupFromList(
 export function upsertNodeInList(
   current: NodeCardApiData[] | undefined,
   node: NodeCardApiData,
-): NodeCardApiData[] {
+): NodeCardApiData[] | undefined {
   if (!Array.isArray(current)) {
-    return [node];
+    return current;
   }
   const index = current.findIndex((item) => item.id === node.id);
   if (index === -1) {
@@ -349,6 +349,9 @@ export function patchDashboardNodeLiveFields(
 
 export function invalidateDashboardEntityQueries(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: ['servers'] });
+  void queryClient.invalidateQueries({ queryKey: ['server'] });
   void queryClient.invalidateQueries({ queryKey: ['groups'] });
+  void queryClient.invalidateQueries({ queryKey: ['group'] });
   void queryClient.invalidateQueries({ queryKey: ['nodes'] });
+  void queryClient.invalidateQueries({ queryKey: ['node'] });
 }

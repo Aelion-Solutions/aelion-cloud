@@ -12,6 +12,9 @@ const (
 	// MaxRequestBodyBytes bounds incoming JSON-RPC payloads to 2 MiB.
 	MaxRequestBodyBytes int64 = 2 << 20
 
+	// maxToolResponseBytes caps serialized JSON text returned by MCP tools to 256 KiB.
+	maxToolResponseBytes = 256 * 1024
+
 	ProtocolVersionLatest = "2025-03-26"
 	ProtocolVersionCompat = "2024-11-05"
 
@@ -123,6 +126,19 @@ func jsonTextResult(v any) toolCallResult {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return errorToolResult("failed to encode tool response")
+	}
+	if len(b) > maxToolResponseBytes {
+		previewLen := maxToolResponseBytes - 1024
+		if previewLen < 0 {
+			previewLen = 0
+		}
+		truncated, _ := json.MarshalIndent(map[string]any{
+			"truncated":     true,
+			"maxBytes":      maxToolResponseBytes,
+			"originalBytes": len(b),
+			"preview":       string(b[:previewLen]),
+		}, "", "  ")
+		b = truncated
 	}
 	return toolCallResult{
 		Content: []contentBlock{{Type: "text", Text: string(b)}},

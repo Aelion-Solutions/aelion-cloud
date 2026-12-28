@@ -74,6 +74,24 @@
   --ae-console-err: #C22930;
   --ae-console-ok: #157347;
 
+  /* ANSI Console Palette — Light Chalk Slate (#F6F7FA, WCAG AA >= 4.5:1) */
+  --ae-ansi-black: #3F4552;
+  --ae-ansi-red: #B4232A;
+  --ae-ansi-green: #126940;
+  --ae-ansi-yellow: #8A4F00;
+  --ae-ansi-blue: #165699;
+  --ae-ansi-magenta: #8B27A8;
+  --ae-ansi-cyan: #0D657A;
+  --ae-ansi-white: #2D323E;
+  --ae-ansi-bright-black: #525866;
+  --ae-ansi-bright-red: #C22930;
+  --ae-ansi-bright-green: #157347;
+  --ae-ansi-bright-yellow: #945600;
+  --ae-ansi-bright-blue: #1B5FA3;
+  --ae-ansi-bright-magenta: #A22DC2;
+  --ae-ansi-bright-cyan: #0F748C;
+  --ae-ansi-bright-white: #14161B;
+
   /* Nested Radii (Strict Geometry: 16 -> 12 -> 10 -> 6 -> 4 -> 9999) */
   --ae-radius-lg: 16px;
   --ae-radius-md: 12px;
@@ -194,6 +212,24 @@
   --ae-console-warn: #ECB54C;
   --ae-console-err: #F67A7F;
   --ae-console-ok: #58CF96;
+
+  /* ANSI Console Palette — Dark Obsidian (#0D0E12) */
+  --ae-ansi-black: #71717A;
+  --ae-ansi-red: #F87171;
+  --ae-ansi-green: #34D399;
+  --ae-ansi-yellow: #FCD34D;
+  --ae-ansi-blue: #38BDF8;
+  --ae-ansi-magenta: #E879F9;
+  --ae-ansi-cyan: #22D3EE;
+  --ae-ansi-white: #E4E4E7;
+  --ae-ansi-bright-black: #A1A1AA;
+  --ae-ansi-bright-red: #FCA5A5;
+  --ae-ansi-bright-green: #6EE7B7;
+  --ae-ansi-bright-yellow: #FEF08A;
+  --ae-ansi-bright-blue: #93C5FD;
+  --ae-ansi-bright-magenta: #F0ABFC;
+  --ae-ansi-bright-cyan: #A5F3FC;
+  --ae-ansi-bright-white: #FFFFFF;
 }
 
 /* Optional Obsidian Console override inside Light Mode via data-console-theme="dark" */
@@ -257,6 +293,22 @@
   --ae-console-warn: #ECB54C;
   --ae-console-err: #F67A7F;
   --ae-console-ok: #58CF96;
+  --ae-ansi-black: #71717A;
+  --ae-ansi-red: #F87171;
+  --ae-ansi-green: #34D399;
+  --ae-ansi-yellow: #FCD34D;
+  --ae-ansi-blue: #38BDF8;
+  --ae-ansi-magenta: #E879F9;
+  --ae-ansi-cyan: #22D3EE;
+  --ae-ansi-white: #E4E4E7;
+  --ae-ansi-bright-black: #A1A1AA;
+  --ae-ansi-bright-red: #FCA5A5;
+  --ae-ansi-bright-green: #6EE7B7;
+  --ae-ansi-bright-yellow: #FEF08A;
+  --ae-ansi-bright-blue: #93C5FD;
+  --ae-ansi-bright-magenta: #F0ABFC;
+  --ae-ansi-bright-cyan: #A5F3FC;
+  --ae-ansi-bright-white: #FFFFFF;
   --ae-action-primary-bg: #E4E7EE;
   --ae-action-primary-hover: #FFFFFF;
   --ae-action-primary-active: #CFD5E0;
@@ -294,6 +346,22 @@
     --ae-console-warn: #734200;
     --ae-console-err: #9E171D;
     --ae-console-ok: #0D5734;
+    --ae-ansi-black: #14161B;
+    --ae-ansi-red: #9E171D;
+    --ae-ansi-green: #0D5734;
+    --ae-ansi-yellow: #734200;
+    --ae-ansi-blue: #11477F;
+    --ae-ansi-magenta: #6E1A87;
+    --ae-ansi-cyan: #094D5E;
+    --ae-ansi-white: #14161B;
+    --ae-ansi-bright-black: #24272F;
+    --ae-ansi-bright-red: #9E171D;
+    --ae-ansi-bright-green: #0D5734;
+    --ae-ansi-bright-yellow: #734200;
+    --ae-ansi-bright-blue: #11477F;
+    --ae-ansi-bright-magenta: #6E1A87;
+    --ae-ansi-bright-cyan: #094D5E;
+    --ae-ansi-bright-white: #000000;
 
     --ae-text-primary: #000000;
     --ae-text-secondary: #24272F;
@@ -343,6 +411,7 @@
     --ae-bg-elevated: #16181F;
     --ae-bg-hover: #16181F;
     --ae-bg-overlay: #0A0B0E;
+    --ae-bg-chrome: #0A0B0E;
     --ae-bg-console: #000000;
     --ae-bg-console-header: #0A0B0E;
     --ae-text-primary: #FFFFFF;
@@ -356,47 +425,6 @@
     --ae-action-primary-hover: #E6E9EF;
     --ae-action-primary-active: #CFD5E0;
     --ae-action-primary-fg: #000000;
-    --ae-accent: #C4B3FF;
-    --ae-accent-hover: #DDD2FF;
-    --ae-accent-fg: #050608;
-    --ae-accent-soft: #2C244A;
-    --ae-accent-soft-fg: #D7CBFF;
-    --ae-console-bg: #000000;
-    --ae-console-surface: #0A0B0E;
-    --ae-console-presence: #0A0B0E;
-    --ae-console-chip: #16181F;
-    --ae-console-border: #9299AA;
-    --ae-console-text: #FFFFFF;
-    --ae-console-ts: #B6BCCB;
-    --ae-console-info: #8CC4FF;
-    --ae-console-warn: #F4BE58;
-    --ae-console-err: #FF8A8E;
-    --ae-console-ok: #6CD9A4;
-  }
-
-  .dark {
-    --ae-bg-recessed: #000000;
-    --ae-bg-canvas: #050608;
-    --ae-bg-surface: #0A0B0E;
-    --ae-bg-elevated: #16181F;
-    --ae-bg-hover: #16181F;
-    --ae-bg-overlay: #0A0B0E;
-    --ae-bg-chrome: #0A0B0E;
-
-    --ae-text-primary: #FFFFFF;
-    --ae-text-secondary: #D8DCE6;
-    --ae-text-muted: #B6BCCB;
-    --ae-text-placeholder: #B6BCCB;
-
-    --ae-border-subtle: #9299AA;
-    --ae-border-control: #9299AA;
-    --ae-border-control-hover: #FFFFFF;
-
-    --ae-action-primary-bg: #FFFFFF;
-    --ae-action-primary-hover: #E6E9EF;
-    --ae-action-primary-active: #CFD5E0;
-    --ae-action-primary-fg: #000000;
-
     --ae-accent: #C4B3FF;
     --ae-accent-hover: #DDD2FF;
     --ae-accent-fg: #050608;
@@ -421,6 +449,34 @@
     --ae-status-active: #8CC4FF;
     --ae-status-active-soft: #13263D;
     --ae-status-active-soft-fg: #A8D3FF;
+
+    --ae-console-bg: #000000;
+    --ae-console-surface: #0A0B0E;
+    --ae-console-presence: #0A0B0E;
+    --ae-console-chip: #16181F;
+    --ae-console-border: #9299AA;
+    --ae-console-text: #FFFFFF;
+    --ae-console-ts: #B6BCCB;
+    --ae-console-info: #8CC4FF;
+    --ae-console-warn: #F4BE58;
+    --ae-console-err: #FF8A8E;
+    --ae-console-ok: #6CD9A4;
+    --ae-ansi-black: #B6BCCB;
+    --ae-ansi-red: #FF8A8E;
+    --ae-ansi-green: #6CD9A4;
+    --ae-ansi-yellow: #F8CE7D;
+    --ae-ansi-blue: #8CC4FF;
+    --ae-ansi-magenta: #F0ABFC;
+    --ae-ansi-cyan: #7CE8FF;
+    --ae-ansi-white: #FFFFFF;
+    --ae-ansi-bright-black: #D8DCE6;
+    --ae-ansi-bright-red: #FFA8AB;
+    --ae-ansi-bright-green: #8BE4B8;
+    --ae-ansi-bright-yellow: #FEF08A;
+    --ae-ansi-bright-blue: #A8D3FF;
+    --ae-ansi-bright-magenta: #F5C2FF;
+    --ae-ansi-bright-cyan: #A5F3FC;
+    --ae-ansi-bright-white: #FFFFFF;
   }
 }
 

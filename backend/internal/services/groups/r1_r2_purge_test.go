@@ -226,6 +226,8 @@ func (d *r1r2StubDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Ro
 			return roRow{scan: func(...any) error { return pgx.ErrNoRows }}
 		}
 		return roRow{scan: func(dest ...any) error { return scanGroupStruct(tpl, dest) }}
+	case strings.Contains(sql, "IsNodeRecentlyActive"):
+		return roRow{scan: func(dest ...any) error { *dest[0].(*bool) = false; return nil }}
 	case strings.Contains(sql, "SumServerResourcesForNode"):
 		return roRow{scan: func(dest ...any) error {
 			*dest[0].(*int64) = 0

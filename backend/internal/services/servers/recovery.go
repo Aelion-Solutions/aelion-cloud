@@ -11,6 +11,7 @@ import (
 	"time"
 
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
@@ -29,8 +30,16 @@ const ProvisioningRecoveryInterval = 60 * time.Second
 type ProvisioningRecovery struct {
 	q            *db.Queries
 	nodes        *nodes.Manager
+	leader       *ha.Manager
 	staleMinutes int
 	log          *slog.Logger
+}
+
+// SetLeader attaches an optional HA distributed leader manager.
+func (r *ProvisioningRecovery) SetLeader(leader *ha.Manager) {
+	if r != nil {
+		r.leader = leader
+	}
 }
 
 func NewProvisioningRecovery(q *db.Queries, nodeManager *nodes.Manager, staleMinutes int) *ProvisioningRecovery {
@@ -42,6 +51,13 @@ func NewProvisioningRecovery(q *db.Queries, nodeManager *nodes.Manager, staleMin
 
 // recoverStaleProvisioningServers ports recoverStaleProvisioningServers.
 func (r *ProvisioningRecovery) recoverStaleProvisioningServers(ctx context.Context) int {
+	leaseCtx, releaseLease, ok := r.leader.AcquireOrHoldContext(ctx, ha.LockProvisioningRecovery, ha.TTLProvisioningRecovery)
+	if !ok {
+		return 0
+	}
+	defer releaseLease()
+	ctx = leaseCtx
+
 	cutoff := time.Now().Add(-time.Duration(r.staleMinutes) * time.Minute)
 
 	stale, err := r.q.ListStaleProvisioningServers(ctx, cutoff)
@@ -85,11 +101,17 @@ func (r *ProvisioningRecovery) recoverStaleProvisioningServers(ctx context.Conte
 }
 
 // StartLoop ports startProvisioningRecoveryLoop: runs once immediately, then
-// every ProvisioningRecoveryInterval until ctx ends.
+// every ProvisioningRecoveryInterval inside a single goroutine so initial and
+// periodic sweeps never overlap.
 func (r *ProvisioningRecovery) StartLoop(ctx context.Context) {
-	go r.recoverStaleProvisioningServers(ctx)
-
 	go func() {
+		if ctx.Err() != nil {
+			return
+		}
+		r.recoverStaleProvisioningServers(ctx)
+		if ctx.Err() != nil {
+			return
+		}
 		ticker := time.NewTicker(ProvisioningRecoveryInterval)
 		defer ticker.Stop()
 		for {

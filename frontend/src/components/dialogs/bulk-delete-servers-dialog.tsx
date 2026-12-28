@@ -67,7 +67,13 @@ export function BulkDeleteServersDialog({
       if (level === 'error') toast.error(summary)
       else if (level === 'message') toast.message(summary)
       else toast.success(summary)
-      void queryClient.invalidateQueries({ queryKey: ['servers'] })
+      for (const deletedId of succeeded) {
+        void queryClient.cancelQueries({ queryKey: ['server', deletedId] })
+        void queryClient.cancelQueries({ queryKey: ['servers', deletedId] })
+        queryClient.removeQueries({ queryKey: ['server', deletedId], type: 'inactive' })
+        queryClient.removeQueries({ queryKey: ['servers', deletedId], type: 'inactive' })
+      }
+      void queryClient.invalidateQueries({ queryKey: ['servers'], exact: true })
       onDeleted?.(succeeded)
       onOpenChange(false)
       setForceDelete(false)

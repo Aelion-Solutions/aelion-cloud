@@ -34,8 +34,9 @@ export function recentJobsQueryKey(showAllJobs: boolean, userId: string): readon
 export function patchRecentJobsList(
   current: PanelJobUpdate[] | undefined,
   incoming: PanelJobUpdate,
-): PanelJobUpdate[] {
-  return current ? mergeJobs(current, incoming) : [incoming]
+): PanelJobUpdate[] | undefined {
+  if (!Array.isArray(current)) return current
+  return mergeJobs(current, incoming)
 }
 
 export function patchJobsListCache(

@@ -17,7 +17,6 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
-	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 // TestNotifyStatuses_MatchesTSSet locks the Go notifyStatuses map to TS's
@@ -39,30 +38,6 @@ func TestNotifyStatuses_MatchesTSSet(t *testing.T) {
 	for _, unexpected := range []string{"unknown", "", "RUNNING", "queued"} {
 		if notifyStatuses[unexpected] {
 			t.Errorf("notifyStatuses unexpectedly contains %q", unexpected)
-		}
-	}
-}
-
-// TestStatusEnumToNotifyWire_LowercasesServerStatus ports
-// statusEnumToNotifyWire's enum branch: the wire status handed to the Aero
-// plugin registry must be the lowercase JSON form.
-func TestStatusEnumToNotifyWire_LowercasesServerStatus(t *testing.T) {
-	cases := map[types.ServerStatus]string{
-		types.ServerStatus_SERVER_STATUS_RUNNING:      "running",
-		types.ServerStatus_SERVER_STATUS_STARTING:     "starting",
-		types.ServerStatus_SERVER_STATUS_STOPPED:      "stopped",
-		types.ServerStatus_SERVER_STATUS_STOPPING:     "stopping",
-		types.ServerStatus_SERVER_STATUS_RESTARTING:   "restarting",
-		types.ServerStatus_SERVER_STATUS_CRASHED:      "crashed",
-		types.ServerStatus_SERVER_STATUS_ERROR:        "error",
-		types.ServerStatus_SERVER_STATUS_PROVISIONING: "provisioning",
-	}
-	for status, want := range cases {
-		if got := StatusEnumToNotifyWire(status); got != want {
-			t.Errorf("StatusEnumToNotifyWire(%v) = %q, want %q", status, got, want)
-		}
-		if !notifyStatuses[want] {
-			t.Errorf("wire status %q for %v is not in notifyStatuses", want, status)
 		}
 	}
 }

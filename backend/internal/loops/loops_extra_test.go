@@ -531,15 +531,15 @@ func TestTrackingRecoveryAllBranches(t *testing.T) {
 		t.Fatal("expected FailJobRowPermanently exec")
 	}
 
-	// Direct ResolveStaleJob with DB exec failures on complete and fail.
+	// Direct resolve with DB exec failures on complete and fail.
 	stub.execErrBySQL = map[string]error{
 		"COMPLETED": errors.New("complete failed"),
 		"FAILED":    errors.New("fail update failed"),
 	}
-	if tr.ResolveStaleJob(context.Background(), db.Job{ID: "j-c-err", Progress: 100}) {
+	if tr.resolve(context.Background(), db.Job{ID: "j-c-err", Progress: 100}) {
 		t.Fatal("expected false when CompleteJobRow fails")
 	}
-	if tr.ResolveStaleJob(context.Background(), db.Job{ID: "j-f-err", Progress: 20}) {
+	if tr.resolve(context.Background(), db.Job{ID: "j-f-err", Progress: 20}) {
 		t.Fatal("expected false when FailJobRowPermanently fails")
 	}
 

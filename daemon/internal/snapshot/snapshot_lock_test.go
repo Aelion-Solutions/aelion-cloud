@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -40,21 +39,6 @@ func TestRestoreSnapshotInProgressLockAndConcurrentHandlers(t *testing.T) {
 		scheduleStop: make(map[string]chan struct{}),
 		inProgress:   make(map[string]struct{}),
 	}
-
-	// Concurrent SetHandlers is race-safe.
-	var wg sync.WaitGroup
-	for i := 0; i < 4; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			mgr.SetHandlers(
-				func(string, string) {},
-				func(Info) {},
-				func(string, error) {},
-			)
-		}()
-	}
-	wg.Wait()
 
 	info, err := mgr.CreateSnapshot("srv-lock", "LockSrv", &Options{Compress: boolPtr(true)})
 	if err != nil {

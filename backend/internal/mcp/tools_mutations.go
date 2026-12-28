@@ -201,11 +201,21 @@ func (h *Handler) toolServerCommand(ctx context.Context, p *auth.Principal, args
 	if cmd == "" {
 		return errorToolResult("command cannot be empty")
 	}
+	if len(cmd) > 4096 || strings.ContainsAny(cmd, "\r\n") {
+		return errorToolResult("invalid console command")
+	}
 	if h.deps.ConsoleCmdLimiter != nil && !h.deps.ConsoleCmdLimiter.Allow(ctx, p.UserID, srv.ID) {
 		return errorToolResult("console command rate limit exceeded")
 	}
 	if h.deps.Nodes == nil {
 		return errorToolResult("nodes service unavailable")
+	}
+	res := h.deps.Nodes.Manager().RequestNodeControl(ctx, srv.NodeID, controls.ConsoleCommandFromPayload(srv.ID, cmd, p.UserID), 0, false)
+	if res == nil {
+		return errorToolResult("node not connected")
+	}
+	if !res.Success {
+		return errorToolResult(res.Error)
 	}
 	if h.deps.Console != nil {
 		_ = h.deps.Console.AddMessage(ctx, srv.ID, types.ConsoleLineType_CONSOLE_LINE_COMMAND, "> "+cmd)
@@ -219,13 +229,6 @@ func (h *Handler) toolServerCommand(ctx context.Context, p *auth.Principal, args
 				Content:   "> " + cmd,
 			}},
 		})
-	}
-	res := h.deps.Nodes.Manager().RequestNodeControl(ctx, srv.NodeID, controls.ConsoleCommandFromPayload(srv.ID, cmd, p.UserID), 0, false)
-	if res == nil {
-		return errorToolResult("node not connected")
-	}
-	if !res.Success {
-		return errorToolResult(res.Error)
 	}
 	return jsonTextResult(map[string]any{"serverId": srv.ID, "command": cmd, "success": true})
 }
@@ -251,20 +254,36 @@ func (h *Handler) toolGroupScale(ctx context.Context, p *auth.Principal, args ma
 		enabledPtr *bool
 	)
 	if _, ok := args["minInstances"]; ok {
-		v := argInt(args, "minInstances", 0, 0, 1000)
+		v, err := argIntStrict(args, "minInstances", 0, 1000)
+		if err != nil {
+			return errorToolResult(err.Error())
+		}
 		minPtr = &v
 	} else if _, ok := args["minServers"]; ok {
-		v := argInt(args, "minServers", 0, 0, 1000)
+		v, err := argIntStrict(args, "minServers", 0, 1000)
+		if err != nil {
+			return errorToolResult(err.Error())
+		}
 		minPtr = &v
 	}
 	if _, ok := args["maxInstances"]; ok {
-		v := argInt(args, "maxInstances", 1, 1, 1000)
+		v, err := argIntStrict(args, "maxInstances", 1, 1000)
+		if err != nil {
+			return errorToolResult(err.Error())
+		}
 		maxPtr = &v
 	} else if _, ok := args["maxServers"]; ok {
-		v := argInt(args, "maxServers", 1, 1, 1000)
+		v, err := argIntStrict(args, "maxServers", 1, 1000)
+		if err != nil {
+			return errorToolResult(err.Error())
+		}
 		maxPtr = &v
 	}
-	if v, ok := args["enabled"].(bool); ok {
+	if rawEnabled, exists := args["enabled"]; exists {
+		v, ok := rawEnabled.(bool)
+		if !ok {
+			return errorToolResult("enabled must be a boolean")
+		}
 		enabledPtr = &v
 	}
 	if minPtr == nil && maxPtr == nil && enabledPtr == nil {
@@ -338,9 +357,21 @@ func (h *Handler) toolTriggerTemplateRollout(ctx context.Context, p *auth.Princi
 		return errorToolResult("drainStrategy must be passive or transfer")
 	}
 	opts := groups.RolloutOptions{
-		MaxSurge:            argInt(args, "maxSurge", 0, 0, 100),
-		DrainStrategy:       drainStrategy,
-		DrainTimeoutSeconds: argInt(args, "drainTimeoutSeconds", 0, 0, 3600),
+		DrainStrategy: drainStrategy,
+	}
+	if _, exists := args["maxSurge"]; exists {
+		v, err := argIntStrict(args, "maxSurge", 0, 100)
+		if err != nil {
+			return errorToolResult(err.Error())
+		}
+		opts.MaxSurge = v
+	}
+	if _, exists := args["drainTimeoutSeconds"]; exists {
+		v, err := argIntStrict(args, "drainTimeoutSeconds", 0, 3600)
+		if err != nil {
+			return errorToolResult(err.Error())
+		}
+		opts.DrainTimeoutSeconds = v
 	}
 	if v, exists := args["drainPlayers"].(bool); exists {
 		opts.DrainPlayers = &v
@@ -372,7 +403,14 @@ func (h *Handler) toolDrainNode(ctx context.Context, p *auth.Principal, args map
 	}
 	reason := sanitizeLogValue(argString(args, "reason"))
 	stopStandalone, _ := args["stopStandalone"].(bool)
-	graceSec := argInt(args, "graceTimeoutSeconds", 0, 0, 3600)
+	graceSec := 0
+	if _, exists := args["graceTimeoutSeconds"]; exists {
+		v, err := argIntStrict(args, "graceTimeoutSeconds", 0, 3600)
+		if err != nil {
+			return errorToolResult(err.Error())
+		}
+		graceSec = v
+	}
 	if h.deps.NodeDrainEvacuator != nil {
 		status, svcErr := h.deps.Nodes.Drain(ctx, nodeID, nodes.DrainOptions{
 			Reason:              reason,
@@ -606,21 +644,35 @@ func (h *Handler) toolRestoreServerBackup(ctx context.Context, p *auth.Principal
 
 	if createSnapshot {
 		tTrue, tFalse := true, false
-		_ = h.deps.Nodes.Manager().RequestNodeControl(ctx, srv.NodeID, controls.CreateSnapshot(&types.CreateSnapshotRequest{
+		snapRes := h.deps.Nodes.Manager().RequestNodeControl(ctx, srv.NodeID, controls.CreateSnapshot(&types.CreateSnapshotRequest{
 			ServerId:      srv.ID,
 			IncludeWorlds: &tTrue,
 			IncludeLogs:   &tFalse,
 			IncludeCache:  &tFalse,
 			Compressed:    &tTrue,
 		}), 120*time.Second, false)
+		if snapRes == nil || !snapRes.Success {
+			errMsg := "pre-restore safety snapshot failed; aborting restore"
+			if snapRes != nil && snapRes.Error != "" {
+				errMsg = "pre-restore safety snapshot failed: " + snapRes.Error
+			}
+			_ = h.deps.Queries.SetSnapshotFailedIfNotDeleted(ctx, db.SetSnapshotFailedIfNotDeletedParams{
+				ServerID: srv.ID, SnapshotID: snapshotID, LastError: &errMsg,
+			})
+			return errorToolResult(errMsg)
+		}
 	}
 
 	restoreRes := h.deps.Nodes.Manager().RequestNodeControl(ctx, srv.NodeID, controls.RestoreSnapshot(&types.RestoreSnapshotRequest{
 		ServerId:   srv.ID,
 		SnapshotId: snapshotID,
-	}), 0, false)
+	}), 5*time.Minute, false)
 	if restoreRes == nil {
-		return errorToolResult("node unavailable for backup restore")
+		errMsg := "node unavailable for backup restore"
+		_ = h.deps.Queries.SetSnapshotFailedIfNotDeleted(ctx, db.SetSnapshotFailedIfNotDeletedParams{
+			ServerID: srv.ID, SnapshotID: snapshotID, LastError: &errMsg,
+		})
+		return errorToolResult(errMsg)
 	}
 	if !restoreRes.Success {
 		errMsg := restoreRes.Error

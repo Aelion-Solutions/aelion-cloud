@@ -404,6 +404,8 @@ model EnsureAeroConfigRequest {
   control_token: string;
   @field(9)
   panel_insecure_ssl: boolean;
+  @field(10)
+  readiness_gate_json?: string;
 }
 /**
  * Kick a player via localhost Aero control API (POST /v1/players/kick).

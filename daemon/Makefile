@@ -4,8 +4,16 @@ BINARY_DAEMON=aelion-daemon
 BINARY_CTL=daemonctl
 OUT_DIR=bin
 GO=go
+BUILD_VERSION ?=
 RELEASE_PUBKEY ?= $(or $(AELION_RELEASE_PUBKEY),$(AELION_RELEASE_PUBLIC_KEY),$(RELEASE_PUBLIC_KEY))
-LDFLAGS := $(if $(RELEASE_PUBKEY),-ldflags "-X github.com/Aelion-Solutions/aelion-cloud/pkg/updater.ReleasePublicKeyBase64=$(RELEASE_PUBKEY)",)
+LDFLAGS_VALUES := -s -w
+ifneq ($(strip $(RELEASE_PUBKEY)),)
+LDFLAGS_VALUES += -X github.com/Aelion-Solutions/aelion-cloud/pkg/updater.ReleasePublicKeyBase64=$(RELEASE_PUBKEY)
+endif
+ifneq ($(strip $(BUILD_VERSION)),)
+LDFLAGS_VALUES += -X github.com/Aelion-Solutions/aelion-cloud/daemon/internal/version.BuildVersion=$(BUILD_VERSION)
+endif
+LDFLAGS := -trimpath -ldflags "$(LDFLAGS_VALUES)"
 
 build:
 	mkdir -p $(OUT_DIR)

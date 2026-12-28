@@ -228,16 +228,9 @@ func upsertVelocityRootLine(config, line string) string {
 	return b.String()
 }
 
-// ensureVelocityConfig keeps a valid velocity.toml boot-safe without writing
-// backend addresses. [servers] is forced to empty try = []; Aero owns the live
-// registry. Comments and unrelated tables are preserved.
-func ensureVelocityConfig(existing string) (string, error) {
-	return rewriteVelocityConfigWithServers(existing, emptyVelocityServersFragment)
-}
-
-// syncVelocityConfig performs the same surgical hygiene as ensureVelocityConfig
-// while atomically writing the full backend registry into [servers] in a single
-// pass, eliminating any empty-registry window between RPCs.
+// syncVelocityConfig performs surgical proxy config hygiene while atomically
+// writing the full backend registry into [servers] in a single pass,
+// eliminating any empty-registry window between RPCs.
 func syncVelocityConfig(existing string, entries []BackendEntry) (string, error) {
 	return rewriteVelocityConfigWithServers(existing, renderVelocityServersFragment(entries))
 }

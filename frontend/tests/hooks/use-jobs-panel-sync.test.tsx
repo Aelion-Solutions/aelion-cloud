@@ -67,7 +67,10 @@ describe('useJobsPanelSync', () => {
   it('patches react-query caches when a job update arrives', async () => {
     seedAuthUser(testUser)
 
-    const queryClient = createTestQueryClient()
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 60_000 } },
+    })
+    queryClient.setQueryData(recentJobsQueryKey(false, testUser.id), [])
     renderJobsPanelSync(queryClient)
 
     await waitFor(() => expect(rpcMocks.lastCallbacks).not.toBeNull())

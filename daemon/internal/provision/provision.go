@@ -537,10 +537,3 @@ func applyProvisionProxyForwarding(req SetupRequest, serverPath string) error {
 	}
 	return nil
 }
-
-func (m *Manager) IsSetupInProgress(serverID string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	_, ok := m.inProgress[serverID]
-	return ok
-}

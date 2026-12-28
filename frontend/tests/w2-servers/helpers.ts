@@ -2,7 +2,6 @@ import { vi } from 'vitest'
 
 export const TEST_PUBLIC_HOST = 'node.example.com'
 export const TEST_PUBLIC_IP = '203.0.113.10'
-export const TEST_SECONDARY_IP = '203.0.113.20'
 
 export interface DetailServerFixture {
   id: string

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
+import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import {
   ActionButton,
@@ -40,12 +41,6 @@ interface UpdatesTabProps {
   enabled: boolean
   canTriggerUpdate?: boolean
 }
-
-const CHANNEL_OPTIONS = [
-  { value: 'stable', label: 'Stable' },
-  { value: 'rc', label: 'Release candidate' },
-  { value: 'nightly', label: 'Nightly' },
-] as const
 
 const NO_RELEASE_TOOLTIP = 'No published release found for this channel'
 
@@ -136,8 +131,18 @@ function getNodeRowStatus(node: NodeUpdateStatus): LedgerRowStatus {
 }
 
 export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps) {
+  const t = useT()
   const queryClient = useQueryClient()
   const [channel, setChannel] = useState<UpdateChannel>('stable')
+
+  const channelOptions = useMemo(
+    () => [
+      { value: 'stable', label: t('admin.updates.channel.stable') },
+      { value: 'rc', label: t('admin.updates.channel.rc') },
+      { value: 'nightly', label: t('admin.updates.channel.nightly') },
+    ],
+    [t],
+  )
   const [panelDialogOpen, setPanelDialogOpen] = useState(false)
   const [panelDryRun, setPanelDryRun] = useState<TriggerUpdateResponse | null>(null)
   const [nodeDialogTarget, setNodeDialogTarget] = useState<NodeUpdateStatus | null>(null)
@@ -233,7 +238,7 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
     () => [
       {
         id: 'node',
-        header: 'Node',
+        header: t('admin.updates.col.node'),
         render: (node) => (
           <span className="font-medium text-[var(--ae-text-primary)]">
             {node.nodeName || node.nodeId}
@@ -242,7 +247,7 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
       },
       {
         id: 'status',
-        header: 'Status',
+        header: t('admin.updates.col.status'),
         render: (node) => {
           const tone = getNodeTone(node.status)
           if (tone === 'live' || tone === 'neutral') {
@@ -253,7 +258,7 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
       },
       {
         id: 'current',
-        header: 'Current',
+        header: t('admin.updates.col.current'),
         numeric: true,
         render: (node) => {
           const sourceMeta = getSourceBuildMeta(
@@ -266,7 +271,9 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
               <span>{formatVersion(node.currentVersion)}</span>
               {sourceMeta.isSourceBuild ? (
                 <Tag tone="neutral">
-                  {sourceMeta.shortSha ? `Source build · ${sourceMeta.shortSha}` : 'Source build'}
+                  {sourceMeta.shortSha
+                    ? `${t('admin.updates.sourceBuild')} · ${sourceMeta.shortSha}`
+                    : t('admin.updates.sourceBuild')}
                 </Tag>
               ) : null}
             </span>
@@ -275,7 +282,7 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
       },
       {
         id: 'latest',
-        header: 'Latest',
+        header: t('admin.updates.col.latest'),
         numeric: true,
         render: (node) => (
           <span className="text-[var(--ae-text-muted)]">
@@ -285,20 +292,26 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
       },
       {
         id: 'state',
-        header: 'State',
+        header: t('admin.updates.col.state'),
         render: (node) => {
           if (!hasPublishedLatest(node.latestVersion)) {
-            return <Tag tone="neutral">No release on channel</Tag>
+            return <Tag tone="neutral">{t('admin.updates.noRelease')}</Tag>
           }
           if (node.updateAvailable) {
-            return <StatusMark tone="warn" variant="tag" label="Update available" />
+            return (
+              <StatusMark
+                tone="warn"
+                variant="tag"
+                label={t('admin.updates.updateAvailable')}
+              />
+            )
           }
-          return <Tag tone="live">Up to date</Tag>
+          return <Tag tone="live">{t('admin.updates.upToDate')}</Tag>
         },
       },
       {
         id: 'action',
-        header: 'Action',
+        header: t('admin.updates.col.action'),
         align: 'right',
         render: (node) => {
           if (!canTriggerUpdate) return null
@@ -312,7 +325,7 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
               <VantageTooltip content={NO_RELEASE_TOOLTIP}>
                 <span className="inline-flex">
                   <ActionButton type="button" size="sm" variant="outline" disabled>
-                    Update Daemon
+                    {t('admin.updates.updateDaemon')}
                   </ActionButton>
                 </span>
               </VantageTooltip>
@@ -322,7 +335,7 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
           if (!node.updateAvailable) {
             return (
               <ActionButton type="button" size="sm" variant="outline" disabled>
-                Up to date
+                {t('admin.updates.upToDate')}
               </ActionButton>
             )
           }
@@ -332,7 +345,7 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
               <VantageTooltip content="Node is offline">
                 <span className="inline-flex">
                   <ActionButton type="button" size="sm" variant="outline" disabled>
-                    Update Daemon
+                    {t('admin.updates.updateDaemon')}
                   </ActionButton>
                 </span>
               </VantageTooltip>
@@ -346,14 +359,14 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
               variant="primary"
               onClick={() => openNodeUpdateDialog(node)}
             >
-              Update Daemon
+              {t('admin.updates.updateDaemon')}
             </ActionButton>
           )
         },
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canTriggerUpdate, channel],
+    [canTriggerUpdate, channel, t],
   )
 
   if (!enabled) {
@@ -394,15 +407,15 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
       <AdminPanel>
         <AdminPanelHeader
           icon={DownloadCloud}
-          title="Panel and release channel"
+          title={t('admin.updates.panelHeader')}
           actions={
             <>
               <div className="w-44">
                 <SelectField
-                  aria-label="Release channel"
+                  aria-label={t('admin.updates.channelLabel')}
                   value={channel}
                   onValueChange={(v) => setChannel(v as UpdateChannel)}
-                  options={CHANNEL_OPTIONS}
+                  options={channelOptions}
                 />
               </div>
               <ActionButton
@@ -419,7 +432,7 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
                 }
                 onClick={() => void statusQuery.refetch()}
               >
-                Check Now
+                {t('admin.updates.checkNow')}
               </ActionButton>
             </>
           }
@@ -429,19 +442,19 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
           {statusQuery.isError ? (
             <EmptyView
               icon={DownloadCloud}
-              title="Update status unavailable"
-              description="Unable to query release metadata from the panel"
+              title={t('admin.updates.unavailable')}
+              description={t('admin.updates.unavailableDesc')}
               action={
                 <ActionButton variant="outline" size="sm" onClick={() => void statusQuery.refetch()}>
-                  Retry
+                  {t('common.retry')}
                 </ActionButton>
               }
             />
           ) : !status ? (
             <EmptyView
               icon={DownloadCloud}
-              title="No update status reported"
-              description="This panel build does not expose fleet update metadata yet"
+              title={t('admin.updates.noStatus')}
+              description={t('admin.updates.noStatusDesc')}
             />
           ) : (
             <div className="flex flex-col gap-3 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/50 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -454,28 +467,34 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
                   {panelSourceMeta.isSourceBuild ? (
                     <Tag tone="neutral">
                       {panelSourceMeta.shortSha
-                        ? `Source build · ${panelSourceMeta.shortSha}`
-                        : 'Source build'}
+                        ? `${t('admin.updates.sourceBuild')} · ${panelSourceMeta.shortSha}`
+                        : t('admin.updates.sourceBuild')}
                     </Tag>
                   ) : null}
                   {!panelHasLatest ? (
-                    <Tag tone="neutral">No release on channel</Tag>
+                    <Tag tone="neutral">{t('admin.updates.noRelease')}</Tag>
                   ) : status.updateAvailable ? (
                     <StatusMark
                       tone="warn"
                       variant="tag"
-                      label={`Update available: ${formatVersion(status.latestVersion)}`}
+                      label={t('admin.updates.updateAvailableVersion', {
+                        version: formatVersion(status.latestVersion),
+                      })}
                     />
                   ) : (
-                    <Tag tone="live">Up to date</Tag>
+                    <Tag tone="live">{t('admin.updates.upToDate')}</Tag>
                   )}
                 </div>
                 <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
-                  Channel:{' '}
+                  {t('admin.updates.channelPrefix')}{' '}
                   <span className="font-medium text-[var(--ae-text-secondary)]">
                     {status.channel || channel}
                   </span>
-                  {panelHasLatest ? ` · Latest: ${formatVersion(status.latestVersion)}` : ''}
+                  {panelHasLatest
+                    ? t('admin.updates.latestPrefix', {
+                        version: formatVersion(status.latestVersion),
+                      })
+                    : ''}
                 </p>
                 {status.error ? (
                   <p className="text-[0.75rem] text-[var(--ae-status-warn)]">{status.error}</p>
@@ -493,13 +512,13 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
                         disabled
                         leadingIcon={<ArrowUpCircle size={15} strokeWidth={1.5} />}
                       >
-                        Update Panel
+                        {t('admin.updates.updatePanel')}
                       </ActionButton>
                     </span>
                   </VantageTooltip>
                 ) : !status.updateAvailable ? (
                   <ActionButton type="button" size="sm" variant="outline" disabled>
-                    Up to date
+                    {t('admin.updates.upToDate')}
                   </ActionButton>
                 ) : (
                   <ActionButton
@@ -509,7 +528,7 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
                     leadingIcon={<ArrowUpCircle size={15} strokeWidth={1.5} />}
                     onClick={openPanelUpdateDialog}
                   >
-                    Update Panel
+                    {t('admin.updates.updatePanel')}
                   </ActionButton>
                 )
               ) : null}
@@ -521,7 +540,7 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
       <AdminPanel>
         <AdminPanelHeader
           icon={Server}
-          title="Daemon fleet version matrix"
+          title={t('admin.updates.daemonMatrix')}
           badge={nodes.length > 0 ? <Tag tone="mono">{nodes.length}</Tag> : undefined}
         />
         <AdminPanelBody className="p-0">
@@ -531,13 +550,13 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
             getRowKey={(node) => node.nodeId}
             getRowStatus={getNodeRowStatus}
             getRowDegradedLabel={() => ''}
-            caption="Daemon fleet version matrix"
+            caption={t('admin.updates.daemonMatrix')}
             className="rounded-none border-0"
             emptyState={
               <EmptyView
                 icon={Server}
-                title="No daemon version data available"
-                description="Connected daemons appear here with their current and target versions"
+                title={t('admin.updates.noDaemonData')}
+                description={t('admin.updates.noDaemonDataDesc')}
                 className="rounded-none border-0 py-8"
               />
             }
@@ -648,10 +667,10 @@ export function UpdatesTab({ enabled, canTriggerUpdate = true }: UpdatesTabProps
         <div className="space-y-4">
           <SelectField
             id="daemon-update-channel"
-            label="Release channel"
+            label={t('admin.updates.channelLabel')}
             value={nodeChannel}
             onValueChange={(value) => setNodeChannel(value as UpdateChannel)}
-            options={CHANNEL_OPTIONS}
+            options={channelOptions}
           />
 
           <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)]/40 p-3">

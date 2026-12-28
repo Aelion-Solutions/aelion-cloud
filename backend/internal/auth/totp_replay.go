@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"time"
 
@@ -10,9 +9,20 @@ import (
 )
 
 const (
-	totpStepKeyPrefix = "2fa:totp_step:"
-	totpStepTTL       = 90 * time.Second
+	totpStepKeyPrefix  = "2fa:totp_step:"
+	totpStepTTL        = 90 * time.Second
+	totpStepMaxEntries = 8192
 )
+
+var claimTOTPStepScript = redis.NewScript(`
+local cur = tonumber(redis.call('GET', KEYS[1]) or '-1')
+local step = tonumber(ARGV[1])
+if step <= cur then
+	return 0
+end
+redis.call('SET', KEYS[1], tostring(step), 'PX', tonumber(ARGV[2]))
+return 1
+`)
 
 var (
 	totpStepMu    sync.Mutex
@@ -33,15 +43,18 @@ func ClaimTOTPStep(ctx context.Context, rdb *redis.Client, userID string, step i
 		return false
 	}
 	if rdb != nil {
-		key := fmt.Sprintf("%s%s:%d", totpStepKeyPrefix, userID, step)
-		ok, err := rdb.SetNX(ctx, key, "1", totpStepTTL).Result()
+		key := totpStepKeyPrefix + userID
+		res, err := claimTOTPStepScript.Run(ctx, rdb, []string{key}, step, int64(totpStepTTL/time.Millisecond)).Int64()
 		if err == nil {
-			if !ok {
+			if res == 0 {
 				return false
 			}
 			// Keep in-process state in sync so a Redis disconnect cannot permit
-			// immediate replay of the same timestep within this instance.
+			// immediate replay of the same or older timestep within this instance.
 			totpStepMu.Lock()
+			if len(totpLastSteps) >= totpStepMaxEntries {
+				clear(totpLastSteps)
+			}
 			if step > totpLastSteps[userID] {
 				totpLastSteps[userID] = step
 			}
@@ -54,6 +67,9 @@ func ClaimTOTPStep(ctx context.Context, rdb *redis.Client, userID string, step i
 	defer totpStepMu.Unlock()
 	if prev, ok := totpLastSteps[userID]; ok && step <= prev {
 		return false
+	}
+	if len(totpLastSteps) >= totpStepMaxEntries {
+		clear(totpLastSteps)
 	}
 	totpLastSteps[userID] = step
 	return true

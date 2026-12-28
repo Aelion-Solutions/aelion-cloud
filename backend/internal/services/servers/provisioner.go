@@ -189,8 +189,9 @@ func (p *DaemonProvisioner) StartProvision(ctx context.Context, serverID string,
 
 	result := p.nodes.RequestNodeControl(ctx, server.NodeID, controls.ProvisionServerFromRequest(req), 0, false)
 	if result == nil {
-		p.rollback(ctx, server, "provisioning rejected: daemon did not accept the action")
-		return nil
+		const reason = "provisioning rejected: daemon did not accept the action"
+		p.rollback(ctx, server, reason)
+		return errors.New(reason)
 	}
 	if !result.Success {
 		reason := result.Error
@@ -198,7 +199,7 @@ func (p *DaemonProvisioner) StartProvision(ctx context.Context, serverID string,
 			reason = "daemon rejected request"
 		}
 		p.rollback(ctx, server, "provisioning rejected: "+reason)
-		return nil
+		return errors.New("provisioning rejected: " + reason)
 	}
 
 	p.log.Info("Server provisioning request accepted", "source", "server", "serverId", server.ID, "nodeId", server.NodeID)

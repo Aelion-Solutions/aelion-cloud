@@ -1,6 +1,7 @@
 package lock_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -140,8 +141,12 @@ func TestAcquireConcurrentContentionExactlyOneWins(t *testing.T) {
 	if got := wins.Load(); got != 1 {
 		t.Fatalf("expected exactly 1 lock winner among %d contenders, got %d", workers, got)
 	}
-	info, err := lock.ReadPIDFile(dir)
-	if err != nil || info.PID != os.Getpid() {
+	raw, err := os.ReadFile(filepath.Join(dir, "daemon.pid"))
+	if err != nil {
+		t.Fatalf("winner PID file missing: %v", err)
+	}
+	var info lock.PIDFile
+	if err := json.Unmarshal(raw, &info); err != nil || info.PID != os.Getpid() {
 		t.Fatalf("winner PID file corrupted or deleted: info=%+v err=%v", info, err)
 	}
 }

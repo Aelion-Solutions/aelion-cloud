@@ -469,10 +469,11 @@ func (s *Service) UpdateCustomSource(ctx context.Context, id string, input Custo
 	prev := existing[idx]
 	input.ID = needle
 	src := NormalizeCustomSource(input)
-	if src.Token == "" && !clearToken {
+	sameOrigin := sameCustomSourceOrigin(prev, src)
+	if src.Token == "" && !clearToken && sameOrigin {
 		src.Token = prev.Token
 	}
-	if src.Username == "" && !clearUsername {
+	if src.Username == "" && !clearUsername && sameOrigin {
 		src.Username = prev.Username
 	}
 	if err := ValidateCustomSource(src); err != nil {
@@ -485,6 +486,39 @@ func (s *Service) UpdateCustomSource(ctx context.Context, id string, input Custo
 	s.invalidateCustomSourceMetadata(&prev)
 	s.invalidateCustomSourceMetadata(&src)
 	return s.customSourceToView(src), nil
+}
+
+func sameCustomSourceOrigin(prev, next CustomSource) bool {
+	if !strings.EqualFold(strings.TrimSpace(prev.Provider), strings.TrimSpace(next.Provider)) {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(prev.Provider)) {
+	case ProviderGitHub:
+		return strings.EqualFold(strings.TrimSpace(prev.Repo), strings.TrimSpace(next.Repo))
+	case ProviderForgejo:
+		return sameURLOrigin(prev.BaseURL, next.BaseURL) &&
+			strings.EqualFold(strings.TrimSpace(prev.Repo), strings.TrimSpace(next.Repo))
+	case ProviderMaven:
+		return sameURLOrigin(prev.MavenRepoURL, next.MavenRepoURL)
+	default:
+		return sameURLOrigin(prev.BaseURL, next.BaseURL) &&
+			sameURLOrigin(prev.MavenRepoURL, next.MavenRepoURL) &&
+			strings.EqualFold(strings.TrimSpace(prev.Repo), strings.TrimSpace(next.Repo))
+	}
+}
+
+func sameURLOrigin(rawA, rawB string) bool {
+	a := strings.TrimSpace(rawA)
+	b := strings.TrimSpace(rawB)
+	if a == "" && b == "" {
+		return true
+	}
+	uA, errA := url.Parse(a)
+	uB, errB := url.Parse(b)
+	if errA != nil || errB != nil || uA.Host == "" || uB.Host == "" {
+		return false
+	}
+	return strings.EqualFold(uA.Scheme, uB.Scheme) && strings.EqualFold(uA.Host, uB.Host)
 }
 
 // DeleteCustomSource removes a custom plugin source by ID.

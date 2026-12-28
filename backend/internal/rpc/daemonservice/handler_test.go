@@ -213,7 +213,7 @@ func TestQueues(t *testing.T) {
 		t.Fatal("expected closed empty controlQueue to return false")
 	}
 
-	eq := newEventQueue()
+	eq := newBoundedEventQueue(0, false)
 	de := &services.DaemonEvent{}
 	eq.push(de)
 	if got, ok := eq.take(); !ok || got != de {
@@ -616,7 +616,7 @@ func TestQueuesReleaseBackingArrayWhenDrained(t *testing.T) {
 		t.Fatalf("expected controlQueue backing array released when empty, cap=%d", cap(cq.items))
 	}
 
-	eq := newEventQueue()
+	eq := newBoundedEventQueue(0, false)
 	for i := 0; i < 64; i++ {
 		eq.push(&services.DaemonEvent{})
 	}

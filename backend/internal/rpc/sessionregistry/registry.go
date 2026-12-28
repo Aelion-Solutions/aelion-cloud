@@ -55,6 +55,7 @@ type Registry interface {
 
 type pendingRequest struct {
 	ch         chan *services.ControlResponse
+	nodeID     string
 	generation uint64
 }
 
@@ -172,10 +173,12 @@ func (r *memoryRegistry) CloseSession(nodeID string) bool {
 	r.mu.Lock()
 	session, ok := r.sessions[nodeID]
 	r.mu.Unlock()
-	if !ok {
+	if !ok || session == nil {
 		return false
 	}
-	session.Close()
+	if session.Close != nil {
+		session.Close()
+	}
 	return true
 }
 
@@ -186,7 +189,7 @@ func (r *memoryRegistry) nextCorrelationID(nodeID string) string {
 	return fmt.Sprintf("%s:%d:%d", nodeID, r.correlationCounter, time.Now().UnixMilli())
 }
 
-func (r *memoryRegistry) HandleDaemonEvent(_ string, event *services.DaemonEvent) {
+func (r *memoryRegistry) HandleDaemonEvent(nodeID string, event *services.DaemonEvent) {
 	cr, ok := event.GetEvent().(*services.DaemonEvent_ControlResponse)
 	if !ok {
 		return
@@ -194,8 +197,10 @@ func (r *memoryRegistry) HandleDaemonEvent(_ string, event *services.DaemonEvent
 	response := cr.ControlResponse
 	r.mu.Lock()
 	pending, ok := r.pending[response.GetCorrelationId()]
-	if ok {
+	if ok && (nodeID == "" || pending.nodeID == "" || pending.nodeID == nodeID) {
 		delete(r.pending, response.GetCorrelationId())
+	} else {
+		ok = false
 	}
 	r.mu.Unlock()
 	if ok {
@@ -226,9 +231,15 @@ func (r *memoryRegistry) Request(
 
 	pending := &pendingRequest{
 		ch:         make(chan *services.ControlResponse, 1),
+		nodeID:     nodeID,
 		generation: session.Generation,
 	}
 	r.mu.Lock()
+	current, stillConnected := r.sessions[nodeID]
+	if !stillConnected || current.Generation != session.Generation {
+		r.mu.Unlock()
+		return Result{Success: false, Error: "Node disconnected"}
+	}
 	r.pending[correlationID] = pending
 	r.mu.Unlock()
 

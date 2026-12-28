@@ -1,11 +1,9 @@
 package configmgr
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"sync"
-	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
@@ -17,7 +15,6 @@ type Manager struct {
 	mu            sync.RWMutex
 	configPath    string
 	currentConfig *cloudv2.NodeRemoteConfig
-	lastFetch     *time.Time
 }
 
 var Default = &Manager{}
@@ -47,12 +44,6 @@ func (m *Manager) Initialize(dataDir string) error {
 	return nil
 }
 
-func (m *Manager) GetConfig() *cloudv2.NodeRemoteConfig {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.currentConfig
-}
-
 type ApplyResult struct {
 	Changed         bool
 	RestartRequired bool
@@ -71,8 +62,6 @@ func (m *Manager) ApplyConfig(newConfig *cloudv2.NodeRemoteConfig) (ApplyResult,
 	}
 
 	m.currentConfig = newConfig
-	now := time.Now()
-	m.lastFetch = &now
 
 	if err := m.saveLocked(); err != nil {
 		return result, err
@@ -99,159 +88,5 @@ func (m *Manager) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(m.configPath, data, fsperm.File); err != nil {
-		return err
-	}
-	fsperm.ChmodFile(m.configPath)
-	return nil
-}
-
-func (m *Manager) GetLastFetchTime() *time.Time {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.lastFetch
-}
-
-type ResourceThresholds struct {
-	CPUWarningThreshold    int32
-	MemoryWarningThreshold int32
-	DiskWarningThreshold   int32
-}
-
-func (m *Manager) GetResourceThresholds() ResourceThresholds {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	def := ResourceThresholds{CPUWarningThreshold: 80, MemoryWarningThreshold: 85, DiskWarningThreshold: 90}
-	if m.currentConfig == nil || m.currentConfig.Resources == nil {
-		return def
-	}
-	r := m.currentConfig.Resources
-	if r.CpuWarningThreshold != nil {
-		def.CPUWarningThreshold = *r.CpuWarningThreshold
-	}
-	if r.MemoryWarningThreshold != nil {
-		def.MemoryWarningThreshold = *r.MemoryWarningThreshold
-	}
-	if r.DiskWarningThreshold != nil {
-		def.DiskWarningThreshold = *r.DiskWarningThreshold
-	}
-	return def
-}
-
-type HeartbeatConfig struct {
-	Interval int32
-	Timeout  int32
-}
-
-func (m *Manager) GetHeartbeatConfig() HeartbeatConfig {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	def := HeartbeatConfig{Interval: 30000, Timeout: 90000}
-	if m.currentConfig == nil || m.currentConfig.Heartbeat == nil {
-		return def
-	}
-	h := m.currentConfig.Heartbeat
-	if h.Interval != nil {
-		def.Interval = *h.Interval
-	}
-	if h.Timeout != nil {
-		def.Timeout = *h.Timeout
-	}
-	return def
-}
-
-type ConsoleConfig struct {
-	BufferSize    int32
-	FlushInterval int32
-}
-
-func (m *Manager) GetConsoleConfig() ConsoleConfig {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	def := ConsoleConfig{BufferSize: 1000, FlushInterval: 100}
-	if m.currentConfig == nil || m.currentConfig.Console == nil {
-		return def
-	}
-	c := m.currentConfig.Console
-	if c.BufferSize != nil {
-		def.BufferSize = *c.BufferSize
-	}
-	if c.FlushInterval != nil {
-		def.FlushInterval = *c.FlushInterval
-	}
-	return def
-}
-
-type BackupConfig struct {
-	AutoBackup bool
-	Interval   int32
-	MaxBackups int32
-	Compress   bool
-}
-
-func (m *Manager) GetBackupConfig() BackupConfig {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	def := BackupConfig{Interval: 86400000, MaxBackups: 5, Compress: true}
-	if m.currentConfig == nil || m.currentConfig.Backups == nil {
-		return def
-	}
-	b := m.currentConfig.Backups
-	if b.AutoBackup != nil {
-		def.AutoBackup = *b.AutoBackup
-	}
-	if b.Interval != nil {
-		def.Interval = *b.Interval
-	}
-	if b.MaxBackups != nil {
-		def.MaxBackups = *b.MaxBackups
-	}
-	if b.Compress != nil {
-		def.Compress = *b.Compress
-	}
-	return def
-}
-
-type FeatureFlags struct {
-	AutoUpdate        bool
-	MetricsCollection bool
-	DebugMode         bool
-}
-
-func (m *Manager) GetFeatureFlags() FeatureFlags {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	def := FeatureFlags{MetricsCollection: true}
-	if m.currentConfig == nil || m.currentConfig.Features == nil {
-		return def
-	}
-	f := m.currentConfig.Features
-	if f.AutoUpdate != nil {
-		def.AutoUpdate = *f.AutoUpdate
-	}
-	if f.MetricsCollection != nil {
-		def.MetricsCollection = *f.MetricsCollection
-	}
-	if f.DebugMode != nil {
-		def.DebugMode = *f.DebugMode
-	}
-	return def
-}
-
-// ExportJSON exports config as generic JSON map (for debugging).
-func (m *Manager) ExportJSON() ([]byte, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if m.currentConfig == nil {
-		return []byte("null"), nil
-	}
-	raw, err := protojson.Marshal(m.currentConfig)
-	if err != nil {
-		return nil, err
-	}
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil, err
-	}
-	return json.MarshalIndent(v, "", "  ")
+	return fsperm.WriteFile(m.configPath, data)
 }

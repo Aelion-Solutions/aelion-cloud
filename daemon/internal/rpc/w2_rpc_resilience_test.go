@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/pem"
@@ -269,7 +270,7 @@ func TestW2HTTPClientTimeoutsAndTLSCAConfiguration(t *testing.T) {
 		t.Fatalf("expected invalid cert error, got %v", err)
 	}
 
-	// 4. Valid CA trusts a local TLS server in downloadTemplateArchive and downloadTemplateFiles.
+	// 4. Valid CA trusts a local TLS server in downloadTemplateArchive and downloadTemplateFileToWriter.
 	tlsTS := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("ok-tls-body"))
 	}))
@@ -293,14 +294,16 @@ func TestW2HTTPClientTimeoutsAndTLSCAConfiguration(t *testing.T) {
 		t.Fatalf("archive status = %d, want 200", status)
 	}
 
-	files, err := downloadTemplateFiles(tlsTS.URL, "node-tls-tpl", privKey, "tpl-1", template.CachedTemplateManifest{
-		Files: []template.CachedTemplateFile{{Path: "server.properties"}},
-	})
+	tplClient, err := newTemplateHTTPClient(10 * time.Second)
 	if err != nil {
-		t.Fatalf("downloadTemplateFiles with valid CA failed: %v", err)
+		t.Fatalf("newTemplateHTTPClient with valid CA failed: %v", err)
 	}
-	if string(files["server.properties"]) != "ok-tls-body" {
-		t.Fatalf("downloaded body = %q, want ok-tls-body", string(files["server.properties"]))
+	var fileBuf bytes.Buffer
+	if err := downloadTemplateFileToWriter(tplClient, tlsTS.URL, "node-tls-tpl", privKey, "tpl-1", "server.properties", &fileBuf); err != nil {
+		t.Fatalf("downloadTemplateFileToWriter with valid CA failed: %v", err)
+	}
+	if fileBuf.String() != "ok-tls-body" {
+		t.Fatalf("downloaded body = %q, want ok-tls-body", fileBuf.String())
 	}
 
 	// Failing CA rejects template archive/file downloads before dialing.
@@ -308,10 +311,8 @@ func TestW2HTTPClientTimeoutsAndTLSCAConfiguration(t *testing.T) {
 	if _, _, err := downloadTemplateArchive(tlsTS.URL, "node-tls-tpl", privKey, "tpl-1"); err == nil {
 		t.Fatal("expected downloadTemplateArchive to fail on unreadable CA")
 	}
-	if _, err := downloadTemplateFiles(tlsTS.URL, "node-tls-tpl", privKey, "tpl-1", template.CachedTemplateManifest{
-		Files: []template.CachedTemplateFile{{Path: "server.properties"}},
-	}); err == nil {
-		t.Fatal("expected downloadTemplateFiles to fail on unreadable CA")
+	if _, err := newTemplateHTTPClient(10 * time.Second); err == nil {
+		t.Fatal("expected newTemplateHTTPClient to fail on unreadable CA")
 	}
 }
 
@@ -429,7 +430,7 @@ func TestW2ApplyTemplate_SnapshotFailureAndAeroEnvStripping(t *testing.T) {
 	if err := fsperm.WriteFile(filepath.Join(tplDir, "server.properties"), []byte("motd=hello\n")); err != nil {
 		t.Fatal(err)
 	}
-	_ = template.Default.SyncTemplate(template.CachedTemplateManifest{TemplateID: "tpl-w2"}, nil)
+	_ = template.Default.SyncTemplateStream(template.CachedTemplateManifest{TemplateID: "tpl-w2"}, nil)
 
 	overTrue := true
 	resOK, err := applyTemplate(context.Background(), &cloudv2.ApplyTemplateRequest{

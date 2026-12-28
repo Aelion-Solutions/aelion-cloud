@@ -67,9 +67,15 @@ func (s *Service) verifyRegistrationToken(token string) (*registrationClaims, er
 	return claims, nil
 }
 
-const errCodeInvalidKey = "INVALID_KEY"
+const (
+	errCodeInvalidKey = "INVALID_KEY"
+	minRSAPublicBits  = 2048
+	maxRSAPublicBits  = 4096
+)
 
-// validatePublicKey parses the PEM-encoded PKIX RSA public key and enforces >=2048 bits.
+// validatePublicKey parses the PEM-encoded PKIX RSA public key and enforces
+// key length strictly in [2048, 4096] bits to prevent weak keys and huge-key
+// modular-exponentiation CPU DoS.
 func validatePublicKey(publicKey string) *common.ServiceError {
 	block, _ := pem.Decode([]byte(publicKey))
 	if block == nil || block.Type != "PUBLIC KEY" {
@@ -80,8 +86,8 @@ func validatePublicKey(publicKey string) *common.ServiceError {
 		return common.Err("Invalid public key format (expected PEM)", errCodeInvalidKey)
 	}
 	rsaKey, ok := parsed.(*rsa.PublicKey)
-	if !ok || rsaKey.N.BitLen() < 2048 {
-		return common.Err("Invalid public key (expected RSA >= 2048 bits)", errCodeInvalidKey)
+	if !ok || rsaKey.N == nil || rsaKey.N.BitLen() < minRSAPublicBits || rsaKey.N.BitLen() > maxRSAPublicBits {
+		return common.Err("Invalid public key (expected RSA 2048-4096 bits)", errCodeInvalidKey)
 	}
 	return nil
 }
@@ -212,18 +218,23 @@ func (s *Service) Register(ctx context.Context, token, publicKey string) (map[st
 	now := time.Now()
 	keyRotationDue := now.Add(time.Duration(rotationDays) * 24 * time.Hour)
 
-	if err := s.q.RegisterNodeSecurity(ctx, db.RegisterNodeSecurityParams{
-		NodeID:            node.ID,
-		PublicKey:         &publicKey,
-		BackendPublicKey:  &backendPublicKey,
-		BackendPrivateKey: &encryptedPrivateKey,
-		KeyFingerprint:    &fingerprint,
-		KeyCreatedAt:      &now,
-		KeyRotationDue:    &keyRotationDue,
-		LastAuthAt:        &now,
-	}); err != nil {
+	rowsAffected, err := s.q.RegisterNodeSecurity(ctx, db.RegisterNodeSecurityParams{
+		NodeID:                    node.ID,
+		PublicKey:                 &publicKey,
+		BackendPublicKey:          &backendPublicKey,
+		BackendPrivateKey:         &encryptedPrivateKey,
+		KeyFingerprint:            &fingerprint,
+		KeyCreatedAt:              &now,
+		KeyRotationDue:            &keyRotationDue,
+		LastAuthAt:                &now,
+		ExpectedRegistrationToken: tokenHash,
+	})
+	if err != nil {
 		s.log.Error("register error", "error", err)
 		return nil, common.Err("Failed to register node", "REGISTRATION_ERROR")
+	}
+	if rowsAffected == 0 {
+		return nil, common.Err("Registration token already used or expired", "TOKEN_USED")
 	}
 
 	s.log.Info(fmt.Sprintf("Node registered: %s (%s)", node.Name, node.ID))

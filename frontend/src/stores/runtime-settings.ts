@@ -161,21 +161,30 @@ function saveToCache(settings: PublicRuntimeSettings): void {
 }
 
 export const useRuntimeSettingsStore = create<RuntimeSettingsState>((set, get) => {
-  // Pre-load from cache on store creation
-  const cached = loadFromCache()
-  
+  // Always initialize deterministically with defaults so SSR / static-export HTML
+  // and initial client hydration match 100%. Cached settings hydrate in initialize().
   return {
-    // Merge fills missing nested fields from older localStorage shapes so setup
-    // and local-dev boot still see complete defaults when cache is stale/partial.
-    settings: cached ? mergeWithDefaults(cached.settings) : defaultSettings,
-    isReady: !!cached,
+    settings: defaultSettings,
+    isReady: false,
     isLoading: false,
     error: null,
     backendOnline: true,
-    lastFetchedAt: cached?.cachedAt ?? null,
+    lastFetchedAt: null,
     
     initialize: async () => {
-      const state = get()
+      let state = get()
+
+      if (!state.isReady) {
+        const cached = loadFromCache()
+        if (cached) {
+          set({
+            settings: mergeWithDefaults(cached.settings),
+            isReady: true,
+            lastFetchedAt: cached.cachedAt,
+          })
+          state = get()
+        }
+      }
       
       // Already ready and cache is fresh
       if (state.isReady && state.lastFetchedAt) {

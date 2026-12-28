@@ -10,7 +10,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/admin"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	daemonupdater "github.com/Aelion-Solutions/aelion-cloud/daemon/internal/updater"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/version"
 	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
@@ -34,21 +37,26 @@ type TriggerDaemonUpdateResult struct {
 	Status            string `json:"status"`
 }
 
+const daemonCompleteRestartTimeout = 120 * time.Second
+
 var (
 	daemonUpdateInProgress atomic.Bool
 
 	// Test-injectable hooks for unit tests (production uses real updater/systemd).
+	daemonUpdateOS = func() string { return runtime.GOOS }
+
 	runDaemonUpdaterFn = func(ctx context.Context, opts daemonupdater.Options) (*daemonupdater.Result, error) {
 		daemonPath, ctlPath := resolveDaemonUpgradeBinaryPaths()
 		return daemonupdater.Run(ctx, opts, daemonPath, ctlPath)
 	}
-	restartDaemonServiceFn = func(ctx context.Context, serviceName string) error {
-		if runtime.GOOS != "linux" {
-			return nil
-		}
-		return pkgupdater.DefaultRestartService(ctx, serviceName)
-	}
-	daemonUpdateRestartDelay = 500 * time.Millisecond
+	resolveDaemonUpgradePathsFn = resolveDaemonUpgradeBinaryPaths
+
+	// restartDaemonServiceFn is nil by default in production so non-Linux hosts
+	// do not report "restarting" while no-oping. Tests may inject a hook here.
+	restartDaemonServiceFn      func(ctx context.Context, serviceName string) error
+	checkDaemonHealthFn         func(ctx context.Context, healthURL string) error
+	launchDaemonRestartHelperFn func(ctx context.Context, helperBin string, opts pkgupdater.CompleteRestartOptions) error
+	daemonUpdateRestartDelay    = 500 * time.Millisecond
 )
 
 func resolveDaemonUpgradeBinaryPaths() (daemonPath, ctlPath string) {
@@ -170,24 +178,11 @@ func handleTriggerDaemonUpdate(ctx context.Context, ev *services.ControlEvent_Tr
 		respond(true, "", payload)
 		return
 	case res.Applied:
-		if runtime.GOOS == "linux" || restartDaemonServiceFn != nil {
+		if scheduleDaemonRestartWithRollback(res.BackupPaths) {
 			payload.RestartScheduled = true
 			payload.Status = "restarting"
 			releaseLock = false
 			respond(true, "", payload)
-			delay := daemonUpdateRestartDelay
-			if delay <= 0 {
-				delay = 500 * time.Millisecond
-			}
-			go func() {
-				defer daemonUpdateInProgress.Store(false)
-				time.Sleep(delay)
-				restartCtx, rCancel := context.WithTimeout(context.Background(), 30*time.Second)
-				defer rCancel()
-				if rErr := restartDaemonServiceFn(restartCtx, daemonupdater.DefaultServiceName); rErr != nil && !errors.Is(rErr, context.Canceled) {
-					log.Error("post-update daemon service restart failed", "error", sanitizeUpdateLog(rErr.Error()))
-				}
-			}()
 			return
 		}
 		payload.Status = "applied"
@@ -197,4 +192,100 @@ func handleTriggerDaemonUpdate(ctx context.Context, ev *services.ControlEvent_Tr
 		payload.Status = "checked"
 		respond(true, "", payload)
 	}
+}
+
+func defaultDaemonHealthCheck(ctx context.Context, _ string) error {
+	if auth.CredentialsExist(paths.DataDir()) {
+		return admin.CheckHealth(ctx)
+	}
+	_, err := admin.GetStatus(ctx)
+	return err
+}
+
+func buildDaemonRollbackTargets(daemonPath, ctlPath string, backupPaths map[string]string) []pkgupdater.RollbackTarget {
+	goos := daemonUpdateOS()
+	var targets []pkgupdater.RollbackTarget
+	if strings.TrimSpace(daemonPath) != "" {
+		targets = append(targets, pkgupdater.RollbackTarget{
+			TargetPath: daemonPath,
+			BackupPath: backupPaths[daemonupdater.DaemonBinaryName(goos)],
+		})
+	}
+	if strings.TrimSpace(ctlPath) != "" {
+		targets = append(targets, pkgupdater.RollbackTarget{
+			TargetPath: ctlPath,
+			BackupPath: backupPaths[daemonupdater.CtlBinaryName(goos)],
+		})
+	}
+	return targets
+}
+
+func scheduleDaemonRestartWithRollback(backupPaths map[string]string) bool {
+	delay := daemonUpdateRestartDelay
+	if delay <= 0 {
+		delay = 500 * time.Millisecond
+	}
+	daemonPath, ctlPath := resolveDaemonUpgradePathsFn()
+	targets := buildDaemonRollbackTargets(daemonPath, ctlPath, backupPaths)
+
+	// Custom restart hook (typically injected in unit tests): run CompleteRestart
+	// so health check + rollback behavior is exercised deterministically.
+	if restartDaemonServiceFn != nil {
+		restartFn := restartDaemonServiceFn
+		healthFn := checkDaemonHealthFn
+		go func() {
+			defer daemonUpdateInProgress.Store(false)
+			restartCtx, rCancel := context.WithTimeout(context.Background(), daemonCompleteRestartTimeout)
+			defer rCancel()
+			if rErr := pkgupdater.CompleteRestart(restartCtx, pkgupdater.CompleteRestartOptions{
+				Delay:          delay,
+				ServiceName:    daemonupdater.DefaultServiceName,
+				Targets:        targets,
+				RestartService: restartFn,
+				CheckHealth:    healthFn,
+			}); rErr != nil && !errors.Is(rErr, context.Canceled) {
+				log.Error("post-update daemon service restart failed", "error", sanitizeUpdateLog(rErr.Error()))
+			}
+		}()
+		return true
+	}
+
+	if daemonUpdateOS() != "linux" && launchDaemonRestartHelperFn == nil {
+		return false
+	}
+
+	healthFn := checkDaemonHealthFn
+	if healthFn == nil {
+		healthFn = defaultDaemonHealthCheck
+	}
+	launchFn := launchDaemonRestartHelperFn
+	if launchFn == nil {
+		launchFn = pkgupdater.LaunchDetachedCompleteRestart
+	}
+	completeOpts := pkgupdater.CompleteRestartOptions{
+		Delay:          delay,
+		ServiceName:    daemonupdater.DefaultServiceName,
+		Targets:        targets,
+		RestartService: pkgupdater.DefaultRestartService,
+		CheckHealth:    healthFn,
+	}
+
+	go func() {
+		defer daemonUpdateInProgress.Store(false)
+		if strings.TrimSpace(ctlPath) != "" {
+			launchCtx, launchCancel := context.WithTimeout(context.Background(), 15*time.Second)
+			err := launchFn(launchCtx, ctlPath, completeOpts)
+			launchCancel()
+			if err == nil {
+				return
+			}
+			log.Warn("detached daemon upgrade helper unavailable; falling back to in-process restart", "error", sanitizeUpdateLog(err.Error()))
+		}
+		restartCtx, rCancel := context.WithTimeout(context.Background(), daemonCompleteRestartTimeout)
+		defer rCancel()
+		if rErr := pkgupdater.CompleteRestart(restartCtx, completeOpts); rErr != nil && !errors.Is(rErr, context.Canceled) {
+			log.Error("post-update daemon service restart failed", "error", sanitizeUpdateLog(rErr.Error()))
+		}
+	}()
+	return true
 }

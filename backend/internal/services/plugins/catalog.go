@@ -108,11 +108,6 @@ func ListInstallablePackages() []Package {
 // JarCleanupPrefix returns the filename prefix for stale JAR cleanup.
 func JarCleanupPrefix(id PackageID) string { return jarCleanupPrefix[id] }
 
-// ListStaleJarNames ports listStalePluginJarNames.
-func ListStaleJarNames(entries []struct{ Name, Type string }, packageID PackageID, keepFilename string) []string {
-	return ListStaleJarNamesForPrefix(entries, JarCleanupPrefix(packageID), keepFilename)
-}
-
 // ListStaleJarNamesForPrefix returns stale JAR filenames in a plugins directory matching prefix
 // other than keepFilename.
 func ListStaleJarNamesForPrefix(entries []struct{ Name, Type string }, prefix, keepFilename string) []string {

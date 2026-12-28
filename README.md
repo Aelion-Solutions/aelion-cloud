@@ -12,7 +12,7 @@
 [![Maintainability Rating](https://sonar.vrsn.dev/api/project_badges/measure?project=aelion-cloud&metric=software_quality_maintainability_rating&token=sqb_92bbc80ff883a98d4f53f2428347a6faad730b34)](https://sonar.vrsn.dev/summary/new_code?id=aelion-cloud)
 [![Security Rating](https://sonar.vrsn.dev/api/project_badges/measure?project=aelion-cloud&metric=software_quality_security_rating&token=sqb_92bbc80ff883a98d4f53f2428347a6faad730b34)](https://sonar.vrsn.dev/summary/new_code?id=aelion-cloud)
 
-![Panel](https://img.shields.io/badge/panel-0.8.0--nightly.1-3b82f6)
+![Panel](https://img.shields.io/badge/panel-0.8.0--nightly.2-3b82f6)
 ![Daemon](https://img.shields.io/badge/daemon-0.5.0-0f766e)
 
 Aelion Cloud is the main platform repo. It runs Minecraft infrastructure across multiple nodes via daemons.

@@ -139,15 +139,19 @@ export function FileEditorDialog({
     [isPreviewMode, effectiveReadOnly],
   )
 
+  const loadSeqRef = useRef(0)
+
   const loadFile = useCallback(async () => {
     if (!open || !resolvedAdapter || !filePath) return
 
+    const requestSeq = ++loadSeqRef.current
     setIsLoading(true)
     setLoadError(null)
     setIsBinary(false)
 
     try {
       const loaded = await resolvedAdapter.loadContent()
+      if (requestSeq !== loadSeqRef.current) return
       const binary = Boolean(loaded.isBinary)
       const fileContent = binary ? '' : loaded.content
       setIsBinary(binary)
@@ -155,11 +159,14 @@ export function FileEditorDialog({
       setOriginalContent(fileContent)
       setHasChanges(false)
     } catch (error: unknown) {
+      if (requestSeq !== loadSeqRef.current) return
       const message = getApiErrorMessage(error, 'Failed to load file')
       setLoadError(message)
       toast.error('Failed to load file', { description: message })
     } finally {
-      setIsLoading(false)
+      if (requestSeq === loadSeqRef.current) {
+        setIsLoading(false)
+      }
     }
   }, [open, resolvedAdapter, filePath])
 
@@ -171,6 +178,9 @@ export function FileEditorDialog({
       setSelectedLanguage(getLanguageFromFilename(fileName))
       setIsPreviewMode(false)
       setShowDiff(false)
+    }
+    return () => {
+      loadSeqRef.current += 1
     }
   }, [open, loadFile, fileName, isNewFile])
 
@@ -193,10 +203,9 @@ export function FileEditorDialog({
       }
       await resolvedAdapter.saveContent(newContent)
     },
-    onSuccess: () => {
+    onSuccess: (_data, savedContent) => {
       toast.success('File saved')
-      setOriginalContent(content)
-      setHasChanges(false)
+      setOriginalContent(savedContent)
       for (const queryKey of resolvedAdapter?.invalidateKeys ?? []) {
         void queryClient.invalidateQueries({ queryKey })
       }
@@ -208,10 +217,16 @@ export function FileEditorDialog({
     },
   })
 
-  const handleSave = useCallback(() => {
-    if (!hasChanges || effectiveReadOnly || isPreviewMode) return
-    saveMutation.mutate(content)
-  }, [content, hasChanges, effectiveReadOnly, isPreviewMode, saveMutation])
+  const handleSave = useCallback(
+    (overrideContent?: string) => {
+      if (effectiveReadOnly || isPreviewMode) return
+      const payload = typeof overrideContent === 'string' ? overrideContent : content
+      const dirty = isNewFile ? true : payload !== originalContent
+      if (!dirty) return
+      saveMutation.mutate(payload)
+    },
+    [content, originalContent, isNewFile, effectiveReadOnly, isPreviewMode, saveMutation],
+  )
 
   const handleClose = useCallback(() => {
     if (hasChanges) {
@@ -502,7 +517,7 @@ export function FileEditorDialog({
             size="sm"
             loading={saveMutation.isPending}
             leadingIcon={<Save size={14} strokeWidth={1.5} />}
-            onClick={handleSave}
+            onClick={() => handleSave()}
             disabled={!hasChanges || saveMutation.isPending || isPreviewMode}
           >
             {saveMutation.isPending ? 'Saving...' : 'Save'}

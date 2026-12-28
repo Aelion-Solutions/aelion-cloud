@@ -326,8 +326,9 @@ describe('Mobile chrome, DocsLayout no-redirect, single 2FA dialog, and /admin R
     expect(dialogs).toHaveLength(1)
   })
 
-  it('grants /admin Roles tab to users.roles-only users and Audit Trail to logs.audit-only users', async () => {
-    expect(hasAnyAdminPermission({ role: 'user', permissions: ['users.roles'] })).toBe(true)
+  it('grants /admin Roles tab to settings.update users (not nonexistent users.roles) and Audit Trail to logs.audit-only users', async () => {
+    expect(hasAnyAdminPermission({ role: 'user', permissions: ['users.roles'] })).toBe(false)
+    expect(hasAnyAdminPermission({ role: 'user', permissions: ['settings.update'] })).toBe(true)
     expect(hasAnyAdminPermission({ role: 'user', permissions: ['logs.audit'] })).toBe(true)
 
     apiMocks.get.mockImplementation(async (url: string) => {
@@ -343,12 +344,14 @@ describe('Mobile chrome, DocsLayout no-redirect, single 2FA dialog, and /admin R
       return { data: { data: [] } }
     })
 
-    // 1. users.roles-only user lands on Roles tab without redirect
-    seedAuthUser({ ...testUser, permissions: ['users.roles'] })
+    // 1. settings.update user can access Roles tab without redirect
+    sessionStorage.setItem('settings-tab', 'roles')
+    seedAuthUser({ ...testUser, permissions: ['settings.update'] })
     const rolesView = renderWithProviders(<SystemConfigurationPage />)
     expect(await screen.findByText('Select a role')).toBeInTheDocument()
     expect(routeState.push).not.toHaveBeenCalled()
     rolesView.unmount()
+    sessionStorage.removeItem('settings-tab')
 
     // 2. logs.audit-only user lands directly on Audit Trail without querying system logs
     apiMocks.get.mockClear()

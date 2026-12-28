@@ -36,6 +36,24 @@ func TestDefaultKey(t *testing.T) {
 	assert.Equal(t, ip+":user_1", DefaultKey(ip, "user_1"))
 }
 
+func TestAeroTokenKeyAndBearerExtraction(t *testing.T) {
+	tokA := "aero-alpha-sample"
+	tokB := "aero-beta-sample"
+	keyA := AeroTokenKey(tokA)
+	keyB := AeroTokenKey(tokB)
+
+	assert.True(t, strings.HasPrefix(keyA, "aero:token:"))
+	assert.NotEqual(t, keyA, keyB)
+	assert.NotContains(t, keyA, tokA)
+	assert.Equal(t, len("aero:token:")+64, len(keyA))
+
+	assert.Equal(t, tokA, extractBearerToken("Bearer "+tokA))
+	assert.Equal(t, tokA, extractBearerToken("bearer  "+tokA+"  "))
+	assert.Equal(t, "", extractBearerToken(""))
+	assert.Equal(t, "", extractBearerToken("Bearer   "))
+	assert.Equal(t, "", extractBearerToken("Basic abc"))
+}
+
 func TestEvaluate(t *testing.T) {
 	// Under the limit.
 	allowed, remaining, reset := Evaluate(1, 60, 100)
@@ -75,7 +93,7 @@ func TestLimiterHandlerAndPresets(t *testing.T) {
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
 
-	limiter := New(rdb)
+	limiter := NewWithOptions(rdb, Options{})
 	okNext := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -139,7 +157,7 @@ func TestLimiterHandlerAndPresets(t *testing.T) {
 
 	t.Run("trusted proxy IP extraction blocks X-Forwarded-For spoofing", func(t *testing.T) {
 		// Default limiter (TrustProxy=false) ignores X-Forwarded-For completely.
-		untrustedLimiter := New(rdb)
+		untrustedLimiter := NewWithOptions(rdb, Options{})
 		req := httptest.NewRequest(http.MethodGet, "/api/x", nil)
 		req.RemoteAddr = testIP("203", "0", "113", "77") + ":1234"
 		req.Header.Set("X-Forwarded-For", testIP("198", "51", "100", "1"))
@@ -201,6 +219,8 @@ func TestLimiterHandlerAndPresets(t *testing.T) {
 			{"Auth", limiter.Auth(), "30"},
 			{"Refresh", limiter.Refresh(), "10"},
 			{"API", limiter.API(), "100"},
+			{"Aero", limiter.Aero(), "300"},
+			{"Daemon", limiter.Daemon(), "300"},
 			{"ClientHealthIngest", limiter.ClientHealthIngest(), "20"},
 		}
 		for idx, p := range presets {
@@ -213,6 +233,133 @@ func TestLimiterHandlerAndPresets(t *testing.T) {
 				assert.Equal(t, p.wantLimit, rec.Header().Get("X-RateLimit-Limit"))
 			})
 		}
+	})
+
+	t.Run("API preset honors configured MaxRequests and WindowMS", func(t *testing.T) {
+		customLimiter := NewWithOptions(rdb, Options{
+			APIWindowMS:    120_000,
+			APIMaxRequests: 3,
+		})
+		h := customLimiter.API()(okNext)
+		ip := testIP("198", "51", "100", "71")
+
+		for i := 0; i < 3; i++ {
+			req := httptest.NewRequest(http.MethodGet, "/api/servers", nil)
+			req.RemoteAddr = ip + ":4000"
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, "3", rec.Header().Get("X-RateLimit-Limit"))
+		}
+
+		// Fourth request exceeds configured MaxRequests=3 (not hardcoded 100).
+		req := httptest.NewRequest(http.MethodGet, "/api/servers", nil)
+		req.RemoteAddr = ip + ":4000"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusTooManyRequests, rec.Code)
+
+		// Redis TTL reflects configured 120s window (not hardcoded 60s).
+		ttl := mr.TTL(Key(ip))
+		assert.Greater(t, ttl, 90*time.Second)
+		assert.LessOrEqual(t, ttl, 120*time.Second)
+	})
+
+	t.Run("Aero scopes per Bearer token hash independently on shared IP and still limits unauthenticated IP", func(t *testing.T) {
+		aeroLimiter := NewWithOptions(rdb, Options{
+			APIWindowMS:    60_000,
+			APIMaxRequests: 100,
+		})
+		h := aeroLimiter.Aero()(okNext)
+		sharedIP := testIP("198", "51", "100", "55")
+		tokenA := "aero-alpha-server"
+		tokenB := "aero-beta-server"
+
+		// Send 60 requests each (120 combined > 100) from the same node IP under two
+		// distinct Aero tokens: neither bucket should 429 or collide with the other.
+		for i := 0; i < 60; i++ {
+			reqA := httptest.NewRequest(http.MethodGet, "/api/aero/v1/servers", nil)
+			reqA.RemoteAddr = sharedIP + ":50001"
+			reqA.Header.Set("Authorization", "Bearer "+tokenA)
+			recA := httptest.NewRecorder()
+			h.ServeHTTP(recA, reqA)
+			require.Equal(t, http.StatusOK, recA.Code)
+			assert.Equal(t, "300", recA.Header().Get("X-RateLimit-Limit"))
+
+			reqB := httptest.NewRequest(http.MethodGet, "/api/aero/v1/servers", nil)
+			reqB.RemoteAddr = sharedIP + ":50002"
+			reqB.Header.Set("Authorization", "Bearer "+tokenB)
+			recB := httptest.NewRecorder()
+			h.ServeHTTP(recB, reqB)
+			require.Equal(t, http.StatusOK, recB.Code)
+			assert.Equal(t, "300", recB.Header().Get("X-RateLimit-Limit"))
+		}
+
+		// Keys are hashed; raw tokens must never appear as Redis keys.
+		assert.True(t, mr.Exists(Key(AeroTokenKey(tokenA))))
+		assert.True(t, mr.Exists(Key(AeroTokenKey(tokenB))))
+		assert.False(t, mr.Exists(Key("aero:token:"+tokenA)))
+
+		// Exhaust tokenA's 300-req bucket; tokenB on the same IP remains unaffected.
+		for i := 60; i < 300; i++ {
+			reqA := httptest.NewRequest(http.MethodGet, "/api/aero/v1/health", nil)
+			reqA.RemoteAddr = sharedIP + ":50001"
+			reqA.Header.Set("Authorization", "Bearer "+tokenA)
+			recA := httptest.NewRecorder()
+			h.ServeHTTP(recA, reqA)
+			require.Equal(t, http.StatusOK, recA.Code)
+		}
+		reqAOver := httptest.NewRequest(http.MethodGet, "/api/aero/v1/health", nil)
+		reqAOver.RemoteAddr = sharedIP + ":50001"
+		reqAOver.Header.Set("Authorization", "Bearer "+tokenA)
+		recAOver := httptest.NewRecorder()
+		h.ServeHTTP(recAOver, reqAOver)
+		assert.Equal(t, http.StatusTooManyRequests, recAOver.Code)
+
+		reqBStillOK := httptest.NewRequest(http.MethodGet, "/api/aero/v1/health", nil)
+		reqBStillOK.RemoteAddr = sharedIP + ":50002"
+		reqBStillOK.Header.Set("Authorization", "Bearer "+tokenB)
+		recBStillOK := httptest.NewRecorder()
+		h.ServeHTTP(recBStillOK, reqBStillOK)
+		assert.Equal(t, http.StatusOK, recBStillOK.Code)
+
+		// Unauthenticated requests from one IP fall back to an isolated IP bucket and are rate-limited.
+		unauthIP := testIP("198", "51", "100", "60")
+		for i := 0; i < 300; i++ {
+			req := httptest.NewRequest(http.MethodGet, "/api/aero/v1/health", nil)
+			req.RemoteAddr = unauthIP + ":51000"
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusOK, rec.Code)
+		}
+		reqUnauthOver := httptest.NewRequest(http.MethodGet, "/api/aero/v1/health", nil)
+		reqUnauthOver.RemoteAddr = unauthIP + ":51000"
+		recUnauthOver := httptest.NewRecorder()
+		h.ServeHTTP(recUnauthOver, reqUnauthOver)
+		assert.Equal(t, http.StatusTooManyRequests, recUnauthOver.Code)
+		assert.True(t, mr.Exists(Key("aero:ip:"+unauthIP)))
+	})
+
+	t.Run("Daemon preset uses isolated namespace and does not collide with API or Aero", func(t *testing.T) {
+		nodeIP := testIP("198", "51", "100", "77")
+		apiH := limiter.API()(okNext)
+		daemonH := limiter.Daemon()(okNext)
+
+		reqDaemon := httptest.NewRequest(http.MethodGet, "/api/daemon/templates/t1/archive", nil)
+		reqDaemon.RemoteAddr = nodeIP + ":60001"
+		recDaemon := httptest.NewRecorder()
+		daemonH.ServeHTTP(recDaemon, reqDaemon)
+		assert.Equal(t, http.StatusOK, recDaemon.Code)
+		assert.Equal(t, "300", recDaemon.Header().Get("X-RateLimit-Limit"))
+		assert.True(t, mr.Exists(Key("daemon:ip:"+nodeIP)))
+		assert.False(t, mr.Exists(Key(nodeIP)))
+
+		reqAPI := httptest.NewRequest(http.MethodGet, "/api/servers", nil)
+		reqAPI.RemoteAddr = nodeIP + ":60002"
+		recAPI := httptest.NewRecorder()
+		apiH.ServeHTTP(recAPI, reqAPI)
+		assert.Equal(t, http.StatusOK, recAPI.Code)
+		assert.Equal(t, "99", recAPI.Header().Get("X-RateLimit-Remaining"))
 	})
 
 	t.Run("fail-closed returns 503 when Redis backend is unavailable", func(t *testing.T) {

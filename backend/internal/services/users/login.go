@@ -48,9 +48,23 @@ const (
 	// (debt fix: the TS backend kept these in an in-process Map).
 	pending2FAKeyPrefix    = "2fa:pending:"
 	pending2FATTL          = 5 * time.Minute
+	setup2FATTL            = 10 * time.Minute
 	loginFailuresKeyPrefix = "auth:login_failures:"
 	loginLockoutKeyPrefix  = "auth:login_lockout:"
 )
+
+var recordLoginFailureScript = redis.NewScript(`
+local count = redis.call('INCR', KEYS[1])
+local ttlMs = tonumber(ARGV[1])
+local maxAttempts = tonumber(ARGV[2])
+if count == 1 or redis.call('PTTL', KEYS[1]) < 0 then
+	redis.call('PEXPIRE', KEYS[1], ttlMs)
+end
+if count >= maxAttempts then
+	redis.call('SET', KEYS[2], '1', 'PX', ttlMs)
+end
+return count
+`)
 
 var (
 	dummyHashMu     sync.Mutex
@@ -104,16 +118,8 @@ func (s *Service) recordFailedLogin(ctx context.Context, loginKey string) {
 	}
 	maxAttempts, lockoutTTL := s.loginLockoutParams(ctx)
 	failKey := loginFailuresKeyPrefix + loginKey
-	count, err := s.rdb.Incr(ctx, failKey).Result()
-	if err != nil {
-		return
-	}
-	if count == 1 {
-		_ = s.rdb.Expire(ctx, failKey, lockoutTTL).Err()
-	}
-	if int(count) >= maxAttempts {
-		_ = s.rdb.Set(ctx, loginLockoutKeyPrefix+loginKey, "1", lockoutTTL).Err()
-	}
+	lockKey := loginLockoutKeyPrefix + loginKey
+	_, _ = recordLoginFailureScript.Run(ctx, s.rdb, []string{failKey, lockKey}, int64(lockoutTTL/time.Millisecond), maxAttempts).Result()
 }
 
 func (s *Service) clearFailedLogins(ctx context.Context, loginKey string) {
@@ -151,9 +157,14 @@ type LoginSuccess struct {
 }
 
 // TwoFactorChallenge mirrors the TS TwoFactorChallenge payload.
+// When global 2FA is enforced for a user who has not yet enrolled TOTP,
+// RequiresTwoFactorSetup is true and SetupToken carries a short-lived token
+// scoped exclusively to /api/2fa/setup and /api/2fa/verify.
 type TwoFactorChallenge struct {
-	RequiresTwoFactor bool   `json:"requiresTwoFactor"`
-	TwoFactorToken    string `json:"twoFactorToken"`
+	RequiresTwoFactor      bool   `json:"requiresTwoFactor"`
+	RequiresTwoFactorSetup bool   `json:"requiresTwoFactorSetup,omitempty"`
+	TwoFactorToken         string `json:"twoFactorToken"`
+	SetupToken             string `json:"setupToken,omitempty"`
 }
 
 // LoginResult is either a full login or a 2FA challenge.
@@ -164,6 +175,9 @@ type LoginResult struct {
 
 // Generate2FAToken stores a pending login token in Redis (TTL 5 minutes).
 func (s *Service) Generate2FAToken(ctx context.Context, userID string) (string, error) {
+	if s.rdb == nil {
+		return "", errors.New("2FA token store unavailable")
+	}
 	buf := make([]byte, 32)
 	_, _ = rand.Read(buf)
 	token := hex.EncodeToString(buf)
@@ -176,6 +190,9 @@ func (s *Service) Generate2FAToken(ctx context.Context, userID string) (string, 
 // Validate2FAToken consumes a pending token (single use) and returns the
 // user id, or "" when invalid/expired.
 func (s *Service) Validate2FAToken(ctx context.Context, token string) string {
+	if s.rdb == nil || token == "" {
+		return ""
+	}
 	userID, err := s.rdb.GetDel(ctx, pending2FAKeyPrefix+token).Result()
 	if err != nil {
 		if !errors.Is(err, redis.Nil) {
@@ -200,7 +217,7 @@ func (s *Service) loginUserPayload(ctx context.Context, user db.User, role *role
 	if user.RoleID != nil {
 		roleRef = *user.RoleID
 	}
-	permissions, err := s.roles.EffectivePermissions(ctx, roleRef, []string{})
+	permissions, err := s.roles.EffectivePermissions(ctx, roleRef, common.StringsFromJSON(user.Permissions))
 	if err != nil {
 		return LoginUser{}, common.Err("Login failed", "LOGIN_ERROR")
 	}
@@ -266,8 +283,15 @@ func (s *Service) Login(ctx context.Context, username, password, userAgent, ipAd
 		return nil, common.Err("Login failed", "LOGIN_ERROR")
 	}
 
+	userLockKey := "uid:" + user.ID
+	if s.isLoginLocked(ctx, userLockKey) {
+		s.log.Warn("Login blocked: Account temporarily locked", "userId", user.ID, "ip", ipAddress)
+		return nil, common.Err("Too many failed login attempts. Please try again later.", "ACCOUNT_LOCKED")
+	}
+
 	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
 		s.recordFailedLogin(ctx, loginKey)
+		s.recordFailedLogin(ctx, userLockKey)
 		s.log.Warn("Login failed: Invalid password", "username", user.Username, "ip", ipAddress)
 		return nil, common.Err("Invalid credentials", "INVALID_CREDENTIALS")
 	}
@@ -277,9 +301,7 @@ func (s *Service) Login(ctx context.Context, username, password, userAgent, ipAd
 		return nil, common.Err(errMsgAccountDisabled, errCodeAccountDisabled)
 	}
 
-	s.clearFailedLogins(ctx, loginKey)
-
-	if user.TwoFactorEnabled || s.is2FAEnforced(ctx) {
+	if user.TwoFactorEnabled {
 		token, err := s.Generate2FAToken(ctx, user.ID)
 		if err != nil {
 			s.log.Error("Login error", "error", err)
@@ -289,12 +311,37 @@ func (s *Service) Login(ctx context.Context, username, password, userAgent, ipAd
 		return &LoginResult{Challenge: &TwoFactorChallenge{RequiresTwoFactor: true, TwoFactorToken: token}}, nil
 	}
 
+	if s.is2FAEnforced(ctx) {
+		setupToken, err := auth.SignTwoFactorSetupToken(s.cfg.JWT.Secret, auth.Claims{
+			UserID:      user.ID,
+			Username:    user.Username,
+			AuthVersion: auth.UserAuthVersion(ctx, s.rdb, user.ID),
+		}, setup2FATTL)
+		if err != nil {
+			s.log.Error("Login error", "error", err)
+			return nil, common.Err("Login failed", "LOGIN_ERROR")
+		}
+		s.log.Info("Login requires 2FA enrollment", "userId", user.ID, "username", user.Username)
+		return &LoginResult{Challenge: &TwoFactorChallenge{
+			RequiresTwoFactor:      true,
+			RequiresTwoFactorSetup: true,
+			SetupToken:             setupToken,
+		}}, nil
+	}
+
+	s.clearFailedLogins(ctx, loginKey)
 	success, svcErr := s.completeLogin(ctx, user.ID, userAgent, ipAddress, rememberMe)
 	if svcErr != nil {
 		return nil, svcErr
 	}
 	s.log.Info("User logged in successfully", "userId", user.ID, "username", user.Username, "ip", ipAddress)
 	return &LoginResult{Success: success}, nil
+}
+
+// CompleteLogin creates a full authenticated session for userID (used after
+// completing mandatory 2FA enrollment).
+func (s *Service) CompleteLogin(ctx context.Context, userID, userAgent, ipAddress string, rememberMe bool) (*LoginSuccess, *common.ServiceError) {
+	return s.completeLogin(ctx, userID, userAgent, ipAddress, rememberMe)
 }
 
 // completeLogin creates the session and assembles the LoginSuccess payload.
@@ -309,6 +356,9 @@ func (s *Service) completeLogin(ctx context.Context, userID, userAgent, ipAddres
 		s.log.Error("Login error", "error", err)
 		return nil, common.Err("Login failed", "LOGIN_ERROR")
 	}
+	s.clearFailedLogins(ctx, "uid:"+user.ID)
+	s.clearFailedLogins(ctx, strings.ToLower(strings.TrimSpace(user.Username)))
+	s.clearFailedLogins(ctx, strings.ToLower(strings.TrimSpace(user.Email)))
 	role, err := s.resolveRolePayload(ctx, user.RoleID)
 	if err != nil {
 		s.log.Error("Login error", "error", err)
@@ -319,11 +369,15 @@ func (s *Service) completeLogin(ctx context.Context, userID, userAgent, ipAddres
 		return nil, svcErr
 	}
 
+	lifetime := s.accessTokenLifetime
+	if lifetime <= 0 {
+		lifetime = 15 * time.Minute
+	}
 	return &LoginSuccess{
 		User:             payload,
 		AccessToken:      session.AccessToken,
 		RefreshToken:     session.RefreshToken,
-		ExpiresAt:        common.ISO(time.Now().Add(15 * time.Minute)),
+		ExpiresAt:        common.ISO(time.Now().Add(lifetime)),
 		RefreshExpiresAt: common.ISO(session.RefreshTokenExpiry),
 	}, nil
 }
@@ -343,13 +397,6 @@ func verifyTOTPWithStep(code, secret string) (bool, int64) {
 		return false, 0
 	}
 	return true, auth.TOTPStep(now)
-}
-
-// verifyTOTP checks a code against the decrypted secret (window 0, like the
-// TS otplib default).
-func verifyTOTP(code, secret string) bool {
-	ok, _ := verifyTOTPWithStep(code, secret)
-	return ok
 }
 
 // ConsumeBackupCode atomically verifies and consumes a single-use 2FA backup
@@ -465,6 +512,11 @@ func (s *Service) Verify2FA(ctx context.Context, token, code, userAgent, ipAddre
 	if userID == "" {
 		return nil, common.Err("Invalid or expired 2FA token", "INVALID_2FA_TOKEN")
 	}
+	userLockKey := "uid:" + userID
+	if s.isLoginLocked(ctx, userLockKey) {
+		s.log.Warn("2FA verification blocked: Account temporarily locked", "userId", userID, "ip", ipAddress)
+		return nil, common.Err("Too many failed login attempts. Please try again later.", "ACCOUNT_LOCKED")
+	}
 
 	user, err := s.q.GetUserByID(ctx, userID)
 	if err != nil || user.TwoFactorSecret == nil {
@@ -495,6 +547,7 @@ func (s *Service) Verify2FA(ctx context.Context, token, code, userAgent, ipAddre
 	}
 
 	if !isValid {
+		s.recordFailedLogin(ctx, userLockKey)
 		s.log.Warn("2FA verification failed", "userId", userID, "ip", ipAddress)
 		return nil, common.Err("Invalid 2FA code", "INVALID_2FA_CODE")
 	}

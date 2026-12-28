@@ -213,6 +213,25 @@ func (d *Deps) handleTwoFactorVerify(log *slog.Logger) http.HandlerFunc {
 			return
 		}
 		log.Info(fmt.Sprintf("2FA enabled for user %s", user.Username))
+		p := principal(r)
+		if p != nil && p.Method == auth.MethodTwoFactorSetup {
+			if p.TokenID != "" {
+				_ = auth.RevokeJWTByJTI(r.Context(), d.Redis, p.TokenID, p.TokenExpiresAt)
+			}
+			if d.Users != nil {
+				full, svcErr := d.Users.CompleteLogin(r.Context(), user.ID, r.UserAgent(), auth.ClientIP(r), false)
+				if svcErr != nil {
+					respond.Error(w, http.StatusInternalServerError, svcErr.Code, svcErr.Message)
+					return
+				}
+				d.setRefreshCookie(w, r, full.RefreshToken, full.RefreshExpiresAt, false)
+				recoveryKey := d.maybeInitSecrets(full.User.Role)
+				out := loginSuccessBody{LoginSuccess: *full, RecoveryKey: recoveryKey}
+				out.RefreshToken = ""
+				respond.Success(w, out)
+				return
+			}
+		}
 		respond.OK(w, "2FA has been enabled successfully")
 	}
 }
@@ -374,8 +393,8 @@ func (d *Deps) RegisterTwoFactor(r chi.Router) {
 
 	r.Route("/2fa", func(r chi.Router) {
 		r.With(d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Get("/status", d.handleTwoFactorStatus)
-		r.With(d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Post("/setup", d.handleTwoFactorSetup(log))
-		r.With(d.withAuthRateLimit(), d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Post("/verify", d.handleTwoFactorVerify(log))
+		r.With(d.withAuthRateLimit(), d.Auth.AuthenticateTwoFactorEnrollment).Post("/setup", d.handleTwoFactorSetup(log))
+		r.With(d.withAuthRateLimit(), d.Auth.AuthenticateTwoFactorEnrollment).Post("/verify", d.handleTwoFactorVerify(log))
 		r.With(d.withAuthRateLimit(), d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Post("/disable", d.handleTwoFactorDisable(log))
 		r.With(d.withAuthRateLimit(), d.Auth.Authenticate, d.Auth.RequireInteractiveSession).Post("/regenerate-backup", d.handleTwoFactorRegenerateBackup(log))
 		r.With(d.withAuthRateLimit()).Post("/validate", d.handleTwoFactorValidate(log))

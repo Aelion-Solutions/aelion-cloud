@@ -46,15 +46,10 @@ func assertEmptyOnDiskServers(t *testing.T, servers map[string]any) {
 }
 
 func TestRenderVelocityServersIncludesTry(t *testing.T) {
-	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	out, err := p.RenderBackendRegistry([]BackendEntry{
+	s := renderVelocityServersFragment([]BackendEntry{
 		{Name: "Lobby-1", Address: "10.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
 		{Name: "Game_A", Address: "10.0.0.2:25566", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_BACKEND},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(out)
 	if !hasTomlAssign(s, "Lobby-1", "10.0.0.1:25565") {
 		t.Fatalf("missing lobby entry: %s", s)
 	}
@@ -67,12 +62,7 @@ func TestRenderVelocityServersIncludesTry(t *testing.T) {
 }
 
 func TestRenderVelocityServersEmptyWritesEmptyTry(t *testing.T) {
-	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	out, err := p.RenderBackendRegistry(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(out)
+	s := renderVelocityServersFragment(nil)
 	if !strings.Contains(s, "try = []") {
 		t.Fatalf("expected empty try list, got: %s", s)
 	}
@@ -87,9 +77,7 @@ func TestApplyVelocityMergesServersSection(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	if err := p.ApplyBackendRegistry(dir, []BackendEntry{
-		{Name: "lobby", Address: "127.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
-	}); err != nil {
+	if err := p.SyncBackendRegistry(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := paths.ReadFileUnder(dir, "velocity.toml")
@@ -135,9 +123,7 @@ func TestApplyVelocityClearsExampleForcedHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	if err := p.ApplyBackendRegistry(dir, []BackendEntry{
-		{Name: "paper-1", Address: "127.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_BACKEND},
-	}); err != nil {
+	if err := p.SyncBackendRegistry(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := paths.ReadFileUnder(dir, "velocity.toml")
@@ -177,9 +163,7 @@ func TestApplyVelocityRejectsDuplicateOrphanQuotedHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	err := p.ApplyBackendRegistry(dir, []BackendEntry{
-		{Name: "test2", Address: "127.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
-	})
+	err := p.SyncBackendRegistry(dir, nil)
 	if err == nil || !strings.Contains(err.Error(), "parse velocity.toml") {
 		t.Fatalf("expected parse error for duplicate orphan headers, got %v", err)
 	}
@@ -199,9 +183,7 @@ func TestApplyVelocityReplacesInlineServersTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	if err := p.ApplyBackendRegistry(dir, []BackendEntry{
-		{Name: "lobby", Address: "127.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
-	}); err != nil {
+	if err := p.SyncBackendRegistry(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := paths.ReadFileUnder(dir, "velocity.toml")
@@ -253,9 +235,7 @@ func TestApplyVelocityRejectsDuplicateServersTables(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	err := p.ApplyBackendRegistry(dir, []BackendEntry{
-		{Name: "lobby", Address: "127.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
-	})
+	err := p.SyncBackendRegistry(dir, nil)
 	if err == nil || !strings.Contains(err.Error(), "parse velocity.toml") {
 		t.Fatalf("expected parse error for duplicate [servers], got %v", err)
 	}
@@ -277,9 +257,7 @@ func TestApplyVelocityHandlesServersHeaderWithComment(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	if err := p.ApplyBackendRegistry(dir, []BackendEntry{
-		{Name: "lobby", Address: "127.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
-	}); err != nil {
+	if err := p.SyncBackendRegistry(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := paths.ReadFileUnder(dir, "velocity.toml")
@@ -305,14 +283,12 @@ func TestApplyVelocityHandlesServersHeaderWithComment(t *testing.T) {
 }
 
 func TestRenderBungeeServers(t *testing.T) {
-	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_BUNGEECORD)
-	out, err := p.RenderBackendRegistry([]BackendEntry{
+	s, err := mergeBungeeConfig("", []BackendEntry{
 		{Name: "lobby", Address: "127.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := string(out)
 	if !strings.Contains(s, "servers:") || !strings.Contains(s, "address: 127.0.0.1:25565") {
 		t.Fatalf("unexpected bungee render: %s", s)
 	}
@@ -320,7 +296,7 @@ func TestRenderBungeeServers(t *testing.T) {
 
 func TestJavaDedicatedRejectsBackendRegistry(t *testing.T) {
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER)
-	_, err := p.RenderBackendRegistry(nil)
+	err := p.SyncBackendRegistry(t.TempDir(), nil)
 	if err == nil {
 		t.Fatal("expected error for non-proxy")
 	}
@@ -358,31 +334,21 @@ func TestIsTryRole(t *testing.T) {
 }
 
 func TestRenderVelocityServers_DefaultsTryToFirst(t *testing.T) {
-	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	out, err := p.RenderBackendRegistry([]BackendEntry{
+	s := renderVelocityServersFragment([]BackendEntry{
 		{Name: "game-a", Address: "10.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_BACKEND},
 		{Name: "game-b", Address: "10.0.0.2:25566", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_BACKEND},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(out)
 	if !hasTomlTry(s, "game-a") {
 		t.Fatalf("expected first backend as try default: %s", s)
 	}
 }
 
 func TestRenderVelocityServers_SkipsIncompleteEntries(t *testing.T) {
-	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	out, err := p.RenderBackendRegistry([]BackendEntry{
+	s := renderVelocityServersFragment([]BackendEntry{
 		{Name: "", Address: "10.0.0.1:25565"},
 		{Name: "ok", Address: ""},
 		{Name: "good", Address: "10.0.0.3:25567", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(out)
 	if strings.Contains(s, "10.0.0.1") || strings.Contains(s, `ok =`) {
 		t.Fatalf("incomplete entries should be skipped: %s", s)
 	}
@@ -443,12 +409,12 @@ func TestApplyVelocityEmptyAndMissingFile(t *testing.T) {
 	if err := writeServerFile(dirEmpty, "velocity.toml", []byte("")); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.ApplyBackendRegistry(dirEmpty, entries); err == nil {
+	if err := p.SyncBackendRegistry(dirEmpty, entries); err == nil {
 		t.Fatal("expected error for empty velocity.toml")
 	}
 
 	dirMissing := t.TempDir()
-	if err := p.ApplyBackendRegistry(dirMissing, entries); err == nil {
+	if err := p.SyncBackendRegistry(dirMissing, entries); err == nil {
 		t.Fatal("expected error for missing velocity.toml")
 	}
 }
@@ -465,9 +431,7 @@ func TestApplyVelocityInlinePopulatedServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	if err := p.ApplyBackendRegistry(dir, []BackendEntry{
-		{Name: "paper-1", Address: "10.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_TRY},
-	}); err != nil {
+	if err := p.SyncBackendRegistry(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := paths.ReadFileUnder(dir, "velocity.toml")
@@ -510,9 +474,7 @@ func TestApplyVelocityPreservesAdvancedOnHappyPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	if err := p.ApplyBackendRegistry(dir, []BackendEntry{
-		{Name: "lobby", Address: "127.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
-	}); err != nil {
+	if err := p.SyncBackendRegistry(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := paths.ReadFileUnder(dir, "velocity.toml")
@@ -555,12 +517,8 @@ func TestApplyVelocityIdempotentResync(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	entries := []BackendEntry{
-		{Name: "lobby", Address: "127.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
-		{Name: "game", Address: "127.0.0.1:25566", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_BACKEND},
-	}
 	for i := 0; i < 3; i++ {
-		if err := p.ApplyBackendRegistry(dir, entries); err != nil {
+		if err := p.SyncBackendRegistry(dir, nil); err != nil {
 			t.Fatalf("apply #%d: %v", i+1, err)
 		}
 	}
@@ -597,9 +555,7 @@ func TestApplyVelocityMultilineVelocityDefaultTry(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	if err := p.ApplyBackendRegistry(dir, []BackendEntry{
-		{Name: "hub", Address: "10.0.0.5:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
-	}); err != nil {
+	if err := p.SyncBackendRegistry(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := paths.ReadFileUnder(dir, "velocity.toml")
@@ -635,9 +591,7 @@ func TestApplyVelocityRejectsCorruptDuplicateServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	err := p.ApplyBackendRegistry(dir, []BackendEntry{
-		{Name: "lobby", Address: "127.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
-	})
+	err := p.SyncBackendRegistry(dir, nil)
 	if err == nil || !strings.Contains(err.Error(), "parse velocity.toml") {
 		t.Fatalf("expected parse error for duplicate [servers], got %v", err)
 	}
@@ -661,9 +615,7 @@ func TestApplyVelocityThenEnsureReady_NoDuplicateKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	if err := p.ApplyBackendRegistry(dir, []BackendEntry{
-		{Name: "lobby", Address: "127.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
-	}); err != nil {
+	if err := p.SyncBackendRegistry(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	// Post-registry ensureProxyServerReady path: must not duplicate after go-toml
@@ -701,9 +653,7 @@ func TestApplyVelocityThenEnsureReady_NoDuplicateKeys(t *testing.T) {
 	}
 
 	// Second sync must still parse.
-	if err := p.ApplyBackendRegistry(dir, []BackendEntry{
-		{Name: "lobby", Address: "127.0.0.1:25565", Role: cloudv2.ProxyRelationRole_PROXY_RELATION_ROLE_LOBBY},
-	}); err != nil {
+	if err := p.SyncBackendRegistry(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	data2, err := paths.ReadFileUnder(dir, "velocity.toml")
@@ -725,7 +675,7 @@ func TestApplyVelocityHygieneSecretFileAndConfigVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	if err := p.ApplyBackendRegistry(dir, nil); err != nil {
+	if err := p.SyncBackendRegistry(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := paths.ReadFileUnder(dir, "velocity.toml")
@@ -763,7 +713,7 @@ func TestApplyVelocityStripsLegacyForwardingSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	if err := p.ApplyBackendRegistry(dir, nil); err != nil {
+	if err := p.SyncBackendRegistry(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := paths.ReadFileUnder(dir, "velocity.toml")
@@ -812,7 +762,7 @@ func TestApplyVelocityPreservesCommentsAndNewerConfigVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY)
-	if err := p.ApplyBackendRegistry(dir, nil); err != nil {
+	if err := p.SyncBackendRegistry(dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := paths.ReadFileUnder(dir, "velocity.toml")

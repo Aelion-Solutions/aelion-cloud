@@ -11,6 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
@@ -56,6 +59,12 @@ type Result struct {
 	Data    json.RawMessage
 }
 
+// txBeginner abstracts *pgxpool.Pool.Begin for transactional resource sync
+// (and allows pure-Go unit tests without opening database sockets).
+type txBeginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 // Manager ports the TS NodeManager singleton.
 type Manager struct {
 	mu          sync.Mutex
@@ -64,6 +73,7 @@ type Manager struct {
 
 	registry sessionregistry.Registry
 	q        *db.Queries
+	txPool   txBeginner
 	events   events.Events
 	// controlTimeout ports config.daemon.timeout (default requestNodeControl timeout).
 	controlTimeout time.Duration
@@ -85,6 +95,19 @@ func NewManager(registry sessionregistry.Registry, q *db.Queries, ev events.Even
 		controlTimeout: controlTimeout,
 		log:            applog.With("nodes"),
 	}
+}
+
+// SetPool attaches the Postgres pool so SyncAllocatedResourcesFromServers runs
+// inside a FOR UPDATE transaction on node_resources.
+func (m *Manager) SetPool(pool *pgxpool.Pool) {
+	if m == nil {
+		return
+	}
+	if pool == nil {
+		m.txPool = nil
+		return
+	}
+	m.txPool = pool
 }
 
 // SetEvents swaps the event sink (phases 3/4 provide the real implementation).
@@ -316,6 +339,66 @@ func (m *Manager) IsNodeConnected(nodeID string) bool {
 	return m.registry.IsConnected(nodeID)
 }
 
+// clusterHeartbeatLivenessWindow matches the disconnect grace window so a node
+// connected to a peer panel replica in multi-panel HA is recognized as online.
+const clusterHeartbeatLivenessWindow = HeartbeatInterval * MaxMissedHeartbeats
+
+// ClusterConnectedNodeIDs returns the union of locally connected nodes and
+// nodes with a recent heartbeat persisted in Postgres (including nodes
+// connected to peer panel replicas). Fails closed by returning an error on DB
+// query failure so callers never treat live cluster nodes as offline.
+func (m *Manager) ClusterConnectedNodeIDs(ctx context.Context) ([]string, error) {
+	local := m.ConnectedNodeIDs()
+	seen := make(map[string]struct{}, len(local))
+	out := make([]string, 0, len(local))
+	for _, id := range local {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; !ok {
+			seen[id] = struct{}{}
+			out = append(out, id)
+		}
+	}
+	if m.q == nil {
+		return out, nil
+	}
+	cutoff := time.Now().Add(-clusterHeartbeatLivenessWindow)
+	recent, err := m.q.ListRecentlyActiveNodeIDs(ctx, &cutoff)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range recent {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; !ok {
+			seen[id] = struct{}{}
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// IsNodeConnectedClusterWide reports whether nodeID is connected locally OR
+// has a recent heartbeat in Postgres from any panel replica.
+func (m *Manager) IsNodeConnectedClusterWide(ctx context.Context, nodeID string) (bool, error) {
+	if nodeID == "" {
+		return false, nil
+	}
+	if m.IsNodeConnected(nodeID) {
+		return true, nil
+	}
+	if m.q == nil {
+		return false, nil
+	}
+	cutoff := time.Now().Add(-clusterHeartbeatLivenessWindow)
+	return m.q.IsNodeRecentlyActive(ctx, db.IsNodeRecentlyActiveParams{
+		ID:            nodeID,
+		LastHeartbeat: &cutoff,
+	})
+}
+
 // LastHeartbeat ports getLastHeartbeat.
 func (m *Manager) LastHeartbeat(nodeID string) *heartbeats.Snapshot {
 	m.mu.Lock()
@@ -382,7 +465,38 @@ func (m *Manager) AddServerToHeartbeat(nodeID, serverID string) {
 
 // SyncAllocatedResourcesFromServers ports syncAllocatedResourcesFromServers:
 // recompute booked resources from live server rows (ERROR excluded).
+// When a database pool is attached, acquires a FOR UPDATE row lock on
+// node_resources inside a single transaction so concurrent server creates,
+// updates, and deletes across replicas cannot drift allocated totals.
 func (m *Manager) SyncAllocatedResourcesFromServers(ctx context.Context, nodeID, excludeServerID string) error {
+	if m.txPool != nil {
+		tx, err := m.txPool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, "SELECT id FROM node_resources WHERE node_id = $1 FOR UPDATE", nodeID); err != nil {
+			return err
+		}
+		qtx := m.q.WithTx(tx)
+		sums, err := qtx.SumServerResourcesForNode(ctx, db.SumServerResourcesForNodeParams{
+			NodeID:          nodeID,
+			ExcludeServerID: excludeServerID,
+		})
+		if err != nil {
+			return err
+		}
+		if err := qtx.UpdateNodeAllocatedResources(ctx, db.UpdateNodeAllocatedResourcesParams{
+			NodeID:            nodeID,
+			AllocatedCpuCores: sums.Cores,
+			AllocatedMemoryMb: int32(sums.Memory),
+			AllocatedDiskMb:   sums.Disk,
+		}); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
+
 	sums, err := m.q.SumServerResourcesForNode(ctx, db.SumServerResourcesForNodeParams{
 		NodeID:          nodeID,
 		ExcludeServerID: excludeServerID,
@@ -442,8 +556,8 @@ func (m *Manager) SendConsoleCommand(ctx context.Context, nodeID, serverID, comm
 		m.log.Error(fmt.Sprintf("No connection to node %s", nodeID))
 		return false
 	}
-	m.registry.Request(ctx, nodeID, controls.ConsoleCommandFromPayload(serverID, command, ""), 5*time.Second)
-	return true
+	res := m.registry.Request(ctx, nodeID, controls.ConsoleCommandFromPayload(serverID, command, ""), 5*time.Second)
+	return res.Success
 }
 
 // PushConfigUpdate ports pushConfigUpdate.
@@ -466,5 +580,7 @@ func (m *Manager) RevokeConnection(nodeID, reason string) {
 		return
 	}
 	_ = session.SendControl(controls.AuthRevoked(reason))
-	session.Close()
+	if session.Close != nil {
+		session.Close()
+	}
 }

@@ -42,7 +42,7 @@ import type {
 } from '@/types/api-responses'
 import { AdminPanel, AdminPanelBody, AdminPanelHeader, formatAdminError } from './admin-surface'
 
-export const NOTIFICATION_EVENTS: ReadonlyArray<{
+const NOTIFICATION_EVENTS: ReadonlyArray<{
   id: string
   label: string
   group: string

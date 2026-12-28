@@ -7,11 +7,11 @@ import (
 	"testing"
 )
 
-func TestRootHonorsAELION_DATA_DIR(t *testing.T) {
+func TestConfigDirHonorsAELION_DATA_DIR(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("AELION_DATA_DIR", dir)
-	if got := Root(); got != dir {
-		t.Fatalf("Root() = %q, want %q", got, dir)
+	if got := ConfigDir(); got != dir {
+		t.Fatalf("ConfigDir() = %q, want %q", got, dir)
 	}
 	if got := DataDir(); got != filepath.Join(dir, "data") {
 		t.Fatalf("DataDir() = %q", got)

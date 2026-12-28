@@ -84,6 +84,28 @@ export function ConsoleToolbar({
   className,
 }: ConsoleToolbarProps) {
   const [overflowOpen, setOverflowOpen] = React.useState(false)
+  const overflowContainerRef = React.useRef<HTMLDivElement>(null)
+
+  React.useEffect(() => {
+    if (!overflowOpen) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOverflowOpen(false)
+      }
+    }
+    const handlePointerDown = (event: PointerEvent) => {
+      const container = overflowContainerRef.current
+      if (container && event.target instanceof Node && !container.contains(event.target)) {
+        setOverflowOpen(false)
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('pointerdown', handlePointerDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('pointerdown', handlePointerDown)
+    }
+  }, [overflowOpen])
 
   return (
     <div
@@ -186,12 +208,13 @@ export function ConsoleToolbar({
 
         {extraActions}
 
-        <div className="relative md:hidden">
+        <div ref={overflowContainerRef} className="relative md:hidden">
           <ActionButton
             variant="secondary"
             size="sm"
             aria-label="Console view options"
             aria-expanded={overflowOpen}
+            aria-haspopup="dialog"
             onClick={() => setOverflowOpen((prev) => !prev)}
           >
             <MoreHorizontal size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -199,7 +222,7 @@ export function ConsoleToolbar({
 
           {overflowOpen ? (
             <div
-              role="menu"
+              role="dialog"
               aria-label="Console display options"
               className="absolute right-0 top-full z-30 mt-1.5 flex w-48 flex-col gap-1.5 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-2 shadow-lg"
             >

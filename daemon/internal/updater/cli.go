@@ -39,9 +39,11 @@ func RunCLI(args []string, cfg CLIConfig) error {
 			NoRestartHelp:      "Replace binaries without restarting aelion-daemon or running health checks",
 			Stderr:             cfg.Stderr,
 		},
-		Subject:     "aelion-daemon and daemonctl",
-		RestartHint: "Restart the daemon manually to activate.",
-		Stdout:      cfg.Stdout,
+		Subject:        "aelion-daemon and daemonctl",
+		RestartHint:    "Restart the daemon manually to activate.",
+		Stdout:         cfg.Stdout,
+		RestartService: cfg.RestartService,
+		CheckHealth:    cfg.CheckHealth,
 		Run: func(runCtx context.Context, opts Options) (*Result, string, error) {
 			opts.RestartService = cfg.RestartService
 			if opts.HealthURL == "" && cfg.CheckHealth != nil {

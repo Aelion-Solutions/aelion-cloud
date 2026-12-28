@@ -77,6 +77,8 @@ func clampBroadcastTimingMs(v *int32) *int32 {
 	return &clamped
 }
 
+const maxBroadcastTargetPlayers = 256
+
 // NormalizeBroadcastInput validates and sanitizes a BroadcastInput.
 func NormalizeBroadcastInput(in BroadcastInput) (BroadcastInput, *common.ServiceError) {
 	bType := strings.ToLower(strings.TrimSpace(in.Type))
@@ -95,6 +97,9 @@ func NormalizeBroadcastInput(in BroadcastInput) (BroadcastInput, *common.Service
 	}
 	subtitle := sanitizeBroadcastText(in.Subtitle, maxBroadcastSubtitleLen)
 
+	if len(in.TargetPlayers) > maxBroadcastTargetPlayers {
+		return BroadcastInput{}, common.Err("targetPlayers exceeds maximum limit of 256 players", "VALIDATION_ERROR")
+	}
 	var targets []string
 	for _, t := range in.TargetPlayers {
 		if cleaned := sanitizeBroadcastText(t, 64); cleaned != "" {

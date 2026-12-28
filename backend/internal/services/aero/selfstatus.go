@@ -12,6 +12,9 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+	"unicode/utf8"
+
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 )
 
 // AeroSelfStatusTTL ports AERO_SELF_STATUS_TTL_MS.
@@ -23,52 +26,83 @@ func selfStatusKey(serverID string) string {
 
 // aeroSelfStatus is the Redis-serialized cache entry (ports AeroSelfStatus).
 type aeroSelfStatus struct {
-	Motd           string   `json:"motd"`
-	CurrentPlayers *int32   `json:"currentPlayers,omitempty"`
-	MaxPlayers     *int32   `json:"maxPlayers,omitempty"`
-	Tps            *float64 `json:"tps,omitempty"`
-	Mspt           *float64 `json:"mspt,omitempty"`
-	CustomState    string   `json:"customState,omitempty"`
-	LocalJoinable  *bool    `json:"localJoinable,omitempty"`
-	UpdatedAtMs    int64    `json:"updatedAtMs"`
+	Motd            string   `json:"motd"`
+	CurrentPlayers  *int32   `json:"currentPlayers,omitempty"`
+	MaxPlayers      *int32   `json:"maxPlayers,omitempty"`
+	Tps             *float64 `json:"tps,omitempty"`
+	Mspt            *float64 `json:"mspt,omitempty"`
+	CustomState     string   `json:"customState,omitempty"`
+	GameGroup       string   `json:"gameGroup,omitempty"`
+	MapName         string   `json:"mapName,omitempty"`
+	LocalJoinable   *bool    `json:"localJoinable,omitempty"`
+	ReadinessState  string   `json:"readinessState,omitempty"`
+	ReadinessReason string   `json:"readinessReason,omitempty"`
+	UpdatedAtMs     int64    `json:"updatedAtMs"`
 }
 
 // AeroSelfStatusPatch ports AeroSelfStatusPatch. A nil field means "omitted"
 // (keep previous value); a non-nil pointer (including a pointer to "") means
 // "explicitly set".
 type AeroSelfStatusPatch struct {
-	ServerID       string
-	Motd           *string
-	CurrentPlayers *int32
-	MaxPlayers     *int32
-	Tps            *float64
-	Mspt           *float64
-	CustomState    *string
-	LocalJoinable  *bool
+	ServerID        string
+	Motd            *string
+	CurrentPlayers  *int32
+	MaxPlayers      *int32
+	Tps             *float64
+	Mspt            *float64
+	CustomState     *string
+	GameGroup       *string
+	MapName         *string
+	LocalJoinable   *bool
+	ReadinessState  *string
+	ReadinessReason *string
 }
 
-// RememberAeroSelfStatus ports rememberAeroSelfStatus: merge a self-status
-// push into the cache. Omitted fields keep prior values; any push refreshes
-// the TTL.
-func (s *Service) RememberAeroSelfStatus(ctx context.Context, patch AeroSelfStatusPatch) {
-	if patch.ServerID == "" || s.redis == nil {
-		return
-	}
+// ReadinessSnapshot is the cached Aero readiness state for one server.
+type ReadinessSnapshot struct {
+	State  string
+	Reason string
+}
 
-	var prev aeroSelfStatus
-	if raw, err := s.redis.Get(ctx, selfStatusKey(patch.ServerID)).Result(); err == nil {
-		_ = json.Unmarshal([]byte(raw), &prev)
-	}
+func isBlockingReadinessState(state string) bool {
+	return state == servers.ReadinessStatePending || state == servers.ReadinessStateFailed
+}
 
+func isUnblockedReadinessState(state string) bool {
+	return state == servers.ReadinessStateReady || state == servers.ReadinessStateDisabled
+}
+
+func applyReadinessTransition(next *aeroSelfStatus, prevState string, patch AeroSelfStatusPatch) {
+	if patch.ReadinessState != nil {
+		next.ReadinessState = *patch.ReadinessState
+		if isUnblockedReadinessState(*patch.ReadinessState) {
+			if patch.ReadinessReason == nil {
+				next.ReadinessReason = ""
+			}
+			if isBlockingReadinessState(prevState) && patch.LocalJoinable == nil {
+				next.LocalJoinable = nil
+			}
+		}
+	}
+	if patch.ReadinessReason != nil {
+		next.ReadinessReason = *patch.ReadinessReason
+	}
+}
+
+func mergeAeroSelfStatus(prev aeroSelfStatus, patch AeroSelfStatusPatch, nowMs int64) aeroSelfStatus {
 	next := aeroSelfStatus{
-		Motd:           prev.Motd,
-		CurrentPlayers: prev.CurrentPlayers,
-		MaxPlayers:     prev.MaxPlayers,
-		Tps:            prev.Tps,
-		Mspt:           prev.Mspt,
-		CustomState:    prev.CustomState,
-		LocalJoinable:  prev.LocalJoinable,
-		UpdatedAtMs:    time.Now().UnixMilli(),
+		Motd:            prev.Motd,
+		CurrentPlayers:  prev.CurrentPlayers,
+		MaxPlayers:      prev.MaxPlayers,
+		Tps:             prev.Tps,
+		Mspt:            prev.Mspt,
+		CustomState:     prev.CustomState,
+		GameGroup:       prev.GameGroup,
+		MapName:         prev.MapName,
+		LocalJoinable:   prev.LocalJoinable,
+		ReadinessState:  prev.ReadinessState,
+		ReadinessReason: prev.ReadinessReason,
+		UpdatedAtMs:     nowMs,
 	}
 	if patch.Motd != nil {
 		next.Motd = *patch.Motd
@@ -88,10 +122,34 @@ func (s *Service) RememberAeroSelfStatus(ctx context.Context, patch AeroSelfStat
 	if patch.CustomState != nil {
 		next.CustomState = *patch.CustomState
 	}
+	if patch.GameGroup != nil {
+		next.GameGroup = *patch.GameGroup
+	}
+	if patch.MapName != nil {
+		next.MapName = *patch.MapName
+	}
 	if patch.LocalJoinable != nil {
 		v := *patch.LocalJoinable
 		next.LocalJoinable = &v
 	}
+	applyReadinessTransition(&next, prev.ReadinessState, patch)
+	return next
+}
+
+// RememberAeroSelfStatus ports rememberAeroSelfStatus: merge a self-status
+// push into the cache. Omitted fields keep prior values; any push refreshes
+// the TTL.
+func (s *Service) RememberAeroSelfStatus(ctx context.Context, patch AeroSelfStatusPatch) {
+	if patch.ServerID == "" || s.redis == nil {
+		return
+	}
+
+	var prev aeroSelfStatus
+	if raw, err := s.redis.Get(ctx, selfStatusKey(patch.ServerID)).Result(); err == nil {
+		_ = json.Unmarshal([]byte(raw), &prev)
+	}
+
+	next := mergeAeroSelfStatus(prev, patch, time.Now().UnixMilli())
 
 	data, err := json.Marshal(next)
 	if err != nil {
@@ -185,20 +243,42 @@ func (s *Service) GetAeroSelfMotd(ctx context.Context, serverID string) (string,
 	return entry.Motd, true
 }
 
-// AeroSelfStatusBody ports AeroSelfStatusBody (POST /self/status request).
-type AeroSelfStatusBody struct {
-	Motd           *string  `json:"motd"`
-	CurrentPlayers *int32   `json:"currentPlayers"`
-	MaxPlayers     *int32   `json:"maxPlayers"`
-	Tps            *float64 `json:"tps"`
-	Mspt           *float64 `json:"mspt"`
-	CustomState    *string  `json:"customState"`
-	LocalJoinable  *bool    `json:"localJoinable"`
+// GetServerReadiness returns the cached readiness state/reason for serverID.
+func (s *Service) GetServerReadiness(ctx context.Context, serverID string) (ReadinessSnapshot, bool) {
+	if s == nil {
+		return ReadinessSnapshot{}, false
+	}
+	entry, ok := s.GetAeroSelfStatus(ctx, serverID)
+	if !ok || entry.ReadinessState == "" {
+		return ReadinessSnapshot{}, false
+	}
+	return ReadinessSnapshot{
+		State:  entry.ReadinessState,
+		Reason: entry.ReadinessReason,
+	}, true
 }
 
-const maxCustomStateLen = 64
+// AeroSelfStatusBody ports AeroSelfStatusBody (POST /self/status request).
+type AeroSelfStatusBody struct {
+	Motd            *string  `json:"motd"`
+	CurrentPlayers  *int32   `json:"currentPlayers"`
+	MaxPlayers      *int32   `json:"maxPlayers"`
+	Tps             *float64 `json:"tps"`
+	Mspt            *float64 `json:"mspt"`
+	CustomState     *string  `json:"customState"`
+	GameGroup       *string  `json:"gameGroup"`
+	MapName         *string  `json:"mapName"`
+	LocalJoinable   *bool    `json:"localJoinable"`
+	ReadinessState  *string  `json:"readinessState"`
+	ReadinessReason *string  `json:"readinessReason"`
+}
 
-func sanitizeCustomState(raw string) string {
+const (
+	maxCustomStateLen     = 64
+	maxReadinessReasonLen = 256
+)
+
+func sanitizeBoundedControlString(raw string, maxBytes int) string {
 	cleaned := make([]rune, 0, len(raw))
 	for _, r := range raw {
 		if r < 0x20 || r == 0x7f {
@@ -207,7 +287,6 @@ func sanitizeCustomState(raw string) string {
 		cleaned = append(cleaned, r)
 	}
 	s := string(cleaned)
-	// Trim spaces
 	start, end := 0, len(s)
 	for start < end && (s[start] == ' ' || s[start] == '\t') {
 		start++
@@ -216,31 +295,50 @@ func sanitizeCustomState(raw string) string {
 		end--
 	}
 	s = s[start:end]
-	if len(s) > maxCustomStateLen {
-		s = s[:maxCustomStateLen]
+	if len(s) <= maxBytes {
+		return s
 	}
-	return s
+	// Truncate on a valid UTF-8 rune boundary.
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
-// RecordAeroSelfStatus ports recordAeroSelfStatus.
-func (s *Service) RecordAeroSelfStatus(ctx context.Context, serverID string, body AeroSelfStatusBody) {
-	patch := AeroSelfStatusPatch{ServerID: serverID}
-	if body.Motd != nil {
-		patch.Motd = body.Motd
+func sanitizeCustomState(raw string) string {
+	return sanitizeBoundedControlString(raw, maxCustomStateLen)
+}
+
+func clampNonNegativeInt32(raw *int32) *int32 {
+	if raw == nil {
+		return nil
 	}
-	if body.CurrentPlayers != nil {
-		v := *body.CurrentPlayers
-		if v < 0 {
-			v = 0
-		}
-		patch.CurrentPlayers = &v
+	v := *raw
+	if v < 0 {
+		v = 0
 	}
-	if body.MaxPlayers != nil {
-		v := *body.MaxPlayers
-		if v < 0 {
-			v = 0
-		}
-		patch.MaxPlayers = &v
+	return &v
+}
+
+func sanitizeOptionalBoundedString(raw *string, maxBytes int) *string {
+	if raw == nil {
+		return nil
+	}
+	clean := sanitizeBoundedControlString(*raw, maxBytes)
+	return &clean
+}
+
+func buildAeroSelfStatusPatch(serverID string, body AeroSelfStatusBody) AeroSelfStatusPatch {
+	patch := AeroSelfStatusPatch{
+		ServerID:        serverID,
+		Motd:            body.Motd,
+		CurrentPlayers:  clampNonNegativeInt32(body.CurrentPlayers),
+		MaxPlayers:      clampNonNegativeInt32(body.MaxPlayers),
+		CustomState:     sanitizeOptionalBoundedString(body.CustomState, maxCustomStateLen),
+		GameGroup:       sanitizeOptionalBoundedString(body.GameGroup, maxCustomStateLen),
+		MapName:         sanitizeOptionalBoundedString(body.MapName, maxCustomStateLen),
+		ReadinessReason: sanitizeOptionalBoundedString(body.ReadinessReason, maxReadinessReasonLen),
 	}
 	if body.Tps != nil && *body.Tps >= 0 && *body.Tps <= 100 {
 		v := *body.Tps
@@ -250,13 +348,19 @@ func (s *Service) RecordAeroSelfStatus(ctx context.Context, serverID string, bod
 		v := *body.Mspt
 		patch.Mspt = &v
 	}
-	if body.CustomState != nil {
-		clean := sanitizeCustomState(*body.CustomState)
-		patch.CustomState = &clean
-	}
 	if body.LocalJoinable != nil {
 		v := *body.LocalJoinable
 		patch.LocalJoinable = &v
 	}
-	s.RememberAeroSelfStatus(ctx, patch)
+	if body.ReadinessState != nil {
+		if normalized, ok := servers.NormalizeReadinessState(*body.ReadinessState); ok {
+			patch.ReadinessState = &normalized
+		}
+	}
+	return patch
+}
+
+// RecordAeroSelfStatus ports recordAeroSelfStatus.
+func (s *Service) RecordAeroSelfStatus(ctx context.Context, serverID string, body AeroSelfStatusBody) {
+	s.RememberAeroSelfStatus(ctx, buildAeroSelfStatusPatch(serverID, body))
 }

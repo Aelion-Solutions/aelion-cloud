@@ -28,20 +28,23 @@ import (
 type Method string
 
 const (
-	MethodJWT    Method = "jwt"
-	MethodAPIKey Method = "apikey"
+	MethodJWT            Method = "jwt"
+	MethodAPIKey         Method = "apikey"
+	MethodTwoFactorSetup Method = "2fa_setup"
 )
 
 // Principal is the authenticated identity attached to the request context
 // (the TS `req.user` + `req.authMethod`).
 type Principal struct {
-	UserID      string
-	Username    string
-	Role        string
-	RoleID      string
-	Permissions []string
-	Method      Method
-	APIKeyID    string
+	UserID         string
+	Username       string
+	Role           string
+	RoleID         string
+	Permissions    []string
+	Method         Method
+	APIKeyID       string
+	TokenID        string
+	TokenExpiresAt time.Time
 }
 
 type ctxKey struct{}
@@ -108,6 +111,31 @@ func (m *Middleware) redisClient() *redis.Client {
 	return m.rdb
 }
 
+// StrictDBCheck reports whether missing DB users fail closed (true in non-test environments).
+func (m *Middleware) StrictDBCheck() bool {
+	if m == nil {
+		return false
+	}
+	return m.strictDBCheck
+}
+
+func principalFromClaims(claims *Claims, method Method) *Principal {
+	var exp time.Time
+	if claims.ExpiresAt != nil {
+		exp = claims.ExpiresAt.Time
+	}
+	return &Principal{
+		UserID:         claims.UserID,
+		Username:       claims.Username,
+		Role:           claims.Role,
+		RoleID:         claims.RoleID,
+		Permissions:    claims.Permissions,
+		Method:         method,
+		TokenID:        claims.ID,
+		TokenExpiresAt: exp,
+	}
+}
+
 // Authenticate validates identity via API key (X-API-Key) or JWT bearer
 // token, matching the TS error codes exactly.
 func (m *Middleware) Authenticate(next http.Handler) http.Handler {
@@ -137,14 +165,47 @@ func (m *Middleware) Authenticate(next http.Handler) http.Handler {
 			m.writeJWTStatusError(w, r, err)
 			return
 		}
-		principal := &Principal{
-			UserID:      claims.UserID,
-			Username:    claims.Username,
-			Role:        claims.Role,
-			RoleID:      claims.RoleID,
-			Permissions: claims.Permissions,
-			Method:      MethodJWT,
+		principal := principalFromClaims(claims, MethodJWT)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, principal)))
+	})
+}
+
+// AuthenticateTwoFactorEnrollment accepts either a regular interactive JWT
+// session OR a scoped short-lived 2FA enrollment token issued during login
+// when global 2FA enforcement is active. API keys are always rejected.
+func (m *Middleware) AuthenticateTwoFactorEnrollment(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-API-Key") != "" {
+			respond.Error(w, http.StatusForbidden, "FORBIDDEN", "This endpoint requires an interactive session and cannot be accessed with an API key")
+			return
 		}
+		authHeader := r.Header.Get("Authorization")
+		if authHeader == "" || !strings.HasPrefix(authHeader, "Bearer ") {
+			respond.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "No authentication provided")
+			return
+		}
+		token := strings.TrimPrefix(authHeader, "Bearer ")
+		method := MethodJWT
+		claims, err := VerifyAccessToken(m.cfg.JWT.Secret, token)
+		if err != nil {
+			setupClaims, setupErr := VerifyTwoFactorSetupToken(m.cfg.JWT.Secret, token)
+			if setupErr != nil {
+				if errors.Is(err, ErrTokenExpired) || errors.Is(setupErr, ErrTokenExpired) {
+					respond.Error(w, http.StatusUnauthorized, "TOKEN_EXPIRED", "Access token has expired")
+					return
+				}
+				m.log.Warn("Invalid 2FA enrollment token attempt", "ip", ClientIP(r), "error", err.Error(), "requestId", middleware.GetReqID(r.Context()))
+				respond.Error(w, http.StatusUnauthorized, "INVALID_TOKEN", "Invalid access token")
+				return
+			}
+			claims = setupClaims
+			method = MethodTwoFactorSetup
+		}
+		if err := ValidateJWTStatus(r.Context(), claims, m.q, m.redisClient(), m.strictDBCheck); err != nil {
+			m.writeJWTStatusError(w, r, err)
+			return
+		}
+		principal := principalFromClaims(claims, method)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, principal)))
 	})
 }
@@ -155,6 +216,9 @@ func (m *Middleware) writeJWTStatusError(w http.ResponseWriter, r *http.Request,
 		respond.Error(w, http.StatusUnauthorized, "USER_INACTIVE", "User account is inactive")
 	case errors.Is(err, ErrTokenRevoked):
 		respond.Error(w, http.StatusUnauthorized, "TOKEN_REVOKED", "Access token has been revoked")
+	case errors.Is(err, ErrRevocationCheckFailed):
+		m.log.Error("JWT revocation store unavailable", "error", err, "requestId", middleware.GetReqID(r.Context()))
+		respond.Error(w, http.StatusServiceUnavailable, "AUTH_UNAVAILABLE", "Authentication service temporarily unavailable")
 	default:
 		m.log.Error("JWT status verification error", "error", err, "requestId", middleware.GetReqID(r.Context()))
 		respond.Error(w, http.StatusInternalServerError, "AUTH_ERROR", "Authentication failed")
@@ -302,6 +366,10 @@ func (m *Middleware) Authorize(requiredPermissions ...string) func(http.Handler)
 						respond.Error(w, http.StatusUnauthorized, "USER_INACTIVE", "User account is inactive")
 						return
 					}
+					// Always clear stale JWT role claims once the DB row is loaded,
+					// even when role_id is NULL (role cleared/removed).
+					liveRoleID = ""
+					liveRoleSlug = ""
 					if userRow.RoleID != nil && *userRow.RoleID != "" {
 						liveRoleID = *userRow.RoleID
 					}
@@ -309,7 +377,12 @@ func (m *Middleware) Authorize(requiredPermissions ...string) func(http.Handler)
 						liveRoleSlug = *userRow.RoleSlug
 					}
 					dbUserPermissions = common.StringsFromJSON(userRow.Permissions)
-				} else if uErr != nil && !errors.Is(uErr, pgx.ErrNoRows) {
+				} else if errors.Is(uErr, pgx.ErrNoRows) {
+					if m.strictDBCheck {
+						respond.Error(w, http.StatusUnauthorized, "USER_INACTIVE", "User account is inactive")
+						return
+					}
+				} else if uErr != nil {
 					respond.Internal(w, "AUTH_ERROR", "Authorization failed")
 					return
 				}

@@ -2,7 +2,9 @@
 
 import { useRef, useState } from 'react'
 import { ActionButton, Divider, Field, Tag } from '@/ui'
-import { Check, Camera, Loader2, X, Upload } from 'lucide-react'
+import { Check, Camera, Globe, Loader2, X, Upload } from 'lucide-react'
+import { LanguageSwitcher } from '@/components/language-switcher'
+import { useT } from '@/lib/i18n'
 import { getAssetUrl } from '@/lib/utils'
 
 interface User {
@@ -34,6 +36,7 @@ export function ProfileTab({
   onAvatarUpload,
   onAvatarDelete,
 }: ProfileTabProps) {
+  const t = useT()
   const avatarInputRef = useRef<HTMLInputElement>(null)
   const [avatarError, setAvatarError] = useState(false)
 
@@ -41,15 +44,15 @@ export function ProfileTab({
 
   return (
     <section
-      aria-label="Profile information"
+      aria-label={t('account.profile.title')}
       className="overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]"
     >
       <div className="border-b border-[var(--ae-border-subtle)] px-5 py-3.5">
         <h2 className="text-[0.9375rem] font-medium text-[var(--ae-text-primary)]">
-          Profile information
+          {t('account.profile.title')}
         </h2>
         <p className="mt-0.5 text-[0.75rem] text-[var(--ae-text-muted)]">
-          Update your account details and profile picture
+          {t('account.profile.description')}
         </p>
       </div>
 
@@ -73,7 +76,7 @@ export function ProfileTab({
 
             <button
               type="button"
-              aria-label="Upload avatar"
+              aria-label={t('account.profile.uploadAvatar')}
               className="absolute inset-0 flex cursor-pointer items-center justify-center rounded-full bg-[var(--ae-action-primary-bg)]/70 text-[var(--ae-action-primary-fg)] opacity-0 transition-[opacity] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] group-hover:opacity-100 focus-visible:opacity-100"
               onClick={() => avatarInputRef.current?.click()}
               disabled={avatarUploading}
@@ -118,7 +121,7 @@ export function ProfileTab({
                 leadingIcon={<Upload size={14} strokeWidth={1.5} />}
                 onClick={() => avatarInputRef.current?.click()}
               >
-                Upload photo
+                {t('account.profile.uploadPhoto')}
               </ActionButton>
               {user?.avatarUrl ? (
                 <ActionButton
@@ -128,13 +131,13 @@ export function ProfileTab({
                   leadingIcon={<X size={14} strokeWidth={1.5} />}
                   onClick={() => void onAvatarDelete()}
                 >
-                  Remove
+                  {t('common.remove')}
                 </ActionButton>
               ) : null}
             </div>
 
             <p className="text-[0.75rem] text-[var(--ae-text-muted)]">
-              JPEG, PNG, GIF or WebP — max 2 MiB
+              {t('account.profile.imageHint')}
             </p>
           </div>
         </div>
@@ -144,20 +147,28 @@ export function ProfileTab({
         <div className="grid max-w-xl gap-4">
           <Field
             id="username"
-            label="Username"
+            label={t('account.profile.username')}
             value={profile.username}
             disabled
-            hint="Username cannot be changed"
+            hint={t('account.profile.usernameHint')}
           />
 
           <Field
             id="email"
-            label="Email"
+            label={t('account.profile.email')}
             type="email"
             value={profile.email}
             onChange={(e) => setProfile({ ...profile, email: e.target.value })}
             placeholder="name@example.com"
           />
+
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[0.75rem] text-[var(--ae-text-muted)]">
+              <Globe size={13} strokeWidth={1.5} aria-hidden="true" />
+              <span>{t('nav.language')}</span>
+            </div>
+            <LanguageSwitcher variant="select" id="account-profile-language" />
+          </div>
         </div>
       </div>
 
@@ -168,7 +179,7 @@ export function ProfileTab({
           leadingIcon={<Check size={15} strokeWidth={1.5} />}
           onClick={() => void onProfileSave()}
         >
-          {profileLoading ? 'Saving' : 'Save changes'}
+          {profileLoading ? t('common.saving') : t('common.saveChanges')}
         </ActionButton>
       </div>
     </section>

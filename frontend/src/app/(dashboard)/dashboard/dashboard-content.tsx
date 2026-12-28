@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { ActionButton, InlineNotice, PageBand, SkeletonBlock } from '@/ui'
 import { api } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
+import { useT } from '@/lib/i18n'
 import { getIdempotencyKey } from '@/lib/idempotency'
 import { useAuthStore } from '@/stores/auth'
 import { useConnectionStore } from '@/stores/connection'
@@ -20,6 +21,7 @@ import { IncidentStrip } from './incident-strip'
 import { useDashboardData } from './use-dashboard-data'
 
 export default function DashboardContent() {
+  const t = useT()
   const user = useAuthStore((state) => state.user)
   const connectionStatus = useConnectionStore((state) => state.status)
   const isApiOffline = connectionStatus !== 'connected' && connectionStatus !== 'connecting'
@@ -27,6 +29,7 @@ export default function DashboardContent() {
   const permissions = {
     canReadServers: hasPermission(user, 'servers.read'),
     canCreateServers: hasPermission(user, 'servers.create'),
+    canExecuteServers: hasPermission(user, 'servers.execute'),
     canReadNodes: hasPermission(user, 'nodes.read'),
     canCreateNodes: hasPermission(user, 'nodes.create'),
     canReadGroups: hasPermission(user, 'server_groups.read'),
@@ -42,6 +45,7 @@ export default function DashboardContent() {
   const {
     canReadServers,
     canCreateServers,
+    canExecuteServers,
     canReadNodes,
     canReadGroups,
     canUpdateGroups,
@@ -103,8 +107,8 @@ export default function DashboardContent() {
   return (
     <div className="space-y-5">
       <PageBand
-        title="Dashboard"
-        description="Fleet health, capacity, and live telemetry"
+        title={t('dashboard.title')}
+        description={t('dashboard.description')}
         actions={
           <>
             <ActionButton
@@ -121,7 +125,7 @@ export default function DashboardContent() {
                 />
               }
             >
-              Refresh
+              {t('common.refresh')}
             </ActionButton>
             {canCreateServers ? (
               <ActionButton
@@ -130,7 +134,7 @@ export default function DashboardContent() {
                 onClick={() => setCreateServerOpen(true)}
                 leadingIcon={<Plus size={16} strokeWidth={1.5} aria-hidden="true" />}
               >
-                Deploy server
+                {t('dashboard.deployServer')}
               </ActionButton>
             ) : null}
           </>
@@ -140,8 +144,8 @@ export default function DashboardContent() {
       {isApiOffline ? (
         <InlineNotice
           tone="fault"
-          title="Backend unavailable"
-          description="Cannot reach the control plane API — statistics may be stale until connection recovers"
+          title={t('dashboard.backendUnavailableTitle')}
+          description={t('dashboard.backendUnavailableDesc')}
         />
       ) : platformLoading ? (
         <SkeletonBlock className="h-11 w-full" radius="md" />
@@ -199,6 +203,7 @@ export default function DashboardContent() {
                 error={serversQuery.error}
                 isFetching={serversQuery.isFetching}
                 canCreateServers={canCreateServers}
+                canExecuteServers={canExecuteServers}
                 actionBusyId={actionBusyId}
                 onServerAction={(id, action) => void handleServerAction(id, action)}
                 onRetry={() => void serversQuery.refetch()}

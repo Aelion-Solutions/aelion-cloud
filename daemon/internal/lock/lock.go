@@ -171,7 +171,3 @@ func readPID(path string) (*PIDFile, error) {
 	}
 	return &info, nil
 }
-
-func ReadPIDFile(dataDir string) (*PIDFile, error) {
-	return readPID(filepath.Join(dataDir, "daemon.pid"))
-}

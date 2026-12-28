@@ -115,7 +115,7 @@ func TestValidateHTTPURLAllowPrivateStillBlocksMetadata(t *testing.T) {
 func TestIsPublicIP(t *testing.T) {
 	public := []string{"8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"}
 	for _, s := range public {
-		if !isPublicIP(net.ParseIP(s)) {
+		if !IsPublicIP(net.ParseIP(s)) {
 			t.Fatalf("%s should be public", s)
 		}
 	}
@@ -127,21 +127,21 @@ func TestIsPublicIP(t *testing.T) {
 		"64:ff9b::169.254.169.254", "64:ff9b:1::1", "::ffff:127.0.0.1", "::ffff:169.254.169.254",
 	}
 	for _, s := range nonPublic {
-		if isPublicIP(net.ParseIP(s)) {
+		if IsPublicIP(net.ParseIP(s)) {
 			t.Fatalf("%s should NOT be public", s)
 		}
 	}
-	if isPublicIP(nil) {
+	if IsPublicIP(nil) {
 		t.Fatal("nil IP must not be public")
 	}
 	if IsCloudMetadataIP(nil) {
 		t.Fatal("nil IP must not be metadata")
 	}
-	if err := ValidatePublicHost("127.0.0.1"); err == nil {
-		t.Fatal("ValidatePublicHost should reject loopback")
+	if err := ValidateHost("127.0.0.1", false); err == nil {
+		t.Fatal("ValidateHost should reject loopback")
 	}
-	if err := ValidatePublicHost("8.8.8.8"); err != nil {
-		t.Fatalf("ValidatePublicHost(8.8.8.8): %v", err)
+	if err := ValidateHost("8.8.8.8", false); err != nil {
+		t.Fatalf("ValidateHost(8.8.8.8, false): %v", err)
 	}
 	if err := ValidateHost("", false); err == nil {
 		t.Fatal("ValidateHost should reject empty host")

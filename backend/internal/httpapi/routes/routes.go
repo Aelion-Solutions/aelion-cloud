@@ -159,6 +159,47 @@ func contentDispositionAttachment(filename string) string {
 	return formatted
 }
 
+// decodeOptionalJSONResponse parses an optional JSON body into dst. An empty body (EOF)
+// succeeds and leaves dst unchanged; malformed JSON or oversized payloads write
+// the corresponding error response and return false.
+func decodeOptionalJSONResponse(w http.ResponseWriter, r *http.Request, dst any) bool {
+	if r.Body == nil {
+		return true
+	}
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(dst); err != nil {
+		if errors.Is(err, io.EOF) {
+			return true
+		}
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			respond.Error(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
+			return false
+		}
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid JSON syntax: unexpected end of input")
+			return false
+		}
+		var syntaxErr *json.SyntaxError
+		if errors.As(err, &syntaxErr) {
+			respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", fmt.Sprintf("Invalid JSON syntax at byte offset %d", syntaxErr.Offset))
+			return false
+		}
+		var typeErr *json.UnmarshalTypeError
+		if errors.As(err, &typeErr) {
+			if typeErr.Field != "" {
+				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", fmt.Sprintf("Invalid value type for field %q", typeErr.Field))
+				return false
+			}
+			respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid JSON value type")
+			return false
+		}
+		respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid request data")
+		return false
+	}
+	return true
+}
+
 // decodeJSON parses a JSON body into dst; returns false after responding
 // with an actionable validation or payload-too-large error envelope.
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
@@ -247,6 +288,7 @@ func handleServiceErr(w http.ResponseWriter, err *common.ServiceError) {
 	case "FILE_NODE_UNAVAILABLE", "NODE_OFFLINE", "NODE_DRAINING":
 		respond.Error(w, http.StatusServiceUnavailable, err.Code, err.Message)
 	case "NO_UPDATES", "INVALID_ROLE", "SELF_DELETE",
+		"INVALID_USERNAME", "INVALID_EMAIL", "WEAK_PASSWORD",
 		"VALIDATION_ERROR", "INVALID_ACTION", "INVALID_SOFTWARE", "INVALID_VERSION", "NO_CHANGE",
 		"NO_AVAILABLE_PORTS", "FORCE_STOP_FAILED", "FORCE_STOP_TIMEOUT", "RESOURCE_VALIDATION_FAILED",
 		"GROUP_TEMPLATE_POLICY_VIOLATION", "OWNER_REQUIRED", "ONLINE_MODE_BLOCKED", "INVALID_FILE",

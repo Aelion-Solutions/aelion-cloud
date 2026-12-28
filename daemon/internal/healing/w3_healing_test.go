@@ -81,23 +81,25 @@ func TestW3HealingEdgeAndErrorBranches(t *testing.T) {
 	config.C.Paths.Servers = emptyServers
 	m3 := &Manager{status: Status{Healthy: true}}
 	m3.SetDataDir(root)
-	tickCount := 0
-	secondTick := make(chan struct{}, 1)
-	m3.SetHandlers(func(_ Status) {
-		tickCount++
-		if tickCount >= 2 {
-			select {
-			case secondTick <- struct{}{}:
-			default:
+	m3.Start(15 * time.Millisecond)
+	deadline := time.Now().Add(3 * time.Second)
+	var firstCheck time.Time
+	ticks := 0
+	for time.Now().Before(deadline) {
+		m3.mu.Lock()
+		lc := m3.status.LastCheck
+		m3.mu.Unlock()
+		if !lc.IsZero() && !lc.Equal(firstCheck) {
+			firstCheck = lc
+			ticks++
+			if ticks >= 2 {
+				break
 			}
 		}
-	}, nil)
-	m3.Start(15 * time.Millisecond)
-	select {
-	case <-secondTick:
-	case <-time.After(3 * time.Second):
-		m3.Stop()
-		t.Fatal("timed out waiting for healing ticker")
+		time.Sleep(5 * time.Millisecond)
 	}
 	m3.Stop()
+	if ticks < 2 {
+		t.Fatal("timed out waiting for healing ticker")
+	}
 }

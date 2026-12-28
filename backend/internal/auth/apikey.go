@@ -30,18 +30,3 @@ func GenerateAPIKey() (rawKey, prefix string) {
 	rawKey = hex.EncodeToString(buf)
 	return rawKey, rawKey[:APIKeyPrefixLen]
 }
-
-// IsLegacyAPIKeyPermissions reports whether the stored permission list uses
-// the legacy non-scoped format (e.g. ["read","write"]): every entry lacks a
-// '.' and none is the '*' wildcard.
-func IsLegacyAPIKeyPermissions(permissions []string) bool {
-	if len(permissions) == 0 {
-		return false
-	}
-	for _, p := range permissions {
-		if strings.Contains(p, ".") || p == "*" {
-			return false
-		}
-	}
-	return true
-}

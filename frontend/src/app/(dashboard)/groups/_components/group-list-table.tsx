@@ -1,12 +1,13 @@
 'use client'
 
 import { useMemo } from 'react'
-import { LedgerTable, Tag, type LedgerColumn } from '@/ui'
+import { LedgerTable, StatusMark, Tag, type LedgerColumn } from '@/ui'
 import { ShieldAlert } from 'lucide-react'
 import {
   formatGroupMemory,
   formatGroupScalingBounds,
   groupRowStatus,
+  groupStatusToTone,
   isGroupAutoscaled,
   isGroupCapacityDraining,
   isGroupHealCircuitOpen,
@@ -69,12 +70,11 @@ export function GroupListTable({ groups, options }: GroupListTableProps) {
           return (
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span
-                  className="text-[0.8125rem] font-medium text-[var(--ae-text-primary)]"
+                <StatusMark
+                  tone={groupStatusToTone(status)}
+                  label={statusLabel}
                   title={errorMessage}
-                >
-                  {statusLabel}
-                </span>
+                />
                 {secondaryTag}
               </div>
               {errorMessage ? (
@@ -178,5 +178,3 @@ export function GroupListTable({ groups, options }: GroupListTableProps) {
     />
   )
 }
-
-export type { GroupListTableActions, GroupListTableOptions } from './group-list-table-row'

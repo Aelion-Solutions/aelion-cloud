@@ -23,13 +23,15 @@ services:
       - DATABASE_URL=${DATABASE_URL:-postgresql://aelion:change-this-postgres-password@host.docker.internal:5432/aelion}
       - REDIS_URL=${REDIS_URL:-redis://:change-this-redis-password@host.docker.internal:6379/0}
       - LOG_LEVEL=info
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - panel-data:/app/data
       - panel-logs:/app/logs
       - panel-uploads:/app/uploads
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1/api/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/api/health"]
       interval: 30s
       timeout: 10s
       retries: 3

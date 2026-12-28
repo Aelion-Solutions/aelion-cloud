@@ -24,8 +24,8 @@ func TestW2TemplateAtomicSwapPreservesExistingOnFailure(t *testing.T) {
 			{Path: "server.jar", Size: int64(len(goodData)), Checksum: sha256Hex(goodData)},
 		},
 	}
-	if res := mgr.SyncTemplate(goodManifest, map[string][]byte{"server.jar": goodData}); !res.Success {
-		t.Fatalf("initial SyncTemplate: %s", res.Error)
+	if res := syncTemplateForTest(mgr, goodManifest, map[string][]byte{"server.jar": goodData}); !res.Success {
+		t.Fatalf("initial SyncTemplateStream: %s", res.Error)
 	}
 
 	// Failed archive sync (corrupt gzip) must NOT wipe existing v1 cache.
@@ -61,20 +61,20 @@ func TestW2TemplateAtomicSwapPreservesExistingOnFailure(t *testing.T) {
 		t.Fatalf("existing cached template damaged after checksum mismatch: err=%v got=%q", err, string(got))
 	}
 
-	// Failed SyncTemplate (path traversal in manifest) must NOT wipe existing v1 cache.
-	if res := mgr.SyncTemplate(CachedTemplateManifest{
+	// Failed SyncTemplateStream (path traversal in manifest) must NOT wipe existing v1 cache.
+	if res := syncTemplateForTest(mgr, CachedTemplateManifest{
 		TemplateID: "tpl-atomic",
 		Files:      []CachedTemplateFile{{Path: "../escape.txt", Checksum: sha256Hex([]byte("x"))}},
 	}, map[string][]byte{"../escape.txt": []byte("x")}); res.Success {
 		t.Fatal("expected path traversal manifest entry to fail")
 	}
 	if got, err = os.ReadFile(filepath.Join(root, "tpl-atomic", "server.jar")); err != nil || string(got) != "v1-stable-jar" {
-		t.Fatalf("existing cached template damaged after SyncTemplate failure: err=%v got=%q", err, string(got))
+		t.Fatalf("existing cached template damaged after SyncTemplateStream failure: err=%v got=%q", err, string(got))
 	}
 
 	// Invalid template IDs rejected cleanly.
 	for _, badID := range []string{"../escape", ".hidden", "a/b", `a\b`} {
-		if res := mgr.SyncTemplate(CachedTemplateManifest{TemplateID: badID}, nil); res.Success {
+		if res := mgr.SyncTemplateStream(CachedTemplateManifest{TemplateID: badID}, nil); res.Success {
 			t.Errorf("expected invalid templateID %q rejected", badID)
 		}
 	}
@@ -107,16 +107,16 @@ func TestW2TemplateAtomicSwapPreservesExistingOnFailure(t *testing.T) {
 		t.Fatalf("ListCached must not delete in-flight syncing dir: %v", err)
 	}
 
-	// Manifest-only SyncTemplate (no files) on an existing template directory updates
+	// Manifest-only SyncTemplateStream (no files) on an existing template directory updates
 	// .manifest.ae atomically without wiping pre-existing files.
-	if res := mgr.SyncTemplate(CachedTemplateManifest{
+	if res := mgr.SyncTemplateStream(CachedTemplateManifest{
 		TemplateID:    "tpl-atomic",
 		TemplateName:  "AtomicUpdated",
 		Version:       "1.0.1",
 		Checksum:      "chk-v1-meta",
 		EntryPointJar: "server.jar",
 	}, nil); !res.Success {
-		t.Fatalf("manifest-only SyncTemplate failed: %s", res.Error)
+		t.Fatalf("manifest-only SyncTemplateStream failed: %s", res.Error)
 	}
 	if got, err := os.ReadFile(filepath.Join(root, "tpl-atomic", "server.jar")); err != nil || string(got) != "v1-stable-jar" {
 		t.Fatalf("manifest-only SyncTemplate wiped existing file: err=%v got=%q", err, string(got))

@@ -439,9 +439,23 @@ type daemonSession struct {
 	queue              *egressMux
 	unbind             func()
 	teardownOnce       sync.Once
+	connectOnce        sync.Once
 	healthyOnce        sync.Once
 	recvDone           chan struct{}
 	sendDone           chan struct{}
+}
+
+func (s *daemonSession) markConnected(fn func()) {
+	s.mu.Lock()
+	if s.aborted {
+		s.mu.Unlock()
+		return
+	}
+	s.connected = true
+	s.mu.Unlock()
+	if fn != nil {
+		s.connectOnce.Do(fn)
+	}
 }
 
 func (s *daemonSession) markHealthy(fn func()) {
@@ -561,6 +575,7 @@ func (s *daemonSession) runReceiveLoop(
 			s.handleTransportError(err, opts)
 			return
 		}
+		s.markConnected(opts.OnConnected)
 		s.markHealthy(opts.OnHealthy)
 		dispatchCtx := &DispatchContext{
 			NodeID: nodeID, PrivateKey: privateKey, BackendURL: backendURL,
@@ -656,16 +671,11 @@ func StartSession(nodeID, privateKey, backendURL string, opts StartSessionOption
 	sess := &daemonSession{
 		cancel:    cancel,
 		queue:     queue,
-		connected: true,
+		connected: false,
 		recvDone:  make(chan struct{}),
 		sendDone:  make(chan struct{}),
 	}
-	sess.unbind = bindServiceEvents(nodeID, queue.push)
-
-	stream := client.Session(ctx)
-	go sess.runReceiveLoop(ctx, stream, nodeID, privateKey, backendURL, controlSem, opts)
-	go sess.runSendLoop(ctx, stream, opts)
-
+	baseUnbind := bindServiceEvents(nodeID, queue.push)
 	sftpsvc.Default.SetLoginReporter(func(username string) {
 		queue.push(&services.DaemonEvent{
 			Event: &services.DaemonEvent_SftpLogin{
@@ -673,13 +683,19 @@ func StartSession(nodeID, privateKey, backendURL string, opts StartSessionOption
 			},
 		})
 	})
+	sess.unbind = func() {
+		baseUnbind()
+		sftpsvc.Default.SetLoginReporter(nil)
+	}
+
+	stream := client.Session(ctx)
+	go sess.runReceiveLoop(ctx, stream, nodeID, privateKey, backendURL, controlSem, opts)
+	go sess.runSendLoop(ctx, stream, opts)
+
 	sendHeartbeat(nodeID, queue.push)
 	startHeartbeat(ctx, nodeID, queue.push)
 	startHardwareUpdates(ctx, queue.push)
 
-	if opts.OnConnected != nil {
-		opts.OnConnected()
-	}
 	return sess, nil
 }
 

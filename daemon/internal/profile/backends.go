@@ -14,7 +14,6 @@ const (
 	velocityDefaultMotd              = "Aelion Cloud Proxy"
 	velocityForwardingSecretFileName = "forwarding.secret"
 	velocityMinConfigVersion         = 2.0
-	emptyVelocityServersFragment     = "[servers]\ntry = []\n"
 )
 
 // BackendEntry is one proxy routing target (name → host:port).
@@ -28,55 +27,6 @@ type BackendEntry struct {
 	CurrentPlayers     int32
 	Joinable           bool
 	HasJoinable        bool
-}
-
-// RenderBackendRegistry builds a servers-section fragment for tests / helpers.
-// Production ApplyBackendRegistry always writes an empty map - Aero owns the live registry.
-func (p *Profile) RenderBackendRegistry(entries []BackendEntry) ([]byte, error) {
-	if p.Kind != KindProxy {
-		return nil, fmt.Errorf("backend registry is only supported for proxy profiles")
-	}
-	switch p.Software {
-	case cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY:
-		out, err := toml.Marshal(map[string]any{"servers": velocityServersTable(entries)})
-		return out, err
-	case cloudv2.ServerSoftware_SERVER_SOFTWARE_BUNGEECORD:
-		servers, _ := bungeeServersTable(entries)
-		out, err := yaml.Marshal(map[string]any{"servers": servers})
-		return out, err
-	default:
-		return nil, fmt.Errorf("unsupported proxy software: %s", p.Software.String())
-	}
-}
-
-// ApplyBackendRegistry clears the on-disk proxy servers map (legacy empty section).
-//
-// Velocity / BungeeCord: keep on-disk server maps empty. Live backends are applied
-// in-process by Aelion Aero via PUT /v1/backends - the file is not the live registry.
-// entries is ignored for the file write (callers still pass them for Aero hot-apply).
-func (p *Profile) ApplyBackendRegistry(serverPath string, _ []BackendEntry) error {
-	if p.Kind != KindProxy {
-		return fmt.Errorf("backend registry is only supported for proxy profiles")
-	}
-	existing, err := readServerFileOptional(serverPath, p.PrimaryConfig)
-	if err != nil {
-		return err
-	}
-	var next string
-	switch p.Software {
-	case cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY:
-		// Surgical hygiene: empty [servers], forced-hosts, secret-file / config-version.
-		// Rejects missing/unparseable files (no corrupt rebuild).
-		next, err = ensureVelocityConfig(string(existing))
-	case cloudv2.ServerSoftware_SERVER_SOFTWARE_BUNGEECORD:
-		next, err = mergeBungeeConfig(string(existing), nil)
-	default:
-		return fmt.Errorf("unsupported proxy software: %s", p.Software.String())
-	}
-	if err != nil {
-		return err
-	}
-	return writeServerFileAtomic(serverPath, p.PrimaryConfig, []byte(next))
 }
 
 // SyncBackendRegistry performs surgical proxy config hygiene and atomically
@@ -103,13 +53,6 @@ func (p *Profile) SyncBackendRegistry(serverPath string, entries []BackendEntry)
 		return err
 	}
 	return writeServerFileAtomic(serverPath, p.PrimaryConfig, []byte(next))
-}
-
-// EnsureVelocityProxyConfig keeps velocity.toml boot-safe and panel-owned keys
-// healthy without writing backend addresses. [servers] stays empty (try = []);
-// Aero owns the live registry in memory.
-func EnsureVelocityProxyConfig(serverPath string) error {
-	return ForSoftware(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY).ApplyBackendRegistry(serverPath, nil)
 }
 
 func collectProfileBackends(entries []BackendEntry, onEntry func(name, address string)) []string {

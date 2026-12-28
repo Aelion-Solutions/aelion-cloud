@@ -16,10 +16,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -34,9 +36,38 @@ import (
 )
 
 const (
-	authWindow     = 60 * time.Second
-	nonceRetention = 5 * time.Minute
+	authWindow           = 60 * time.Second
+	nonceRetention       = 5 * time.Minute
+	maxIPAuthAttemptsMin = 120
+	ipAuthRateWindow     = time.Minute
+	memFailureMaxEntries = 8192
+	failKeyPrefix        = "daemon:auth:fail:"
+	failLockKeyPrefix    = "daemon:auth:lock:"
+	ipRateKeyPrefix      = "daemon:auth:iprate:"
+	rotateKeyGraceWindow = 7 * 24 * time.Hour
 )
+
+var recordIPNodeFailureScript = redis.NewScript(`
+local count = redis.call('INCR', KEYS[1])
+local ttlMs = tonumber(ARGV[1])
+local maxFailures = tonumber(ARGV[2])
+if count == 1 or redis.call('PTTL', KEYS[1]) < 0 then
+	redis.call('PEXPIRE', KEYS[1], ttlMs)
+end
+if count >= maxFailures then
+	redis.call('SET', KEYS[2], '1', 'PX', ttlMs)
+end
+return count
+`)
+
+var incrementIPRateScript = redis.NewScript(`
+local count = redis.call('INCR', KEYS[1])
+local ttlMs = tonumber(ARGV[1])
+if count == 1 or redis.call('PTTL', KEYS[1]) < 0 then
+	redis.call('PEXPIRE', KEYS[1], ttlMs)
+end
+return count
+`)
 
 // SupportedDaemonVersions mirrors spec/project.tsp (generated in internal/project).
 var SupportedDaemonVersions = project.DaemonVersions
@@ -55,6 +86,14 @@ type Headers struct {
 	Signature     string
 	Timestamp     float64
 	DaemonVersion string
+	ClientIP      string
+}
+
+// AuthOptions customizes Authenticate behavior for specific RPC procedures.
+type AuthOptions struct {
+	// AllowOverdueKeyRotation permits RotateDaemonKeys to authenticate during
+	// the overdue grace window so offline daemons can self-recover.
+	AllowOverdueKeyRotation bool
 }
 
 // FailureCode ports DaemonAuthFailureCode.
@@ -77,6 +116,9 @@ const (
 	FailKeyRotationOverdue      FailureCode = "KEY_ROTATION_OVERDUE"
 	FailInvalidSignature        FailureCode = "INVALID_SIGNATURE"
 	FailNodeLockedAfterFailures FailureCode = "NODE_LOCKED_AFTER_FAILURES"
+	FailUnauthorized            FailureCode = "UNAUTHORIZED"
+	FailRateLimited             FailureCode = "RATE_LIMITED"
+	FailServiceUnavailable      FailureCode = "SERVICE_UNAVAILABLE"
 )
 
 // Failure ports DaemonAuthFailure.
@@ -92,6 +134,17 @@ func fail(code FailureCode, message string, status int) *Failure {
 	return &Failure{Code: code, Message: message, HTTPStatus: status}
 }
 
+type memFailState struct {
+	count       int
+	windowUntil time.Time
+	lockedUntil time.Time
+}
+
+type memIPRateState struct {
+	count   int
+	resetAt time.Time
+}
+
 // Authenticator verifies daemon requests against node_security.
 type Authenticator struct {
 	q        *db.Queries
@@ -101,6 +154,10 @@ type Authenticator struct {
 	log      *slog.Logger
 	// now allows tests to control the clock.
 	now func() time.Time
+
+	throttleMu sync.Mutex
+	memFails   map[string]*memFailState
+	memIPRates map[string]*memIPRateState
 }
 
 func New(st *store.Store, rdb *redis.Client, settingsSvc *settings.Service, ev events.Events) *Authenticator {
@@ -108,12 +165,14 @@ func New(st *store.Store, rdb *redis.Client, settingsSvc *settings.Service, ev e
 		ev = events.Nop{}
 	}
 	return &Authenticator{
-		q:        st.Queries,
-		rdb:      rdb,
-		settings: settingsSvc,
-		events:   ev,
-		log:      applog.With("rpc"),
-		now:      time.Now,
+		q:          st.Queries,
+		rdb:        rdb,
+		settings:   settingsSvc,
+		events:     ev,
+		log:        applog.With("rpc"),
+		now:        time.Now,
+		memFails:   map[string]*memFailState{},
+		memIPRates: map[string]*memIPRateState{},
 	}
 }
 
@@ -288,18 +347,148 @@ func challengeExpired(now time.Time, timestampMs float64) bool {
 	return nowMs-timestampMs > windowMs || timestampMs-nowMs > windowMs
 }
 
+func normalizeClientIP(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "unknown"
+	}
+	if host, _, err := net.SplitHostPort(s); err == nil {
+		s = host
+	}
+	s = strings.TrimPrefix(strings.TrimSuffix(s, "]"), "[")
+	if ip := net.ParseIP(s); ip != nil {
+		return ip.String()
+	}
+	return s
+}
+
+func (a *Authenticator) allowClientIP(ctx context.Context, clientIP string, now time.Time) bool {
+	if clientIP == "" || clientIP == "unknown" {
+		return true
+	}
+	if a.rdb != nil {
+		n, err := incrementIPRateScript.Run(ctx, a.rdb, []string{ipRateKeyPrefix + clientIP}, int64(ipAuthRateWindow/time.Millisecond)).Int64()
+		if err == nil {
+			return n <= maxIPAuthAttemptsMin
+		}
+	}
+	a.throttleMu.Lock()
+	defer a.throttleMu.Unlock()
+	if a.memIPRates == nil {
+		a.memIPRates = map[string]*memIPRateState{}
+	}
+	if len(a.memIPRates) >= memFailureMaxEntries {
+		for k, st := range a.memIPRates {
+			if !now.Before(st.resetAt) {
+				delete(a.memIPRates, k)
+			}
+		}
+	}
+	st, ok := a.memIPRates[clientIP]
+	if !ok || !now.Before(st.resetAt) {
+		a.memIPRates[clientIP] = &memIPRateState{count: 1, resetAt: now.Add(ipAuthRateWindow)}
+		return true
+	}
+	st.count++
+	return st.count <= maxIPAuthAttemptsMin
+}
+
+func (a *Authenticator) isIPNodeLocked(ctx context.Context, clientIP, nodeID string, now time.Time) bool {
+	scopeKey := clientIP + "|" + nodeID
+	if a.rdb != nil {
+		n, err := a.rdb.Exists(ctx, failLockKeyPrefix+scopeKey).Result()
+		if err == nil && n > 0 {
+			return true
+		}
+	}
+	a.throttleMu.Lock()
+	defer a.throttleMu.Unlock()
+	if st, ok := a.memFails[scopeKey]; ok && now.Before(st.lockedUntil) {
+		return true
+	}
+	return false
+}
+
+func (a *Authenticator) recordIPNodeFailure(ctx context.Context, clientIP, nodeID string, now time.Time) {
+	maxFailures := a.settings.GetNumber(ctx, "node.maxAuthFailures", 5)
+	if maxFailures < 1 {
+		maxFailures = 5
+	}
+	lockoutSec := a.settings.GetNumber(ctx, "node.lockoutDuration", 900)
+	if lockoutSec < 1 {
+		lockoutSec = 900
+	}
+	lockoutTTL := time.Duration(lockoutSec) * time.Second
+	scopeKey := clientIP + "|" + nodeID
+
+	if a.rdb != nil {
+		_, _ = recordIPNodeFailureScript.Run(
+			ctx,
+			a.rdb,
+			[]string{failKeyPrefix + scopeKey, failLockKeyPrefix + scopeKey},
+			int64(lockoutTTL/time.Millisecond),
+			maxFailures,
+		).Result()
+	}
+
+	a.throttleMu.Lock()
+	defer a.throttleMu.Unlock()
+	if a.memFails == nil {
+		a.memFails = map[string]*memFailState{}
+	}
+	if len(a.memFails) >= memFailureMaxEntries {
+		for k, st := range a.memFails {
+			if !now.Before(st.windowUntil) && !now.Before(st.lockedUntil) {
+				delete(a.memFails, k)
+			}
+		}
+	}
+	st, ok := a.memFails[scopeKey]
+	if !ok || !now.Before(st.windowUntil) {
+		st = &memFailState{windowUntil: now.Add(lockoutTTL)}
+		a.memFails[scopeKey] = st
+	}
+	st.count++
+	if st.count >= maxFailures {
+		st.lockedUntil = now.Add(lockoutTTL)
+	}
+}
+
+func (a *Authenticator) clearIPNodeFailures(ctx context.Context, clientIP, nodeID string) {
+	scopeKey := clientIP + "|" + nodeID
+	if a.rdb != nil {
+		_ = a.rdb.Del(ctx, failKeyPrefix+scopeKey, failLockKeyPrefix+scopeKey).Err()
+	}
+	a.throttleMu.Lock()
+	delete(a.memFails, scopeKey)
+	a.throttleMu.Unlock()
+}
+
 // Authenticate ports authenticateDaemonRequest. Returns (*Context, nil) on
 // success or (nil, *Failure).
 func (a *Authenticator) Authenticate(ctx context.Context, h *Headers) (*Context, *Failure) {
+	return a.AuthenticateWithOptions(ctx, h, AuthOptions{})
+}
+
+// AuthenticateWithOptions verifies daemon credentials with per-(clientIP, nodeID)
+// pre-auth failure throttling and uniform 401 UNAUTHORIZED responses to prevent
+// node-ID enumeration and remote global node lockouts.
+func (a *Authenticator) AuthenticateWithOptions(ctx context.Context, h *Headers, opts AuthOptions) (*Context, *Failure) {
+	now := a.now()
+	clientIP := normalizeClientIP(h.ClientIP)
+	if !a.allowClientIP(ctx, clientIP, now) {
+		return nil, fail(FailRateLimited, "Too many authentication attempts", http.StatusTooManyRequests)
+	}
+
 	parsed := ParseChallenge(h.Challenge)
 	if parsed == nil {
-		return nil, fail(FailInvalidChallenge, "Invalid authentication challenge", 401)
+		return nil, fail(FailInvalidChallenge, "Invalid authentication challenge", http.StatusUnauthorized)
 	}
 	if parsed.NodeID != h.NodeID {
-		return nil, fail(FailChallengeMismatch, "Authentication challenge node mismatch", 401)
+		return nil, fail(FailChallengeMismatch, "Authentication challenge node mismatch", http.StatusUnauthorized)
 	}
 	if parsed.Timestamp != h.Timestamp {
-		return nil, fail(FailInvalidTimestamp, "Authentication timestamp mismatch", 401)
+		return nil, fail(FailInvalidTimestamp, "Authentication timestamp mismatch", http.StatusUnauthorized)
 	}
 
 	pinned := strings.TrimSpace(a.settings.GetString(ctx, "daemon.pinnedVersion", SupportedDaemonVersions.Pinned))
@@ -309,57 +498,57 @@ func (a *Authenticator) Authenticate(ctx context.Context, h *Headers) (*Context,
 		return nil, failure
 	}
 
-	now := a.now()
 	if challengeExpired(now, parsed.Timestamp) {
-		return nil, fail(FailChallengeExpired, "Challenge expired", 401)
+		return nil, fail(FailChallengeExpired, "Challenge expired", http.StatusUnauthorized)
+	}
+
+	if a.isIPNodeLocked(ctx, clientIP, h.NodeID, now) {
+		return nil, fail(FailUnauthorized, "Authentication failed", http.StatusUnauthorized)
 	}
 
 	node, err := a.q.GetNodeByID(ctx, h.NodeID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, fail(FailNodeNotFound, "Node not found", 404)
+			a.recordIPNodeFailure(ctx, clientIP, h.NodeID, now)
+			return nil, fail(FailUnauthorized, "Authentication failed", http.StatusUnauthorized)
 		}
 		a.log.Error("Daemon auth node lookup failed", "nodeId", h.NodeID, "error", err)
-		return nil, fail(FailNodeNotFound, "Node not found", 404)
+		return nil, fail(FailServiceUnavailable, "Authentication service unavailable", http.StatusServiceUnavailable)
 	}
 
 	security, err := a.q.GetNodeSecurityByNodeID(ctx, h.NodeID)
-	if err != nil || !security.IsRegistered || security.PublicKey == nil || *security.PublicKey == "" {
-		return nil, fail(FailNodeNotRegistered, "Node not registered", 403)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			a.recordIPNodeFailure(ctx, clientIP, h.NodeID, now)
+			return nil, fail(FailUnauthorized, "Authentication failed", http.StatusUnauthorized)
+		}
+		safeNodeID := strings.ReplaceAll(strings.ReplaceAll(h.NodeID, "\r", ""), "\n", "")
+		a.log.Error("Daemon auth security lookup failed", "nodeId", safeNodeID, "error", err)
+		return nil, fail(FailServiceUnavailable, "Authentication service unavailable", http.StatusServiceUnavailable)
 	}
+	if !security.IsRegistered || security.PublicKey == nil || *security.PublicKey == "" {
+		a.recordIPNodeFailure(ctx, clientIP, h.NodeID, now)
+		return nil, fail(FailUnauthorized, "Authentication failed", http.StatusUnauthorized)
+	}
+
+	if !verifySignature(h.Challenge, h.Signature, *security.PublicKey) {
+		a.recordIPNodeFailure(ctx, clientIP, h.NodeID, now)
+		return nil, fail(FailUnauthorized, "Authentication failed", http.StatusUnauthorized)
+	}
+
+	// Post-signature checks only run after cryptographic proof of node identity,
+	// preventing unauthenticated callers from probing node lock/rotation status.
 	if security.LockedUntil != nil && security.LockedUntil.After(now) {
 		a.events.OnNodeLocked(h.NodeID, "Node temporarily locked", *security.LockedUntil)
-		return nil, fail(FailNodeLocked, "Node temporarily locked", 403)
+		return nil, fail(FailNodeLocked, "Node temporarily locked", http.StatusForbidden)
 	}
 
 	enforceKeyRotation := a.settings.GetBool(ctx, "node.enforceKeyRotation", true)
 	if enforceKeyRotation && security.KeyRotationDue != nil && security.KeyRotationDue.Before(now) {
-		return nil, fail(FailKeyRotationOverdue, "Node key rotation overdue", 403)
-	}
-
-	if !verifySignature(h.Challenge, h.Signature, *security.PublicKey) {
-		maxFailures := a.settings.GetNumber(ctx, "node.maxAuthFailures", 5)
-		newFailures := security.AuthFailures + 1
-		if int(newFailures) >= maxFailures {
-			lockoutDuration := a.settings.GetNumber(ctx, "node.lockoutDuration", 900)
-			lockedUntil := now.Add(time.Duration(lockoutDuration) * time.Second)
-			if err := a.q.LockNodeSecurity(ctx, db.LockNodeSecurityParams{
-				NodeID:       h.NodeID,
-				AuthFailures: newFailures,
-				LockedUntil:  &lockedUntil,
-			}); err != nil {
-				a.log.Error("Failed to lock node after auth failures", "nodeId", h.NodeID, "error", err)
-			}
-			a.events.OnNodeLocked(h.NodeID, "Too many failed authentication attempts", lockedUntil)
-			return nil, fail(FailNodeLockedAfterFailures, "Too many failed attempts. Node locked.", 403)
+		allowGrace := opts.AllowOverdueKeyRotation && now.Sub(*security.KeyRotationDue) <= rotateKeyGraceWindow
+		if !allowGrace {
+			return nil, fail(FailKeyRotationOverdue, "Node key rotation overdue", http.StatusForbidden)
 		}
-		if err := a.q.UpdateNodeSecurityAuthFailures(ctx, db.UpdateNodeSecurityAuthFailuresParams{
-			NodeID:       h.NodeID,
-			AuthFailures: newFailures,
-		}); err != nil {
-			a.log.Error("Failed to record node auth failure", "nodeId", h.NodeID, "error", err)
-		}
-		return nil, fail(FailInvalidSignature, "Invalid signature", 401)
 	}
 
 	// Atomically claim the nonce after signature verification so concurrent
@@ -368,11 +557,13 @@ func (a *Authenticator) Authenticate(ctx context.Context, h *Headers) (*Context,
 	claimed, err := a.rdb.SetNX(ctx, nonceKey(node.ID, h.Challenge), now.UnixMilli(), nonceRetention).Result()
 	if err != nil {
 		a.log.Error("Daemon auth nonce claim failed", "nodeId", node.ID, "error", err)
-		return nil, fail(FailChallengeReused, "Authentication challenge already used", 401)
+		return nil, fail(FailServiceUnavailable, "Authentication service unavailable", http.StatusServiceUnavailable)
 	}
 	if !claimed {
-		return nil, fail(FailChallengeReused, "Authentication challenge already used", 401)
+		return nil, fail(FailChallengeReused, "Authentication challenge already used", http.StatusUnauthorized)
 	}
+
+	a.clearIPNodeFailures(ctx, clientIP, node.ID)
 
 	if err := a.q.ResetNodeSecurityAuth(ctx, db.ResetNodeSecurityAuthParams{
 		NodeID:     node.ID,

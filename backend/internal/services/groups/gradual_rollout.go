@@ -20,7 +20,21 @@ const (
 	defaultRolloutDrainStrategy   = "transfer"
 	defaultRolloutDrainTimeoutSec = 300
 	rolloutEvacuateInterval       = 15 * time.Second
+	surgeReadinessTimeoutGrace    = 30 * time.Second
 )
+
+func (s *Service) getServerReadiness(ctx context.Context, serverID string) (aero.ReadinessSnapshot, bool) {
+	if s == nil || serverID == "" {
+		return aero.ReadinessSnapshot{}, false
+	}
+	if s.readinessLookup != nil {
+		return s.readinessLookup(ctx, serverID)
+	}
+	if s.aero == nil {
+		return aero.ReadinessSnapshot{}, false
+	}
+	return s.aero.GetServerReadiness(ctx, serverID)
+}
 
 func effectiveRolloutDrainStrategy(rollout GroupTemplateRolloutActive) string {
 	switch strings.ToLower(strings.TrimSpace(rollout.DrainStrategy)) {
@@ -210,6 +224,61 @@ func (a *AutoScaler) completeGradualRollout(
 	})
 }
 
+func (a *AutoScaler) recordSurgeReadinessWait(serverID string, now time.Time) time.Duration {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.surgeReadinessWaitSince == nil {
+		a.surgeReadinessWaitSince = map[string]time.Time{}
+	}
+	if len(a.surgeReadinessWaitSince) > transitionalPruneThreshold {
+		for id, since := range a.surgeReadinessWaitSince {
+			if now.Sub(since) > transitionalStaleEntryAge {
+				delete(a.surgeReadinessWaitSince, id)
+			}
+		}
+	}
+	since, ok := a.surgeReadinessWaitSince[serverID]
+	if !ok {
+		a.surgeReadinessWaitSince[serverID] = now
+		return 0
+	}
+	return now.Sub(since)
+}
+
+func (a *AutoScaler) clearSurgeReadinessWait(serverID string) {
+	a.mu.Lock()
+	delete(a.surgeReadinessWaitSince, serverID)
+	a.mu.Unlock()
+}
+
+func (a *AutoScaler) failGradualRolloutSurge(
+	ctx context.Context,
+	group db.ListServerGroupsForScalerRow,
+	scaling ScalingConfig,
+	rollout GroupTemplateRolloutActive,
+	surgeSrv db.ListGroupServersForScalerRow,
+	freshCount, totalCount int,
+	failureDetail string,
+) {
+	a.clearSurgeReadinessWait(surgeSrv.ID)
+	if a.svc.servers != nil {
+		_ = a.svc.servers.Delete(ctx, surgeSrv.ID, true)
+	}
+	rollout.SurgeServerID = ""
+	rollout.ConsecutiveSurgeFailures++
+	_ = a.svc.updateActiveRolloutState(ctx, group.ID, rollout)
+
+	tripped, maxHeals, window := a.checkAndRecordHealAttempt(group.ID, scaling, a.now())
+	if rollout.ConsecutiveSurgeFailures >= maxConsecutiveCreateFailures || tripped {
+		a.openHealCircuit(ctx, group.ID, scaling, maxHeals, window, freshCount)
+		return
+	}
+	a.recordCapacityError(ctx, group.ID, scaling,
+		fmt.Sprintf("Gradual rollout replacement server %s %s (%d/%d consecutive failures)",
+			surgeSrv.Name, failureDetail, rollout.ConsecutiveSurgeFailures, maxConsecutiveCreateFailures),
+		freshCount, totalCount)
+}
+
 func (a *AutoScaler) checkGradualRolloutSurge(
 	ctx context.Context,
 	group db.ListServerGroupsForScalerRow,
@@ -222,17 +291,47 @@ func (a *AutoScaler) checkGradualRolloutSurge(
 	if surgeSrv == nil {
 		return false
 	}
-	live := livestatus.ComputeWithRuntime(surgeSrv.ID, surgeSrv.NodeID, string(surgeSrv.Status), runtimeMap.RuntimeFor(surgeSrv.NodeID))
-	if live == types.ServerStatus_SERVER_STATUS_RUNNING {
-		a.startDrainingStaleRolloutServer(ctx, group, scaling, rollout, stale[0], runtimeMap)
+
+	gateCfg := servers.ParseReadinessGateFromServerConfig(group.ServerConfig)
+	gateEnabled := gateCfg != nil && gateCfg.Enabled
+	readiness, hasReadiness := a.svc.getServerReadiness(ctx, surgeSrv.ID)
+
+	// Hard-fail immediately if Aero reports FAILED readiness, protecting running
+	// stale servers without waiting for the full boot timeout.
+	if hasReadiness && readiness.State == servers.ReadinessStateFailed {
+		detail := "failed readiness gate"
+		if readiness.Reason != "" {
+			detail = "failed readiness gate: " + readiness.Reason
+		}
+		a.failGradualRolloutSurge(ctx, group, scaling, rollout, *surgeSrv, len(fresh), len(stale)+len(fresh), detail)
 		return true
 	}
+
 	if surgeSrv.Status == db.ServerStatusCRASHED || surgeSrv.Status == db.ServerStatusERROR {
-		rollout.SurgeServerID = ""
-		_ = a.svc.updateActiveRolloutState(ctx, group.ID, rollout)
-		a.recordCapacityError(ctx, group.ID, scaling,
-			fmt.Sprintf("Gradual rollout replacement server %s entered %s", surgeSrv.Name, surgeSrv.Status),
-			len(fresh), len(stale)+len(fresh))
+		a.failGradualRolloutSurge(ctx, group, scaling, rollout, *surgeSrv, len(fresh), len(stale)+len(fresh),
+			fmt.Sprintf("entered %s", surgeSrv.Status))
+		return true
+	}
+
+	live := livestatus.ComputeWithRuntime(surgeSrv.ID, surgeSrv.NodeID, string(surgeSrv.Status), runtimeMap.RuntimeFor(surgeSrv.NodeID))
+	if live == types.ServerStatus_SERVER_STATUS_RUNNING {
+		waitingForReadiness := (gateEnabled && (!hasReadiness || readiness.State != servers.ReadinessStateReady)) ||
+			(!gateEnabled && hasReadiness && readiness.State == servers.ReadinessStatePending)
+		if waitingForReadiness {
+			timeout := time.Duration(gateCfg.EffectiveTimeoutSeconds())*time.Second + surgeReadinessTimeoutGrace
+			if elapsed := a.recordSurgeReadinessWait(surgeSrv.ID, a.now()); elapsed >= timeout {
+				a.failGradualRolloutSurge(ctx, group, scaling, rollout, *surgeSrv, len(fresh), len(stale)+len(fresh),
+					fmt.Sprintf("timed out waiting for readiness gate after %s", elapsed.Round(time.Second)))
+			}
+			return true
+		}
+
+		a.clearSurgeReadinessWait(surgeSrv.ID)
+		a.mu.Lock()
+		delete(a.consecutiveCreateFailures, group.ID)
+		a.mu.Unlock()
+		rollout.ConsecutiveSurgeFailures = 0
+		a.startDrainingStaleRolloutServer(ctx, group, scaling, rollout, stale[0], runtimeMap)
 		return true
 	}
 	// Surge replacement is still PROVISIONING / STARTING; wait for it to reach RUNNING.
@@ -250,10 +349,9 @@ func (a *AutoScaler) surgeGradualRolloutReplacement(
 	a.mu.Lock()
 	failures := a.consecutiveCreateFailures[group.ID]
 	a.mu.Unlock()
-	if failures >= maxConsecutiveCreateFailures {
-		a.recordCapacityError(ctx, group.ID, scaling,
-			"Gradual rollout paused: consecutive replacement creation failures exceeded limit",
-			0, staleCount)
+	if failures >= maxConsecutiveCreateFailures || rollout.ConsecutiveSurgeFailures >= maxConsecutiveCreateFailures {
+		maxHeals, window := effectiveHealCircuitConfig(scaling)
+		a.openHealCircuit(ctx, group.ID, scaling, maxHeals, window, 0)
 		return
 	}
 
@@ -285,10 +383,6 @@ func (a *AutoScaler) surgeGradualRolloutReplacement(
 		a.recordCreateFailure(ctx, group.ID, scaling, 0, staleCount, createErr)
 		return
 	}
-
-	a.mu.Lock()
-	a.consecutiveCreateFailures[group.ID] = 0
-	a.mu.Unlock()
 
 	rollout.SurgeServerID = created.ID
 	_ = a.svc.updateActiveRolloutState(ctx, group.ID, rollout)

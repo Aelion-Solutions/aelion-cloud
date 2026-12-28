@@ -172,6 +172,38 @@ func TestCoreQueriesRoundTrip(t *testing.T) {
 		t.Fatalf("get job: %+v err=%v", gotJob, err)
 	}
 
+	// Verify pgx/v5 custom enum-array encoding registered via AfterConnect + Migrate.
+	if _, err := q.ListAccessibleServerIDs(ctx, db.ListAccessibleServerIDsParams{
+		UserID: &user.ID,
+		Levels: []db.ServerAccessLevel{
+			db.ServerAccessLevelVIEWER,
+			db.ServerAccessLevelOPERATOR,
+			db.ServerAccessLevelOWNER,
+		},
+	}); err != nil {
+		t.Fatalf("list accessible server ids (server_access_level[]): %v", err)
+	}
+	if _, err := q.ListAccessibleGroupIDs(ctx, db.ListAccessibleGroupIDsParams{
+		UserID: user.ID,
+		Levels: []db.ServerAccessLevel{
+			db.ServerAccessLevelVIEWER,
+			db.ServerAccessLevelOPERATOR,
+			db.ServerAccessLevelOWNER,
+		},
+	}); err != nil {
+		t.Fatalf("list accessible group ids (server_access_level[]): %v", err)
+	}
+	jobCount, err := q.CountJobs(ctx, db.CountJobsParams{
+		Types:    []db.JobType{db.JobTypeSYSTEMCLEANUP},
+		Statuses: []db.JobStatus{db.JobStatusPENDING},
+	})
+	if err != nil {
+		t.Fatalf("count jobs (job_type[], job_status[]): %v", err)
+	}
+	if jobCount == 0 {
+		t.Fatalf("expected seeded cleanup job in filtered count")
+	}
+
 	if _, err := q.UpsertSetting(ctx, db.UpsertSettingParams{
 		ID: store.NewID(), Key: "branding.siteName", Value: "Test", Type: "string", Category: "branding",
 	}); err != nil {

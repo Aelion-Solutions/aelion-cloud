@@ -286,11 +286,6 @@ func writeZipFileBounded(f *zip.File, cleanRel string, st *zipExtractState) erro
 	return nil
 }
 
-// BuildExtractStagingName ports buildExtractStagingName.
-func BuildExtractStagingName() string {
-	return fmt.Sprintf(".extract-staging-%d", time.Now().UnixMilli())
-}
-
 type tempZipFile struct {
 	*os.File
 	path string
@@ -440,17 +435,4 @@ func compressTemplatePathsToFile(root, templateID string, paths []string) (strin
 		}
 	}
 	return name, &tempZipFile{File: tmp, path: tmpPath}, stat.Size(), nil
-}
-
-func compressTemplatePaths(root, templateID string, paths []string) (string, []byte, error) {
-	name, rc, _, err := compressTemplatePathsToFile(root, templateID, paths)
-	if err != nil {
-		return "", nil, err
-	}
-	defer func() { _ = rc.Close() }()
-	data, err := io.ReadAll(rc)
-	if err != nil {
-		return "", nil, err
-	}
-	return name, data, nil
 }

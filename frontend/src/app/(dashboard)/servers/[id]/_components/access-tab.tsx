@@ -6,6 +6,7 @@ import { useState } from 'react'
 import type { ApiResponse } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
+import { usePermission } from '@/hooks/use-permission'
 import { ActionButton, ConfirmModal, SelectField, Tag } from '@/ui'
 import { Trash2, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
@@ -50,10 +51,13 @@ export function AccessTab({
   isAutoscaledManaged = false,
 }: AccessTabProps) {
   const queryClient = useQueryClient()
+  const { checkPermission } = usePermission()
+  const canUpdateServer = checkPermission('servers.update')
+  const canReadUsers = checkPermission('users.read')
   const [selectedUserId, setSelectedUserId] = useState('')
   const [selectedLevel, setSelectedLevel] = useState<'viewer' | 'operator' | 'owner'>('viewer')
   const [removeUserId, setRemoveUserId] = useState<string | null>(null)
-  const readOnly = isAutoscaledManaged
+  const readOnly = isAutoscaledManaged || !canUpdateServer
 
   const { data: members = [], isLoading } = useQuery<ServerMemberRow[]>({
     queryKey: ['server-members', serverId],
@@ -82,7 +86,7 @@ export function AccessTab({
       const response = await api.get<ApiResponse<UserOption[]>>('/api/users')
       return response.data.data ?? []
     },
-    enabled: !readOnly,
+    enabled: !readOnly && canReadUsers,
   })
 
   const memberUserIds = new Set(members.map((m) => m.userId))

@@ -56,13 +56,6 @@ type GroupPublisher interface {
 	PublishGroupDeleted(groupID string)
 }
 
-// NopGroupPublisher satisfies GroupPublisher without doing any work.
-type NopGroupPublisher struct{}
-
-func (NopGroupPublisher) PublishGroupCreated(any)    {}
-func (NopGroupPublisher) PublishGroupUpdated(any)    {}
-func (NopGroupPublisher) PublishGroupDeleted(string) {}
-
 // NopPublisher satisfies Publisher without doing any work.
 type NopPublisher struct{}
 

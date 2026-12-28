@@ -228,6 +228,9 @@ func decryptSecret(encrypted, iv, authTag string, key []byte) (string, error) {
 	}
 
 	if authTag == "" {
+		if len(ivBytes) != cryptoutil.NonceSize256 {
+			return "", errors.New("invalid AEGIS-256 nonce length")
+		}
 		plain, err := cryptoutil.OpenAEGIS256(key, ivBytes, ct, nil)
 		if err != nil {
 			return "", err
@@ -235,6 +238,9 @@ func decryptSecret(encrypted, iv, authTag string, key []byte) (string, error) {
 		return string(plain), nil
 	}
 
+	if len(ivBytes) == 0 || len(ivBytes) > 64 {
+		return "", errors.New("invalid AES-GCM IV length")
+	}
 	tag, err := base64.StdEncoding.DecodeString(authTag)
 	if err != nil {
 		return "", err
@@ -440,62 +446,4 @@ func KeyFingerprint(publicKey string) string {
 		pairs = append(pairs, hexStr[i:i+2])
 	}
 	return strings.ToUpper(strings.Join(pairs, ":"))
-}
-
-// DecryptNodePrivateKey reverses EncryptNodePrivateKey. Accepts both the
-// current "v2:aegis256:nonce:sealed" format and the legacy 3-part
-// "iv:authTag:ciphertext" AES-256-GCM format (TS-compatible), so node keys
-// encrypted before this change keep decrypting.
-func DecryptNodePrivateKey(encrypted, masterSecret, nodeID string) (string, error) {
-	parts := strings.Split(encrypted, ":")
-	salt := []byte("aelion-node-" + nodeID)
-	key := pbkdf2.Key([]byte(masterSecret), salt, pbkdf2Iterations, keyLength, sha512.New)
-
-	switch len(parts) {
-	case 4:
-		if parts[0] != "v2" || parts[1] != "aegis256" {
-			return "", errors.New("invalid encrypted private key format")
-		}
-		nonce, err := base64.StdEncoding.DecodeString(parts[2])
-		if err != nil {
-			return "", err
-		}
-		sealed, err := base64.StdEncoding.DecodeString(parts[3])
-		if err != nil {
-			return "", err
-		}
-		plain, err := cryptoutil.OpenAEGIS256(key, nonce, sealed, nil)
-		if err != nil {
-			return "", err
-		}
-		return string(plain), nil
-	case 3:
-		iv, err := base64.StdEncoding.DecodeString(parts[0])
-		if err != nil {
-			return "", err
-		}
-		tag, err := base64.StdEncoding.DecodeString(parts[1])
-		if err != nil {
-			return "", err
-		}
-		ct, err := base64.StdEncoding.DecodeString(parts[2])
-		if err != nil {
-			return "", err
-		}
-		block, err := aes.NewCipher(key)
-		if err != nil {
-			return "", err
-		}
-		gcm, err := cipher.NewGCMWithNonceSize(block, len(iv))
-		if err != nil {
-			return "", err
-		}
-		plain, err := gcm.Open(nil, iv, append(ct, tag...), nil)
-		if err != nil {
-			return "", err
-		}
-		return string(plain), nil
-	default:
-		return "", errors.New("invalid encrypted private key format")
-	}
 }

@@ -196,12 +196,12 @@ func TestManager_RedisUnavailableFallbackAndLostLeaseEviction(t *testing.T) {
 	mgr := NewManagerWithBackend(redis, Options{InstanceID: "panel-fallback"})
 	defer func() { _ = mgr.ReleaseAll(context.Background()) }()
 
-	// Redis down -> graceful local fallback returns true without registering fake lease.
-	if !mgr.AcquireOrHold(context.Background(), LockReconciliation, 300*time.Millisecond) {
-		t.Fatal("expected graceful fallback when Redis SetNX fails")
+	// Redis down in multi-panel HA mode -> fail closed (return false) to prevent split-brain.
+	if mgr.AcquireOrHold(context.Background(), LockReconciliation, 300*time.Millisecond) {
+		t.Fatal("expected fail-closed (false) when Redis SetNX fails in HA mode")
 	}
 	if len(mgr.ActiveLocks()) != 0 {
-		t.Fatalf("fallback must not record active Redis lease, got %v", mgr.ActiveLocks())
+		t.Fatalf("failed acquire must not record active Redis lease, got %v", mgr.ActiveLocks())
 	}
 
 	// Redis recovers -> acquire succeeds, then simulated ownership loss evicts local lease.
@@ -310,4 +310,54 @@ func TestManager_EdgeCasesAndErrorPaths(t *testing.T) {
 	if err := m1.ReleaseAll(context.Background()); err == nil {
 		t.Fatal("expected ReleaseAll to return release error")
 	}
+}
+
+func TestManager_LeaseFencedContextCancelledOnLossAndError(t *testing.T) {
+	applog.InitTest()
+
+	t.Run("ownership_loss_cancels_child_context", func(t *testing.T) {
+		redis := newFakeRedis()
+		redis.forceLoseOn = 1
+		mgr := NewManagerWithBackend(redis, Options{InstanceID: "panel-fence-1"})
+		defer func() { _ = mgr.ReleaseAll(context.Background()) }()
+
+		leaseCtx, releaseLease, ok := mgr.AcquireOrHoldContext(context.Background(), LockAutoScaler, 300*time.Millisecond)
+		if !ok {
+			t.Fatal("expected initial acquire to succeed")
+		}
+		defer releaseLease()
+
+		select {
+		case <-leaseCtx.Done():
+			// Expected: renewal returned 0 and cancelled leaseCtx immediately.
+		case <-time.After(1500 * time.Millisecond):
+			t.Fatal("expected leaseCtx to cancel immediately on ownership loss")
+		}
+	})
+
+	t.Run("renewal_error_cancels_RunIfLeader_context", func(t *testing.T) {
+		redis := newFakeRedis()
+		mgr := NewManagerWithBackend(redis, Options{InstanceID: "panel-fence-2"})
+		defer func() { _ = mgr.ReleaseAll(context.Background()) }()
+
+		cancelled := make(chan struct{})
+		ran := mgr.RunIfLeader(context.Background(), LockBackupScheduler, 300*time.Millisecond, func(leaseCtx context.Context) {
+			redis.mu.Lock()
+			redis.evalErr = errors.New("redis failover")
+			redis.mu.Unlock()
+			select {
+			case <-leaseCtx.Done():
+				close(cancelled)
+			case <-time.After(1500 * time.Millisecond):
+			}
+		})
+		if !ran {
+			t.Fatal("expected RunIfLeader to execute")
+		}
+		select {
+		case <-cancelled:
+		default:
+			t.Fatal("expected RunIfLeader lease context to cancel on renewal error")
+		}
+	})
 }

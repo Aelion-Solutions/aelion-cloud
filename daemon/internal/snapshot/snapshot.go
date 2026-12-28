@@ -44,31 +44,34 @@ type Manager struct {
 	schedules        map[string]*time.Ticker
 	scheduleStop     map[string]chan struct{}
 	inProgress       map[string]struct{}
+	isServerRunning  func(serverID string) bool
 	onStarted        func(serverID, serverName string)
 	onCompleted      func(Info)
-	onFailed         func(serverID string, err error)
 	onRestoreStarted func(serverID, snapshotID string)
 	onRestoreDone    func(serverID, snapshotID string)
 	onRestoreFailed  func(serverID, snapshotID string, err error)
 	onDeleted        func(serverID, snapshotID string)
 }
 
+// SetServerRunningChecker configures a predicate used by RestoreSnapshot to
+// refuse swapping a server directory while its JVM process is running.
+func (m *Manager) SetServerRunningChecker(fn func(serverID string) bool) {
+	m.cbMu.Lock()
+	m.isServerRunning = fn
+	m.cbMu.Unlock()
+}
+
+func (m *Manager) checkServerRunning(serverID string) bool {
+	m.cbMu.RLock()
+	fn := m.isServerRunning
+	m.cbMu.RUnlock()
+	return fn != nil && fn(serverID)
+}
+
 var Default = &Manager{
 	schedules:    make(map[string]*time.Ticker),
 	scheduleStop: make(map[string]chan struct{}),
 	inProgress:   make(map[string]struct{}),
-}
-
-func (m *Manager) SetHandlers(
-	onStarted func(string, string),
-	onCompleted func(Info),
-	onFailed func(string, error),
-) {
-	m.cbMu.Lock()
-	m.onStarted = onStarted
-	m.onCompleted = onCompleted
-	m.onFailed = onFailed
-	m.cbMu.Unlock()
 }
 
 func (m *Manager) emitStarted(serverID, serverName string) {
@@ -86,15 +89,6 @@ func (m *Manager) emitCompleted(info Info) {
 	m.cbMu.RUnlock()
 	if fn != nil {
 		fn(info)
-	}
-}
-
-func (m *Manager) emitFailed(serverID string, err error) {
-	m.cbMu.RLock()
-	fn := m.onFailed
-	m.cbMu.RUnlock()
-	if fn != nil {
-		fn(serverID, err)
 	}
 }
 
@@ -132,32 +126,6 @@ func (m *Manager) emitDeleted(serverID, snapshotID string) {
 	if fn != nil {
 		fn(serverID, snapshotID)
 	}
-}
-
-func (m *Manager) StartAutoSnapshot(serverID, serverName string, interval time.Duration) {
-	m.StopAutoSnapshot(serverID)
-	stop := make(chan struct{})
-	ticker := time.NewTicker(interval)
-	m.mu.Lock()
-	m.schedules[serverID] = ticker
-	m.scheduleStop[serverID] = stop
-	m.mu.Unlock()
-
-	go func() {
-		for {
-			select {
-			case <-ticker.C:
-				log.Info("running automatic snapshot", "serverId", serverID)
-				if _, err := m.CreateSnapshot(serverID, serverName, &Options{Compress: boolPtr(true)}); err != nil {
-					log.Error("automatic snapshot failed", "serverId", serverID, "error", err)
-					m.emitFailed(serverID, err)
-				}
-			case <-stop:
-				return
-			}
-		}
-	}()
-	log.Info("automatic snapshot scheduled", "serverId", serverID, "interval", interval)
 }
 
 func (m *Manager) StopAutoSnapshot(serverID string) {
@@ -320,6 +288,60 @@ func isWorldDir(absDir string) bool {
 	return false
 }
 
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+func writeTarRegularFile(tw *tar.Writer, srcRoot *os.Root, childOSRel, relPath string) error {
+	f, err := srcRoot.Open(childOSRel)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	defer func() { _ = f.Close() }()
+
+	fst, err := f.Stat()
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if !fst.Mode().IsRegular() {
+		return nil
+	}
+
+	hdr, err := tar.FileInfoHeader(fst, "")
+	if err != nil {
+		return err
+	}
+	hdr.Name = relPath
+	expectedSize := fst.Size()
+	hdr.Size = expectedSize
+	if err := tw.WriteHeader(hdr); err != nil {
+		return err
+	}
+	written, copyErr := io.Copy(tw, io.LimitReader(f, expectedSize))
+	if copyErr != nil {
+		return copyErr
+	}
+	if written < expectedSize {
+		// File shrank concurrently on a live server; pad remaining bytes with
+		// zeros so the tar archive framing remains valid for subsequent entries.
+		log.Warn("snapshot file shrank during tar capture; padding remaining bytes",
+			"path", relPath, "expected", expectedSize, "read", written)
+		if _, padErr := io.CopyN(tw, zeroReader{}, expectedSize-written); padErr != nil {
+			return padErr
+		}
+	}
+	return nil
+}
+
 func addFilteredToTar(tw *tar.Writer, srcRoot *os.Root, absRoot, relDir string, ignore []string, excludeWorlds bool) error {
 	curAbs := absRoot
 	if relDir != "" {
@@ -327,6 +349,9 @@ func addFilteredToTar(tw *tar.Writer, srcRoot *os.Root, absRoot, relDir string, 
 	}
 	entries, err := os.ReadDir(curAbs)
 	if err != nil {
+		if relDir != "" && os.IsNotExist(err) {
+			return nil
+		}
 		return err
 	}
 	for _, entry := range entries {
@@ -343,6 +368,9 @@ func addFilteredToTar(tw *tar.Writer, srcRoot *os.Root, absRoot, relDir string, 
 		childOSRel := filepath.FromSlash(relPath)
 		st, err := srcRoot.Lstat(childOSRel)
 		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
 			return err
 		}
 		if st.Mode()&os.ModeSymlink != 0 {
@@ -365,41 +393,11 @@ func addFilteredToTar(tw *tar.Writer, srcRoot *os.Root, absRoot, relDir string, 
 			}
 			continue
 		}
-		hdr, err := tar.FileInfoHeader(st, "")
-		if err != nil {
+		if err := writeTarRegularFile(tw, srcRoot, childOSRel, relPath); err != nil {
 			return err
-		}
-		hdr.Name = relPath
-		if err := tw.WriteHeader(hdr); err != nil {
-			return err
-		}
-		f, err := srcRoot.Open(childOSRel)
-		if err != nil {
-			return err
-		}
-		_, copyErr := io.Copy(tw, f)
-		_ = f.Close()
-		if copyErr != nil {
-			return copyErr
 		}
 	}
 	return nil
-}
-
-func addToTar(tw *tar.Writer, root, _ string) error {
-	lstat, err := os.Lstat(root)
-	if err != nil {
-		return err
-	}
-	if lstat.Mode()&os.ModeSymlink != 0 {
-		return errSymlinkNotAllowed
-	}
-	srcRoot, err := os.OpenRoot(root)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = srcRoot.Close() }()
-	return addFilteredToTar(tw, srcRoot, root, "", nil, false)
 }
 
 func (m *Manager) copyDirectory(sourcePath, destPath string, opts *Options) (int64, error) {
@@ -441,6 +439,9 @@ func (m *Manager) copyDirectory(sourcePath, destPath string, opts *Options) (int
 			osRel := filepath.FromSlash(relPath)
 			st, err := srcRoot.Lstat(osRel)
 			if err != nil {
+				if os.IsNotExist(err) {
+					continue
+				}
 				return err
 			}
 			if st.Mode()&os.ModeSymlink != 0 {
@@ -454,11 +455,17 @@ func (m *Manager) copyDirectory(sourcePath, destPath string, opts *Options) (int
 					return err
 				}
 				if err := walk(srcPath, dstPath, relPath); err != nil {
+					if os.IsNotExist(err) {
+						continue
+					}
 					return err
 				}
 			} else {
 				written, err := copyFileFromRoot(srcRoot, osRel, dstPath)
 				if err != nil {
+					if os.IsNotExist(err) {
+						continue
+					}
 					return err
 				}
 				total += written
@@ -498,23 +505,6 @@ func copyFileFromRoot(srcRoot *os.Root, rel, dst string) (int64, error) {
 		return 0, closeErr
 	}
 	return n, nil
-}
-
-func copyFile(src, dst string) error {
-	linfo, err := os.Lstat(src)
-	if err != nil {
-		return err
-	}
-	if linfo.Mode()&os.ModeSymlink != 0 {
-		return errSymlinkNotAllowed
-	}
-	srcRoot, err := os.OpenRoot(filepath.Dir(src))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = srcRoot.Close() }()
-	_, err = copyFileFromRoot(srcRoot, filepath.Base(src), dst)
-	return err
 }
 
 func shouldExcludeWorlds(opts *Options) bool {
@@ -586,6 +576,9 @@ func findExactSnapshotEntry(files []os.DirEntry, snapshotID string) (os.DirEntry
 func (m *Manager) RestoreSnapshot(serverID, snapshotID string) error {
 	if err := paths.ValidateResourceID(serverID); err != nil {
 		return fmt.Errorf("invalid server id: %w", err)
+	}
+	if m.checkServerRunning(serverID) {
+		return errors.New("cannot restore snapshot while server is running; stop the server first")
 	}
 	m.mu.Lock()
 	if m.inProgress == nil {
@@ -724,7 +717,10 @@ func (m *Manager) ListSnapshots(serverID string) ([]Info, error) {
 			if isCompressed {
 				id = strings.TrimSuffix(name, ".tar.gz")
 			}
-			info, _ := entry.Info()
+			info, err := entry.Info()
+			if err != nil {
+				continue
+			}
 			ts := info.ModTime()
 			out = append(out, Info{
 				ID: id, ServerID: serverID, Timestamp: ts, Size: info.Size(),
@@ -782,6 +778,9 @@ func (m *Manager) GetSnapshotStats(serverID string) (count int, totalSize int64,
 
 func (m *Manager) rotateSnapshots(serverID string) error {
 	max := config.C.Backups.MaxBackups
+	if max <= 0 {
+		return nil
+	}
 	snapshots, err := m.ListSnapshots(serverID)
 	if err != nil {
 		return err

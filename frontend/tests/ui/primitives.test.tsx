@@ -8,7 +8,6 @@ import {
   Field,
   Keycap,
   ResourceSlider,
-  STATUS_GLYPHS,
   SelectField,
   Sightline,
   StatusMark,
@@ -17,6 +16,7 @@ import {
   TextAreaField,
   VantageIcon,
   VantageTooltip,
+  ViewModeToggle,
 } from '@/ui'
 import vantagePlugin from '../../eslint/vantage-rules.mjs'
 
@@ -249,8 +249,16 @@ describe('@/ui primitives', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Exceeds available node memory')
   })
 
-  it('renders StatusMark with distinct geometric glyphs across all 5 tones in inline and tag variants', () => {
+  it('renders StatusMark as pure semantic colored text across all 5 tones with zero dot or container box', () => {
     const tones = ['live', 'warn', 'fault', 'active', 'neutral'] as const
+    const expectedToneClass: Record<(typeof tones)[number], string> = {
+      live: 'text-[var(--ae-status-live)]',
+      warn: 'text-[var(--ae-status-warn)]',
+      fault: 'text-[var(--ae-status-fault)]',
+      active: 'text-[var(--ae-status-active)]',
+      neutral: 'text-[var(--ae-text-muted)]',
+    }
+
     render(
       <div>
         {tones.map((tone) => (
@@ -264,14 +272,36 @@ describe('@/ui primitives', () => {
     )
 
     for (const tone of tones) {
-      const inline = screen.getByText(`Inline ${tone}`).closest('[data-slot="status-mark"]')
-      const tag = screen.getByText(`Tag ${tone}`).closest('[data-slot="status-mark"]')
-      expect(inline).toHaveAttribute('data-glyph', STATUS_GLYPHS[tone])
-      expect(tag).toHaveAttribute('data-glyph', STATUS_GLYPHS[tone])
-      // Tag mode must use rectangular 6px radius — NEVER rounded-full pill badges
-      expect(tag?.className).toContain('rounded-[var(--ae-radius-sm)]')
-      expect(tag?.className).not.toContain('rounded-full')
+      const inline = screen.getByText(`Inline ${tone}`).closest('[data-slot="status-mark"]')!
+      const tag = screen.getByText(`Tag ${tone}`).closest('[data-slot="status-mark"]')!
+      expect(inline).toHaveAttribute('data-tone', tone)
+      expect(tag).toHaveAttribute('data-tone', tone)
+      expect(inline.className).toContain(expectedToneClass[tone])
+      expect(tag.className).toContain(expectedToneClass[tone])
+      // Pure colored text: zero SVG dots/glyphs, zero background box, zero border
+      expect(inline.querySelector('svg')).toBeNull()
+      expect(tag.querySelector('svg')).toBeNull()
+      expect(tag.className).not.toContain('bg-[')
+      expect(tag.className).not.toContain('border')
+      expect(tag.className).not.toContain('rounded-full')
     }
+  })
+
+  it('renders ViewModeToggle and switches between list and cards modes', () => {
+    const onChange = vi.fn()
+    const { rerender } = render(<ViewModeToggle value="list" onChange={onChange} />)
+
+    const listBtn = screen.getByRole('button', { name: 'List view' })
+    const cardsBtn = screen.getByRole('button', { name: 'Grid view' })
+    expect(listBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(cardsBtn).toHaveAttribute('aria-pressed', 'false')
+
+    fireEvent.click(cardsBtn)
+    expect(onChange).toHaveBeenCalledWith('cards')
+
+    rerender(<ViewModeToggle value="cards" onChange={onChange} />)
+    expect(screen.getByRole('button', { name: 'Grid view' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('renders Sightline, Keycap, Tag, Divider, VantageIcon, and VantageTooltip cleanly', () => {

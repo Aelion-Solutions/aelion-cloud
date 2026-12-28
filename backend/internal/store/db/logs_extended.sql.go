@@ -85,9 +85,9 @@ WHERE ($1::text IS NULL OR user_id = $1)
   )
   AND (
     $5::text IS NULL
-    OR username ILIKE '%' || $5 || '%'
-    OR resource ILIKE '%' || $5 || '%'
-    OR action ILIKE '%' || $5 || '%'
+    OR username ILIKE '%' || replace(replace(replace(left($5::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+    OR resource ILIKE '%' || replace(replace(replace(left($5::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+    OR action ILIKE '%' || replace(replace(replace(left($5::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
   )
   AND ($6::timestamptz IS NULL OR timestamp >= $6)
   AND ($7::timestamptz IS NULL OR timestamp <= $7)
@@ -156,8 +156,8 @@ WHERE (
   AND ($4::text IS NULL OR node_id = $4)
   AND (
     $5::text IS NULL
-    OR message ILIKE '%' || $5 || '%'
-    OR source::text ILIKE '%' || $5 || '%'
+    OR message ILIKE '%' || replace(replace(replace(left($5::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+    OR source::text ILIKE '%' || replace(replace(replace(left($5::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
   )
   AND ($6::timestamptz IS NULL OR timestamp >= $6)
   AND ($7::timestamptz IS NULL OR timestamp <= $7)
@@ -240,9 +240,9 @@ WHERE ($1::text IS NULL OR user_id = $1)
   )
   AND (
     $5::text IS NULL
-    OR username ILIKE '%' || $5 || '%'
-    OR resource ILIKE '%' || $5 || '%'
-    OR action ILIKE '%' || $5 || '%'
+    OR username ILIKE '%' || replace(replace(replace(left($5::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+    OR resource ILIKE '%' || replace(replace(replace(left($5::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+    OR action ILIKE '%' || replace(replace(replace(left($5::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
   )
   AND ($6::timestamptz IS NULL OR timestamp >= $6)
   AND ($7::timestamptz IS NULL OR timestamp <= $7)
@@ -325,8 +325,8 @@ WHERE (
   AND ($4::text IS NULL OR node_id = $4)
   AND (
     $5::text IS NULL
-    OR message ILIKE '%' || $5 || '%'
-    OR source::text ILIKE '%' || $5 || '%'
+    OR message ILIKE '%' || replace(replace(replace(left($5::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+    OR source::text ILIKE '%' || replace(replace(replace(left($5::text, 128), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
   )
   AND ($6::timestamptz IS NULL OR timestamp >= $6)
   AND ($7::timestamptz IS NULL OR timestamp <= $7)

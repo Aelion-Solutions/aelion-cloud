@@ -3,8 +3,12 @@ package updater
 import (
 	"bufio"
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"os/signal"
 	"runtime"
@@ -25,15 +29,16 @@ func RunCLI(binaryName string, args []string, currentVersion string, stdout, std
 
 	return pkgupdater.ExecuteCLI(ctx, args, pkgupdater.CLIRunConfig{
 		Parse: pkgupdater.CLIParseConfig{
-			UsageHeader:        fmt.Sprintf("\nUsage:\n  %s upgrade [flags]\n\nFlags:\n", binaryName),
-			CurrentVersion:     currentVersion,
-			DefaultServiceName: DefaultServiceName,
-			DefaultHealthURL:   defaultPanelHealthURL(),
-			HealthURLHelp:      "Health check URL to poll after restart",
-			CheckHelp:          "Check for available updates without modifying the binary",
-			DryRunHelp:         "Download and verify signature + checksum without replacing the binary",
-			NoRestartHelp:      "Replace binary without restarting the systemd service or running health checks",
-			Stderr:             stderr,
+			UsageHeader:                fmt.Sprintf("\nUsage:\n  %s upgrade [flags]\n\nFlags:\n", binaryName),
+			CurrentVersion:             currentVersion,
+			DefaultServiceName:         DefaultServiceName,
+			DefaultHealthURL:           defaultPanelHealthURL(),
+			DefaultHealthTLSServerName: defaultPanelHealthTLSServerName(),
+			HealthURLHelp:              "Health check URL to poll after restart",
+			CheckHelp:                  "Check for available updates without modifying the binary",
+			DryRunHelp:                 "Download and verify signature + checksum without replacing the binary",
+			NoRestartHelp:              "Replace binary without restarting the systemd service or running health checks",
+			Stderr:                     stderr,
 		},
 		Subject:     binaryName,
 		RestartHint: "Restart the service manually to activate.",
@@ -55,6 +60,83 @@ func RunCLI(binaryName string, args []string, currentVersion string, stdout, std
 
 func defaultPanelHealthURL() string {
 	return defaultPanelHealthURLFrom(defaultPanelEnvFile)
+}
+
+func defaultPanelHealthTLSServerName() string {
+	return defaultPanelHealthTLSServerNameFrom(defaultPanelEnvFile)
+}
+
+func defaultPanelHealthTLSServerNameFrom(envFile string) string {
+	fileEnv := parseEnvFile(envFile)
+	tlsCert := pkgupdater.FirstNonEmpty(
+		os.Getenv("TLS_CERT"),
+		os.Getenv("HTTPS_CERT"),
+		fileEnv["TLS_CERT"],
+		fileEnv["HTTPS_CERT"],
+	)
+	if tlsCert == "" {
+		return ""
+	}
+	for _, key := range []string{"AELION_PUBLIC_URL", "PANEL_URL", "PUBLIC_URL", "API_URL", "BACKEND_URL"} {
+		if host := extractTLSServerNameFromURL(pkgupdater.FirstNonEmpty(os.Getenv(key), fileEnv[key])); host != "" {
+			return host
+		}
+	}
+	return extractTLSServerNameFromCert(tlsCert)
+}
+
+func extractTLSServerNameFromURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if !strings.Contains(trimmed, "://") {
+		trimmed = "https://" + trimmed
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return ""
+	}
+	return validTLSDNSHost(u.Hostname())
+}
+
+func extractTLSServerNameFromCert(certPath string) string {
+	data, err := os.ReadFile(strings.TrimSpace(certPath))
+	if err != nil {
+		return ""
+	}
+	for len(data) > 0 {
+		var block *pem.Block
+		block, data = pem.Decode(data)
+		if block == nil {
+			break
+		}
+		if block.Type != "CERTIFICATE" {
+			continue
+		}
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			continue
+		}
+		for _, name := range cert.DNSNames {
+			if host := validTLSDNSHost(name); host != "" {
+				return host
+			}
+		}
+		if host := validTLSDNSHost(cert.Subject.CommonName); host != "" {
+			return host
+		}
+		return ""
+	}
+	return ""
+}
+
+func validTLSDNSHost(raw string) string {
+	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), ".")
+	if h == "" || h == "localhost" || strings.Contains(h, "*") || net.ParseIP(h) != nil {
+		return ""
+	}
+	return h
 }
 
 func defaultPanelHealthURLFrom(envFile string) string {

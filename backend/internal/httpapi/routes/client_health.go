@@ -21,7 +21,7 @@ func (d *Deps) RegisterClientHealth(r chi.Router) {
 	r.Route("/client-health", func(r chi.Router) {
 		r.Use(d.Auth.Authenticate)
 
-		r.With(d.Auth.Authenticate, d.RateLimit.ClientHealthIngest()).Post("/event", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.RateLimit.ClientHealthIngest()).Post("/event", func(w http.ResponseWriter, r *http.Request) {
 			var body clienthealth.EventInput
 			if !decodeJSON(w, r, &body) {
 				return
@@ -39,20 +39,25 @@ func (d *Deps) RegisterClientHealth(r chi.Router) {
 			respond.Created(w, nil)
 		})
 
-		r.With(d.Auth.Authenticate, d.RateLimit.ClientHealthIngest()).Post("/batch", func(w http.ResponseWriter, r *http.Request) {
+		r.With(d.RateLimit.ClientHealthIngest()).Post("/batch", func(w http.ResponseWriter, r *http.Request) {
 			var body struct {
 				Events []clienthealth.EventInput `json:"events"`
 			}
-			if !decodeJSON(w, r, &body) || len(body.Events) == 0 {
-				if len(body.Events) == 0 {
-					validationFailed(w)
-				}
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			if len(body.Events) == 0 || len(body.Events) > 50 {
+				validationFailed(w)
 				return
 			}
 			p := principal(r)
 			meta := clienthealth.MetaFromRequest(r.UserAgent(), p.UserID, r.RemoteAddr)
 			for _, ev := range body.Events {
 				if err := svc.RecordEvent(r.Context(), ev, meta); err != nil {
+					if err.Code == "VALIDATION_ERROR" {
+						validationFailed(w, expressFieldErrors(expressField("eventType", ev.EventType)))
+						return
+					}
 					respond.Error(w, http.StatusInternalServerError, err.Code, err.Message)
 					return
 				}

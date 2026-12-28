@@ -165,18 +165,3 @@ function renderColumnType(col) {
   }
   return col.pgType;
 }
-
-/**
- * Normalize SQL for comparison (collapse whitespace, trim lines).
- * @param {string} sql
- */
-export function normalizeSql(sql) {
-  return sql
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((line) => line.trimEnd())
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .concat("\n");
-}

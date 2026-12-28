@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -16,9 +17,10 @@ import (
 )
 
 const (
-	maxReadSize  = 5 * 1024 * 1024   // editor ReadFile
-	maxChunkSize = 1 * 1024 * 1024   // transfer ReadChunk
-	maxFileSize  = 512 * 1024 * 1024 // WriteChunk total
+	maxReadSize    = 5 * 1024 * 1024   // editor ReadFile
+	maxChunkSize   = 1 * 1024 * 1024   // transfer ReadChunk
+	maxFileSize    = 512 * 1024 * 1024 // WriteChunk / CopyFile total
+	maxCopyEntries = 10000             // CopyFile recursive entry cap
 )
 
 var (
@@ -403,10 +405,6 @@ func containsProtectedDescendant(dirPath, relPrefix string) bool {
 	return false
 }
 
-func (m *Manager) Read(serverID, relativePath string) (*Content, error) {
-	return m.ReadFile(serverID, relativePath)
-}
-
 func (m *Manager) ReadFile(serverID, relativePath string) (*Content, error) {
 	validated, info, err := m.resolveStat(serverID, relativePath)
 	if err != nil {
@@ -440,10 +438,6 @@ func (m *Manager) ReadFile(serverID, relativePath string) (*Content, error) {
 		return &Content{Path: relativePath, Content: string(data), Encoding: "utf-8"}, nil
 	}
 	return &Content{Path: relativePath, Content: base64.StdEncoding.EncodeToString(data), Encoding: "base64"}, nil
-}
-
-func (m *Manager) Write(serverID, relativePath, content, encoding string) error {
-	return m.WriteFile(serverID, relativePath, content, encoding)
 }
 
 func (m *Manager) WriteFile(serverID, relativePath, content, encoding string) error {
@@ -483,6 +477,9 @@ func (m *Manager) WriteFile(serverID, relativePath, content, encoding string) er
 	}
 	if linfo, lerr := root.Lstat(rel); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
 		return errSymlinkNotAllowed
+	}
+	if IsServerPropertiesPath(filepath.ToSlash(rel)) && IsProxyManagedServerRoot(root) && PropertiesRequestsOnlineModeTrue(data) {
+		return ErrOnlineModeBlocked
 	}
 	f, err := root.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fsperm.File)
 	if err != nil {
@@ -534,6 +531,9 @@ func (m *Manager) WriteChunk(serverID, relativePath string, offset int64, data [
 	}
 	if linfo, lerr := root.Lstat(rel); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
 		return errSymlinkNotAllowed
+	}
+	if IsServerPropertiesPath(filepath.ToSlash(rel)) && IsProxyManagedServerRoot(root) && PropertiesRequestsOnlineModeTrue(data) {
+		return ErrOnlineModeBlocked
 	}
 	var f *os.File
 	if offset == 0 {
@@ -809,10 +809,6 @@ func (m *Manager) MoveFile(serverID, sourcePath, destPath string) error {
 	return nil
 }
 
-func (m *Manager) Copy(serverID, source, dest string) error {
-	return m.CopyFile(serverID, source, dest)
-}
-
 func (m *Manager) CopyFile(serverID, sourcePath, destPath string) error {
 	if isRootRelativePath(sourcePath) || isRootRelativePath(destPath) {
 		return errInvalidServerRootPath
@@ -821,52 +817,116 @@ func (m *Manager) CopyFile(serverID, sourcePath, destPath string) error {
 	if err != nil {
 		return err
 	}
-	linfo, err := os.Lstat(fullSource)
+	root, realBase, err := m.openServerRoot(serverID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+
+	relSrc, err := filepath.Rel(realBase, fullSource)
+	if err != nil || relSrc == "." || relSrc == ".." || strings.HasPrefix(relSrc, ".."+string(os.PathSeparator)) {
+		return errors.New("access denied: path outside server directory")
+	}
+	relDst, err := filepath.Rel(realBase, fullDest)
+	if err != nil || relDst == "." || relDst == ".." || strings.HasPrefix(relDst, ".."+string(os.PathSeparator)) {
+		return errors.New("access denied: path outside server directory")
+	}
+
+	linfo, err := root.Lstat(relSrc)
 	if err != nil {
 		return err
 	}
 	if linfo.Mode()&os.ModeSymlink != 0 {
 		return errSymlinkNotAllowed
+	}
+	if err := rejectSymlinkComponentsInRoot(root, relDst); err != nil {
+		return err
 	}
 	if linfo.IsDir() {
-		return copyDirFiltered(fullSource, fullDest, sourcePath, true)
+		if isSameOrDescendantPath(fullSource, fullDest) {
+			return errors.New("cannot copy directory into itself")
+		}
+		var entries int
+		var totalBytes int64
+		return copyDirInServerRoot(root, relSrc, relDst, sourcePath, true, &entries, &totalBytes)
 	}
-	return copyFile(fullSource, fullDest)
+	var totalBytes int64
+	return copyFileInServerRoot(root, relSrc, relDst, &totalBytes)
 }
 
-func copyDir(src, dst string) error {
-	return copyDirFiltered(src, dst, "", false)
+func rejectSymlinkComponentsInRoot(root *os.Root, rel string) error {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	cur := ""
+	for _, p := range parts {
+		if p == "" || p == "." {
+			continue
+		}
+		if cur == "" {
+			cur = p
+		} else {
+			cur = filepath.Join(cur, p)
+		}
+		st, err := root.Lstat(cur)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if st.Mode()&os.ModeSymlink != 0 {
+			return errSymlinkNotAllowed
+		}
+	}
+	return nil
 }
 
-func copyDirFiltered(src, dst, relPrefix string, skipProtected bool) error {
-	linfo, err := os.Lstat(src)
+func isSameOrDescendantPath(src, dst string) bool {
+	absSrc, err1 := filepath.Abs(src)
+	absDst, err2 := filepath.Abs(dst)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	if realSrc, err := filepath.EvalSymlinks(absSrc); err == nil {
+		absSrc = realSrc
+	}
+	if realDst, err := filepath.EvalSymlinks(absDst); err == nil {
+		absDst = realDst
+	}
+	if runtime.GOOS == "windows" {
+		absSrc = strings.ToLower(absSrc)
+		absDst = strings.ToLower(absDst)
+	}
+	return pathWithin(absSrc, absDst)
+}
+
+func copyDirInServerRoot(root *os.Root, srcRel, dstRel, relPrefix string, skipProtected bool, entryCount *int, totalBytes *int64) error {
+	st, err := root.Lstat(srcRel)
 	if err != nil {
 		return err
 	}
-	if linfo.Mode()&os.ModeSymlink != 0 {
+	if st.Mode()&os.ModeSymlink != 0 {
 		return errSymlinkNotAllowed
 	}
-	srcRoot, err := os.OpenRoot(src)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = srcRoot.Close() }()
-
-	if err := fsperm.MkdirAll(dst); err != nil {
+	if err := mkdirAllInServerRoot(root, dstRel); err != nil {
 		return err
 	}
 
 	var walk func(curRel string) error
 	walk = func(curRel string) error {
-		curSrc := src
-		curDst := dst
+		curSrc := srcRel
+		curDst := dstRel
 		if curRel != "" {
-			curSrc = filepath.Join(src, curRel)
-			curDst = filepath.Join(dst, curRel)
+			curSrc = filepath.Join(srcRel, curRel)
+			curDst = filepath.Join(dstRel, curRel)
 		}
-		entries, err := os.ReadDir(curSrc)
+		dirFile, err := root.Open(curSrc)
 		if err != nil {
 			return err
+		}
+		entries, readErr := dirFile.ReadDir(-1)
+		_ = dirFile.Close()
+		if readErr != nil {
+			return readErr
 		}
 		for _, e := range entries {
 			if e.Type()&os.ModeSymlink != 0 {
@@ -880,21 +940,28 @@ func copyDirFiltered(src, dst, relPrefix string, skipProtected bool) error {
 			if skipProtected && IsProtectedInternalPath(logicalRel) {
 				continue
 			}
-			if _, statErr := srcRoot.Lstat(entryRel); statErr != nil {
+			*entryCount++
+			if *entryCount > maxCopyEntries {
+				return errors.New("copy exceeds maximum entry limit")
+			}
+			childSrc := filepath.Join(curSrc, e.Name())
+			childDst := filepath.Join(curDst, e.Name())
+			childSt, statErr := root.Lstat(childSrc)
+			if statErr != nil {
 				return statErr
-			} else if st, _ := srcRoot.Lstat(entryRel); st.Mode()&os.ModeSymlink != 0 {
+			}
+			if childSt.Mode()&os.ModeSymlink != 0 {
 				return errSymlinkNotAllowed
 			}
-			dstPath := filepath.Join(curDst, e.Name())
-			if e.IsDir() {
-				if err := fsperm.MkdirAll(dstPath); err != nil {
+			if childSt.IsDir() {
+				if err := mkdirAllInServerRoot(root, childDst); err != nil {
 					return err
 				}
 				if err := walk(entryRel); err != nil {
 					return err
 				}
 			} else {
-				if err := copyFileFromRoot(srcRoot, entryRel, dstPath); err != nil {
+				if err := copyFileInServerRoot(root, childSrc, childDst, totalBytes); err != nil {
 					return err
 				}
 			}
@@ -904,53 +971,110 @@ func copyDirFiltered(src, dst, relPrefix string, skipProtected bool) error {
 	return walk("")
 }
 
-func copyFileFromRoot(srcRoot *os.Root, rel, dst string) error {
-	st, err := srcRoot.Lstat(rel)
+func copyFileInServerRoot(root *os.Root, srcRel, dstRel string, totalBytes *int64) error {
+	st, err := root.Lstat(srcRel)
 	if err != nil {
 		return err
 	}
 	if st.Mode()&os.ModeSymlink != 0 {
 		return errSymlinkNotAllowed
 	}
-	in, err := srcRoot.Open(rel)
+	if st.Size() > maxFileSize {
+		return errors.New("file too large")
+	}
+	if parent := filepath.Dir(dstRel); parent != "." && parent != "" {
+		if err := mkdirAllInServerRoot(root, parent); err != nil {
+			return err
+		}
+	}
+	if dstSt, dstErr := root.Lstat(dstRel); dstErr == nil {
+		if dstSt.Mode()&os.ModeSymlink != 0 {
+			return errSymlinkNotAllowed
+		}
+	} else if !os.IsNotExist(dstErr) {
+		return dstErr
+	}
+	in, err := root.Open(srcRel)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
 
-	if err := fsperm.MkdirAll(filepath.Dir(dst)); err != nil {
-		return err
+	remaining := maxFileSize - *totalBytes
+	if remaining < 0 {
+		return errors.New("copy exceeds maximum size limit")
 	}
-	out, err := fsperm.CreateFile(dst)
+	out, err := root.OpenFile(dstRel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fsperm.File)
 	if err != nil {
 		return err
 	}
-	_, copyErr := io.Copy(out, in)
+	written, copyErr := io.Copy(out, io.LimitReader(in, remaining+1))
 	closeErr := out.Close()
 	if copyErr != nil {
+		_ = root.Remove(dstRel)
 		return copyErr
+	}
+	if written > remaining {
+		_ = root.Remove(dstRel)
+		return errors.New("file too large")
 	}
 	if closeErr != nil {
 		return closeErr
 	}
-	log.Info("file copied", "from", rel, "to", dst)
+	*totalBytes += written
+	_ = root.Chmod(dstRel, fsperm.File)
+	log.Info("file copied", "from", srcRel, "to", dstRel)
 	return nil
 }
 
-func copyFile(src, dst string) error {
-	linfo, err := os.Lstat(src)
+func copyFileBetweenRoots(srcRoot *os.Root, srcRel string, dstRoot *os.Root, dstRel string) error {
+	st, err := srcRoot.Lstat(srcRel)
 	if err != nil {
 		return err
 	}
-	if linfo.Mode()&os.ModeSymlink != 0 {
+	if st.Mode()&os.ModeSymlink != 0 {
 		return errSymlinkNotAllowed
 	}
-	srcRoot, err := os.OpenRoot(filepath.Dir(src))
+	if st.Size() > maxFileSize {
+		return errors.New("file too large")
+	}
+	if parent := filepath.Dir(dstRel); parent != "." && parent != "" {
+		if err := mkdirAllInServerRoot(dstRoot, parent); err != nil {
+			return err
+		}
+	}
+	if dstSt, dstErr := dstRoot.Lstat(dstRel); dstErr == nil {
+		if dstSt.Mode()&os.ModeSymlink != 0 {
+			return errSymlinkNotAllowed
+		}
+	} else if !os.IsNotExist(dstErr) {
+		return dstErr
+	}
+	in, err := srcRoot.Open(srcRel)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = srcRoot.Close() }()
-	return copyFileFromRoot(srcRoot, filepath.Base(src), dst)
+	defer func() { _ = in.Close() }()
+
+	out, err := dstRoot.OpenFile(dstRel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fsperm.File)
+	if err != nil {
+		return err
+	}
+	written, copyErr := io.Copy(out, io.LimitReader(in, maxFileSize+1))
+	closeErr := out.Close()
+	if copyErr != nil {
+		_ = dstRoot.Remove(dstRel)
+		return copyErr
+	}
+	if written > maxFileSize {
+		_ = dstRoot.Remove(dstRel)
+		return errors.New("file too large")
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	_ = dstRoot.Chmod(dstRel, fsperm.File)
+	return nil
 }
 
 func isTextFile(filename string) bool {

@@ -67,6 +67,9 @@ import (
 	"connectrpc.com/connect"
 )
 
+// maxRPCReadBytes bounds ConnectRPC request payload buffering pre-auth (CLD-P0-02).
+const maxRPCReadBytes = 4 << 20
+
 // Options tunes filesystem paths and startup sequencing during module registration.
 type Options struct {
 	DataDir              string
@@ -107,6 +110,8 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	limiter := ratelimit.NewWithOptions(rdb, ratelimit.Options{
 		TrustProxy:     cfg.Server.TrustProxy,
 		TrustedProxies: cfg.Server.TrustedProxies,
+		APIWindowMS:    cfg.RateLimit.WindowMs,
+		APIMaxRequests: cfg.RateLimit.MaxRequests,
 	})
 
 	dataDir := opts.DataDir
@@ -139,6 +144,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	registry := sessionregistry.New()
 	hbCache := heartbeats.NewCache()
 	nodeManager := nodes.NewManager(registry, st.Queries, events.Nop{}, 0)
+	nodeManager.SetPool(st.Pool)
 	publisher.SetNodeManager(nodeManager)
 
 	consoleSvc := console.New(st.Queries)
@@ -157,6 +163,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	nodeManager.SetEvents(eventsImpl)
 
 	offsiteUploader := &servers.S3OffsiteUploader{Log: applog.With("backups")}
+	offsiteUploader.SetSecrets(secretsMgr)
 
 	nodesSvc := nodes.NewService(st, nodeManager, settingsSvc, secretsMgr, cfg, eventsImpl, auditLog)
 
@@ -195,7 +202,6 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	backupSvc := &backups.PanelService{
 		Q: st.Queries, Settings: settingsSvc, Roles: rolesSvc,
 	}
-	templateApplier := templatessvc.Applier{Dispatcher: nil}
 	eventsImpl.SetTemplateSyncHandler(templatesSvc)
 	eventsImpl.SetTemplateReconciler(templatesSvc)
 	eventsImpl.SetPluginInstaller(pluginInstallerAdapter{pluginsSvc})
@@ -246,10 +252,13 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	}
 	dispatcher := jobs.NewDispatcher(st, riverClient)
 	dispatcher.SetPublisher(publisher)
-	templateApplier.Dispatcher = dispatcher
 	groupsSvc.SetJobs(dispatcher)
 
 	haLeader := ha.NewManager(rdb)
+	eventsImpl.SetLeader(haLeader)
+	groupLifecycle.SetLeader(haLeader)
+	provisioningRecovery.SetLeader(haLeader)
+	nodesSvc.SetLeader(haLeader)
 
 	backupScheduler := loops.NewBackupScheduler(st.Queries, nodeManager, offsiteUploader)
 	backupScheduler.SetAlertEmitter(notificationsSvc)
@@ -260,6 +269,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	groupScalerLoop.SetLeader(haLeader)
 	eventsImpl.SetGroupHooks(groupScalerLoop.Scaler(), groupLifecycle, offlinePurgerAdapter{groupsSvc, groupLifecycle})
 	trackingRecovery := loops.NewTrackingRecovery(st.Queries, 0)
+	trackingRecovery.SetLeader(haLeader)
 	consolePruner := loops.NewConsoleLogPruner(consoleSvc, 0, 0)
 	consolePruner.SetLeader(haLeader)
 	consolePruner.SetRefreshTokenPruner(st.Queries, 0)
@@ -294,7 +304,11 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	panelSvc := panelservice.New(st.Queries, rolesSvc, serversAccess, consoleSvc, statsCache, nodeManager, bus, consoleCmdLimiter, auditLog)
 	strictAuth := cfg.Server.Env != config.EnvTest && cfg.Server.Env != ""
 	panelJWTInterceptor := panelservice.NewJWTAuthInterceptor(cfg.JWT.Secret).WithAuthBackend(st.Queries, rdb, strictAuth)
-	panelPath, panelHandler := cloudv2connect.NewPanelServiceHandler(panelSvc, connect.WithInterceptors(panelJWTInterceptor))
+	panelPath, panelHandler := cloudv2connect.NewPanelServiceHandler(
+		panelSvc,
+		connect.WithInterceptors(panelJWTInterceptor),
+		connect.WithReadMaxBytes(maxRPCReadBytes),
+	)
 
 	if err := st.Queries.EnsureSetupState(ctx); err != nil {
 		return nil, fmt.Errorf("ensure setup state: %w", err)
@@ -378,9 +392,12 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	daemonAuthenticator := daemonauth.New(st, rdb, settingsSvc, eventsImpl)
 
 	deps.APIRoutes = append(deps.APIRoutes, func(r chi.Router) {
-		// Health probes and signed daemon template downloads bypass the user API rate limiter.
+		// Health probes, signed daemon template downloads, and Aero plugin
+		// endpoints bypass the shared user API rate limiter (daemon and Aero
+		// routes apply their own scoped limiters).
 		routeDeps.RegisterHealth(r)
 		routeDeps.RegisterDaemonTemplates(r, daemonAuthenticator)
+		routeDeps.RegisterAeroV1(r)
 
 		r.Group(func(r chi.Router) {
 			if cfg.RateLimit.Enabled {
@@ -409,7 +426,6 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 			routeDeps.RegisterSchedules(r)
 			routeDeps.RegisterSoftwareVersions(r)
 			routeDeps.RegisterClientHealth(r)
-			routeDeps.RegisterAeroV1(r)
 		})
 	})
 
@@ -460,7 +476,11 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	interceptor := daemonauth.NewInterceptor(daemonAuthenticator)
 	daemonHandler := daemonservice.New(registry, nodeManager, hbCache, eventsImpl, st, secretsMgr, settingsSvc)
 	daemonHandler.SetSftpLogins(sftpSvc)
-	daemonPath, daemonRPC := cloudv2connect.NewDaemonServiceHandler(daemonHandler, connect.WithInterceptors(interceptor))
+	daemonPath, daemonRPC := cloudv2connect.NewDaemonServiceHandler(
+		daemonHandler,
+		connect.WithInterceptors(interceptor),
+		connect.WithReadMaxBytes(maxRPCReadBytes),
+	)
 
 	rpcMux := http.NewServeMux()
 	rpcMux.Handle(panelPath, panelHandler)

@@ -53,6 +53,8 @@ func (h *Handler) authenticateRequest(r *http.Request) (*auth.Principal, int, st
 			return nil, http.StatusUnauthorized, "User account is inactive"
 		case errors.Is(err, auth.ErrTokenRevoked):
 			return nil, http.StatusUnauthorized, "Access token has been revoked"
+		case errors.Is(err, auth.ErrRevocationCheckFailed):
+			return nil, http.StatusServiceUnavailable, "Authentication service temporarily unavailable"
 		default:
 			return nil, http.StatusInternalServerError, "Authentication failed"
 		}
@@ -87,6 +89,10 @@ func (h *Handler) hasPermission(ctx context.Context, p *auth.Principal, required
 			if !userRow.IsActive {
 				return false, nil
 			}
+			// Always clear stale JWT role claims once the DB row is loaded,
+			// even when role_id is NULL (role cleared/removed).
+			liveRoleID = ""
+			liveRoleSlug = ""
 			if userRow.RoleID != nil && *userRow.RoleID != "" {
 				liveRoleID = *userRow.RoleID
 			}
@@ -94,7 +100,11 @@ func (h *Handler) hasPermission(ctx context.Context, p *auth.Principal, required
 				liveRoleSlug = *userRow.RoleSlug
 			}
 			dbUserPerms = common.StringsFromJSON(userRow.Permissions)
-		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		} else if errors.Is(err, pgx.ErrNoRows) {
+			if h.deps.StrictAuth {
+				return false, nil
+			}
+		} else if err != nil {
 			return false, err
 		}
 	}

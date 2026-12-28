@@ -7,8 +7,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
@@ -330,6 +332,7 @@ func (s *Service) SetEntryPoint(ctx context.Context, id string, entryPoint *stri
 	if err != nil {
 		return Data{}, common.Err("Failed to update entry point", "UPDATE_ERROR")
 	}
+	_ = s.q.MarkSyncedTemplateNodeSyncOutdated(ctx, id)
 	return mapTemplate(updated, nil), nil
 }
 
@@ -354,16 +357,46 @@ func (s *Service) Delete(ctx context.Context, id string) *common.ServiceError {
 	if servers > 0 {
 		return common.Err("Template is used by servers", "TEMPLATE_IN_USE")
 	}
+	// Also check standalone servers referencing this template before touching
+	// disk or daemon caches (CountServersUsingTemplate only counts GROUP servers).
+	if allServers, listErr := s.q.ListServers(ctx, db.ListServersParams{}); listErr == nil {
+		for _, srv := range allServers {
+			if srv.TemplateID != nil && *srv.TemplateID == id {
+				return common.Err("Template is used by servers", "TEMPLATE_IN_USE")
+			}
+		}
+	}
 
 	syncRows, _ := s.q.ListTemplateNodeSyncByTemplateID(ctx, id)
-	for _, row := range syncRows {
-		nodeID := row.NodeID
-		s.nodes.RequestNodeControl(ctx, nodeID, controls.DeleteTemplate(id), 0, true)
-	}
-	_ = s.q.DeleteTemplateNodeSyncByTemplateID(ctx, id)
-	_ = os.RemoveAll(filepath.Join(StorageDir, id))
+
+	// Delete the DB row first (enforcing ON DELETE RESTRICT FKs) before
+	// destroying disk files or daemon caches.
 	if err := s.q.DeleteTemplate(ctx, id); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return common.Err("Template is used by servers or groups", "TEMPLATE_IN_USE")
+		}
 		return common.Err("Failed to delete template", "DELETE_ERROR")
+	}
+
+	if IsPathSafe(id, "") {
+		if storageAbs, absErr := filepath.Abs(StorageDir); absErr == nil {
+			cleanDir := filepath.Clean(filepath.Join(storageAbs, filepath.Base(id)))
+			if strings.HasPrefix(cleanDir, storageAbs+string(filepath.Separator)) {
+				mu := lockTemplate(id)
+				mu.Lock()
+				_ = os.RemoveAll(cleanDir)
+				mu.Unlock()
+			}
+		}
+	}
+
+	_ = s.q.DeleteTemplateNodeSyncByTemplateID(ctx, id)
+	if s.nodes != nil {
+		for _, row := range syncRows {
+			nodeID := row.NodeID
+			s.nodes.RequestNodeControl(ctx, nodeID, controls.DeleteTemplate(id), 0, true)
+		}
 	}
 	return nil
 }

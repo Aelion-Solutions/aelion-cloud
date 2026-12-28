@@ -1,68 +1,69 @@
 {
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
   "workspaces": {
-    "packages": [
+    "patterns": [
       "shared",
-      "backend",
-      "frontend"
+      "frontend",
+      "spec"
     ]
   },
   "entry": [
     "scripts/**/*.{js,mjs,cjs,ts}",
     "shared/scripts/**/*.{js,mjs,cjs,ts}",
-    "backend/scripts/**/*.{js,mjs,cjs,ts}",
-    "daemon/scripts/**/*.{js,mjs,cjs,ts}",
-    "**/{next,vitest,vite,eslint,postcss,prisma}.config.{js,mjs,cjs,ts}",
-    "backend/tests/reporters/**/*.{js,mjs,cjs,ts}",
-    "frontend/src/app/**/{page,layout,route,default,error,loading,not-found,template}.{ts,tsx,js,jsx}",
+    "spec/{generate-all,generate,emit-proto}.mjs",
+    "spec/emitters/**/*.mjs",
+    "spec/lib/aelion-decorators.js",
+    "**/{next,vitest,vite,eslint,postcss,stylelint}.config.{js,mjs,cjs,ts}",
     "frontend/src/middleware.{ts,tsx,js,jsx}"
   ],
   "ignorePatterns": [
-    "**/node_modules/**",
     ".yarn/**",
-    "**/dist/**",
-    "**/build/**",
-    "**/out/**",
     "**/.next/**",
-    "**/coverage/**",
-    "**/*.d.ts",
-    "backend/internal/generated/**",
-    "backend/data/**",
-    "backend/logs/**",
-    "daemon/data/**",
-    "daemon/logs/**",
-    "daemon/servers/**",
-    "daemon/templates/**",
-    "data/**",
-    "logs/**",
-    "tmp/**",
-    "temp/**",
+    "shared/src/generated/**",
     ".cache/**",
     ".tmp/**",
     ".smoke/**"
   ],
+  "ignoreDependencies": [
+    "@typespec/http",
+    "@typespec/openapi",
+    "@typespec/openapi3",
+    "@typespec/protobuf",
+    "@bufbuild/protoc-gen-es"
+  ],
+  "ignoreExports": [
+    {
+      "file": "frontend/src/ui/index.ts",
+      "exports": ["*"]
+    },
+    {
+      "file": "frontend/src/ui/**/*.tsx",
+      "exports": ["*"]
+    }
+  ],
   "rules": {
     "unresolved-imports": "error",
     "unlisted-dependencies": "error",
-    "unused-files": "warn",
-    "unused-dependencies": "warn",
-    "unused-dev-dependencies": "warn",
-    "unused-exports": "warn",
-    "unused-types": "warn",
-    "unused-class-members": "warn",
-    "duplicate-exports": "warn",
-    "circular-dependencies": "warn"
+    "unlisted-binaries": "off",
+    "unused-files": "error",
+    "unused-dependencies": "error",
+    "unused-dev-dependencies": "error",
+    "unused-exports": "error",
+    "unused-types": "off",
+    "unused-class-members": "error",
+    "duplicate-exports": "off",
+    "circular-dependencies": "error"
   },
   "duplicates": {
-    "mode": "mild",
+    "mode": "exact",
     "threshold": 12
   },
   "health": {
     "maxCyclomatic": 20,
     "maxCognitive": 15,
     "ignore": [
-      "backend/internal/generated/**",
-      "**/*.d.ts"
+      "shared/src/generated/**",
+      "backend/internal/generated/**"
     ]
   },
   "audit": {

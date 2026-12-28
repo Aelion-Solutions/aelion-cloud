@@ -9,7 +9,7 @@ import { ActionButton, CheckboxControl, Field, VantageModal } from '@/ui'
 import { formatAdminError } from './admin-surface'
 import type { PluginScope, PluginScopeMode } from '@/types/api-responses'
 
-export const PLUGIN_SCOPE_GROUP_TYPES = [
+const PLUGIN_SCOPE_GROUP_TYPES = [
   'LOBBY',
   'GAME',
   'MINIGAME',

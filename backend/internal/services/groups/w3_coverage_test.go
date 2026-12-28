@@ -445,6 +445,8 @@ func (d *w3GrpStubDB) QueryRow(ctx context.Context, sql string, args ...any) pgx
 		return provStubRow{scan: func(dest ...any) error {
 			return scanGroupStruct(db.SumServerResourcesForNodeRow{}, dest)
 		}}
+	case strings.Contains(sql, "IsNodeRecentlyActive"):
+		return provStubRow{scan: func(dest ...any) error { *dest[0].(*bool) = false; return nil }}
 	case strings.Contains(sql, "GetServerGroupScaling"):
 		g, ok := d.groupsByID[strArg]
 		if !ok {

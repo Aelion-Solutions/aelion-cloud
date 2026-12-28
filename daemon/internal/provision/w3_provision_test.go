@@ -319,14 +319,6 @@ func TestW3CacheAndProvisionBranches(t *testing.T) {
 	if hasCachedImage("file-key") {
 		t.Fatal("expected false when cached path is a file")
 	}
-	// PurgeImageCacheForTemplate skips subdirs, non-.ae files, invalid JSON .ae files.
-	_ = fsperm.MkdirAll(filepath.Join(cacheDir, "some-subdir"))
-	_ = os.WriteFile(filepath.Join(cacheDir, "ignore.txt"), []byte("x"), 0o600)
-	_ = os.WriteFile(filepath.Join(cacheDir, "broken.ae"), []byte("{not-json"), 0o600)
-	PurgeImageCacheForTemplate("tpl-any")
-	// Missing cache dir returns early.
-	_ = PurgeImageCache()
-	PurgeImageCacheForTemplate("tpl-any")
 
 	// restoreFromCache / saveToCache / copyDirSelective error paths.
 	blocker := filepath.Join(t.TempDir(), "blocker")
@@ -374,7 +366,7 @@ func TestW3CacheAndProvisionBranches(t *testing.T) {
 	_ = fsperm.WriteFile(filepath.Join(tplDir, "world", "level.dat"), []byte("world-bytes"))
 	_ = fsperm.WriteFile(filepath.Join(tplDir, "custom-entry.jar"), []byte("entry-jar"))
 	_ = fsperm.WriteFile(filepath.Join(tplDir, "motd.txt"), []byte("hello {{SERVER_NAME}}"))
-	_ = template.Default.SyncTemplate(template.CachedTemplateManifest{
+	_ = template.Default.SyncTemplateStream(template.CachedTemplateManifest{
 		TemplateID:    tplID,
 		TemplateName:  "W3Group",
 		Checksum:      "chk1",
@@ -437,7 +429,7 @@ func TestW3CacheAndProvisionBranches(t *testing.T) {
 
 	// 3. Invalid template EntryPointJar in manifest fails SetupServer & writeInstanceConfig.
 	badTplID := "tpl-bad-entry"
-	_ = template.Default.SyncTemplate(template.CachedTemplateManifest{
+	_ = template.Default.SyncTemplateStream(template.CachedTemplateManifest{
 		TemplateID:    badTplID,
 		EntryPointJar: "../escape.jar",
 	}, nil)
@@ -452,7 +444,7 @@ func TestW3CacheAndProvisionBranches(t *testing.T) {
 
 	// Missing template EntryPointJar file on disk fails SetupServer.
 	missTplID := "tpl-miss-entry"
-	_ = template.Default.SyncTemplate(template.CachedTemplateManifest{
+	_ = template.Default.SyncTemplateStream(template.CachedTemplateManifest{
 		TemplateID:    missTplID,
 		EntryPointJar: "not-in-dir.jar",
 	}, nil)

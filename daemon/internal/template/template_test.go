@@ -29,7 +29,7 @@ func TestSyncTemplateRejectsEmptyID(t *testing.T) {
 	tmp := t.TempDir()
 	config.C.Paths.Templates = filepath.Join(tmp, "templates")
 
-	result := Default.SyncTemplate(CachedTemplateManifest{TemplateName: "lobby"}, map[string][]byte{})
+	result := Default.SyncTemplateStream(CachedTemplateManifest{TemplateName: "lobby"}, nil)
 	if result.Success {
 		t.Fatal("expected sync to fail for empty id")
 	}

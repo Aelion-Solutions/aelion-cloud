@@ -31,17 +31,20 @@ import (
 )
 
 const (
-	shutdownTimeout      = 90 * time.Second
+	// Strictly below systemd TimeoutStopSec=90 so ephemeral cleanup, RPC flush,
+	// and lock release always complete before SIGKILL.
+	shutdownTimeout      = 75 * time.Second
 	reconnectBaseDelay   = 1 * time.Second
 	reconnectJitterRatio = 0.2
 )
 
 // reconnectMaxDelay caps jittered exponential reconnect backoff.
-// reconnectStableWindow is how long a session must stay connected without
-// receiving a control frame before reconnect backoff resets to attempt 0.
+// reconnectStableWindow is how long a post-handshake session must remain
+// connected before reconnect backoff resets to attempt 0 (strictly greater
+// than rpcDialTimeout = 15s).
 var (
 	reconnectMaxDelay     = 60 * time.Second
-	reconnectStableWindow = 10 * time.Second
+	reconnectStableWindow = 20 * time.Second
 )
 
 var (
@@ -139,6 +142,10 @@ func StartDaemonContext(parent context.Context) error {
 		return err
 	}
 	healing.Default.SetDataDir(dataDir)
+	snapshot.Default.SetServerRunningChecker(func(serverID string) bool {
+		_, running := server.Default.GetServerStatus(serverID)
+		return running
+	})
 	startup.DisplayConnectionInfo(creds.NodeName, creds.NodeID, creds.BackendURL)
 
 	if auth.KeysNeedRotation(creds) {
@@ -335,8 +342,8 @@ func (c *rpcConnector) onConnected(gen uint64, rpcURL string) {
 		st.ConnectedAt = connectedAt
 		st.LastError = ""
 	})
-	// Defer resetting reconnectAttempts until the stream stays live for
-	// reconnectStableWindow or receives a valid frame (OnHealthy).
+	// Reset reconnectAttempts only after the post-handshake session stays
+	// connected for reconnectStableWindow so flapping/failing dials never loop at 1s.
 	c.daemon.scheduleStableReset(c.ctx, reconnectStableWindow, func() {
 		c.resetAttemptsIfCurrent(gen)
 	})
@@ -374,6 +381,11 @@ func (c *rpcConnector) onAuthError(gen uint64, message string) {
 		return
 	}
 	c.daemon.stopStableTimer()
+	if c.reloadRotatedCredentials() {
+		log.Info("reloaded rotated credentials from disk after auth error; reconnecting")
+		c.daemon.scheduleAfter(c.ctx, 250*time.Millisecond, c.connect)
+		return
+	}
 	log.Error("authentication failed", "error", message)
 	c.daemon.adminServer.Update(func(st *admin.RuntimeStatus) {
 		st.RpcStatus = admin.RpcStatusAuthFailed
@@ -382,11 +394,49 @@ func (c *rpcConnector) onAuthError(gen uint64, message string) {
 	})
 }
 
+func (c *rpcConnector) reloadCredentialsFromDisk() *auth.Credentials {
+	if c.daemon == nil || c.daemon.dataDir == "" {
+		c.daemon.sessionMu.Lock()
+		creds := c.creds
+		c.daemon.sessionMu.Unlock()
+		return creds
+	}
+	fresh, err := auth.LoadCredentials(c.daemon.dataDir)
+	if err != nil {
+		log.Warn("failed to reload daemon credentials from disk; keeping in-memory copy", "error", err)
+	}
+	c.daemon.sessionMu.Lock()
+	if err == nil && fresh != nil {
+		c.creds = fresh
+	}
+	creds := c.creds
+	c.daemon.sessionMu.Unlock()
+	return creds
+}
+
+func (c *rpcConnector) reloadRotatedCredentials() bool {
+	if c.daemon == nil || c.daemon.dataDir == "" {
+		return false
+	}
+	fresh, err := auth.LoadCredentials(c.daemon.dataDir)
+	if err != nil || fresh == nil {
+		return false
+	}
+	c.daemon.sessionMu.Lock()
+	defer c.daemon.sessionMu.Unlock()
+	if c.creds != nil && fresh.PrivateKey == c.creds.PrivateKey && fresh.NodeID == c.creds.NodeID && fresh.BackendURL == c.creds.BackendURL {
+		return false
+	}
+	c.creds = fresh
+	return true
+}
+
 func (c *rpcConnector) connect() {
 	if c.ctx.Err() != nil {
 		return
 	}
 	c.daemon.stopStableTimer()
+	creds := c.reloadCredentialsFromDisk()
 	c.daemon.sessionMu.Lock()
 	c.daemon.sessionGen++
 	gen := c.daemon.sessionGen
@@ -396,20 +446,16 @@ func (c *rpcConnector) connect() {
 	if prevSession != nil {
 		_ = prevSession.Disconnect()
 	}
-	rpcURL := rpc.RPCBaseURL(c.creds.BackendURL)
+	rpcURL := rpc.RPCBaseURL(creds.BackendURL)
 	c.daemon.adminServer.Update(func(st *admin.RuntimeStatus) {
 		st.RpcStatus = admin.RpcStatusConnecting
-		st.PanelURL = c.creds.BackendURL
+		st.PanelURL = creds.BackendURL
 		st.RpcURL = rpcURL
 		st.LastError = ""
 	})
 
-	session, err := rpc.StartSession(c.creds.NodeID, c.creds.PrivateKey, c.creds.BackendURL, rpc.StartSessionOptions{
-		OnConnected: func() { c.onConnected(gen, rpcURL) },
-		OnHealthy: func() {
-			c.daemon.stopStableTimer()
-			c.resetAttemptsIfCurrent(gen)
-		},
+	session, err := rpc.StartSession(creds.NodeID, creds.PrivateKey, creds.BackendURL, rpc.StartSessionOptions{
+		OnConnected:    func() { c.onConnected(gen, rpcURL) },
 		OnDisconnected: func(reason string) { c.onDisconnected(gen, reason) },
 		OnAuthError:    func(message string) { c.onAuthError(gen, message) },
 	})

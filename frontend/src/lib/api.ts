@@ -60,7 +60,7 @@ function readRetryAfterHeader(headers: unknown): unknown {
   return undefined
 }
 
-export function getRetryAfterSeconds(error: ApiRequestError): number {
+function getRetryAfterSeconds(error: ApiRequestError): number {
   const fromHeader = parsePositiveSeconds(readRetryAfterHeader(error.response?.headers))
   if (fromHeader !== null) {
     return fromHeader
@@ -229,39 +229,35 @@ api.interceptors.response.use(
       originalRequest._retry = true
       isRefreshing = true
 
-      // Refresh token is in httpOnly cookie - no need to send in body
-      // Check if we have a valid session based on refreshTokenExpiresAt
-      const refreshTokenExpiresAt = useAuthStore.getState().refreshTokenExpiresAt
+      // Refresh token is in httpOnly cookie - unify with useAuthStore single-flight refresh
+      const store = useAuthStore.getState()
+      const wasAuthenticated = store.isAuthenticated
+      const refreshTokenExpiresAt = store.refreshTokenExpiresAt
 
       if (!refreshTokenExpiresAt || Date.now() > refreshTokenExpiresAt) {
+        processQueue(error, null)
         isRefreshing = false
-        handleSessionExpired()
+        handleSessionExpired(wasAuthenticated)
         return Promise.reject(error)
       }
 
       try {
-        // Refresh token is sent automatically via httpOnly cookie
-        const response = await axios.post(
-          `${api.defaults.baseURL}/api/auth/refresh`,
-          {}, // Empty body - token is in cookie
-          {
-            withCredentials: true,
-            headers: {
-              'X-CSRF-Token': await getCsrfToken(),
-            },
-          }
-        )
+        const refreshed = await store.refreshAccessToken()
+        const accessToken = useAuthStore.getState().accessToken
 
-        const { accessToken, expiresAt } = response.data.data
-        useAuthStore.getState().setTokens(accessToken, expiresAt)
+        if (!refreshed || !accessToken) {
+          processQueue(error, null)
+          handleSessionExpired(wasAuthenticated)
+          return Promise.reject(error)
+        }
 
         processQueue(null, accessToken)
-        
+
         originalRequest.headers.Authorization = `Bearer ${accessToken}`
         return api(originalRequest)
       } catch (refreshError: unknown) {
         processQueue(refreshError, null)
-        handleSessionExpired()
+        handleSessionExpired(wasAuthenticated)
         return Promise.reject(refreshError)
       } finally {
         isRefreshing = false
@@ -290,11 +286,12 @@ export function getApiErrorMessage(error: unknown, fallback: string): string {
   return fallback
 }
 
-function handleSessionExpired() {
+function handleSessionExpired(wasAuthenticated = false) {
   clearCsrfTokenCache()
   const store = useAuthStore.getState()
-  if (store.isAuthenticated) {
+  if (store.isAuthenticated || wasAuthenticated) {
     toast.error('Your session has expired. Please log in again.')
+    // logout() clears localStorage synchronously before its best-effort network call
     void store.logout()
     // Force redirect to login with current path
     if (typeof window !== 'undefined') {

@@ -155,7 +155,11 @@ describe('URL ?tab= deep-linking across useSessionTab, /admin, /account, /server
   })
 
   it('deep-links /account?tab=api-keys and preserves setup2fa query param on tab switch', async () => {
-    seedAuthUser({ ...testUser, twoFactorEnabled: true })
+    seedAuthUser({
+      ...testUser,
+      twoFactorEnabled: true,
+      permissions: [...(testUser.permissions ?? []), 'api_keys.read', 'api_keys.create'],
+    })
     navState.pathname = '/account'
     navState.searchParams = new URLSearchParams('tab=api-keys&setup2fa=true')
     apiMocks.get.mockResolvedValue({ data: { data: [] } })

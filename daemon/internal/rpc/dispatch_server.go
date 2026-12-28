@@ -84,8 +84,17 @@ func handleRestartServer(ev *services.ControlEvent_RestartServer, respond respon
 }
 
 func handleKillServer(ev *services.ControlEvent_KillServer, respond respondFn) {
-	server.Default.KillServer(ev.KillServer.GetServerId())
-	respond(true, "", nil)
+	sid := ev.KillServer.GetServerId()
+	if err := paths.ValidateResourceID(sid); err != nil {
+		respond(false, "invalid server_id", nil)
+		return
+	}
+	respond(true, "", map[string]bool{"accepted": true})
+	go func() {
+		if !server.Default.KillServer(sid) {
+			log.Warn("async kill: server is not running on daemon", "serverId", sid)
+		}
+	}()
 }
 
 func handleDeleteServer(ev *services.ControlEvent_DeleteServer, respond respondFn) {

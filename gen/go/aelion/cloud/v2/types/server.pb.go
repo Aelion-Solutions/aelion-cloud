@@ -1626,18 +1626,19 @@ func (x *EnsureVelocityForwardingRequest) GetServerId() string {
 // content_hash is sha256 hex of the canonical JSON
 // {"panelUrl","serverId","token","panelInsecureSsl","control":{"enabled","bind","port","token"}}.
 type EnsureAeroConfigRequest struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	ServerId         string                 `protobuf:"bytes,1,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
-	ContentHash      string                 `protobuf:"bytes,2,opt,name=content_hash,json=contentHash,proto3" json:"content_hash,omitempty"`
-	PanelUrl         string                 `protobuf:"bytes,3,opt,name=panel_url,json=panelUrl,proto3" json:"panel_url,omitempty"`
-	Token            string                 `protobuf:"bytes,4,opt,name=token,proto3" json:"token,omitempty"`
-	ControlEnabled   bool                   `protobuf:"varint,5,opt,name=control_enabled,json=controlEnabled,proto3" json:"control_enabled,omitempty"`
-	ControlBind      string                 `protobuf:"bytes,6,opt,name=control_bind,json=controlBind,proto3" json:"control_bind,omitempty"`
-	ControlPort      int32                  `protobuf:"varint,7,opt,name=control_port,json=controlPort,proto3" json:"control_port,omitempty"`
-	ControlToken     string                 `protobuf:"bytes,8,opt,name=control_token,json=controlToken,proto3" json:"control_token,omitempty"`
-	PanelInsecureSsl bool                   `protobuf:"varint,9,opt,name=panel_insecure_ssl,json=panelInsecureSsl,proto3" json:"panel_insecure_ssl,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	ServerId          string                 `protobuf:"bytes,1,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
+	ContentHash       string                 `protobuf:"bytes,2,opt,name=content_hash,json=contentHash,proto3" json:"content_hash,omitempty"`
+	PanelUrl          string                 `protobuf:"bytes,3,opt,name=panel_url,json=panelUrl,proto3" json:"panel_url,omitempty"`
+	Token             string                 `protobuf:"bytes,4,opt,name=token,proto3" json:"token,omitempty"`
+	ControlEnabled    bool                   `protobuf:"varint,5,opt,name=control_enabled,json=controlEnabled,proto3" json:"control_enabled,omitempty"`
+	ControlBind       string                 `protobuf:"bytes,6,opt,name=control_bind,json=controlBind,proto3" json:"control_bind,omitempty"`
+	ControlPort       int32                  `protobuf:"varint,7,opt,name=control_port,json=controlPort,proto3" json:"control_port,omitempty"`
+	ControlToken      string                 `protobuf:"bytes,8,opt,name=control_token,json=controlToken,proto3" json:"control_token,omitempty"`
+	PanelInsecureSsl  bool                   `protobuf:"varint,9,opt,name=panel_insecure_ssl,json=panelInsecureSsl,proto3" json:"panel_insecure_ssl,omitempty"`
+	ReadinessGateJson *string                `protobuf:"bytes,10,opt,name=readiness_gate_json,json=readinessGateJson,proto3,oneof" json:"readiness_gate_json,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *EnsureAeroConfigRequest) Reset() {
@@ -1731,6 +1732,13 @@ func (x *EnsureAeroConfigRequest) GetPanelInsecureSsl() bool {
 		return x.PanelInsecureSsl
 	}
 	return false
+}
+
+func (x *EnsureAeroConfigRequest) GetReadinessGateJson() string {
+	if x != nil && x.ReadinessGateJson != nil {
+		return *x.ReadinessGateJson
+	}
+	return ""
 }
 
 // Kick a player via localhost Aero control API (POST /v1/players/kick).
@@ -2565,7 +2573,7 @@ const file_aelion_cloud_v2_types_server_proto_rawDesc = "" +
 	"\x0ecustom_jar_url\x18\x04 \x01(\tH\x00R\fcustomJarUrl\x88\x01\x01B\x11\n" +
 	"\x0f_custom_jar_url\">\n" +
 	"\x1fEnsureVelocityForwardingRequest\x12\x1b\n" +
-	"\tserver_id\x18\x01 \x01(\tR\bserverId\"\xce\x02\n" +
+	"\tserver_id\x18\x01 \x01(\tR\bserverId\"\x9b\x03\n" +
 	"\x17EnsureAeroConfigRequest\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12!\n" +
 	"\fcontent_hash\x18\x02 \x01(\tR\vcontentHash\x12\x1b\n" +
@@ -2575,7 +2583,10 @@ const file_aelion_cloud_v2_types_server_proto_rawDesc = "" +
 	"\fcontrol_bind\x18\x06 \x01(\tR\vcontrolBind\x12!\n" +
 	"\fcontrol_port\x18\a \x01(\x05R\vcontrolPort\x12#\n" +
 	"\rcontrol_token\x18\b \x01(\tR\fcontrolToken\x12,\n" +
-	"\x12panel_insecure_ssl\x18\t \x01(\bR\x10panelInsecureSsl\"o\n" +
+	"\x12panel_insecure_ssl\x18\t \x01(\bR\x10panelInsecureSsl\x123\n" +
+	"\x13readiness_gate_json\x18\n" +
+	" \x01(\tH\x00R\x11readinessGateJson\x88\x01\x01B\x16\n" +
+	"\x14_readiness_gate_json\"o\n" +
 	"\x15AeroKickPlayerRequest\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12\x1f\n" +
 	"\vplayer_uuid\x18\x02 \x01(\tR\n" +
@@ -2768,6 +2779,7 @@ func file_aelion_cloud_v2_types_server_proto_init() {
 	file_aelion_cloud_v2_types_server_proto_msgTypes[6].OneofWrappers = []any{}
 	file_aelion_cloud_v2_types_server_proto_msgTypes[7].OneofWrappers = []any{}
 	file_aelion_cloud_v2_types_server_proto_msgTypes[9].OneofWrappers = []any{}
+	file_aelion_cloud_v2_types_server_proto_msgTypes[11].OneofWrappers = []any{}
 	file_aelion_cloud_v2_types_server_proto_msgTypes[15].OneofWrappers = []any{}
 	file_aelion_cloud_v2_types_server_proto_msgTypes[17].OneofWrappers = []any{}
 	type x struct{}

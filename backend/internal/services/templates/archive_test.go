@@ -173,7 +173,8 @@ func TestCopyTemplateFileStreaming(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = root.Close() }()
-	if err := copyTemplateFileInRoot(root, "src.bin", "dst.bin"); err != nil {
+	var copied int64
+	if err := copyTemplateFileInRoot(root, "src.bin", "dst.bin", &copied); err != nil {
 		t.Fatalf("copyTemplateFileInRoot: %v", err)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, "dst.bin"))

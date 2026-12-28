@@ -49,14 +49,14 @@ func (d *Deps) RegisterBackup(r chi.Router) {
 				return
 			}
 			if body.Backup["version"] == nil || body.Backup["exportedAt"] == nil {
-				respond.BadRequest(w, "Invalid backup file format", "INVALID_BACKUP")
+				respond.Error(w, http.StatusBadRequest, "INVALID_BACKUP", "Invalid backup file format")
 				return
 			}
 			p := principal(r)
 			results, err := svc.Restore(r.Context(), body.Backup, body.Options, p.UserID)
 			if err != nil {
 				if errors.Is(err, backups.ErrInvalidBackup) {
-					respond.BadRequest(w, err.Error(), "INVALID_BACKUP")
+					respond.Error(w, http.StatusBadRequest, "INVALID_BACKUP", err.Error())
 					return
 				}
 				log.Error("Backup restore failed", "error", err)
@@ -106,11 +106,11 @@ func (d *Deps) RegisterSoftwareVersions(r chi.Router) {
 			versions, err := softwareversions.CachedList(r.Context(), d.Redis, software)
 			if err != nil {
 				log.Error("Software versions fetch failed", "software", software, "error", err)
-				respond.Error(w, http.StatusInternalServerError, "FETCH_ERROR", err.Error())
+				respond.Error(w, http.StatusInternalServerError, "FETCH_ERROR", "Failed to fetch software versions")
 				return
 			}
 			if versions == nil {
-				respond.BadRequest(w, "Unsupported software: "+software, "INVALID_SOFTWARE")
+				respond.Error(w, http.StatusBadRequest, "INVALID_SOFTWARE", "Unsupported software: "+software)
 				return
 			}
 			respond.Success(w, versions)

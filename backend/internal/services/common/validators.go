@@ -138,11 +138,3 @@ func ValidateHostname(hostname string) ValidationResult {
 	}
 	return validationOk()
 }
-
-// ValidatePositiveNumber ports validatePositiveNumber.
-func ValidatePositiveNumber(value float64, fieldName string) ValidationResult {
-	if value < 0 {
-		return validationError(fieldName + " cannot be negative")
-	}
-	return validationOk()
-}

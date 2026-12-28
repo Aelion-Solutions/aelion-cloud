@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -95,15 +94,25 @@ func TestStartSessionAndRotateKeysEndToEnd(t *testing.T) {
 	ts := startFakeConnectRPCServer(t, svc)
 
 	// 1. StartSession end-to-end over HTTP/2 h2c.
-	var connected atomic.Bool
+	connectedCh := make(chan struct{}, 1)
 	sess, err := StartSession("node-e2e", privKey, ts.URL, StartSessionOptions{
-		OnConnected: func() { connected.Store(true) },
+		OnConnected: func() {
+			select {
+			case connectedCh <- struct{}{}:
+			default:
+			}
+		},
 	})
 	if err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
-	if !connected.Load() || !sess.IsConnected() {
-		t.Fatal("expected session connected")
+	select {
+	case <-connectedCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for post-handshake OnConnected")
+	}
+	if !sess.IsConnected() {
+		t.Fatal("expected session connected after handshake")
 	}
 
 	// Trigger SFTP login reporter wired by StartSession.

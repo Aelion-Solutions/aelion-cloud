@@ -187,8 +187,25 @@ func (c *Creator) CreateServerFromAero(ctx context.Context, actorServerID string
 	if body.NodeID != "" {
 		createIn.NodeID = &body.NodeID
 	}
-	if body.GroupID != "" {
-		createIn.GroupID = &body.GroupID
+	if groupID := strings.TrimSpace(body.GroupID); groupID != "" {
+		var actorOwnerID string
+		if actor.OwnerID != nil {
+			actorOwnerID = strings.TrimSpace(*actor.OwnerID)
+		}
+		if actorOwnerID == "" {
+			return nil, common.Err("Proxy has no owner; cannot attach server to group", "FORBIDDEN")
+		}
+		grp, grpErr := c.q.GetServerGroupByID(ctx, groupID)
+		if grpErr != nil {
+			if errors.Is(grpErr, pgx.ErrNoRows) {
+				return nil, common.Err("Server group not found", "NOT_FOUND")
+			}
+			return nil, common.Err("Failed to verify server group ownership", "CREATE_ERROR")
+		}
+		if grp.OwnerID == nil || strings.TrimSpace(*grp.OwnerID) != actorOwnerID {
+			return nil, common.Err("Proxy owner does not own the target server group", "FORBIDDEN")
+		}
+		createIn.GroupID = &groupID
 	}
 	if software != nil {
 		wire := mappers.ServerSoftwareToJSON(*software)

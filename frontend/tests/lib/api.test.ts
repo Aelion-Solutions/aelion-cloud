@@ -245,9 +245,17 @@ describe('lib/api', () => {
       data: { data: { csrfToken: 'csrf-refresh' } },
     })
 
-    const refreshSpy = vi.spyOn(axios, 'post').mockResolvedValue({
-      data: { data: { accessToken: 'fresh-tok', expiresAt: Date.now() + 300_000 } },
-    })
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: {
+            accessToken: 'fresh-tok',
+            expiresAt: new Date(Date.now() + 300_000).toISOString(),
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
 
     api.defaults.adapter = async (cfg) => {
       if (cfg.headers.Authorization === 'Bearer fresh-tok') {
@@ -263,14 +271,14 @@ describe('lib/api', () => {
     }
 
     const [res1, res2] = await Promise.all([api.get('/api/servers'), api.get('/api/nodes')])
-    expect(refreshSpy).toHaveBeenCalledTimes(1)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
     expect(res1.data.data).toEqual({ url: '/api/servers' })
     expect(res2.data.data).toEqual({ url: '/api/nodes' })
     expect(useAuthStore.getState().accessToken).toBe('fresh-tok')
   })
 
   it('skips refresh on auth login 401 and expires session when refresh token is missing or fails', async () => {
-    const logoutSpy = vi.fn()
+    const logoutSpy = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(window, 'location', {
       configurable: true,
       writable: true,
@@ -312,9 +320,9 @@ describe('lib/api', () => {
     vi.spyOn(axios, 'get').mockResolvedValue({
       data: { data: { csrfToken: 'csrf-1' } },
     })
-    vi.spyOn(axios, 'post').mockRejectedValue(new Error('refresh failed'))
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('refresh failed'))
 
-    await expect(api.get('/api/servers')).rejects.toThrow('refresh failed')
+    await expect(api.get('/api/servers')).rejects.toThrow('Unauthorized')
     expect(logoutSpy).toHaveBeenCalledTimes(1)
   })
 

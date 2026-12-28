@@ -6,6 +6,7 @@
           - 'backend/go.sum'
           - 'backend/sqlc.yaml'
           - 'backend/.golangci.yml'
+          - 'pkg/updater/**'
           - 'scripts/backend-lint.mjs'
 
 'area:frontend':
@@ -28,6 +29,7 @@
           - 'daemon/go.sum'
           - 'daemon/Makefile'
           - 'daemon/.golangci.yml'
+          - 'pkg/updater/**'
           - 'docker/Dockerfile.daemon'
           - 'docker/healthcheck-daemon.sh'
 
@@ -45,13 +47,24 @@
       - any-glob-to-any-file:
           - '.github/workflows/**'
           - '.github/labeler.yml'
-          - '.github/dependabot.yml'
+          - '.github/release-please-*.json'
           - '.github/pull_request_template.md'
+          - 'scripts/**'
+
+'area:spec':
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'spec/**'
+          - 'proto/**'
+          - 'gen/go/**'
+          - 'openapi/**'
+          - 'buf.gen.yaml'
 
 'area:docker':
   - changed-files:
       - any-glob-to-any-file:
           - 'docker/**'
+          - 'examples/docker/**'
           - '.dockerignore'
 
 'area:docs':
@@ -70,6 +83,11 @@
           - 'backend/go.sum'
           - 'daemon/go.mod'
           - 'daemon/go.sum'
+          - 'gen/go/go.mod'
+          - 'gen/go/go.sum'
+          - 'pkg/updater/go.mod'
+          - 'go.work'
+          - 'go.work.sum'
           - 'renovate.json'
 
 'area:config':

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { TemplateCategory } from '@aelion/shared'
 import TemplatesPage from '@/app/(dashboard)/templates/page'
 import { renderWithProviders } from '../utils/render'
@@ -52,6 +52,7 @@ describe('TemplatesPage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    window.localStorage.removeItem('aelion-templates-view-mode')
     ensureRadixDomMocks()
     apiMocks.get.mockImplementation(async (url: string) => {
       if (url === '/api/templates') return { data: { data: sampleTemplates } }
@@ -103,6 +104,18 @@ describe('TemplatesPage', () => {
       expect(apiMocks.post).toHaveBeenCalledWith('/api/templates/tpl-1/sync', { syncAll: true })
     })
     expect(toastMocks.info).toHaveBeenCalledWith('Template sync started', expect.any(Object))
+
+    // Toggle to dense AWS List view (LedgerTable) and back to Cards view
+    fireEvent.click(screen.getByRole('button', { name: 'List view' }))
+    const table = screen.getByRole('table', { name: 'Templates' })
+    expect(within(table).getByText('Lobby Paper')).toBeInTheDocument()
+    expect(within(table).getByText('Empty Game')).toBeInTheDocument()
+    expect(within(table).getByText('rev 3')).toBeInTheDocument()
+    expect(window.localStorage.getItem('aelion-templates-view-mode')).toBe('list')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Grid view' }))
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(window.localStorage.getItem('aelion-templates-view-mode')).toBe('cards')
   })
 
   it('renders empty state and API error / forbidden states', async () => {

@@ -41,6 +41,8 @@ export function useJobsPanelSync(enabled = true): void {
     {
       onConnect: () => {
         void queryClient.invalidateQueries({ queryKey: ['jobs'] })
+        void queryClient.invalidateQueries({ queryKey: ['job'] })
+        void queryClient.invalidateQueries({ queryKey: ['job-stats'] })
       },
       onJobUpdated: (job) => {
         if (!user?.id) return
@@ -112,11 +114,21 @@ export function useJobsPanelSync(enabled = true): void {
             || job.type === 'server.start'
             || job.type === 'server.stop'
             || job.type === 'server.restart'
+            || job.type === 'server.backup'
+            || job.type === 'server.restore'
           if (serverJob) {
             void queryClient.invalidateQueries({ queryKey: ['servers'] })
             if (job.resourceId) {
               void queryClient.invalidateQueries({ queryKey: ['server', job.resourceId] })
             }
+          }
+          if (
+            job.type === 'template.sync'
+            || job.type === 'template.deploy'
+            || job.type === 'group.template_rollout'
+          ) {
+            void queryClient.invalidateQueries({ queryKey: ['templates'] })
+            void queryClient.invalidateQueries({ queryKey: ['groups'] })
           }
         }
       },

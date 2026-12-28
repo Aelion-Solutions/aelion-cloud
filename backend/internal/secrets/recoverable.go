@@ -31,6 +31,7 @@ const (
 func EncryptRecoverableSecret(plaintext, masterSecret, context string) (string, error) {
 	salt := []byte("aelion-secret-" + context)
 	key := pbkdf2.Key([]byte(masterSecret), salt, pbkdf2Iterations, keyLength, sha512.New)
+	defer clear(key)
 
 	nonce, sealed, err := cryptoutil.SealAEGIS256(key, []byte(plaintext), nil)
 	if err != nil {
@@ -51,8 +52,9 @@ func IsRecoverableSecretCiphertext(value string) bool {
 // (legacy rows, or when isRecoverableSecretCiphertext is false) are returned
 // unchanged.
 func DecryptRecoverableSecret(value, masterSecret, context string) (string, error) {
-	salt := []byte("aelion-secret-" + context)
-	key := pbkdf2.Key([]byte(masterSecret), salt, pbkdf2Iterations, keyLength, sha512.New)
+	if !IsRecoverableSecretCiphertext(value) {
+		return value, nil
+	}
 
 	if strings.HasPrefix(value, recoverablePrefixV2) {
 		payload := strings.TrimPrefix(value, recoverablePrefixV2)
@@ -64,10 +66,16 @@ func DecryptRecoverableSecret(value, masterSecret, context string) (string, erro
 		if err != nil {
 			return "", err
 		}
+		if len(nonce) != cryptoutil.NonceSize256 {
+			return "", errors.New("invalid recoverable secret nonce length")
+		}
 		sealed, err := base64.StdEncoding.DecodeString(parts[1])
 		if err != nil {
 			return "", err
 		}
+		salt := []byte("aelion-secret-" + context)
+		key := pbkdf2.Key([]byte(masterSecret), salt, pbkdf2Iterations, keyLength, sha512.New)
+		defer clear(key)
 		plain, err := cryptoutil.OpenAEGIS256(key, nonce, sealed, nil)
 		if err != nil {
 			return "", err
@@ -75,9 +83,6 @@ func DecryptRecoverableSecret(value, masterSecret, context string) (string, erro
 		return string(plain), nil
 	}
 
-	if !strings.HasPrefix(value, recoverablePrefixV1) {
-		return value, nil
-	}
 	payload := strings.TrimPrefix(value, recoverablePrefixV1)
 	parts := strings.Split(payload, ":")
 	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
@@ -96,6 +101,9 @@ func DecryptRecoverableSecret(value, masterSecret, context string) (string, erro
 		return "", err
 	}
 
+	salt := []byte("aelion-secret-" + context)
+	key := pbkdf2.Key([]byte(masterSecret), salt, pbkdf2Iterations, keyLength, sha512.New)
+	defer clear(key)
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return "", err
@@ -103,6 +111,9 @@ func DecryptRecoverableSecret(value, masterSecret, context string) (string, erro
 	gcm, err := cipher.NewGCM(block)
 	if err != nil {
 		return "", err
+	}
+	if len(iv) != gcm.NonceSize() {
+		return "", errors.New("invalid recoverable secret IV length")
 	}
 	plain, err := gcm.Open(nil, iv, append(data, tag...), nil)
 	if err != nil {

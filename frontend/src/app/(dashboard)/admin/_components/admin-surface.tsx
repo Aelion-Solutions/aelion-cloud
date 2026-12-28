@@ -4,6 +4,7 @@ import * as React from 'react'
 import { RefreshCw, type LucideIcon } from 'lucide-react'
 import { getApiErrorMessage } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
+import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { ActionButton, VantageTooltip } from '@/ui'
 
@@ -186,7 +187,7 @@ export function AdminRefreshButton({
   onRefresh,
   isRefreshing = false,
   iconOnly = false,
-  label = 'Refresh',
+  label,
   className,
 }: {
   onRefresh: () => void | Promise<unknown>
@@ -195,6 +196,8 @@ export function AdminRefreshButton({
   label?: string
   className?: string
 }) {
+  const t = useT()
+  const resolvedLabel = label ?? t('common.refresh')
   const [localSpinning, setLocalSpinning] = React.useState(false)
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const spinning = isRefreshing || localSpinning
@@ -226,7 +229,7 @@ export function AdminRefreshButton({
       type="button"
       variant="outline"
       size={iconOnly ? 'icon' : 'sm'}
-      aria-label={iconOnly ? label : undefined}
+      aria-label={iconOnly ? resolvedLabel : undefined}
       aria-busy={spinning || undefined}
       disabled={spinning}
       className={cn(iconOnly ? 'h-8 w-8' : undefined, className)}
@@ -238,11 +241,11 @@ export function AdminRefreshButton({
         aria-hidden="true"
         className={cn(spinning ? 'animate-spin' : undefined)}
       />
-      {!iconOnly ? <span>{label}</span> : null}
+      {!iconOnly ? <span>{resolvedLabel}</span> : null}
     </ActionButton>
   )
 
   if (!iconOnly) return button
 
-  return <VantageTooltip content={label}>{button}</VantageTooltip>
+  return <VantageTooltip content={resolvedLabel}>{button}</VantageTooltip>
 }

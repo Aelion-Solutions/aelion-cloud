@@ -101,6 +101,9 @@ func BuildTemplateArchive(templateID, checksum string) (string, error) {
 
 	flightKey := templatePath + ":" + checksum
 	return buildArchiveFlight.do(flightKey, func() (string, error) {
+		mu := lockTemplate(templateID)
+		mu.RLock()
+		defer mu.RUnlock()
 		if _, err := os.Stat(archivePath); err == nil {
 			return archivePath, nil
 		}

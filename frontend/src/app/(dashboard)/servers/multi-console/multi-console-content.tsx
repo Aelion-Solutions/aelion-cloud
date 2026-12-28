@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -98,6 +98,41 @@ function renderAnsiContent(content: string) {
   })
 }
 
+const MultiConsoleRow = memo(function MultiConsoleRow({
+  msg,
+  effectiveLevel,
+  wrapLines,
+  showServerPrefix,
+  prefixColorClass,
+}: {
+  msg: TaggedConsoleMessage
+  effectiveLevel: ConsoleMessage['type']
+  wrapLines: boolean
+  showServerPrefix: boolean
+  prefixColorClass?: string
+}) {
+  return (
+    <div
+      className={cn(
+        `console-output ${effectiveLevel}`,
+        wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
+      )}
+    >
+      <span className="mr-2 select-none text-[var(--ae-console-ts)]">
+        {formatTime(msg.timestamp, { includeSeconds: true })}
+      </span>
+      {showServerPrefix && (
+        <span className={cn('mr-2 font-medium', prefixColorClass)}>
+          [{msg.serverName}]
+        </span>
+      )}
+      <span className={getBaseLineColorClass(effectiveLevel)}>
+        {renderAnsiContent(msg.content)}
+      </span>
+    </div>
+  )
+})
+
 function notifyMultiConsoleOutcome(
   isFocusedSingleTarget: boolean,
   targets: Array<{ name: string }>,
@@ -152,8 +187,18 @@ export function MultiConsoleContent() {
   const seqRef = useRef(0)
   const viewportRef = useRef<HTMLDivElement>(null)
   const programmaticScrollRef = useRef(false)
+  const programmaticScrollTopRef = useRef(0)
+  const programmaticScrollFrameRef = useRef<number | null>(null)
   const autoScrollRef = useRef(true)
   const truncatedToastShown = useRef(false)
+
+  useEffect(() => {
+    return () => {
+      if (programmaticScrollFrameRef.current !== null) {
+        cancelAnimationFrame(programmaticScrollFrameRef.current)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     autoScrollRef.current = autoScroll
@@ -318,7 +363,14 @@ export function MultiConsoleContent() {
     if (!viewport) return
     programmaticScrollRef.current = true
     viewport.scrollTop = viewport.scrollHeight
-    programmaticScrollRef.current = false
+    programmaticScrollTopRef.current = viewport.scrollTop
+    if (programmaticScrollFrameRef.current !== null) {
+      cancelAnimationFrame(programmaticScrollFrameRef.current)
+    }
+    programmaticScrollFrameRef.current = requestAnimationFrame(() => {
+      programmaticScrollRef.current = false
+      programmaticScrollFrameRef.current = null
+    })
   }, [])
 
   useEffect(() => {
@@ -331,7 +383,12 @@ export function MultiConsoleContent() {
     if (!viewport) return
 
     const handleScroll = () => {
-      if (programmaticScrollRef.current) return
+      if (programmaticScrollRef.current) {
+        if (Math.abs(viewport.scrollTop - programmaticScrollTopRef.current) <= 1) {
+          return
+        }
+        programmaticScrollRef.current = false
+      }
       const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
       const atBottom = distanceFromBottom <= SCROLL_BOTTOM_THRESHOLD_PX
       if (!atBottom && autoScrollRef.current) {
@@ -732,25 +789,14 @@ export function MultiConsoleContent() {
               </div>
             ) : (
               visibleEntries.map(({ message: msg, effectiveLevel }) => (
-                <div
+                <MultiConsoleRow
                   key={`${msg.serverId}-${msg.seq}`}
-                  className={cn(
-                    `console-output ${effectiveLevel}`,
-                    wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
-                  )}
-                >
-                  <span className="mr-2 select-none text-[var(--ae-console-ts)]">
-                    {formatTime(msg.timestamp, { includeSeconds: true })}
-                  </span>
-                  {focusedServerId === null && (
-                    <span className={cn('mr-2 font-medium', colorByServerId.get(msg.serverId))}>
-                      [{msg.serverName}]
-                    </span>
-                  )}
-                  <span className={getBaseLineColorClass(effectiveLevel)}>
-                    {renderAnsiContent(msg.content)}
-                  </span>
-                </div>
+                  msg={msg}
+                  effectiveLevel={effectiveLevel}
+                  wrapLines={wrapLines}
+                  showServerPrefix={focusedServerId === null}
+                  prefixColorClass={colorByServerId.get(msg.serverId)}
+                />
               ))
             )}
           </div>
