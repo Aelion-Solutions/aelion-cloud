@@ -173,6 +173,7 @@ function NodeDetailContent() {
   const canUpdate = checkPermission('nodes.update')
   const canDelete = checkPermission('nodes.delete')
   const canReadServers = checkPermission('servers.read')
+  const canCreateServers = checkPermission('servers.create')
 
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -852,12 +853,14 @@ function NodeDetailContent() {
               icon={Server}
               title="No servers on this node yet"
               action={
-                <ActionButton asChild variant="primary" size="sm">
-                  <Link href="/servers">
-                    Create server
-                    <ArrowUpRight size={14} strokeWidth={1.5} aria-hidden="true" />
-                  </Link>
-                </ActionButton>
+                canCreateServers ? (
+                  <ActionButton asChild variant="primary" size="sm">
+                    <Link href="/servers">
+                      Create server
+                      <ArrowUpRight size={14} strokeWidth={1.5} aria-hidden="true" />
+                    </Link>
+                  </ActionButton>
+                ) : undefined
               }
             />
           ) : (

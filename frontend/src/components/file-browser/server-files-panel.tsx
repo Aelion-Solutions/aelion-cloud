@@ -7,6 +7,7 @@ import {
   FileBrowser,
   createServerFileAdapter,
   createServerFileContentAdapter,
+  isPathAffectedByDeletion,
   joinPath,
 } from '@/components/file-browser'
 import { FileEditorDialog } from '@/components/dialogs/file-editor-dialog'
@@ -70,6 +71,11 @@ export function ServerFilesPanel({ serverId, canMutate, isGroupManaged }: Server
         }}
         onCreateFile={(dir) => setCreateFileDir(dir)}
         onEditFile={(path, name) => setEditingFile({ path, name })}
+        onDeleted={(deletedPaths) => {
+          setEditingFile((current) =>
+            current && isPathAffectedByDeletion(current.path, deletedPaths) ? null : current,
+          )
+        }}
       />
 
       <PromptDialog

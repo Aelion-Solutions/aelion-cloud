@@ -296,6 +296,72 @@ describe('TemplateFileManagerDialog', () => {
     fireEvent.click(skipBtn)
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
+
+  it('closes the embedded editor when the open file or its parent folder is deleted', async () => {
+    let currentFiles = [
+      { name: 'qa-dir', path: 'qa-dir', isDirectory: true, size: 0 },
+      { name: 'config.yml', path: 'qa-dir/config.yml', isDirectory: false, size: 64 },
+      { name: 'qa-dir-other', path: 'qa-dir-other', isDirectory: true, size: 0 },
+    ]
+    apiMocks.get.mockImplementation(async (url: string) => {
+      if (url === '/api/templates/tpl-1/files') {
+        return {
+          data: {
+            data: { files: currentFiles, fileCount: currentFiles.length, totalSize: 64 },
+          },
+        }
+      }
+      if (url === '/api/templates/tpl-1/files/qa-dir/config.yml/content') {
+        return { data: { data: { content: 'qa_test: true\n' } } }
+      }
+      return { data: { data: [] } }
+    })
+    apiMocks.delete.mockImplementation(async (url: string) => {
+      if (url.endsWith('/qa-dir-other')) {
+        currentFiles = currentFiles.filter((f) => f.path !== 'qa-dir-other')
+      } else if (url.endsWith('/qa-dir')) {
+        currentFiles = currentFiles.filter(
+          (f) => f.path !== 'qa-dir' && !f.path.startsWith('qa-dir/'),
+        )
+      }
+      return { data: { success: true } }
+    })
+
+    renderWithProviders(
+      <TemplateFileManagerDialog template={template} open onOpenChange={vi.fn()} />,
+    )
+
+    // Expand qa-dir and open qa-dir/config.yml in embedded editor
+    const dirLabel = await screen.findByText('qa-dir')
+    fireEvent.click(dirLabel)
+    fireEvent.doubleClick(await screen.findByText('config.yml'))
+    expect(await screen.findByTestId('mock-code-editor')).toBeInTheDocument()
+
+    // Deleting a sibling folder with a shared prefix must NOT close qa-dir/config.yml
+    fireEvent.contextMenu(screen.getByText('qa-dir-other'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Delete$/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Delete$/i }))
+    await waitFor(() => {
+      expect(apiMocks.delete).toHaveBeenCalledWith('/api/templates/tpl-1/files/qa-dir-other')
+    })
+    expect(screen.getByTestId('mock-code-editor')).toBeInTheDocument()
+
+    // Deleting the parent folder qa-dir immediately closes the embedded editor
+    const qaDirTreeNode = screen
+      .getAllByText('qa-dir')
+      .find((el) => el.closest('[role="button"]'))
+    expect(qaDirTreeNode).toBeTruthy()
+    fireEvent.contextMenu(qaDirTreeNode!)
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Delete$/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Delete$/i }))
+    await waitFor(() => {
+      expect(apiMocks.delete).toHaveBeenCalledWith('/api/templates/tpl-1/files/qa-dir')
+    })
+    await waitFor(() => {
+      expect(screen.queryByTestId('mock-code-editor')).not.toBeInTheDocument()
+      expect(screen.getByText('Select a file to edit it here.')).toBeInTheDocument()
+    })
+  })
 })
 
 describe('TemplateRolloutDialog', () => {

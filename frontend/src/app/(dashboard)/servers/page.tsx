@@ -520,7 +520,9 @@ export default function ServersPage() {
             />
           }
         />
-        <CreateServerDialog open={createOpen} onOpenChange={setCreateOpen} />
+        {canCreateServers ? (
+          <CreateServerDialog open={createOpen} onOpenChange={setCreateOpen} />
+        ) : null}
       </div>
     )
   }
@@ -892,7 +894,9 @@ export default function ServersPage() {
         </>
       )}
 
-      <CreateServerDialog open={createOpen} onOpenChange={setCreateOpen} />
+      {canCreateServers ? (
+        <CreateServerDialog open={createOpen} onOpenChange={setCreateOpen} />
+      ) : null}
       {editServer && (
         <EditServerDialog
           server={editServer}

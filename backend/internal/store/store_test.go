@@ -9,8 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
+
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
 func TestApplyPoolDefaultsAndRetryBudget(t *testing.T) {
@@ -19,6 +22,7 @@ func TestApplyPoolDefaultsAndRetryBudget(t *testing.T) {
 	cfg, err := pgxpool.ParseConfig("postgres://user:pass@127.0.0.1:5432/testdb?sslmode=disable")
 	require.NoError(t, err)
 	applyPoolDefaults(cfg, "postgres://user:pass@127.0.0.1:5432/testdb?sslmode=disable")
+	require.NotNil(t, cfg.AfterConnect)
 	require.GreaterOrEqual(t, cfg.MaxConns, int32(defaultMinMaxPoolConns))
 	require.Equal(t, defaultMinPoolConns, cfg.MinConns)
 
@@ -161,4 +165,50 @@ func TestConnectRespectsCanceledContext(t *testing.T) {
 	require.Nil(t, st)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "ping database")
+}
+
+func TestEnumArrayEncodingWithRegisteredTypes(t *testing.T) {
+	m := pgtype.NewMap()
+	registerPair := func(name string, enumOID, arrayOID uint32) {
+		enumType := &pgtype.Type{Name: name, OID: enumOID, Codec: &pgtype.EnumCodec{}}
+		arrayType := &pgtype.Type{Name: "_" + name, OID: arrayOID, Codec: &pgtype.ArrayCodec{ElementType: enumType}}
+		m.RegisterTypes([]*pgtype.Type{enumType, arrayType})
+	}
+	registerPair("server_access_level", 20001, 20002)
+	registerPair("job_type", 20003, 20004)
+	registerPair("job_status", 20005, 20006)
+
+	cases := []struct {
+		name     string
+		arrayOID uint32
+		value    any
+	}{
+		{
+			name:     "server_access_level slice",
+			arrayOID: 20002,
+			value:    []db.ServerAccessLevel{db.ServerAccessLevelVIEWER, db.ServerAccessLevelOPERATOR, db.ServerAccessLevelOWNER},
+		},
+		{
+			name:     "job_type slice",
+			arrayOID: 20004,
+			value:    []db.JobType{db.JobTypeSERVERSTART, db.JobTypeSYSTEMCLEANUP},
+		},
+		{
+			name:     "job_status slice",
+			arrayOID: 20006,
+			value:    []db.JobStatus{db.JobStatusPENDING, db.JobStatusCOMPLETED},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, format := range []int16{pgtype.BinaryFormatCode, pgtype.TextFormatCode} {
+				plan := m.PlanEncode(tc.arrayOID, format, tc.value)
+				require.NotNil(t, plan, "expected encode plan for format %d", format)
+				encoded, err := plan.Encode(tc.value, nil)
+				require.NoError(t, err)
+				require.NotEmpty(t, encoded)
+			}
+		})
+	}
 }

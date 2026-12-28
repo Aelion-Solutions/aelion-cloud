@@ -24,6 +24,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/roles"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/setuptoken"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/users"
@@ -277,8 +278,18 @@ func TestW3UsersRoutesErrorsAndEdgeCases(t *testing.T) {
 		env.db.onRow("GetUserByID", nil, dbErr)
 		assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodGet, "/api/users/u1", adminTok, nil).Code)
 
-		// POST /users invalid json, ungrantable perm, service error
+		// POST /users invalid json, invalid username (400 not 500), ungrantable perm, service error
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/users", adminTok, "{bad").Code)
+		invalidUserRec := doReq(r, http.MethodPost, "/api/users", adminTok, map[string]any{
+			"username": "qa-e2e-user", "email": "qa@example.com", "password": "Password123!", "role": "operator",
+		})
+		assert.Equal(t, http.StatusBadRequest, invalidUserRec.Code)
+		assert.Contains(t, invalidUserRec.Body.String(), "INVALID_USERNAME")
+		for _, code := range []string{"INVALID_USERNAME", "INVALID_EMAIL", "WEAK_PASSWORD"} {
+			rec := httptest.NewRecorder()
+			handleServiceErr(rec, common.Err("validation failed", code))
+			assert.Equal(t, http.StatusBadRequest, rec.Code, "expected 400 for %s", code)
+		}
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/users", devTok, map[string]any{
 			"username": "newu", "email": "newu@example.com", "password": "Password123!", "permissions": []string{"*"},
 		}).Code)

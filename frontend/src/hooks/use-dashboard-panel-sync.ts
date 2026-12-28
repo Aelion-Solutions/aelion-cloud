@@ -174,7 +174,12 @@ export function useDashboardPanelSync(enabled = true): void {
         queryClient.setQueryData<RestServerGroup[]>(['groups'], (current) =>
           syncGroupMembershipOnServerChange(current, previousMembership, undefined),
         )
-        queryClient.removeQueries({ queryKey: ['server', serverId] })
+        void queryClient.cancelQueries({ queryKey: ['server', serverId] })
+        void queryClient.cancelQueries({ queryKey: ['servers', serverId] })
+        void queryClient.cancelQueries({ queryKey: ['proxy-parents', serverId] })
+        queryClient.removeQueries({ queryKey: ['server', serverId], type: 'inactive' })
+        queryClient.removeQueries({ queryKey: ['servers', serverId], type: 'inactive' })
+        queryClient.removeQueries({ queryKey: ['proxy-parents', serverId], type: 'inactive' })
       },
       onServerStatus: ({ serverId, status }) => {
         patchDashboardServerStatus(queryClient, serverId, status)

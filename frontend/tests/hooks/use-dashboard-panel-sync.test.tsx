@@ -123,11 +123,41 @@ describe('useDashboardPanelSync', () => {
       queryClient.getQueryData<{ status: ServerStatus }>(['server', 'srv-1'])?.status,
     ).toBe(ServerStatus.RUNNING)
 
-    // Delete removes server from list, detail cache, and group membership
+    // Delete removes server from list, inactive detail cache, and group membership
     handlers.onServerDeleted?.('srv-1')
     expect(queryClient.getQueryData<unknown[]>(['servers'])).toEqual([])
     expect(queryClient.getQueryData(['server', 'srv-1'])).toBeUndefined()
     expect(queryClient.getQueryData<RestServerGroup[]>(['groups'])?.[0]?.servers).toEqual([])
+  })
+
+  it('does not trigger a refetch on an actively observed server detail query when ServerDeleted arrives', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue({ id: 'srv-active', name: 'Active' })
+    queryClient.setQueryData(['servers'], [{ id: 'srv-active', name: 'Active' }])
+    queryClient.setQueryData(['server', 'srv-active'], { id: 'srv-active', name: 'Active' })
+
+    const { useQuery } = await import('@tanstack/react-query')
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    )
+    renderHook(
+      () => {
+        useDashboardPanelSync(true)
+        return useQuery({
+          queryKey: ['server', 'srv-active'],
+          queryFn: fetchSpy,
+          staleTime: Infinity,
+        })
+      },
+      { wrapper },
+    )
+
+    const handlers = panelMock.getHandlers()!
+    handlers.onServerDeleted?.('srv-active')
+
+    // Give React Query a microtask tick to ensure no spurious 404 refetch starts
+    await Promise.resolve()
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(queryClient.getQueryData<unknown[]>(['servers'])).toEqual([])
   })
 
   it('syncs group and node lifecycle, heartbeat, and hardware events', () => {

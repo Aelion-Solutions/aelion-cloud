@@ -362,6 +362,7 @@ function ServerDetailContent() {
   const [liveStats, setLiveStats] = useState<ServerStatsPoint | null>(null)
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [isDeleted, setIsDeleted] = useState(false)
   const [killConfirmOpen, setKillConfirmOpen] = useState(false)
   const [gracefulDialogAction, setGracefulDialogAction] = useState<'stop' | 'restart' | null>(null)
   const [pendingAction, setPendingAction] = useState<string | null>(null)
@@ -370,7 +371,7 @@ function ServerDetailContent() {
 
   const { data: server, isLoading, error, refetch, isError } = useQuery({
     queryKey: ['server', serverId],
-    enabled: hasServerId,
+    enabled: hasServerId && !isDeleted,
     queryFn: async () => {
       const response = await api.get<ApiResponse<ServerDetailResponse>>(`/api/servers/${serverId}`)
       const data = response.data.data
@@ -395,7 +396,7 @@ function ServerDetailContent() {
     ServerContextRailProxyInfo[]
   >({
     queryKey: ['proxy-parents', serverId],
-    enabled: hasServerId && Boolean(server) && !isProxyServer,
+    enabled: hasServerId && !isDeleted && Boolean(server) && !isProxyServer,
     queryFn: async () => {
       const response = await api.get<ApiResponse<ServerContextRailProxyInfo[]>>(
         `/api/servers/${serverId}/proxy-parents`,
@@ -447,12 +448,20 @@ function ServerDetailContent() {
         }
       },
     },
-    hasServerId && canUseConsole,
+    hasServerId && !isDeleted && canUseConsole,
   )
 
   usePanelSubscription(
-    { serverIds: hasServerId ? [serverId] : [], enabled: hasServerId },
+    { serverIds: hasServerId && !isDeleted ? [serverId] : [], enabled: hasServerId && !isDeleted },
     {
+      onServerDeleted: (deletedId) => {
+        if (deletedId !== serverId) return
+        setIsDeleted(true)
+        void queryClient.cancelQueries({ queryKey: ['server', serverId] })
+        void queryClient.cancelQueries({ queryKey: ['servers', serverId] })
+        void queryClient.cancelQueries({ queryKey: ['proxy-parents', serverId] })
+        router.replace('/servers')
+      },
       onServerStatus: (data) => {
         if (data.serverId !== serverId) return
         queryClient.setQueryData<NormalizedServer<ServerDetailResponse> | undefined>(
@@ -603,7 +612,7 @@ function ServerDetailContent() {
     }
   }
 
-  if (!hasServerId || isLoading) {
+  if (!hasServerId || isDeleted || isLoading) {
     return <ServerDetailLoading />
   }
 
@@ -1121,7 +1130,13 @@ function ServerDetailContent() {
         server={server as unknown as Server}
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        onDeleted={() => router.push('/servers')}
+        onDeleted={() => {
+          setIsDeleted(true)
+          void queryClient.cancelQueries({ queryKey: ['server', serverId] })
+          void queryClient.cancelQueries({ queryKey: ['servers', serverId] })
+          void queryClient.cancelQueries({ queryKey: ['proxy-parents', serverId] })
+          router.push('/servers')
+        }}
       />
       <GracefulServerActionDialog
         open={gracefulDialogAction !== null}

@@ -49,6 +49,7 @@ import {
   filterFileTree,
   findNodeByPath,
   formatBytes,
+  isPathAffectedByDeletion,
 } from './utils'
 
 function notifyBulkDeleteOutcome(
@@ -88,6 +89,7 @@ export interface FileBrowserProps {
   onSetEntryPoint?: (path: string) => void
   onEditFile?: (path: string, name: string) => void
   onCreateFile?: (dirPath: string) => void
+  onDeleted?: (deletedPaths: string[]) => void
   onChanged?: () => void
   className?: string
   headerExtra?: React.ReactNode
@@ -102,6 +104,7 @@ export function FileBrowser({
   onSetEntryPoint,
   onEditFile,
   onCreateFile,
+  onDeleted,
   onChanged,
   className,
   headerExtra,
@@ -322,17 +325,21 @@ export function FileBrowser({
     setIsSingleDeleting(true)
     try {
       const ok = await runMutate(() => adapter.delete(deleteTarget), 'Deleted', 'Delete failed')
-      if (ok && selectedPath === deleteTarget) {
-        setSelectedPath(null)
-      }
-      if (ok && focusedDir === deleteTarget) {
-        setFocusedDir('')
+      if (ok) {
+        const deletedPaths = [deleteTarget]
+        if (selectedPath && isPathAffectedByDeletion(selectedPath, deletedPaths)) {
+          setSelectedPath(null)
+        }
+        if (focusedDir && isPathAffectedByDeletion(focusedDir, deletedPaths)) {
+          setFocusedDir('')
+        }
+        onDeleted?.(deletedPaths)
       }
       setDeleteTarget(null)
     } finally {
       setIsSingleDeleting(false)
     }
-  }, [adapter, deleteTarget, focusedDir, isSingleDeleting, runMutate, selectedPath])
+  }, [adapter, deleteTarget, focusedDir, isSingleDeleting, onDeleted, runMutate, selectedPath])
 
   const handleConfirmBulkDelete = useCallback(async () => {
     if (!bulkDeleteTargets || bulkDeleteTargets.length === 0 || isBulkDeleting) return
@@ -350,15 +357,20 @@ export function FileBrowser({
       }
 
       if (deleted.length > 0) {
-        const deletedSet = new Set(deleted)
         setSelectedPaths((prev) => {
           const next = new Set(prev)
-          for (const p of deletedSet) next.delete(p)
+          for (const p of prev) {
+            if (isPathAffectedByDeletion(p, deleted)) next.delete(p)
+          }
           return next
         })
-        if (selectedPath && deletedSet.has(selectedPath)) {
+        if (selectedPath && isPathAffectedByDeletion(selectedPath, deleted)) {
           setSelectedPath(null)
         }
+        if (focusedDir && isPathAffectedByDeletion(focusedDir, deleted)) {
+          setFocusedDir('')
+        }
+        onDeleted?.(deleted)
         invalidate()
       }
 
@@ -367,7 +379,7 @@ export function FileBrowser({
       setIsBulkDeleting(false)
       setBulkDeleteTargets(null)
     }
-  }, [adapter, bulkDeleteTargets, invalidate, isBulkDeleting, selectedPath])
+  }, [adapter, bulkDeleteTargets, focusedDir, invalidate, isBulkDeleting, onDeleted, selectedPath])
 
   const selectedNode = selectedPath ? findNodeByPath(fileTree, selectedPath) : null
   const selectedFile = selectedPath ? files.find((f) => f.path === selectedPath) : null
