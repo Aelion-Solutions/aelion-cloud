@@ -75,6 +75,7 @@ type svcFlowStubDB struct {
 	templates    map[string]db.GetTemplateDefaultsByIDRow
 	settingsRows []db.SystemSetting
 	members      []db.ListServerMembersWithUserRow
+	proxyLinks   []db.ListParentsOfServerRow
 	nameConflict bool
 	portConflict bool
 	failMembers  bool
@@ -95,7 +96,7 @@ func (d *svcFlowStubDB) Exec(_ context.Context, sql string, args ...any) (pgconn
 	return pgconn.CommandTag{}, nil
 }
 
-func (d *svcFlowStubDB) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
+func (d *svcFlowStubDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
 	switch {
 	case strings.Contains(sql, "ListServers"):
 		if d.failList {
@@ -116,6 +117,14 @@ func (d *svcFlowStubDB) Query(_ context.Context, sql string, _ ...any) (pgx.Rows
 		items := make([]any, len(d.nodeListRes))
 		for i, r := range d.nodeListRes {
 			items[i] = r
+		}
+		return &svcFlowRows{items: items}, nil
+	case strings.Contains(sql, "ListParentsOfServer"):
+		var items []any
+		for _, l := range d.proxyLinks {
+			if _, ok := d.servers[l.ChildID]; ok && l.ChildID == args[0] {
+				items = append(items, l)
+			}
 		}
 		return &svcFlowRows{items: items}, nil
 	case strings.Contains(sql, "ListServerMembersWithUser"):
