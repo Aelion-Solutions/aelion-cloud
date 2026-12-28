@@ -27,6 +27,24 @@ func countReclaimableStaleMembers(rows []db.ListGroupServersForScalerRow, runtim
 	return count
 }
 
+// membersAwaitingNode returns RUNNING members on an offline node that is still
+// inside its reconnect grace. The game servers normally keep running while the
+// node is away, so they count as capacity until the grace is over.
+func (s *Service) membersAwaitingNode(rows []db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap) []db.ListGroupServersForScalerRow {
+	var out []db.ListGroupServersForScalerRow
+	if s.nodes == nil {
+		return out
+	}
+	for _, srv := range rows {
+		if srv.Status == db.ServerStatusRUNNING &&
+			!runtimeMap.RuntimeFor(srv.NodeID).NodeConnected &&
+			s.nodes.InReconnectGrace(srv.NodeID) {
+			out = append(out, srv)
+		}
+	}
+	return out
+}
+
 func filterGroupManagedMembers(rows []db.ListGroupServersForScalerRow) []db.ListGroupServersForScalerRow {
 	out := make([]db.ListGroupServersForScalerRow, 0, len(rows))
 	for _, srv := range rows {

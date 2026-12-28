@@ -189,3 +189,40 @@ func TestHeartbeatServerListMutation(t *testing.T) {
 	m.AddServerToHeartbeat("node-1", "srv-3")
 	assert.Equal(t, []string{"srv-2", "srv-3"}, m.LastHeartbeat("node-1").RunningServers)
 }
+
+func TestInReconnectGrace(t *testing.T) {
+	m, reg := newTestManager()
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	m.SetStartedAt(now)
+	check := func(step string, want bool) {
+		t.Helper()
+		if got := m.InReconnectGrace("n1"); got != want {
+			t.Fatalf("%s: InReconnectGrace = %v, want %v", step, got, want)
+		}
+	}
+
+	check("panel just started", true)
+	now = now.Add(ReconnectGrace)
+	check("never came back", false)
+
+	reg.Register("n1", func(*services.ControlEvent) error { return nil }, func() {})
+	check("session open but not tracked yet", true)
+	m.RegisterNode("n1")
+	check("connected", true)
+
+	m.UnregisterNode("n1", nil)
+	check("dropped before the first heartbeat", false)
+
+	m.RegisterNode("n1")
+	m.UpdateHeartbeat("n1", snapshot("n1"))
+	m.UnregisterNode("n1", nil)
+	now = now.Add(ReconnectGrace - time.Second)
+	check("gone for less than the grace", true)
+	now = now.Add(time.Second)
+	check("gone for the whole grace", false)
+
+	if m.InReconnectGrace("") {
+		t.Fatal("servers without a node are never in grace")
+	}
+}
