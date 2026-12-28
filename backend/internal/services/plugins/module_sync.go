@@ -419,11 +419,16 @@ func (s *Service) planModule(ctx context.Context, row db.GetServerModuleSourcesR
 // our own packages are loaded by Aero.
 func (s *Service) moduleTarget(ctx context.Context, id string, info jarInfo, software string, aeroVersion func() string) (target, reason string) {
 	d := info.descriptor
+	pkg := GetPackage(id)
+	moduleOnly := pkg != nil && pkg.ModuleOnly
 	if d == nil {
+		if moduleOnly {
+			return "", "The JAR is not an Aero module"
+		}
 		return moduleTargetPlugin, ""
 	}
 	switch {
-	case GetPackage(id) == nil:
+	case pkg == nil:
 		reason = "Only Aelion modules can be loaded by Aero"
 	case d.Main[modulePlatform(software)] == "":
 		reason = "Doesn't run on " + software
@@ -447,7 +452,7 @@ func (s *Service) moduleTarget(ctx context.Context, id string, info jarInfo, sof
 		}
 		reason = fmt.Sprintf("Needs Aero %s or newer, this server has %s", minAero, installed)
 	}
-	if info.isPluginFor(software) {
+	if !moduleOnly && info.isPluginFor(software) {
 		return moduleTargetPlugin, ""
 	}
 	return "", reason

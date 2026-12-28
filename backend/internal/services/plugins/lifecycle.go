@@ -187,6 +187,9 @@ func (s *Service) SetPackageScope(ctx context.Context, packageID PackageID, scop
 	if pkg == nil {
 		return PackageScopeResult{}, common.Err("Unknown plugin package", "PLUGIN_UNKNOWN")
 	}
+	if pkg.ModuleOnly {
+		return PackageScopeResult{}, errModuleOnly
+	}
 	if strings.TrimSpace(scope.Mode) == "" {
 		return PackageScopeResult{}, common.Err("Plugin scope mode is required (global, scoped, or manual)", "VALIDATION_ERROR")
 	}
@@ -457,6 +460,10 @@ func (s *Service) checkBuiltinPackageUpdate(ctx context.Context, pkg Package, ch
 	latest := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v"), "V")
 	rec.LatestRemoteVersion = latest
 	rec.UpdateAvailable = isRemoteVersionNewer(current, latest)
+	if pkg.ModuleOnly && current == "" {
+		// No server uses it, so there is nothing to update.
+		rec.UpdateAvailable = false
+	}
 	if autoPrefetch && rec.UpdateAvailable && pin == "" {
 		if _, pErr := s.PrefetchPackage(ctx, string(pkg.ID), nil); pErr == nil {
 			rec.Prefetched = true

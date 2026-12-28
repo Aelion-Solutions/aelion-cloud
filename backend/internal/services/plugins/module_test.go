@@ -190,7 +190,7 @@ func newModuleEnv(t *testing.T) *moduleEnv {
 	env.svc = NewService(q, mgr, settings.NewService(&store.Store{Queries: q}, &config.Config{}), "", env.dir)
 	env.svc.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(r.URL.Path, "/releases/latest") {
-			return newHTTPResp(http.StatusOK, `{"tag_name":"v1.0.0","assets":[{"name":"x"}]}`, nil), nil
+			return newHTTPResp(http.StatusOK, `{"tag_name":"v1.0.0","assets":[{"name":"aelion-signs-paper-1.0.0.jar"}]}`, nil), nil
 		}
 		return newHTTPResp(http.StatusServiceUnavailable, "offline", nil), nil
 	})}
@@ -699,7 +699,7 @@ func TestPartyIsOnlyDeliveredAsModule(t *testing.T) {
 		env.db.sources[id], env.db.servers[id] = src, srv
 	}
 
-	velocity("listed", db.GetServerModuleSourcesRow{Modules: []byte(`[{"id":"party"}]`)})
+	velocity("listed", db.GetServerModuleSourcesRow{Modules: []byte(`[{"id":"party","version":"1.0.0"}]`)})
 	if err := env.svc.SyncBeforeStart(ctx, "listed"); err != nil {
 		t.Fatal(err)
 	}
@@ -708,7 +708,7 @@ func TestPartyIsOnlyDeliveredAsModule(t *testing.T) {
 		t.Fatalf("files = %v", files)
 	}
 
-	env.server("paper", db.GetServerModuleSourcesRow{Modules: []byte(`[{"id":"party"}]`)})
+	env.server("paper", db.GetServerModuleSourcesRow{Modules: []byte(`[{"id":"party","version":"1.0.0"}]`)})
 	if err := env.svc.SyncBeforeStart(ctx, "paper"); err != nil {
 		t.Fatal(err)
 	}
@@ -718,6 +718,9 @@ func TestPartyIsOnlyDeliveredAsModule(t *testing.T) {
 
 	// Even a scope that covers everything must not put the JAR into plugins/.
 	velocity("unlisted", db.GetServerModuleSourcesRow{})
+	if _, svcErr := env.svc.SetPackageScope(ctx, PackageParty, PluginScope{Mode: ScopeModeGlobal}, ""); svcErr == nil {
+		t.Fatal("a scope must be refused")
+	}
 	env.db.settings["plugins.party.scope"] = db.SystemSetting{Value: `{"mode":"global"}`, Type: "string"}
 	_ = env.svc.InstallAllOnDaemon(ctx, "unlisted")
 	if _, _, _, svcErr := env.svc.InstallJarOnDaemon(ctx, "unlisted", PackageParty); svcErr != errModuleOnly {
@@ -727,6 +730,45 @@ func TestPartyIsOnlyDeliveredAsModule(t *testing.T) {
 		if strings.Contains(path, "party") {
 			t.Fatalf("wrote %s", path)
 		}
+	}
+}
+
+func TestVersionWithoutJarIsNotApproved(t *testing.T) {
+	ctx := context.Background()
+	env := newModuleEnv(t)
+	// The newest release only has Signs.
+	if v, svcErr := env.svc.moduleVersion(ctx, "party"); svcErr == nil {
+		t.Fatalf("approved %q", v)
+	}
+	if _, svcErr := env.svc.ApproveModuleVersion(ctx, "party", "1.0.0", ""); svcErr == nil {
+		t.Fatal("want an error")
+	}
+	if v := env.svc.approvedModuleVersions(ctx)["party"]; v != "" {
+		t.Fatalf("approved = %q", v)
+	}
+	if rec := env.svc.checkBuiltinPackageUpdate(ctx, catalog[PackageParty], "", false); rec.UpdateAvailable || rec.LatestRemoteVersion != "1.0.0" {
+		t.Fatalf("an unused module has no update: %+v", rec)
+	}
+
+	env.svc.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return newHTTPResp(http.StatusOK, `{"tag_name":"v1.1.0","assets":[{"name":"aelion-party-1.1.0.jar"}]}`, nil), nil
+	})}
+	env.svc.invalidateReleaseCachePrefix("gh:")
+	if v, svcErr := env.svc.moduleVersion(ctx, "party"); svcErr != nil || v != "1.1.0" {
+		t.Fatalf("version = %q, err = %v", v, svcErr)
+	}
+}
+
+func TestModuleOnlyJarNeverBecomesPlugin(t *testing.T) {
+	env := newModuleEnv(t)
+	info := jarInfo{plugins: map[string]bool{"velocity-plugin.json": true}}
+	aero := func() string { return "0.7.0" }
+	if target, reason := env.svc.moduleTarget(context.Background(), "party", info, "VELOCITY", aero); target != "" || reason == "" {
+		t.Fatalf("target = %q", target)
+	}
+	info.descriptor = &moduleDescriptor{ID: "party", ModuleAPI: 1, MinAero: "9.0.0", Main: map[string]string{"velocity": "x.Party"}}
+	if target, reason := env.svc.moduleTarget(context.Background(), "party", info, "VELOCITY", aero); target != "" || reason == "" {
+		t.Fatalf("target = %q", target)
 	}
 }
 
