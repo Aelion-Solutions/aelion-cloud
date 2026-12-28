@@ -16,6 +16,9 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/modules"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/servermetadata"
 )
 
 const (
@@ -68,6 +71,15 @@ func ScanServerPluginsUnderRoot(serversRoot, serverID string) ([]ScannedPlugin, 
 		return nil, err
 	}
 	return ScanPluginsInDir(filepath.Join(serverDir, "plugins"))
+}
+
+// ScanServerModules lists the JARs in Aero's modules folder of a server.
+func (m *Manager) ScanServerModules(serverID string) ([]ScannedPlugin, error) {
+	if err := paths.ValidateResourceID(serverID); err != nil {
+		return nil, err
+	}
+	software := servermetadata.Load(serverID, 0).Software
+	return ScanPluginsInDir(filepath.Join(config.C.Paths.Servers, serverID, modules.Dir(software)))
 }
 
 // ScanPluginsInDir scans regular *.jar files directly inside pluginsDir.
@@ -152,6 +164,7 @@ const (
 	descriptorBukkitYAML
 	descriptorVelocityJSON
 	descriptorBungeeYAML
+	descriptorAeroModule
 )
 
 func classifyDescriptorEntry(name string) pluginDescriptorKind {
@@ -165,6 +178,8 @@ func classifyDescriptorEntry(name string) pluginDescriptorKind {
 		return descriptorVelocityJSON
 	case "bungee.yml":
 		return descriptorBungeeYAML
+	case "aero-module.json":
+		return descriptorAeroModule
 	default:
 		return descriptorNone
 	}
@@ -180,6 +195,8 @@ func descriptorPriority(kind pluginDescriptorKind) int {
 		return 3
 	case descriptorBungeeYAML:
 		return 4
+	case descriptorAeroModule:
+		return 5
 	default:
 		return 99
 	}
@@ -220,7 +237,7 @@ func extractPluginMetadataFromJar(jarPath string) (name, version string) {
 	}
 
 	switch bestKind {
-	case descriptorVelocityJSON:
+	case descriptorVelocityJSON, descriptorAeroModule:
 		return parseVelocityPluginJSON(raw)
 	default:
 		return parsePluginYAML(raw)

@@ -90,19 +90,21 @@ func SidecarPath(serverPath string) string {
 		cleanServer = abs
 	}
 
-	stateDir := sidecarStateDir(cleanServer)
+	stateDir := StateDir(cleanServer, "aero")
 	sum := sha256.Sum256([]byte(filepath.ToSlash(cleanServer)))
 	prefix := sanitizeKeyComponent(filepath.Base(cleanServer))
 	filename := fmt.Sprintf("%s-%s.ae", prefix, hex.EncodeToString(sum[:8]))
 	return filepath.Join(stateDir, filename)
 }
 
-func sidecarStateDir(cleanServer string) string {
+// StateDir returns the daemon-private directory for one kind of per-server state.
+// It is never inside the server directory, which users can write to.
+func StateDir(cleanServer, kind string) string {
 	if envData := strings.TrimSpace(os.Getenv("AELION_DATA_DIR")); envData != "" {
-		return filepath.Join(envData, "daemon", "state", "aero")
+		return filepath.Join(envData, "daemon", "state", kind)
 	}
 	if !paths.LaunchedFromGoTool() {
-		return filepath.Join(paths.DataDir(), "state", "aero")
+		return filepath.Join(paths.DataDir(), "state", kind)
 	}
 	if serversRoot := strings.TrimSpace(config.C.Paths.Servers); serversRoot != "" {
 		absRoot := filepath.Clean(serversRoot)
@@ -110,10 +112,10 @@ func sidecarStateDir(cleanServer string) string {
 			absRoot = abs
 		}
 		if rel, err := filepath.Rel(absRoot, cleanServer); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-			return filepath.Join(filepath.Dir(absRoot), ".daemon-state", "aero")
+			return filepath.Join(filepath.Dir(absRoot), ".daemon-state", kind)
 		}
 	}
-	return filepath.Join(filepath.Dir(cleanServer), ".aelion-daemon-state", "aero")
+	return filepath.Join(filepath.Dir(cleanServer), ".aelion-daemon-state", kind)
 }
 
 func sanitizeKeyComponent(raw string) string {
