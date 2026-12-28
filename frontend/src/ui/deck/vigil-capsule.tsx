@@ -12,6 +12,10 @@ export interface VigilCapsuleProps extends React.ButtonHTMLAttributes<HTMLButton
   issueCount?: number
   /** Custom readout label when node/player counts aren't used. */
   label?: string
+  nodesUnitLabel?: string
+  onlineUnitLabel?: string
+  alertSingularLabel?: string
+  alertPluralLabel?: string
 }
 
 /**
@@ -28,6 +32,10 @@ export const VigilCapsule = React.forwardRef<HTMLButtonElement, VigilCapsuleProp
       status = 'live',
       issueCount = 0,
       label,
+      nodesUnitLabel = 'nodes',
+      onlineUnitLabel = 'online',
+      alertSingularLabel = 'alert',
+      alertPluralLabel = 'alerts',
       className,
       type = 'button',
       ...props
@@ -61,14 +69,14 @@ export const VigilCapsule = React.forwardRef<HTMLButtonElement, VigilCapsuleProp
         ) : (
           <span className="inline-flex items-center gap-1.5">
             <span className="text-[var(--ae-text-primary)]">{nodesRatio}</span>
-            <span className="hidden xl:inline">nodes</span>
+            <span className="hidden xl:inline">{nodesUnitLabel}</span>
             {onlinePlayers !== undefined ? (
               <>
                 <span aria-hidden="true" className="text-[var(--ae-text-muted)]">
                   ·
                 </span>
                 <span className="text-[var(--ae-text-primary)]">{onlinePlayers}</span>
-                <span className="hidden xl:inline">online</span>
+                <span className="hidden xl:inline">{onlineUnitLabel}</span>
               </>
             ) : null}
             {hasIssues ? (
@@ -77,7 +85,7 @@ export const VigilCapsule = React.forwardRef<HTMLButtonElement, VigilCapsuleProp
                   ·
                 </span>
                 <span>
-                  {issueCount} {issueCount === 1 ? 'alert' : 'alerts'}
+                  {issueCount} {issueCount === 1 ? alertSingularLabel : alertPluralLabel}
                 </span>
               </>
             ) : null}

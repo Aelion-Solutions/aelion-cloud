@@ -6,6 +6,7 @@ import Link from 'next/link'
 import type { ApiResponse, Server as CloudServer } from '@aelion/shared'
 import { formatDuration } from '@aelion/shared'
 import { api } from '@/lib/api'
+import { useT } from '@/lib/i18n'
 import {
   getServerDisplayStatus,
   getServerDisplayStatusRaw,
@@ -61,6 +62,7 @@ export function ServerContextRail({
   groupName,
   proxyInfo,
 }: ServerContextRailProps) {
+  const t = useT()
   const { data: fleetServers = [] } = useQuery<NormalizedServer<CloudServer>[]>({
     queryKey: ['servers'],
     enabled,
@@ -192,12 +194,12 @@ export function ServerContextRail({
   const railNode = useMemo(
     () => (
       <ContextRail
-        title="Fleet servers"
+        title={t('servers.caption')}
         sections={sections}
         footer={footer}
       />
     ),
-    [sections, footer],
+    [sections, footer, t],
   )
 
   return <ContextRailSlot>{railNode}</ContextRailSlot>

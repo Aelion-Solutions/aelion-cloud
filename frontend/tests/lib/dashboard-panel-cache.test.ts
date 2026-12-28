@@ -58,7 +58,8 @@ describe('dashboard-panel-cache', () => {
     memory: 1024,
   })
 
-  it('upserts servers by id', () => {
+  it('upserts servers by id and leaves unfetched caches undefined', () => {
+    expect(upsertServerInList(undefined, serverA)).toBeUndefined()
     const initial = [serverA]
     const updated = normalizeServerFromApi({
       id: serverA.id,
@@ -69,12 +70,12 @@ describe('dashboard-panel-cache', () => {
     })
     const result = upsertServerInList(initial, updated)
     expect(result).toHaveLength(1)
-    expect(result[0]?.statusRaw).toBe('running')
+    expect(result?.[0]?.statusRaw).toBe('running')
   })
 
   it('appends new servers', () => {
     const result = upsertServerInList([serverA], serverB)
-    expect(result.map((s) => s.id)).toEqual(['a', 'b'])
+    expect(result?.map((s) => s.id)).toEqual(['a', 'b'])
   })
 
   it('removes servers by id', () => {
@@ -90,11 +91,12 @@ describe('dashboard-panel-cache', () => {
       templateId: 't1',
       scaling: { minInstances: 1, maxInstances: 2, cooldownPeriod: 300 },
     }
+    expect(upsertGroupInList(undefined, group)).toBeUndefined()
     const list = upsertGroupInList([], group)
     expect(list).toHaveLength(1)
 
     const updated = upsertGroupInList(list, { ...group, name: 'Renamed' })
-    expect(updated[0]?.name).toBe('Renamed')
+    expect(updated?.[0]?.name).toBe('Renamed')
 
     const filtered = removeGroupFromList(updated, 'g1')
     expect(filtered).toEqual([])
@@ -135,7 +137,7 @@ describe('dashboard-panel-cache', () => {
       },
     }
     const merged = upsertGroupInList(list, stripped)
-    expect(merged[0]?.scaling?.capacityDrain?.startedAt).toBe('2026-07-27T19:00:00.000Z')
+    expect(merged?.[0]?.scaling?.capacityDrain?.startedAt).toBe('2026-07-27T19:00:00.000Z')
   })
 
   it('preserves nested template when live update omits it', () => {
@@ -154,8 +156,8 @@ describe('dashboard-panel-cache', () => {
       name: 'lobbies-renamed',
     }
     const merged = upsertGroupInList(list, stripped)
-    expect(merged[0]?.name).toBe('lobbies-renamed')
-    expect(merged[0]?.template?.name).toBe('Lobby Template')
+    expect(merged?.[0]?.name).toBe('lobbies-renamed')
+    expect(merged?.[0]?.template?.name).toBe('Lobby Template')
   })
 
   it('reconstructs capacityDrain from active drain lastScaleEvent', () => {
@@ -180,7 +182,7 @@ describe('dashboard-panel-cache', () => {
       },
     }
     const merged = upsertGroupInList([base], hold)
-    expect(merged[0]?.scaling?.capacityDrain?.startedAt).toBe('2026-07-27T19:09:15.000Z')
+    expect(merged?.[0]?.scaling?.capacityDrain?.startedAt).toBe('2026-07-27T19:09:15.000Z')
   })
 
   it('clears capacityDrain when drain completes', () => {
@@ -210,7 +212,7 @@ describe('dashboard-panel-cache', () => {
       },
     }
     const merged = upsertGroupInList([draining], done)
-    expect(merged[0]?.scaling?.capacityDrain).toBeUndefined()
+    expect(merged?.[0]?.scaling?.capacityDrain).toBeUndefined()
   })
 
   it('syncs group.servers on create, move, and delete', () => {

@@ -1,6 +1,6 @@
 {
   "name": "aelion-cloud",
-  "version": "0.8.0-nightly.1",
+  "version": "0.8.0-nightly.2",
   "description": "A modular Minecraft Cloud Server System with multi-node support",
   "private": true,
   "type": "module",
@@ -21,7 +21,7 @@
     "daemonctl": "cd daemon && go run ./cmd/daemonctl",
     "build": "yarn workspaces foreach -A -t --jobs 1 run build && node scripts/build-panel.mjs --go-only && yarn build:daemon",
     "build:shared": "yarn workspace @aelion/shared build",
-    "build:frontend": "yarn workspace @aelion/frontend build",
+    "build:frontend": "node scripts/sync-openapi-public.mjs && yarn workspace @aelion/frontend build",
     "build:panel": "node scripts/build-panel.mjs",
     "build:daemon": "node ./scripts/build-daemon.mjs",
     "codegen": "yarn spec:generate && yarn proto:generate && cd backend && sqlc generate",

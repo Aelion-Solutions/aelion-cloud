@@ -487,6 +487,15 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 				handleServiceErr(w, svcErr)
 				return
 			}
+			if d.SFTP != nil && ((input.IsActive != nil && !*input.IsActive) || input.RoleID != "" || input.Role != "" || input.Permissions != nil) {
+				if input.IsActive != nil && !*input.IsActive {
+					d.SFTP.RevokeOnDaemons(r.Context(), id)
+				} else if nodes, nErr := d.q().ListNodes(r.Context()); nErr == nil {
+					for _, n := range nodes {
+						d.SFTP.SyncNode(r.Context(), n.ID)
+					}
+				}
+			}
 			p := principal(r)
 			d.Audit.FromRequest(r, p.UserID, p.Username, "update", "users", id, map[string]any{"updates": rawKeys(raw)})
 			respond.Success(w, user)
@@ -502,6 +511,9 @@ func (d *Deps) RegisterUsers(r chi.Router) {
 				return
 			}
 			p := principal(r)
+			if d.SFTP != nil {
+				d.SFTP.RevokeOnDaemons(r.Context(), id)
+			}
 			deletedUser, svcErr := d.Users.Delete(r.Context(), id, p.UserID)
 			if svcErr != nil {
 				handleServiceErr(w, svcErr)
@@ -570,6 +582,11 @@ func (d *Deps) grantablePermissions(r *http.Request) (map[string]struct{}, error
 	var dbUserPerms []string
 	if d.Store != nil && d.Store.Queries != nil && p.UserID != "" {
 		if u, uErr := d.q().GetUserWithRoleByID(ctx, p.UserID); uErr == nil && u.ID == p.UserID {
+			if !u.IsActive {
+				return out, nil
+			}
+			liveRoleID = ""
+			liveRoleSlug = ""
 			if u.RoleID != nil && *u.RoleID != "" {
 				liveRoleID = *u.RoleID
 			}
@@ -577,7 +594,11 @@ func (d *Deps) grantablePermissions(r *http.Request) (map[string]struct{}, error
 				liveRoleSlug = *u.RoleSlug
 			}
 			dbUserPerms = common.StringsFromJSON(u.Permissions)
-		} else if uErr != nil && !errors.Is(uErr, pgx.ErrNoRows) {
+		} else if errors.Is(uErr, pgx.ErrNoRows) {
+			if d.Auth != nil && d.Auth.StrictDBCheck() {
+				return out, nil
+			}
+		} else if uErr != nil {
 			return nil, uErr
 		}
 	}
@@ -657,14 +678,33 @@ func (d *Deps) callerHierarchy(ctx context.Context, p *auth.Principal) int32 {
 	if p.Method == auth.MethodAPIKey && !auth.HasPermission(p.Permissions, "*") {
 		return 0
 	}
-	if p.RoleID != "" {
-		if actor, err := d.Roles.ByID(ctx, p.RoleID); err == nil && actor != nil {
+	liveRoleID := p.RoleID
+	liveRoleSlug := p.Role
+	if d.Store != nil && d.Store.Queries != nil && p.UserID != "" {
+		if u, uErr := d.q().GetUserWithRoleByID(ctx, p.UserID); uErr == nil && u.ID == p.UserID {
+			if !u.IsActive {
+				return 0
+			}
+			liveRoleID = ""
+			liveRoleSlug = ""
+			if u.RoleID != nil && *u.RoleID != "" {
+				liveRoleID = *u.RoleID
+			}
+			if u.RoleSlug != nil && *u.RoleSlug != "" {
+				liveRoleSlug = *u.RoleSlug
+			}
+		} else if uErr != nil && (!errors.Is(uErr, pgx.ErrNoRows) || (d.Auth != nil && d.Auth.StrictDBCheck())) {
+			return 0
+		}
+	}
+	if liveRoleID != "" {
+		if actor, err := d.Roles.ByID(ctx, liveRoleID); err == nil && actor != nil {
 			return actor.Hierarchy
 		}
 		return 0
 	}
-	if p.Role != "" {
-		if actor, err := d.Roles.BySlug(ctx, p.Role); err == nil && actor != nil {
+	if liveRoleSlug != "" {
+		if actor, err := d.Roles.BySlug(ctx, liveRoleSlug); err == nil && actor != nil {
 			return actor.Hierarchy
 		}
 	}

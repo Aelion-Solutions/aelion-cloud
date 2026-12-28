@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -14,6 +15,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ServerStatus, type ApiResponse } from '@aelion/shared'
 import { api } from '@/lib/api'
 import { formatTime } from '@/lib/format-date'
+import { useT, type MessageKey } from '@/lib/i18n'
 import { classifyLogLines, type ConsoleMessage, type StreamConnectionStatus } from '@/lib/rpc'
 import { getAnsiSegmentClassName, parseAnsiSegments, stripAnsi } from '@/lib/ansi'
 import { cn } from '@/lib/utils'
@@ -52,14 +54,14 @@ type LogLevelFilter = 'all' | 'info' | 'warn' | 'error'
 
 const SCROLL_BOTTOM_THRESHOLD_PX = 24
 
-const LOG_LEVEL_OPTIONS: ReadonlyArray<{ value: LogLevelFilter; label: string }> = [
-  { value: 'all', label: 'All' },
-  { value: 'info', label: 'Info' },
-  { value: 'warn', label: 'Warn' },
-  { value: 'error', label: 'Error' },
+const LOG_LEVEL_OPTIONS: ReadonlyArray<{ value: LogLevelFilter; labelKey: MessageKey }> = [
+  { value: 'all', labelKey: 'console.level.all' },
+  { value: 'info', labelKey: 'console.level.info' },
+  { value: 'warn', labelKey: 'console.level.warn' },
+  { value: 'error', labelKey: 'console.level.error' },
 ]
 
-export const CONSOLE_QUICK_COMMANDS: ReadonlyArray<string> = [
+const CONSOLE_QUICK_COMMANDS: ReadonlyArray<string> = [
   'tps',
   'list',
   'save-all',
@@ -290,6 +292,47 @@ function renderAnsiContent(
   })
 }
 
+const ConsoleMessageRow = memo(function ConsoleMessageRow({
+  msg,
+  effectiveLevel,
+  showTimestamps,
+  wrapLines,
+  normalizedQuery,
+  playersByLowerName,
+}: {
+  msg: ConsoleMessage
+  effectiveLevel: ConsoleMessage['type']
+  showTimestamps: boolean
+  wrapLines: boolean
+  normalizedQuery: string
+  playersByLowerName: ReadonlyMap<string, ConsolePlayerLookupEntry>
+}) {
+  const badge = getLevelBadgeInfo(effectiveLevel)
+  return (
+    <li
+      className={cn(
+        `console-output ${effectiveLevel} flex items-start gap-2.5`,
+        wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
+      )}
+    >
+      {showTimestamps && (
+        <span
+          data-testid="console-line-timestamp"
+          className="shrink-0 select-none text-[var(--ae-console-ts)]"
+        >
+          {formatTime(msg.timestamp, { includeSeconds: true })}
+        </span>
+      )}
+      <span className={cn('w-10 shrink-0 select-none font-medium', badge.colorClass)}>
+        {badge.label}
+      </span>
+      <span className={cn('min-w-0 flex-1', getBaseLineColorClass(effectiveLevel))}>
+        {renderAnsiContent(msg.content, normalizedQuery, playersByLowerName)}
+      </span>
+    </li>
+  )
+})
+
 function ToggleChip({
   pressed,
   label,
@@ -337,8 +380,12 @@ export function ConsoleTab({
   streamError,
   onReconnect,
 }: ConsoleTabProps) {
+  const t = useT()
   const viewportRef = useRef<HTMLDivElement>(null)
   const programmaticScrollRef = useRef(false)
+  const programmaticScrollTopRef = useRef(0)
+  const programmaticScrollFrameRef = useRef<number | null>(null)
+  const mobileOverflowRef = useRef<HTMLDivElement>(null)
   const autoScrollEnabledRef = useRef(autoScroll.enabled)
   const onAutoScrollChangeRef = useRef(autoScroll.onChange)
 
@@ -349,6 +396,35 @@ export function ConsoleTab({
   const [darkConsole, setDarkConsole] = useState(false)
   const [broadcastOpen, setBroadcastOpen] = useState(false)
   const [mobileOverflowOpen, setMobileOverflowOpen] = useState(false)
+
+  useEffect(() => {
+    if (!mobileOverflowOpen) return
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileOverflowOpen(false)
+      }
+    }
+    const handlePointerDown = (event: PointerEvent) => {
+      const container = mobileOverflowRef.current
+      if (container && event.target instanceof Node && !container.contains(event.target)) {
+        setMobileOverflowOpen(false)
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('pointerdown', handlePointerDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('pointerdown', handlePointerDown)
+    }
+  }, [mobileOverflowOpen])
+
+  useEffect(() => {
+    return () => {
+      if (programmaticScrollFrameRef.current !== null) {
+        cancelAnimationFrame(programmaticScrollFrameRef.current)
+      }
+    }
+  }, [])
 
   const canCommand = serverStatus === ServerStatus.RUNNING
 
@@ -463,7 +539,14 @@ export function ConsoleTab({
     if (!viewport) return
     programmaticScrollRef.current = true
     viewport.scrollTop = viewport.scrollHeight
-    programmaticScrollRef.current = false
+    programmaticScrollTopRef.current = viewport.scrollTop
+    if (programmaticScrollFrameRef.current !== null) {
+      cancelAnimationFrame(programmaticScrollFrameRef.current)
+    }
+    programmaticScrollFrameRef.current = requestAnimationFrame(() => {
+      programmaticScrollRef.current = false
+      programmaticScrollFrameRef.current = null
+    })
   }, [])
 
   useEffect(() => {
@@ -476,7 +559,12 @@ export function ConsoleTab({
     if (!viewport) return
 
     const handleScroll = () => {
-      if (programmaticScrollRef.current) return
+      if (programmaticScrollRef.current) {
+        if (Math.abs(viewport.scrollTop - programmaticScrollTopRef.current) <= 1) {
+          return
+        }
+        programmaticScrollRef.current = false
+      }
       const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight
       const atBottom = distanceFromBottom <= SCROLL_BOTTOM_THRESHOLD_PX
       if (!atBottom && autoScrollEnabledRef.current) {
@@ -550,18 +638,18 @@ export function ConsoleTab({
   )
 
   const emptyMessage = canCommand
-    ? 'Console is empty. New output will appear here'
-    : 'No console output yet. Start the server to see logs'
+    ? t('console.emptyRunning')
+    : t('console.emptyStopped')
 
   const isDegradedStream = Boolean(streamStatus && streamStatus !== 'connected')
   const streamNoticeTitle =
     streamStatus === 'reconnecting'
-      ? 'Reconnecting console stream'
-      : 'Console stream disconnected'
+      ? t('console.streamReconnecting')
+      : t('console.streamDisconnected')
 
   return (
     <section
-      aria-label="Live server console"
+      aria-label={t('console.ariaLabel')}
       data-slot="console-viewport"
       data-console-theme={darkConsole ? 'dark' : undefined}
       className="flex flex-col overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-console)]"
@@ -574,7 +662,7 @@ export function ConsoleTab({
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:min-w-[290px]">
           <div
             role="group"
-            aria-label="Log level filter"
+            aria-label={t('console.levelGroupLabel')}
             className="inline-flex items-center gap-0.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-0.5"
           >
             {LOG_LEVEL_OPTIONS.map((option) => {
@@ -586,14 +674,14 @@ export function ConsoleTab({
                   aria-pressed={active}
                   onClick={() => setLevelFilter(option.value)}
                   className={cn(
-                    'h-6 rounded-[var(--ae-radius-xs)] px-2 text-[0.75rem] font-medium',
+                    'h-6 rounded-[var(--ae-radius-xs)] px-2 text-[0.75rem] font-medium whitespace-nowrap',
                     'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
                     active
                       ? 'bg-[var(--ae-bg-surface)] text-[var(--ae-text-primary)] shadow-xs'
                       : 'text-[var(--ae-text-secondary)] hover:text-[var(--ae-text-primary)]',
                   )}
                 >
-                  {option.label}
+                  {t(option.labelKey)}
                 </button>
               )
             })}
@@ -610,8 +698,8 @@ export function ConsoleTab({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter logs"
-              aria-label="Search console logs"
+              placeholder={t('console.filterPlaceholder')}
+              aria-label={t('console.filterAriaLabel')}
               className="h-7 w-full rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-surface)] pl-7 pr-7 font-mono text-[0.75rem] text-[var(--ae-text-primary)] placeholder:text-[var(--ae-text-placeholder)]"
             />
             {searchQuery && (
@@ -619,7 +707,7 @@ export function ConsoleTab({
                 type="button"
                 variant="ghost"
                 size="sm"
-                aria-label="Clear log search"
+                aria-label={t('console.clearSearch')}
                 className="absolute right-0.5 top-1/2 h-6 w-6 -translate-y-1/2 p-0"
                 onClick={() => setSearchQuery('')}
               >
@@ -633,8 +721,10 @@ export function ConsoleTab({
               data-testid="console-match-count"
               className="shrink-0 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]"
             >
-              {filteredMessages.length} / {messages.length}{' '}
-              {filteredMessages.length === 1 ? 'match' : 'matches'}
+              {t(filteredMessages.length === 1 ? 'console.matchSingle' : 'console.matchPlural', {
+                matched: filteredMessages.length,
+                total: messages.length,
+              })}
             </span>
           )}
         </div>
@@ -650,7 +740,7 @@ export function ConsoleTab({
                 disabled={!canCommand}
                 onClick={() => setBroadcastOpen(true)}
               >
-                Broadcast
+                {t('console.broadcast')}
               </ActionButton>
               <Divider orientation="vertical" className="hidden h-4 md:block" />
             </>
@@ -659,31 +749,31 @@ export function ConsoleTab({
           <div className="hidden items-center gap-1.5 md:flex">
             <ToggleChip
               pressed={showTimestamps}
-              label="Timestamps"
+              label={t('console.timestamps')}
               ariaLabel={showTimestamps ? 'Hide timestamps' : 'Show timestamps'}
               onClick={() => setShowTimestamps((prev) => !prev)}
             />
             <ToggleChip
               pressed={wrapLines}
-              label="Wrap"
+              label={t('console.wrap')}
               ariaLabel={wrapLines ? 'Disable line wrap' : 'Enable line wrap'}
               onClick={() => setWrapLines((prev) => !prev)}
             />
             <ToggleChip
               pressed={autoScroll.enabled}
-              label={autoScroll.enabled ? 'Auto-scroll' : 'Manual'}
+              label={autoScroll.enabled ? t('console.autoScroll') : t('console.manual')}
               onClick={() => autoScroll.onChange(!autoScroll.enabled)}
             />
           </div>
 
           <div className="hidden items-center gap-2 border-l border-[var(--ae-border-subtle)] pl-2 lg:flex">
             <SwitchControl
-              aria-label="Dark console"
+              aria-label={t('console.darkConsole')}
               checked={darkConsole}
               onCheckedChange={setDarkConsole}
             />
             <span className="whitespace-nowrap text-[0.75rem] text-[var(--ae-text-secondary)]">
-              Dark console
+              {t('console.darkConsole')}
             </span>
           </div>
 
@@ -695,8 +785,8 @@ export function ConsoleTab({
               variant="ghost"
               size="sm"
               className="h-7 w-7 p-0"
-              aria-label="Copy logs"
-              title="Copy logs"
+              aria-label={t('console.copyLogs')}
+              title={t('console.copyLogs')}
               onClick={() => void handleCopyLogs()}
               disabled={filteredMessages.length === 0}
             >
@@ -707,8 +797,8 @@ export function ConsoleTab({
               variant="ghost"
               size="sm"
               className="h-7 w-7 p-0"
-              aria-label="Copy errors"
-              title="Copy errors"
+              aria-label={t('console.copyErrors')}
+              title={t('console.copyErrors')}
               onClick={() => void handleCopyErrors()}
               disabled={errorAndWarnMessages.length === 0}
             >
@@ -719,8 +809,8 @@ export function ConsoleTab({
               variant="ghost"
               size="sm"
               className="h-7 w-7 p-0"
-              aria-label="Download logs"
-              title="Download log"
+              aria-label={t('console.downloadLogs')}
+              title={t('console.downloadLogs')}
               onClick={handleDownloadLogs}
               disabled={filteredMessages.length === 0}
             >
@@ -731,22 +821,23 @@ export function ConsoleTab({
               variant="ghost"
               size="sm"
               className="h-7 w-7 p-0"
-              aria-label="Clear"
-              title="Clear console"
+              aria-label={t('console.clear')}
+              title={t('console.clear')}
               onClick={onClear}
               disabled={messages.length === 0}
             >
               <Eraser size={14} strokeWidth={1.5} aria-hidden="true" />
             </ActionButton>
 
-            <div className="relative lg:hidden">
+            <div ref={mobileOverflowRef} className="relative lg:hidden">
               <ActionButton
                 type="button"
                 variant="secondary"
                 size="sm"
                 className="h-7 w-7 p-0"
-                aria-label="Console view options"
+                aria-label={t('console.viewOptions')}
                 aria-expanded={mobileOverflowOpen}
+                aria-haspopup="dialog"
                 onClick={() => setMobileOverflowOpen((prev) => !prev)}
               >
                 <MoreHorizontal size={15} strokeWidth={1.5} aria-hidden="true" />
@@ -754,31 +845,31 @@ export function ConsoleTab({
 
               {mobileOverflowOpen && (
                 <div
-                  role="menu"
-                  aria-label="Console display options"
+                  role="dialog"
+                  aria-label={t('console.displayOptions')}
                   className="absolute right-0 top-full z-30 mt-1.5 flex w-48 flex-col gap-1.5 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-2 shadow-lg"
                 >
                   <div className="flex flex-col gap-1.5 md:hidden">
                     <ToggleChip
                       pressed={showTimestamps}
-                      label="Timestamps"
+                      label={t('console.timestamps')}
                       onClick={() => setShowTimestamps((prev) => !prev)}
                     />
                     <ToggleChip
                       pressed={wrapLines}
-                      label="Wrap"
+                      label={t('console.wrap')}
                       onClick={() => setWrapLines((prev) => !prev)}
                     />
                     <ToggleChip
                       pressed={autoScroll.enabled}
-                      label={autoScroll.enabled ? 'Auto-scroll' : 'Manual'}
+                      label={autoScroll.enabled ? t('console.autoScroll') : t('console.manual')}
                       onClick={() => autoScroll.onChange(!autoScroll.enabled)}
                     />
                   </div>
                   <div className="flex items-center justify-between border-t border-[var(--ae-border-subtle)] pt-1.5 text-[0.75rem] text-[var(--ae-text-secondary)] md:border-t-0 md:pt-0">
-                    <span>Dark console</span>
+                    <span>{t('console.darkConsole')}</span>
                     <SwitchControl
-                      aria-label="Dark console"
+                      aria-label={t('console.darkConsole')}
                       checked={darkConsole}
                       onCheckedChange={setDarkConsole}
                     />
@@ -813,7 +904,7 @@ export function ConsoleTab({
                   leadingIcon={<RefreshCw size={13} strokeWidth={1.5} />}
                   onClick={onReconnect}
                 >
-                  Reconnect
+                  {t('console.reconnect')}
                 </ActionButton>
               ) : undefined
             }
@@ -838,7 +929,7 @@ export function ConsoleTab({
             <p className="py-2 text-[var(--ae-console-ts)]">{emptyMessage}</p>
           ) : filteredMessages.length === 0 ? (
             <div className="flex items-center gap-2 py-2 text-[var(--ae-console-ts)]">
-              <span>No log lines match the current filter</span>
+              <span>{t('console.noMatches')}</span>
               <ActionButton
                 type="button"
                 variant="ghost"
@@ -848,44 +939,22 @@ export function ConsoleTab({
                   setLevelFilter('all')
                 }}
               >
-                Reset filters
+                {t('console.resetFilters')}
               </ActionButton>
             </div>
           ) : (
             <ol className="space-y-0.5">
-              {filteredEntries.map((entry, idx) => {
-                const { message: msg, effectiveLevel } = entry
-                const badge = getLevelBadgeInfo(effectiveLevel)
-                return (
-                  <li
-                    key={`${msg.timestamp}-${idx}`}
-                    className={cn(
-                      `console-output ${effectiveLevel} flex items-start gap-2.5`,
-                      wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
-                    )}
-                  >
-                    {showTimestamps && (
-                      <span
-                        data-testid="console-line-timestamp"
-                        className="shrink-0 select-none text-[var(--ae-console-ts)]"
-                      >
-                        {formatTime(msg.timestamp, { includeSeconds: true })}
-                      </span>
-                    )}
-                    <span
-                      className={cn(
-                        'w-10 shrink-0 select-none font-medium',
-                        badge.colorClass,
-                      )}
-                    >
-                      {badge.label}
-                    </span>
-                    <span className={cn('min-w-0 flex-1', getBaseLineColorClass(effectiveLevel))}>
-                      {renderAnsiContent(msg.content, normalizedQuery, playersByLowerName)}
-                    </span>
-                  </li>
-                )
-              })}
+              {filteredEntries.map((entry, idx) => (
+                <ConsoleMessageRow
+                  key={entry.message.id ?? `${entry.message.timestamp}-${idx}`}
+                  msg={entry.message}
+                  effectiveLevel={entry.effectiveLevel}
+                  showTimestamps={showTimestamps}
+                  wrapLines={wrapLines}
+                  normalizedQuery={normalizedQuery}
+                  playersByLowerName={playersByLowerName}
+                />
+              ))}
             </ol>
           )}
         </div>
@@ -899,7 +968,7 @@ export function ConsoleTab({
             className="absolute bottom-3 right-4 z-10 shadow-md"
             onClick={handleJumpToLatest}
           >
-            Jump to latest
+            {t('console.jumpToLatest')}
           </ActionButton>
         )}
       </div>
@@ -919,18 +988,18 @@ export function ConsoleTab({
           </span>
           <input
             type="text"
-            placeholder={canCommand ? 'Send command' : 'Server must be running'}
+            placeholder={canCommand ? t('console.promptPlaceholder') : t('console.promptStopped')}
             value={command}
             onChange={(e) => onCommandChange(e.target.value)}
             onKeyDown={onCommandKeyDown}
             disabled={!canCommand}
             autoComplete="off"
-            aria-label="Console command"
+            aria-label={t('console.promptAriaLabel')}
             className="h-8 w-full bg-transparent font-mono text-[var(--ae-type-console)] text-[var(--ae-console-text)] placeholder:text-[var(--ae-text-placeholder)] focus:outline-none disabled:opacity-50"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-1" aria-label="Quick console actions">
+        <div className="flex flex-wrap items-center gap-1" aria-label={t('console.quickActionsLabel')}>
           {CONSOLE_QUICK_COMMANDS.map((quickCmd) => (
             <button
               key={quickCmd}
@@ -953,9 +1022,9 @@ export function ConsoleTab({
           variant="primary"
           size="sm"
           disabled={!canCommand}
-          aria-label="Send command"
+          aria-label={t('console.sendAriaLabel')}
         >
-          Send
+          {t('console.send')}
         </ActionButton>
       </form>
 

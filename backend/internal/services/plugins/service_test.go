@@ -162,7 +162,7 @@ func TestListStaleJarNamesForPrefixAndDecodeFileEntries(t *testing.T) {
 		{Name: "my-custom-1.0.1.jar", Type: "file"},
 		{Name: "my-custom-1.0.9.jar", Type: "file"},
 	}
-	staleAero := ListStaleJarNames(entries, PackageAero, "aero-paper-26-0.6.53.jar")
+	staleAero := ListStaleJarNamesForPrefix(entries, JarCleanupPrefix(PackageAero), "aero-paper-26-0.6.53.jar")
 	if len(staleAero) != 1 || staleAero[0] != "aero-paper-26-0.6.3.jar" {
 		t.Fatalf("unexpected stale aero list: %v", staleAero)
 	}

@@ -107,3 +107,32 @@ func TestClearAeroSelfStatus(t *testing.T) {
 		t.Fatalf("expected self-status to be cleared")
 	}
 }
+
+func TestRecordAndGetServerReadiness_RedisRoundTrip(t *testing.T) {
+	svc, _ := newTestSelfStatusService(t)
+	ctx := context.Background()
+
+	if _, ok := svc.GetServerReadiness(ctx, "srv-rg"); ok {
+		t.Fatal("expected no readiness before first push")
+	}
+
+	pending := "pending"
+	reason := "waiting for PluginA"
+	svc.RecordAeroSelfStatus(ctx, "srv-rg", AeroSelfStatusBody{
+		ReadinessState:  &pending,
+		ReadinessReason: &reason,
+	})
+	snap, ok := svc.GetServerReadiness(ctx, "srv-rg")
+	if !ok || snap.State != "PENDING" || snap.Reason != "waiting for PluginA" {
+		t.Fatalf("unexpected readiness snapshot: ok=%v snap=%+v", ok, snap)
+	}
+
+	ready := "READY"
+	svc.RecordAeroSelfStatus(ctx, "srv-rg", AeroSelfStatusBody{
+		ReadinessState: &ready,
+	})
+	snap2, ok := svc.GetServerReadiness(ctx, "srv-rg")
+	if !ok || snap2.State != "READY" || snap2.Reason != "" {
+		t.Fatalf("expected READY with cleared reason: ok=%v snap=%+v", ok, snap2)
+	}
+}

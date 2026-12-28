@@ -32,7 +32,11 @@ permissions:
 
 jobs:
   release-please:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -47,7 +51,11 @@ jobs:
       - name: Resolve release channel
         id: channel
         run: |
-          branch="${{ env.TARGET_BRANCH }}"
+          branch="$TARGET_BRANCH"
+          if ! [[ "$branch" =~ ^(devel|master|main|release/[0-9A-Za-z._-]+|release-please/[0-9A-Za-z._-]+)$ ]]; then
+            echo "Unsupported release branch: $branch" >&2
+            exit 1
+          fi
           case "$branch" in
             devel)
               echo "channel=nightly" >> "$GITHUB_OUTPUT"
@@ -120,11 +128,16 @@ jobs:
           ref: ${{ env.PR_BRANCH }}
           token: ${{ steps.app-token.outputs.token }}
 
-      - run: corepack enable
-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
+
+      - run: corepack enable
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: backend/go.mod
+          cache: false
 
       - run: yarn install --immutable
 
@@ -167,37 +180,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.TARGET_BRANCH }}
+          fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
-
-      - run: corepack enable
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
 
+      - run: corepack enable
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+
       - run: yarn install --immutable
 
       - name: Sync version across packages
         run: node scripts/sync-versions.js sync
-
-      - name: Align prerelease manifests after stable release
-        if: env.CHANNEL == 'stable' && env.TAG_NAME != ''
-        run: |
-          set -euo pipefail
-          version="${TAG_NAME#v}"
-          for manifest in \
-            .github/release-please-manifest.nightly.json \
-            .github/release-please-manifest.rc.json
-          do
-            node -e "
-              const fs = require('fs');
-              const path = process.argv[1];
-              const version = process.argv[2];
-              const data = JSON.parse(fs.readFileSync(path, 'utf8'));
-              data['.'] = version;
-              fs.writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
-            " "$manifest" "$version"
-          done
 
       - name: Open version sync PR if needed
         env:
@@ -208,7 +208,7 @@ jobs:
           git config user.email "316607275+aelion-bot[bot]@users.noreply.github.com"
           git add -A
           if git diff --staged --quiet; then
-            echo "No version changes to sync"
+            echo "No version changes to sync on ${TARGET_BRANCH}"
             exit 0
           fi
 
@@ -223,5 +223,62 @@ jobs:
               --base "$TARGET_BRANCH" \
               --head "$sync_branch" \
               --title "chore: sync generated metadata to ${TAG_NAME}" \
-              --body "Automated post-release sync of generated TypeSpec metadata, README panel badge, and prerelease manifests after \`${TAG_NAME}\`."
+              --body "Automated post-release sync of generated TypeSpec metadata and README panel badge after \`${TAG_NAME}\`."
           fi
+
+      - name: Align prerelease manifests on channel branches after stable release
+        if: env.CHANNEL == 'stable' && env.TAG_NAME != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "aelion-bot[bot]"
+          git config user.email "316607275+aelion-bot[bot]@users.noreply.github.com"
+          version="${TAG_NAME#v}"
+
+          align_manifest() {
+            local base_branch="$1"
+            local manifest_path="$2"
+            local channel_label="$3"
+            local pr_branch="chore/align-${channel_label}-manifest-${TAG_NAME}"
+
+            if ! git fetch --no-tags origin "$base_branch"; then
+              echo "Skipping ${base_branch}: branch not found on origin"
+              return 0
+            fi
+
+            git checkout -B "$pr_branch" "origin/${base_branch}"
+            if [ ! -f "$manifest_path" ]; then
+              echo "Skipping ${base_branch}: ${manifest_path} missing"
+              return 0
+            fi
+
+            node -e "
+              const fs = require('fs');
+              const [path, version] = process.argv.slice(1);
+              const data = JSON.parse(fs.readFileSync(path, 'utf8'));
+              data['.'] = version;
+              fs.writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
+            " "$manifest_path" "$version"
+
+            git add "$manifest_path"
+            if git diff --staged --quiet; then
+              echo "${manifest_path} on ${base_branch} already aligned to ${version}"
+              return 0
+            fi
+
+            git commit -m "chore: align ${channel_label} release manifest to ${TAG_NAME}"
+            git push --force-with-lease origin "$pr_branch"
+
+            existing_pr="$(gh pr list --base "$base_branch" --head "$pr_branch" --json number --jq '.[0].number // empty')"
+            if [ -z "$existing_pr" ]; then
+              gh pr create \
+                --base "$base_branch" \
+                --head "$pr_branch" \
+                --title "chore: align ${channel_label} release manifest to ${TAG_NAME}" \
+                --body "Aligns \`${manifest_path}\` on \`${base_branch}\` to \`${version}\` after stable release \`${TAG_NAME}\`."
+            fi
+          }
+
+          align_manifest "devel" ".github/release-please-manifest.nightly.json" "nightly"
+          align_manifest "master" ".github/release-please-manifest.rc.json" "rc"

@@ -3,7 +3,7 @@
  * Cross-platform daemon Go fmt + golangci-lint helpers.
  * Used by root package.json (Windows-safe; no make required).
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,7 +11,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 const daemonDir = path.join(repoRoot, 'daemon');
 const fmtPaths = ['./cmd', './internal'];
-const golangciLint = 'github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.1.6';
+const golangciLintVersion = '2.1.6';
+const golangciLint = `github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v${golangciLintVersion}`;
 
 function run(command, args, options = {}) {
   execFileSync(command, args, { cwd: daemonDir, stdio: 'inherit', ...options });
@@ -40,8 +41,23 @@ function fmtCheck() {
   }
 }
 
+function hasLocalGolangciLint() {
+  const probe = spawnSync('golangci-lint', ['--version'], {
+    cwd: daemonDir,
+    stdio: 'pipe',
+    encoding: 'utf8',
+  });
+  return probe.status === 0 && (probe.stdout || '').includes(golangciLintVersion);
+}
+
 function golangci() {
-  run('go', ['run', golangciLint, 'run', './...']);
+  if (hasLocalGolangciLint()) {
+    run('golangci-lint', ['run', './...']);
+    return;
+  }
+  run('go', ['run', golangciLint, 'run', './...'], {
+    env: { ...process.env, GOWORK: 'off' },
+  });
 }
 
 function all() {

@@ -6,6 +6,7 @@ package jobs
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/riverqueue/river"
 )
@@ -38,6 +39,10 @@ type TemplateSyncWorker struct {
 	Domain TemplateDomain
 }
 
+func (w *TemplateSyncWorker) Timeout(*river.Job[TemplateSyncArgs]) time.Duration {
+	return LongRunningJobTimeout
+}
+
 func (w *TemplateSyncWorker) Work(ctx context.Context, job *river.Job[TemplateSyncArgs]) error {
 	if w.Domain == nil {
 		return errDomainRequired("template")
@@ -51,6 +56,10 @@ type TemplateDeployWorker struct {
 	Domain TemplateDomain
 }
 
+func (w *TemplateDeployWorker) Timeout(*river.Job[TemplateDeployArgs]) time.Duration {
+	return LongRunningJobTimeout
+}
+
 func (w *TemplateDeployWorker) Work(ctx context.Context, job *river.Job[TemplateDeployArgs]) error {
 	if w.Domain == nil {
 		return errDomainRequired("template")
@@ -62,6 +71,10 @@ func (w *TemplateDeployWorker) Work(ctx context.Context, job *river.Job[Template
 type GroupTemplateRolloutWorker struct {
 	river.WorkerDefaults[GroupTemplateRolloutArgs]
 	Domain TemplateDomain
+}
+
+func (w *GroupTemplateRolloutWorker) Timeout(*river.Job[GroupTemplateRolloutArgs]) time.Duration {
+	return LongRunningJobTimeout
 }
 
 func (w *GroupTemplateRolloutWorker) Work(ctx context.Context, job *river.Job[GroupTemplateRolloutArgs]) error {

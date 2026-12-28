@@ -25,7 +25,7 @@ export function useDocumentTitle(title: string) {
 /**
  * Helper to generate page title based on route
  */
-export const pageTitles: Record<string, string> = {
+const pageTitles: Record<string, string> = {
   '/dashboard': 'Dashboard',
   '/servers': 'Servers',
   '/groups': 'Game Server Groups',

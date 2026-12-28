@@ -54,15 +54,6 @@ func TestStripAPIKeyPrefix(t *testing.T) {
 	assert.Equal(t, "", StripAPIKeyPrefix("aelion_"))
 }
 
-func TestIsLegacyAPIKeyPermissions(t *testing.T) {
-	assert.False(t, IsLegacyAPIKeyPermissions(nil))
-	assert.False(t, IsLegacyAPIKeyPermissions([]string{}))
-	assert.True(t, IsLegacyAPIKeyPermissions([]string{"read", "write"}))
-	assert.False(t, IsLegacyAPIKeyPermissions([]string{"servers.read"}))
-	assert.False(t, IsLegacyAPIKeyPermissions([]string{"*"}))
-	assert.False(t, IsLegacyAPIKeyPermissions([]string{"read", "servers.write"}))
-}
-
 func TestHasAllPermissionsEmptyRequired(t *testing.T) {
 	assert.True(t, HasAllPermissions([]string{}, []string{"servers.read"}))
 	assert.True(t, HasAllPermissions(nil, []string{"servers.read"}))

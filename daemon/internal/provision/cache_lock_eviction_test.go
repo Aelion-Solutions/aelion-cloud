@@ -49,8 +49,6 @@ func TestCacheLocksRefCountedEviction(t *testing.T) {
 	}
 	wg.Wait()
 
-	PurgeImageCacheForTemplate("tpl-evict-1")
-
 	cacheLocksMu.Lock()
 	remaining := len(cacheLocks)
 	cacheLocksMu.Unlock()

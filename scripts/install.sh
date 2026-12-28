@@ -396,9 +396,18 @@ fetch_release_json() {
       fi
     fi
   else
-    curl_https -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
-      -o "${out}" -- "${API_BASE}/repos/${REPO}/releases?per_page=30" \
-      || die "Failed to fetch releases from ${API_BASE}/repos/${REPO}/releases"
+    if [[ "${CHANNEL}" == "stable" ]]; then
+      if ! curl_https -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
+        -o "${out}" -- "${API_BASE}/repos/${REPO}/releases/latest"; then
+        curl_https -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
+          -o "${out}" -- "${API_BASE}/repos/${REPO}/releases?per_page=100" \
+          || die "Failed to fetch releases from ${API_BASE}/repos/${REPO}/releases"
+      fi
+    else
+      curl_https -H 'Accept: application/vnd.github+json' -H 'User-Agent: aelion-install-script' \
+        -o "${out}" -- "${API_BASE}/repos/${REPO}/releases?per_page=100" \
+        || die "Failed to fetch releases from ${API_BASE}/repos/${REPO}/releases"
+    fi
   fi
 }
 
@@ -421,7 +430,8 @@ resolve_release_tag() {
     python3 - "${json_file}" "${CHANNEL}" <<'PY'
 import json, re, sys
 
-releases = json.load(open(sys.argv[1]))
+raw = json.load(open(sys.argv[1]))
+releases = raw if isinstance(raw, list) else [raw]
 channel = sys.argv[2]
 
 def matches(r):
@@ -460,7 +470,8 @@ PY
   elif command -v node >/dev/null 2>&1; then
     node - "${json_file}" "${CHANNEL}" <<'JS'
 const fs = require('node:fs');
-const releases = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const raw = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const releases = Array.isArray(raw) ? raw : [raw];
 const channel = process.argv[3];
 const matched = releases.filter((r) => {
   if (r.draft || !r.tag_name) return false;
@@ -472,18 +483,51 @@ const matched = releases.filter((r) => {
   return false;
 });
 if (matched.length === 0) process.exit(1);
+function parseSemver(tag) {
+  const s = tag.replace(/^v/, '').split('+', 1)[0];
+  const dashIdx = s.indexOf('-');
+  const core = dashIdx === -1 ? s : s.slice(0, dashIdx);
+  const pre = dashIdx === -1 ? '' : s.slice(dashIdx + 1);
+  const parts = core.split('.');
+  if (parts.length !== 3 || parts.some((p) => !/^\d+$/.test(p))) {
+    return { core: [0, 0, 0], stable: 0, pre: [] };
+  }
+  const preParts = pre
+    ? pre.split('.').map((p) => (/^\d+$/.test(p) ? [0, Number(p)] : [1, p]))
+    : [];
+  return { core: parts.map(Number), stable: pre ? 0 : 1, pre: preParts };
+}
+function compareSemverDesc(a, b) {
+  const ka = parseSemver(a.tag_name);
+  const kb = parseSemver(b.tag_name);
+  for (let i = 0; i < 3; i += 1) {
+    if (ka.core[i] !== kb.core[i]) return kb.core[i] - ka.core[i];
+  }
+  if (ka.stable !== kb.stable) return kb.stable - ka.stable;
+  const len = Math.max(ka.pre.length, kb.pre.length);
+  for (let i = 0; i < len; i += 1) {
+    const pa = ka.pre[i];
+    const pb = kb.pre[i];
+    if (!pa) return 1;
+    if (!pb) return -1;
+    if (pa[0] !== pb[0]) return pb[0] - pa[0];
+    if (pa[1] !== pb[1]) return pa[1] < pb[1] ? 1 : -1;
+  }
+  return 0;
+}
+matched.sort(compareSemverDesc);
 console.log(matched[0].tag_name);
 JS
   elif command -v jq >/dev/null 2>&1; then
     case "${CHANNEL}" in
       stable)
-        jq -r '[.[] | select(.draft == false and .prerelease == false and ((.tag_name | ltrimstr("v") | contains("-")) | not))][0].tag_name // empty' "${json_file}"
+        jq -r '[(if type == "array" then . else [.] end)[] | select(.draft == false and .prerelease == false and ((.tag_name | ltrimstr("v") | contains("-")) | not))][0].tag_name // empty' "${json_file}"
         ;;
       rc)
-        jq -r '[.[] | select(.draft == false and (.tag_name | ascii_downcase | contains("-rc")))][0].tag_name // empty' "${json_file}"
+        jq -r '[(if type == "array" then . else [.] end)[] | select(.draft == false and (.tag_name | ascii_downcase | contains("-rc")))][0].tag_name // empty' "${json_file}"
         ;;
       nightly)
-        jq -r '[.[] | select(.draft == false and (.tag_name | ascii_downcase | contains("-nightly")))][0].tag_name // empty' "${json_file}"
+        jq -r '[(if type == "array" then . else [.] end)[] | select(.draft == false and (.tag_name | ascii_downcase | contains("-nightly")))][0].tag_name // empty' "${json_file}"
         ;;
     esac
   else
@@ -808,7 +852,7 @@ EOF
     cat > "${env_file}" <<'EOF'
 # Aelion Cloud Daemon environment configuration
 AELION_DATA_DIR=/var/lib/aelion/daemon
-# AELION_LOG_LEVEL=info
+# LOG_LEVEL=info
 EOF
   fi
   chmod 0600 "${env_file}"
@@ -838,7 +882,7 @@ install_systemd_service() {
   local env_file="/etc/aelion/${component}.env"
 
   if [[ "${DRY_RUN}" -eq 1 ]]; then
-    log "[dry-run] Would ensure ${env_file} (0640, preserving existing), run ${INSTALL_DIR}/${bin} install, and run systemctl daemon-reload"
+    log "[dry-run] Would ensure ${env_file} (0600, preserving existing), run ${INSTALL_DIR}/${bin} install, and run systemctl daemon-reload"
     if [[ "${START_SERVICE}" -eq 1 ]]; then
       log "[dry-run] Would run systemctl enable --now ${unit} if required config is present"
     fi

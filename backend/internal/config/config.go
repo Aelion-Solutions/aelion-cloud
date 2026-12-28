@@ -50,6 +50,7 @@ type Config struct {
 }
 
 type Server struct {
+	Host           string
 	Port           int
 	HTTPSPort      int
 	Env            Environment
@@ -58,6 +59,17 @@ type Server struct {
 	TLS            *TLS
 	ServeUI        bool
 	UIDir          string
+}
+
+// ListenAddr formats the TCP bind address for the given port, honoring Host
+// when configured (IPv4, hostname, or IPv6) and defaulting to ":<port>".
+func (s Server) ListenAddr(port int) string {
+	host := strings.TrimSpace(s.Host)
+	host = strings.TrimPrefix(strings.TrimSuffix(host, "]"), "[")
+	if host == "" {
+		return fmt.Sprintf(":%d", port)
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 type Database struct {
@@ -178,6 +190,7 @@ func Load() (*Config, error) {
 
 	cfg := &Config{
 		Server: Server{
+			Host:           strings.TrimSpace(envStr("HOST", "")),
 			Port:           envInt("PORT", defaultPort(env)),
 			HTTPSPort:      envInt("HTTPS_PORT", defaultHTTPSPort(env)),
 			Env:            env,

@@ -106,7 +106,7 @@ func startTestAdmin(t *testing.T, name string) *Server {
 
 func TestAdminShutdown_MethodNotAllowed(t *testing.T) {
 	_ = startTestAdmin(t, "shutdown-405")
-	client, baseURL, err := newHTTPClient()
+	client, baseURL, _, err := newHTTPClientWithBind()
 	if err != nil {
 		t.Fatal(err)
 	}

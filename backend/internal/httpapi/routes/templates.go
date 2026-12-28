@@ -264,7 +264,10 @@ func (d *Deps) RegisterTemplates(r chi.Router) {
 			var body struct {
 				Paths []string `json:"paths"`
 			}
-			if !decodeJSON(w, r, &body) || len(body.Paths) == 0 {
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			if len(body.Paths) == 0 {
 				validationFailed(w)
 				return
 			}
@@ -287,7 +290,10 @@ func (d *Deps) RegisterTemplates(r chi.Router) {
 			var body struct {
 				Path string `json:"path"`
 			}
-			if !decodeJSON(w, r, &body) || strings.TrimSpace(body.Path) == "" {
+			if !decodeJSON(w, r, &body) {
+				return
+			}
+			if strings.TrimSpace(body.Path) == "" {
 				validationFailed(w)
 				return
 			}

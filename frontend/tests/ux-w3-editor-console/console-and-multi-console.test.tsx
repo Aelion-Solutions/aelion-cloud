@@ -106,9 +106,9 @@ describe('Operator-grade ANSI ConsoleTab', () => {
 
     // ANSI styles rendered as pure React spans with no raw escape sequences
     const doneSpan = screen.getByText('Done!')
-    expect(doneSpan.className).toContain('text-emerald-400')
+    expect(doneSpan.className).toContain('text-[var(--ae-ansi-green)]')
     const portSpan = screen.getByText('25565')
-    expect(portSpan.className).toContain('text-cyan-400')
+    expect(portSpan.className).toContain('text-[var(--ae-ansi-cyan)]')
     expect(portSpan.className).toContain('font-semibold')
     const rgbSpan = screen.getByText('Fatal plugin crash')
     expect(rgbSpan).toHaveStyle({ color: 'rgb(255, 100, 100)' })
@@ -272,7 +272,7 @@ describe('MultiConsoleContent ANSI, search, wrap, copy, and smart auto-scroll', 
     })
 
     const joinedSpan = await screen.findByText('Player joined')
-    expect(joinedSpan.className).toContain('text-cyan-400')
+    expect(joinedSpan.className).toContain('text-[var(--ae-ansi-cyan)]')
 
     // Search filters visible lines
     const searchInput = screen.getByLabelText('Search console logs')

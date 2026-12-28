@@ -60,8 +60,8 @@ Install as an OS service: `aelion-panel install` / `aelion-daemon install`.
   | `{{major}}.{{minor}}.{{patch}}`, `{{major}}.{{minor}}`, `{{major}}` | Always, from semver |
   | `sha-<short-sha>` | Always |
   | `latest` | Only on a published, non-prerelease GitHub Release with no `-` in the tag |
-  | `rc` | Tag contains `-rc.` |
-  | `nightly` | Tag contains `-nightly.` |
+  | `rc` | Tag contains `-rc` |
+  | `nightly` | Tag contains `-nightly` |
 
 - **Pull a release directly:** `docker pull ghcr.io/aelion-solutions/aelion-cloud/panel:latest`
 - Compose files without a `build:` block (`docker-compose.distributed.yml`, `examples/docker/*.yml`) default `PANEL_IMAGE`/`DAEMON_IMAGE` to this GHCR path — override with a locally built tag (e.g. `aelion-cloud/panel:dev`) to test unreleased changes instead.
@@ -108,6 +108,7 @@ docker compose -f examples/docker/docker-compose.full.yml --env-file examples/do
 | `SERVE_UI` | `true` | Keep `true` in production. `false` / `--no-ui` skips the embedded dashboard (local Go-only / tests) |
 | `UI_DIR` | embed | Serve an on-disk export instead of the embedded UI |
 | `TRUST_PROXY` | `false` | Set `true` when Caddy/nginx terminates TLS |
+| `TRUSTED_PROXIES` | loopback | Comma-separated proxy IPs/CIDRs trusted for `X-Forwarded-*` when `TRUST_PROXY=true` (e.g. Docker bridge CIDRs `172.16.0.0/12,10.0.0.0/8,127.0.0.1/8,::1/128`) |
 | `DAEMON_RPC_ALLOW_CLEARTEXT` | `false` | Opt-in cleartext h2c in production on isolated networks |
 | `TLS_CERT` / `TLS_KEY` | - | Panel terminates TLS itself (optional; Caddy can do it instead) |
 

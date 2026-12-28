@@ -89,8 +89,3 @@ export function makeServerCard(overrides: Partial<ServerCardApiData> = {}): Serv
     ...overrides,
   }
 }
-
-export const nodeManagerUser = {
-  ...testAdmin,
-  permissions: ['nodes.create', 'nodes.update', 'nodes.delete', 'nodes.read'],
-}

@@ -222,80 +222,6 @@ type SyncResult struct {
 	Error   string
 }
 
-func (m *Manager) SyncTemplate(manifest CachedTemplateManifest, fileData map[string][]byte) SyncResult {
-	return m.withSyncLock(manifest, func(templateID, templatePath string) SyncResult {
-		m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "manifest", Progress: 0, Message: "Starting template sync..."})
-
-		// Manifest-only sync (no file entries) on an already-existing template
-		// directory updates .manifest.ae atomically in-place without wiping files.
-		if len(manifest.Files) == 0 {
-			if st, err := os.Stat(templatePath); err == nil && st.IsDir() {
-				lk, release := m.acquireTemplateLock(templateID)
-				lk.mu.Lock()
-				res := m.saveManifestAtomic(templateID, templatePath, manifest, 0)
-				lk.mu.Unlock()
-				release()
-				return res
-			}
-		}
-
-		stageDir, err := createStagingDir(templateID)
-		if err != nil {
-			return m.fail(templateID, err)
-		}
-		defer func() {
-			if stageDir != "" {
-				_ = os.RemoveAll(stageDir)
-			}
-		}()
-
-		m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "downloading", Progress: 10, Message: "Writing template files..."})
-		filesWritten := 0
-		total := len(manifest.Files)
-		for _, file := range manifest.Files {
-			targetPath, err := paths.JoinUnderPath(stageDir, file.Path)
-			if err != nil {
-				return m.fail(templateID, fmt.Errorf("invalid template file path %q: %w", file.Path, err))
-			}
-			if file.IsDirectory {
-				if err := fsperm.MkdirAll(targetPath); err != nil {
-					return m.fail(templateID, err)
-				}
-				continue
-			}
-			data, ok := fileData[file.Path]
-			if !ok {
-				return m.fail(templateID, fmt.Errorf("missing file data for: %s", file.Path))
-			}
-			if err := fsperm.MkdirAll(filepath.Dir(targetPath)); err != nil {
-				return m.fail(templateID, err)
-			}
-			if err := fsperm.WriteFile(targetPath, data); err != nil {
-				return m.fail(templateID, err)
-			}
-			if err := m.verifyChecksum(templateID, targetPath, file.Checksum, file.Path); err != nil {
-				return *err
-			}
-			filesWritten++
-			progress := 10
-			if total > 0 {
-				progress = 10 + (filesWritten*80)/total
-			}
-			m.emitProgress(SyncProgress{
-				TemplateID: templateID, Stage: "downloading", Progress: progress,
-				Message:         fmt.Sprintf("Writing files... %d/%d", filesWritten, total),
-				FilesDownloaded: filesWritten, TotalFiles: total,
-			})
-		}
-
-		res := m.commitStagedTemplate(templateID, stageDir, templatePath, manifest, total)
-		if res.Success {
-			stageDir = ""
-		}
-		return res
-	})
-}
-
 func (m *Manager) saveManifestAtomic(templateID, templatePath string, manifest CachedTemplateManifest, totalFiles int) SyncResult {
 	m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "verifying", Progress: 90, Message: "Saving manifest..."})
 	raw, err := json.MarshalIndent(manifest, "", "  ")
@@ -525,21 +451,6 @@ func (m *Manager) verifyChecksum(templateID, filePath, expected, relativePath st
 	return nil
 }
 
-func (m *Manager) saveManifest(templateID, templatePath string, manifest CachedTemplateManifest, totalFiles int) SyncResult {
-	m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "verifying", Progress: 90, Message: "Saving manifest..."})
-	manifestPath := filepath.Join(templatePath, ".manifest.ae")
-	raw, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		return m.fail(templateID, err)
-	}
-	if err := fsperm.WriteFile(manifestPath, raw); err != nil {
-		return m.fail(templateID, err)
-	}
-	m.emitProgress(SyncProgress{TemplateID: templateID, Stage: "complete", Progress: 100, Message: fmt.Sprintf("Template synced successfully: %s", manifest.TemplateName)})
-	log.Info("template synced", "name", manifest.TemplateName, "id", templateID, "files", totalFiles)
-	return SyncResult{Success: true}
-}
-
 func (m *Manager) fail(templateID string, err error) SyncResult {
 	msg := err.Error()
 	log.Error("template sync failed", "templateId", templateID, "error", err)
@@ -638,20 +549,12 @@ func (m *Manager) ListCached() []CachedEntry {
 		}
 		manifest, err := m.GetManifest(entry.Name())
 		if err != nil || manifest == nil {
-			log.Info("cleaning up corrupted template directory", "templateId", entry.Name())
-			_ = os.RemoveAll(filepath.Join(templatesPath, entry.Name()))
+			log.Warn("skipping unreadable or incomplete cached template", "templateId", entry.Name(), "error", err)
 			continue
 		}
 		out = append(out, CachedEntry{TemplateID: entry.Name(), Manifest: *manifest})
 	}
 	return out
-}
-
-func (m *Manager) GetTemplatePath(templateID string) string {
-	if !isValidTemplateID(templateID) {
-		return ""
-	}
-	return filepath.Join(config.C.Paths.Templates, templateID)
 }
 
 func fileChecksum(filePath string) (string, error) {

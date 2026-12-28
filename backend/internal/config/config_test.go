@@ -272,3 +272,62 @@ func TestMetricsAndNotificationsConfigEnvVars(t *testing.T) {
 		t.Fatal("expected NOTIFICATIONS_ALLOW_PRIVATE_ENDPOINTS=true")
 	}
 }
+
+func TestServerListenAddrAndHostEnv(t *testing.T) {
+	cases := []struct {
+		name string
+		host string
+		port int
+		want string
+	}{
+		{name: "ipv4 host", host: "127.0.0.1", port: 8080, want: "127.0.0.1:8080"},
+		{name: "empty host default", host: "", port: 80, want: ":80"},
+		{name: "whitespace host default", host: "   ", port: 8080, want: ":8080"},
+		{name: "ipv6 loopback", host: "::1", port: 8080, want: "[::1]:8080"},
+		{name: "bracketed ipv6 loopback", host: "[::1]", port: 8080, want: "[::1]:8080"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := Server{Host: tc.host, Port: tc.port}
+			if got := s.ListenAddr(tc.port); got != tc.want {
+				t.Fatalf("Server{Host:%q}.ListenAddr(%d) = %q, want %q", tc.host, tc.port, got, tc.want)
+			}
+		})
+	}
+
+	clearConfigEnv(t)
+	t.Setenv("AELION_ENV", "test")
+	cfgDefault, err := Load()
+	if err != nil {
+		t.Fatalf("Load default HOST: %v", err)
+	}
+	if cfgDefault.Server.Host != "" {
+		t.Fatalf("default Server.Host = %q, want empty", cfgDefault.Server.Host)
+	}
+	if got := cfgDefault.Server.ListenAddr(80); got != ":80" {
+		t.Fatalf("default ListenAddr(80) = %q, want :80", got)
+	}
+
+	t.Setenv("HOST", " 127.0.0.1 ")
+	t.Setenv("PORT", "8080")
+	cfgBound, err := Load()
+	if err != nil {
+		t.Fatalf("Load HOST=127.0.0.1: %v", err)
+	}
+	if cfgBound.Server.Host != "127.0.0.1" {
+		t.Fatalf("Server.Host = %q, want 127.0.0.1", cfgBound.Server.Host)
+	}
+	if got := cfgBound.Server.ListenAddr(cfgBound.Server.Port); got != "127.0.0.1:8080" {
+		t.Fatalf("ListenAddr = %q, want 127.0.0.1:8080", got)
+	}
+
+	t.Setenv("HOST", "::1")
+	t.Setenv("PORT", "8080")
+	cfgIPv6, err := Load()
+	if err != nil {
+		t.Fatalf("Load HOST=::1: %v", err)
+	}
+	if got := cfgIPv6.Server.ListenAddr(cfgIPv6.Server.Port); got != "[::1]:8080" {
+		t.Fatalf("IPv6 ListenAddr = %q, want [::1]:8080", got)
+	}
+}

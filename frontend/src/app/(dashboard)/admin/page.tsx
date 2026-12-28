@@ -26,6 +26,7 @@ import { useAuthStore } from '@/stores/auth'
 import { usePermission } from '@/hooks/use-permission'
 import { useSessionTab } from '@/hooks/use-session-tab'
 import { ADMIN_TABS, type AdminTabId } from '@/components/layout/navigation-config'
+import { useT, type MessageKey } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import {
   ContextRail,
@@ -68,55 +69,55 @@ type TabId = AdminTabId
 
 interface AdminTabMeta {
   id: TabId
-  label: string
+  labelKey: MessageKey
   icon: LucideIcon
 }
 
 interface AdminGroupDefinition {
   id: string
-  title: string
+  titleKey: MessageKey
   items: readonly AdminTabMeta[]
 }
 
 const ADMIN_GROUPS: readonly AdminGroupDefinition[] = [
   {
     id: 'cluster',
-    title: 'Cluster',
+    titleKey: 'admin.group.cluster',
     items: [
-      { id: 'overview', label: 'Overview', icon: Activity },
-      { id: 'health', label: 'Health', icon: HeartPulse },
-      { id: 'updates', label: 'Updates', icon: DownloadCloud },
-      { id: 'jobs', label: 'Jobs', icon: Boxes },
+      { id: 'overview', labelKey: 'admin.tab.overview', icon: Activity },
+      { id: 'health', labelKey: 'admin.tab.health', icon: HeartPulse },
+      { id: 'updates', labelKey: 'admin.tab.updates', icon: DownloadCloud },
+      { id: 'jobs', labelKey: 'admin.tab.jobs', icon: Boxes },
     ],
   },
   {
     id: 'operations',
-    title: 'Operations',
+    titleKey: 'admin.group.operations',
     items: [
-      { id: 'plugins', label: 'Plugins', icon: Puzzle },
-      { id: 'notifications', label: 'Notifications', icon: Bell },
-      { id: 'schedules', label: 'Schedules', icon: CalendarClock },
-      { id: 'backup', label: 'Backups', icon: FileJson },
-      { id: 'logs', label: 'Logs', icon: ScrollText },
+      { id: 'plugins', labelKey: 'admin.tab.plugins', icon: Puzzle },
+      { id: 'notifications', labelKey: 'admin.tab.notifications', icon: Bell },
+      { id: 'schedules', labelKey: 'admin.tab.schedules', icon: CalendarClock },
+      { id: 'backup', labelKey: 'admin.tab.backup', icon: FileJson },
+      { id: 'logs', labelKey: 'admin.tab.logs', icon: ScrollText },
     ],
   },
   {
     id: 'access-security',
-    title: 'Access & security',
+    titleKey: 'admin.group.accessSecurity',
     items: [
-      { id: 'roles', label: 'Roles', icon: Users },
-      { id: 'api-keys', label: 'API keys', icon: Key },
-      { id: 'security', label: 'Security', icon: Shield },
+      { id: 'roles', labelKey: 'admin.tab.roles', icon: Users },
+      { id: 'api-keys', labelKey: 'admin.tab.api-keys', icon: Key },
+      { id: 'security', labelKey: 'admin.tab.security', icon: Shield },
     ],
   },
   {
     id: 'platform',
-    title: 'Platform',
+    titleKey: 'admin.group.platform',
     items: [
-      { id: 'servers', label: 'Server defaults', icon: Server },
-      { id: 'nodes', label: 'Node defaults', icon: Network },
-      { id: 'mail', label: 'Mail', icon: Mail },
-      { id: 'branding', label: 'Branding', icon: Palette },
+      { id: 'servers', labelKey: 'admin.tab.servers', icon: Server },
+      { id: 'nodes', labelKey: 'admin.tab.nodes', icon: Network },
+      { id: 'mail', labelKey: 'admin.tab.mail', icon: Mail },
+      { id: 'branding', labelKey: 'admin.tab.branding', icon: Palette },
     ],
   },
 ]
@@ -138,28 +139,33 @@ function AdminPageSkeleton() {
 }
 
 function SystemConfigurationContent() {
+  const t = useT()
   const router = useRouter()
   const user = useAuthStore((state) => state.user)
 
   const { checkPermission } = usePermission()
   const canReadSettings = checkPermission('settings.read')
   const canUpdateSettings = checkPermission('settings.update')
-  const canManageRoles = checkPermission('users.roles')
+  const canSystemUpdate = checkPermission('system.update')
   const canReadLogs = checkPermission('logs.read')
   const canViewAudit = checkPermission('logs.audit')
+  const canDeleteLogs = checkPermission('logs.delete')
   const canReadJobs = checkPermission('jobs.read')
-  const canUpdateNodes = checkPermission('nodes.update')
+  const canDeleteJobs = checkPermission('jobs.delete')
+  const canDeleteNodes = checkPermission('nodes.delete')
   const canManageAllApiKeys = checkPermission('api_keys.manage_all')
+  const canManageBackups = checkPermission('*')
 
   const hasAnyAdminAccess =
     canReadSettings
     || canUpdateSettings
-    || canManageRoles
+    || canSystemUpdate
     || canReadLogs
     || canViewAudit
     || canReadJobs
-    || canUpdateNodes
+    || canDeleteNodes
     || canManageAllApiKeys
+    || canManageBackups
 
   const visibleGroups = useMemo(
     () =>
@@ -225,16 +231,16 @@ function SystemConfigurationContent() {
     () =>
       visibleGroups.map((group) => ({
         id: group.id,
-        title: group.title,
+        title: t(group.titleKey),
         items: group.items.map((item) => ({
           id: item.id,
-          label: item.label,
+          label: t(item.labelKey),
           icon: item.icon,
           active: effectiveActiveTab === item.id,
           onClick: () => setActiveTab(item.id),
         })),
       })),
-    [visibleGroups, effectiveActiveTab, setActiveTab],
+    [visibleGroups, effectiveActiveTab, setActiveTab, t],
   )
 
   const mobileSelectOptions = useMemo(
@@ -242,15 +248,15 @@ function SystemConfigurationContent() {
       visibleGroups.flatMap((group) =>
         group.items.map((item) => ({
           value: item.id,
-          label: `${group.title} — ${item.label}`,
+          label: `${t(group.titleKey)} — ${t(item.labelKey)}`,
         })),
       ),
-    [visibleGroups],
+    [visibleGroups, t],
   )
 
   const contextRailNode = useMemo(
-    () => <ContextRail title="Administration" sections={railSections} />,
-    [railSections],
+    () => <ContextRail title={t('admin.title')} sections={railSections} />,
+    [railSections, t],
   )
 
   if (!hasAnyAdminAccess) {
@@ -262,7 +268,7 @@ function SystemConfigurationContent() {
       case 'overview':
         return <OverviewTab enabled={canReadSettings || canReadLogs} />
       case 'branding':
-        return <BrandingTab enabled={canUpdateSettings} />
+        return <BrandingTab enabled={canReadSettings || canUpdateSettings} />
       case 'mail':
         return <MailTab enabled={canUpdateSettings} />
       case 'notifications':
@@ -272,36 +278,37 @@ function SystemConfigurationContent() {
       case 'security':
         return <SecurityTab enabled={canUpdateSettings} />
       case 'roles':
-        return <RolesTab enabled={canManageRoles || canUpdateSettings} />
+        return <RolesTab enabled={canReadSettings || canUpdateSettings} />
       case 'servers':
         return <ServerDefaultsTab enabled={canUpdateSettings} />
       case 'plugins':
         return <PluginsTab enabled={canUpdateSettings} />
       case 'nodes':
-        return <NodesTab enabled={canUpdateNodes} />
+        return <NodesTab enabled={canUpdateSettings || canDeleteNodes} />
       case 'updates':
         return (
           <UpdatesTab
-            enabled={canReadSettings || canUpdateSettings}
-            canTriggerUpdate={canUpdateSettings}
+            enabled={canReadSettings || canUpdateSettings || canSystemUpdate}
+            canTriggerUpdate={canSystemUpdate}
           />
         )
       case 'api-keys':
         return <ApiKeysManagerTab enabled={canManageAllApiKeys} />
       case 'jobs':
-        return <JobsTab enabled={canReadJobs} />
+        return <JobsTab enabled={canReadJobs} canManageJobs={canDeleteJobs} />
       case 'logs':
         return (
           <LogsTab
             enabled={canReadLogs || canViewAudit}
             canReadSystem={canReadLogs}
             canReadAudit={canViewAudit}
+            canDeleteLogs={canDeleteLogs}
           />
         )
       case 'health':
-        return <HealthTab enabled={canReadLogs} />
+        return <HealthTab enabled={canReadLogs} canCleanup={canUpdateSettings} />
       case 'backup':
-        return (
+        return canManageBackups ? (
           <BackupTab
             branding={branding}
             mail={mail}
@@ -309,7 +316,7 @@ function SystemConfigurationContent() {
             serverDefaults={serverDefaults}
             onImport={handleImport}
           />
-        )
+        ) : null
       default:
         return null
     }
@@ -322,8 +329,8 @@ function SystemConfigurationContent() {
 
       <div className="space-y-4 pb-16">
         <PageBand
-          title="Administration"
-          description="Configure platform defaults, security policy, and operational health"
+          title={t('admin.title')}
+          description={t('admin.description')}
           className="pb-2"
         />
 
@@ -334,14 +341,14 @@ function SystemConfigurationContent() {
         >
           <SelectField
             id="admin-section-select"
-            aria-label="Administration section"
+            aria-label={t('admin.sectionPickerLabel')}
             value={effectiveActiveTab}
             onValueChange={(value) => handleTabChange(value as TabId)}
             options={mobileSelectOptions}
           />
 
           <nav
-            aria-label="Administration sections"
+            aria-label={t('admin.sectionsNavLabel')}
             className="flex items-center gap-1.5 overflow-x-auto pb-1"
           >
             {visibleNavItems.map((item) => {
@@ -363,7 +370,7 @@ function SystemConfigurationContent() {
                   )}
                 >
                   <Icon size={15} strokeWidth={1.5} aria-hidden="true" className="shrink-0" />
-                  <span>{item.label}</span>
+                  <span>{t(item.labelKey)}</span>
                 </button>
               )
             })}

@@ -166,11 +166,8 @@ func TestCreateSnapshot_CallsHandlers(t *testing.T) {
 
 	var started bool
 	var completed *Info
-	mgr.SetHandlers(
-		func(sid, sname string) { started = true },
-		func(info Info) { completed = &info },
-		nil,
-	)
+	mgr.onStarted = func(sid, sname string) { started = true }
+	mgr.onCompleted = func(info Info) { completed = &info }
 
 	_, err := mgr.CreateSnapshot("srv-1", "Test", nil)
 	if err != nil {
@@ -413,19 +410,15 @@ func TestShouldIgnore(t *testing.T) {
 
 func TestStopAutoSnapshot_StopsSchedule(t *testing.T) {
 	mgr := newTestManager()
-	mgr.StartAutoSnapshot("srv-1", "Test", 1*time.Hour)
-
 	mgr.mu.Lock()
-	_, hasSchedule := mgr.schedules["srv-1"]
+	mgr.schedules["srv-1"] = time.NewTicker(1 * time.Hour)
+	mgr.scheduleStop["srv-1"] = make(chan struct{})
 	mgr.mu.Unlock()
-	if !hasSchedule {
-		t.Fatal("schedule not created")
-	}
 
 	mgr.StopAutoSnapshot("srv-1")
 
 	mgr.mu.Lock()
-	_, hasSchedule = mgr.schedules["srv-1"]
+	_, hasSchedule := mgr.schedules["srv-1"]
 	mgr.mu.Unlock()
 	if hasSchedule {
 		t.Error("schedule not removed after stop")
@@ -434,8 +427,12 @@ func TestStopAutoSnapshot_StopsSchedule(t *testing.T) {
 
 func TestStopAll_StopsAllSchedules(t *testing.T) {
 	mgr := newTestManager()
-	mgr.StartAutoSnapshot("srv-1", "Test1", 1*time.Hour)
-	mgr.StartAutoSnapshot("srv-2", "Test2", 1*time.Hour)
+	mgr.mu.Lock()
+	mgr.schedules["srv-1"] = time.NewTicker(1 * time.Hour)
+	mgr.scheduleStop["srv-1"] = make(chan struct{})
+	mgr.schedules["srv-2"] = time.NewTicker(1 * time.Hour)
+	mgr.scheduleStop["srv-2"] = make(chan struct{})
+	mgr.mu.Unlock()
 
 	mgr.StopAll()
 

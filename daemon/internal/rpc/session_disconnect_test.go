@@ -459,15 +459,26 @@ func TestStartSession_PanelRestartDisconnectAndReconnectRecovery(t *testing.T) {
 	ts2 := startRestartableConnectRPCServer(t, svc2)
 	defer ts2.Close()
 
-	var reconnected atomic.Bool
+	reconnectedCh := make(chan struct{}, 1)
 	sess2, err := StartSession("node-restart", privKey, ts2.URL, StartSessionOptions{
-		OnConnected: func() { reconnected.Store(true) },
+		OnConnected: func() {
+			select {
+			case reconnectedCh <- struct{}{}:
+			default:
+			}
+		},
 	})
 	if err != nil {
 		t.Fatalf("StartSession #2 (reconnect): %v", err)
 	}
 	ds2 := sess2.(*daemonSession)
-	if !reconnected.Load() || !sess2.IsConnected() {
+	select {
+	case <-reconnectedCh:
+	case <-time.After(5 * time.Second):
+		_ = sess2.Disconnect()
+		t.Fatal("timed out waiting for reconnected session #2 handshake")
+	}
+	if !sess2.IsConnected() {
 		_ = sess2.Disconnect()
 		t.Fatal("expected reconnected session #2 to be active")
 	}

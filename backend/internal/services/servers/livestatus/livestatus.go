@@ -172,11 +172,6 @@ func ComputeWithRuntime(serverID, nodeID, desiredStatus string, rt Runtime) type
 	})
 }
 
-// Effective ports getEffectiveServerStatus (wire JSON label).
-func Effective(in Input) string {
-	return mappers.ServerStatusToJSON(Compute(in))
-}
-
 // RuntimeMap mirrors NodeRuntimeMap (nodeID -> runtime context).
 type RuntimeMap map[string]Runtime
 

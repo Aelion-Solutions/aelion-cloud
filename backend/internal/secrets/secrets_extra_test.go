@@ -232,22 +232,6 @@ func TestDecryptErrorBranches(t *testing.T) {
 	)
 	assert.Error(t, err)
 
-	// DecryptNodePrivateKey error branches.
-	for _, tc := range []string{
-		"v1:wrong:a:b",
-		"v2:aegis256:!!!:AAAA",
-		"v2:aegis256:" + base64.StdEncoding.EncodeToString(make([]byte, 32)) + ":!!!",
-		"v2:aegis256:" + base64.StdEncoding.EncodeToString(make([]byte, 32)) + ":" + base64.StdEncoding.EncodeToString([]byte("short")),
-		"!!!:AAAA:AAAA",
-		base64.StdEncoding.EncodeToString(make([]byte, 16)) + ":!!!:AAAA",
-		base64.StdEncoding.EncodeToString(make([]byte, 16)) + ":" + base64.StdEncoding.EncodeToString(make([]byte, 16)) + ":!!!",
-		base64.StdEncoding.EncodeToString([]byte{}) + ":" + base64.StdEncoding.EncodeToString(make([]byte, 16)) + ":" + base64.StdEncoding.EncodeToString([]byte("ct")),
-		base64.StdEncoding.EncodeToString(make([]byte, 16)) + ":" + base64.StdEncoding.EncodeToString(make([]byte, 16)) + ":" + base64.StdEncoding.EncodeToString([]byte("tampered")),
-	} {
-		_, err := DecryptNodePrivateKey(tc, "master-val", "node-1")
-		assert.Error(t, err, "expected error for %q", tc)
-	}
-
 	// DecryptRecoverableSecret error branches.
 	for _, tc := range []string{
 		"enc:v2::AAAA",

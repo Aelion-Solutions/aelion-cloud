@@ -25,7 +25,7 @@ export function serverStatusDotClass(status: ServerStatus, statusRaw?: string | 
   }
 }
 
-export const SERVER_STATUS_DOT: Record<number, string> = {
+const SERVER_STATUS_DOT: Record<number, string> = {
   [ServerStatus.RUNNING]: 'bg-[var(--ae-status-live)]',
   [ServerStatus.STOPPED]: 'bg-[var(--ae-text-muted)]/50',
   [ServerStatus.STARTING]: 'bg-[var(--ae-status-warn)]',

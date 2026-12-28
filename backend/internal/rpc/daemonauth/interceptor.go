@@ -44,6 +44,7 @@ func (a *Authenticator) HTTPMiddleware(next http.Handler) http.Handler {
 			respond.Error(w, http.StatusUnauthorized, "MISSING_HEADERS", "Missing daemon authentication metadata")
 			return
 		}
+		h.ClientIP = normalizeClientIP(r.RemoteAddr)
 		dctx, failure := a.Authenticate(r.Context(), h)
 		if failure != nil {
 			respond.Error(w, failure.HTTPStatus, string(failure.Code), failure.Message)
@@ -58,6 +59,10 @@ func connectCode(code FailureCode) connect.Code {
 	switch code {
 	case FailNodeNotFound:
 		return connect.CodeNotFound
+	case FailRateLimited:
+		return connect.CodeResourceExhausted
+	case FailServiceUnavailable:
+		return connect.CodeUnavailable
 	case FailVersionInvalid, FailVersionTooOld, FailVersionTooNew, FailVersionPinMismatch,
 		FailNodeNotRegistered, FailNodeLocked, FailKeyRotationOverdue, FailNodeLockedAfterFailures:
 		return connect.CodePermissionDenied
@@ -82,12 +87,13 @@ func isDaemonService(procedure string) bool {
 	return strings.HasPrefix(procedure, "/"+cloudv2connect.DaemonServiceName+"/")
 }
 
-func (i *Interceptor) authenticate(ctx context.Context, header http.Header) (context.Context, error) {
+func (i *Interceptor) authenticate(ctx context.Context, header http.Header, peerAddr string, opts AuthOptions) (context.Context, error) {
 	h := ReadHeaders(header)
 	if h == nil {
 		return ctx, connect.NewError(connect.CodeUnauthenticated, errors.New("missing daemon authentication metadata"))
 	}
-	dctx, failure := i.auth.Authenticate(ctx, h)
+	h.ClientIP = normalizeClientIP(peerAddr)
+	dctx, failure := i.auth.AuthenticateWithOptions(ctx, h, opts)
 	if failure != nil {
 		return ctx, connect.NewError(connectCode(failure.Code), errors.New(failure.Message))
 	}
@@ -99,7 +105,10 @@ func (i *Interceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 		if !isDaemonService(req.Spec().Procedure) {
 			return next(ctx, req)
 		}
-		ctx, err := i.authenticate(ctx, req.Header())
+		opts := AuthOptions{
+			AllowOverdueKeyRotation: req.Spec().Procedure == cloudv2connect.DaemonServiceRotateDaemonKeysProcedure,
+		}
+		ctx, err := i.authenticate(ctx, req.Header(), req.Peer().Addr, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -116,7 +125,7 @@ func (i *Interceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) co
 		if !isDaemonService(conn.Spec().Procedure) {
 			return next(ctx, conn)
 		}
-		ctx, err := i.authenticate(ctx, conn.RequestHeader())
+		ctx, err := i.authenticate(ctx, conn.RequestHeader(), conn.Peer().Addr, AuthOptions{})
 		if err != nil {
 			return err
 		}

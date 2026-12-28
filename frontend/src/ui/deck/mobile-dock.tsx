@@ -16,6 +16,7 @@ export interface MobileDockItem {
 export interface MobileDockProps {
   items: readonly MobileDockItem[]
   onNavigate?: (event: React.MouseEvent<HTMLAnchorElement>, href: string) => void
+  ariaLabel?: string
   className?: string
 }
 
@@ -24,13 +25,18 @@ export interface MobileDockProps {
  * Holds strictly up to 4 pure primary navigation tabs (Overview, Servers, Players, Nodes) —
  * ZERO "More" overflow action tab per Apple HIG tab-bars guidance.
  */
-export function MobileDock({ items, onNavigate, className }: MobileDockProps) {
+export function MobileDock({
+  items,
+  onNavigate,
+  ariaLabel = 'Mobile navigation',
+  className,
+}: MobileDockProps) {
   const dockItems = items.slice(0, 4)
   if (dockItems.length === 0) return null
 
   return (
     <nav
-      aria-label="Mobile navigation"
+      aria-label={ariaLabel}
       data-slot="mobile-dock"
       className={cn(
         'ae-chrome-surface fixed inset-x-0 bottom-0 z-30 border-t border-[var(--ae-border-subtle)] pb-[env(safe-area-inset-bottom)] lg:hidden',

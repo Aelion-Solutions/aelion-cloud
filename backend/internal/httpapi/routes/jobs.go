@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -17,6 +18,12 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
+const (
+	maxRESTJobAttempts     = 10
+	maxRESTJobPriority     = 10
+	maxRESTJobPayloadBytes = 64 * 1024
+)
+
 // RegisterJobs mounts /api/jobs (ports routes/jobs.ts).
 func (d *Deps) RegisterJobs(r chi.Router) {
 	if d.Jobs == nil {
@@ -25,25 +32,20 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 	log := applog.With("api")
 	disp := d.Jobs
 
-	canReadAllJobs := func(p *auth.Principal) bool {
-		if p == nil {
+	hasLivePerm := func(r *http.Request, perm string) bool {
+		grantable, err := d.grantablePermissions(r)
+		if err != nil {
 			return false
 		}
-		if p.Method != auth.MethodAPIKey && p.Role == "admin" {
-			return true
-		}
-		return auth.HasAllPermissions([]string{"jobs.read.all"}, p.Permissions)
+		return auth.HasPermission(grantableSlice(grantable), perm)
 	}
 
-	canManageAllJobs := func(p *auth.Principal) bool {
-		if p == nil {
-			return false
-		}
-		if p.Method != auth.MethodAPIKey && p.Role == "admin" {
-			return true
-		}
-		return auth.HasAllPermissions([]string{"*"}, p.Permissions) ||
-			auth.HasAllPermissions([]string{"jobs.manage_all"}, p.Permissions)
+	canReadAllJobs := func(r *http.Request) bool {
+		return hasLivePerm(r, "jobs.read.all")
+	}
+
+	canManageAllJobs := func(r *http.Request) bool {
+		return hasLivePerm(r, "jobs.manage_all")
 	}
 
 	r.Route("/jobs", func(r chi.Router) {
@@ -62,7 +64,7 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 				Limit: limit, Offset: offset,
 			}
 			p := principal(r)
-			if canReadAllJobs(p) {
+			if canReadAllJobs(r) {
 				filter.CreatedBy = q.Get("createdBy")
 			} else if p != nil {
 				filter.CreatedBy = p.UserID
@@ -92,6 +94,10 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authorize("jobs.read")).Get("/stats", func(w http.ResponseWriter, r *http.Request) {
+			if !canReadAllJobs(r) {
+				respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Permission denied: jobs.read.all required")
+				return
+			}
 			stats, err := disp.Stats(r.Context())
 			if err != nil {
 				fetchError(w, "job statistics")
@@ -101,6 +107,10 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authorize("jobs.delete")).Post("/maintenance", func(w http.ResponseWriter, r *http.Request) {
+			if !canManageAllJobs(r) {
+				respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Permission denied: jobs.manage_all required")
+				return
+			}
 			var body struct {
 				Action          string `json:"action"`
 				StaleMinutes    int    `json:"staleMinutes"`
@@ -160,7 +170,7 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 				return
 			}
 			p := principal(r)
-			if !canReadAllJobs(p) && p != nil {
+			if !canReadAllJobs(r) && p != nil {
 				createdBy, _ := row["createdBy"].(string)
 				if createdBy != p.UserID {
 					respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Permission denied: jobs.read.all required")
@@ -179,6 +189,12 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 			if !decodeJSON(w, r, &body) {
 				return
 			}
+			if body.Payload != nil {
+				if rawPayload, err := json.Marshal(body.Payload); err != nil || len(rawPayload) > maxRESTJobPayloadBytes {
+					respond.ValidationError(w, "Job payload exceeds maximum allowed size")
+					return
+				}
+			}
 			p := principal(r)
 			jobType := db.JobType(body.Type)
 			gate := jobs.CreateGateFor(jobType)
@@ -187,8 +203,12 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 					respond.Unauthorized(w, "")
 					return
 				}
-				if jobCreateExtraPermDenied(p, gate) {
+				if !hasLivePerm(r, gate.ExtraPerm) {
 					respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Permission denied: "+gate.ExtraPerm+" required")
+					return
+				}
+				if jobType == db.JobTypeTEMPLATEDEPLOY && !hasLivePerm(r, "templates.read") {
+					respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Permission denied: templates.read required")
 					return
 				}
 				if gate.Scope != jobs.ResourceNone && strings.TrimSpace(body.ResourceID) == "" {
@@ -205,7 +225,23 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 						return
 					}
 				}
+				if jobType == db.JobTypeTEMPLATEDEPLOY && d.Templates != nil && d.Store != nil && d.Store.Queries != nil {
+					templateID, _ := body.Payload["templateId"].(string)
+					templateID = strings.TrimSpace(templateID)
+					if templateID == "" {
+						respond.ValidationError(w, "templateId is required for TEMPLATE_DEPLOY")
+						return
+					}
+					if srv, sErr := d.q().GetServerByID(r.Context(), body.ResourceID); sErr == nil {
+						if err := d.Templates.AssertTemplateAccessibleOnNode(r.Context(), templateID, srv.NodeID); err != nil {
+							respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Template is not accessible on the target node")
+							return
+						}
+					}
+				}
 			}
+			priority := clampInt(intOr(body.Priority, 5), 0, maxRESTJobPriority)
+			maxAttempts := clampInt(intOr(body.MaxAttempts, 3), 1, maxRESTJobAttempts)
 			idempotencyKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 			var createdBy *string
 			if p != nil {
@@ -216,7 +252,7 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 				messageID = &idempotencyKey
 			}
 			row, err := d.Jobs.CreateFromREST(r.Context(), jobType, body.Payload, jobs.DispatchOptions{
-				Priority: intOr(body.Priority, 5), MaxAttempts: intOr(body.MaxAttempts, 3),
+				Priority: priority, MaxAttempts: maxAttempts,
 				ResourceType: strPtrOrNil(body.ResourceType), ResourceID: strPtrOrNil(body.ResourceID),
 				CreatedBy: createdBy, MessageID: messageID,
 			})
@@ -250,7 +286,7 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 				return
 			}
 			p := principal(r)
-			if !canManageAllJobs(p) {
+			if !canManageAllJobs(r) {
 				createdBy, _ := existing["createdBy"].(string)
 				if p == nil || createdBy == "" || createdBy != p.UserID {
 					respond.Error(w, http.StatusForbidden, "FORBIDDEN", "You can only cancel your own jobs")
@@ -264,7 +300,7 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 			ok, err := disp.Cancel(r.Context(), jobID, by)
 			if err != nil {
 				if errors.Is(err, pgx.ErrNoRows) {
-					respond.BadRequest(w, "Failed to cancel job - it may not exist or is already completed", "CANCEL_FAILED")
+					respond.Error(w, http.StatusBadRequest, "CANCEL_FAILED", "Failed to cancel job - it may not exist or is already completed")
 					return
 				}
 				respond.Error(w, http.StatusInternalServerError, "CANCEL_FAILED", "Failed to cancel job")
@@ -276,6 +312,10 @@ func (d *Deps) RegisterJobs(r chi.Router) {
 		})
 
 		r.With(d.Auth.Authorize("jobs.delete")).Post("/cleanup", func(w http.ResponseWriter, r *http.Request) {
+			if !canManageAllJobs(r) {
+				respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Permission denied: jobs.manage_all required")
+				return
+			}
 			days, ok := parseOlderThanDays(r.URL.Query(), 30)
 			if !ok {
 				respond.ValidationError(w, "olderThanDays must be an integer between 1 and 3650")
@@ -303,6 +343,16 @@ func strPtrOrNil(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+func clampInt(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
 }
 
 func max(a, b int) int {

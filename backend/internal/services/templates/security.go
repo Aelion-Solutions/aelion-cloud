@@ -7,8 +7,26 @@ import (
 	"encoding/hex"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
+	"sync"
 )
+
+var (
+	templateLocksMu sync.Mutex
+	templateLocks   = map[string]*sync.RWMutex{}
+)
+
+func lockTemplate(templateID string) *sync.RWMutex {
+	templateLocksMu.Lock()
+	defer templateLocksMu.Unlock()
+	mu, ok := templateLocks[templateID]
+	if !ok {
+		mu = &sync.RWMutex{}
+		templateLocks[templateID] = mu
+	}
+	return mu
+}
 
 // StorageDir is resolved at service construction (data/templates under cwd).
 var StorageDir string
@@ -61,21 +79,23 @@ type FileMeta struct {
 	IsDirectory bool   `json:"isDirectory"`
 }
 
-// ComputeManifestChecksum ports computeTemplateManifestChecksum.
+// ComputeManifestChecksum computes a deterministic, path-aware SHA-256 digest
+// over template files and directories so renames and folder creation invalidate
+// cached archives and trigger daemon resyncs.
 func ComputeManifestChecksum(files []FileMeta) string {
-	checksums := make([]string, 0, len(files))
+	entries := make([]string, 0, len(files))
 	for _, f := range files {
-		if !f.IsDirectory {
-			checksums = append(checksums, f.Checksum)
+		normPath := strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(f.Path)), "./")
+		if f.IsDirectory {
+			if normPath != "" {
+				entries = append(entries, "d:"+normPath)
+			}
+			continue
 		}
+		entries = append(entries, "f:"+normPath+":"+f.Checksum)
 	}
-	// sort.Strings equivalent - use simple insertion for small slices.
-	for i := 1; i < len(checksums); i++ {
-		for j := i; j > 0 && checksums[j] < checksums[j-1]; j-- {
-			checksums[j], checksums[j-1] = checksums[j-1], checksums[j]
-		}
-	}
-	sum := sha256.Sum256([]byte(strings.Join(checksums, "")))
+	sort.Strings(entries)
+	sum := sha256.Sum256([]byte(strings.Join(entries, "\n")))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -93,9 +113,13 @@ func SanitizeFilename(filename string) string {
 	}
 	if len(sanitized) > maxFilenameLength {
 		ext := filepath.Ext(sanitized)
+		maxBase := maxFilenameLength - len(ext)
+		if maxBase < 0 {
+			return sanitized[:maxFilenameLength]
+		}
 		base := strings.TrimSuffix(filepath.Base(sanitized), ext)
-		if len(base) > maxFilenameLength-len(ext) {
-			base = base[:maxFilenameLength-len(ext)]
+		if len(base) > maxBase {
+			base = base[:maxBase]
 		}
 		sanitized = base + ext
 	}

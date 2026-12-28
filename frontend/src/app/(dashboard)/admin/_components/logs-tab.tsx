@@ -95,6 +95,7 @@ interface LogsTabProps {
   enabled: boolean
   canReadSystem?: boolean
   canReadAudit?: boolean
+  canDeleteLogs?: boolean
 }
 
 const LEVEL_META: Record<string, { label: string; tone: StatusTone; rowStatus: LedgerRowStatus }> = {
@@ -160,9 +161,16 @@ function toDateInputValue(date?: Date): string {
   return date.toISOString().slice(0, 10)
 }
 
-export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) {
+export function LogsTab({
+  enabled,
+  canReadSystem,
+  canReadAudit,
+  canDeleteLogs = true,
+}: LogsTabProps) {
   const allowSystem = enabled && (canReadSystem ?? true)
   const allowAudit = enabled && (canReadAudit ?? true)
+  const allowExport = allowAudit
+  const allowCleanup = enabled && canDeleteLogs
   const [activeTab, setActiveTab] = useState<'system' | 'audit'>(() =>
     allowSystem ? 'system' : 'audit',
   )
@@ -372,27 +380,41 @@ export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) 
 
   const handleExport = async () => {
     try {
-      const params = new URLSearchParams()
-      params.set('type', effectiveTab)
-      if (dateRange.from) params.set('startDate', dateRange.from.toISOString())
-      if (dateRange.to) params.set('endDate', endOfDay(dateRange.to).toISOString())
-      if (searchQuery) params.set('search', searchQuery)
+      const startDate = dateRange.from ? dateRange.from.toISOString() : undefined
+      const endDate = dateRange.to ? endOfDay(dateRange.to).toISOString() : undefined
+      const payload =
+        effectiveTab === 'audit'
+          ? {
+              format: 'json',
+              includeAudit: true,
+              includeSystem: false,
+              auditFilters: {
+                ...(searchQuery ? { search: searchQuery } : {}),
+                ...(actionFilter !== '__all__' ? { actions: [actionFilter] } : {}),
+                ...(resourceFilter !== '__all__' ? { resource: resourceFilter } : {}),
+                ...(resourceIdFilter.trim() ? { resourceId: resourceIdFilter.trim() } : {}),
+                ...(startDate ? { startDate } : {}),
+                ...(endDate ? { endDate } : {}),
+              },
+            }
+          : {
+              format: 'json',
+              includeAudit: false,
+              includeSystem: true,
+              systemFilters: {
+                ...(searchQuery ? { search: searchQuery } : {}),
+                ...(levelFilter !== '__all__' ? { levels: [levelFilter] } : {}),
+                ...(sourceFilter !== '__all__' ? { sources: [sourceFilter] } : {}),
+                ...(startDate ? { startDate } : {}),
+                ...(endDate ? { endDate } : {}),
+              },
+            }
 
-      let exportPath = '/api/logs/export'
-      if (effectiveTab === 'audit') {
-        exportPath = '/api/logs/audit/export'
-        params.set('format', 'json')
-        if (actionFilter !== '__all__') params.set('action', actionFilter)
-        if (resourceFilter !== '__all__') params.set('resource', resourceFilter)
-        if (resourceIdFilter.trim()) params.set('resourceId', resourceIdFilter.trim())
-      } else {
-        exportPath = '/api/logs/system/export'
-        if (levelFilter !== '__all__') params.set('level', levelFilter)
-        if (sourceFilter !== '__all__') params.set('source', sourceFilter)
-      }
-
-      const res = await api.get(`${exportPath}?${params}`, { responseType: 'blob' })
-      const blob = new Blob([res.data], { type: 'application/json' })
+      const res = await api.post('/api/logs/export', payload)
+      const exportPayload = res.data?.data ?? res.data
+      const blob = new Blob([JSON.stringify(exportPayload, null, 2)], {
+        type: 'application/json',
+      })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
@@ -408,9 +430,10 @@ export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) 
 
   const executeCleanup = async () => {
     try {
-      const res = await api.delete(`/api/logs/cleanup?type=${effectiveTab}`)
-      const { deletedAudit, deletedSystem } = res.data.data
-      toast.success(`Cleaned up ${effectiveTab === 'system' ? deletedSystem : deletedAudit} logs`)
+      const endpoint = effectiveTab === 'system' ? '/api/logs/system' : '/api/logs/audit'
+      const res = await api.delete(endpoint)
+      const deleted = res.data?.data?.deleted ?? 0
+      toast.success(`Cleaned up ${deleted} logs`)
       setCleanupConfirmOpen(false)
       if (effectiveTab === 'system') {
         void fetchSystemLogs(0)
@@ -713,22 +736,26 @@ export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) 
                     Reconnect
                   </ActionButton>
                 ) : null}
-                <ActionButton
-                  variant="outline"
-                  size="sm"
-                  leadingIcon={<Download size={14} strokeWidth={1.5} />}
-                  onClick={() => void handleExport()}
-                >
-                  Export
-                </ActionButton>
-                <ActionButton
-                  variant="outline"
-                  size="sm"
-                  leadingIcon={<Trash2 size={14} strokeWidth={1.5} />}
-                  onClick={() => setCleanupConfirmOpen(true)}
-                >
-                  Cleanup
-                </ActionButton>
+                {allowExport ? (
+                  <ActionButton
+                    variant="outline"
+                    size="sm"
+                    leadingIcon={<Download size={14} strokeWidth={1.5} />}
+                    onClick={() => void handleExport()}
+                  >
+                    Export
+                  </ActionButton>
+                ) : null}
+                {allowCleanup ? (
+                  <ActionButton
+                    variant="outline"
+                    size="sm"
+                    leadingIcon={<Trash2 size={14} strokeWidth={1.5} />}
+                    onClick={() => setCleanupConfirmOpen(true)}
+                  >
+                    Cleanup
+                  </ActionButton>
+                ) : null}
                 <AdminRefreshButton
                   onRefresh={() => fetchSystemLogs(0)}
                   isRefreshing={systemLoading}
@@ -824,22 +851,26 @@ export function LogsTab({ enabled, canReadSystem, canReadAudit }: LogsTabProps) 
             title="Audit trail"
             actions={
               <>
-                <ActionButton
-                  variant="outline"
-                  size="sm"
-                  leadingIcon={<Download size={14} strokeWidth={1.5} />}
-                  onClick={() => void handleExport()}
-                >
-                  Export
-                </ActionButton>
-                <ActionButton
-                  variant="outline"
-                  size="sm"
-                  leadingIcon={<Trash2 size={14} strokeWidth={1.5} />}
-                  onClick={() => setCleanupConfirmOpen(true)}
-                >
-                  Cleanup
-                </ActionButton>
+                {allowExport ? (
+                  <ActionButton
+                    variant="outline"
+                    size="sm"
+                    leadingIcon={<Download size={14} strokeWidth={1.5} />}
+                    onClick={() => void handleExport()}
+                  >
+                    Export
+                  </ActionButton>
+                ) : null}
+                {allowCleanup ? (
+                  <ActionButton
+                    variant="outline"
+                    size="sm"
+                    leadingIcon={<Trash2 size={14} strokeWidth={1.5} />}
+                    onClick={() => setCleanupConfirmOpen(true)}
+                  >
+                    Cleanup
+                  </ActionButton>
+                ) : null}
                 <AdminRefreshButton
                   onRefresh={() => fetchAuditLogs(0)}
                   isRefreshing={auditLoading}

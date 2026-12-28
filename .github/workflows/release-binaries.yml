@@ -10,6 +10,11 @@ on:
         description: 'Existing git tag to build and upload binaries for (e.g. v0.8.0)'
         type: string
         required: true
+      allow_unsigned:
+        description: 'Allow publishing without SHA256SUMS.sig when RELEASE_SIGNING_KEY is unset (manual dispatch only)'
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: release-binaries-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
@@ -28,12 +33,21 @@ jobs:
     steps:
       - name: Resolve release tag
         id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="$INPUT_TAG"
           else
-            echo "tag=${{ github.event.release.tag_name }}" >> "$GITHUB_OUTPUT"
+            tag="$RELEASE_TAG"
           fi
+          if ! [[ "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: $tag" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -48,6 +62,16 @@ jobs:
       - name: Enable Corepack
         run: corepack enable
 
+      - name: Cache Yarn packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.yarn/berry/cache
+            .yarn/cache
+          key: ${{ runner.os }}-yarn-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-yarn-
+
       - name: Install JavaScript dependencies
         run: yarn install --immutable
 
@@ -59,6 +83,7 @@ jobs:
             backend/go.sum
             daemon/go.sum
             gen/go/go.sum
+            go.work.sum
 
       - name: Resolve release signing public key
         env:
@@ -84,21 +109,31 @@ jobs:
         run: node scripts/build-panel.mjs --cross
 
       - name: Cross-compile daemon binaries
-        run: cd daemon && make cross-compile
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          cd daemon && make cross-compile BUILD_VERSION="${TAG#v}"
 
       - name: Package release archives
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          node scripts/package-daemon-release.mjs "${{ steps.version.outputs.tag }}"
-          node scripts/package-panel-release.mjs "${{ steps.version.outputs.tag }}"
-          node scripts/package-proto-release.mjs "${{ steps.version.outputs.tag }}"
+          node scripts/package-daemon-release.mjs "$TAG"
+          node scripts/package-panel-release.mjs "$TAG"
+          node scripts/package-proto-release.mjs "$TAG"
 
       - name: Sign release checksums
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          ALLOW_UNSIGNED: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_unsigned == true }}
         run: |
           if [ -z "${RELEASE_SIGNING_KEY:-}" ]; then
-            echo "::warning::secrets.RELEASE_SIGNING_KEY is not configured; skipping SHA256SUMS.sig generation."
-            exit 0
+            if [ "${ALLOW_UNSIGNED}" = "true" ]; then
+              echo "::warning::secrets.RELEASE_SIGNING_KEY is not configured; skipping SHA256SUMS.sig generation (allow_unsigned=true)."
+              exit 0
+            fi
+            echo "::error::secrets.RELEASE_SIGNING_KEY is required to sign dist/release/SHA256SUMS for release tags."
+            exit 1
           fi
           node scripts/sign-checksums.mjs --sign dist/release/SHA256SUMS --out dist/release/SHA256SUMS.sig
           if [ -n "${AELION_RELEASE_PUBLIC_KEY:-}" ]; then

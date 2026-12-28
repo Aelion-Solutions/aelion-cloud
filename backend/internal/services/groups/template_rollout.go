@@ -613,6 +613,7 @@ func (s *Service) ExecuteFullRollout(ctx context.Context, groupID string) (map[s
 			ID: row.ID, Name: row.Name, Type: row.Type, Status: row.Status,
 			TemplateID: row.TemplateID, TemplateDeploy: row.TemplateDeploy,
 			Scaling: row.Scaling, ServerConfig: row.ServerConfig, NodeSelector: row.NodeSelector,
+			OwnerID: row.OwnerID,
 		}
 		for i := 0; i < minInstances; i++ {
 			cfg, _ := s.ResolveGroupServerProvision(ctx, row.TemplateID, string(row.Type), row.ServerConfig)
@@ -628,7 +629,7 @@ func (s *Service) ExecuteFullRollout(ctx context.Context, groupID string) (map[s
 			}
 			provisioned++
 		}
-		_ = s.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: db.GroupStatusACTIVE})
+		_ = s.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: resolveStatusForScaling(scaling.Enabled)})
 	} else {
 		_ = s.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: db.GroupStatusACTIVE})
 	}

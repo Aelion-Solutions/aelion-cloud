@@ -21,9 +21,9 @@ func TestLockEdgeCases(t *testing.T) {
 		t.Fatalf("Acquire over corrupt lock: %v", err)
 	}
 
-	info, err := ReadPIDFile(dir)
+	info, err := readPID(pidPath)
 	if err != nil || info.PID != os.Getpid() {
-		t.Fatalf("ReadPIDFile = %+v err=%v", info, err)
+		t.Fatalf("readPID = %+v err=%v", info, err)
 	}
 
 	// Release fails if lock file is owned by another PID.

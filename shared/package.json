@@ -1,6 +1,6 @@
 {
   "name": "@aelion/shared",
-  "version": "0.8.0-nightly.1",
+  "version": "0.8.0-nightly.2",
   "author": "Variiuz (https://github.com/Variiuz)",
   "description": "Shared types and utilities for Aelion Cloud",
   "main": "./dist/index.js",
@@ -47,7 +47,6 @@
     "vitest": "^4.1.12"
   },
   "dependencies": {
-    "@bufbuild/protobuf": "^2.13.0",
-    "@connectrpc/connect": "^2.1.1"
+    "@bufbuild/protobuf": "^2.13.0"
   }
 }

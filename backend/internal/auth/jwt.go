@@ -4,6 +4,8 @@
 package auth
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
@@ -28,11 +30,25 @@ type Claims struct {
 
 var ErrTokenExpired = errors.New("token expired")
 
-// SignAccessToken issues an HS256 JWT with the given lifetime.
+const (
+	TokenTypeAccess         = "access"
+	TokenTypeTwoFactorSetup = "2fa_setup"
+)
+
+func generateJWTID() string {
+	var buf [16]byte
+	_, _ = rand.Read(buf[:])
+	return hex.EncodeToString(buf[:])
+}
+
+// SignAccessToken issues an HS256 JWT with the given lifetime and a unique jti.
 func SignAccessToken(secret string, claims Claims, lifetime time.Duration) (string, error) {
 	now := time.Now()
 	if claims.Type == "" {
-		claims.Type = "access"
+		claims.Type = TokenTypeAccess
+	}
+	if claims.ID == "" {
+		claims.ID = generateJWTID()
 	}
 	claims.IssuedAt = jwt.NewNumericDate(now)
 	claims.ExpiresAt = jwt.NewNumericDate(now.Add(lifetime))
@@ -40,9 +56,15 @@ func SignAccessToken(secret string, claims Claims, lifetime time.Duration) (stri
 	return token.SignedString([]byte(secret))
 }
 
-// VerifyAccessToken parses and validates a JWT. Expired tokens return
-// ErrTokenExpired so callers can emit the TOKEN_EXPIRED error code.
-func VerifyAccessToken(secret, tokenString string) (*Claims, error) {
+// SignTwoFactorSetupToken issues a scoped short-lived HS256 JWT accepted only
+// by 2FA enrollment endpoints (/api/2fa/setup and /api/2fa/verify).
+func SignTwoFactorSetupToken(secret string, claims Claims, lifetime time.Duration) (string, error) {
+	claims.Type = TokenTypeTwoFactorSetup
+	claims.Permissions = nil
+	return SignAccessToken(secret, claims, lifetime)
+}
+
+func verifyTypedToken(secret, tokenString, expectedType string) (*Claims, error) {
 	claims := &Claims{}
 	_, err := jwt.ParseWithClaims(tokenString, claims, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
@@ -59,10 +81,25 @@ func VerifyAccessToken(secret, tokenString string) (*Claims, error) {
 	if strings.TrimSpace(claims.UserID) == "" {
 		return nil, errors.New("token missing userId")
 	}
-	if claims.Type != "" && claims.Type != "access" {
+	if expectedType == TokenTypeAccess {
+		if claims.Type != "" && claims.Type != TokenTypeAccess {
+			return nil, fmt.Errorf("unexpected token type %q", claims.Type)
+		}
+	} else if claims.Type != expectedType {
 		return nil, fmt.Errorf("unexpected token type %q", claims.Type)
 	}
 	return claims, nil
+}
+
+// VerifyAccessToken parses and validates a JWT. Expired tokens return
+// ErrTokenExpired so callers can emit the TOKEN_EXPIRED error code.
+func VerifyAccessToken(secret, tokenString string) (*Claims, error) {
+	return verifyTypedToken(secret, tokenString, TokenTypeAccess)
+}
+
+// VerifyTwoFactorSetupToken parses and validates a scoped 2FA enrollment token.
+func VerifyTwoFactorSetupToken(secret, tokenString string) (*Claims, error) {
+	return verifyTypedToken(secret, tokenString, TokenTypeTwoFactorSetup)
 }
 
 // ParseLifetime parses JWT lifetime strings like the TS `expiresIn` values

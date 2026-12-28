@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 
@@ -55,6 +56,14 @@ func handleEnsureAeroConfig(ev *services.ControlEvent_EnsureAeroConfig, respond 
 			Port:    port,
 			Token:   strings.TrimSpace(req.GetControlToken()),
 		},
+	}
+	if rawRG := strings.TrimSpace(req.GetReadinessGateJson()); rawRG != "" {
+		var rg aero.ReadinessGate
+		if err := json.Unmarshal([]byte(rawRG), &rg); err != nil {
+			respond(false, "invalid readiness_gate_json: "+err.Error(), nil)
+			return
+		}
+		cfg.ReadinessGate = &rg
 	}
 
 	serverPath := filepath.Join(config.C.Paths.Servers, serverID)

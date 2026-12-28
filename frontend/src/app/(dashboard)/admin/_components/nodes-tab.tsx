@@ -17,6 +17,7 @@ import { api } from '@/lib/api'
 import { usePermission } from '@/hooks/use-permission'
 import { formatTime } from '@/lib/format-date'
 import { formatError } from '@/lib/format-error'
+import { useI18n } from '@/lib/i18n'
 import {
   ActionButton,
   ConfirmModal,
@@ -74,8 +75,9 @@ interface AdminNodeSummary {
 }
 
 export function NodesTab({ enabled }: NodesTabProps) {
+  const { intlLocale, t } = useI18n()
   const { checkPermission } = usePermission()
-  const canCleanupOrphans = checkPermission('servers.delete')
+  const canCleanupOrphans = checkPermission('nodes.delete')
   const { data, isLoading, isError, refetch, isFetching } = useNodeSettings(enabled)
   const { settings, updateSettings, setOriginalSettings } = useSettingsContext()
   const nodeSettings = settings.nodes
@@ -121,13 +123,13 @@ export function NodesTab({ enabled }: NodesTabProps) {
 
   const scopeOptions = useMemo(
     () => [
-      { value: 'all', label: 'All connected nodes' },
+      { value: 'all', label: t('admin.nodes.allConnectedNodes') },
       ...connectedNodes.map((node) => ({
         value: node.id,
         label: node.hostname ? `${node.name} (${node.hostname})` : node.name,
       })),
     ],
-    [connectedNodes],
+    [connectedNodes, t],
   )
 
   if (isLoading) {
@@ -217,57 +219,57 @@ export function NodesTab({ enabled }: NodesTabProps) {
       ) : null}
 
       <AdminPanel>
-        <AdminPanelHeader icon={Key} title="Registration Settings" />
+        <AdminPanelHeader icon={Key} title={t('admin.nodes.registrationTitle')} />
         <AdminPanelBody className="grid gap-4 md:grid-cols-2">
           <Field
             id="registrationTokenExpiry"
-            label="Registration Token Expiry (seconds)"
+            label={t('admin.nodes.tokenExpiryLabel')}
             type="number"
             min={60}
             max={86400}
             value={nodeSettings.registrationTokenExpiry ?? 3600}
             onChange={(e) => handleChange('registrationTokenExpiry', Number.parseInt(e.target.value, 10) || 3600)}
             placeholder="3600"
-            hint="How long registration tokens remain valid (default: 1 hour)"
+            hint={t('admin.nodes.tokenExpiryHint')}
           />
           <Field
             id="keyRotationDays"
-            label="Key Rotation Period (days)"
+            label={t('admin.nodes.keyRotationLabel')}
             type="number"
             min={7}
             max={365}
             value={nodeSettings.keyRotationDays ?? 90}
             onChange={(e) => handleChange('keyRotationDays', Number.parseInt(e.target.value, 10) || 90)}
             placeholder="90"
-            hint="Days until key rotation is recommended (default: 90 days)"
+            hint={t('admin.nodes.keyRotationHint')}
           />
         </AdminPanelBody>
       </AdminPanel>
 
       <AdminPanel>
-        <AdminPanelHeader icon={ShieldCheck} title="Authentication security" />
+        <AdminPanelHeader icon={ShieldCheck} title={t('admin.nodes.authSecurityTitle')} />
         <AdminPanelBody className="grid gap-4 md:grid-cols-2">
           <Field
             id="maxAuthFailures"
-            label="Max Authentication Failures"
+            label={t('admin.nodes.maxFailuresLabel')}
             type="number"
             min={1}
             max={20}
             value={nodeSettings.maxAuthFailures ?? 5}
             onChange={(e) => handleChange('maxAuthFailures', Number.parseInt(e.target.value, 10) || 5)}
             placeholder="5"
-            hint="Failed attempts before a node is locked out"
+            hint={t('admin.nodes.maxFailuresHint')}
           />
           <Field
             id="lockoutDuration"
-            label="Lockout Duration (seconds)"
+            label={t('admin.nodes.lockoutDurationLabel')}
             type="number"
             min={60}
             max={86400}
             value={nodeSettings.lockoutDuration ?? 900}
             onChange={(e) => handleChange('lockoutDuration', Number.parseInt(e.target.value, 10) || 900)}
             placeholder="900"
-            hint="Lockout window after max failures (default: 15 minutes)"
+            hint={t('admin.nodes.lockoutDurationHint')}
           />
         </AdminPanelBody>
         <AdminPanelFooter className="justify-between">
@@ -279,7 +281,7 @@ export function NodesTab({ enabled }: NodesTabProps) {
             className="inline-flex items-center gap-1.5 text-[0.75rem] font-medium text-[var(--ae-text-secondary)] transition-[color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
           >
             <BookOpen size={14} strokeWidth={1.5} aria-hidden="true" />
-            <span>Read daemon auth guide</span>
+            <span>{t('admin.nodes.readAuthGuide')}</span>
             <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
           </Link>
         </AdminPanelFooter>
@@ -287,7 +289,7 @@ export function NodesTab({ enabled }: NodesTabProps) {
 
       {connectionInfo && (connectionInfo.connections?.length ?? 0) > 0 ? (
         <AdminPanel>
-          <AdminPanelHeader icon={Wifi} title="Active Connections" />
+          <AdminPanelHeader icon={Wifi} title={t('admin.nodes.activeConnectionsTitle')} />
           <AdminPanelBody>
             <div className="divide-y divide-[var(--ae-border-subtle)] rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)]">
               {connectionInfo.connections.map((conn) => {
@@ -312,7 +314,12 @@ export function NodesTab({ enabled }: NodesTabProps) {
                     <div className="flex items-center gap-1.5 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
                       <Clock size={13} strokeWidth={1.5} aria-hidden="true" />
                       <span>
-                        Last heartbeat: {formatTime(conn.lastHeartbeat, { includeSeconds: true })}
+                        {t('admin.nodes.lastHeartbeat', {
+                          time: formatTime(conn.lastHeartbeat, {
+                            includeSeconds: true,
+                            locale: intlLocale,
+                          }),
+                        })}
                       </span>
                     </div>
                   </div>
@@ -324,7 +331,7 @@ export function NodesTab({ enabled }: NodesTabProps) {
       ) : null}
 
       <AdminPanel>
-        <AdminPanelHeader icon={Trash2} title="Orphan server cleanup" />
+        <AdminPanelHeader icon={Trash2} title={t('admin.nodes.orphanCleanupTitle')} />
         <AdminPanelBody className="space-y-4">
           {!canCleanupOrphans ? (
             <InlineNotice
@@ -337,8 +344,8 @@ export function NodesTab({ enabled }: NodesTabProps) {
           <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-end">
             <SelectField
               id="orphan-cleanup-scope"
-              label="Cleanup scope"
-              placeholder="Select cleanup scope"
+              label={t('admin.nodes.cleanupScopeLabel')}
+              placeholder={t('admin.nodes.cleanupScopeLabel')}
               value={cleanupScope}
               onValueChange={setCleanupScope}
               options={scopeOptions}
@@ -351,7 +358,7 @@ export function NodesTab({ enabled }: NodesTabProps) {
               onClick={() => void runOrphanCleanup(true)}
               disabled={isCleanupLoading || !enabled || !canCleanupOrphans}
             >
-              Preview (Dry Run)
+              {t('admin.nodes.previewDryRun')}
             </ActionButton>
 
             <ActionButton
@@ -361,7 +368,7 @@ export function NodesTab({ enabled }: NodesTabProps) {
               onClick={() => void runOrphanCleanup(false)}
               disabled={isCleanupLoading || !enabled || !canCleanupOrphans}
             >
-              Run Cleanup
+              {t('admin.nodes.runCleanup')}
             </ActionButton>
           </div>
 

@@ -87,5 +87,3 @@ export const PROJECT = {
   getVersionString,
   getFullVersionString,
 } as const;
-
-export default PROJECT;

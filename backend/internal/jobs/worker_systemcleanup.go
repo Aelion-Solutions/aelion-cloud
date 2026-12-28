@@ -17,9 +17,11 @@ import (
 const defaultCleanupRetentionDays = 30
 
 // DefaultLogRetentionDays is the fallback retention window for
-// LogRetentionCleanupArgs. There is no TS equivalent to default from -
-// system/console log retention never ran at all in TS (see args.go).
-const DefaultLogRetentionDays = 30
+// LogRetentionCleanupArgs.
+const (
+	DefaultLogRetentionDays      = 30
+	DefaultAuditLogRetentionDays = 90
+)
 
 // retentionDays returns configured when positive, otherwise defaultDays.
 func retentionDays(configured, defaultDays int) int {
@@ -48,8 +50,10 @@ type SystemCleanupWorker struct {
 func (w *SystemCleanupWorker) Work(ctx context.Context, job *river.Job[SystemCleanupArgs]) error {
 	days := retentionDays(job.Args.OlderThanDays, defaultCleanupRetentionDays)
 
-	if err := UpdateJobProgress(ctx, w.Queries, w.Pub, db.UpdateJobProgressParams{ID: job.Args.TrackingID, Progress: 50}); err != nil {
-		w.Log.Warn("failed to update job progress", "trackingId", job.Args.TrackingID, "error", err)
+	if job.Args.TrackingID != "" {
+		if err := UpdateJobProgress(ctx, w.Queries, w.Pub, db.UpdateJobProgressParams{ID: job.Args.TrackingID, Progress: 50}); err != nil {
+			w.Log.Warn("failed to update job progress", "trackingId", job.Args.TrackingID, "error", err)
+		}
 	}
 
 	cutoff := time.Now().AddDate(0, 0, -days)
@@ -86,7 +90,8 @@ type LogRetentionCleanupWorker struct {
 
 func (w *LogRetentionCleanupWorker) Work(ctx context.Context, job *river.Job[LogRetentionCleanupArgs]) error {
 	days := retentionDays(job.Args.OlderThanDays, DefaultLogRetentionDays)
-	cutoff := time.Now().AddDate(0, 0, -days)
+	now := time.Now()
+	cutoff := now.AddDate(0, 0, -days)
 
 	systemDeleted, err := w.Queries.DeleteSystemLogsBefore(ctx, cutoff)
 	if err != nil {
@@ -96,7 +101,19 @@ func (w *LogRetentionCleanupWorker) Work(ctx context.Context, job *river.Job[Log
 	if err != nil {
 		return fmt.Errorf("delete console logs: %w", err)
 	}
+	auditDays := days
+	if auditDays < DefaultAuditLogRetentionDays {
+		auditDays = DefaultAuditLogRetentionDays
+	}
+	auditDeleted, err := w.Queries.DeleteAuditLogsBefore(ctx, now.AddDate(0, 0, -auditDays))
+	if err != nil {
+		w.Log.Warn("failed to prune audit logs during retention cleanup", "error", err)
+	}
 
-	w.Log.Info("log retention cleanup", "systemLogsDeleted", systemDeleted, "consoleLogsDeleted", consoleDeleted)
+	w.Log.Info("log retention cleanup",
+		"systemLogsDeleted", systemDeleted,
+		"consoleLogsDeleted", consoleDeleted,
+		"auditLogsDeleted", auditDeleted,
+	)
 	return nil
 }

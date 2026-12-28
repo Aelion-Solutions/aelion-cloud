@@ -3,6 +3,11 @@ name: CLA Assistant
 # Ensures external contributors have signed CLA.md (stored centrally in
 # Aelion-Solutions/.github on branch `cla-signatures` so contributors only sign once).
 # Does NOT check out PR code — safe to run on pull_request_target for fork PRs.
+#
+# REPOSITORY/ORG SETTING REQUIRED ON PUBLIC REPOS:
+# GitHub disables pull_request_target by default on public repositories.
+# Enable it under Settings -> Actions -> General -> Policies for pull_request_target:
+# https://gh.io/securely-using-pull_request_target#default-policy-for-pull_request_target
 
 on:
   issue_comment:

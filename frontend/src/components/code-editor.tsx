@@ -86,9 +86,17 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   const { resolvedTheme } = useTheme()
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null)
   const monacoRef = useRef<Monaco | null>(null)
+  const onSaveRef = useRef(onSave)
+  const readOnlyRef = useRef(readOnly)
   const [isMonacoReady, setIsMonacoReady] = useState<boolean>(() => isLocalMonacoReady())
+  const [editorMounted, setEditorMounted] = useState(false)
   const [initError, setInitError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+
+  useEffect(() => {
+    onSaveRef.current = onSave
+    readOnlyRef.current = readOnly
+  }, [onSave, readOnly])
 
   useEffect(() => {
     if (isMonacoReady) return
@@ -174,24 +182,22 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
     }
 
     monacoRef.current.editor.setModelMarkers(model, 'validation', markers)
-  }, [validationErrors, validationWarnings])
+  }, [editorMounted, validationErrors, validationWarnings])
 
-  const handleMount: OnMount = useCallback(
-    (mountedEditor, monaco) => {
-      editorRef.current = mountedEditor
-      monacoRef.current = monaco
-      setIsLoading(false)
+  const handleMount: OnMount = useCallback((mountedEditor, monaco) => {
+    editorRef.current = mountedEditor
+    monacoRef.current = monaco
+    setEditorMounted(true)
+    setIsLoading(false)
 
-      mountedEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-        if (onSave && !readOnly) {
-          onSave(mountedEditor.getValue())
-        }
-      })
+    mountedEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+      if (onSaveRef.current && !readOnlyRef.current) {
+        onSaveRef.current(mountedEditor.getValue())
+      }
+    })
 
-      mountedEditor.focus()
-    },
-    [onSave, readOnly],
-  )
+    mountedEditor.focus()
+  }, [])
 
   const handleChange: OnChange = useCallback(
     (newValue) => {

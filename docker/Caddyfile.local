@@ -30,7 +30,7 @@ https://{$LOCAL_DEV_DOMAIN:aelion.localhost}:{$LOCAL_DEV_HTTPS_PORT:3443} {
 	}
 
 	handle /api/* {
-		reverse_proxy host.docker.internal:3001 {
+		reverse_proxy host.docker.internal:8080 {
 			header_up Host {host}
 			header_up X-Real-IP {remote_host}
 			header_up X-Forwarded-Proto https
@@ -38,18 +38,7 @@ https://{$LOCAL_DEV_DOMAIN:aelion.localhost}:{$LOCAL_DEV_HTTPS_PORT:3443} {
 	}
 
 	handle /health {
-		reverse_proxy host.docker.internal:3001 {
-			header_up Host {host}
-			header_up X-Real-IP {remote_host}
-			header_up X-Forwarded-Proto https
-		}
-	}
-
-	handle /rpc/aelion.cloud.v2.DaemonService* {
-		reverse_proxy host.docker.internal:3002 {
-			transport http {
-				versions h2c
-			}
+		reverse_proxy host.docker.internal:8080 {
 			header_up Host {host}
 			header_up X-Real-IP {remote_host}
 			header_up X-Forwarded-Proto https
@@ -57,7 +46,10 @@ https://{$LOCAL_DEV_DOMAIN:aelion.localhost}:{$LOCAL_DEV_HTTPS_PORT:3443} {
 	}
 
 	handle /rpc/* {
-		reverse_proxy host.docker.internal:3001 {
+		reverse_proxy host.docker.internal:8080 {
+			transport http {
+				versions h2c
+			}
 			header_up Host {host}
 			header_up X-Real-IP {remote_host}
 			header_up X-Forwarded-Proto https

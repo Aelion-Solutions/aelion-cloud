@@ -206,3 +206,70 @@ func TestHandleAeroBroadcast_ValidationAndMissingSidecar(t *testing.T) {
 		t.Fatalf("expected message required failure, got ok=%v err=%q", emptyMsg.ok, emptyMsg.errMsg)
 	}
 }
+
+func TestHandleEnsureAeroConfig_WithReadinessGateJSON(t *testing.T) {
+	setupServersRoot(t)
+	const id = "paper-rg-1"
+	writeServerMeta(t, id, cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER, 25565)
+
+	rgJSON := `{"enabled":true,"requiredPlugins":["PluginA"],"timeoutSeconds":45,"actionOnFailure":"shutdown"}`
+	cfg := aero.Config{
+		PanelURL: "https://panel.example",
+		ServerID: id,
+		Token:    "tok",
+		Control: aero.Control{
+			Enabled: false,
+			Bind:    "127.0.0.1",
+			Port:    25580,
+			Token:   "ctrl",
+		},
+		ReadinessGate: &aero.ReadinessGate{
+			Enabled:         true,
+			RequiredPlugins: []string{"PluginA"},
+			TimeoutSeconds:  45,
+			ActionOnFailure: "shutdown",
+		},
+	}
+	hash := aero.HashConfig(cfg)
+
+	var okResp captureRespond
+	handleEnsureAeroConfig(&services.ControlEvent_EnsureAeroConfig{
+		EnsureAeroConfig: &cloudv2.EnsureAeroConfigRequest{
+			ServerId:          id,
+			ContentHash:       hash,
+			PanelUrl:          cfg.PanelURL,
+			Token:             cfg.Token,
+			ControlEnabled:    cfg.Control.Enabled,
+			ControlBind:       cfg.Control.Bind,
+			ControlPort:       int32(cfg.Control.Port),
+			ControlToken:      cfg.Control.Token,
+			ReadinessGateJson: &rgJSON,
+		},
+	}, okResp.fn)
+	if !okResp.called || !okResp.ok {
+		t.Fatalf("expected success with readinessGate JSON, ok=%v err=%q", okResp.ok, okResp.errMsg)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(config.C.Paths.Servers, id, "plugins", "AelionAero", "aero.ae"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"requiredPlugins"`) || !strings.Contains(string(raw), `"PluginA"`) {
+		t.Fatalf("expected readinessGate written to aero.ae, got:\n%s", string(raw))
+	}
+
+	// Malformed readiness_gate_json is rejected cleanly.
+	badRG := "{not-json"
+	var badResp captureRespond
+	handleEnsureAeroConfig(&services.ControlEvent_EnsureAeroConfig{
+		EnsureAeroConfig: &cloudv2.EnsureAeroConfigRequest{
+			ServerId:          id,
+			PanelUrl:          cfg.PanelURL,
+			Token:             cfg.Token,
+			ReadinessGateJson: &badRG,
+		},
+	}, badResp.fn)
+	if !badResp.called || badResp.ok || !strings.Contains(badResp.errMsg, "invalid readiness_gate_json") {
+		t.Fatalf("expected malformed readiness_gate_json failure, got ok=%v err=%q", badResp.ok, badResp.errMsg)
+	}
+}

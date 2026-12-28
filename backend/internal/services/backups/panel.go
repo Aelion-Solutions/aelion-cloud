@@ -7,12 +7,21 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/aero"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/roles"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
+
+// BackupTxBeginner abstracts pgxpool.Pool.Begin for transactional backup restores.
+type BackupTxBeginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+var secretKeyNormReplacer = strings.NewReplacer("_", "", "-", "")
 
 const redactedBackupValue = "[redacted]"
 
@@ -34,13 +43,18 @@ var sensitiveFieldNames = map[string]struct{}{
 	"encryptionkey":    {},
 }
 
+func normalizeSecretKeyName(k string) string {
+	return secretKeyNormReplacer.Replace(strings.ToLower(strings.TrimSpace(k)))
+}
+
 func isSensitiveSettingKey(key string) bool {
 	lower := strings.ToLower(strings.TrimSpace(key))
 	if lower == "mail.password" {
 		return true
 	}
+	norm := normalizeSecretKeyName(lower)
 	for _, suffix := range sensitiveSettingSuffixes {
-		if strings.HasSuffix(lower, suffix) {
+		if strings.HasSuffix(lower, suffix) || strings.HasSuffix(norm, strings.TrimPrefix(suffix, ".")) {
 			return true
 		}
 	}
@@ -52,7 +66,7 @@ func redactNestedSecrets(val any) any {
 	case map[string]any:
 		out := make(map[string]any, len(t))
 		for k, v := range t {
-			if _, sensitive := sensitiveFieldNames[strings.ToLower(strings.TrimSpace(k))]; sensitive {
+			if _, sensitive := sensitiveFieldNames[normalizeSecretKeyName(k)]; sensitive {
 				continue
 			}
 			out[k] = redactNestedSecrets(v)
@@ -99,8 +113,74 @@ func sanitizeRestoreSettings(raw map[string]any) map[string]any {
 // PanelService ports backend/routes/backup.ts panel export/restore.
 type PanelService struct {
 	Q        *db.Queries
+	Pool     BackupTxBeginner
 	Settings *settings.Service
 	Roles    *roles.Service
+}
+
+func mergePreservedCustomSourceTokens(existingRaw, incoming any) any {
+	incomingSlice, ok := incoming.([]any)
+	if !ok || existingRaw == nil {
+		return incoming
+	}
+	var existingSlice []any
+	switch e := existingRaw.(type) {
+	case []any:
+		existingSlice = e
+	case string:
+		_ = json.Unmarshal([]byte(e), &existingSlice)
+	default:
+		if raw, err := json.Marshal(e); err == nil {
+			_ = json.Unmarshal(raw, &existingSlice)
+		}
+	}
+	if len(existingSlice) == 0 {
+		return incoming
+	}
+	existingByID := make(map[string]map[string]any, len(existingSlice))
+	for _, item := range existingSlice {
+		if m, ok := item.(map[string]any); ok {
+			if id, ok := m["id"].(string); ok && id != "" {
+				existingByID[id] = m
+			}
+		}
+	}
+	out := make([]any, 0, len(incomingSlice))
+	for _, item := range incomingSlice {
+		m, ok := item.(map[string]any)
+		if !ok {
+			out = append(out, item)
+			continue
+		}
+		cloned := make(map[string]any, len(m))
+		for k, v := range m {
+			cloned[k] = v
+		}
+		id, _ := cloned["id"].(string)
+		if prev, found := existingByID[id]; found && sameCustomSourceTarget(prev, cloned) {
+			for _, field := range []string{"token", "username", "password"} {
+				curVal, _ := cloned[field].(string)
+				if strings.TrimSpace(curVal) == "" || strings.TrimSpace(curVal) == redactedBackupValue {
+					if prevVal, ok := prev[field].(string); ok && prevVal != "" {
+						cloned[field] = prevVal
+					}
+				}
+			}
+		}
+		out = append(out, cloned)
+	}
+	return out
+}
+
+func sameCustomSourceTarget(a, b map[string]any) bool {
+	for _, k := range []string{"provider", "baseUrl", "mavenRepoUrl", "githubRepo"} {
+		av, _ := a[k].(string)
+		bv, _ := b[k].(string)
+		if strings.TrimSpace(av) != strings.TrimSpace(bv) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *PanelService) ExportFull(ctx context.Context, exportedBy, _ string) (map[string]any, error) {
@@ -294,6 +374,18 @@ func (s *PanelService) Validate(backup map[string]any) map[string]any {
 	countSlice("nodes")
 	countSlice("templates")
 	countSlice("groups")
+	if rows, ok := backup["templates"].([]any); ok {
+		if _, err := prepareRestoreTemplates(rows); err != nil {
+			out["valid"] = false
+			errs = append(errs, err.Error())
+		}
+	}
+	if rows, ok := backup["groups"].([]any); ok {
+		if _, err := prepareRestoreGroups(rows); err != nil {
+			out["valid"] = false
+			errs = append(errs, err.Error())
+		}
+	}
 	out["counts"] = counts
 	out["errors"] = errs
 	out["warnings"] = warns
@@ -306,9 +398,53 @@ func (s *PanelService) Validate(backup map[string]any) map[string]any {
 
 func (s *PanelService) Restore(ctx context.Context, backup map[string]any, opts RestoreOptions, changedBy string) (map[string]int, error) {
 	results := map[string]int{}
+	isV1 := false
+	if v, _ := backup["version"].(string); strings.TrimSpace(v) == "1.0" {
+		isV1 = true
+	}
+
+	// Pre-validate all requested entity payloads BEFORE mutating any database rows.
+	var preparedRoles []db.UpsertRoleFromBackupParams
+	var preparedTemplates []db.UpsertTemplateFromBackupParams
+	var preparedGroups []db.UpsertServerGroupFromBackupParams
+	var err error
+	if !isV1 && opts.RestoreRoles {
+		if rows, ok := backup["roles"].([]any); ok {
+			preparedRoles, err = prepareRestoreRoles(rows)
+			if err != nil {
+				return results, err
+			}
+		}
+	}
+	if !isV1 && opts.RestoreTemplates {
+		if rows, ok := backup["templates"].([]any); ok {
+			preparedTemplates, err = prepareRestoreTemplates(rows)
+			if err != nil {
+				return results, err
+			}
+		}
+	}
+	if !isV1 && opts.RestoreGroups {
+		if rows, ok := backup["groups"].([]any); ok {
+			preparedGroups, err = prepareRestoreGroups(rows)
+			if err != nil {
+				return results, err
+			}
+		}
+	}
+
 	if opts.RestoreSettings {
 		if settingsMap, ok := backup["settings"].(map[string]any); ok {
 			sanitized := sanitizeRestoreSettings(settingsMap)
+			if s.Settings != nil {
+				for k, v := range sanitized {
+					if strings.EqualFold(k, "plugins.customSources") {
+						if existingVal := s.Settings.Get(ctx, k); existingVal != nil {
+							sanitized[k] = mergePreservedCustomSourceTokens(existingVal, v)
+						}
+					}
+				}
+			}
 			if len(sanitized) > 0 {
 				if err := s.Settings.SetMany(ctx, sanitized, changedBy); err != nil {
 					return results, err
@@ -317,37 +453,53 @@ func (s *PanelService) Restore(ctx context.Context, backup map[string]any, opts 
 			results["settings"] = len(sanitized)
 		}
 	}
-	if s.Q == nil {
+	if s.Q == nil || isV1 {
 		return results, nil
 	}
-	if opts.RestoreRoles {
-		if rows, ok := backup["roles"].([]any); ok {
-			n, err := restoreRoles(ctx, s.Q, rows)
-			if err != nil {
-				return results, err
-			}
-			if s.Roles != nil {
-				s.Roles.Invalidate()
-			}
-			results["roles"] = n
-		}
+
+	if s.Roles != nil {
+		defer s.Roles.Invalidate()
 	}
-	if opts.RestoreTemplates {
-		if rows, ok := backup["templates"].([]any); ok {
-			n, err := restoreTemplates(ctx, s.Q, rows)
-			if err != nil {
-				return results, err
-			}
-			results["templates"] = n
+
+	q := s.Q
+	var tx pgx.Tx
+	if s.Pool != nil {
+		tx, err = s.Pool.Begin(ctx)
+		if err != nil {
+			return results, err
 		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		q = s.Q.WithTx(tx)
 	}
-	if opts.RestoreGroups {
-		if rows, ok := backup["groups"].([]any); ok {
-			n, err := restoreGroups(ctx, s.Q, rows)
-			if err != nil {
+
+	if opts.RestoreRoles && len(preparedRoles) > 0 {
+		for _, params := range preparedRoles {
+			if err := q.UpsertRoleFromBackup(ctx, params); err != nil {
 				return results, err
 			}
-			results["groups"] = n
+		}
+		results["roles"] = len(preparedRoles)
+	}
+	if opts.RestoreTemplates && len(preparedTemplates) > 0 {
+		for _, params := range preparedTemplates {
+			if err := q.UpsertTemplateFromBackup(ctx, params); err != nil {
+				return results, err
+			}
+		}
+		results["templates"] = len(preparedTemplates)
+	}
+	if opts.RestoreGroups && len(preparedGroups) > 0 {
+		for _, params := range preparedGroups {
+			if err := q.UpsertServerGroupFromBackup(ctx, params); err != nil {
+				return results, err
+			}
+		}
+		results["groups"] = len(preparedGroups)
+	}
+
+	if tx != nil {
+		if err := tx.Commit(ctx); err != nil {
+			return results, err
 		}
 	}
 	return results, nil

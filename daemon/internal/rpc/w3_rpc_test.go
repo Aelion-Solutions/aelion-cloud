@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -417,7 +418,7 @@ func TestW3DispatchCoreServerSnapshotAndTelemetry(t *testing.T) {
 	tplDir := filepath.Join(config.C.Paths.Templates, tplID)
 	_ = fsperm.MkdirAll(tplDir)
 	_ = fsperm.WriteFile(filepath.Join(tplDir, "entry.jar"), []byte("jar"))
-	_ = template.Default.SyncTemplate(template.CachedTemplateManifest{
+	_ = template.Default.SyncTemplateStream(template.CachedTemplateManifest{
 		TemplateID:    tplID,
 		EntryPointJar: "entry.jar",
 	}, nil)
@@ -674,25 +675,22 @@ func TestW3DispatchAeroForwardingProxyReplaceAndTemplateErrors(t *testing.T) {
 	if _, _, err := downloadTemplateArchive("http://127.0.0.1:1", "n1", privKey, "t1"); err == nil {
 		t.Fatal("expected dial error")
 	}
-	if _, err := downloadTemplateFiles("http://127.0.0.1:1", "n1", privKey, "t1", template.CachedTemplateManifest{
-		Files: []template.CachedTemplateFile{{Path: "../evil.txt"}},
-	}); err == nil {
+	tplClient, err := newTemplateHTTPClient(5 * time.Second)
+	if err != nil {
+		t.Fatalf("newTemplateHTTPClient: %v", err)
+	}
+	var sink bytes.Buffer
+	if err := downloadTemplateFileToWriter(tplClient, "http://127.0.0.1:1", "n1", privKey, "t1", "../evil.txt", &sink); err == nil {
 		t.Fatal("expected traversal error")
 	}
-	if _, err := downloadTemplateFiles("http://127.0.0.1:1", "n1", "bad-key", "t1", template.CachedTemplateManifest{
-		Files: []template.CachedTemplateFile{{Path: "ok.txt"}},
-	}); err == nil {
-		t.Fatal("expected bad key error in downloadTemplateFiles")
+	if err := downloadTemplateFileToWriter(tplClient, "http://127.0.0.1:1", "n1", "bad-key", "t1", "ok.txt", &sink); err == nil {
+		t.Fatal("expected bad key error in downloadTemplateFileToWriter")
 	}
-	if _, err := downloadTemplateFiles("://bad-url", "n1", privKey, "t1", template.CachedTemplateManifest{
-		Files: []template.CachedTemplateFile{{Path: "ok.txt"}},
-	}); err == nil {
-		t.Fatal("expected bad url error in downloadTemplateFiles")
+	if err := downloadTemplateFileToWriter(tplClient, "://bad-url", "n1", privKey, "t1", "ok.txt", &sink); err == nil {
+		t.Fatal("expected bad url error in downloadTemplateFileToWriter")
 	}
-	if _, err := downloadTemplateFiles("http://127.0.0.1:1", "n1", privKey, "t1", template.CachedTemplateManifest{
-		Files: []template.CachedTemplateFile{{Path: "ok.txt"}},
-	}); err == nil {
-		t.Fatal("expected dial error in downloadTemplateFiles")
+	if err := downloadTemplateFileToWriter(tplClient, "http://127.0.0.1:1", "n1", privKey, "t1", "ok.txt", &sink); err == nil {
+		t.Fatal("expected dial error in downloadTemplateFileToWriter")
 	}
 
 	// handleSyncTemplate with fallback data.TemplateId (manifest has empty TemplateId).

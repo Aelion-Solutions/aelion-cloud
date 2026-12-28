@@ -36,7 +36,7 @@ func TestRecursiveCopy(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(base, "plugins", "nested", "b.txt"), []byte("txt"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Copy(serverID, "plugins", "plugins-bak"); err != nil {
+	if err := m.CopyFile(serverID, "plugins", "plugins-bak"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(base, "plugins-bak", "nested", "b.txt"))
@@ -177,8 +177,8 @@ func TestSymlinkParentEscapeBlocked(t *testing.T) {
 	if _, err := m.ResolvePath(serverID, "plugins/escape/newfile.txt"); err == nil {
 		t.Fatal("expected ResolvePath through symlinked parent to fail")
 	}
-	if err := m.Write(serverID, "plugins/escape/nested/pwn.txt", "evil", "utf-8"); err == nil {
-		t.Fatal("expected Write through symlinked parent to fail")
+	if err := m.WriteFile(serverID, "plugins/escape/nested/pwn.txt", "evil", "utf-8"); err == nil {
+		t.Fatal("expected WriteFile through symlinked parent to fail")
 	}
 	if err := m.WriteChunk(serverID, "plugins/escape/pwn.bin", 0, []byte("evil"), true); err == nil {
 		t.Fatal("expected WriteChunk through symlinked parent to fail")

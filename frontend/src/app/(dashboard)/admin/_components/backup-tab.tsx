@@ -82,6 +82,7 @@ interface BackupValidationResult {
 
 export function BackupTab(props: BackupTabProps) {
   void props
+  const [parsedBackup, setParsedBackup] = useState<Record<string, unknown> | null>(null)
   const [backupValidation, setBackupValidation] = useState<BackupValidationResult | null>(null)
   const [restoreOptions, setRestoreOptions] = useState<RestoreOptions>({
     restoreSettings: true,
@@ -113,21 +114,24 @@ export function BackupTab(props: BackupTabProps) {
   })
 
   const validateBackupMutation = useMutation({
-    mutationFn: async (backup: unknown) => {
+    mutationFn: async (backup: Record<string, unknown>) => {
       const { data } = await api.post('/api/backup/validate', { backup })
-      return data.data
+      return data.data as BackupValidationResult
     },
-    onSuccess: (validation: BackupValidationResult) => {
+    onSuccess: (validation: BackupValidationResult, backup) => {
       setBackupValidation(validation)
       if (validation.valid) {
+        setParsedBackup(backup)
         toast.success('Backup file is valid and ready to restore')
       } else {
+        setParsedBackup(null)
         toast.error(`Invalid backup file: ${validation.errors.join(', ')}`)
       }
     },
     onError: (error: unknown) => {
       toast.error(formatAdminError(error, 'Failed to validate backup'))
       setBackupValidation(null)
+      setParsedBackup(null)
     },
   })
 
@@ -136,7 +140,7 @@ export function BackupTab(props: BackupTabProps) {
       backup,
       options,
     }: {
-      backup: BackupValidationResult
+      backup: Record<string, unknown>
       options: RestoreOptions
     }) => {
       const { data } = await api.post('/api/backup/restore', { backup, options })
@@ -145,6 +149,7 @@ export function BackupTab(props: BackupTabProps) {
     onSuccess: () => {
       toast.success('Backup restored successfully')
       setBackupValidation(null)
+      setParsedBackup(null)
 
       if (
         restoreOptions.restoreSettings &&
@@ -166,24 +171,31 @@ export function BackupTab(props: BackupTabProps) {
 
     try {
       const text = await file.text()
-      const backup = JSON.parse(text)
-      validateBackupMutation.mutate(backup)
+      const parsed: unknown = JSON.parse(text)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        toast.error('Failed to parse backup file')
+        setBackupValidation(null)
+        setParsedBackup(null)
+      } else {
+        validateBackupMutation.mutate(parsed as Record<string, unknown>)
+      }
     } catch {
       toast.error('Failed to parse backup file')
       setBackupValidation(null)
+      setParsedBackup(null)
     }
 
     e.target.value = ''
   }
 
   const handleRestore = () => {
-    if (!backupValidation || !backupValidation.valid) {
+    if (!backupValidation || !backupValidation.valid || !parsedBackup) {
       toast.error('Upload and validate a backup file first')
       return
     }
 
     restoreBackupMutation.mutate({
-      backup: backupValidation,
+      backup: parsedBackup,
       options: restoreOptions,
     })
   }

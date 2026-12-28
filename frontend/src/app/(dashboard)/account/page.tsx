@@ -1,11 +1,13 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAuthStore } from '@/stores/auth'
+import { hasPermission } from '@/components/layout/navigation-config'
 import { useSessionTab } from '@/hooks/use-session-tab'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
+import { useT, type MessageKey } from '@/lib/i18n'
 import type { PermissionCategory } from '@/components/permission-checklist'
 import { PageBand, Sightline } from '@/ui'
 import { User, Key, Shield, FolderOpen } from 'lucide-react'
@@ -23,15 +25,24 @@ import {
 
 const ACCOUNT_TABS = ['profile', 'security', 'api-keys', 'sftp'] as const
 
-const TAB_ITEMS = [
-  { id: 'profile', label: 'Profile', icon: User },
-  { id: 'security', label: 'Security', icon: Shield },
-  { id: 'api-keys', label: 'API keys', icon: Key },
-  { id: 'sftp', label: 'SFTP', icon: FolderOpen },
+const TAB_ITEMS: ReadonlyArray<{
+  id: (typeof ACCOUNT_TABS)[number]
+  labelKey: MessageKey
+  icon: typeof User
+}> = [
+  { id: 'profile', labelKey: 'account.tab.profile', icon: User },
+  { id: 'security', labelKey: 'account.tab.security', icon: Shield },
+  { id: 'api-keys', labelKey: 'account.tab.apiKeys', icon: Key },
+  { id: 'sftp', labelKey: 'account.tab.sftp', icon: FolderOpen },
 ] as const
 
 function AccountSettingsContent() {
+  const t = useT()
   const { user, setUser } = useAuthStore()
+  const canReadApiKeys = hasPermission(user, 'api_keys.read')
+  const canCreateApiKeys = hasPermission(user, 'api_keys.create')
+  const canDeleteApiKeys = hasPermission(user, 'api_keys.delete')
+  const hasInitializedPermissionsRef = useRef(false)
   const searchParams = useSearchParams()
   const [activeTab, setActiveTab] = useSessionTab('account-tab', '', 'profile', {
     allowedTabs: ACCOUNT_TABS,
@@ -135,24 +146,33 @@ function AccountSettingsContent() {
   }, [currentSessionId])
 
   useEffect(() => {
+    if (!canReadApiKeys) {
+      setApiKeysLoading(false)
+      return
+    }
     void fetchApiKeys()
-  }, [fetchApiKeys])
+  }, [canReadApiKeys, fetchApiKeys])
 
   useEffect(() => {
+    if (!canReadApiKeys) {
+      setPermissionCategoriesLoading(false)
+      return
+    }
     void fetchApiKeyPermissions()
-  }, [fetchApiKeyPermissions])
+  }, [canReadApiKeys, fetchApiKeyPermissions])
 
   useEffect(() => {
-    if (selectedApiKeyPermissions.length > 0 || permissionCategories.length === 0) {
+    if (hasInitializedPermissionsRef.current || permissionCategories.length === 0) {
       return
     }
 
+    hasInitializedPermissionsRef.current = true
     setSelectedApiKeyPermissions(
       permissionCategories.flatMap((category) =>
         category.permissions.map((permission) => permission.key),
       ),
     )
-  }, [permissionCategories, selectedApiKeyPermissions.length])
+  }, [permissionCategories])
 
   useEffect(() => {
     void fetchSessions()
@@ -176,7 +196,7 @@ function AccountSettingsContent() {
   const handleRevokeAllOtherSessions = async () => {
     setRevokingAllSessions(true)
     try {
-      await api.post('/api/auth/revoke-all-sessions')
+      await api.delete('/api/users/me/sessions')
       toast.success('All other sessions revoked')
       setSessions((prev) => prev.filter((s) => s.isCurrent))
     } catch (error: unknown) {
@@ -197,6 +217,9 @@ function AccountSettingsContent() {
       await api.put('/api/users/me', {
         email: profile.email,
       })
+      if (user) {
+        setUser({ ...user, email: profile.email })
+      }
       toast.success('Profile updated')
     } catch (error: unknown) {
       toast.error(
@@ -350,14 +373,14 @@ function AccountSettingsContent() {
   return (
     <div className="space-y-5">
       <PageBand
-        title="Account settings"
-        description="Manage your account preferences and security"
+        title={t('account.title')}
+        description={t('account.description')}
       />
 
       {/* Horizontal Vantage Tabs — 1px hairline + flush hover-expanding Sightline */}
       <div
         role="tablist"
-        aria-label="Account sections"
+        aria-label={t('account.sectionsLabel')}
         className="flex items-center gap-6 overflow-x-auto border-b border-[var(--ae-border-subtle)]"
       >
         {TAB_ITEMS.map((tab) => {
@@ -378,7 +401,7 @@ function AccountSettingsContent() {
               )}
             >
               <Icon size={15} strokeWidth={1.5} aria-hidden="true" />
-              <span>{tab.label}</span>
+              <span>{t(tab.labelKey)}</span>
               <span className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center">
                 <Sightline orientation="horizontal" tone="accent" active={active} />
               </span>
@@ -438,6 +461,9 @@ function AccountSettingsContent() {
             newlyCreatedKey={newlyCreatedKey}
             setNewlyCreatedKey={setNewlyCreatedKey}
             creatingKey={creatingKey}
+            canRead={canReadApiKeys}
+            canCreate={canCreateApiKeys}
+            canDelete={canDeleteApiKeys}
             onCreateApiKey={handleCreateApiKey}
             onDeleteApiKey={handleDeleteApiKey}
             copyToClipboard={copyToClipboard}

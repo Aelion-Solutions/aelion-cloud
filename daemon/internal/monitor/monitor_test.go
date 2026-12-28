@@ -2,7 +2,6 @@ package monitor
 
 import (
 	"os"
-	"sync"
 	"testing"
 	"time"
 
@@ -17,11 +16,11 @@ func newTestMonitor() *Manager {
 	return &Manager{prevProc: make(map[int]*processSample)}
 }
 
-// --- GetSystemSnapshot tests ---
+// --- measureSystem tests ---
 
-func TestGetSystemSnapshot_ReturnsValidMetrics(t *testing.T) {
+func TestMeasureSystem_ReturnsValidMetrics(t *testing.T) {
 	mgr := newTestMonitor()
-	m := mgr.GetSystemSnapshot()
+	m := mgr.measureSystem()
 
 	if m.CPUCores <= 0 {
 		t.Errorf("CPUCores = %d, want > 0", m.CPUCores)
@@ -95,59 +94,4 @@ func TestStart_Idempotent(t *testing.T) {
 	mgr.Start(1 * time.Hour)
 	mgr.Start(1 * time.Hour) // Should warn and not start second.
 	mgr.Stop()
-}
-
-// --- SetSystemHandler + emitSystem tests ---
-
-func TestEmitSystem_CallsHandler(t *testing.T) {
-	mgr := newTestMonitor()
-	var received []SystemMetrics
-	var mu sync.Mutex
-
-	mgr.SetSystemHandler(func(m SystemMetrics) {
-		mu.Lock()
-		received = append(received, m)
-		mu.Unlock()
-	})
-
-	mgr.Start(50 * time.Millisecond)
-	time.Sleep(120 * time.Millisecond)
-	mgr.Stop()
-
-	mu.Lock()
-	count := len(received)
-	mu.Unlock()
-	if count < 2 {
-		t.Errorf("handler called %d times, want >= 2", count)
-	}
-}
-
-// --- CheckThresholds tests ---
-
-func TestCheckThresholds_PassesOnLowUsage(t *testing.T) {
-	mgr := newTestMonitor()
-	ok, warnings := mgr.CheckThresholds(95.0, 99.0)
-	if !ok {
-		t.Errorf("expected ok=true, got warnings: %v", warnings)
-	}
-}
-
-func TestCheckThresholds_WarnsOnLowThreshold(t *testing.T) {
-	mgr := newTestMonitor()
-	// Set memory threshold to 0% - any usage should trigger.
-	ok, warnings := mgr.CheckThresholds(95.0, 0.0)
-	// measureSystem currently returns MemPercent=0 (not calculated from MemStats),
-	// so this won't trigger. That's a known stub limitation.
-	_ = ok
-	_ = warnings
-}
-
-// --- measureSystem tests ---
-
-func TestMeasureSystem_HasCorrectCPUCores(t *testing.T) {
-	mgr := newTestMonitor()
-	m := mgr.measureSystem()
-	if m.CPUCores <= 0 {
-		t.Errorf("CPUCores = %d, want > 0", m.CPUCores)
-	}
 }

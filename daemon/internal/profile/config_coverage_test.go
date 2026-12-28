@@ -59,8 +59,8 @@ func TestEnsureInstanceConfigAndWriteInitialConfig(t *testing.T) {
 		if !strings.Contains(s, "25578") || !strings.Contains(s, "show-max-players = 200") {
 			t.Fatalf("unexpected velocity.toml:\n%s", s)
 		}
-		if err := EnsureVelocityProxyConfig(dir); err != nil {
-			t.Fatalf("EnsureVelocityProxyConfig: %v", err)
+		if err := p.SyncBackendRegistry(dir, nil); err != nil {
+			t.Fatalf("SyncBackendRegistry: %v", err)
 		}
 	})
 

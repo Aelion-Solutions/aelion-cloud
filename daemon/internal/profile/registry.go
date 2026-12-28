@@ -52,8 +52,3 @@ func ForSoftware(sw cloudv2.ServerSoftware) *Profile {
 		return javaDedicated
 	}
 }
-
-// IsProxySoftware reports whether the software is a proxy stack.
-func IsProxySoftware(sw cloudv2.ServerSoftware) bool {
-	return ForSoftware(sw).Kind == KindProxy
-}

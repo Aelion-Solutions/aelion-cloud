@@ -53,9 +53,6 @@ func Run(ctx context.Context, opts Options, targetBinaryPath string) (*Result, e
 	opts.GOOS = goos
 	opts.ArchiveNameFunc = PanelArchiveName
 	opts.WantedBinaries = []string{binName}
-	if opts.HealthURL == "" {
-		opts.CheckHealth = nil
-	}
 	opts.ResolveTargets = func(targetOS string) ([]pkgupdater.BinarySpec, error) {
 		targetPath := targetBinaryPath
 		if targetPath == "" {

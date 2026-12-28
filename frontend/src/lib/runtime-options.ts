@@ -2,7 +2,6 @@ import {
   SERVER_SOFTWARE_OPTIONS,
   SERVER_TYPE_OPTIONS,
   TEMPLATE_CATEGORY_OPTIONS,
-  supportsRemoteVersionLookup,
   ServerSoftware,
   ServerType,
   TemplateCategory,
@@ -13,7 +12,6 @@ export {
   SERVER_SOFTWARE_OPTIONS,
   SERVER_TYPE_OPTIONS,
   TEMPLATE_CATEGORY_OPTIONS,
-  supportsRemoteVersionLookup,
 }
 
 const SERVER_SOFTWARE_LABELS: Partial<Record<ServerSoftware, string>> = {

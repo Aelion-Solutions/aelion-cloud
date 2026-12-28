@@ -264,12 +264,6 @@ func TestAeroTokensConfigAndInjector(t *testing.T) {
 	if !SoftwareSupportsAero(db.ServerSoftwarePAPER) || SoftwareSupportsAero(db.ServerSoftwareVANILLA) {
 		t.Fatal("SoftwareSupportsAero mismatch")
 	}
-	if AeroOperatorConfigRelativePath(db.ServerSoftwareVELOCITY) != "plugins/aelionaero/config.yml" || AeroOperatorConfigRelativePath(db.ServerSoftwarePAPER) != "plugins/AelionAero/config.yml" {
-		t.Fatal("AeroOperatorConfigRelativePath mismatch")
-	}
-	if AeroIdentityRelativePath(db.ServerSoftwareVELOCITY) != "plugins/aelionaero/aero.ae" || AeroIdentityRelativePath(db.ServerSoftwarePAPER) != "plugins/AelionAero/aero.ae" {
-		t.Fatal("AeroIdentityRelativePath mismatch")
-	}
 	if got := NormalizePanelPublicUrl(" https://panel.example.com/api/// "); got != "https://panel.example.com" {
 		t.Fatalf("NormalizePanelPublicUrl = %q", got)
 	}
@@ -340,15 +334,10 @@ func TestAeroTokensConfigAndInjector(t *testing.T) {
 		t.Fatalf("FindServerByAeroToken missing: %+v err=%v", missingRef, err)
 	}
 
-	// ProvisionEnvironment & RenderAeroIdentityJSON & StripAeroEnvKeys
+	// ProvisionEnvironment
 	env := svc.ProvisionEnvironment(ctx, "srv-paper")
 	if env["AELION_AERO_SERVER_ID"] != "srv-paper" || env["AELION_AERO_CONTROL_ENABLED"] != "true" {
 		t.Fatalf("ProvisionEnvironment: %+v", env)
-	}
-	env["KEEP"] = "1"
-	stripped := StripAeroEnvKeys(env)
-	if len(stripped) != 1 || stripped["KEEP"] != "1" {
-		t.Fatalf("StripAeroEnvKeys: %+v", stripped)
 	}
 	if svc.ProvisionEnvironment(ctx, "srv-vanilla") != nil || svc.ProvisionEnvironment(ctx, "missing") != nil {
 		t.Fatal("expected nil ProvisionEnvironment for vanilla/missing")
@@ -536,9 +525,6 @@ func TestAeroFleetPlayersAndFleetNotify(t *testing.T) {
 	})
 	svc.pushFleetNotifyAsync(ctx, servers.FleetNotifyEvent{ID: "srv-1", Status: "ignored-status"})
 	svc.pushFleetNotifyAsync(ctx, servers.FleetNotifyEvent{ID: "", Status: "running"})
-	if StatusEnumToNotifyWire(types.ServerStatus_SERVER_STATUS_RUNNING) != "running" {
-		t.Fatal("StatusEnumToNotifyWire mismatch")
-	}
 	mu.Lock()
 	hits := notifyHits
 	mu.Unlock()

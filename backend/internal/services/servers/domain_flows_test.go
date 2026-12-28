@@ -166,15 +166,6 @@ func (a *spyAeroInj) EnsureRuntimeConfig(context.Context, string) error {
 	return a.err
 }
 
-type fakeApplier struct {
-	jobID string
-	err   error
-}
-
-func (f fakeApplier) ApplyTemplate(context.Context, string, string, TemplateApplyOptions) (string, error) {
-	return f.jobID, f.err
-}
-
 func TestLifecycleValidateAndPerformAction(t *testing.T) {
 	applog.InitTest()
 	// ValidateAction matrix
@@ -486,31 +477,5 @@ func TestMapperSnapshotsOffsiteRecoveryAndTemplateApply(t *testing.T) {
 	rec := NewProvisioningRecovery(q, mgr, 0)
 	if n := rec.recoverStaleProvisioningServers(context.Background()); n != 1 {
 		t.Fatalf("recoverStaleProvisioningServers = %d, want 1", n)
-	}
-
-	// TemplateApplyService
-	if _, err := (NopTemplateApplier{}).ApplyTemplate(context.Background(), "s", "t", TemplateApplyOptions{}); err == nil {
-		t.Fatal("NopTemplateApplier should error")
-	}
-	_ = NewTemplateApplyService(q, nil)
-	tas := NewTemplateApplyService(q, fakeApplier{jobID: "job-99"})
-	if _, err := tas.ApplyTemplate(context.Background(), "missing", "tpl-ok", TemplateApplyOptions{}); err == nil || err.Code != "NOT_FOUND" {
-		t.Fatalf("missing server: %+v", err)
-	}
-	if _, err := tas.ApplyTemplate(context.Background(), "srv-group", "tpl-ok", TemplateApplyOptions{}); err == nil || err.Code != "GROUP_MANAGED_SERVER" {
-		t.Fatalf("group server: %+v", err)
-	}
-	if _, err := tas.ApplyTemplate(context.Background(), "srv-1", "missing", TemplateApplyOptions{}); err == nil || err.Code != "NOT_FOUND" {
-		t.Fatalf("missing tpl: %+v", err)
-	}
-	if _, err := tas.ApplyTemplate(context.Background(), "srv-1", "tpl-deny", TemplateApplyOptions{}); err == nil || err.Code != "TEMPLATE_NODE_RESTRICTED" {
-		t.Fatalf("restricted tpl: %+v", err)
-	}
-	if res, err := tas.ApplyTemplate(context.Background(), "srv-1", "tpl-ok", TemplateApplyOptions{}); err != nil || res.JobID != "job-99" {
-		t.Fatalf("valid ApplyTemplate: %+v err=%+v", res, err)
-	}
-	tasFail := NewTemplateApplyService(q, fakeApplier{err: errors.New("queue down")})
-	if _, err := tasFail.ApplyTemplate(context.Background(), "srv-1", "tpl-ok", TemplateApplyOptions{}); err == nil || err.Code != "JOB_CREATE_FAILED" {
-		t.Fatalf("queue fail: %+v", err)
 	}
 }

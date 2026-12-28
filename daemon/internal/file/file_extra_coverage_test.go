@@ -25,19 +25,19 @@ func TestFileWrapperMethodsAndExtractZipFile(t *testing.T) {
 	if err := m.Mkdir(srvID, "dir1"); err != nil {
 		t.Fatalf("Mkdir: %v", err)
 	}
-	if err := m.Write(srvID, "dir1/a.txt", "alpha", "utf-8"); err != nil {
-		t.Fatalf("Write: %v", err)
+	if err := m.WriteFile(srvID, "dir1/a.txt", "alpha", "utf-8"); err != nil {
+		t.Fatalf("WriteFile: %v", err)
 	}
 	entries, err := m.List(srvID, "dir1")
 	if err != nil || len(entries) != 1 || entries[0].Name != "a.txt" {
 		t.Fatalf("List: entries=%+v err=%v", entries, err)
 	}
-	content, err := m.Read(srvID, "dir1/a.txt")
+	content, err := m.ReadFile(srvID, "dir1/a.txt")
 	if err != nil || content.Content != "alpha" {
-		t.Fatalf("Read: content=%+v err=%v", content, err)
+		t.Fatalf("ReadFile: content=%+v err=%v", content, err)
 	}
-	if err := m.Copy(srvID, "dir1/a.txt", "dir1/b.txt"); err != nil {
-		t.Fatalf("Copy: %v", err)
+	if err := m.CopyFile(srvID, "dir1/a.txt", "dir1/b.txt"); err != nil {
+		t.Fatalf("CopyFile: %v", err)
 	}
 	if err := m.Rename(srvID, "dir1/b.txt", "dir1/c.txt"); err != nil {
 		t.Fatalf("Rename: %v", err)
@@ -54,7 +54,7 @@ func TestFileWrapperMethodsAndExtractZipFile(t *testing.T) {
 	if err := fsperm.WriteFile(filepath.Join(m.Root(srvID), "bundle.zip"), zipBytes); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Write(srvID, "out/stale.txt", "old", "utf-8"); err != nil {
+	if err := m.WriteFile(srvID, "out/stale.txt", "old", "utf-8"); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.ExtractZipFile(srvID, "out", "bundle.zip", true); err != nil {

@@ -1,4 +1,4 @@
-export const VELOCITY_IMPORTANT_KEYS = [
+const VELOCITY_IMPORTANT_KEYS = [
   'bind',
   'motd',
   'show-max-players',
@@ -6,7 +6,7 @@ export const VELOCITY_IMPORTANT_KEYS = [
   'player-info-forwarding-mode',
 ] as const
 
-export type VelocityImportantKey = (typeof VELOCITY_IMPORTANT_KEYS)[number]
+type VelocityImportantKey = (typeof VELOCITY_IMPORTANT_KEYS)[number]
 
 export type VelocityImportantValues = Record<VelocityImportantKey, string>
 

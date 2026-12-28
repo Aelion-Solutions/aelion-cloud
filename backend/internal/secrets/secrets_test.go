@@ -6,11 +6,14 @@ import (
 	"crypto/rand"
 	"crypto/sha512"
 	"encoding/base64"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/pbkdf2"
+
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/cryptoutil"
 )
 
 func testEncryptionKey(t *testing.T) []byte {
@@ -61,44 +64,21 @@ func TestDecryptSecretLegacyFormat(t *testing.T) {
 	assert.Equal(t, "legacy-master-secret", plain)
 }
 
-func TestEncryptNodePrivateKeyRoundTrip(t *testing.T) {
-	encrypted, err := EncryptNodePrivateKey("-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----", "master-secret-value", "node-123")
+func TestEncryptNodePrivateKeyFormatAndDecryptability(t *testing.T) {
+	want := "-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----"
+	encrypted, err := EncryptNodePrivateKey(want, "master-secret-value", "node-123")
 	require.NoError(t, err)
-	assert.Contains(t, encrypted, "v2:aegis256:")
+	parts := strings.Split(encrypted, ":")
+	require.Len(t, parts, 4)
+	assert.Equal(t, "v2", parts[0])
+	assert.Equal(t, "aegis256", parts[1])
 
-	plain, err := DecryptNodePrivateKey(encrypted, "master-secret-value", "node-123")
+	nonce, err := base64.StdEncoding.DecodeString(parts[2])
 	require.NoError(t, err)
-	assert.Equal(t, "-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----", plain)
-}
-
-func TestDecryptNodePrivateKeyLegacyFormat(t *testing.T) {
-	masterSecret := "master-secret-value"
-	nodeID := "node-123"
-	salt := []byte("aelion-node-" + nodeID)
-
-	// Mirrors the pre-AEGIS EncryptNodePrivateKey: AES-256-GCM, 16-byte IV,
-	// bare "iv:authTag:ciphertext" (3 parts, no version prefix).
-	key := pbkdf2.Key([]byte(masterSecret), salt, pbkdf2Iterations, keyLength, sha512.New)
-	iv := make([]byte, 16)
-	_, err := rand.Read(iv)
+	sealed, err := base64.StdEncoding.DecodeString(parts[3])
 	require.NoError(t, err)
-	block, err := aes.NewCipher(key)
+	key := pbkdf2.Key([]byte("master-secret-value"), []byte("aelion-node-node-123"), pbkdf2Iterations, keyLength, sha512.New)
+	plain, err := cryptoutil.OpenAEGIS256(key, nonce, sealed, nil)
 	require.NoError(t, err)
-	gcm, err := cipher.NewGCMWithNonceSize(block, 16)
-	require.NoError(t, err)
-	sealed := gcm.Seal(nil, iv, []byte("legacy-private-key"), nil)
-	ciphertext := sealed[:len(sealed)-16]
-	tag := sealed[len(sealed)-16:]
-	legacy := base64.StdEncoding.EncodeToString(iv) + ":" +
-		base64.StdEncoding.EncodeToString(tag) + ":" +
-		base64.StdEncoding.EncodeToString(ciphertext)
-
-	plain, err := DecryptNodePrivateKey(legacy, masterSecret, nodeID)
-	require.NoError(t, err)
-	assert.Equal(t, "legacy-private-key", plain)
-}
-
-func TestDecryptNodePrivateKeyRejectsMalformed(t *testing.T) {
-	_, err := DecryptNodePrivateKey("not-a-valid-format", "master-secret", "node-123")
-	assert.Error(t, err)
+	assert.Equal(t, want, string(plain))
 }

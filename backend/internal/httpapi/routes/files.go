@@ -4,6 +4,7 @@
 package routes
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -35,9 +36,11 @@ const (
 	serverUploadChunkSize      = 512 * 1024
 	serverDownloadChunk        = 1024 * 1024
 	serverMaxUploadBytes       = 512 * 1024 * 1024
+	serverMaxUploadFiles       = 200
 	serverMultipartMemoryLimit = 32 << 20
 	serverMultipartFrameBuffer = 16 << 20
 	serverInlineZipThreshold   = 16 << 20
+	maxInspectPropertiesBytes  = 1 << 20
 )
 
 // rejectUnsafeFilePath ports rejectUnsafePath.
@@ -255,11 +258,16 @@ func (d *Deps) handleServerFileUpload(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, "UPLOAD_ERROR", "No files provided")
 		return
 	}
+	if len(files) > serverMaxUploadFiles {
+		respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Too many files in a single upload (maximum 200)")
+		return
+	}
 	var relativePaths []string
 	if raw := r.FormValue("relativePaths"); raw != "" {
 		_ = json.Unmarshal([]byte(raw), &relativePaths)
 	}
-	uploaded := make([]string, 0, len(files))
+	dests := make([]string, len(files))
+	hasServerProperties := false
 	for i, fh := range files {
 		rel := fh.Filename
 		if i < len(relativePaths) && strings.TrimSpace(relativePaths[i]) != "" {
@@ -273,6 +281,48 @@ func (d *Deps) handleServerFileUpload(w http.ResponseWriter, r *http.Request) {
 		if rejectUnsafeFilePath(w, dest) {
 			return
 		}
+		if filessvc.IsProtectedInternalPath(dest) {
+			respond.Error(w, http.StatusForbidden, "FORBIDDEN", "Access denied: protected internal file")
+			return
+		}
+		if filessvc.IsServerPropertiesPath(dest) {
+			hasServerProperties = true
+		}
+		dests[i] = dest
+	}
+	if hasServerProperties {
+		behindProxy, err := serverssvc.ServerHasProxyInFront(r.Context(), d.q(), server.ID, server.ProxyMode)
+		if err != nil {
+			respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", "Failed to verify proxy mode")
+			return
+		}
+		if behindProxy {
+			for i, fh := range files {
+				if !filessvc.IsServerPropertiesPath(dests[i]) {
+					continue
+				}
+				src, openErr := fh.Open()
+				if openErr != nil {
+					respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", "Failed to read upload")
+					return
+				}
+				rawProps, readErr := io.ReadAll(io.LimitReader(src, maxInspectPropertiesBytes))
+				_ = src.Close()
+				if readErr != nil {
+					respond.Error(w, http.StatusInternalServerError, "UPLOAD_ERROR", "Failed to read upload")
+					return
+				}
+				if serverssvc.PropertiesRequestsOnlineModeTrue(string(rawProps)) {
+					respond.Error(w, http.StatusForbidden, "ONLINE_MODE_BLOCKED",
+						"Cannot set online-mode=true while this server is behind a proxy. Detach it from the proxy first (or disable proxy mode).")
+					return
+				}
+			}
+		}
+	}
+	uploaded := make([]string, 0, len(files))
+	for i, fh := range files {
+		dest := dests[i]
 		if !d.uploadMultipartFile(w, r, server, fh, dest) {
 			return
 		}
@@ -359,10 +409,18 @@ func (d *Deps) handleServerFileDownload(w http.ResponseWriter, r *http.Request) 
 				return
 			}
 		}
-		offset = chunk.Offset + chunk.Length
+		nextOffset := chunk.Offset + chunk.Length
 		if chunk.EOF {
 			return
 		}
+		if chunk.Length <= 0 || nextOffset <= offset {
+			log.Error("Server file download aborted: daemon made no progress", "serverId", server.ID, "offset", offset, "chunkOffset", chunk.Offset, "chunkLength", chunk.Length)
+			if !headersSent {
+				respond.Error(w, http.StatusInternalServerError, "FILE_DOWNLOAD_FAILED", "Invalid download stream progress")
+			}
+			return
+		}
+		offset = nextOffset
 	}
 }
 
@@ -374,7 +432,10 @@ func (d *Deps) handleServerFileDownloadZip(w http.ResponseWriter, r *http.Reques
 	var body struct {
 		Paths []string `json:"paths"`
 	}
-	if !decodeJSON(w, r, &body) || len(body.Paths) == 0 {
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if len(body.Paths) == 0 {
 		validationFailed(w)
 		return
 	}
@@ -415,18 +476,67 @@ func randomTempZipName() string {
 	return ".tmp-extract-" + hex.EncodeToString(raw[:]) + ".zip"
 }
 
+func inspectZipForProxyOnlineMode(ra io.ReaderAt, size int64, targetPath string) (blocked bool, err error) {
+	zr, err := zip.NewReader(ra, size)
+	if err != nil {
+		return false, nil // let daemon report invalid zip format normally
+	}
+	for _, entry := range zr.File {
+		if entry.FileInfo().IsDir() {
+			continue
+		}
+		joined := filepath.ToSlash(entry.Name)
+		if targetPath != "" {
+			joined = filepath.ToSlash(filepath.Join(targetPath, joined))
+		}
+		if !filessvc.IsServerPropertiesPath(joined) {
+			continue
+		}
+		rc, openErr := entry.Open()
+		if openErr != nil {
+			return true, nil
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(rc, maxInspectPropertiesBytes))
+		_ = rc.Close()
+		if readErr != nil {
+			return true, nil
+		}
+		if serverssvc.PropertiesRequestsOnlineModeTrue(string(raw)) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (d *Deps) handleServerFileExtractZip(w http.ResponseWriter, r *http.Request) {
 	defer cleanupMultipartForm(r)
 	server, targetPath, ok := d.parseFileUploadForm(w, r, "EXTRACT_ERROR")
 	if !ok {
 		return
 	}
-	file, _, err := r.FormFile("zipFile")
+	file, fh, err := r.FormFile("zipFile")
 	if err != nil {
 		respond.Error(w, http.StatusBadRequest, "EXTRACT_ERROR", "zipFile is required")
 		return
 	}
 	defer func() { _ = file.Close() }()
+
+	if fh != nil && fh.Size > 0 {
+		behindProxy, pErr := serverssvc.ServerHasProxyInFront(r.Context(), d.q(), server.ID, server.ProxyMode)
+		if pErr != nil {
+			respond.Error(w, http.StatusInternalServerError, "EXTRACT_ERROR", "Failed to verify proxy mode")
+			return
+		}
+		if behindProxy {
+			blocked, _ := inspectZipForProxyOnlineMode(file, fh.Size, targetPath)
+			_, _ = file.Seek(0, io.SeekStart)
+			if blocked {
+				respond.Error(w, http.StatusForbidden, "ONLINE_MODE_BLOCKED",
+					"Cannot extract server.properties with online-mode=true while this server is behind a proxy. Detach it from the proxy first (or disable proxy mode).")
+				return
+			}
+		}
+	}
 
 	clearExisting := r.FormValue("clearExisting") == "true"
 

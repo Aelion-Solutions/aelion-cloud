@@ -5,6 +5,11 @@ name: Label PRs
 # To keep this safe, NEVER add a checkout step as executing untrusted fork code
 # with elevated permissions is a security risk.
 # Do not add any other steps in this workflow!
+#
+# REPOSITORY/ORG SETTING REQUIRED ON PUBLIC REPOS:
+# GitHub disables pull_request_target by default on public repositories.
+# Enable it under Settings -> Actions -> General -> Policies for pull_request_target:
+# https://gh.io/securely-using-pull_request_target#default-policy-for-pull_request_target
 
 on:
   pull_request_target:

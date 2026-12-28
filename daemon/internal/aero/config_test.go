@@ -343,11 +343,11 @@ func TestEnsureConfig_AcceptsPanelHashForHTMLSpecialChars(t *testing.T) {
 	}
 }
 
-func TestConfigRelativePath(t *testing.T) {
-	if got := ConfigRelativePath(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY); !strings.Contains(got, "aelionaero") || !strings.HasSuffix(got, "aero.ae") {
+func TestIdentityRelativePath(t *testing.T) {
+	if got := IdentityRelativePath(cloudv2.ServerSoftware_SERVER_SOFTWARE_VELOCITY); !strings.Contains(got, "aelionaero") || !strings.HasSuffix(got, "aero.ae") {
 		t.Fatalf("velocity path = %q", got)
 	}
-	if got := ConfigRelativePath(cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER); !strings.Contains(got, "AelionAero") || !strings.HasSuffix(got, "aero.ae") {
+	if got := IdentityRelativePath(cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER); !strings.Contains(got, "AelionAero") || !strings.HasSuffix(got, "aero.ae") {
 		t.Fatalf("paper path = %q", got)
 	}
 }

@@ -172,6 +172,8 @@ function NodeDetailContent() {
 
   const canUpdate = checkPermission('nodes.update')
   const canDelete = checkPermission('nodes.delete')
+  const canReadServers = checkPermission('servers.read')
+  const canCreateServers = checkPermission('servers.create')
 
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -211,7 +213,7 @@ function NodeDetailContent() {
 
   const { data: servers = [] } = useQuery({
     queryKey: ['servers', 'node', id],
-    enabled: hasNodeId,
+    enabled: hasNodeId && canReadServers,
     queryFn: async () => {
       const response = await api.get('/api/servers')
       const allServers = response.data.data as ServerData[]
@@ -275,7 +277,10 @@ function NodeDetailContent() {
         const displayStatus = getServerDisplayStatus(s)
         return displayStatus === ServerStatus.CRASHED || displayStatus === ServerStatus.ERROR
       }).length,
-      totalPlayers: servers.reduce((sum, s) => sum + (s.onlinePlayers ?? 0), 0),
+      totalPlayers: servers.reduce(
+        (sum, s) => sum + (s.currentPlayers ?? s.onlinePlayers ?? 0),
+        0,
+      ),
       maxPlayers: servers.reduce((sum, s) => sum + (s.maxPlayers ?? 0), 0),
     }
   }, [servers])
@@ -464,19 +469,27 @@ function NodeDetailContent() {
 
                   <DropdownMenu.Separator className="my-1 h-px bg-[var(--ae-border-subtle)]" />
 
-                  <DropdownMenu.Item onSelect={() => setAuthOpen(true)} className={MENU_ITEM_CLASS}>
+                  <DropdownMenu.Item
+                    onSelect={() => setAuthOpen(true)}
+                    disabled={!canUpdate}
+                    className={MENU_ITEM_CLASS}
+                  >
                     <Key size={14} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
                     Authentication
                   </DropdownMenu.Item>
                   <DropdownMenu.Item
                     onSelect={() => setConfigOpen(true)}
-                    disabled={!node.isConnected}
+                    disabled={!canUpdate || !node.isConnected}
                     className={MENU_ITEM_CLASS}
                   >
                     <Terminal size={14} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
                     Remote config
                   </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => setMigrationOpen(true)} className={MENU_ITEM_CLASS}>
+                  <DropdownMenu.Item
+                    onSelect={() => setMigrationOpen(true)}
+                    disabled={!canUpdate}
+                    className={MENU_ITEM_CLASS}
+                  >
                     <RotateCcw size={14} strokeWidth={1.5} className="shrink-0 text-[var(--ae-text-muted)]" aria-hidden="true" />
                     Machine migration
                   </DropdownMenu.Item>
@@ -840,12 +853,14 @@ function NodeDetailContent() {
               icon={Server}
               title="No servers on this node yet"
               action={
-                <ActionButton asChild variant="primary" size="sm">
-                  <Link href="/servers">
-                    Create server
-                    <ArrowUpRight size={14} strokeWidth={1.5} aria-hidden="true" />
-                  </Link>
-                </ActionButton>
+                canCreateServers ? (
+                  <ActionButton asChild variant="primary" size="sm">
+                    <Link href="/servers">
+                      Create server
+                      <ArrowUpRight size={14} strokeWidth={1.5} aria-hidden="true" />
+                    </Link>
+                  </ActionButton>
+                ) : undefined
               }
             />
           ) : (
@@ -910,7 +925,7 @@ function NodeDetailContent() {
                             {server.port}
                           </td>
                           <td className="px-3 py-3 align-middle font-mono text-[0.8125rem] tabular-nums text-[var(--ae-text-secondary)]">
-                            {server.onlinePlayers}/{server.maxPlayers}
+                            {server.currentPlayers ?? server.onlinePlayers ?? 0}/{server.maxPlayers}
                           </td>
                           <td className="hidden px-3 py-3 align-middle font-mono text-[0.8125rem] tabular-nums text-[var(--ae-text-secondary)] md:table-cell">
                             {formatMemoryMiB(server.memory)}
@@ -996,6 +1011,7 @@ function NodeDetailContent() {
                   variant="primary"
                   size="sm"
                   className="w-full"
+                  disabled={!canUpdate}
                   onClick={() => setAuthOpen(true)}
                   leadingIcon={<Key size={14} strokeWidth={1.5} />}
                 >
@@ -1013,6 +1029,7 @@ function NodeDetailContent() {
                   variant="outline"
                   size="md"
                   className="w-full justify-between"
+                  disabled={!canUpdate}
                   onClick={() => setMigrationOpen(true)}
                 >
                   <span className="inline-flex items-center gap-2">
@@ -1029,7 +1046,7 @@ function NodeDetailContent() {
                   size="md"
                   className="w-full justify-between"
                   onClick={() => setConfigOpen(true)}
-                  disabled={!node.isConnected}
+                  disabled={!canUpdate || !node.isConnected}
                 >
                   <span className="inline-flex items-center gap-2">
                     <Terminal size={15} strokeWidth={1.5} aria-hidden="true" />
@@ -1053,10 +1070,8 @@ function NodeDetailContent() {
         <DeleteNodeDialog
           node={node}
           open={deleteOpen}
-          onOpenChange={(open) => {
-            setDeleteOpen(open)
-            if (!open) router.push('/nodes')
-          }}
+          onOpenChange={setDeleteOpen}
+          onDeleted={() => router.push('/nodes')}
         />
       ) : null}
       {authOpen ? (

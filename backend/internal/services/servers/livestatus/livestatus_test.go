@@ -169,21 +169,6 @@ func TestComputeServerLiveStatus(t *testing.T) {
 	}
 }
 
-func TestGetEffectiveServerStatus(t *testing.T) {
-	// getEffectiveServerStatus returns the JSON label for live status.
-	got := Effective(Input{
-		ServerID:           "srv-1",
-		NodeID:             "node-1",
-		DesiredStatus:      "RUNNING",
-		NodeConnected:      false,
-		RunningServerIDs:   []string{},
-		NodeReconnectAgeMs: UnknownReconnectAgeMs,
-	})
-	if got != "stopped" {
-		t.Fatalf("Effective = %q, want %q", got, "stopped")
-	}
-}
-
 func TestIsGroupMemberUnhealthy(t *testing.T) {
 	empty := RuntimeMap{}
 

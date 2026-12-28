@@ -132,12 +132,12 @@ func (d *Deps) PrometheusHandler() http.Handler {
 			return
 		}
 
-		// Allow API keys presented as `Authorization: Bearer ael_...` in addition
-		// to `X-API-Key: ael_...` for Prometheus scrape configs that only support
-		// bearer_token.
+		// Allow API keys presented as `Authorization: Bearer aelion_...` (or legacy
+		// `ael_...`) in addition to `X-API-Key` for Prometheus scrape configs that
+		// only support bearer_token.
 		req := r
 		if r.Header.Get("X-API-Key") == "" {
-			if bearer := extractBearerToken(r.Header.Get("Authorization")); strings.HasPrefix(bearer, "ael_") {
+			if bearer := extractBearerToken(r.Header.Get("Authorization")); strings.HasPrefix(bearer, "aelion_") || strings.HasPrefix(bearer, "ael_") {
 				cloned := r.Clone(r.Context())
 				cloned.Header = r.Header.Clone()
 				cloned.Header.Set("X-API-Key", bearer)

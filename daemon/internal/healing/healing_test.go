@@ -36,27 +36,6 @@ func newTestManager(dataDir string) *Manager {
 	}
 }
 
-// --- GetStatus / GetHistory tests ---
-
-func TestGetStatus_ReturnsHealthyByDefault(t *testing.T) {
-	mgr := newTestManager("")
-	status := mgr.GetStatus()
-	if !status.Healthy {
-		t.Error("expected healthy by default")
-	}
-	if len(status.Issues) != 0 {
-		t.Errorf("expected no issues, got %d", len(status.Issues))
-	}
-}
-
-func TestGetHistory_EmptyByDefault(t *testing.T) {
-	mgr := newTestManager("")
-	history := mgr.GetHistory()
-	if len(history) != 0 {
-		t.Errorf("expected empty history, got %d", len(history))
-	}
-}
-
 // --- checkDisk tests ---
 
 func TestCheckDisk_PassesOnWritableDir(t *testing.T) {
@@ -118,37 +97,6 @@ func TestPerformHealthCheck_ReportsHealthy(t *testing.T) {
 	}
 	if !status.Healthy {
 		t.Errorf("expected healthy, got issues: %v", status.Issues)
-	}
-}
-
-func TestPerformHealthCheck_CallsHandler(t *testing.T) {
-	dir := setupHealingTestConfig(t)
-	mgr := newTestManager(dir)
-
-	var received *Status
-	mgr.SetHandlers(func(s Status) { received = &s }, nil)
-
-	if _, err := mgr.PerformHealthCheck(); err != nil {
-		t.Fatal(err)
-	}
-	if received == nil {
-		t.Error("onHealthCheck handler not called")
-	}
-}
-
-// --- HealIssue tests ---
-
-func TestHealIssue_Memory(t *testing.T) {
-	mgr := newTestManager("")
-	if !mgr.HealIssue(IssueMemory) {
-		t.Error("HealIssue(Memory) should always succeed (triggers GC)")
-	}
-}
-
-func TestHealIssue_UnknownType(t *testing.T) {
-	mgr := newTestManager("")
-	if mgr.HealIssue("unknown_type") {
-		t.Error("HealIssue(unknown) should return false")
 	}
 }
 
@@ -232,9 +180,11 @@ func TestRecordAction_CapsHistory(t *testing.T) {
 	for i := 0; i < 150; i++ {
 		mgr.recordAction(Action{Action: "test"})
 	}
-	history := mgr.GetHistory()
-	if len(history) > 100 {
-		t.Errorf("history length = %d, want <= 100", len(history))
+	mgr.mu.Lock()
+	historyLen := len(mgr.history)
+	mgr.mu.Unlock()
+	if historyLen > 100 {
+		t.Errorf("history length = %d, want <= 100", historyLen)
 	}
 }
 

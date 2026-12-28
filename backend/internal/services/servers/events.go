@@ -17,6 +17,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/console"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/ha"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
@@ -81,6 +82,7 @@ type Events struct {
 	templateRec    NodeTemplateReconciler
 	plugins        PluginInstaller
 	sftpSync       SftpAccountSyncer
+	leader         *ha.Manager
 	onFleetMutated func()
 	log            *slog.Logger
 
@@ -93,6 +95,10 @@ type Events struct {
 	orphanSweep     map[string]*time.Timer
 	lastRunningIDs  map[string][]string             // nodeID -> last known heartbeat running list (for the debounced sweep)
 	nodeServerCache map[string]map[string]time.Time // nodeID -> serverID -> expiresAt
+
+	playerPersistMu     sync.Mutex
+	pendingPlayerCounts map[string]int32
+	playerPersistActive map[string]bool
 }
 
 type ChildProxyModeEnsurer interface {
@@ -133,25 +139,34 @@ func NewEvents(
 	}
 	now := time.Now
 	return &Events{
-		q:               q,
-		nodes:           nodeManager,
-		stats:           stats,
-		orphans:         orphans,
-		console:         consoleSvc,
-		desired:         desired,
-		topology:        topology,
-		fleet:           fleet,
-		aero:            aero,
-		proxyMode:       NopChildProxyModeEnsurer{},
-		publisher:       publisher,
-		log:             applog.With("rpc"),
-		startedAt:       now(),
-		startupGrace:    DefaultStartupReconnectGrace,
-		now:             now,
-		orphanWarned:    map[string]map[string]bool{},
-		orphanSweep:     map[string]*time.Timer{},
-		lastRunningIDs:  map[string][]string{},
-		nodeServerCache: map[string]map[string]time.Time{},
+		q:                   q,
+		nodes:               nodeManager,
+		stats:               stats,
+		orphans:             orphans,
+		console:             consoleSvc,
+		desired:             desired,
+		topology:            topology,
+		fleet:               fleet,
+		aero:                aero,
+		proxyMode:           NopChildProxyModeEnsurer{},
+		publisher:           publisher,
+		log:                 applog.With("rpc"),
+		startedAt:           now(),
+		startupGrace:        DefaultStartupReconnectGrace,
+		now:                 now,
+		orphanWarned:        map[string]map[string]bool{},
+		orphanSweep:         map[string]*time.Timer{},
+		lastRunningIDs:      map[string][]string{},
+		nodeServerCache:     map[string]map[string]time.Time{},
+		pendingPlayerCounts: map[string]int32{},
+		playerPersistActive: map[string]bool{},
+	}
+}
+
+// SetLeader attaches an optional HA distributed leader manager.
+func (e *Events) SetLeader(leader *ha.Manager) {
+	if e != nil {
+		e.leader = leader
 	}
 }
 
@@ -559,14 +574,49 @@ func (e *Events) OnServerStats(ctx context.Context, nodeID string, stats *types.
 		e.onFleetMutated()
 	}
 
+	e.enqueuePlayerCountPersist(stats.GetServerId(), stats.GetPlayers())
+}
+
+// enqueuePlayerCountPersist serializes current_players writes per server and
+// coalesces rapid updates to the latest value so out-of-order DB writes (e.g.
+// 1 -> 0 persisting 1 last) cannot leave stale non-zero counts in Postgres.
+func (e *Events) enqueuePlayerCountPersist(serverID string, players int32) {
+	e.playerPersistMu.Lock()
+	if e.pendingPlayerCounts == nil {
+		e.pendingPlayerCounts = map[string]int32{}
+	}
+	if e.playerPersistActive == nil {
+		e.playerPersistActive = map[string]bool{}
+	}
+	e.pendingPlayerCounts[serverID] = players
+	if e.playerPersistActive[serverID] {
+		e.playerPersistMu.Unlock()
+		return
+	}
+	e.playerPersistActive[serverID] = true
+	e.playerPersistMu.Unlock()
+
 	go func() {
-		bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := e.q.PersistPlayerCountIfChanged(bgCtx, db.PersistPlayerCountIfChangedParams{
-			ID:             stats.GetServerId(),
-			CurrentPlayers: stats.GetPlayers(),
-		}); err != nil {
-			e.log.Error("Failed to persist player count:", "error", err)
+		for {
+			e.playerPersistMu.Lock()
+			count, ok := e.pendingPlayerCounts[serverID]
+			if !ok {
+				delete(e.playerPersistActive, serverID)
+				e.playerPersistMu.Unlock()
+				return
+			}
+			delete(e.pendingPlayerCounts, serverID)
+			e.playerPersistMu.Unlock()
+
+			bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			err := e.q.PersistPlayerCountIfChanged(bgCtx, db.PersistPlayerCountIfChangedParams{
+				ID:             serverID,
+				CurrentPlayers: count,
+			})
+			cancel()
+			if err != nil {
+				e.log.Error("Failed to persist player count:", "error", err)
+			}
 		}
 	}()
 }
@@ -691,6 +741,8 @@ func (e *Events) handleProvisionComplete(ctx context.Context, nodeID, serverID, 
 					errMsg = startRes.Error
 				}
 				e.log.Warn("Post-provision auto-start failed", "serverId", serverID, "nodeId", nodeID, "error", errMsg)
+				_ = e.q.UpdateServerStatusOnly(ctx, db.UpdateServerStatusOnlyParams{ID: serverID, Status: db.ServerStatusSTOPPED})
+				e.publisher.PublishServerStatusChanged(serverID, types.ServerStatus_SERVER_STATUS_STOPPED, errMsg)
 			}
 		} else if !errors.Is(loadErr, pgx.ErrNoRows) {
 			e.log.Warn("Failed to load server for post-provision auto-start", "serverId", serverID, "error", loadErr)
@@ -802,9 +854,18 @@ func (e *Events) OnNodeConnectSync(ctx context.Context, nodeID string, runningSe
 			e.log.Info("Skipping offline ephemeral purge during startup reconnect grace period",
 				"nodeId", nodeID,
 			)
+		} else if e.leader != nil && e.leader.Enabled() && !e.leader.IsLeader(ha.LockReconciliation) {
+			e.log.Debug("Skipping offline ephemeral purge on non-leader HA replica",
+				"nodeId", nodeID,
+			)
 		} else {
-			connected := e.nodes.ConnectedNodeIDs()
-			_ = e.groupPurge.PurgeOfflineEphemeral(ctx, connected)
+			connected, err := e.nodes.ClusterConnectedNodeIDs(ctx)
+			if err != nil {
+				e.log.Warn("Skipping offline ephemeral purge: failed to resolve cluster-wide online nodes",
+					"nodeId", nodeID, "error", err)
+			} else {
+				_ = e.groupPurge.PurgeOfflineEphemeral(ctx, connected)
+			}
 		}
 	}
 	if e.desired != nil {

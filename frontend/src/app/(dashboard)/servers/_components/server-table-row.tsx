@@ -28,14 +28,25 @@ const DROPDOWN_ITEM_CLASS =
   'transition-[background-color,color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] ' +
   'data-[highlighted]:bg-[var(--ae-bg-elevated)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45'
 
-export interface ServerRowActionsProps {
+interface ServerRowActionsProps {
   server: NormalizedServer<CloudServer>
   onAction: (serverId: string, action: string) => void
   onEdit: () => void
   onDelete: () => void
+  canExecute?: boolean
+  canUpdate?: boolean
+  canDelete?: boolean
 }
 
-export function ServerRowActions({ server, onAction, onEdit, onDelete }: ServerRowActionsProps) {
+function ServerRowActions({
+  server,
+  onAction,
+  onEdit,
+  onDelete,
+  canExecute = true,
+  canUpdate = true,
+  canDelete = true,
+}: ServerRowActionsProps) {
   const isGroupManaged = server.managementType === ServerManagementType.GROUP
   const provisioning = isProvisioningServerStatus(server.status, server.statusRaw)
   const displayStatus = getServerDisplayStatus(server)
@@ -45,13 +56,13 @@ export function ServerRowActions({ server, onAction, onEdit, onDelete }: ServerR
       {!provisioning && (
         <>
           <Link
-            href={`/servers/${server.id}`}
+            href={`/servers/${server.id}?tab=console`}
             className="ae-row-action px-2 py-1 text-[0.75rem]"
           >
             Console
           </Link>
           <Link
-            href={`/servers/${server.id}`}
+            href={`/servers/${server.id}?tab=metrics`}
             className="ae-row-action hidden px-2 py-1 text-[0.75rem] xl:inline-flex"
           >
             Inspect
@@ -59,7 +70,7 @@ export function ServerRowActions({ server, onAction, onEdit, onDelete }: ServerR
         </>
       )}
 
-      {!provisioning && isGroupManaged ? (
+      {canExecute && !provisioning && isGroupManaged ? (
         <>
           {displayStatus === ServerStatus.RUNNING && (
             <ActionButton
@@ -86,7 +97,7 @@ export function ServerRowActions({ server, onAction, onEdit, onDelete }: ServerR
             </ActionButton>
           )}
         </>
-      ) : !provisioning ? (
+      ) : canExecute && !provisioning ? (
         <>
           {(displayStatus === ServerStatus.STOPPED ||
             displayStatus === ServerStatus.CRASHED ||
@@ -151,15 +162,15 @@ export function ServerRowActions({ server, onAction, onEdit, onDelete }: ServerR
               </DropdownMenuPrimitive.Item>
             ) : (
               <DropdownMenuPrimitive.Item asChild className={DROPDOWN_ITEM_CLASS}>
-                <Link href={`/servers/${server.id}`}>Inspect</Link>
+                <Link href={`/servers/${server.id}?tab=metrics`}>Inspect</Link>
               </DropdownMenuPrimitive.Item>
             )}
-            {!isGroupManaged && (
+            {!isGroupManaged && canUpdate && (
               <DropdownMenuPrimitive.Item className={DROPDOWN_ITEM_CLASS} onSelect={onEdit}>
                 Edit
               </DropdownMenuPrimitive.Item>
             )}
-            {!isGroupManaged && (
+            {!isGroupManaged && canDelete && (
               <DropdownMenuPrimitive.Item
                 className={cn(DROPDOWN_ITEM_CLASS, 'text-[var(--ae-status-fault)]')}
                 onSelect={onDelete}
@@ -183,7 +194,7 @@ export function ServerRowActions({ server, onAction, onEdit, onDelete }: ServerR
   )
 }
 
-export interface BuildServerColumnsOptions {
+interface BuildServerColumnsOptions {
   selectedIds: ReadonlySet<string>
   onToggleSelected: (serverId: string, selected: boolean) => void
   onAction: (serverId: string, action: string) => void
@@ -193,6 +204,9 @@ export interface BuildServerColumnsOptions {
   groups?: CloudGroup[]
   mainProxyId?: string | null
   selectAllControl?: React.ReactNode
+  canExecute?: boolean
+  canUpdate?: boolean
+  canDelete?: boolean
 }
 
 export function buildServerLedgerColumns({
@@ -204,6 +218,9 @@ export function buildServerLedgerColumns({
   showGroup = false,
   groups,
   mainProxyId = null,
+  canExecute = true,
+  canUpdate = true,
+  canDelete = true,
 }: BuildServerColumnsOptions): LedgerColumn<NormalizedServer<CloudServer>>[] {
   const columns: LedgerColumn<NormalizedServer<CloudServer>>[] = [
     {
@@ -323,6 +340,9 @@ export function buildServerLedgerColumns({
           onAction={onAction}
           onEdit={() => onEdit(server)}
           onDelete={() => onDelete(server)}
+          canExecute={canExecute}
+          canUpdate={canUpdate}
+          canDelete={canDelete}
         />
       ),
     },
@@ -337,12 +357,14 @@ export function ServerMobileCard({
   onToggleSelected,
   groupName,
   onAction,
+  canExecute = true,
 }: {
   server: NormalizedServer<CloudServer>
   selected: boolean
   onToggleSelected: (selected: boolean) => void
   groupName?: string | null
   onAction: (serverId: string, action: string) => void
+  canExecute?: boolean
 }) {
   const provisioning = isProvisioningServerStatus(server.status, server.statusRaw)
   const displayStatus = getServerDisplayStatus(server)
@@ -402,27 +424,28 @@ export function ServerMobileCard({
       {!provisioning && (
         <div className="flex items-center gap-2 pt-1">
           <ActionButton variant="secondary" size="sm" className="ae-hit-target flex-1" asChild>
-            <Link href={`/servers/${server.id}`}>Console</Link>
+            <Link href={`/servers/${server.id}?tab=console`}>Console</Link>
           </ActionButton>
-          {displayStatus === ServerStatus.RUNNING ? (
-            <ActionButton
-              variant="outline"
-              size="sm"
-              className="ae-hit-target flex-1"
-              onClick={() => onAction(server.id, 'restart')}
-            >
-              Restart
-            </ActionButton>
-          ) : (
-            <ActionButton
-              variant="outline"
-              size="sm"
-              className="ae-hit-target flex-1"
-              onClick={() => onAction(server.id, 'start')}
-            >
-              Start
-            </ActionButton>
-          )}
+          {canExecute &&
+            (displayStatus === ServerStatus.RUNNING ? (
+              <ActionButton
+                variant="outline"
+                size="sm"
+                className="ae-hit-target flex-1"
+                onClick={() => onAction(server.id, 'restart')}
+              >
+                Restart
+              </ActionButton>
+            ) : (
+              <ActionButton
+                variant="outline"
+                size="sm"
+                className="ae-hit-target flex-1"
+                onClick={() => onAction(server.id, 'start')}
+              >
+                Start
+              </ActionButton>
+            ))}
         </div>
       )}
     </div>

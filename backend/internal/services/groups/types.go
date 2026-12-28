@@ -85,17 +85,18 @@ type GroupTemplateDeploy struct {
 
 // GroupTemplateRolloutActive is the rollout sub-object inside templateDeploy.
 type GroupTemplateRolloutActive struct {
-	Mode                string `json:"mode"`
-	TargetTemplateID    string `json:"targetTemplateId"`
-	TargetRevision      int    `json:"targetRevision"`
-	StartedAt           string `json:"startedAt"`
-	MaxSurge            int    `json:"maxSurge,omitempty"`
-	DrainStrategy       string `json:"drainStrategy,omitempty"`
-	DrainTimeoutSeconds int    `json:"drainTimeoutSeconds,omitempty"`
-	DrainPlayers        *bool  `json:"drainPlayers,omitempty"`
-	DrainingServerID    string `json:"drainingServerId,omitempty"`
-	DrainingStartedAt   string `json:"drainingStartedAt,omitempty"`
-	SurgeServerID       string `json:"surgeServerId,omitempty"`
+	Mode                     string `json:"mode"`
+	TargetTemplateID         string `json:"targetTemplateId"`
+	TargetRevision           int    `json:"targetRevision"`
+	StartedAt                string `json:"startedAt"`
+	MaxSurge                 int    `json:"maxSurge,omitempty"`
+	DrainStrategy            string `json:"drainStrategy,omitempty"`
+	DrainTimeoutSeconds      int    `json:"drainTimeoutSeconds,omitempty"`
+	DrainPlayers             *bool  `json:"drainPlayers,omitempty"`
+	DrainingServerID         string `json:"drainingServerId,omitempty"`
+	DrainingStartedAt        string `json:"drainingStartedAt,omitempty"`
+	SurgeServerID            string `json:"surgeServerId,omitempty"`
+	ConsecutiveSurgeFailures int    `json:"consecutiveSurgeFailures,omitempty"`
 }
 
 // RolloutOptions carries optional rollout strategy parameters.

@@ -42,7 +42,7 @@ import type {
 } from '@/types/api-responses'
 import { AdminPanel, AdminPanelBody, AdminPanelHeader, formatAdminError } from './admin-surface'
 
-export const CRON_PRESETS: ReadonlyArray<{ label: string; expr: string; description: string }> = [
+const CRON_PRESETS: ReadonlyArray<{ label: string; expr: string; description: string }> = [
   { label: 'Hourly', expr: '0 * * * *', description: 'At minute 0 of every hour' },
   { label: 'Every 6h', expr: '0 */6 * * *', description: 'Every 6 hours on the hour' },
   { label: 'Daily 4 AM', expr: '0 4 * * *', description: 'Every day at 04:00' },

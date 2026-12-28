@@ -89,8 +89,6 @@ func strPtrVal(p *string) string {
 	return *p
 }
 
-func strPtr(s string) *string { return &s }
-
 func buildOsLabel(platform, version, architecture string) string {
 	label := ""
 	for _, part := range []string{platform, version, architecture} {

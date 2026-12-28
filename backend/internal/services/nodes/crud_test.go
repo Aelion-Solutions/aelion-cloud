@@ -91,7 +91,7 @@ func (d *nodeCRUDStubDB) Exec(_ context.Context, sql string, args ...any) (pgcon
 			d.resources[id] = r
 		}
 	}
-	return pgconn.CommandTag{}, nil
+	return pgconn.NewCommandTag("UPDATE 1"), nil
 }
 
 func (d *nodeCRUDStubDB) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {

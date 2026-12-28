@@ -295,7 +295,10 @@ func TestDispatcherAPIAndTrackingHooks(t *testing.T) {
 		t.Fatalf("CreateTrackingOnly idempotent: %+v err=%v", row, err)
 	}
 	if row, err := d.CreateFromREST(ctx, db.JobTypeSERVERDEPLOY, map[string]any{"stage": "init"}, DispatchOptions{}); err != nil || row.ID == "" {
-		t.Fatalf("CreateFromREST default tracking: %+v err=%v", row, err)
+		t.Fatalf("CreateFromREST known tracking: %+v err=%v", row, err)
+	}
+	if _, err := d.CreateFromREST(ctx, db.JobType("CUSTOM_ARBITRARY_TRACKING"), map[string]any{"stage": "init"}, DispatchOptions{}); !errors.Is(err, ErrInvalidPayload) {
+		t.Fatalf("CreateFromREST unknown tracking type err=%v, want ErrInvalidPayload", err)
 	}
 	if (DispatchOptions{}).ResourceIDOrEmpty() != "" || (DispatchOptions{ResourceID: &srvOK}).ResourceIDOrEmpty() != srvOK {
 		t.Fatal("ResourceIDOrEmpty mismatch")

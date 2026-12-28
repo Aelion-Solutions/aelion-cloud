@@ -15,32 +15,37 @@ import { useConnectionStore } from '@/stores/connection'
 import { useRuntimeSettingsStore } from '@/stores/runtime-settings'
 import { clearCsrfTokenCache } from '@/lib/csrf'
 import { formatError } from '@/lib/format-error'
+import { useT, type MessageKey, type TranslateFn } from '@/lib/i18n'
 import { sanitizeRedirectPath } from '@/lib/safe-redirect'
 import { api } from '@/lib/api'
 import { AelionLogo } from '@/components/aelion-logo'
 import { AppLoader } from '@/components/app-loader'
 import { CopyrightFooter } from '@/components/copyright-footer'
+import { LanguageSwitcher } from '@/components/language-switcher'
 import { TwoFactorVerifyDialog } from '@/components/two-factor-verify-dialog'
 import { RecoveryKeyDialog } from '@/components/dialogs/recovery-key-dialog'
 
-function getRedirectLabel(path: string): string {
-  const labels: Record<string, string> = {
-    '/dashboard': 'Dashboard',
-    '/servers': 'Servers',
-    '/players': 'Players',
-    '/nodes': 'Nodes',
-    '/groups': 'Groups',
-    '/templates': 'Templates',
-    '/users': 'Users',
-    '/admin': 'Administration',
-    '/account': 'Account',
-    '/logs': 'Logs',
-  }
-  if (path.startsWith('/servers/')) return 'Server details'
-  return labels[path] || path
+const REDIRECT_LABEL_KEYS: Record<string, MessageKey> = {
+  '/dashboard': 'nav.dashboard',
+  '/servers': 'nav.servers',
+  '/players': 'nav.players',
+  '/nodes': 'nav.nodes',
+  '/groups': 'nav.groups',
+  '/templates': 'nav.templates',
+  '/users': 'nav.users',
+  '/admin': 'nav.administration',
+  '/account': 'login.redirect.account',
+  '/logs': 'login.redirect.logs',
+}
+
+function getRedirectLabel(path: string, t: TranslateFn): string {
+  if (path.startsWith('/servers/')) return t('login.redirect.serverDetails')
+  const key = REDIRECT_LABEL_KEYS[path]
+  return key ? t(key) : path
 }
 
 function LoginContent() {
+  const t = useT()
   const router = useRouter()
   const searchParams = useSearchParams()
   const { isReady } = useAuthReady()
@@ -279,7 +284,7 @@ function LoginContent() {
                 {siteName || PRODUCT_NAME_SHORT}
               </h1>
               <p className="text-[0.875rem] leading-5 text-[var(--ae-text-secondary)]">
-                {siteDescription || 'Sign in to manage your Minecraft fleet'}
+                {siteDescription || t('login.subtitle')}
               </p>
             </div>
           </div>
@@ -290,17 +295,17 @@ function LoginContent() {
               <div className="space-y-2.5">
                 <InlineNotice
                   tone="warn"
-                  title="Server unavailable"
-                  description="Unable to connect to the control plane — sign in is disabled"
+                  title={t('login.serverUnavailableTitle')}
+                  description={t('login.serverUnavailableDesc')}
                 />
                 <div className="flex items-center justify-between gap-3 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3 py-2">
                   <p className="text-[0.75rem] leading-4 text-[var(--ae-text-secondary)]">
-                    Fresh installation? Configure the control plane
+                    {t('login.freshInstall')}
                   </p>
                   <ActionButton variant="outline" size="sm" asChild>
                     <Link href="/setup">
                       <Settings size={14} strokeWidth={1.5} aria-hidden="true" />
-                      <span>Setup wizard</span>
+                      <span>{t('login.setupWizard')}</span>
                     </Link>
                   </ActionButton>
                 </div>
@@ -311,33 +316,33 @@ function LoginContent() {
             {redirectReason === 'unauthorized' && !isOffline ? (
               <InlineNotice
                 tone="active"
-                title="Authentication required"
-                description="Sign in to access this page"
+                title={t('login.authRequiredTitle')}
+                description={t('login.authRequiredDesc')}
               />
             ) : null}
 
             {redirectReason === 'forbidden' && !isOffline ? (
               <InlineNotice
                 tone="fault"
-                title="Access denied"
-                description="You do not have permission to access this page"
+                title={t('common.accessDenied')}
+                description={t('login.accessDeniedDesc')}
               />
             ) : null}
 
             {redirectReason === 'session_expired' && !isOffline ? (
               <InlineNotice
                 tone="warn"
-                title="Session expired"
-                description="Sign in again to continue"
+                title={t('login.sessionExpiredTitle')}
+                description={t('login.sessionExpiredDesc')}
               />
             ) : null}
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <Field
                 id="username"
-                label="Username or email"
+                label={t('login.usernameLabel')}
                 type="text"
-                placeholder="Username or email"
+                placeholder={t('login.usernameLabel')}
                 value={formData.username}
                 onChange={(e) => setFormData({ ...formData, username: e.target.value })}
                 required
@@ -346,12 +351,12 @@ function LoginContent() {
               />
 
               <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="password"
                     className="text-[0.8125rem] font-medium leading-5 text-[var(--ae-text-primary)]"
                   >
-                    Password
+                    {t('login.passwordLabel')}
                   </label>
                   <button
                     type="button"
@@ -359,7 +364,7 @@ function LoginContent() {
                     aria-expanded={showForgotHelp}
                     className="text-[0.75rem] font-medium text-[var(--ae-accent)] transition-colors duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-accent-hover)]"
                   >
-                    Forgot password?
+                    {t('login.forgotPassword')}
                   </button>
                 </div>
 
@@ -368,14 +373,14 @@ function LoginContent() {
                     role="status"
                     className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3 py-2 text-[0.75rem] leading-4 text-[var(--ae-text-secondary)]"
                   >
-                    Password resets are handled by your panel administrator
+                    {t('login.forgotPasswordHelp')}
                   </div>
                 ) : null}
 
                 <Field
                   id="password"
                   type={showPassword ? 'text' : 'password'}
-                  placeholder="Password"
+                  placeholder={t('login.passwordLabel')}
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                   required
@@ -385,7 +390,7 @@ function LoginContent() {
                   trailingAdornment={
                     <button
                       type="button"
-                      aria-label={showPassword ? 'Hide secret' : 'Reveal secret'}
+                      aria-label={showPassword ? t('login.hideSecret') : t('login.revealSecret')}
                       onClick={() => setShowPassword(!showPassword)}
                       className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--ae-radius-xs)] text-[var(--ae-text-muted)] transition-colors duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
                       tabIndex={-1}
@@ -402,7 +407,7 @@ function LoginContent() {
 
               <CheckboxControl
                 id="remember"
-                label="Remember me"
+                label={t('login.rememberMe')}
                 checked={rememberMe}
                 onCheckedChange={(checked) => setRememberMe(checked === true)}
                 disabled={isOffline}
@@ -415,7 +420,7 @@ function LoginContent() {
                 disabled={isLoading || isOffline}
                 className="w-full"
               >
-                {isLoading ? 'Signing in' : isOffline ? 'Offline' : 'Sign in'}
+                {isLoading ? t('login.signingIn') : isOffline ? t('common.offline') : t('login.signIn')}
               </ActionButton>
             </form>
           </div>
@@ -426,9 +431,9 @@ function LoginContent() {
               <p className="flex items-center gap-1.5 text-[0.8125rem] text-[var(--ae-text-secondary)]">
                 <ArrowRight size={14} strokeWidth={1.5} aria-hidden="true" />
                 <span>
-                  Redirecting to{' '}
+                  {t('login.redirectingTo')}{' '}
                   <span className="font-medium text-[var(--ae-text-primary)]">
-                    {getRedirectLabel(redirectTo)}
+                    {getRedirectLabel(redirectTo, t)}
                   </span>
                 </span>
               </p>
@@ -440,13 +445,15 @@ function LoginContent() {
       {/* Copyright Footer */}
       <footer className="border-t border-[var(--ae-border-subtle)] py-5 text-center">
         <CopyrightFooter variant="minimal" showInfoButton showLogo={false} />
-        <div className="mt-2 text-[0.75rem] text-[var(--ae-text-muted)]">
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-3 text-[0.75rem] text-[var(--ae-text-muted)]">
           <Link
             href="/docs"
             className="transition-colors duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)] hover:text-[var(--ae-text-primary)]"
           >
-            Documentation
+            {t('common.documentation')}
           </Link>
+          <span aria-hidden="true">·</span>
+          <LanguageSwitcher variant="compact" />
         </div>
       </footer>
 

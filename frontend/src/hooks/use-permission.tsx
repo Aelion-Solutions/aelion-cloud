@@ -40,16 +40,6 @@ export function usePermission(options: UsePermissionOptions = {}): PermissionRes
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
   const isHydrated = useAuthStore((state) => state.isHydrated)
   
-  const rolesQuery = useQuery({
-    queryKey: ['roles'],
-    queryFn: async () => {
-      const response = await api.get('/api/roles')
-      return response.data.data as Array<{ id: string; slug: string; hierarchy: number }>
-    },
-    staleTime: 5 * 60 * 1000, // Cache for 5 minutes
-    enabled: isAuthenticated,
-  })
-  
   const {
     requiredRole,
     requiredPermission,
@@ -57,6 +47,23 @@ export function usePermission(options: UsePermissionOptions = {}): PermissionRes
     requireAll = true,
     redirectOnFail = false,
   } = options
+
+  const canReadRoles =
+    user?.role === 'admin' ||
+    Boolean(user?.permissions?.includes('*')) ||
+    Boolean(user?.permissions?.includes('settings.read'))
+
+  const shouldFetchRoles = isAuthenticated && Boolean(requiredRole) && canReadRoles
+
+  const rolesQuery = useQuery({
+    queryKey: ['roles'],
+    queryFn: async () => {
+      const response = await api.get('/api/roles')
+      return response.data.data as Array<{ id: string; slug: string; hierarchy: number }>
+    },
+    staleTime: 5 * 60 * 1000, // Cache for 5 minutes
+    enabled: shouldFetchRoles,
+  })
   
   const roleHierarchy: Record<string, number> = rolesQuery.data
     ? Object.fromEntries(rolesQuery.data.map(r => [r.slug, r.hierarchy]))
@@ -92,7 +99,7 @@ export function usePermission(options: UsePermissionOptions = {}): PermissionRes
   }
   
   const hasAccess = isAuthenticated && hasRoleAccess && hasPermissionAccess
-  const isLoading = !isHydrated
+  const isLoading = !isHydrated || (shouldFetchRoles && rolesQuery.isLoading)
   
   useEffect(() => {
     if (isLoading || !redirectOnFail) return

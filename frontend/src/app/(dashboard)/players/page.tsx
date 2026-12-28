@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
+import { useT } from '@/lib/i18n'
 import { usePermission } from '@/hooks/use-permission'
 import {
   ForbiddenState,
@@ -127,6 +128,7 @@ function buildPlayersQueryUrl(search: string, serverId: string, groupId: string)
 }
 
 function PlayersPageContent() {
+  const t = useT()
   const searchParams = useSearchParams()
   const initialSearch = searchParams.get('search') ?? ''
   const initialServerId = searchParams.get('serverId') ?? ALL_FILTER
@@ -227,25 +229,36 @@ function PlayersPageContent() {
 
   const serverOptions = useMemo(
     () => [
-      { value: ALL_FILTER, label: `All servers (${stats.activeServers})` },
+      { value: ALL_FILTER, label: t('players.allServers', { count: stats.activeServers }) },
       ...servers.map((srv) => ({ value: srv.id, label: srv.name })),
     ],
-    [servers, stats.activeServers],
+    [servers, stats.activeServers, t],
   )
 
   const groupOptions = useMemo(
     () => [
-      { value: ALL_FILTER, label: `All groups (${stats.activeGroups})` },
+      { value: ALL_FILTER, label: t('players.allGroups', { count: stats.activeGroups }) },
       ...groups.map((grp) => ({ value: grp.id, label: grp.name })),
     ],
-    [groups, stats.activeGroups],
+    [groups, stats.activeGroups, t],
   )
+
+  const formatLocalizedPing = (ping: ReturnType<typeof getPingPresentation>): string => {
+    if (!ping.available || !ping.quality) return ping.label
+    const qualityLabel =
+      ping.quality === 'Good'
+        ? t('players.ping.good')
+        : ping.quality === 'Fair'
+          ? t('players.ping.fair')
+          : t('players.ping.high')
+    return `${qualityLabel} · ${ping.msLabel}`
+  }
 
   const columns = useMemo<LedgerColumn<LivePlayer>[]>(
     () => [
       {
         id: 'player',
-        header: 'Player',
+        header: t('players.col.player'),
         render: (player) => (
           <div className="flex min-w-0 items-center gap-2.5">
             <PlayerHead uuid={player.uuid} username={player.username} size="md" />
@@ -266,7 +279,7 @@ function PlayersPageContent() {
       },
       {
         id: 'server',
-        header: 'Server & group',
+        header: t('players.col.serverGroup'),
         render: (player) => (
           <div className="flex flex-wrap items-center gap-1.5">
             {player.serverId ? (
@@ -295,7 +308,7 @@ function PlayersPageContent() {
       },
       {
         id: 'proxy',
-        header: 'Proxy',
+        header: t('players.col.proxy'),
         render: (player) =>
           player.proxyServerName ? (
             player.proxyServerId ? (
@@ -317,7 +330,7 @@ function PlayersPageContent() {
       },
       {
         id: 'ping',
-        header: 'Latency',
+        header: t('players.col.latency'),
         numeric: true,
         render: (player) => {
           const ping = getPingPresentation(player.pingMs)
@@ -325,7 +338,7 @@ function PlayersPageContent() {
             <span
               className={`font-mono text-[0.8125rem] font-medium tabular-nums ${getPingTextToneClass(ping.tone)}`}
             >
-              {ping.label}
+              {formatLocalizedPing(ping)}
             </span>
           ) : (
             <span className="text-[0.8125rem] text-[var(--ae-text-muted)]">—</span>
@@ -334,7 +347,7 @@ function PlayersPageContent() {
       },
       {
         id: 'connected',
-        header: 'Connected',
+        header: t('players.col.connected'),
         numeric: true,
         render: (player) => (
           <span className="inline-flex items-center gap-1.5 font-mono text-[0.75rem] tabular-nums text-[var(--ae-text-secondary)]">
@@ -345,7 +358,7 @@ function PlayersPageContent() {
       },
       {
         id: 'actions',
-        header: 'Actions',
+        header: t('players.col.actions'),
         align: 'right',
         render: (player) => (
           <div className="inline-flex items-center justify-end gap-1.5">
@@ -356,7 +369,7 @@ function PlayersPageContent() {
               onClick={() => setTransferPlayer(player)}
               leadingIcon={<ArrowRightLeft size={14} strokeWidth={1.5} />}
             >
-              Transfer
+              {t('players.action.transfer')}
             </ActionButton>
             <ActionButton
               variant="outline"
@@ -365,13 +378,14 @@ function PlayersPageContent() {
               onClick={() => setKickPlayer(player)}
               leadingIcon={<UserX size={14} strokeWidth={1.5} />}
             >
-              Kick
+              {t('players.action.kick')}
             </ActionButton>
           </div>
         ),
       },
     ],
-    [canControlPlayers],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- formatLocalizedPing depends only on t
+    [canControlPlayers, t],
   )
 
   const clearFilters = () => {
@@ -387,11 +401,11 @@ function PlayersPageContent() {
   if (!hasAccess || (isError && isForbiddenError(error))) {
     return (
       <div className="space-y-4">
-        <PageBand title="Players" className="pb-0" />
+        <PageBand title={t('players.title')} className="pb-0" />
         <ForbiddenState
-          resource="Players"
+          resource={t('players.title')}
           requestId={isError ? getRequestIdFromError(error) : undefined}
-          description="You don't have permission to view online players."
+          description={t('players.forbiddenDesc')}
         />
       </div>
     )
@@ -400,11 +414,11 @@ function PlayersPageContent() {
   return (
     <div className="space-y-4">
       <PageBand
-        title="Players"
+        title={t('players.title')}
         className="pb-0"
         meta={
           <Tag tone={stats.totalOnline > 0 ? 'live' : 'neutral'}>
-            {stats.totalOnline} online
+            {t('players.onlineCount', { count: stats.totalOnline })}
           </Tag>
         }
       />
@@ -416,14 +430,14 @@ function PlayersPageContent() {
             <Field
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter players"
-              aria-label="Search players"
+              placeholder={t('players.filterPlaceholder')}
+              aria-label={t('players.searchAriaLabel')}
               leadingAdornment={<Search size={15} strokeWidth={1.5} aria-hidden="true" />}
               trailingAdornment={
                 searchQuery ? (
                   <button
                     type="button"
-                    aria-label="Clear player search"
+                    aria-label={t('players.clearSearch')}
                     onClick={() => setSearchQuery('')}
                     className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--ae-radius-xs)] text-[var(--ae-text-muted)] hover:bg-[var(--ae-bg-surface)] hover:text-[var(--ae-text-primary)]"
                   >
@@ -437,27 +451,27 @@ function PlayersPageContent() {
           <div className="grid grid-cols-1 gap-2 sm:flex sm:items-center">
             <div className="w-full sm:w-[190px]">
               <SelectField
-                aria-label="Filter by server"
+                aria-label={t('players.filterByServer')}
                 value={serverFilter}
                 onValueChange={setServerFilter}
-                placeholder={`All servers (${stats.activeServers})`}
+                placeholder={t('players.allServers', { count: stats.activeServers })}
                 options={serverOptions}
               />
             </div>
 
             <div className="w-full sm:w-[190px]">
               <SelectField
-                aria-label="Filter by group"
+                aria-label={t('players.filterByGroup')}
                 value={groupFilter}
                 onValueChange={setGroupFilter}
-                placeholder={`All groups (${stats.activeGroups})`}
+                placeholder={t('players.allGroups', { count: stats.activeGroups })}
                 options={groupOptions}
               />
             </div>
 
             {hasActiveFilters ? (
               <ActionButton type="button" variant="ghost" size="sm" onClick={clearFilters}>
-                Clear filters
+                {t('common.clearFilters')}
               </ActionButton>
             ) : null}
           </div>
@@ -469,12 +483,12 @@ function PlayersPageContent() {
               data-slot="players-avg-latency"
               className={`font-mono text-[0.8125rem] font-medium tabular-nums ${getPingTextToneClass(avgPing.tone)}`}
             >
-              Avg. {stats.averagePingMs} ms
+              {t('players.avgLatency', { ms: stats.averagePingMs })}
             </span>
           ) : null}
           <RefreshButton
             iconOnly
-            label="Refresh players"
+            label={t('players.refreshLabel')}
             onRefresh={() => refetch()}
             isRefreshing={isFetching}
           />
@@ -490,30 +504,30 @@ function PlayersPageContent() {
       ) : isError ? (
         <EmptyView
           icon={AlertCircle}
-          title="Failed to load players"
+          title={t('players.loadErrorTitle')}
           description={formatError(error, 'Unable to fetch online players right now')}
           action={
             <RefreshButton
               onRefresh={() => refetch()}
               isRefreshing={isFetching}
               variant="outline"
-              label="Retry"
+              label={t('common.retry')}
             />
           }
         />
       ) : players.length === 0 ? (
         <EmptyView
           icon={Gamepad2}
-          title={hasActiveFilters ? 'No matching players' : 'No players online'}
+          title={hasActiveFilters ? t('players.emptyFilteredTitle') : t('players.emptyTitle')}
           description={
             hasActiveFilters
-              ? 'No online players match your active search or filters'
-              : 'Players connected through Aero proxies or backends will appear here automatically'
+              ? t('players.emptyFilteredDesc')
+              : t('players.emptyDesc')
           }
           action={
             hasActiveFilters ? (
               <ActionButton type="button" variant="outline" size="sm" onClick={clearFilters}>
-                Clear filters
+                {t('common.clearFilters')}
               </ActionButton>
             ) : undefined
           }
@@ -523,7 +537,7 @@ function PlayersPageContent() {
           rows={players}
           columns={columns}
           getRowKey={(player) => player.uuid}
-          caption="Online players across the fleet"
+          caption={t('players.caption')}
           renderMobileCard={(player) => {
             const ping = getPingPresentation(player.pingMs)
             const duration = formatConnectedDuration(player.connectedAt)
@@ -546,7 +560,7 @@ function PlayersPageContent() {
                           <span
                             className={`shrink-0 font-mono text-[0.75rem] font-medium tabular-nums ${getPingTextToneClass(ping.tone)}`}
                           >
-                            {ping.label}
+                            {formatLocalizedPing(ping)}
                           </span>
                         ) : (
                           <span className="shrink-0 font-mono text-[0.75rem] text-[var(--ae-text-muted)]">
@@ -606,7 +620,7 @@ function PlayersPageContent() {
                     onClick={() => setTransferPlayer(player)}
                     leadingIcon={<ArrowRightLeft size={14} strokeWidth={1.5} />}
                   >
-                    Transfer
+                    {t('players.action.transfer')}
                   </ActionButton>
                   <ActionButton
                     variant="outline"
@@ -616,7 +630,7 @@ function PlayersPageContent() {
                     onClick={() => setKickPlayer(player)}
                     leadingIcon={<UserX size={14} strokeWidth={1.5} />}
                   >
-                    Kick
+                    {t('players.action.kick')}
                   </ActionButton>
                 </div>
               </div>

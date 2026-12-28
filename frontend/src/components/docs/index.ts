@@ -1,5 +1,5 @@
-export { DocsCode, type DocsCodeLang, type DocsCodeProps } from './docs-code'
-export { DocsUrl, tokenizeUrl, type DocsUrlProps } from './docs-url'
+export { DocsCode } from './docs-code'
+export { DocsUrl } from './docs-url'
 export {
   DocsAlert,
   DocsAlertDescription,
@@ -15,5 +15,4 @@ export {
   DocsTableHead,
   DocsTableHeader,
   DocsTableRow,
-  type DocsAlertTone,
 } from './docs-surface'

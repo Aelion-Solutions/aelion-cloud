@@ -189,7 +189,11 @@ type Service struct {
 
 	userSFMu     sync.Mutex
 	userInflight map[string]*usernameInflightCall
+
+	fetchSem chan struct{}
 }
+
+const maxConcurrentAvatarFetches = 24
 
 // New constructs a new SSRF-hardened player avatar service.
 func New(opts Options) *Service {
@@ -243,6 +247,7 @@ func New(opts Options) *Service {
 		log:          logger,
 		entries:      make(map[string]*list.Element, 64),
 		lru:          list.New(),
+		fetchSem:     make(chan struct{}, maxConcurrentAvatarFetches),
 		inflight:     make(map[string]*inflightCall),
 		userEntries:  make(map[string]*list.Element, 64),
 		userLRU:      list.New(),
@@ -444,11 +449,27 @@ func (s *Service) resolveUsernameSingleflight(ctx context.Context, lowerName str
 		}
 	}
 
+	if s.fetchSem != nil {
+		select {
+		case s.fetchSem <- struct{}{}:
+		default:
+			s.userSFMu.Unlock()
+			return &usernameCacheEntry{
+				key:       lowerName,
+				found:     false,
+				expiresAt: s.now().Add(s.negativeTTL),
+			}, nil
+		}
+	}
+
 	call := &usernameInflightCall{done: make(chan struct{})}
 	s.userInflight[lowerName] = call
 	s.userSFMu.Unlock()
 
 	go func() {
+		if s.fetchSem != nil {
+			defer func() { <-s.fetchSem }()
+		}
 		fetchCtx, cancel := context.WithTimeout(context.Background(), s.timeout*2)
 		defer cancel()
 
@@ -586,6 +607,20 @@ func (s *Service) resolveSingleflight(ctx context.Context, undashed string, rawB
 		}
 	}
 
+	if s.fetchSem != nil {
+		select {
+		case s.fetchSem <- struct{}{}:
+		default:
+			s.sfMu.Unlock()
+			return &cacheEntry{
+				key:       undashed,
+				face8x8:   fallbackFace8x8(rawBytes),
+				source:    SourceFallback,
+				expiresAt: s.now().Add(s.negativeTTL),
+			}, nil
+		}
+	}
+
 	call := &inflightCall{done: make(chan struct{})}
 	s.inflight[undashed] = call
 	s.sfMu.Unlock()
@@ -593,6 +628,9 @@ func (s *Service) resolveSingleflight(ctx context.Context, undashed string, rawB
 	// Run the outbound fetch on a detached bounded context so a single aborted
 	// caller does not cancel a shared singleflight lookup for other waiters.
 	go func() {
+		if s.fetchSem != nil {
+			defer func() { <-s.fetchSem }()
+		}
 		fetchCtx, cancel := context.WithTimeout(context.Background(), s.timeout*2)
 		defer cancel()
 

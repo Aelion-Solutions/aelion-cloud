@@ -47,15 +47,6 @@ func TestSuccessEnvelopes(t *testing.T) {
 		}, body["pagination"])
 	})
 
-	t.Run("SuccessStatus", func(t *testing.T) {
-		rec := httptest.NewRecorder()
-		SuccessStatus(rec, http.StatusAccepted, "queued")
-		assert.Equal(t, http.StatusAccepted, rec.Code)
-		body := decodeMap(t, rec)
-		assert.Equal(t, true, body["success"])
-		assert.Equal(t, "queued", body["data"])
-	})
-
 	t.Run("Created", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		Created(rec, map[string]any{"id": "123"})

@@ -119,7 +119,7 @@ interface CustomSourceFormState {
   scopeDraft?: PluginScopeDraft
 }
 
-export const PROVIDER_OPTIONS: ReadonlyArray<{
+const PROVIDER_OPTIONS: ReadonlyArray<{
   id: CustomPluginProvider
   label: string
   shortLabel: string

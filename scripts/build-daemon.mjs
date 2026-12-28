@@ -21,9 +21,15 @@ if (releasePubKey && !/^[A-Za-z0-9+/=_-]+$/.test(releasePubKey)) {
   console.error('Invalid AELION_RELEASE_PUBLIC_KEY format (expected base64)')
   process.exit(1)
 }
-const ldflagsArgs = releasePubKey
-  ? ['-ldflags', `-X github.com/Aelion-Solutions/aelion-cloud/pkg/updater.ReleasePublicKeyBase64=${releasePubKey}`]
-  : []
+const buildVersion = (process.env.BUILD_VERSION || process.env.AELION_BUILD_VERSION || '').trim()
+const ldflagsValues = ['-s', '-w']
+if (releasePubKey) {
+  ldflagsValues.push(`-X github.com/Aelion-Solutions/aelion-cloud/pkg/updater.ReleasePublicKeyBase64=${releasePubKey}`)
+}
+if (buildVersion) {
+  ldflagsValues.push(`-X github.com/Aelion-Solutions/aelion-cloud/daemon/internal/version.BuildVersion=${buildVersion}`)
+}
+const ldflagsArgs = ['-trimpath', '-ldflags', ldflagsValues.join(' ')]
 
 for (const { out, pkg } of targets) {
   const result = spawnSync('go', ['build', ...ldflagsArgs, '-o', out, pkg], {

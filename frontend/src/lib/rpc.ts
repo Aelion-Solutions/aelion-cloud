@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ConnectError, createClient, type Interceptor } from '@connectrpc/connect'
+import { Code, ConnectError, createClient, type Interceptor } from '@connectrpc/connect'
 import { createConnectTransport } from '@connectrpc/connect-web'
 import { create } from '@bufbuild/protobuf'
 import { timestampDate } from '@bufbuild/protobuf/wkt'
@@ -73,9 +73,16 @@ const transport = createConnectTransport({
 export const panelClient = createClient(PanelService, transport)
 
 export interface ConsoleMessage {
+  id?: string
   type: 'info' | 'error' | 'warn' | 'command' | 'system'
   content: string
   timestamp: string
+}
+
+let consoleMessageSeq = 0
+function nextConsoleMessageId(): string {
+  consoleMessageSeq += 1
+  return `console-${consoleMessageSeq}`
 }
 
 export interface PanelJobUpdate {
@@ -152,6 +159,7 @@ const CONSOLE_INFO_TOKEN = /\b(?:INFO|DEBUG|TRACE|FINE|FINER|FINEST)\b/i
 const CONSOLE_ERROR_DELIMITED = /\b(?:ERROR|FATAL|SEVERE)\b\s*[:\]/]/i
 const CONSOLE_WARN_DELIMITED = /\bWARN(?:ING)?\b\s*[:\]/]/i
 const CONSOLE_INFO_DELIMITED = /\b(?:INFO|DEBUG|TRACE)\b\s*[:\]/]/i
+const LEADING_INFO_DELIMITED = /^\s*(?:INFO|DEBUG|TRACE|FINE|FINER|FINEST)\b\s*[:/]/i
 
 function hasBracketedToken(text: string, tokenPattern: RegExp): boolean {
   let openIdx = text.indexOf('[')
@@ -166,8 +174,44 @@ function hasBracketedToken(text: string, tokenPattern: RegExp): boolean {
   return false
 }
 
+/**
+ * Extract the leading bracketed log header span (e.g. `[12:00:00 INFO]` or
+ * `[12:00:00] [Server thread/INFO]`) in strict O(n) linear time so message-body
+ * words like `Error:` or `Warning:` inside an `[INFO]` line cannot override the header level.
+ */
+function extractLeadingBracketHeader(plain: string): string {
+  let cursor = 0
+  const len = plain.length
+  while (cursor < len && (plain[cursor] === ' ' || plain[cursor] === '\t')) {
+    cursor += 1
+  }
+  const start = cursor
+  let end = start
+
+  while (cursor < len && plain[cursor] === '[') {
+    const closeIdx = plain.indexOf(']', cursor + 1)
+    if (closeIdx === -1) break
+    end = closeIdx + 1
+    cursor = end
+    while (cursor < len && (plain[cursor] === ' ' || plain[cursor] === '\t')) {
+      cursor += 1
+    }
+  }
+
+  return plain.slice(start, end)
+}
+
 export function inferConsoleLogLevel(content: string): 'error' | 'warn' | 'info' {
   const plain = stripAnsi(content)
+  const leadingHeader = extractLeadingBracketHeader(plain)
+  if (leadingHeader) {
+    if (hasBracketedToken(leadingHeader, CONSOLE_ERROR_TOKEN)) return 'error'
+    if (hasBracketedToken(leadingHeader, CONSOLE_WARN_TOKEN)) return 'warn'
+    if (hasBracketedToken(leadingHeader, CONSOLE_INFO_TOKEN)) return 'info'
+  }
+  if (LEADING_INFO_DELIMITED.test(plain)) {
+    return 'info'
+  }
   if (hasBracketedToken(plain, CONSOLE_ERROR_TOKEN) || CONSOLE_ERROR_DELIMITED.test(plain)) {
     return 'error'
   }
@@ -210,7 +254,15 @@ function isJavaStackTraceLine(plain: string): boolean {
 }
 
 function hasExplicitInfoHeader(plain: string): boolean {
-  return hasBracketedToken(plain, CONSOLE_INFO_TOKEN) || CONSOLE_INFO_DELIMITED.test(plain)
+  const leadingHeader = extractLeadingBracketHeader(plain)
+  if (leadingHeader && hasBracketedToken(leadingHeader, CONSOLE_INFO_TOKEN)) {
+    return true
+  }
+  return LEADING_INFO_DELIMITED.test(plain) || CONSOLE_INFO_DELIMITED.test(plain)
+}
+
+function isIndentedLine(plain: string): boolean {
+  return plain.length > 0 && (plain[0] === ' ' || plain[0] === '\t')
 }
 
 export interface ClassifiedConsoleLine<T extends ConsoleMessage = ConsoleMessage> {
@@ -222,6 +274,8 @@ export interface ClassifiedConsoleLine<T extends ConsoleMessage = ConsoleMessage
  * Statefully classifies console log lines so multi-line WARN paragraphs and
  * Java ERROR stack traces (lines without an explicit `[LEVEL]` prefix) inherit
  * their parent line's `warn`/`error` level instead of resetting to `info`.
+ * Blank lines clear continuation state, and `error` continuation only applies
+ * to indented or stack-trace lines so unrelated stdout never leaks red.
  *
  * Pass `keySelector` (e.g. `(m) => m.serverId`) for interleaved multi-server
  * streams so continuation state stays isolated per server.
@@ -244,22 +298,34 @@ export function classifyLogLines<T extends ConsoleMessage>(
       continuationByKey.set(key, msg.type)
     } else {
       const plain = stripAnsi(msg.content)
-      const explicit = inferConsoleLogLevel(plain)
-      if (explicit === 'error' || explicit === 'warn') {
-        effectiveLevel = explicit
-        continuationByKey.set(key, explicit)
-      } else if (hasExplicitInfoHeader(plain)) {
+      if (plain.trim() === '') {
         effectiveLevel = 'info'
         continuationByKey.delete(key)
       } else {
-        const active = continuationByKey.get(key)
-        if (active) {
-          effectiveLevel = active
-        } else if (isJavaStackTraceLine(plain)) {
-          effectiveLevel = 'error'
-          continuationByKey.set(key, 'error')
-        } else {
+        const explicit = inferConsoleLogLevel(plain)
+        if (explicit === 'error' || explicit === 'warn') {
+          effectiveLevel = explicit
+          continuationByKey.set(key, explicit)
+        } else if (hasExplicitInfoHeader(plain)) {
           effectiveLevel = 'info'
+          continuationByKey.delete(key)
+        } else {
+          const active = continuationByKey.get(key)
+          if (active === 'error') {
+            if (isJavaStackTraceLine(plain) || isIndentedLine(plain)) {
+              effectiveLevel = 'error'
+            } else {
+              effectiveLevel = 'info'
+              continuationByKey.delete(key)
+            }
+          } else if (active === 'warn') {
+            effectiveLevel = 'warn'
+          } else if (isJavaStackTraceLine(plain)) {
+            effectiveLevel = 'error'
+            continuationByKey.set(key, 'error')
+          } else {
+            effectiveLevel = 'info'
+          }
         }
       }
     }
@@ -281,6 +347,7 @@ function consoleLineMessageType(type: ConsoleLineType, content: string): Console
 
 function consoleLineToMessage(line: ConsoleLine): ConsoleMessage {
   return {
+    id: nextConsoleMessageId(),
     type: consoleLineMessageType(line.type, line.content),
     content: line.content,
     timestamp: line.timestamp ? timestampDate(line.timestamp).toISOString() : new Date().toISOString(),
@@ -535,6 +602,21 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
+async function shouldStopOnStreamAuthError(error: unknown, signal: AbortSignal): Promise<boolean> {
+  if (!(error instanceof ConnectError)) {
+    return false
+  }
+  if (error.code === Code.PermissionDenied) {
+    return true
+  }
+  if (error.code === Code.Unauthenticated) {
+    if (signal.aborted) return true
+    const refreshed = await useAuthStore.getState().refreshAccessToken()
+    return !refreshed
+  }
+  return false
+}
+
 export function usePanelSubscription(
   options: PanelSubscriptionOptions,
   callbacks: PanelSubscriptionCallbacks,
@@ -544,13 +626,13 @@ export function usePanelSubscription(
     callbacksRef.current = callbacks
   })
 
-  const accessToken = useAuthStore((state) => state.accessToken)
+  const hasToken = useAuthStore((state) => Boolean(state.accessToken))
   const serverIdsKey = (options.serverIds ?? []).join(',')
   const nodeIdsKey = (options.nodeIds ?? []).join(',')
 
   useEffect(() => {
     if (options.enabled === false) return
-    if (!accessToken) return
+    if (!hasToken) return
 
     const abortController = new AbortController()
     trackAbort(abortController)
@@ -582,6 +664,9 @@ export function usePanelSubscription(
           if (config.dev.debug) {
             console.error('Panel subscription error:', error)
           }
+          if (await shouldStopOnStreamAuthError(error, abortController.signal)) {
+            break
+          }
         }
 
         try {
@@ -600,7 +685,7 @@ export function usePanelSubscription(
       untrackAbort(abortController)
     }
   }, [
-    accessToken,
+    hasToken,
     options.enabled,
     options.includeJobs,
     options.includeAllJobs,
@@ -635,11 +720,15 @@ async function runReconnectingStream(params: {
       onStatusChange('reconnecting')
     } catch (error) {
       if (signal.aborted) break
-      onStatusChange('reconnecting')
       onError(error)
       if (config.dev.debug) {
         console.error(debugLabel, error)
       }
+      if (await shouldStopOnStreamAuthError(error, signal)) {
+        onStatusChange('disconnected')
+        break
+      }
+      onStatusChange('reconnecting')
     }
 
     try {
@@ -669,8 +758,8 @@ export function useConsoleStream(
     callbacksRef.current = callbacks
   })
 
-  const accessToken = useAuthStore((state) => state.accessToken)
-  const isActive = Boolean(enabled && serverId && accessToken)
+  const hasToken = useAuthStore((state) => Boolean(state.accessToken))
+  const isActive = Boolean(enabled && serverId && hasToken)
   const [status, setStatus] = useState<StreamConnectionStatus>('disconnected')
   const statusRef = useRef<StreamConnectionStatus>('disconnected')
   const [reconnectNonce, setReconnectNonce] = useState(0)
@@ -757,10 +846,11 @@ export function useConsoleStream(
     })
 
     return () => {
+      statusRef.current = 'disconnected'
       abortController.abort()
       untrackAbort(abortController)
     }
-  }, [serverId, isActive, accessToken, reconnectNonce, updateStatus])
+  }, [serverId, isActive, reconnectNonce, updateStatus])
 
   return {
     status: isActive ? status : 'disconnected',
@@ -786,8 +876,8 @@ export function useLogsSubscription(
     callbacksRef.current = typeof callbacks === 'function' ? { onLog: callbacks } : callbacks
   })
 
-  const accessToken = useAuthStore((state) => state.accessToken)
-  const isActive = Boolean(enabled && accessToken)
+  const hasToken = useAuthStore((state) => Boolean(state.accessToken))
+  const isActive = Boolean(enabled && hasToken)
   const [status, setStatus] = useState<StreamConnectionStatus>('disconnected')
   const statusRef = useRef<StreamConnectionStatus>('disconnected')
   const [reconnectNonce, setReconnectNonce] = useState(0)
@@ -858,10 +948,11 @@ export function useLogsSubscription(
     })
 
     return () => {
+      statusRef.current = 'disconnected'
       abortController.abort()
       untrackAbort(abortController)
     }
-  }, [isActive, accessToken, reconnectNonce, updateStatus])
+  }, [isActive, reconnectNonce, updateStatus])
 
   return {
     status: isActive ? status : 'disconnected',

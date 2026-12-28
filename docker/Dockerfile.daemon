@@ -12,7 +12,13 @@ RUN cd daemon && go mod download
 
 COPY daemon ./daemon
 
-RUN apk add --no-cache make && cd daemon && CGO_ENABLED=0 make build
+ARG VERSION=
+
+RUN apk add --no-cache make \
+  && cd daemon \
+  && BUILD_VER="" \
+  && if [ -n "$VERSION" ] && [ "$VERSION" != "latest" ]; then BUILD_VER="${VERSION#v}"; fi \
+  && CGO_ENABLED=0 make build BUILD_VERSION="$BUILD_VER"
 
 # Stage 2: Production image (Java 25 for Paper 26.x / Velocity 4.x and older servers)
 FROM eclipse-temurin:25-jre-alpine

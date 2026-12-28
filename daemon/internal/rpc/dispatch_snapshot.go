@@ -4,6 +4,7 @@ package rpc
 // Testable after extracting a SnapshotManager interface.
 
 import (
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/server"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/snapshot"
 	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 )
@@ -32,7 +33,12 @@ func handleListSnapshots(ev *services.ControlEvent_ListSnapshots, respond respon
 }
 
 func handleRestoreSnapshot(ev *services.ControlEvent_RestoreSnapshot, respond respondFn) {
-	err := snapshot.Default.RestoreSnapshot(ev.RestoreSnapshot.GetServerId(), ev.RestoreSnapshot.GetSnapshotId())
+	sid := ev.RestoreSnapshot.GetServerId()
+	if _, running := server.Default.GetServerStatus(sid); running {
+		respond(false, "cannot restore snapshot while server is running; stop the server first", nil)
+		return
+	}
+	err := snapshot.Default.RestoreSnapshot(sid, ev.RestoreSnapshot.GetSnapshotId())
 	if err != nil {
 		respond(false, err.Error(), nil)
 	} else {

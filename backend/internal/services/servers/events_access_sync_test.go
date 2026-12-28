@@ -597,7 +597,7 @@ func TestChangeVersionProxyModeAndProvisioner(t *testing.T) {
 		})
 		return nil
 	}, func() {})
-	if err := prov.StartProvision(ctx, "srv-paper", nil); err != nil {
-		t.Fatalf("StartProvision rollback: %v", err)
+	if err := prov.StartProvision(ctx, "srv-paper", nil); err == nil {
+		t.Fatalf("expected StartProvision to return error on daemon rejection")
 	}
 }

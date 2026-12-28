@@ -250,19 +250,15 @@ func TestAuthenticateFlows(t *testing.T) {
 				h.Timestamp = float64(old)
 				h.Challenge = fmt.Sprintf("node-1:%d:%s", old, entropy)
 			}, FailChallengeExpired},
-			{"node not found", func(_ *Headers, stub *authStubDB) { stub.node = nil }, FailNodeNotFound},
-			{"node db error", func(_ *Headers, stub *authStubDB) { stub.nodeErr = errors.New("boom") }, FailNodeNotFound},
-			{"not registered", func(_ *Headers, stub *authStubDB) { stub.security.IsRegistered = false }, FailNodeNotRegistered},
+			{"node not found normalized to unauthorized", func(_ *Headers, stub *authStubDB) { stub.node = nil }, FailUnauthorized},
+			{"node db error returns service unavailable", func(_ *Headers, stub *authStubDB) { stub.nodeErr = errors.New("boom") }, FailServiceUnavailable},
+			{"not registered normalized to unauthorized", func(_ *Headers, stub *authStubDB) { stub.security.IsRegistered = false }, FailUnauthorized},
 			{"node locked", func(_ *Headers, stub *authStubDB) { stub.security.LockedUntil = &futureLock }, FailNodeLocked},
 			{"key rotation overdue", func(_ *Headers, stub *authStubDB) { stub.security.KeyRotationDue = &pastDue }, FailKeyRotationOverdue},
-			{"invalid signature increments failures", func(h *Headers, stub *authStubDB) {
+			{"invalid signature normalized to unauthorized", func(h *Headers, stub *authStubDB) {
 				h.Signature = "aW52YWxpZA=="
-				stub.security.AuthFailures = 1
-			}, FailInvalidSignature},
-			{"invalid signature locks at threshold", func(h *Headers, stub *authStubDB) {
-				h.Signature = "aW52YWxpZA=="
-				stub.security.AuthFailures = 4
-			}, FailNodeLockedAfterFailures},
+				h.ClientIP = "203.0.113.5"
+			}, FailUnauthorized},
 		}
 
 		for _, tc := range cases {
@@ -271,7 +267,7 @@ func TestAuthenticateFlows(t *testing.T) {
 					node:     &db.Node{ID: "node-1", Name: "eu-west-1"},
 					security: &db.NodeSecurity{NodeID: "node-1", IsRegistered: true, PublicKey: &pubPEM, KeyRotationDue: &rotDue},
 				}
-				a, _, ev := newTestAuthEnv(t, stub)
+				a, _, _ := newTestAuthEnv(t, stub)
 				a.now = func() time.Time { return fixedNow }
 				h := makeHeaders()
 				tc.mutate(h, stub)
@@ -280,13 +276,47 @@ func TestAuthenticateFlows(t *testing.T) {
 				if f == nil || f.Code != tc.wantCode {
 					t.Fatalf("got fail=%+v, want %s", f, tc.wantCode)
 				}
-				if tc.wantCode == FailNodeLockedAfterFailures && (stub.lockedUntil == nil || ev.lockedCount != 1) {
-					t.Fatalf("expected lockout DB write and event, lockedUntil=%v lockedCount=%d", stub.lockedUntil, ev.lockedCount)
-				}
-				if tc.wantCode == FailInvalidSignature && stub.recordedFails != 2 {
-					t.Fatalf("expected recordedFails=2, got %d", stub.recordedFails)
+				if tc.wantCode == FailUnauthorized && (f.HTTPStatus != http.StatusUnauthorized || stub.lockedUntil != nil) {
+					t.Fatalf("expected uniform 401 without global DB lock, got status=%d lockedUntil=%v", f.HTTPStatus, stub.lockedUntil)
 				}
 			})
+		}
+	})
+
+	t.Run("remote IP failures cannot lock out legitimate daemon IP and RotateDaemonKeys works in grace window", func(t *testing.T) {
+		ctx := context.Background()
+		pastDue := fixedNow.Add(-24 * time.Hour)
+		stub := &authStubDB{
+			node:     &db.Node{ID: "node-1", Name: "eu-west-1"},
+			security: &db.NodeSecurity{NodeID: "node-1", IsRegistered: true, PublicKey: &pubPEM, KeyRotationDue: &pastDue},
+		}
+		a, _, _ := newTestAuthEnv(t, stub)
+		a.now = func() time.Time { return fixedNow }
+
+		// 10 bad signatures from attacker IP must NOT lock out legitimate daemon IP.
+		for i := 0; i < 10; i++ {
+			bad := makeHeaders()
+			bad.ClientIP = "203.0.113.9"
+			bad.Signature = "aW52YWxpZA=="
+			_, f := a.Authenticate(ctx, bad)
+			if f == nil || f.Code != FailUnauthorized || f.HTTPStatus != http.StatusUnauthorized {
+				t.Fatalf("attempt %d: got fail=%+v, want 401 UNAUTHORIZED", i, f)
+			}
+		}
+		if stub.lockedUntil != nil {
+			t.Fatalf("remote attacker must not set global node_security.locked_until")
+		}
+
+		// Legitimate daemon IP still rejected on normal Session when overdue,
+		// but accepted for RotateDaemonKeys during the 7-day grace window.
+		legit := makeHeaders()
+		legit.ClientIP = "198.51.100.10"
+		if _, f := a.Authenticate(ctx, legit); f == nil || f.Code != FailKeyRotationOverdue {
+			t.Fatalf("expected overdue rejection on normal auth, got %+v", f)
+		}
+		dctx, f := a.AuthenticateWithOptions(ctx, legit, AuthOptions{AllowOverdueKeyRotation: true})
+		if f != nil || dctx == nil || dctx.NodeID != "node-1" {
+			t.Fatalf("expected RotateDaemonKeys grace auth to succeed from legit IP, got dctx=%+v fail=%+v", dctx, f)
 		}
 	})
 
@@ -299,8 +329,8 @@ func TestAuthenticateFlows(t *testing.T) {
 		a.now = func() time.Time { return fixedNow }
 		mr.Close()
 		_, f := a.Authenticate(context.Background(), makeHeaders())
-		if f == nil || f.Code != FailChallengeReused {
-			t.Fatalf("expected fail-closed replay error on redis outage, got %+v", f)
+		if f == nil || f.Code != FailServiceUnavailable {
+			t.Fatalf("expected fail-closed service unavailable on redis outage, got %+v", f)
 		}
 	})
 
@@ -350,6 +380,7 @@ type fakeDaemonReq struct {
 
 func (f *fakeDaemonReq) Spec() connect.Spec  { return f.spec }
 func (f *fakeDaemonReq) Header() http.Header { return f.header }
+func (f *fakeDaemonReq) Peer() connect.Peer  { return connect.Peer{Addr: "127.0.0.1:12345"} }
 
 type fakeDaemonStream struct {
 	connect.StreamingHandlerConn
@@ -359,6 +390,7 @@ type fakeDaemonStream struct {
 
 func (f *fakeDaemonStream) Spec() connect.Spec         { return f.spec }
 func (f *fakeDaemonStream) RequestHeader() http.Header { return f.header }
+func (f *fakeDaemonStream) Peer() connect.Peer         { return connect.Peer{Addr: "127.0.0.1:12345"} }
 
 func TestHTTPMiddlewareAndInterceptor(t *testing.T) {
 	priv, pubPEM := generateTestRSA(t)

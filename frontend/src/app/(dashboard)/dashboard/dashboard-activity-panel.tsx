@@ -6,6 +6,7 @@ import { JobStatus, jobTypeToJSON, type JobData, type JobStats } from '@aelion/s
 import { InlineNotice, SkeletonBlock, StatusMark } from '@/ui'
 import { formatRelativeTime } from '@/lib/format-date'
 import { formatError } from '@/lib/format-error'
+import { useI18n } from '@/lib/i18n'
 import { formatAuditMessage, openAdminTab, type AuditLogRow } from './dashboard-helpers'
 
 export interface DashboardActivityPanelProps {
@@ -38,6 +39,7 @@ export function DashboardActivityPanel({
   recentFailedJobs,
   lastCompletedJob,
 }: DashboardActivityPanelProps) {
+  const { intlLocale, t } = useI18n()
   if (!canReadAudit && !canReadJobs) return null
 
   const runningCount =
@@ -50,19 +52,19 @@ export function DashboardActivityPanel({
     <div className="space-y-4">
       {canReadAudit ? (
         <section
-          aria-label="Recent activity"
+          aria-label={t('dashboard.activity.title')}
           className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-5"
         >
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="text-[1rem] font-medium leading-6 text-[var(--ae-text-primary)]">
-              Recent activity
+              {t('dashboard.activity.title')}
             </h2>
             <Link
               href="/admin"
               onClick={() => openAdminTab('logs')}
-              className="ae-row-action inline-flex items-center gap-1 px-2 py-1 text-[0.8125rem]"
+              className="ae-row-action inline-flex items-center gap-1 whitespace-nowrap px-2 py-1 text-[0.8125rem]"
             >
-              <span>View all</span>
+              <span>{t('common.viewAll')}</span>
               <ArrowRight size={14} strokeWidth={1.5} aria-hidden="true" />
             </Link>
           </div>
@@ -76,7 +78,7 @@ export function DashboardActivityPanel({
           ) : activityQuery.isError ? (
             <InlineNotice
               tone="fault"
-              title="Failed to load activity"
+              title={t('dashboard.activity.loadErrorTitle')}
               description={
                 activityQuery.error
                   ? formatError(activityQuery.error, 'Unable to load audit log')
@@ -84,7 +86,9 @@ export function DashboardActivityPanel({
               }
             />
           ) : !activityQuery.data?.length ? (
-            <p className="text-[0.8125rem] text-[var(--ae-text-muted)]">No recent audit events</p>
+            <p className="text-[0.8125rem] text-[var(--ae-text-muted)]">
+              {t('dashboard.activity.empty')}
+            </p>
           ) : (
             <ul className="divide-y divide-[var(--ae-border-subtle)]">
               {activityQuery.data.slice(0, 8).map((log) => (
@@ -96,7 +100,7 @@ export function DashboardActivityPanel({
                     {formatAuditMessage(log)}
                   </span>
                   <span className="shrink-0 text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
-                    {formatRelativeTime(log.createdAt ?? log.timestamp)}
+                    {formatRelativeTime(log.createdAt ?? log.timestamp, { locale: intlLocale })}
                   </span>
                 </li>
               ))}
@@ -107,19 +111,19 @@ export function DashboardActivityPanel({
 
       {canReadJobs ? (
         <section
-          aria-label="Jobs"
+          aria-label={t('dashboard.jobs.title')}
           className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)] p-5"
         >
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="text-[1rem] font-medium leading-6 text-[var(--ae-text-primary)]">
-              Jobs
+              {t('dashboard.jobs.title')}
             </h2>
             <Link
               href="/admin"
               onClick={() => openAdminTab('jobs')}
-              className="ae-row-action inline-flex items-center gap-1 px-2 py-1 text-[0.8125rem]"
+              className="ae-row-action inline-flex items-center gap-1 whitespace-nowrap px-2 py-1 text-[0.8125rem]"
             >
-              <span>Open</span>
+              <span>{t('common.open')}</span>
               <ArrowRight size={14} strokeWidth={1.5} aria-hidden="true" />
             </Link>
           </div>
@@ -129,7 +133,7 @@ export function DashboardActivityPanel({
           ) : jobsQuery.isError ? (
             <InlineNotice
               tone="fault"
-              title="Failed to load jobs"
+              title={t('dashboard.jobs.loadErrorTitle')}
               description={
                 jobsQuery.error ? formatError(jobsQuery.error, 'Unable to fetch job queue') : undefined
               }
@@ -139,26 +143,28 @@ export function DashboardActivityPanel({
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-[var(--ae-text-muted)]">
                 <span className="tabular-nums">
                   <span className="font-medium text-[var(--ae-text-primary)]">{runningCount}</span>{' '}
-                  running
+                  {t('dashboard.jobs.running')}
                 </span>
                 <span className="tabular-nums">
                   <span className="font-medium text-[var(--ae-text-primary)]">{queuedCount}</span>{' '}
-                  queued
+                  {t('dashboard.jobs.queued')}
                 </span>
                 {failedCount > 0 ? (
                   <span className="tabular-nums text-[var(--ae-status-fault)]">
-                    {failedCount} failed
+                    {t('dashboard.jobs.failed', { count: failedCount })}
                   </span>
                 ) : null}
               </div>
 
               {activeJobs.length === 0 && recentFailedJobs.length === 0 ? (
                 <p className="text-[0.8125rem] text-[var(--ae-text-muted)]">
-                  No active jobs
+                  {t('dashboard.jobs.empty')}
                   {lastCompletedJob ? (
                     <>
-                      {' · Last completed '}
-                      {formatRelativeTime(lastCompletedJob.completedAt || lastCompletedJob.createdAt)}
+                      {t('dashboard.jobs.lastCompleted')}
+                      {formatRelativeTime(lastCompletedJob.completedAt || lastCompletedJob.createdAt, {
+                        locale: intlLocale,
+                      })}
                       {` (${jobTypeToJSON(lastCompletedJob.type)})`}
                     </>
                   ) : null}
@@ -198,11 +204,11 @@ export function DashboardActivityPanel({
                     >
                       <StatusMark
                         tone="fault"
-                        label={`${jobTypeToJSON(job.type)} failed`}
+                        label={t('dashboard.jobs.jobFailed', { type: jobTypeToJSON(job.type) })}
                         className="min-w-0 truncate"
                       />
                       <span className="shrink-0 text-[0.75rem] tabular-nums text-[var(--ae-text-muted)]">
-                        {formatRelativeTime(job.completedAt || job.createdAt)}
+                        {formatRelativeTime(job.completedAt || job.createdAt, { locale: intlLocale })}
                       </span>
                     </li>
                   ))}

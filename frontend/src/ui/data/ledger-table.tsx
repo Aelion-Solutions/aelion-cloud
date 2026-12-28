@@ -40,6 +40,12 @@ const DEGRADED_TEXT_CLASS: Partial<Record<LedgerRowStatus, string>> = {
   warn: 'text-[var(--ae-status-warn)]',
 }
 
+function isInteractiveRowChild(target: EventTarget | null, row: HTMLElement): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const interactive = target.closest('a, button, input, select, textarea, [role="button"], [role="menuitem"]')
+  return Boolean(interactive && interactive !== row)
+}
+
 /**
  * Operational ledger table:
  * - Sentence-case column headers
@@ -115,10 +121,30 @@ export function LedgerTable<T>({
                 <tr
                   key={key}
                   data-active={isSelected ? 'true' : undefined}
-                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  tabIndex={onRowClick ? 0 : undefined}
+                  onClick={
+                    onRowClick
+                      ? (event) => {
+                          if (isInteractiveRowChild(event.target, event.currentTarget)) return
+                          onRowClick(row)
+                        }
+                      : undefined
+                  }
+                  onKeyDown={
+                    onRowClick
+                      ? (event) => {
+                          if (event.key !== 'Enter' && event.key !== ' ') return
+                          if (isInteractiveRowChild(event.target, event.currentTarget)) return
+                          event.preventDefault()
+                          onRowClick(row)
+                        }
+                      : undefined
+                  }
                   className={cn(
                     'ae-status-row transition-[background-color] duration-[var(--ae-duration-fast)] ease-[var(--ae-ease)]',
-                    onRowClick ? 'cursor-pointer' : undefined,
+                    onRowClick
+                      ? 'cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--ae-accent)]'
+                      : undefined,
                     isSelected
                       ? 'bg-[var(--ae-bg-elevated)]'
                       : 'hover:bg-[var(--ae-bg-hover)]',

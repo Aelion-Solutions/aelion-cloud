@@ -166,3 +166,28 @@ export function filterFileTree(
 
   return { nodes: filterNodes(nodes), expandedPaths }
 }
+
+function trimSlashes(value: string): string {
+  let start = 0
+  let end = value.length
+  while (start < end && value.charCodeAt(start) === 47) start++
+  while (end > start && value.charCodeAt(end - 1) === 47) end--
+  return value.slice(start, end)
+}
+
+/**
+ * Returns true if `filePath` equals any path in `deletedPaths` or lives inside
+ * any deleted directory in `deletedPaths`.
+ */
+export function isPathAffectedByDeletion(filePath: string, deletedPaths: string[]): boolean {
+  const normalizedTarget = trimSlashes(filePath)
+  if (!normalizedTarget) return false
+  return deletedPaths.some((rawDeleted) => {
+    const normalizedDeleted = trimSlashes(rawDeleted)
+    if (!normalizedDeleted) return false
+    return (
+      normalizedTarget === normalizedDeleted ||
+      normalizedTarget.startsWith(`${normalizedDeleted}/`)
+    )
+  })
+}
