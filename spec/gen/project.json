@@ -1,5 +1,5 @@
 {
-  "version": "0.8.0-nightly.1",
+  "version": "0.8.0-nightly.2",
   "versionLabel": "Alpha",
   "supportedDaemonVersions": {
     "min": "0.5.0",
