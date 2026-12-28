@@ -2,6 +2,8 @@ package users
 
 import (
 	"context"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -82,7 +84,11 @@ func TestSessionsSecurityInactiveRememberMeAndRevocation(t *testing.T) {
 		},
 	}
 
+	var insertedToken atomic.Value
 	pool := startW3UserFakePgPool(t, func(sql string) w3UserPgResult {
+		if strings.Contains(sql, "CreateRefreshToken") {
+			insertedToken.Store(sql)
+		}
 		switch {
 		case sql != "" && len(sql) > 0:
 			return w3UserStructToPgResult(db.RefreshToken{
@@ -161,6 +167,8 @@ func TestSessionsSecurityInactiveRememberMeAndRevocation(t *testing.T) {
 			t.Helper()
 			res, svcErr := svc.RefreshAccessToken(ctx, raw)
 			require.Nil(t, svcErr)
+			stored := res.RefreshTokenExpiry.Truncate(time.Microsecond).Format("2006-01-02 15:04:05.999999")
+			assert.Contains(t, insertedToken.Load(), stored, "the new token row must carry the returned end")
 			return res.RefreshTokenExpiry
 		}
 		// login creates a session and moves its end to one minute from now.

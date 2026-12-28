@@ -274,8 +274,8 @@ export const useAuthStore = create<AuthState>()(
             // Refresh failed - token might be revoked
             console.log('Token refresh failed:', response.status)
 
-            if (response.status === 401) {
-              // Token is invalid, log out
+            if (response.status === 401 || response.status === 400) {
+              // Token is invalid, or the cookie is gone (400), log out
               void get().logout()
             }
 
