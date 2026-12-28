@@ -930,12 +930,12 @@ __metadata:
   linkType: hard
 
 "@connectrpc/connect-web@npm:^2.1.1":
-  version: 2.1.2
-  resolution: "@connectrpc/connect-web@npm:2.1.2"
+  version: 2.4.2
+  resolution: "@connectrpc/connect-web@npm:2.4.2"
   peerDependencies:
     "@bufbuild/protobuf": ^2.7.0
-    "@connectrpc/connect": 2.1.2
-  checksum: 10c0/304667186990d79e61ace8af03a39c5474e6ecb21282eeaa9e216a0e214524003891005ff3cfbda33230c21b779cfece530bf8cfdd48550b7861621513d18e0e
+    "@connectrpc/connect": 2.4.2
+  checksum: 10c0/f601b2dec8e77d5d896ae1c1f7c464eed1e989f5d9d8da24909dcc6b62115a75d50774d86efd68a0358e4dcb8487fac317c67a745015b6a9fb7f5d34d31198b7
   languageName: node
   linkType: hard
 
