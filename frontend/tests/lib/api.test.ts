@@ -330,6 +330,7 @@ describe('lib/api', () => {
     const logoutSpy = vi.fn().mockResolvedValue(undefined)
 
     beforeEach(() => {
+      vi.spyOn(Math, 'random').mockReturnValue(0)
       Object.defineProperty(window, 'location', {
         configurable: true,
         writable: true,
@@ -378,6 +379,29 @@ describe('lib/api', () => {
       expect(logoutSpy).not.toHaveBeenCalled()
       expect(useAuthStore.getState().isAuthenticated).toBe(true)
       expect(window.location.href).toBe('http://localhost/servers')
+    })
+
+    it('keeps the user logged in when validation shares the given-up refresh', async () => {
+      useAuthStore.setState({ logout: logoutSpy, accessTokenExpiresAt: Date.now() - 1_000 })
+      acceptOnlyFreshToken()
+      vi.useFakeTimers()
+      let refreshCalls = 0
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+        if (String(url).includes('/api/auth/me')) return new Response(null, { status: 401 })
+        refreshCalls += 1
+        return new Response(null, { status: 429, headers: { 'Retry-After': '10' } })
+      })
+
+      const results = Promise.allSettled([
+        useAuthStore.getState().validateSession(),
+        api.get('/api/servers'),
+      ])
+      await vi.advanceTimersByTimeAsync(60_000)
+      await results
+
+      expect(refreshCalls).toBe(3)
+      expect(logoutSpy).not.toHaveBeenCalled()
+      expect(useAuthStore.getState().isAuthenticated).toBe(true)
     })
 
     it('replays reads after the wait but not writes', async () => {

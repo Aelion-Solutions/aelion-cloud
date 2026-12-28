@@ -19,7 +19,7 @@ import {
   type PanelEvent,
   type PanelSubscribeRequest,
 } from '@aelion/shared'
-import { ConnectError } from '@connectrpc/connect'
+import { Code, ConnectError } from '@connectrpc/connect'
 
 const {
   mockSubscribe,
@@ -32,7 +32,11 @@ const {
   mockOpenConsole: vi.fn(),
   mockSubscribeLogs: vi.fn(),
   mockSendConsoleCommand: vi.fn(),
-  authState: { accessToken: 'test-token' as string | null },
+  authState: {
+    accessToken: 'test-token' as string | null,
+    refreshDeferred: false,
+    refreshAccessToken: vi.fn<() => Promise<boolean>>(),
+  },
 }))
 
 vi.mock('@connectrpc/connect-web', () => ({
@@ -201,6 +205,25 @@ describe('usePanelSubscription', () => {
     await waitFor(() => {
       expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'subscribe failed' }))
     })
+  })
+
+  it.each([
+    { refreshDeferred: true, reconnects: true },
+    { refreshDeferred: false, reconnects: false },
+  ])('after a failed refresh, reconnects only if it was rate limited: $reconnects', async ({ refreshDeferred, reconnects }) => {
+    vi.useFakeTimers()
+    authState.refreshDeferred = refreshDeferred
+    authState.refreshAccessToken.mockResolvedValue(false)
+    mockSubscribe.mockImplementation(() => {
+      throw new ConnectError('expired', Code.Unauthenticated)
+    })
+
+    const { unmount } = renderHook(() => usePanelSubscription({}, {}))
+    await vi.advanceTimersByTimeAsync(600)
+
+    expect(mockSubscribe).toHaveBeenCalledTimes(reconnects ? 2 : 1)
+    unmount()
+    vi.useRealTimers()
   })
 })
 

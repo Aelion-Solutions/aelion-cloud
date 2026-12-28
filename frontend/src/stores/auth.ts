@@ -85,11 +85,20 @@ const TOKEN_REFRESH_MARGIN_MS = 60 * 1000
 
 const MAX_REFRESH_ATTEMPTS = 3
 const MAX_REFRESH_WAIT_SECONDS = 60
+const REFRESH_RETRY_JITTER_MS = 3_000
 
 // The rate limiter answers before the panel looks at the session, with a 429, or
 // a 503 with Retry-After when Redis is down. Neither means the session is invalid.
 function isRateLimited(status: number | undefined, headers: unknown): boolean {
   return status === 429 || (status === 503 && hasRetryAfter(headers))
+}
+
+// Refresh tokens are single use, and the panel revokes the session when one is
+// sent twice. Tabs share the cookie, so only one of them may refresh at a time.
+// Web Locks need HTTPS or localhost; elsewhere the retry jitter has to do.
+async function withRefreshLock(request: () => Promise<Response>): Promise<Response> {
+  if (typeof navigator === 'undefined' || !navigator.locks) return request()
+  return await navigator.locks.request('aelion-auth-refresh', request)
 }
 
 type RefreshOutcome =
@@ -226,6 +235,7 @@ export const useAuthStore = create<AuthState>()(
         // Don't refresh if refresh token has expired (based on stored expiry time)
         if (refreshTokenExpiresAt && Date.now() > refreshTokenExpiresAt) {
           console.log('Refresh token expired, logging out')
+          set({ refreshDeferred: false })
           void get().logout()
           return false
         }
@@ -234,14 +244,14 @@ export const useAuthStore = create<AuthState>()(
           try {
             const csrfToken = await getCsrfToken()
             // Refresh token is in httpOnly cookie, sent automatically with credentials: 'include'
-            const response = await fetch(buildApiUrl('/api/auth/refresh'), {
+            const response = await withRefreshLock(() => fetch(buildApiUrl('/api/auth/refresh'), {
               method: 'POST',
               headers: mergeDebugHeaders({
                 'Content-Type': 'application/json',
                 'X-CSRF-Token': csrfToken,
               }, 'auth-store-refresh'),
               credentials: 'include', // Include httpOnly cookie
-            })
+            }))
 
             if (response.ok) {
               const data = await parseAuthResponse<{ accessToken: string; expiresAt?: string }>(response)
@@ -290,6 +300,8 @@ export const useAuthStore = create<AuthState>()(
           for (let attempt = 1; ; attempt++) {
             const outcome = await attemptRefresh()
             if (outcome.kind !== 'deferred') {
+              // Cleared only here: callers of the previous refresh may still read it
+              set({ refreshDeferred: false })
               return outcome.kind === 'refreshed'
             }
             if (attempt === MAX_REFRESH_ATTEMPTS) {
@@ -304,7 +316,8 @@ export const useAuthStore = create<AuthState>()(
                 { id: 'auth-refresh-deferred' },
               )
             }
-            await new Promise((resolve) => setTimeout(resolve, outcome.retryAfterSeconds * 1000))
+            const waitMs = outcome.retryAfterSeconds * 1000 + Math.random() * REFRESH_RETRY_JITTER_MS
+            await new Promise((resolve) => setTimeout(resolve, waitMs))
 
             // Logged out while waiting. Not a verdict on the session either, so
             // callers must not report it as expired.
@@ -317,7 +330,7 @@ export const useAuthStore = create<AuthState>()(
           }
         })()
 
-        set({ isRefreshing: true, refreshDeferred: false, _refreshPromise: promise })
+        set({ isRefreshing: true, _refreshPromise: promise })
         try {
           return await promise
         } finally {
@@ -435,7 +448,8 @@ export const useAuthStore = create<AuthState>()(
           const refreshDeferred = response?.status === 401 && get().refreshDeferred
           if (isRateLimited(response?.status, response?.headers) || refreshDeferred) {
             set({ isValidating: false })
-            get().startTokenRefreshTimer()
+            // A deferred refresh has used up its attempts; the next 401 starts a new one
+            if (!refreshDeferred) get().startTokenRefreshTimer()
             return false
           }
 

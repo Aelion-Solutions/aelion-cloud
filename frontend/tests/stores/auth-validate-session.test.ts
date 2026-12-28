@@ -108,6 +108,7 @@ describe('auth store validateSession', () => {
 
     beforeEach(() => {
       vi.useFakeTimers()
+      vi.spyOn(Math, 'random').mockReturnValue(0)
       vi.spyOn(console, 'log').mockImplementation(() => {})
       refreshResponses = []
       refreshCalls = 0
@@ -183,6 +184,16 @@ describe('auth store validateSession', () => {
       expect(await refresh).toBe(false)
       expect(refreshCalls).toBe(1)
       expect(useAuthStore.getState().accessToken).toBeNull()
+    })
+
+    it('sends the refresh under a lock shared by all tabs', async () => {
+      const request = vi.fn((_name: string, run: () => Promise<Response>) => run())
+      vi.stubGlobal('navigator', { locks: { request } })
+      refreshResponses = [refreshed]
+      const useAuthStore = await primeAuthenticatedState()
+
+      expect(await useAuthStore.getState().refreshAccessToken()).toBe(true)
+      expect(request).toHaveBeenCalledWith('aelion-auth-refresh', expect.any(Function))
     })
 
     it('waits when fetching the CSRF token is rate limited', async () => {
