@@ -29,6 +29,9 @@ const (
 	HeartbeatInterval   = 30 * time.Second
 	HeartbeatTimeout    = 2 * HeartbeatInterval
 	MaxMissedHeartbeats = 3
+	// ReconnectGrace is how long a node may be gone (after a disconnect or a
+	// panel start) before its servers are treated as lost.
+	ReconnectGrace = HeartbeatInterval * MaxMissedHeartbeats
 )
 
 // Connection mirrors the TS NodeConnection record.
@@ -70,6 +73,10 @@ type Manager struct {
 	mu          sync.Mutex
 	connections map[string]*Connection
 	loopWG      sync.WaitGroup
+	// startedAt and disconnectedAt feed InReconnectGrace.
+	startedAt      time.Time
+	disconnectedAt map[string]time.Time
+	now            func() time.Time
 
 	registry sessionregistry.Registry
 	q        *db.Queries
@@ -89,6 +96,9 @@ func NewManager(registry sessionregistry.Registry, q *db.Queries, ev events.Even
 	}
 	return &Manager{
 		connections:    make(map[string]*Connection),
+		startedAt:      time.Now(),
+		disconnectedAt: make(map[string]time.Time),
+		now:            time.Now,
 		registry:       registry,
 		q:              q,
 		events:         ev,
@@ -239,12 +249,17 @@ func (m *Manager) UnregisterNode(nodeID string, generation *uint64) bool {
 	}
 
 	m.mu.Lock()
-	_, tracked := m.connections[nodeID]
+	conn, tracked := m.connections[nodeID]
 	if !tracked && !removedSession {
 		m.mu.Unlock()
 		return false
 	}
 	delete(m.connections, nodeID)
+	// Only a session that sent a heartbeat restarts the grace, so a node that
+	// keeps connecting and dying cannot extend it forever.
+	if conn != nil && conn.HeartbeatCount > 0 {
+		m.disconnectedAt[nodeID] = m.now()
+	}
 	m.mu.Unlock()
 
 	m.log.Info(fmt.Sprintf("Node %s disconnected", nodeID), "source", "node", "nodeId", nodeID)
@@ -339,9 +354,36 @@ func (m *Manager) IsNodeConnected(nodeID string) bool {
 	return m.registry.IsConnected(nodeID)
 }
 
+// SetStartedAt overrides the start of the startup reconnect grace (primarily for tests).
+func (m *Manager) SetStartedAt(t time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.startedAt = t
+}
+
+// InReconnectGrace reports whether nodeID is connected or may still come back:
+// it disconnected, or the panel started, less than ReconnectGrace ago. Sessions
+// live in memory, so right after a panel start every node looks offline.
+func (m *Manager) InReconnectGrace(nodeID string) bool {
+	if nodeID == "" {
+		return false
+	}
+	connected := m.registry.IsConnected(nodeID)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if connected || m.connections[nodeID] != nil {
+		return true
+	}
+	goneSince := m.startedAt
+	if at, ok := m.disconnectedAt[nodeID]; ok {
+		goneSince = at
+	}
+	return m.now().Sub(goneSince) < ReconnectGrace
+}
+
 // clusterHeartbeatLivenessWindow matches the disconnect grace window so a node
 // connected to a peer panel replica in multi-panel HA is recognized as online.
-const clusterHeartbeatLivenessWindow = HeartbeatInterval * MaxMissedHeartbeats
+const clusterHeartbeatLivenessWindow = ReconnectGrace
 
 // ClusterConnectedNodeIDs returns the union of locally connected nodes and
 // nodes with a recent heartbeat persisted in Postgres (including nodes

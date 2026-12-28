@@ -609,6 +609,9 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 	}
 	a.recoverStuckTransitionalMembers(ctx, group.ID, autoscale, runtimeMap, now)
 	healthy := a.filterHealthyWithReadiness(ctx, autoscale, runtimeMap)
+	reachableCount := countOnConnectedNodes(healthy, runtimeMap)
+	awaitingNode := a.svc.membersAwaitingNode(autoscale, runtimeMap)
+	healthy = append(healthy, awaitingNode...)
 	healthyCount := len(healthy)
 	if hasLiveRunningMember(healthy, runtimeMap) {
 		a.mu.Lock()
@@ -638,6 +641,11 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 	a.lastEvaluatedAt[group.ID] = now
 	a.mu.Unlock()
 
+	// Drains and rollouts delete members of offline nodes right away, so let
+	// the node come back first.
+	if len(awaitingNode) > 0 && (capacityDrainActive || gradualRollout) {
+		return
+	}
 	if capacityDrainActive && capacityDrain != nil {
 		a.handleCapacityDrain(ctx, group, *capacityDrain, groupServers, runtimeMap)
 		return
@@ -692,7 +700,8 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 	if desired > healthyCount {
 		created, recordedSpecificError = a.scaleUpGroup(ctx, group, scaling, nodeSel, autoscale, runtimeMap, healthyCount, desired, belowMin)
 	} else {
-		a.scaleDownGroup(ctx, group, scaling, autoscale, runtimeMap, healthyCount, desired)
+		// Never stop a reachable member in favor of one whose node may not return.
+		a.scaleDownGroup(ctx, group, scaling, autoscale, runtimeMap, reachableCount, desired)
 	}
 	if !recordedSpecificError {
 		a.setGroupCapacityStatus(ctx, group.ID, scaling, healthyCount+created, len(autoscale))
@@ -725,6 +734,16 @@ func (a *AutoScaler) filterHealthyWithReadiness(ctx context.Context, rows []db.L
 		out = append(out, s)
 	}
 	return out
+}
+
+func countOnConnectedNodes(rows []db.ListGroupServersForScalerRow, m livestatus.RuntimeMap) int {
+	count := 0
+	for _, s := range rows {
+		if m.RuntimeFor(s.NodeID).NodeConnected {
+			count++
+		}
+	}
+	return count
 }
 
 func hasLiveRunningMember(rows []db.ListGroupServersForScalerRow, m livestatus.RuntimeMap) bool {
@@ -1059,7 +1078,7 @@ func (a *AutoScaler) runCapacityDegradationCheckWithMembers(
 	runtimeMap livestatus.RuntimeMap,
 	reclaimFailed int,
 ) {
-	healthyCount := len(filterHealthy(autoscale, runtimeMap))
+	healthyCount := len(filterHealthy(autoscale, runtimeMap)) + len(a.svc.membersAwaitingNode(autoscale, runtimeMap))
 	staleRemaining := countReclaimableStaleMembers(autoscale, runtimeMap)
 	decision := decideCapacityDegradation(capacityDegradationInput{
 		ScalingEnabled: scaling.Enabled,

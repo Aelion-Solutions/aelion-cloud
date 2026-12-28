@@ -203,6 +203,14 @@ export default function AutoScalingPage() {
                 .
               </p>
             </div>
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <h3 className="mb-1.5 font-medium text-[var(--ae-text-primary)]">Offline nodes</h3>
+              <p className="text-sm text-[var(--ae-text-secondary)]">
+                When a node loses its connection or the panel restarts, its instances keep counting for
+                90 seconds, because they usually keep running. If the node is still offline after that, the
+                autoscaler replaces them on another node.
+              </p>
+            </div>
           </div>
         </DocsCardContent>
       </DocsCard>
