@@ -211,7 +211,7 @@ func packageScopeKey(id PackageID) string { return "plugins." + string(id) + ".s
 // an optional override from system setting "plugins.<id>.scope".
 func (s *Service) GetPackageScope(ctx context.Context, id PackageID) PluginScope {
 	def := DefaultPackageScope(id)
-	if s.settings == nil {
+	if pkg := GetPackage(string(id)); s.settings == nil || (pkg != nil && pkg.ModuleOnly) {
 		return def
 	}
 	raw := s.settings.Get(ctx, packageScopeKey(id))

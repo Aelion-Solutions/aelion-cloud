@@ -311,6 +311,9 @@ func (s *Service) latestModuleVersion(ctx context.Context, id string) (string, *
 		if svcErr != nil {
 			return "", svcErr
 		}
+		if svcErr := releaseHasPackage(rel, pkg); svcErr != nil {
+			return "", svcErr
+		}
 		tag = rel.TagName
 	} else {
 		src := s.GetCustomSource(ctx, id)
@@ -328,6 +331,17 @@ func (s *Service) latestModuleVersion(ctx context.Context, id string) (string, *
 		return "", common.Err(err.Error(), "PLUGIN_RESOLVE_ERROR")
 	}
 	return version, nil
+}
+
+// releaseHasPackage checks for a JAR of the package. Several packages share one
+// repository, and its older releases don't have all of them.
+func releaseHasPackage(rel ghRelease, pkg *Package) *common.ServiceError {
+	for _, prefix := range pkg.AssetPrefixes {
+		if pickAssetByPrefix(rel, prefix) != nil {
+			return nil
+		}
+	}
+	return common.Err(fmt.Sprintf("Release %s has no JAR for %s", rel.TagName, pkg.DisplayName), "AERO_ASSET_MISSING")
 }
 
 // storeModuleVersion needs moduleVersionMu.
@@ -408,8 +422,11 @@ func (s *Service) moduleVersionExists(ctx context.Context, pkg *Package, src *Cu
 		if err != nil {
 			return common.Err(err.Error(), "PLUGIN_RESOLVE_ERROR")
 		}
-		_, svcErr := s.fetchRelease(ctx, repo, version)
-		return svcErr
+		rel, svcErr := s.fetchRelease(ctx, repo, version)
+		if svcErr != nil {
+			return svcErr
+		}
+		return releaseHasPackage(rel, pkg)
 	}
 	if cached, _, _ := s.listCachedVersions(PackageID("custom-" + src.ID)); containsExact(cached, version) {
 		return nil

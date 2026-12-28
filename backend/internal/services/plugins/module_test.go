@@ -190,7 +190,7 @@ func newModuleEnv(t *testing.T) *moduleEnv {
 	env.svc = NewService(q, mgr, settings.NewService(&store.Store{Queries: q}, &config.Config{}), "", env.dir)
 	env.svc.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(r.URL.Path, "/releases/latest") {
-			return newHTTPResp(http.StatusOK, `{"tag_name":"v1.0.0","assets":[{"name":"x"}]}`, nil), nil
+			return newHTTPResp(http.StatusOK, `{"tag_name":"v1.0.0","assets":[{"name":"aelion-signs-paper-1.0.0.jar"}]}`, nil), nil
 		}
 		return newHTTPResp(http.StatusServiceUnavailable, "offline", nil), nil
 	})}
@@ -206,6 +206,16 @@ func (e *moduleEnv) server(id string, row db.GetServerModuleSourcesRow) {
 // signs puts a Signs release in the panel cache and returns the hash of its JAR.
 func (e *moduleEnv) signs(t *testing.T, version string, files map[string]string) string {
 	t.Helper()
+	sum := e.release(t, "signs", "aelion-signs-paper-", version, files)
+	if err := os.WriteFile(filepath.Join(e.dir, "aero-plugins", "signs", version, "signs-compat.yml"), []byte(signsCompat), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return sum
+}
+
+// release puts a JAR in the panel cache and returns its hash.
+func (e *moduleEnv) release(t *testing.T, id, prefix, version string, files map[string]string) string {
+	t.Helper()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	for name, content := range files {
@@ -218,14 +228,11 @@ func (e *moduleEnv) signs(t *testing.T, version string, files map[string]string)
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(e.dir, "aero-plugins", "signs", version)
+	dir := filepath.Join(e.dir, "aero-plugins", id, version)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "aelion-signs-paper-"+version+".jar"), buf.Bytes(), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "signs-compat.yml"), []byte(signsCompat), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, prefix+version+".jar"), buf.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(buf.Bytes())
@@ -675,6 +682,93 @@ func TestDirectInstallRespectsModuleList(t *testing.T) {
 	}
 	if len(env.node.writes) != 0 {
 		t.Fatalf("writes = %v", env.node.writes)
+	}
+}
+
+func TestPartyIsOnlyDeliveredAsModule(t *testing.T) {
+	ctx := context.Background()
+	env := newModuleEnv(t)
+	sum := env.release(t, "party", "aelion-party-", "1.0.0", map[string]string{
+		"aero-module.json": `{"id":"party","version":"1.0.0","moduleApi":1,"minAero":"0.7.0","main":{"velocity":"x.Party"}}`,
+	})
+	velocity := func(id string, row db.GetServerModuleSourcesRow) {
+		env.server(id, row)
+		src, srv := env.db.sources[id], env.db.servers[id]
+		src.Software, src.Version = db.ServerSoftwareVELOCITY, "4.4.1"
+		srv.Software, srv.Version = src.Software, src.Version
+		env.db.sources[id], env.db.servers[id] = src, srv
+	}
+
+	velocity("listed", db.GetServerModuleSourcesRow{Modules: []byte(`[{"id":"party","version":"1.0.0"}]`)})
+	if err := env.svc.SyncBeforeStart(ctx, "listed"); err != nil {
+		t.Fatal(err)
+	}
+	files := env.node.lastSet(t).GetFiles()
+	if len(files) != 1 || files[0].GetTarget() != "module" || files[0].GetFile() != "aelion-party-1.0.0.jar" || files[0].GetSha256() != sum {
+		t.Fatalf("files = %v", files)
+	}
+
+	env.server("paper", db.GetServerModuleSourcesRow{Modules: []byte(`[{"id":"party","version":"1.0.0"}]`)})
+	if err := env.svc.SyncBeforeStart(ctx, "paper"); err != nil {
+		t.Fatal(err)
+	}
+	if m := env.state(t, "paper").Modules[0]; m.Target != "" || !strings.Contains(m.Reason, "PAPER") {
+		t.Fatalf("module = %+v", m)
+	}
+
+	// Even a scope that covers everything must not put the JAR into plugins/.
+	velocity("unlisted", db.GetServerModuleSourcesRow{})
+	if _, svcErr := env.svc.SetPackageScope(ctx, PackageParty, PluginScope{Mode: ScopeModeGlobal}, ""); svcErr == nil {
+		t.Fatal("a scope must be refused")
+	}
+	env.db.settings["plugins.party.scope"] = db.SystemSetting{Value: `{"mode":"global"}`, Type: "string"}
+	_ = env.svc.InstallAllOnDaemon(ctx, "unlisted")
+	if _, _, _, svcErr := env.svc.InstallJarOnDaemon(ctx, "unlisted", PackageParty); svcErr != errModuleOnly {
+		t.Fatalf("err = %v", svcErr)
+	}
+	for _, path := range env.node.writes {
+		if strings.Contains(path, "party") {
+			t.Fatalf("wrote %s", path)
+		}
+	}
+}
+
+func TestVersionWithoutJarIsNotApproved(t *testing.T) {
+	ctx := context.Background()
+	env := newModuleEnv(t)
+	// The newest release only has Signs.
+	if v, svcErr := env.svc.moduleVersion(ctx, "party"); svcErr == nil {
+		t.Fatalf("approved %q", v)
+	}
+	if _, svcErr := env.svc.ApproveModuleVersion(ctx, "party", "1.0.0", ""); svcErr == nil {
+		t.Fatal("want an error")
+	}
+	if v := env.svc.approvedModuleVersions(ctx)["party"]; v != "" {
+		t.Fatalf("approved = %q", v)
+	}
+	if rec := env.svc.checkBuiltinPackageUpdate(ctx, catalog[PackageParty], "", false); rec.UpdateAvailable || rec.LatestRemoteVersion != "1.0.0" {
+		t.Fatalf("an unused module has no update: %+v", rec)
+	}
+
+	env.svc.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return newHTTPResp(http.StatusOK, `{"tag_name":"v1.1.0","assets":[{"name":"aelion-party-1.1.0.jar"}]}`, nil), nil
+	})}
+	env.svc.invalidateReleaseCachePrefix("gh:")
+	if v, svcErr := env.svc.moduleVersion(ctx, "party"); svcErr != nil || v != "1.1.0" {
+		t.Fatalf("version = %q, err = %v", v, svcErr)
+	}
+}
+
+func TestModuleOnlyJarNeverBecomesPlugin(t *testing.T) {
+	env := newModuleEnv(t)
+	info := jarInfo{plugins: map[string]bool{"velocity-plugin.json": true}}
+	aero := func() string { return "0.7.0" }
+	if target, reason := env.svc.moduleTarget(context.Background(), "party", info, "VELOCITY", aero); target != "" || reason == "" {
+		t.Fatalf("target = %q", target)
+	}
+	info.descriptor = &moduleDescriptor{ID: "party", ModuleAPI: 1, MinAero: "9.0.0", Main: map[string]string{"velocity": "x.Party"}}
+	if target, reason := env.svc.moduleTarget(context.Background(), "party", info, "VELOCITY", aero); target != "" || reason == "" {
+		t.Fatalf("target = %q", target)
 	}
 }
 
