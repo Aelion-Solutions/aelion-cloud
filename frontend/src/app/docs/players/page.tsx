@@ -271,7 +271,7 @@ export default function PlayersDocsPage() {
             <DocsCardTitle>Same-origin player head proxy</DocsCardTitle>
           </div>
           <DocsCardDescription>
-            Zero third-party avatar dependencies with built-in caching, SSRF guards, and offline fallbacks
+            The panel serves player heads itself, so browsers do not contact other sites
           </DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
@@ -298,8 +298,7 @@ export default function PlayersDocsPage() {
                   Face &amp; hat composite
                 </DocsTableCell>
                 <DocsTableCell>
-                  Fetches the Mojang session profile and skin PNG, crops the 8×8 base face, overlays
-                  the 8×8 hat layer when visible, and nearest-neighbor scales to{' '}
+                  Shows the face from the player&apos;s Mojang skin, with the hat layer. Available sizes are{' '}
                   <code className="font-mono text-xs">8</code>,{' '}
                   <code className="font-mono text-xs">16</code>,{' '}
                   <code className="font-mono text-xs">24</code>,{' '}
@@ -309,47 +308,10 @@ export default function PlayersDocsPage() {
               </DocsTableRow>
               <DocsTableRow>
                 <DocsTableCell className="text-[var(--ae-text-primary)]">
-                  Bounded LRU cache
-                </DocsTableCell>
-                <DocsTableCell>
-                  Stores up to 2,048 UUID entries in memory with a 6-hour positive TTL for Mojang
-                  skins, a 10-minute negative TTL for fallbacks, singleflight request deduplication,
-                  and strong SHA-256 <code className="font-mono text-xs">ETag</code> /{' '}
-                  <code className="font-mono text-xs">304 Not Modified</code> support.
-                </DocsTableCell>
-              </DocsTableRow>
-              <DocsTableRow>
-                <DocsTableCell className="text-[var(--ae-text-primary)]">
-                  Per-IP rate limiting
-                </DocsTableCell>
-                <DocsTableCell>
-                  In-memory token bucket capped at 120 requests/minute per client IP (burst 60, up to
-                  4,096 tracked clients) returning{' '}
-                  <code className="font-mono text-xs">X-RateLimit-Limit</code>,{' '}
-                  <code className="font-mono text-xs">X-RateLimit-Remaining</code>, and{' '}
-                  <code className="font-mono text-xs">Retry-After</code> on HTTP 429.
-                </DocsTableCell>
-              </DocsTableRow>
-              <DocsTableRow>
-                <DocsTableCell className="text-[var(--ae-text-primary)]">
-                  SSRF &amp; decode hardening
-                </DocsTableCell>
-                <DocsTableCell>
-                  Strict hex UUID validation, safe outbound dialer, redirects disabled, 256 KiB
-                  response cap, 128×128 PNG dimension check before decode, and strict allowlist
-                  requiring <code className="font-mono text-xs">textures.minecraft.net/texture/&lt;hex&gt;</code>{' '}
-                  over HTTPS.
-                </DocsTableCell>
-              </DocsTableRow>
-              <DocsTableRow>
-                <DocsTableCell className="text-[var(--ae-text-primary)]">
                   Steve / Alex fallback
                 </DocsTableCell>
                 <DocsTableCell>
-                  When Mojang is unreachable or an offline-mode UUID has no skin, the proxy returns a
-                  deterministic Steve or Alex head based on Mojang UUID parity and sets{' '}
-                  <code className="font-mono text-xs">X-Avatar-Source: fallback</code>. The UI also
-                  embeds an inline SVG fallback so images never break.
+                  Shown when Mojang is unreachable or an offline-mode player has no skin.
                 </DocsTableCell>
               </DocsTableRow>
             </DocsTableBody>

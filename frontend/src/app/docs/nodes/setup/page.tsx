@@ -154,9 +154,9 @@ sudo /opt/aelion/bin/daemonctl register \\
         <DocsCardContent className="space-y-4 text-sm text-[var(--ae-text-secondary)]">
           <div className="grid gap-3 md:grid-cols-3">
             <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">
-              <p className="mb-1 font-medium text-[var(--ae-text-primary)]">Key Rotation (90-day cycle)</p>
+              <p className="mb-1 font-medium text-[var(--ae-text-primary)]">Key Rotation (every 90 days)</p>
               <p className="text-xs">
-                Run <code className="text-[var(--ae-text-primary)]">daemonctl rotate-keys</code> while connected. Exchanges a fresh RSA keypair without taking down running servers.
+                Run <code className="text-[var(--ae-text-primary)]">daemonctl rotate-keys</code> on the node while it is connected. Running servers stay up. This does not happen on its own: the panel revokes a node 7 days after its rotation was due, and you then have to register it again.
               </p>
             </div>
             <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">

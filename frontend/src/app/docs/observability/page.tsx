@@ -6,37 +6,21 @@ import {
   DocsCardTitle,
   DocsCode,
 } from '@/components/docs'
-import { Tag } from '@/ui'
 import { Metadata } from 'next'
 import Link from 'next/link'
 import {
   Activity,
   AlertTriangle,
   BarChart3,
-  Bell,
-  CalendarClock,
-  CheckCircle2,
   HeartPulse,
   LineChart,
-  Lock,
-  Webhook,
 } from 'lucide-react'
 
 export const metadata: Metadata = {
-  title: 'Observability & Automation - Aelion Cloud',
+  title: 'Observability - Aelion Cloud',
   description:
-    'Monitor fleet telemetry, VigilStrip alerts, Prometheus /metrics, HA leader locks, webhooks, and scheduled cron tasks',
+    'Monitor fleet telemetry, VigilStrip alerts, Prometheus /metrics, and panel health',
 }
-
-const HA_LOCKS = [
-  'Auto-scaler',
-  'Reconciliation',
-  'Schedules',
-  'Plugin updates',
-  'Metrics collector',
-  'Backup scheduler',
-  'Log pruner',
-] as const
 
 export default function ObservabilityPage() {
   return (
@@ -44,10 +28,10 @@ export default function ObservabilityPage() {
       <div>
         <div className="mb-2 flex items-center gap-3">
           <Activity strokeWidth={1.5} aria-hidden="true" className="h-8 w-8 text-[var(--ae-text-secondary)]" />
-          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Observability &amp; Automation</h1>
+          <h1 className="text-3xl font-medium text-[var(--ae-text-primary)]">Observability</h1>
         </div>
         <p className="text-[var(--ae-text-secondary)]">
-          Track historical fleet telemetry, surface live incidents, scrape Prometheus metrics, inspect HA locks, and run cron schedules.
+          Track historical fleet telemetry, surface live incidents, scrape Prometheus metrics, and check panel health.
         </p>
       </div>
 
@@ -205,145 +189,25 @@ export default function ObservabilityPage() {
             </div>
           </div>
 
-          <div className="space-y-2">
-            <p className="flex items-center gap-1.5 text-sm font-medium text-[var(--ae-text-primary)]">
-              <Lock strokeWidth={1.5} aria-hidden="true" className="h-4 w-4 text-[var(--ae-status-live)]" />
-              Singleton background loops coordinated by Redis leader locks
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {HA_LOCKS.map((lock) => (
-                <Tag key={lock} tone="neutral">
-                  {lock}
-                </Tag>
-              ))}
-            </div>
-            <p className="text-xs text-[var(--ae-text-muted)]">
-              In single-node mode the lone panel owns every loop locally. With shared Redis in multi-panel HA,
-              each lease runs on exactly one replica at a time.
-            </p>
-          </div>
+          <p className="text-sm">
+            <Link href="/docs/architecture" className="text-[var(--ae-text-primary)] underline underline-offset-2">Architecture</Link>{' '}
+            lists the background loops and their leader locks.
+          </p>
         </DocsCardContent>
       </DocsCard>
 
       <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle className="flex items-center gap-2">
-            <Bell strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-status-warn)]" />
-            Alerting &amp; notification webhooks
-          </DocsCardTitle>
-          <DocsCardDescription>
-            Configure under Administration → Operations → Notifications
-          </DocsCardDescription>
+          <DocsCardTitle>Schedules &amp; alerts</DocsCardTitle>
         </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
+        <DocsCardContent className="space-y-3 text-sm text-[var(--ae-text-secondary)]">
           <p>
-            Route cluster events to Discord, Slack, or custom HTTP receivers via{' '}
-            <strong className="font-medium text-[var(--ae-text-primary)]">
-              Administration → Operations → Notifications
-            </strong>{' '}
-            or <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">/api/notifications/channels</code>.
-            Each channel supports event filtering, minimum severity (<code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">info</code>,{' '}
-            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">warning</code>,{' '}
-            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">critical</code>),
-            per-resource cooldowns, and one-click test deliveries.
+            <Link href="/docs/schedules" className="text-[var(--ae-text-primary)] underline underline-offset-2">Schedules &amp; Alerts</Link>{' '}
+            covers cron tasks and notifications to Discord, Slack, or your own webhook.
           </p>
-          <div className="grid gap-3 md:grid-cols-3">
-            {[
-              {
-                icon: Webhook,
-                title: 'Discord & Slack',
-                desc: 'Formatted embeds and cards for node disconnects, server crashes, circuit trips, and updates.',
-              },
-              {
-                icon: CheckCircle2,
-                title: 'HMAC signatures',
-                desc: 'Generic HTTP webhooks sign JSON payloads with your shared secret so receivers can verify origin.',
-              },
-              {
-                icon: Activity,
-                title: 'Delivery log',
-                desc: 'Inspect HTTP status codes, retry attempts, and error responses at /api/notifications/deliveries.',
-              },
-            ].map((item) => (
-              <div
-                key={item.title}
-                className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5"
-              >
-                <div className="mb-1 flex items-center gap-2">
-                  <item.icon
-                    strokeWidth={1.5}
-                    aria-hidden="true"
-                    className="h-4 w-4 text-[var(--ae-status-live)]"
-                  />
-                  <span className="text-sm font-medium text-[var(--ae-text-primary)]">{item.title}</span>
-                </div>
-                <p className="text-xs text-[var(--ae-text-secondary)]">{item.desc}</p>
-              </div>
-            ))}
-          </div>
         </DocsCardContent>
       </DocsCard>
 
-      <DocsCard>
-        <DocsCardHeader>
-          <DocsCardTitle className="flex items-center gap-2">
-            <CalendarClock strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            Scheduled tasks &amp; cron engine
-          </DocsCardTitle>
-          <DocsCardDescription>
-            Timezone-aware automation under Administration → Operations → Schedules
-          </DocsCardDescription>
-        </DocsCardHeader>
-        <DocsCardContent className="space-y-4">
-          <p>
-            Define recurring 5-field cron tasks targeting a single server, a server group, tagged resources, or
-            the entire fleet with an explicit IANA timezone (such as{' '}
-            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">UTC</code> or{' '}
-            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">Europe/Berlin</code>).
-            Trigger ad-hoc runs with <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">POST /api/schedules/:id/run</code>{' '}
-            and review run history at <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">GET /api/schedules/:id/runs</code>.
-          </p>
-
-          <div className="flex flex-wrap gap-2">
-            {[
-              'graceful_restart',
-              'console_command',
-              'snapshot',
-              'template_rollout',
-              'plugin_update_check',
-            ].map((action) => (
-              <Tag key={action} tone="mono">
-                {action}
-              </Tag>
-            ))}
-          </div>
-
-          <DocsCode
-            lang="json"
-            code={`{
-  "name": "Nightly Lobby Graceful Restart",
-  "cronExpr": "0 4 * * *",
-  "timezone": "UTC",
-  "targetType": "group",
-  "targetId": "<group-id>",
-  "action": "graceful_restart",
-  "payload": { "countdownSeconds": 30, "message": "Scheduled restart in 30s" },
-  "enabled": true
-}`}
-          />
-
-          <p className="text-xs text-[var(--ae-text-muted)]">
-            See{' '}
-            <Link
-              href="/docs/architecture"
-              className="text-[var(--ae-text-primary)] underline underline-offset-2"
-            >
-              System Architecture
-            </Link>{' '}
-            for details on how panel replicas coordinate background tasks.
-          </p>
-        </DocsCardContent>
-      </DocsCard>
     </div>
   )
 }

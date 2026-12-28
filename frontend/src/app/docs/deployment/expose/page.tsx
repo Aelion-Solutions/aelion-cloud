@@ -8,12 +8,6 @@ import {
   DocsCardHeader,
   DocsCardTitle,
   DocsCode,
-  DocsTable,
-  DocsTableBody,
-  DocsTableCell,
-  DocsTableHead,
-  DocsTableHeader,
-  DocsTableRow,
 } from '@/components/docs'
 import { Tag } from '@/ui'
 import { Metadata } from 'next'
@@ -32,19 +26,11 @@ export const metadata: Metadata = {
   description: 'Reverse proxy, HTTP/2 h2c, Connect-RPC streaming timeouts, native TLS, Cloudflare Tunnel, and VPN setup for nodes behind CGNAT',
 }
 
-const PORT_MATRIX = [
-  { port: '443 / TCP', service: 'HTTPS (Proxy or native TLS)', publicFlag: 'Yes', notes: 'Public dashboard, REST /api, and Connect-RPC /rpc.' },
-  { port: '80 / TCP', service: 'HTTP redirect / ACME', publicFlag: 'Redirect', notes: 'Redirects to HTTPS when public; internal h2c upstream when behind a proxy.' },
-  { port: '25565+ / TCP', service: 'Minecraft servers / proxies', publicFlag: 'Yes (nodes)', notes: 'Direct player traffic on daemon hosts.' },
-  { port: '2222 / TCP', service: 'Daemon SFTP', publicFlag: 'Optional', notes: 'Expose only when AELION_SFTP_ENABLED=true.' },
-  { port: '5432, 6379', service: 'PostgreSQL, Redis', publicFlag: 'No', notes: 'Bind to loopback or private network only.' },
-] as const
-
 const CHECKLIST = [
   'Terminate TLS 1.2+ with valid certificates (Caddy ACME, Certbot, or native TLS_CERT/TLS_KEY).',
   'Set TRUST_PROXY=true in /etc/aelion/panel.env whenever a reverse proxy terminates TLS.',
   'Set AELION_PUBLIC_URL=https://panel.example.com so daemon registration commands and redirects use the public origin.',
-  'Keep public user registration disabled (NEXT_PUBLIC_FEATURE_REGISTRATION=false) and require TOTP 2FA for administrator accounts.',
+  'Keep public user registration disabled (Administration → Access & security → Security) and require TOTP 2FA for administrator accounts.',
   'Restrict PostgreSQL (5432) and Redis (6379) to loopback or an internal VPC/Docker network.',
   'Verify Connect-RPC /rpc streams survive idle periods (disable proxy buffering and raise read/send timeouts to 3600s).',
 ] as const
@@ -334,39 +320,6 @@ tailscale ping panel`}
               (<code className="text-[var(--ae-text-primary)]">PersistentKeepalive = 25</code>).
             </li>
           </ul>
-        </DocsCardContent>
-      </DocsCard>
-
-      {/* Port Exposure Matrix */}
-      <DocsCard>
-        <DocsCardHeader>
-          <DocsCardTitle>External Port Reference</DocsCardTitle>
-        </DocsCardHeader>
-        <DocsCardContent>
-          <DocsTable>
-            <DocsTableHeader>
-              <DocsTableRow>
-                <DocsTableHead>Port</DocsTableHead>
-                <DocsTableHead>Service</DocsTableHead>
-                <DocsTableHead>Expose Publicly</DocsTableHead>
-                <DocsTableHead>Notes</DocsTableHead>
-              </DocsTableRow>
-            </DocsTableHeader>
-            <DocsTableBody>
-              {PORT_MATRIX.map((row) => (
-                <DocsTableRow key={row.port}>
-                  <DocsTableCell className="font-mono text-xs text-[var(--ae-text-primary)]">{row.port}</DocsTableCell>
-                  <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">{row.service}</DocsTableCell>
-                  <DocsTableCell>
-                    <Tag tone={row.publicFlag === 'No' ? 'fault' : row.publicFlag === 'Yes' ? 'live' : 'warn'}>
-                      {row.publicFlag}
-                    </Tag>
-                  </DocsTableCell>
-                  <DocsTableCell>{row.notes}</DocsTableCell>
-                </DocsTableRow>
-              ))}
-            </DocsTableBody>
-          </DocsTable>
         </DocsCardContent>
       </DocsCard>
 

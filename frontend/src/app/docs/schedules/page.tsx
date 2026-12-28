@@ -265,27 +265,9 @@ export default function SchedulesDocsPage() {
         </DocsCardHeader>
         <DocsCardContent className="space-y-3">
           <p>
-            When running multiple panel instances behind a load balancer, the scheduler loop acquires
-            a distributed Redis leader lease (<code className="font-mono text-xs">Schedules</code>{' '}
-            lock) before polling due jobs. Inside PostgreSQL, due tasks are claimed using{' '}
-            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">
-              FOR UPDATE SKIP LOCKED
-            </code>{' '}
-            and have their{' '}
-            <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">
-              next_run_at
-            </code>{' '}
-            advanced in the same transaction so failover never double-fires a restart or snapshot.
-          </p>
-          <p className="text-xs text-[var(--ae-text-muted)]">
-            See{' '}
-            <Link
-              href="/docs/architecture"
-              className="text-[var(--ae-text-primary)] underline-offset-2 hover:underline"
-            >
-              Architecture
-            </Link>{' '}
-            for full multi-panel HA leader election details.
+            With several panel replicas, a leader lock makes sure that each schedule runs only once, also when another
+            replica takes over. See <Link href="/docs/architecture" className="text-[var(--ae-text-primary)] underline underline-offset-2">Architecture</Link>{' '}
+            for all leader locks.
           </p>
         </DocsCardContent>
       </DocsCard>
@@ -409,7 +391,7 @@ export default function SchedulesDocsPage() {
             href="/docs/observability"
             className="text-[var(--ae-text-primary)] underline-offset-2 hover:underline"
           >
-            Observability &amp; Cron
+            Observability
           </Link>
           .
         </DocsAlertDescription>

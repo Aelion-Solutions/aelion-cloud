@@ -27,7 +27,6 @@ import {
   Server,
   Settings,
   Settings2,
-  Shield,
 } from 'lucide-react'
 
 export const metadata: Metadata = {
@@ -108,29 +107,14 @@ export default function NodesOverviewPage() {
       {/* Architecture & Security Model */}
       <DocsCard>
         <DocsCardHeader>
-          <div className="flex items-center gap-2">
-            <Shield strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-live)]" aria-hidden="true" />
-            <DocsCardTitle>Outbound Connect-RPC and RSA Authentication</DocsCardTitle>
-          </div>
-          <DocsCardDescription>Nodes initiate outbound HTTP/2 connections to the panel with zero inbound control ports</DocsCardDescription>
+          <DocsCardTitle>How Nodes Connect</DocsCardTitle>
         </DocsCardHeader>
         <DocsCardContent className="space-y-3 text-sm text-[var(--ae-text-secondary)]">
           <p>
-            Each node runs <code className="text-[var(--ae-text-primary)]">aelion-daemon</code>, which dials the panel&apos;s{' '}
-            <code className="text-[var(--ae-text-primary)]">/rpc</code> endpoint over HTTP/2 and maintains a bidirectional Connect-RPC session for
-            commands, heartbeats, hardware telemetry, and console streams.
+            Each node runs <code className="text-[var(--ae-text-primary)]">aelion-daemon</code>, which connects outbound to the panel. Nodes need no inbound
+            control port. <Link href="/docs/nodes/setup" className="text-[var(--ae-text-primary)] underline underline-offset-2">Node Setup</Link>{' '}
+            covers registration, keys, and moving a node to another machine.
           </p>
-          <ul className="list-disc space-y-1.5 pl-5">
-            <li>
-              Registration exchanges a single-use HS256 JWT token for an RSA-4096 keypair generated on the node (the panel enforces RSA &gt;= 2048-bit PKIX PEM and rejects duplicate key fingerprints across nodes).
-            </li>
-            <li>
-              Every session reconnect performs mutual RSA challenge-response authentication without static shared passwords.
-            </li>
-            <li>
-              Revoking a node immediately invalidates its stored keypair and disconnects its active RPC session.
-            </li>
-          </ul>
         </DocsCardContent>
       </DocsCard>
 
@@ -217,12 +201,12 @@ export default function NodesOverviewPage() {
         <DocsCardHeader>
           <div className="flex items-center gap-2">
             <KeyRound strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-status-warn)]" aria-hidden="true" />
-            <DocsCardTitle>Cordon, Maintenance Drain, and Machine Migration</DocsCardTitle>
+            <DocsCardTitle>Cordon and Maintenance Drain</DocsCardTitle>
           </div>
-          <DocsCardDescription>Zero-surprise node evacuation and hardware replacement workflows</DocsCardDescription>
+          <DocsCardDescription>Empty a node before maintenance</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
-          <div className="grid gap-3 md:grid-cols-3 text-sm">
+          <div className="grid gap-3 md:grid-cols-2 text-sm">
             <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">
               <p className="mb-1 font-medium text-[var(--ae-text-primary)]">Cordon</p>
               <p className="text-xs text-[var(--ae-text-secondary)]">
@@ -235,12 +219,6 @@ export default function NodesOverviewPage() {
                 <code className="text-[var(--ae-text-primary)]">POST /api/nodes/:id/drain</code> cordons the node, surges group replacements on healthy nodes, evacuates players within{' '}
                 <code className="text-[var(--ae-text-primary)]">graceTimeoutSeconds</code> (5–600s, default 60s), and preserves stateful standalone servers unless{' '}
                 <code className="text-[var(--ae-text-primary)]">stopStandalone: true</code> is set (worlds are never deleted).
-              </p>
-            </div>
-            <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">
-              <p className="mb-1 font-medium text-[var(--ae-text-primary)]">Machine Migration</p>
-              <p className="text-xs text-[var(--ae-text-secondary)]">
-                <code className="text-[var(--ae-text-primary)]">POST /api/nodes/:id/migrate</code> disconnects the old host, generates a new backend RSA keypair, and issues a fresh registration token (default 24h) to bind the node record to replacement hardware.
               </p>
             </div>
           </div>

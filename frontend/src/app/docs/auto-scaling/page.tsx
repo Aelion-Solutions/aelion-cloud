@@ -238,36 +238,20 @@ export default function AutoScalingPage() {
         <DocsCardHeader>
           <DocsCardTitle className="flex items-center gap-2">
             <Lock strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            High availability &amp; Redis leader locks
+            Several panel replicas
           </DocsCardTitle>
           <DocsCardDescription>Preventing duplicate scaling in multi-panel deployments</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-3">
-          <p>
-            When multiple panel replicas share a Redis instance, singleton background loops — including{' '}
-            <strong className="font-medium text-[var(--ae-text-primary)]">Auto-scaler</strong> and{' '}
-            <strong className="font-medium text-[var(--ae-text-primary)]">Reconciliation</strong> — acquire
-            distributed Redis leader leases so only one replica evaluates scaling and reconciles capacity
-            at a time.
-          </p>
+          <p>With several panel replicas, only one evaluates scaling at a time.</p>
           <p>
             Instances on nodes connected to another replica count toward the group, but only the replica
             that holds a node&apos;s connection can stop them. When another replica takes over the
             autoscaler, nodes get 90 seconds to reconnect before their instances are replaced.
           </p>
           <p>
-            You can inspect which replica currently holds each leader lock under{' '}
-            <strong className="font-medium text-[var(--ae-text-primary)]">
-              Administration → Cluster → Overview
-            </strong>
-            . See{' '}
-            <Link
-              href="/docs/observability"
-              className="text-[var(--ae-text-primary)] underline underline-offset-2"
-            >
-              Observability &amp; Automation
-            </Link>{' '}
-            for the full list of HA locks.
+            See <Link href="/docs/architecture" className="text-[var(--ae-text-primary)] underline underline-offset-2">Architecture</Link>{' '}
+            for all leader locks.
           </p>
         </DocsCardContent>
       </DocsCard>
