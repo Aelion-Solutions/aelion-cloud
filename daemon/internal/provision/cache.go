@@ -152,7 +152,11 @@ func restoreFromCache(key, destPath string) error {
 	if err := fsperm.MkdirAll(destPath); err != nil {
 		return err
 	}
-	return copyDirSelective(src, destPath)
+	if err := copyDirSelective(src, destPath); err != nil {
+		return err
+	}
+	touchCachedImage(key)
+	return nil
 }
 
 func saveToCache(key string, req SetupRequest, srcPath string) error {

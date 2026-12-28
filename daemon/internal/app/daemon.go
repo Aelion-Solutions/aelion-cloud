@@ -21,6 +21,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/monitor"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/provision"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/rpc"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/server"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/sftp"
@@ -33,9 +34,10 @@ import (
 const (
 	// Strictly below systemd TimeoutStopSec=90 so ephemeral cleanup, RPC flush,
 	// and lock release always complete before SIGKILL.
-	shutdownTimeout      = 75 * time.Second
-	reconnectBaseDelay   = 1 * time.Second
-	reconnectJitterRatio = 0.2
+	shutdownTimeout         = 75 * time.Second
+	reconnectBaseDelay      = 1 * time.Second
+	reconnectJitterRatio    = 0.2
+	imageCachePruneInterval = time.Hour
 )
 
 // reconnectMaxDelay caps jittered exponential reconnect backoff.
@@ -163,6 +165,9 @@ func StartDaemonContext(parent context.Context) error {
 		}
 		fsperm.ChmodDir(path)
 	}
+
+	stopImageCacheJanitor := provision.StartImageCacheJanitor(ctx, imageCachePruneInterval)
+	defer stopImageCacheJanitor()
 
 	if err := sftp.Default.Start(); err != nil {
 		log.Error("SFTP listener failed to start", "error", err)
