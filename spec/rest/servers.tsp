@@ -71,6 +71,18 @@ interface ServerRoutes {
   removeServerMember(@path id: string, @path userId: string): ApiSuccess<EmptyData> | ApiError;
 
   @get
+  @route("/{id}/modules")
+  @useAuth(BearerAuth)
+  @summary("Get the modules of a server")
+  getServerModules(@path id: string): ApiSuccess<ServerModules> | ApiError;
+
+  @put
+  @route("/{id}/modules")
+  @useAuth(BearerAuth)
+  @summary("Set the modules of a server")
+  setServerModules(@path id: string, @body body: ModuleList): ApiSuccess<ServerModules> | ApiError;
+
+  @get
   @route("/{id}/tags")
   @useAuth(BearerAuth)
   @summary("List tags on a server")

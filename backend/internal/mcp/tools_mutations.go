@@ -10,6 +10,7 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
+	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/aero"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/groups"
@@ -685,6 +686,11 @@ func (h *Handler) toolRestoreServerBackup(ctx context.Context, p *auth.Principal
 
 	restarted := false
 	if wasRunning && autoStart {
+		if h.deps.Plugins != nil {
+			if err := h.deps.Plugins.SyncBeforeStart(ctx, srv.ID); err != nil {
+				applog.With("mcp").Warn("Module sync before start failed", "serverId", srv.ID, "error", err)
+			}
+		}
 		startRes := h.deps.Nodes.Manager().RequestNodeControl(ctx, srv.NodeID,
 			controls.StartServerFromConfig(servers.BuildStartConfig(srv)), 90*time.Second, false)
 		if startRes != nil && startRes.Success {

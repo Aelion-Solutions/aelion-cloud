@@ -286,6 +286,7 @@ func backupTemplates(rows []db.Template) []map[string]any {
 			"defaultRam":    t.DefaultRam,
 			"defaultDisk":   t.DefaultDisk,
 			"defaultCores":  t.DefaultCores,
+			"modules":       jsonValueOrNil(t.Modules),
 			"createdAt":     t.CreatedAt.UTC().Format(time.RFC3339Nano),
 		})
 	}
@@ -304,6 +305,7 @@ func backupGroups(rows []db.ListServerGroupsRow) []map[string]any {
 			"nodeSelector":       jsonValueOrNil(g.NodeSelector),
 			"playerDistribution": string(g.PlayerDistribution),
 			"status":             string(g.Status),
+			"moduleOverrides":    jsonValueOrNil(g.ModuleOverrides),
 			"createdAt":          g.CreatedAt.UTC().Format(time.RFC3339Nano),
 		})
 	}

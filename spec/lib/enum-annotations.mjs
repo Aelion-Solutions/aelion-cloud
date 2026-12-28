@@ -302,6 +302,8 @@ export const ONEOF_PATCHES = {
         "trigger_daemon_update",
         "scan_server_plugins",
         "aero_broadcast",
+        "sync_server_modules",
+        "put_module_chunk",
       ],
     },
   ],

@@ -32,6 +32,22 @@ type AeroInjector interface {
 	EnsureRuntimeConfig(ctx context.Context, serverID string) error
 }
 
+// ModuleSyncer sends a server's module list to its node before it starts. It is a
+// no-op for servers without a list.
+type ModuleSyncer interface {
+	SyncBeforeStart(ctx context.Context, serverID string) error
+}
+
+// syncModulesBeforeStart never blocks a start: the node keeps the last list it got.
+func syncModulesBeforeStart(ctx context.Context, syncer ModuleSyncer, log *slog.Logger, serverID string) {
+	if syncer == nil {
+		return
+	}
+	if err := syncer.SyncBeforeStart(ctx, serverID); err != nil {
+		log.Warn("Module sync before start failed", "source", "server", "serverId", serverID, "error", err)
+	}
+}
+
 type PluginInstaller interface {
 	InstallAllOnDaemon(ctx context.Context, serverID string) error
 }

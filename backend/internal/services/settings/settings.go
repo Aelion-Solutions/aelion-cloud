@@ -173,9 +173,13 @@ var defaultSettings = map[string]defaultSetting{
 	"urls.backendUrl":  {"", "string", "urls"},
 
 	// Aelion Aero / first-party plugin defaults
-	"aero.controlPort":            {"25580", "number", "aero"},
-	"aero.panelInsecureSsl":       {"false", "boolean", "aero"},
-	"aero.plugins.enabled":        {"true", "boolean", "aero"},
+	"aero.controlPort":      {"25580", "number", "aero"},
+	"aero.panelInsecureSsl": {"false", "boolean", "aero"},
+	"aero.plugins.enabled":  {"true", "boolean", "aero"},
+	// Off: listed modules that are also normal plugins go to the plugins folder.
+	"aero.modules.enabled": {"true", "boolean", "aero"},
+	// Version per module id that servers with a module list get.
+	"aero.modules.versions":       {"{}", "json", "aero"},
 	"aero.pluginVersion":          {"", "string", "aero"},
 	"aero.minPluginVersion":       {"", "string", "aero"},
 	"aero.githubRepo":             {"Aelion-Solutions/aelion-aero", "string", "aero"},

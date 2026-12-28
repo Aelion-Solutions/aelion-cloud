@@ -51,7 +51,7 @@ func (s *routeStubDB) Query(_ context.Context, _ string, _ ...any) (pgx.Rows, er
 
 func (s *routeStubDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
 	switch {
-	case strings.Contains(sql, "FROM servers") && !strings.Contains(sql, "server_members"):
+	case strings.Contains(sql, "FROM servers") && !strings.Contains(sql, "server_members") && !strings.Contains(sql, "GetServerModuleSources"):
 		id := args[0].(string)
 		srv, ok := s.servers[id]
 		if !ok {

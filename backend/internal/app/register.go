@@ -194,6 +194,11 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	groupLifecycle := groupssvc.NewNodeLifecycle(groupsSvc)
 	pluginsSvc := plugins.NewService(st.Queries, nodeManager, settingsSvc, cfg.Plugins.AeroGithubToken, dataDir)
 	pluginsSvc.SetAllowPrivateEndpoints(cfg.Plugins.AllowPrivateEndpoints)
+	lifecycleSvc.SetModuleSyncer(pluginsSvc)
+	changeVersionSvc.SetModuleSyncer(pluginsSvc)
+	desiredSync.SetModuleSyncer(pluginsSvc)
+	proxyModeSvc.SetModuleSyncer(pluginsSvc)
+	eventsImpl.SetModuleSyncer(pluginsSvc)
 	filesSvc := filessvc.NewService(nodeManager, st.Queries)
 	logsSvc := logs.New(st.Queries)
 	healthChecker := health.New(st.Pool, st.Queries, rdb, nodeManager)
@@ -234,6 +239,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	jobWorkers := jobs.RegisterWorkers(jobs.WorkerDeps{
 		Queries:         st.Queries,
 		Nodes:           nodeManager,
+		Modules:         pluginsSvc,
 		OffsiteUploader: offsiteUploader,
 		MetricsPruner:   metricsSvc,
 		Alerts:          notificationsSvc,

@@ -363,7 +363,7 @@ func (s *Service) syncBuiltinPackageToGroup(ctx context.Context, pkgID PackageID
 	}
 	var lastErr string
 	for _, srvID := range serverIDs {
-		if _, _, _, svcErr := s.InstallJarOnDaemon(ctx, srvID, pkgID); svcErr != nil {
+		if _, _, _, svcErr := s.InstallJarOnDaemon(ctx, srvID, pkgID); svcErr != nil && svcErr != errManagedByList {
 			lastErr = svcErr.Message
 		}
 	}
@@ -486,34 +486,7 @@ func (s *Service) checkCustomSourceUpdate(ctx context.Context, src CustomSource,
 	checkCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 
-	unpinned := src
-	unpinned.PinnedVersion = ""
-
-	var (
-		latest string
-		svcErr *common.ServiceError
-	)
-	switch unpinned.Provider {
-	case ProviderForgejo:
-		tok := ResolveCustomToken(unpinned, "", os.Getenv)
-		rel, err := s.fetchForgejoRelease(checkCtx, unpinned, tok)
-		if err != nil {
-			svcErr = err
-		} else {
-			latest = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v"), "V")
-		}
-	case ProviderMaven:
-		latest, svcErr = s.fetchLatestMavenVersionForCheck(checkCtx, unpinned)
-	default:
-		tok := ResolveCustomToken(unpinned, s.token, os.Getenv)
-		rel, err := s.fetchReleaseWithToken(checkCtx, unpinned.GithubRepo, "", tok)
-		if err != nil {
-			svcErr = err
-		} else {
-			latest = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v"), "V")
-		}
-	}
-
+	latest, svcErr := s.latestCustomSourceVersion(checkCtx, src)
 	if svcErr != nil {
 		rec.Error = svcErr.Message
 		return rec
@@ -527,6 +500,28 @@ func (s *Service) checkCustomSourceUpdate(ctx context.Context, src CustomSource,
 		}
 	}
 	return rec
+}
+
+// latestCustomSourceVersion asks the source for its newest release, whatever is pinned.
+func (s *Service) latestCustomSourceVersion(ctx context.Context, src CustomSource) (string, *common.ServiceError) {
+	src = NormalizeCustomSource(src)
+	src.PinnedVersion = ""
+	var (
+		rel    ghRelease
+		svcErr *common.ServiceError
+	)
+	switch src.Provider {
+	case ProviderForgejo:
+		rel, svcErr = s.fetchForgejoRelease(ctx, src, ResolveCustomToken(src, "", os.Getenv))
+	case ProviderMaven:
+		return s.fetchLatestMavenVersionForCheck(ctx, src)
+	default:
+		rel, svcErr = s.fetchReleaseWithToken(ctx, src.GithubRepo, "", ResolveCustomToken(src, s.token, os.Getenv))
+	}
+	if svcErr != nil {
+		return "", svcErr
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v"), "V"), nil
 }
 
 func (s *Service) fetchLatestMavenVersionForCheck(ctx context.Context, src CustomSource) (string, *common.ServiceError) {

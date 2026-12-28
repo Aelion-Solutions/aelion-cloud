@@ -236,6 +236,12 @@ func (h *orderRecordingHooks) InstallAllOnDaemon(context.Context, string) error 
 	h.mu.Unlock()
 	return nil
 }
+func (h *orderRecordingHooks) SyncBeforeStart(context.Context, string) error {
+	h.mu.Lock()
+	h.order = append(h.order, "modules")
+	h.mu.Unlock()
+	return nil
+}
 func (h *orderRecordingHooks) EnsureChildForwarding(context.Context, string) error {
 	h.mu.Lock()
 	h.order = append(h.order, "forwarding")
@@ -287,6 +293,7 @@ func TestHandleProvisionCompleteStartsServerAfterHooks(t *testing.T) {
 	mgr.RegisterNode("n1")
 	ev := NewEvents(q, mgr, NewStatsCache(), nil, console.New(q), nil, nil, nil, hooks, events.NopPublisher{})
 	ev.SetPluginInstaller(hooks)
+	ev.SetModuleSyncer(hooks)
 	ev.SetProxyModeEnsurer(hooks)
 
 	complete := "complete"
@@ -299,7 +306,7 @@ func TestHandleProvisionCompleteStartsServerAfterHooks(t *testing.T) {
 	hooks.mu.Lock()
 	got := strings.Join(hooks.order, ",")
 	hooks.mu.Unlock()
-	want := "aero,plugins,forwarding,start_server"
+	want := "aero,plugins,forwarding,modules,start_server"
 	if got != want {
 		t.Fatalf("post-provision execution order = %q, want %q", got, want)
 	}

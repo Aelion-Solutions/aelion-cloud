@@ -271,6 +271,8 @@ type AeroSelfStatusBody struct {
 	LocalJoinable   *bool    `json:"localJoinable"`
 	ReadinessState  *string  `json:"readinessState"`
 	ReadinessReason *string  `json:"readinessReason"`
+	// Modules is nil when the module loader is off.
+	Modules *ModuleReport `json:"-"`
 }
 
 const (
@@ -362,5 +364,11 @@ func buildAeroSelfStatusPatch(serverID string, body AeroSelfStatusBody) AeroSelf
 
 // RecordAeroSelfStatus ports recordAeroSelfStatus.
 func (s *Service) RecordAeroSelfStatus(ctx context.Context, serverID string, body AeroSelfStatusBody) {
-	s.RememberAeroSelfStatus(ctx, buildAeroSelfStatusPatch(serverID, body))
+	s.RecordModuleReport(ctx, serverID, body.Modules)
+	patch := buildAeroSelfStatusPatch(serverID, body)
+	// Proxies send only the module fields, which say nothing about MOTD or players.
+	if body.Modules != nil && patch == (AeroSelfStatusPatch{ServerID: serverID}) {
+		return
+	}
+	s.RememberAeroSelfStatus(ctx, patch)
 }

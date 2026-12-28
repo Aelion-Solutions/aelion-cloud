@@ -360,6 +360,10 @@ func HandleControlEvent(ctx context.Context, event *services.ControlEvent, dc *D
 		handleTriggerDaemonUpdate(ctx, ev, respond)
 	case *services.ControlEvent_ScanServerPlugins:
 		handleScanServerPlugins(ev, respond)
+	case *services.ControlEvent_SyncServerModules:
+		handleSyncServerModules(ev, respond)
+	case *services.ControlEvent_PutModuleChunk:
+		handlePutModuleChunk(ev, respond)
 	default:
 		respond(false, "unsupported control event", nil)
 	}

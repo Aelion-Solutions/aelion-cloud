@@ -130,3 +130,11 @@ SELECT template_id FROM template_node_sync WHERE node_id = $1;
 
 -- name: UpdateServerTemplateAssignment :exec
 UPDATE servers SET template_id = $2 WHERE id = $1;
+
+-- name: SetTemplateModules :one
+-- A module change is a new revision, so groups show as outdated and roll out as usual.
+UPDATE templates SET
+  modules = sqlc.narg('modules'),
+  revision = revision + 1
+WHERE id = sqlc.arg('id')
+RETURNING *;

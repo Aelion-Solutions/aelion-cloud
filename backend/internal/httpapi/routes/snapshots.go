@@ -487,6 +487,11 @@ func handleSnapshotRestore(
 	}
 
 	if wasRunning && autoStart {
+		if d.Plugins != nil {
+			if err := d.Plugins.SyncBeforeStart(r.Context(), server.ID); err != nil {
+				applog.With("server").Warn("Module sync before start failed", "serverId", server.ID, "error", err)
+			}
+		}
 		startResult := d.Nodes.Manager().RequestNodeControl(r.Context(), server.NodeID,
 			controls.StartServerFromConfig(serverssvc.BuildStartConfig(server)), 90*time.Second, false)
 		if startResult != nil && startResult.Success {

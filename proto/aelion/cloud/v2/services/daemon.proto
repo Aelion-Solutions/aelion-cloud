@@ -13,7 +13,6 @@ import "google/protobuf/empty.proto";
 
 // Response from daemon for correlated control commands.
 message ControlResponse {
-
   string correlation_id = 1;
   bool success = 2;
   optional string error = 3;
@@ -41,22 +40,18 @@ message DaemonEvent {
 }
 
 message AuthRevoked {
-
   string reason = 1;
 }
 
 message Ping {
-
   int64 timestamp = 1;
 }
 
 message ServerIdRequest {
-
   string server_id = 1;
 }
 
 message ProvisionServerRequest {
-
   string server_id = 1;
   string name = 2;
   ServerSoftware software = 3;
@@ -85,18 +80,15 @@ message ProvisionServerRequest {
 }
 
 message CleanupOrphanServersRequest {
-
   bool dry_run = 1;
   repeated string active_server_ids = 2;
 }
 
 message RunHealthCheckRequest {
-
   optional bool deep = 1;
 }
 
 message TriggerDaemonUpdateRequest {
-
   optional string channel = 1;
   optional string target_version = 2;
   bool dry_run = 3;
@@ -156,44 +148,40 @@ message ControlEvent {
     TriggerDaemonUpdateRequest trigger_daemon_update = 47;
     ServerIdRequest scan_server_plugins = 48;
     AeroBroadcastRequest aero_broadcast = 49;
+    SyncServerModulesRequest sync_server_modules = 50;
+    PutModuleChunkRequest put_module_chunk = 51;
   }
 }
 
 message RotateDaemonKeysRequest {
-
   string new_public_key = 1;
 }
 
 message RotateDaemonKeysResponse {
-
   string backend_public_key = 1;
   // ISO 8601 timestamp for the next scheduled key rotation.
   string key_rotation_due_at = 2;
 }
 
 message CleanupOrphanServersFailedRemoval {
-
   string server_id = 1;
   string error = 2;
 }
 
 message CleanupOrphanServersResponse {
-
   repeated string found_server_ids = 1;
   repeated string removed_server_ids = 2;
   repeated CleanupOrphanServersFailedRemoval failed = 3;
 }
 
 message HealthStatusResponse {
-
   bool healthy = 1;
   map<string, string> checks = 2;
 }
 
 service DaemonService {
-// Long-lived bidirectional session for heartbeats, telemetry, and push commands.
+  // Long-lived bidirectional session for heartbeats, telemetry, and push commands.
   rpc Session(stream DaemonEvent) returns (stream ControlEvent);
-
   // Key rotation (unary; all other daemon commands use ControlEvent on Session).
   rpc RotateDaemonKeys(RotateDaemonKeysRequest) returns (RotateDaemonKeysResponse);
 }

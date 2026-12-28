@@ -29,6 +29,7 @@ func (d *Deps) RegisterPlugins(r chi.Router) {
 
 	r.Route("/plugins", func(r chi.Router) {
 		r.Use(d.Auth.Authenticate)
+		d.registerPluginModules(r)
 
 		r.With(d.Auth.Authorize("settings.read")).Get("/aelion", func(w http.ResponseWriter, r *http.Request) {
 			pkgs := plugins.ListPackages()

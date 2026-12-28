@@ -59,6 +59,7 @@ func (d *Deps) RegisterTemplates(r chi.Router) {
 	}
 
 	r.Route("/templates", func(r chi.Router) {
+		d.registerTemplateModules(r)
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("templates.read")).Get("/", func(w http.ResponseWriter, r *http.Request) {
 			pq, ok := parseOptionalPagination(r.URL.Query())
 			if !ok {

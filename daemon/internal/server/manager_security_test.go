@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/modules"
 	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
@@ -349,5 +352,43 @@ func TestKillStaleRuntimeServers_IgnoresLegacyUserFileAndVerifiesProcessIdentity
 	case <-javaDone:
 	case <-time.After(5 * time.Second):
 		t.Fatal("matching stale Java process did not exit")
+	}
+}
+
+func TestStartServerAppliesModuleSetFirst(t *testing.T) {
+	setupServerTestConfig(t)
+	t.Setenv("AELION_DATA_DIR", t.TempDir())
+	const id = "srv-modules"
+	serverDir := filepath.Join(config.C.Paths.Servers, id)
+	if err := os.MkdirAll(serverDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(serverDir, "server.jar"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	jar := []byte("jar")
+	raw := sha256.Sum256(jar)
+	sum := hex.EncodeToString(raw[:])
+	if err := modules.Default().PutChunk(modules.Chunk{SHA256: sum, UploadID: "u1", Content: jar, Final: true}); err != nil {
+		t.Fatal(err)
+	}
+	set := modules.Set{LoaderEnabled: true, Files: []modules.File{
+		{ID: "signs", Version: "1.0.0", File: "signs-1.0.0.jar", SHA256: sum, Target: modules.TargetModule},
+	}}
+	if missing, err := modules.Default().Sync(id, set); err != nil || len(missing) > 0 {
+		t.Fatalf("sync: %v %v", missing, err)
+	}
+
+	mgr := &Manager{servers: make(map[string]*runningServer)}
+	started, err := mgr.StartServer(Info{
+		ID: id, Name: "Modules", Software: cloudv2.ServerSoftware_SERVER_SOFTWARE_PAPER,
+		JavaPath: w3FakeJavaPath(t), Memory: 512,
+	})
+	if err != nil || !started {
+		t.Fatalf("start: started=%v err=%v", started, err)
+	}
+	t.Cleanup(func() { _, _ = mgr.StopServer(id, true) })
+	if _, err := os.Stat(filepath.Join(serverDir, "plugins", "AelionAero", "modules.json")); err != nil {
+		t.Fatalf("modules.json must exist once the process runs: %v", err)
 	}
 }

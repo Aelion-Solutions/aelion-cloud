@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/plugins"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
@@ -240,6 +241,10 @@ func prepareRestoreTemplates(rows []any) ([]db.UpsertTemplateFromBackupParams, e
 		if v, ok := m["defaultCores"].(float64); ok && v >= 0.25 && v <= 256 {
 			defaultCores = v
 		}
+		modules, err := restoredModules(m["modules"], plugins.NormalizeModuleEntries)
+		if err != nil {
+			return nil, fmt.Errorf("%w: template modules: %w", ErrInvalidBackup, err)
+		}
 		out = append(out, db.UpsertTemplateFromBackupParams{
 			ID:               id,
 			Name:             name,
@@ -251,6 +256,7 @@ func prepareRestoreTemplates(rows []any) ([]db.UpsertTemplateFromBackupParams, e
 			DefaultRam:       defaultRam,
 			DefaultDisk:      defaultDisk,
 			DefaultCores:     defaultCores,
+			Modules:          modules,
 		})
 	}
 	return out, nil
@@ -320,6 +326,10 @@ func prepareRestoreGroups(rows []any) ([]db.UpsertServerGroupFromBackupParams, e
 		groupType := parseBackupServerType(m["type"])
 		playerDist := parseBackupPlayerDistribution(m["playerDistribution"])
 		status := parseBackupGroupStatus(m["status"])
+		overrides, err := restoredModules(m["moduleOverrides"], plugins.NormalizeModuleOverrides)
+		if err != nil {
+			return nil, fmt.Errorf("%w: group moduleOverrides: %w", ErrInvalidBackup, err)
+		}
 		out = append(out, db.UpsertServerGroupFromBackupParams{
 			ID:                 id,
 			Name:               name,
@@ -331,9 +341,30 @@ func prepareRestoreGroups(rows []any) ([]db.UpsertServerGroupFromBackupParams, e
 			NodeSelector:       nodeSelector,
 			PlayerDistribution: playerDist,
 			Status:             status,
+			ModuleOverrides:    overrides,
 		})
 	}
 	return out, nil
+}
+
+// restoredModules returns nil for a backup without module data, so a restore
+// keeps the list that is already set.
+func restoredModules[T any](raw any, normalize func(T) (T, error)) ([]byte, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	encoded, err := json.Marshal(raw)
+	if err != nil {
+		return nil, err
+	}
+	var value T
+	if err := json.Unmarshal(encoded, &value); err != nil {
+		return nil, err
+	}
+	if value, err = normalize(value); err != nil {
+		return nil, err
+	}
+	return json.Marshal(value)
 }
 
 func optionalStrField(v any, fallback string) string {

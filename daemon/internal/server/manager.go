@@ -22,6 +22,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/modules"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/monitor"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/profile"
@@ -926,6 +927,11 @@ func (m *Manager) startServerInternal(info Info, fromAutoRestart bool) (bool, er
 	}
 	if info.Port == 0 {
 		info.Port = meta.Port
+	}
+
+	// A failed module change must not keep a server down: it starts with what it has.
+	if err := modules.Default().Apply(info.ID, serverPath, info.Software); err != nil {
+		log.Error("module set not applied, starting with the installed modules", "serverId", info.ID, "error", err)
 	}
 
 	prof := profile.ForSoftware(info.Software)

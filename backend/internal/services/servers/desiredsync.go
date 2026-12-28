@@ -114,9 +114,13 @@ type DesiredSync struct {
 	q     *db.Queries
 	nodes *nodes.Manager
 	aero  AeroInjector
+	mods  ModuleSyncer
 	pub   events.Publisher
 	log   *slog.Logger
 }
+
+// SetModuleSyncer wires the module list check before reconnect starts.
+func (d *DesiredSync) SetModuleSyncer(m ModuleSyncer) { d.mods = m }
 
 func NewDesiredSync(q *db.Queries, nodeManager *nodes.Manager, aeroSvc AeroInjector, pub events.Publisher) *DesiredSync {
 	if aeroSvc == nil {
@@ -257,6 +261,8 @@ func (d *DesiredSync) ensureDesiredServersRunning(nodeID string, dbServers []Des
 			sem <- struct{}{}
 			go func(server DesiredSyncServer) {
 				defer func() { <-sem }()
+				// Has its own time limit, so the start below keeps its full 20 seconds.
+				syncModulesBeforeStart(context.Background(), d.mods, d.log, server.ID)
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
 				if err := d.aero.EnsureRuntimeConfig(ctx, server.ID); err != nil {

@@ -222,6 +222,41 @@ message EnsureAeroConfigRequest {
   optional string readiness_gate_json = 10;
 }
 
+// One JAR that a server should have. target is "module" (Aero's modules folder)
+// or "plugin" (the plugins folder).
+message ServerModuleFile {
+  string id = 1;
+  string version = 2;
+  string file = 3;
+  string sha256 = 4; // Lowercase hex SHA-256 of the whole JAR.
+  string target = 5;
+  bool required = 6;
+}
+
+// Store the module set of a server. AEmon answers with the JARs it doesn't have yet
+// and applies the set at the next start, before the process runs.
+message SyncServerModulesRequest {
+  string server_id = 1;
+  repeated ServerModuleFile files = 2;
+  // Write modules.json. False removes it, so Aero keeps its loader off.
+  bool loader_enabled = 3;
+  // Plugin JARs with these name prefixes are removed unless they are in files.
+  repeated string cleanup_prefixes = 4;
+  // Apply once, then forget the set: the server no longer has a module list.
+  bool release = 5;
+  // Listed ids without a JAR in files. What the server has of them stays as it is.
+  repeated string keep_ids = 6;
+}
+
+// Upload one part of a JAR into the node's module cache. Parts arrive in order.
+message PutModuleChunkRequest {
+  string sha256 = 1;
+  string upload_id = 2;
+  int64 offset = 3;
+  bytes content = 4;
+  bool final = 5;
+}
+
 // Kick a player via localhost Aero control API (POST /v1/players/kick).
 message AeroKickPlayerRequest {
   string server_id = 1;
