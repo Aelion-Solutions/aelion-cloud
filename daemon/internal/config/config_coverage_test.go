@@ -39,6 +39,8 @@ func TestLoad_AllEnvironmentOverrides(t *testing.T) {
 	t.Setenv("BACKUP_INTERVAL", "3600000")
 	t.Setenv("MAX_BACKUPS", "10")
 	t.Setenv("BACKUP_COMPRESS", "false")
+	t.Setenv("GROUP_IMAGE_CACHE_MAX_MB", "2048")
+	t.Setenv("GROUP_IMAGE_CACHE_MAX_AGE_HOURS", "12")
 	t.Setenv("AELION_ADMIN_BIND", "tcp:127.0.0.1:9199")
 	t.Setenv("AELION_PUBLIC_IP", "  203.0.113.42  ")
 	t.Setenv("AELION_SFTP_ENABLED", "true")
@@ -74,6 +76,9 @@ func TestLoad_AllEnvironmentOverrides(t *testing.T) {
 	}
 	if !cfg.Backups.AutoBackup || cfg.Backups.Interval != 3600000 || cfg.Backups.MaxBackups != 10 || cfg.Backups.Compress {
 		t.Fatalf("Backups = %+v", cfg.Backups)
+	}
+	if cfg.ImageCache.MaxSizeMB != 2048 || cfg.ImageCache.MaxAgeHours != 12 {
+		t.Fatalf("ImageCache = %+v", cfg.ImageCache)
 	}
 	if cfg.AdminBind != "tcp:127.0.0.1:9199" || cfg.PublicIP != "203.0.113.42" {
 		t.Fatalf("AdminBind=%q PublicIP=%q", cfg.AdminBind, cfg.PublicIP)

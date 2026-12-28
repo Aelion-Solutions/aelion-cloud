@@ -80,7 +80,7 @@ Servers with `managementType: 'group'` (auto-scaler members) are **strictly ephe
 - On graceful AEmon shutdown, ephemeral server directories are wiped **while the RPC session is still connected** so `STOPPED` transitions reach the panel before disconnect.
 - On node disconnect, the panel schedules deferred purge of ephemeral DB rows (cancelled if the node reconnects in time); on reconnect, orphan cleanup deletes local directories for purged DB rows.
 - `.aelion-server.json` on disk records `managementType` so AEmon recognizes ephemeral servers without panel connectivity.
-- Provisioning copies from the golden image cache (`data/cache/group-images/`) keyed by `software+version+templateId+templateChecksum`.
+- Provisioning copies from the golden image cache (`<cache>/grim/`) keyed by `software+version+templateId+templateChecksum` (plus the custom JAR URL when set). Members get a full copy, so AEmon prunes the cache by size and age (`GROUP_IMAGE_CACHE_*`) without affecting running servers.
 - Queued start failures emit `ERROR` with a reason rather than leaving instances stuck in `STARTING`.
 
 ---

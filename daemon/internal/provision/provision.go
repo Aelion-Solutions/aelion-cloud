@@ -1,6 +1,7 @@
 package provision
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -229,6 +230,7 @@ func (m *Manager) SetupServer(req SetupRequest) SetupResult {
 			log.Warn("failed to cache group server image", "error", err, "key", cacheKey)
 		} else {
 			log.Info("cached group server golden image", "key", cacheKey)
+			pruneImageCache(context.Background(), cacheKey)
 		}
 	}
 
