@@ -36,6 +36,9 @@ const (
 	transitionalStaleEntryAge     = time.Hour
 	defaultHealCircuitMaxHeals    = 3
 	defaultHealCircuitWindowSec   = 600
+	// takeoverGraceInterval keeps a flapping lease from renewing the reconnect
+	// grace over and over, which would block replacements.
+	takeoverGraceInterval = 5 * time.Minute
 )
 
 type transitionalState struct {
@@ -67,12 +70,29 @@ type AutoScaler struct {
 	surgeReadinessWaitSince     map[string]time.Time
 	healHistory                 map[string][]time.Time
 	healCircuitOpen             map[string]bool
+	holdsLease                  bool
+	lastGraceAt                 time.Time
 }
 
 func (a *AutoScaler) SetLeader(leader *ha.Manager) {
 	if a != nil {
 		a.leader = leader
 	}
+}
+
+// acquireLease takes or keeps the scaler lease. When this panel takes over, the
+// previous leader's nodes may still have to reconnect here, so they get the same
+// grace as after a panel start.
+func (a *AutoScaler) acquireLease(ctx context.Context) (context.Context, context.CancelFunc, bool) {
+	leaseCtx, release, ok := a.leader.AcquireOrHoldContext(ctx, ha.LockAutoScaler, ha.TTLAutoScaler)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if now := a.now(); ok && !a.holdsLease && a.leader.Enabled() && now.Sub(a.lastGraceAt) >= takeoverGraceInterval {
+		a.svc.nodes.StartReconnectGrace(now)
+		a.lastGraceAt = now
+	}
+	a.holdsLease = ok
+	return leaseCtx, release, ok
 }
 
 func (a *AutoScaler) now() time.Time {
@@ -112,6 +132,7 @@ func (a *AutoScaler) Start(ctx context.Context, interval time.Duration) {
 	a.surgeReadinessWaitSince = map[string]time.Time{}
 	a.healHistory = map[string][]time.Time{}
 	a.healCircuitOpen = map[string]bool{}
+	a.lastGraceAt = a.now() // the panel start opened the first grace
 	stop := make(chan struct{})
 	ticker := time.NewTicker(interval)
 	runCtx, cancel := context.WithCancel(ctx)
@@ -230,7 +251,7 @@ func (a *AutoScaler) TriggerOnNodeConnect() {
 }
 
 func (a *AutoScaler) evaluateAllGroups(ctx context.Context) {
-	leaseCtx, releaseLease, ok := a.leader.AcquireOrHoldContext(ctx, ha.LockAutoScaler, ha.TTLAutoScaler)
+	leaseCtx, releaseLease, ok := a.acquireLease(ctx)
 	if !ok {
 		return
 	}
@@ -288,7 +309,7 @@ func (a *AutoScaler) evaluateAllGroups(ctx context.Context) {
 }
 
 func (a *AutoScaler) evaluateGroupByID(ctx context.Context, groupID string) {
-	leaseCtx, releaseLease, ok := a.leader.AcquireOrHoldContext(ctx, ha.LockAutoScaler, ha.TTLAutoScaler)
+	leaseCtx, releaseLease, ok := a.acquireLease(ctx)
 	if !ok {
 		return
 	}
@@ -400,8 +421,9 @@ func (a *AutoScaler) scaleUpGroup(
 func (a *AutoScaler) scaleDownGroup(
 	ctx context.Context, group db.ListServerGroupsForScalerRow, scaling ScalingConfig,
 	autoscale []db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap,
-	healthyCount, desired int,
+	localCount, peerCount, desired int,
 ) {
+	healthyCount := localCount + peerCount
 	// Orphan STOPPED members are not in healthyCount; reclaim them without
 	// consuming the stop budget for still-serving members.
 	a.reclaimEmptyStoppedMembers(ctx, group, scaling, autoscale, runtimeMap, healthyCount, desired)
@@ -412,7 +434,12 @@ func (a *AutoScaler) scaleDownGroup(
 			alreadyStopping++
 		}
 	}
-	needToStop := scaleDownNeedToStop(healthyCount, desired, alreadyStopping)
+	// A dead node on another panel is noticed late, so the minimum must be met by
+	// members connected here.
+	needToStop := min(
+		scaleDownNeedToStop(healthyCount, desired, alreadyStopping),
+		scaleDownNeedToStop(localCount, scaling.MinInstances, alreadyStopping),
+	)
 
 	stopped := 0
 	for _, srv := range autoscale {
@@ -609,8 +636,14 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 	}
 	a.recoverStuckTransitionalMembers(ctx, group.ID, autoscale, runtimeMap, now)
 	healthy := a.filterHealthyWithReadiness(ctx, autoscale, runtimeMap)
-	reachableCount := countOnConnectedNodes(healthy, runtimeMap)
-	awaitingNode := a.svc.membersAwaitingNode(autoscale, runtimeMap)
+	localCount := countOnConnectedNodes(healthy, runtimeMap)
+	awaitingNode, onPeerPanel, err := a.svc.membersOnOfflineNodes(ctx, autoscale, runtimeMap)
+	if err != nil {
+		a.svc.log.Warn("Skipping group evaluation: failed to check for nodes on other panels",
+			"source", "groups", "groupId", group.ID, "error", err)
+		return
+	}
+	healthy = append(healthy, onPeerPanel...)
 	healthy = append(healthy, awaitingNode...)
 	healthyCount := len(healthy)
 	if hasLiveRunningMember(healthy, runtimeMap) {
@@ -647,7 +680,7 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 		return
 	}
 	if capacityDrainActive && capacityDrain != nil {
-		a.handleCapacityDrain(ctx, group, *capacityDrain, groupServers, runtimeMap)
+		a.handleCapacityDrain(ctx, group, *capacityDrain, groupServers, onPeerPanel, runtimeMap)
 		return
 	}
 	if circuitOpen {
@@ -700,8 +733,9 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 	if desired > healthyCount {
 		created, recordedSpecificError = a.scaleUpGroup(ctx, group, scaling, nodeSel, autoscale, runtimeMap, healthyCount, desired, belowMin)
 	} else {
-		// Never stop a reachable member in favor of one whose node may not return.
-		a.scaleDownGroup(ctx, group, scaling, autoscale, runtimeMap, reachableCount, desired)
+		// Members awaiting their node don't count here: never stop a reachable
+		// member in favor of one that may not return.
+		a.scaleDownGroup(ctx, group, scaling, autoscale, runtimeMap, localCount, len(onPeerPanel), desired)
 	}
 	if !recordedSpecificError {
 		a.setGroupCapacityStatus(ctx, group.ID, scaling, healthyCount+created, len(autoscale))
@@ -962,7 +996,7 @@ func (a *AutoScaler) healUnhealthyMember(ctx context.Context, group db.ListServe
 	a.svc.publishUpdated(ctx, group.ID)
 }
 
-func (a *AutoScaler) handleCapacityDrain(ctx context.Context, group db.ListServerGroupsForScalerRow, drain CapacityDrainState, servers []db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap) {
+func (a *AutoScaler) handleCapacityDrain(ctx context.Context, group db.ListServerGroupsForScalerRow, drain CapacityDrainState, servers, onPeerPanel []db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap) {
 	if !a.svc.IsCapacityDrainStillActive(ctx, group.ID, drain.StartedAt) {
 		return
 	}
@@ -981,6 +1015,11 @@ func (a *AutoScaler) handleCapacityDrain(ctx context.Context, group db.ListServe
 		return
 	}
 	for _, srv := range groupManaged {
+		// Players on another panel's node cannot be moved from here, so wait
+		// until they have left.
+		if srv.CurrentPlayers > 0 && findScalerServerByID(onPeerPanel, srv.ID) != nil {
+			continue
+		}
 		if livestatus.IsServerLiveStopped(srv.ID, srv.NodeID, string(srv.Status), runtimeMap) {
 			_ = a.svc.servers.Delete(ctx, srv.ID, true)
 			a.svc.publishUpdated(ctx, group.ID)
@@ -1078,7 +1117,11 @@ func (a *AutoScaler) runCapacityDegradationCheckWithMembers(
 	runtimeMap livestatus.RuntimeMap,
 	reclaimFailed int,
 ) {
-	healthyCount := len(filterHealthy(autoscale, runtimeMap)) + len(a.svc.membersAwaitingNode(autoscale, runtimeMap))
+	awaitingNode, onPeerPanel, err := a.svc.membersOnOfflineNodes(ctx, autoscale, runtimeMap)
+	if err != nil {
+		return
+	}
+	healthyCount := len(filterHealthy(autoscale, runtimeMap)) + len(awaitingNode) + len(onPeerPanel)
 	staleRemaining := countReclaimableStaleMembers(autoscale, runtimeMap)
 	decision := decideCapacityDegradation(capacityDegradationInput{
 		ScalingEnabled: scaling.Enabled,

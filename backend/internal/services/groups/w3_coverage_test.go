@@ -838,19 +838,19 @@ func TestW3GroupsAdapterEvacuatePurgeProvisionAndRollout(t *testing.T) {
 	rtMap := livestatus.RuntimeMap{"n1": {NodeConnected: true, RunningServerIDs: []string{"srv-1"}}}
 
 	// 0 group managed -> clears drain
-	scaler.handleCapacityDrain(ctx, grpRow, drainState, nil, rtMap)
+	scaler.handleCapacityDrain(ctx, grpRow, drainState, nil, nil, rtMap)
 	// Restore drain, test empty stopped delete, running empty stop, occupied evacuate.
 	gRow.Scaling = drainScaling
 	stub.groupsByID[gid] = gRow
 	scaler.handleCapacityDrain(ctx, grpRow, drainState, []db.ListGroupServersForScalerRow{
 		{ID: "srv-stopped", NodeID: "n1", ManagementType: db.ServerManagementTypeGROUP, Status: db.ServerStatusSTOPPED, CurrentPlayers: 0},
-	}, rtMap)
+	}, nil, rtMap)
 	scaler.handleCapacityDrain(ctx, grpRow, drainState, []db.ListGroupServersForScalerRow{
 		{ID: "srv-1", NodeID: "n1", ManagementType: db.ServerManagementTypeGROUP, Status: db.ServerStatusRUNNING, CurrentPlayers: 0},
-	}, rtMap)
+	}, nil, rtMap)
 	scaler.handleCapacityDrain(ctx, grpRow, drainState, []db.ListGroupServersForScalerRow{
 		{ID: "srv-1", NodeID: "n1", ManagementType: db.ServerManagementTypeGROUP, Status: db.ServerStatusRUNNING, CurrentPlayers: 3},
-	}, rtMap)
+	}, nil, rtMap)
 
 	// reclaimEmptyStoppedMembers with cleaned > 0 & failed > 0.
 	stub.deleteSrvErrID = "srv-reclaim-fail"

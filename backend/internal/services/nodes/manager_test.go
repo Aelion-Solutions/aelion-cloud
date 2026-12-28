@@ -134,7 +134,7 @@ func (d *countingExecDB) Exec(_ context.Context, sql string, _ ...interface{}) (
 	return pgconn.CommandTag{}, nil
 }
 
-func TestUpdateHeartbeatDoesNotDuplicateDBWrite(t *testing.T) {
+func TestManagerNeverWritesLastHeartbeat(t *testing.T) {
 	cdb := &countingExecDB{}
 	reg := sessionregistry.New()
 	m := NewManager(reg, db.New(cdb), nil, 0)
@@ -142,19 +142,13 @@ func TestUpdateHeartbeatDoesNotDuplicateDBWrite(t *testing.T) {
 	reg.Register("node-hb", func(*services.ControlEvent) error { return nil }, func() {})
 	m.RegisterNode("node-hb")
 
-	// Wait briefly for RegisterNode's single connect-time heartbeat write.
-	deadline := time.Now().Add(2 * time.Second)
-	for cdb.hbExecs.Load() == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	assert.Equal(t, int32(1), cdb.hbExecs.Load())
-
-	// Subsequent UpdateHeartbeat calls must update in-memory state without duplicating DB writes.
+	// Connecting is no heartbeat: the column must stay untouched until a real one
+	// arrives, and daemonservice persists that.
 	for i := 0; i < 5; i++ {
 		m.UpdateHeartbeat("node-hb", snapshot("node-hb", "srv-1"))
 	}
 	time.Sleep(30 * time.Millisecond)
-	assert.Equal(t, int32(1), cdb.hbExecs.Load())
+	assert.Equal(t, int32(0), cdb.hbExecs.Load())
 }
 
 func TestManagerWaitHeartbeatLoop(t *testing.T) {
@@ -194,7 +188,7 @@ func TestInReconnectGrace(t *testing.T) {
 	m, reg := newTestManager()
 	now := time.Now()
 	m.now = func() time.Time { return now }
-	m.SetStartedAt(now)
+	m.StartReconnectGrace(now)
 	check := func(step string, want bool) {
 		t.Helper()
 		if got := m.InReconnectGrace("n1"); got != want {
@@ -221,8 +215,55 @@ func TestInReconnectGrace(t *testing.T) {
 	check("gone for less than the grace", true)
 	now = now.Add(time.Second)
 	check("gone for the whole grace", false)
+	m.StartReconnectGrace(now)
+	check("panel took over", true)
 
 	if m.InReconnectGrace("") {
 		t.Fatal("servers without a node are never in grace")
 	}
+}
+
+type heartbeatDB struct {
+	fakeDB
+	at time.Time
+}
+
+func (d *heartbeatDB) QueryRow(context.Context, string, ...interface{}) pgx.Row { return d }
+
+func (d *heartbeatDB) Scan(dest ...interface{}) error {
+	for _, v := range dest {
+		// last_heartbeat is the only **time.Time that matters here.
+		if p, ok := v.(**time.Time); ok {
+			*p = &d.at
+		}
+	}
+	return nil
+}
+
+func TestIsOnPeerPanel(t *testing.T) {
+	now := time.Now()
+	stored := &heartbeatDB{}
+	reg := sessionregistry.New()
+	m := NewManager(reg, db.New(stored), nil, 0)
+	m.now = func() time.Time { return now }
+	check := func(step string, want bool) {
+		t.Helper()
+		got, err := m.IsOnPeerPanel(context.Background(), "n1")
+		require.NoError(t, err)
+		assert.Equal(t, want, got, step)
+	}
+
+	stored.at = now.Add(-20 * time.Second)
+	check("recent heartbeat, never seen here", true)
+	stored.at = now.Add(-ReconnectGrace)
+	check("heartbeats stopped", false)
+
+	// The node connects here and drops: the stored heartbeat is this panel's own.
+	m.RegisterNode("n1")
+	stored.at = now
+	m.UnregisterNode("n1", nil)
+	check("last seen by this panel", false)
+	stored.at = now.Add(time.Second)
+	now = now.Add(20 * time.Second)
+	check("moved to a peer afterwards", true)
 }

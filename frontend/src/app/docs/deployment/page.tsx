@@ -299,6 +299,9 @@ sc.exe start aelion-daemon`}
               <code className="text-[var(--ae-text-primary)]">instanceId</code> and <code className="text-[var(--ae-text-primary)]">activeLocks</code>.
             </li>
             <li>
+              Keep the clocks of all replicas in sync (NTP). They compare node heartbeats stored by each other.
+            </li>
+            <li>
               Keep HTTP/2 enabled end-to-end between the load balancer and replicas so Connect-RPC daemon sessions stay alive.
             </li>
           </ul>
