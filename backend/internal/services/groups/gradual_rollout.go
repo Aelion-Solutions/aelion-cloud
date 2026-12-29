@@ -158,7 +158,7 @@ func (s *Service) emptyServerForFullRollout(ctx context.Context, serverID, group
 		if moved == 0 {
 			break
 		}
-		remaining := aero.WaitForPlayersToLeave(ctx, s.aero, serverID, left)
+		remaining := aero.WaitForPlayersToLeave(ctx, s.aero, serverID, moved, left)
 		gone += max(0, moved+left-remaining)
 		if remaining <= left {
 			break

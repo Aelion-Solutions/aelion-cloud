@@ -1,6 +1,11 @@
 package aero
 
-import "testing"
+import (
+	"context"
+	"testing"
+
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
+)
 
 func TestPickJoinableMember_Balance(t *testing.T) {
 	members := []AeroGroupMemberPayload{
@@ -79,5 +84,37 @@ func TestFindServerByIDOrName(t *testing.T) {
 	}
 	if got := findServerByIDOrName(list, "missing"); got != nil {
 		t.Fatalf("expected no match, got %+v", got)
+	}
+}
+
+type playerListerFunc func() ([]AeroPlayerEntry, *common.ServiceError)
+
+func (f playerListerFunc) ListAeroPlayers(context.Context, string) ([]AeroPlayerEntry, *common.ServiceError) {
+	return f()
+}
+
+func TestWaitForPlayersToLeave(t *testing.T) {
+	steve := []AeroPlayerEntry{{UUID: "u1"}}
+	failed := common.Err("List players failed", "AERO_LIST_PLAYERS_ERROR")
+	calls := 0
+	lister := playerListerFunc(func() ([]AeroPlayerEntry, *common.ServiceError) {
+		calls++
+		switch calls {
+		case 1:
+			return nil, failed
+		case 2:
+			return steve, nil
+		}
+		return nil, nil
+	})
+	if left := WaitForPlayersToLeave(context.Background(), lister, "srv", 1, 0); left != 0 || calls != 3 {
+		t.Fatalf("left=%d after %d looks, want it to go on after a failed look", left, calls)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	unreadable := playerListerFunc(func() ([]AeroPlayerEntry, *common.ServiceError) { return nil, failed })
+	if left := WaitForPlayersToLeave(ctx, unreadable, "srv", 2, 1); left != 3 {
+		t.Fatalf("left=%d, want 3 when the list can't be read", left)
 	}
 }

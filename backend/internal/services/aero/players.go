@@ -240,11 +240,12 @@ type PlayerLister interface {
 }
 
 // WaitForPlayersToLeave gives moved players a moment to switch servers before their old
-// one stops, because a transfer only reports that the proxy accepted it. Up to stay
-// players are expected to remain. It returns how many were still there at the end.
-func WaitForPlayersToLeave(ctx context.Context, lister PlayerLister, serverID string, stay int) int {
+// one stops, because a transfer only reports that the proxy accepted it. The stay players
+// who could not be moved are expected to remain. It returns how many were still there at
+// the end, which is everyone when the list could not be read.
+func WaitForPlayersToLeave(ctx context.Context, lister PlayerLister, serverID string, moved, stay int) int {
 	deadline := time.Now().Add(playerSwitchWait)
-	remaining := stay
+	remaining := moved + stay
 	for {
 		if players, svcErr := lister.ListAeroPlayers(ctx, serverID); svcErr == nil {
 			remaining = len(players)
