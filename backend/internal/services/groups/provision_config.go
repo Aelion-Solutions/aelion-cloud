@@ -413,7 +413,7 @@ func (s *Service) CreateGroupManagedServer(ctx context.Context, group db.ListSer
 				"role", role,
 				"error", attachErr.Message,
 			)
-			_ = s.servers.Delete(ctx, created.ID, true)
+			s.discardCreated(ctx, group.ID, created.ID)
 			msg := attachErr.Message
 			if msg == "" {
 				msg = "Failed to register group member under proxy"
@@ -423,9 +423,16 @@ func (s *Service) CreateGroupManagedServer(ctx context.Context, group db.ListSer
 	}
 	if err := s.servers.StartProvision(ctx, created.ID); err != nil {
 		s.log.Error("Failed to start provision for group member", "groupId", group.ID, "serverId", created.ID, "error", err)
-		_ = s.servers.Delete(ctx, created.ID, true)
+		s.discardCreated(ctx, group.ID, created.ID)
 		return db.Server{}, common.Err("Failed to provision group member: "+err.Error(), "CREATE_ERROR")
 	}
 	s.servers.PublishCreated(created.ID)
 	return created, nil
+}
+
+// discardCreated removes a server whose setup failed.
+func (s *Service) discardCreated(ctx context.Context, groupID, serverID string) {
+	if err := s.servers.Delete(ctx, serverID, true); err != nil {
+		s.log.Warn("Could not remove a half-created group member", "groupId", groupID, "serverId", serverID, "error", err.Message)
+	}
 }

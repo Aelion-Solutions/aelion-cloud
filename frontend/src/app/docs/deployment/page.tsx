@@ -293,7 +293,8 @@ sc.exe start aelion-daemon`}
             <li>
               A node connects to one replica. The other replicas reach it through Redis with encrypted messages, so
               every replica can control all servers. This only works if{' '}
-              <code className="text-[var(--ae-text-primary)]">JWT_SECRET</code> is the same everywhere.
+              <code className="text-[var(--ae-text-primary)]">JWT_SECRET</code> is the same everywhere. Files over
+              about 4 MB can only be transferred through the replica that holds the node&apos;s connection.
             </li>
             <li>
               Give all replicas the same template files, for example on a shared volume. A node downloads templates

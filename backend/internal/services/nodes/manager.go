@@ -37,9 +37,12 @@ const (
 
 // Connection mirrors the TS NodeConnection record.
 type Connection struct {
-	NodeID               string
-	DaemonVersion        string
-	ConnectedAt          time.Time
+	NodeID        string
+	DaemonVersion string
+	ConnectedAt   time.Time
+	// SessionStartedAt is the start of the current session. ConnectedAt also
+	// covers the ones it replaced.
+	SessionStartedAt     time.Time
 	LastHeartbeat        time.Time
 	HeartbeatCount       int
 	MissedHeartbeats     int
@@ -175,6 +178,7 @@ func (m *Manager) RegisterNode(nodeID string) {
 	conn := &Connection{
 		NodeID:           nodeID,
 		ConnectedAt:      now,
+		SessionStartedAt: now,
 		LastHeartbeat:    now,
 		MissedHeartbeats: 0,
 	}
@@ -332,16 +336,14 @@ func (m *Manager) checkHeartbeats() {
 // GetConnection returns a copy of the node's connection to this or another
 // panel (nil when it has none).
 func (m *Manager) GetConnection(nodeID string) *Connection {
+	peer, ok := m.relay.Node(nodeID)
 	m.mu.Lock()
 	conn := m.connections[nodeID].clone()
 	m.mu.Unlock()
-	if conn != nil {
-		return conn
-	}
-	if peer, ok := m.relay.Node(nodeID); ok {
+	if ok && (conn == nil || supersedes(peer, conn)) {
 		return connectionFromPeer(peer)
 	}
-	return nil
+	return conn
 }
 
 // Connections returns a snapshot of the connections to all panels.
@@ -354,7 +356,9 @@ func (m *Manager) Connections() map[string]*Connection {
 		out[id] = connectionFromPeer(peer)
 	}
 	for id, conn := range m.connections {
-		out[id] = conn.clone()
+		if peer, ok := peers[id]; !ok || !supersedes(peer, conn) {
+			out[id] = conn.clone()
+		}
 	}
 	return out
 }
@@ -606,7 +610,7 @@ func (m *Manager) SyncAllocatedResourcesFromServers(ctx context.Context, nodeID,
 // request sends a control request to the node, directly or through the panel
 // that holds its session.
 func (m *Manager) request(ctx context.Context, nodeID string, build controls.Builder, timeout time.Duration) sessionregistry.Result {
-	if m.registry.IsConnected(nodeID) {
+	if _, ok := m.peerNode(nodeID); !ok {
 		return m.registry.Request(ctx, nodeID, build, timeout)
 	}
 	// The other panel sets its own correlation ID.

@@ -237,7 +237,9 @@ func (c *Creator) CreateServerFromAero(ctx context.Context, actorServerID string
 	}
 
 	if _, attachErr := c.topology.AttachProxyChild(ctx, actor.ID, created.ID, &roleRaw, apicommon.OptionalString{}); attachErr != nil {
-		_ = c.servers.Delete(ctx, created.ID, true)
+		if delErr := c.servers.Delete(ctx, created.ID, true); delErr != nil {
+			c.log.Warn("Could not remove a server that was not attached to its proxy", "serverId", created.ID, "error", delErr.Message)
+		}
 		code := "INVALID_PROXY"
 		if attachErr.Code == "NOT_FOUND" {
 			code = "NOT_FOUND"

@@ -545,6 +545,15 @@ func (a *AutoScaler) checkAndRecordHealAttempt(groupID string, scaling ScalingCo
 	return false, maxHeals, window
 }
 
+// dropLastHealAttempt takes back an attempt that replaced nothing.
+func (a *AutoScaler) dropLastHealAttempt(groupID string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if n := len(a.healHistory[groupID]); n > 0 {
+		a.healHistory[groupID] = a.healHistory[groupID][:n-1]
+	}
+}
+
 func (a *AutoScaler) openHealCircuit(ctx context.Context, groupID string, scaling ScalingConfig, maxHeals int, window time.Duration, healthyCount int) {
 	msg := fmt.Sprintf("Heal circuit breaker tripped: %d heals within %s — inspect template/plugins and reset or resume group", maxHeals, window)
 	event := GroupScaleEvent{
@@ -972,8 +981,14 @@ func (a *AutoScaler) healUnhealthyMember(ctx context.Context, group db.ListServe
 		a.openHealCircuit(ctx, group.ID, scaling, maxHeals, window, healthyCount)
 		return
 	}
+	// While the old row stays, every pass would add another replacement.
+	if delErr := a.svc.servers.Delete(ctx, unhealthy.ID, true); delErr != nil && delErr.Code != "NOT_FOUND" {
+		a.dropLastHealAttempt(group.ID)
+		a.svc.log.Warn("Could not remove an unhealthy server, retrying before replacing it",
+			"source", "groups", "groupId", group.ID, "serverId", unhealthy.ID, "error", delErr.Message)
+		return
+	}
 	_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: group.ID, Status: db.GroupStatusSCALING})
-	_ = a.svc.servers.Delete(ctx, unhealthy.ID, true)
 	provision, err := a.svc.ResolveGroupServerProvision(ctx, group.TemplateID, string(group.Type), group.ServerConfig)
 	if err != nil {
 		a.recordCapacityError(ctx, group.ID, scaling, "Heal failed (provision): "+err.Error(), healthyCount, scaling.MinInstances)

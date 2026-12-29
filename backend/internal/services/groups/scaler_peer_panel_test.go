@@ -23,13 +23,15 @@ type peerPanel struct {
 	running []string
 	stopped []string
 	deleted []string
+	// hung makes the node ignore requests.
+	hung bool
 }
 
 func (p *peerPanel) LocalNodes() []panelrelay.Node {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return []panelrelay.Node{{
-		NodeID: "n-peer", ConnectedAge: time.Hour, HeartbeatCount: 100,
+		NodeID: "n-peer", ConnectedAge: time.Hour, SessionAge: time.Hour, HeartbeatCount: 100,
 		Heartbeat: &heartbeats.Snapshot{NodeID: "n-peer", RunningServers: append([]string(nil), p.running...)},
 	}}
 }
@@ -37,6 +39,9 @@ func (p *peerPanel) LocalNodes() []panelrelay.Node {
 func (p *peerPanel) ControlLocalNode(_ context.Context, _ string, ev *servicespb.ControlEvent, _ time.Duration) sessionregistry.Result {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.hung {
+		return sessionregistry.Result{Error: panelrelay.ErrTimedOut}
+	}
 	if id := ev.GetStopServer().GetServerId(); id != "" {
 		p.stopped = append(p.stopped, id)
 	}
@@ -132,7 +137,37 @@ func TestScalerKeepsMemberThatJustStartedOnPeerPanel(t *testing.T) {
 	}
 }
 
-func TestForceDeleteKeepsRowWhenPeerPanelIsGone(t *testing.T) {
+// Every pass would otherwise add a server until the group is full, and then
+// trip the heal circuit breaker.
+func TestScalerWaitsWhenCrashedMemberCannotBeRemoved(t *testing.T) {
+	f := newGraceFixture(t, db.GroupStatusACTIVE, graceScaling, "",
+		db.ListGroupServersForScalerRow{ID: "s-crashed", NodeID: "n-peer", Status: db.ServerStatusCRASHED},
+		db.ListGroupServersForScalerRow{ID: "s-near", NodeID: "n-on", Status: db.ServerStatusRUNNING, CurrentPlayers: 1})
+	peer := f.addPeerPanel(t)
+	peer.mu.Lock()
+	peer.hung = true
+	peer.mu.Unlock()
+
+	for range 5 {
+		if ev := f.evaluate(t); ev.Action == "error" {
+			t.Fatalf("expected no replacement attempt, got %+v", ev)
+		}
+	}
+	f.wantUntouched(t)
+	if f.scaler.IsHealCircuitOpen("g1") || len(f.scaler.healHistory["g1"]) != 0 {
+		t.Fatal("waiting must not use up heal attempts")
+	}
+
+	peer.mu.Lock()
+	peer.hung = false
+	peer.mu.Unlock()
+	f.evaluate(t)
+	if _, deleted := peer.calls(); len(deleted) != 1 || deleted[0] != "s-crashed" {
+		t.Fatalf("expected the crashed server to be removed once its node answers, got %v", deleted)
+	}
+}
+
+func TestForceDeleteKeepsRowWhilePeerNodeMayBeAlive(t *testing.T) {
 	f := newGraceFixture(t, db.GroupStatusACTIVE, graceScaling, "",
 		db.ListGroupServersForScalerRow{ID: "s-peer", NodeID: "n-other", Status: db.ServerStatusRUNNING})
 	f.addPeerPanel(t)

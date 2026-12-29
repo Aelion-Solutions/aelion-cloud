@@ -2,10 +2,12 @@ package nodes
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/heartbeats"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/panelrelay"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/sessionregistry"
 	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
@@ -33,10 +35,11 @@ func (m *Manager) LocalNodes() []panelrelay.Node {
 			NodeID:           id,
 			DaemonVersion:    conn.DaemonVersion,
 			ConnectedAge:     now.Sub(conn.ConnectedAt),
+			SessionAge:       now.Sub(conn.SessionStartedAt),
 			HeartbeatAge:     now.Sub(conn.LastHeartbeat),
 			HeartbeatCount:   conn.HeartbeatCount,
 			MissedHeartbeats: conn.MissedHeartbeats,
-			Heartbeat:        conn.LastHeartbeatData,
+			Heartbeat:        finiteHeartbeat(conn.LastHeartbeatData),
 		}
 		if conn.LastHardwareSnapshot != nil {
 			node.Hardware, _ = proto.Marshal(conn.LastHardwareSnapshot)
@@ -46,11 +49,46 @@ func (m *Manager) LocalNodes() []panelrelay.Node {
 	return out
 }
 
+// finiteHeartbeat replaces NaN and infinite values, which JSON cannot carry.
+// One of them would hide all nodes of this panel from the others.
+func finiteHeartbeat(data *heartbeats.Snapshot) *heartbeats.Snapshot {
+	if data == nil || (isFinite(data.Allocated.Cpu) && isFinite(data.Total.Cpu)) {
+		return data
+	}
+	next := *data
+	if !isFinite(next.Allocated.Cpu) {
+		next.Allocated.Cpu = 0
+	}
+	if !isFinite(next.Total.Cpu) {
+		next.Total.Cpu = 0
+	}
+	return &next
+}
+
+func isFinite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+
+// peerNode returns nodeID if its current session is on another panel. After a
+// move, the old session here can stay open for a while; the later one counts.
+func (m *Manager) peerNode(nodeID string) (panelrelay.PeerNode, bool) {
+	peer, ok := m.relay.Node(nodeID)
+	if !ok || !m.registry.IsConnected(nodeID) {
+		return peer, ok
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return peer, supersedes(peer, m.connections[nodeID])
+}
+
+func supersedes(peer panelrelay.PeerNode, local *Connection) bool {
+	return local != nil && peer.SessionStartedAt().After(local.SessionStartedAt)
+}
+
 func connectionFromPeer(peer panelrelay.PeerNode) *Connection {
 	conn := &Connection{
 		NodeID:            peer.NodeID,
 		DaemonVersion:     peer.DaemonVersion,
 		ConnectedAt:       peer.ConnectedAt(),
+		SessionStartedAt:  peer.SessionStartedAt(),
 		LastHeartbeat:     peer.LastHeartbeat(),
 		HeartbeatCount:    peer.HeartbeatCount,
 		MissedHeartbeats:  peer.MissedHeartbeats,
@@ -79,13 +117,14 @@ func (m *Manager) RefreshPeers(ctx context.Context) error {
 }
 
 // IsHeldByPeer reports whether another panel holds, or may still hold, the
-// node's session. A failed lookup counts as yes.
+// node's session, also shortly after that panel crashed. A failed lookup counts
+// as yes.
 func (m *Manager) IsHeldByPeer(ctx context.Context, nodeID string) bool {
-	if m.registry.IsConnected(nodeID) || !m.relay.HasPeers() {
-		return false
-	}
-	if _, ok := m.relay.Node(nodeID); ok {
+	if _, ok := m.peerNode(nodeID); ok {
 		return true
+	}
+	if m.registry.IsConnected(nodeID) || !m.relay.SawPeerWithin(ReconnectGrace) {
+		return false
 	}
 	held, err := m.IsOnPeerPanel(ctx, nodeID)
 	return held || err != nil

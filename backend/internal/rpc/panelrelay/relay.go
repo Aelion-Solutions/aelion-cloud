@@ -36,6 +36,9 @@ const (
 	maxMessageAge = time.Minute
 	// replyMargin lets the owner's own timeout answer before the caller gives up.
 	replyMargin = 2 * time.Second
+	// lateMargin is the clock drift that a control request may have on top of
+	// its timeout before the owner drops it as given up by the caller.
+	lateMargin = 5 * time.Second
 	// maxMessageBytes stays below Redis' default pub/sub output buffer limit
 	// (8 MB soft, 32 MB hard), above which Redis drops the subscriber.
 	maxMessageBytes = 6 << 20
@@ -63,9 +66,12 @@ const (
 // Node is a daemon session held by a panel. Times travel as ages, so clock
 // drift between panels does not shift them.
 type Node struct {
-	NodeID           string               `json:"nodeId"`
-	DaemonVersion    string               `json:"daemonVersion,omitempty"`
-	ConnectedAge     time.Duration        `json:"connectedAge"`
+	NodeID        string        `json:"nodeId"`
+	DaemonVersion string        `json:"daemonVersion,omitempty"`
+	ConnectedAge  time.Duration `json:"connectedAge"`
+	// SessionAge is the age of the current session. ConnectedAge also covers
+	// the ones it replaced.
+	SessionAge       time.Duration        `json:"sessionAge"`
 	HeartbeatAge     time.Duration        `json:"heartbeatAge"`
 	HeartbeatCount   int                  `json:"heartbeatCount"`
 	MissedHeartbeats int                  `json:"missedHeartbeats"`
@@ -79,6 +85,8 @@ type PeerNode struct {
 	Node
 	PanelID    string
 	ReceivedAt time.Time
+	// SentAt is the other panel's clock.
+	SentAt time.Time
 }
 
 type message struct {
@@ -107,7 +115,12 @@ type Host interface {
 type peer struct {
 	seq        uint64
 	receivedAt time.Time
+	sentAt     time.Time
 	nodes      map[string]Node
+}
+
+func (p *peer) node(panelID string, n Node) PeerNode {
+	return PeerNode{Node: n, PanelID: panelID, ReceivedAt: p.receivedAt, SentAt: p.sentAt}
 }
 
 // Relay is this panel's end of the relay.
@@ -127,6 +140,7 @@ type Relay struct {
 	peers      map[string]*peer
 	pending    map[string]chan *message
 	seen       map[string]time.Time
+	peerSeenAt time.Time
 	prunedAt   time.Time
 	warnedSeal bool
 	warnedTime bool
@@ -161,18 +175,20 @@ func New(rdb *redis.Client, instanceID, secret string, host Host) (*Relay, error
 }
 
 // Start subscribes and announces this panel until Close. If Redis is down, the
-// subscription is made once it is back.
+// subscription is made once it is back. Start does not wait for it.
 func (r *Relay) Start(ctx context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
-	sub := r.rdb.Subscribe(ctx, allChannel, panelChannel(r.id))
-	if _, err := sub.Receive(ctx); err != nil {
-		r.log.Warn("Not connected to the other panels yet", "error", err)
-	}
 	r.cancel = cancel
+	subscribed := make(chan struct{})
 	r.wg.Add(2)
 	go func() {
 		defer r.wg.Done()
+		sub := r.rdb.Subscribe(ctx, allChannel, panelChannel(r.id))
 		defer func() { _ = sub.Close() }()
+		if _, err := sub.Receive(ctx); err != nil && ctx.Err() == nil {
+			r.log.Warn("Not connected to the other panels yet", "error", err)
+		}
+		close(subscribed)
 		ch := sub.Channel()
 		for {
 			select {
@@ -188,19 +204,29 @@ func (r *Relay) Start(ctx context.Context) {
 	}()
 	go func() {
 		defer r.wg.Done()
+		<-subscribed
+		_, _ = r.publish(ctx, allChannel, &message{Kind: kindHello})
 		r.announceLoop(ctx)
 	}()
-	_, _ = r.publish(ctx, allChannel, &message{Kind: kindHello})
 }
 
-// Close tells the other panels that this one is gone and stops the relay.
+// Close tells the other panels that this one is gone and stops the relay. It
+// returns when ctx ends, even if Redis hangs.
 func (r *Relay) Close(ctx context.Context) {
 	if r == nil || r.cancel == nil {
 		return
 	}
 	r.cancel()
-	r.wg.Wait()
-	_, _ = r.publish(ctx, allChannel, &message{Kind: kindBye})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.wg.Wait()
+		_, _ = r.publish(ctx, allChannel, &message{Kind: kindBye})
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
 }
 
 // Announce sends this panel's nodes to the others soon.
@@ -259,14 +285,25 @@ func (r *Relay) Nodes() map[string]PeerNode {
 	for panelID, p := range r.livePeersLocked() {
 		for id, n := range p.nodes {
 			current, exists := out[id]
-			out[id] = newer(current, exists, PeerNode{Node: n, PanelID: panelID, ReceivedAt: p.receivedAt})
+			out[id] = newer(current, exists, p.node(panelID, n))
 		}
 	}
 	return out
 }
 
-// ConnectedAt is the start of the node's session.
+// ConnectedAt is when the node connected.
 func (n PeerNode) ConnectedAt() time.Time { return n.ReceivedAt.Add(-n.ConnectedAge) }
+
+// SessionStartedAt is the start of the current session, to compare it with
+// another one of the same node. A message that Redis delivered late must not
+// make an old session look new, so the earlier of the two times counts.
+func (n PeerNode) SessionStartedAt() time.Time {
+	at := n.ReceivedAt
+	if !n.SentAt.IsZero() && n.SentAt.Before(at) {
+		at = n.SentAt
+	}
+	return at.Add(-n.SessionAge)
+}
 
 // LastHeartbeat is when the node's panel got its last heartbeat.
 func (n PeerNode) LastHeartbeat() time.Time { return n.ReceivedAt.Add(-n.HeartbeatAge) }
@@ -280,7 +317,7 @@ func (r *Relay) Node(nodeID string) (found PeerNode, ok bool) {
 	defer r.mu.Unlock()
 	for panelID, p := range r.livePeersLocked() {
 		if n, listed := p.nodes[nodeID]; listed {
-			found, ok = newer(found, ok, PeerNode{Node: n, PanelID: panelID, ReceivedAt: p.receivedAt}), true
+			found, ok = newer(found, ok, p.node(panelID, n)), true
 		}
 	}
 	return found, ok
@@ -288,20 +325,20 @@ func (r *Relay) Node(nodeID string) (found PeerNode, ok bool) {
 
 // newer picks the later session: a node that moved may be listed twice.
 func newer(current PeerNode, exists bool, candidate PeerNode) PeerNode {
-	if exists && !candidate.ConnectedAt().After(current.ConnectedAt()) {
+	if exists && !candidate.SessionStartedAt().After(current.SessionStartedAt()) {
 		return current
 	}
 	return candidate
 }
 
-// HasPeers reports whether another panel is running.
-func (r *Relay) HasPeers() bool {
+// SawPeerWithin reports whether another panel was running less than d ago.
+func (r *Relay) SawPeerWithin(d time.Duration) bool {
 	if r == nil {
 		return false
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return len(r.livePeersLocked()) > 0
+	return !r.peerSeenAt.IsZero() && r.now().Sub(r.peerSeenAt) < d
 }
 
 func (r *Relay) livePeersLocked() map[string]*peer {
@@ -543,7 +580,8 @@ func (r *Relay) storePresence(msg *message) {
 			}
 		}
 	}
-	r.peers[msg.From] = &peer{seq: msg.Seq, receivedAt: r.now(), nodes: nodes}
+	r.peerSeenAt = r.now()
+	r.peers[msg.From] = &peer{seq: msg.Seq, receivedAt: r.peerSeenAt, sentAt: msg.SentAt, nodes: nodes}
 }
 
 func (r *Relay) serve(ctx context.Context, req *message) {
@@ -558,6 +596,12 @@ func (r *Relay) serve(ctx context.Context, req *message) {
 	case kindRevoke:
 		r.host.RevokeLocalNode(req.NodeID, req.Reason)
 	case kindControl:
+		// The caller has given up and may have acted on that, so a stop that
+		// Redis delivered late must not run anymore.
+		if age := r.now().Sub(req.SentAt); age > req.Timeout+replyMargin+lateMargin {
+			r.log.Warn("Dropping a late request of another panel", "panel", req.From, "nodeId", req.NodeID, "age", age)
+			return
+		}
 		event := &services.ControlEvent{}
 		if err := proto.Unmarshal(req.Event, event); err != nil {
 			reply.Result = &sessionregistry.Result{Error: "invalid control request"}
