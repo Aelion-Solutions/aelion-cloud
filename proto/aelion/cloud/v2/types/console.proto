@@ -14,7 +14,6 @@ enum ConsoleLineType {
 }
 
 message ConsoleLine {
-
   string server_id = 1;
   google.protobuf.Timestamp timestamp = 2;
   ConsoleLineType type = 3;
@@ -22,27 +21,29 @@ message ConsoleLine {
 }
 
 message ConsoleCommand {
-
   string server_id = 1;
   string command = 2;
   optional string user_id = 3;
 }
 
 message ConsoleOpenRequest {
-
   string server_id = 1;
+  // Opens several consoles on one stream; combined with server_id when both are set.
+  repeated string server_ids = 2;
 }
 
 message ConsoleHistory {
-
   repeated ConsoleLine lines = 1;
 }
 
 message ConsoleEvent {
 
+  // Server this event belongs to, needed when one stream carries several consoles.
+  string server_id = 4;
+
   oneof event {
     ConsoleLine line = 1;
     ConsoleHistory history = 2;
-    aelion.cloud.v2.Error error = 3;
+    Error error = 3;
   }
 }

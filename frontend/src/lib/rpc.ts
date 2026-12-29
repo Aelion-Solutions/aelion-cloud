@@ -14,9 +14,9 @@ import {
   type PanelEvent,
   type PanelSubscribeRequest,
   type ConsoleLine,
-  type ConsoleEvent,
   type LogEntry,
   ConsoleLineType,
+  ServerStatus as ServerStatusEnum,
   JobType as V2JobType,
   LogLevel as V2LogLevel,
   LogSource as V2LogSource,
@@ -36,6 +36,8 @@ import {
 } from '@aelion/shared'
 import { config } from '@/config'
 import { stripAnsi } from '@/lib/ansi'
+import { SharedStream, type SharedStreamSession } from '@/lib/shared-stream'
+import { useStreamsPaused } from '@/lib/tab-streams'
 import { useAuthStore } from '@/stores/auth'
 
 const activeAbortControllers = new Set<AbortController>()
@@ -551,42 +553,6 @@ function demuxPanelEvent(event: PanelEvent, callbacks: PanelSubscriptionCallback
   }
 }
 
-async function consumePanelStream(
-  request: PanelSubscribeRequest,
-  getCallbacks: () => PanelSubscriptionCallbacks,
-  signal: AbortSignal,
-  markHealthy: () => void,
-): Promise<void> {
-  let connected = false
-  const markConnected = () => {
-    if (connected || signal.aborted) return
-    connected = true
-    markHealthy()
-    getCallbacks().onConnect?.()
-  }
-
-  const stream = panelClient.subscribe(request, {
-    signal,
-    onHeader: () => {
-      markConnected()
-    },
-  })
-
-  for await (const event of stream) {
-    if (signal.aborted) break
-    markConnected()
-    try {
-      demuxPanelEvent(event as PanelEvent, getCallbacks())
-    } catch (error) {
-      // Never let a single bad handler kill the panel stream (jobs + live status).
-      if (config.dev.debug) {
-        console.error('Panel event handler error:', error)
-      }
-      getCallbacks().onError?.(error)
-    }
-  }
-}
-
 function delay(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
@@ -616,83 +582,6 @@ async function shouldStopOnStreamAuthError(error: unknown, signal: AbortSignal):
     return !refreshed && !useAuthStore.getState().refreshDeferred
   }
   return false
-}
-
-export function usePanelSubscription(
-  options: PanelSubscriptionOptions,
-  callbacks: PanelSubscriptionCallbacks,
-): void {
-  const callbacksRef = useRef(callbacks)
-  useEffect(() => {
-    callbacksRef.current = callbacks
-  })
-
-  const hasToken = useAuthStore((state) => Boolean(state.accessToken))
-  const serverIdsKey = (options.serverIds ?? []).join(',')
-  const nodeIdsKey = (options.nodeIds ?? []).join(',')
-
-  useEffect(() => {
-    if (options.enabled === false) return
-    if (!hasToken) return
-
-    const abortController = new AbortController()
-    trackAbort(abortController)
-
-    const request = create(PanelSubscribeRequestSchema, {
-      serverIds: options.serverIds ?? [],
-      nodeIds: options.nodeIds ?? [],
-      includeJobs: options.includeJobs ?? false,
-      includeAllJobs: options.includeAllJobs ?? false,
-    })
-
-    const run = async () => {
-      let backoffMs = 500
-      while (!abortController.signal.aborted) {
-        try {
-          await consumePanelStream(
-            request as PanelSubscribeRequest,
-            () => callbacksRef.current,
-            abortController.signal,
-            () => {
-              backoffMs = 500
-            },
-          )
-          if (abortController.signal.aborted) break
-          // Stream ended (proxy idle timeout / server restart) - reconnect.
-        } catch (error) {
-          if (abortController.signal.aborted) break
-          callbacksRef.current.onError?.(error)
-          if (config.dev.debug) {
-            console.error('Panel subscription error:', error)
-          }
-          if (await shouldStopOnStreamAuthError(error, abortController.signal)) {
-            break
-          }
-        }
-
-        try {
-          await delay(backoffMs, abortController.signal)
-        } catch {
-          break
-        }
-        backoffMs = Math.min(backoffMs * 2, 10_000)
-      }
-    }
-
-    void run()
-
-    return () => {
-      abortController.abort()
-      untrackAbort(abortController)
-    }
-  }, [
-    hasToken,
-    options.enabled,
-    options.includeJobs,
-    options.includeAllJobs,
-    serverIdsKey,
-    nodeIdsKey,
-  ])
 }
 
 export type StreamConnectionStatus = 'connected' | 'reconnecting' | 'disconnected'
@@ -741,6 +630,296 @@ async function runReconnectingStream(params: {
   }
 }
 
+type PanelSubscriptionFilter = Pick<
+  PanelSubscribeRequest,
+  'serverIds' | 'nodeIds' | 'includeJobs' | 'includeAllJobs'
+>
+
+interface PanelSubscriber {
+  filter: PanelSubscriptionFilter
+  callbacks: () => PanelSubscriptionCallbacks
+}
+
+const hasEntityFilter = (filter: PanelSubscriptionFilter) =>
+  filter.serverIds.length > 0 || filter.nodeIds.length > 0
+
+function mergePanelFilters(subscribers: readonly PanelSubscriber[]): PanelSubscriptionFilter {
+  const filters = subscribers.map((subscriber) => subscriber.filter)
+  const filtered = filters.every(hasEntityFilter)
+  return {
+    serverIds: filtered ? [...new Set(filters.flatMap((filter) => filter.serverIds))] : [],
+    nodeIds: filtered ? [...new Set(filters.flatMap((filter) => filter.nodeIds))] : [],
+    includeJobs: filters.some((filter) => filter.includeJobs),
+    includeAllJobs: filters.some((filter) => filter.includeAllJobs),
+  }
+}
+
+function panelFilterCovers(open: PanelSubscriptionFilter, wanted: PanelSubscriptionFilter): boolean {
+  if (wanted.includeJobs && !open.includeJobs) return false
+  if (wanted.includeAllJobs && !open.includeAllJobs) return false
+  if (!hasEntityFilter(open)) return true
+  return (
+    hasEntityFilter(wanted) &&
+    wanted.serverIds.every((id) => open.serverIds.includes(id)) &&
+    wanted.nodeIds.every((id) => open.nodeIds.includes(id))
+  )
+}
+
+/** Applies a subscriber's own filter the way the panel does for a dedicated stream. */
+function matchesPanelFilter(event: PanelEvent, filter: PanelSubscriptionFilter): boolean {
+  const panelEvent = event.event
+  if (panelEvent.case === 'jobUpdated') {
+    if (!filter.includeJobs) return false
+    return filter.includeAllJobs || panelEvent.value.createdBy === useAuthStore.getState().user?.id
+  }
+  if (!hasEntityFilter(filter)) return true
+  switch (panelEvent.case) {
+    case 'serverStatusChanged':
+    case 'serverStats':
+      return filter.serverIds.includes(panelEvent.value.serverId)
+    case 'serverCreated':
+    case 'serverUpdated':
+      return filter.serverIds.includes(panelEvent.value.id)
+    case 'serverDeleted':
+      return filter.serverIds.includes(panelEvent.value)
+    case 'nodeStatusChanged':
+    case 'nodeHeartbeat':
+    case 'nodeRegistered':
+    case 'nodeLocked':
+      return filter.nodeIds.includes(panelEvent.value.nodeId)
+    case 'nodeUpdated':
+      return filter.nodeIds.includes(panelEvent.value.id)
+    case 'nodeConnected':
+    case 'nodeDisconnected':
+      return filter.nodeIds.includes(panelEvent.value)
+    case 'nodeHardware':
+      return false
+    default:
+      return true
+  }
+}
+
+function deliverPanelEvent(subscriber: PanelSubscriber, event: PanelEvent): void {
+  try {
+    demuxPanelEvent(event, subscriber.callbacks())
+  } catch (error) {
+    // Never let a single bad handler kill the panel stream (jobs + live status).
+    if (config.dev.debug) {
+      console.error('Panel event handler error:', error)
+    }
+    subscriber.callbacks().onError?.(error)
+  }
+}
+
+let panelConnected = false
+/** The panel forgets a server's stats once it reaches one of these. */
+const TERMINAL_STATUSES = new Set<number>([
+  ServerStatusEnum.STOPPED,
+  ServerStatusEnum.CRASHED,
+  ServerStatusEnum.ERROR,
+])
+/** Latest stats per server, for subscribers that join while the stream is open. */
+const latestServerStats = new Map<string, PanelEvent>()
+
+function resetPanelState(): void {
+  panelConnected = false
+  latestServerStats.clear()
+}
+
+const panelStream = new SharedStream<PanelSubscriber, PanelSubscriptionFilter>({
+  buildRequest: mergePanelFilters,
+  serves: (open, joined) => panelFilterCovers(open, joined.filter),
+  run: runPanelStream,
+  onJoin: (subscriber) => {
+    if (!panelConnected) return
+    subscriber.callbacks().onConnect?.()
+    for (const event of latestServerStats.values()) {
+      if (matchesPanelFilter(event, subscriber.filter)) deliverPanelEvent(subscriber, event)
+    }
+  },
+})
+
+async function runPanelStream({
+  request,
+  signal,
+}: SharedStreamSession<PanelSubscriptionFilter>): Promise<void> {
+  // Without other subscribers the panel has already applied the exact filter.
+  const alreadyFiltered = (filter: PanelSubscriptionFilter) =>
+    panelFilterCovers(filter, request) && panelFilterCovers(request, filter)
+
+  let { includeJobs } = request
+
+  const consume = async (markHealthy: () => void) => {
+    resetPanelState()
+    const markConnected = () => {
+      if (panelConnected || signal.aborted) return
+      panelConnected = true
+      markHealthy()
+      for (const subscriber of panelStream.current()) subscriber.callbacks().onConnect?.()
+    }
+
+    const stream = panelClient.subscribe(
+      create(PanelSubscribeRequestSchema, { ...request, includeJobs }),
+      { signal, onHeader: markConnected },
+    )
+
+    for await (const event of stream) {
+      if (signal.aborted) break
+      markConnected()
+      const panelEvent = event.event
+      if (panelEvent.case === 'serverStats') {
+        latestServerStats.set(panelEvent.value.serverId, event)
+      } else if (panelEvent.case === 'serverDeleted') {
+        latestServerStats.delete(panelEvent.value)
+      } else if (
+        panelEvent.case === 'serverStatusChanged' &&
+        TERMINAL_STATUSES.has(panelEvent.value.status)
+      ) {
+        latestServerStats.delete(panelEvent.value.serverId)
+      }
+      for (const subscriber of panelStream.current()) {
+        if (alreadyFiltered(subscriber.filter) || matchesPanelFilter(event, subscriber.filter)) {
+          deliverPanelEvent(subscriber, event)
+        }
+      }
+    }
+  }
+
+  await runReconnectingStream({
+    signal,
+    consume: async (markHealthy) => {
+      try {
+        await consume(markHealthy)
+      } catch (error) {
+        // Losing jobs.read must not take the live server and node status down with it.
+        const denied = error instanceof ConnectError && error.code === Code.PermissionDenied
+        if (!denied || !includeJobs) throw error
+        includeJobs = false
+      }
+    },
+    onStatusChange: () => {
+      if (!signal.aborted) resetPanelState()
+    },
+    onError: (error) => {
+      for (const subscriber of panelStream.current()) subscriber.callbacks().onError?.(error)
+    },
+    debugLabel: 'Panel subscription error:',
+  })
+}
+
+/** Subscribes to live panel events over the one panel stream this tab keeps open. */
+export function usePanelSubscription(
+  options: PanelSubscriptionOptions,
+  callbacks: PanelSubscriptionCallbacks,
+): void {
+  const callbacksRef = useRef(callbacks)
+  useEffect(() => {
+    callbacksRef.current = callbacks
+  })
+
+  const hasToken = useAuthStore((state) => Boolean(state.accessToken))
+  const paused = useStreamsPaused()
+  const isActive = options.enabled !== false && hasToken && !paused
+  const serverIdsKey = (options.serverIds ?? []).join(',')
+  const nodeIdsKey = (options.nodeIds ?? []).join(',')
+  const includeJobs = options.includeJobs ?? false
+  const includeAllJobs = options.includeAllJobs ?? false
+
+  useEffect(() => {
+    if (!isActive) return
+    return panelStream.add({
+      filter: {
+        serverIds: serverIdsKey ? serverIdsKey.split(',') : [],
+        nodeIds: nodeIdsKey ? nodeIdsKey.split(',') : [],
+        includeJobs,
+        includeAllJobs,
+      },
+      callbacks: () => callbacksRef.current,
+    })
+  }, [isActive, includeJobs, includeAllJobs, serverIdsKey, nodeIdsKey])
+}
+
+interface ConsoleSubscriber {
+  serverId: string
+  callbacks: () => ConsoleStreamCallbacks
+  setStatus: (status: StreamConnectionStatus) => void
+}
+
+const consoleStreams = new SharedStream<ConsoleSubscriber, string[]>({
+  buildRequest: (subscribers) => [...new Set(subscribers.map((subscriber) => subscriber.serverId))],
+  // The panel sends a console's history only when the stream opens.
+  serves: () => false,
+  run: runConsoleStream,
+})
+
+async function runConsoleStream({
+  request: serverIds,
+  signal,
+}: SharedStreamSession<string[]>): Promise<void> {
+  const setStatus = (status: StreamConnectionStatus) => {
+    for (const subscriber of consoleStreams.current()) subscriber.setStatus(status)
+  }
+
+  const consume = async (markHealthy: () => void) => {
+    let connected = false
+    const markConnected = () => {
+      if (connected || signal.aborted) return
+      connected = true
+      markHealthy()
+      setStatus('connected')
+      for (const subscriber of consoleStreams.current()) subscriber.callbacks().onConnect?.()
+    }
+
+    const stream = panelClient.openConsole(
+      create(
+        ConsoleOpenRequestSchema,
+        serverIds.length === 1 ? { serverId: serverIds[0] } : { serverIds },
+      ),
+      { signal, onHeader: markConnected },
+    )
+
+    for await (const event of stream) {
+      if (signal.aborted) break
+      markConnected()
+
+      const consoleEvent = event.event
+      const serverId =
+        serverIds.length === 1
+          ? serverIds[0]
+          : consoleEvent.case === 'line'
+            ? consoleEvent.value.serverId
+            : event.serverId
+      for (const subscriber of consoleStreams.current()) {
+        if (subscriber.serverId !== serverId) continue
+        const callbacks = subscriber.callbacks()
+        switch (consoleEvent.case) {
+          case 'line':
+            callbacks.onOutput?.(consoleLineToMessage(consoleEvent.value))
+            break
+          case 'history':
+            callbacks.onHistory?.(consoleEvent.value.lines.map(consoleLineToMessage))
+            break
+          case 'error':
+            callbacks.onError?.(consoleEvent.value)
+            break
+          default:
+            break
+        }
+      }
+    }
+  }
+
+  await runReconnectingStream({
+    signal,
+    consume,
+    onStatusChange: setStatus,
+    onError: (error) => {
+      for (const subscriber of consoleStreams.current()) subscriber.callbacks().onError?.(error)
+    },
+    debugLabel: 'Console stream error:',
+  })
+}
+
 export interface ConsoleStreamCallbacks {
   onConnect?: () => void
   onOutput?: (message: ConsoleMessage) => void
@@ -749,6 +928,7 @@ export interface ConsoleStreamCallbacks {
   onStatusChange?: (status: StreamConnectionStatus) => void
 }
 
+/** Streams one server's console; all consoles of a tab share a single stream. */
 export function useConsoleStream(
   serverId: string,
   callbacks: ConsoleStreamCallbacks,
@@ -760,7 +940,8 @@ export function useConsoleStream(
   })
 
   const hasToken = useAuthStore((state) => Boolean(state.accessToken))
-  const isActive = Boolean(enabled && serverId && hasToken)
+  const paused = useStreamsPaused()
+  const isActive = Boolean(enabled && serverId && hasToken && !paused)
   const [status, setStatus] = useState<StreamConnectionStatus>('disconnected')
   const statusRef = useRef<StreamConnectionStatus>('disconnected')
   const [reconnectNonce, setReconnectNonce] = useState(0)
@@ -792,64 +973,15 @@ export function useConsoleStream(
   useEffect(() => {
     if (!isActive) return
 
-    const abortController = new AbortController()
-    trackAbort(abortController)
-
-    const consume = async (markHealthy: () => void) => {
-      let connected = false
-      const markConnected = () => {
-        if (connected || abortController.signal.aborted) return
-        connected = true
-        markHealthy()
-        updateStatus('connected')
-        callbacksRef.current.onConnect?.()
-      }
-
-      const stream = panelClient.openConsole(
-        create(ConsoleOpenRequestSchema, { serverId }),
-        {
-          signal: abortController.signal,
-          onHeader: () => {
-            markConnected()
-          },
-        },
-      )
-
-      for await (const event of stream) {
-        if (abortController.signal.aborted) break
-        markConnected()
-
-        const consoleEvent = (event as ConsoleEvent).event
-        switch (consoleEvent.case) {
-          case 'line':
-            callbacksRef.current.onOutput?.(consoleLineToMessage(consoleEvent.value))
-            break
-          case 'history':
-            callbacksRef.current.onHistory?.(
-              consoleEvent.value.lines.map(consoleLineToMessage),
-            )
-            break
-          case 'error':
-            callbacksRef.current.onError?.(consoleEvent.value)
-            break
-          default:
-            break
-        }
-      }
-    }
-
-    void runReconnectingStream({
-      signal: abortController.signal,
-      consume,
-      onStatusChange: updateStatus,
-      onError: (error) => callbacksRef.current.onError?.(error),
-      debugLabel: 'Console stream error:',
+    const leave = consoleStreams.add({
+      serverId,
+      callbacks: () => callbacksRef.current,
+      setStatus: updateStatus,
     })
 
     return () => {
       statusRef.current = 'disconnected'
-      abortController.abort()
-      untrackAbort(abortController)
+      leave()
     }
   }, [serverId, isActive, reconnectNonce, updateStatus])
 
@@ -878,7 +1010,8 @@ export function useLogsSubscription(
   })
 
   const hasToken = useAuthStore((state) => Boolean(state.accessToken))
-  const isActive = Boolean(enabled && hasToken)
+  const paused = useStreamsPaused()
+  const isActive = Boolean(enabled && hasToken && !paused)
   const [status, setStatus] = useState<StreamConnectionStatus>('disconnected')
   const statusRef = useRef<StreamConnectionStatus>('disconnected')
   const [reconnectNonce, setReconnectNonce] = useState(0)
@@ -972,6 +1105,8 @@ export async function sendConsoleCommand(serverId: string, command: string): Pro
 }
 
 export function disconnectRpc(): void {
+  panelStream.stop()
+  consoleStreams.stop()
   for (const controller of activeAbortControllers) {
     controller.abort()
   }

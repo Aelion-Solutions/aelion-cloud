@@ -47,6 +47,9 @@ model ConsoleCommand {
 model ConsoleOpenRequest {
   @field(1)
   server_id: string;
+  /** Opens several consoles on one stream; combined with server_id when both are set. */
+  @field(2)
+  server_ids: string[];
 }
 model ConsoleHistory {
   @field(1)
@@ -62,5 +65,8 @@ model ConsoleEvent {
   @field(3)
   @Aelion.oneof("event")
   "error"?: Extern_Error;
+  /** Server this event belongs to, needed when one stream carries several consoles. */
+  @field(4)
+  server_id: string;
 }
 }

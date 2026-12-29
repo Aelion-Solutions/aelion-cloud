@@ -206,8 +206,10 @@ func (x *ConsoleCommand) GetUserId() string {
 }
 
 type ConsoleOpenRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ServerId      string                 `protobuf:"bytes,1,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	ServerId string                 `protobuf:"bytes,1,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
+	// Opens several consoles on one stream; combined with server_id when both are set.
+	ServerIds     []string `protobuf:"bytes,2,rep,name=server_ids,json=serverIds,proto3" json:"server_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -247,6 +249,13 @@ func (x *ConsoleOpenRequest) GetServerId() string {
 		return x.ServerId
 	}
 	return ""
+}
+
+func (x *ConsoleOpenRequest) GetServerIds() []string {
+	if x != nil {
+		return x.ServerIds
+	}
+	return nil
 }
 
 type ConsoleHistory struct {
@@ -295,6 +304,8 @@ func (x *ConsoleHistory) GetLines() []*ConsoleLine {
 
 type ConsoleEvent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Server this event belongs to, needed when one stream carries several consoles.
+	ServerId string `protobuf:"bytes,4,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
 	// Types that are valid to be assigned to Event:
 	//
 	//	*ConsoleEvent_Line
@@ -333,6 +344,13 @@ func (x *ConsoleEvent) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ConsoleEvent.ProtoReflect.Descriptor instead.
 func (*ConsoleEvent) Descriptor() ([]byte, []int) {
 	return file_aelion_cloud_v2_types_console_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ConsoleEvent) GetServerId() string {
+	if x != nil {
+		return x.ServerId
+	}
+	return ""
 }
 
 func (x *ConsoleEvent) GetEvent() isConsoleEvent_Event {
@@ -406,12 +424,15 @@ const file_aelion_cloud_v2_types_console_proto_rawDesc = "" +
 	"\acommand\x18\x02 \x01(\tR\acommand\x12\x1c\n" +
 	"\auser_id\x18\x03 \x01(\tH\x00R\x06userId\x88\x01\x01B\n" +
 	"\n" +
-	"\b_user_id\"1\n" +
+	"\b_user_id\"P\n" +
 	"\x12ConsoleOpenRequest\x12\x1b\n" +
-	"\tserver_id\x18\x01 \x01(\tR\bserverId\"D\n" +
+	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12\x1d\n" +
+	"\n" +
+	"server_ids\x18\x02 \x03(\tR\tserverIds\"D\n" +
 	"\x0eConsoleHistory\x122\n" +
-	"\x05lines\x18\x01 \x03(\v2\x1c.aelion.cloud.v2.ConsoleLineR\x05lines\"\xb8\x01\n" +
-	"\fConsoleEvent\x122\n" +
+	"\x05lines\x18\x01 \x03(\v2\x1c.aelion.cloud.v2.ConsoleLineR\x05lines\"\xd5\x01\n" +
+	"\fConsoleEvent\x12\x1b\n" +
+	"\tserver_id\x18\x04 \x01(\tR\bserverId\x122\n" +
 	"\x04line\x18\x01 \x01(\v2\x1c.aelion.cloud.v2.ConsoleLineH\x00R\x04line\x12;\n" +
 	"\ahistory\x18\x02 \x01(\v2\x1f.aelion.cloud.v2.ConsoleHistoryH\x00R\ahistory\x12.\n" +
 	"\x05error\x18\x03 \x01(\v2\x16.aelion.cloud.v2.ErrorH\x00R\x05errorB\a\n" +
