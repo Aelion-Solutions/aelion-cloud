@@ -281,6 +281,11 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 			// phase; the gate is intentionally stubbed until then.
 
 			if err := d.Settings.SetMany(r.Context(), prefixed, principal(r).UserID); err != nil {
+				var ve *settings.ValidationError
+				if errors.As(err, &ve) {
+					respond.ValidationError(w, ve.Error())
+					return
+				}
 				log.Error("Failed to update category settings", "category", sanitizeLog(category), "error", err)
 				respond.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to update settings")
 				return
@@ -321,6 +326,11 @@ func (d *Deps) RegisterSettings(r chi.Router) {
 			}
 
 			if err := d.Settings.Set(r.Context(), key, value, principal(r).UserID); err != nil {
+				var ve *settings.ValidationError
+				if errors.As(err, &ve) {
+					respond.ValidationError(w, ve.Error())
+					return
+				}
 				log.Error("Failed to update setting", "setting", sanitizeLog(key), "error", err)
 				respond.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to update setting")
 				return

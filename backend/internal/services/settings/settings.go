@@ -482,6 +482,10 @@ func redactCustomSources(val any) any {
 
 // Set upserts a setting and records history when the value changed.
 func (s *Service) Set(ctx context.Context, key string, value any, changedBy string) error {
+	if err := validateSetting(key, value); err != nil {
+		return err
+	}
+
 	typ, category := "string", "general"
 	if def, ok := defaultSettings[key]; ok {
 		typ, category = def.Type, def.Category

@@ -151,6 +151,9 @@ func ValidateTemplateName(name string) ValidationResult {
 	if len(trimmed) > maxTemplateNameLength {
 		return validationErr("Template name must not exceed 100 characters")
 	}
+	if common.HasControlChars(name) {
+		return validationErr("Template name contains invalid control characters")
+	}
 	return validationOK()
 }
 

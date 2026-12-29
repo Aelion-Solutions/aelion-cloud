@@ -132,6 +132,9 @@ func (s *Service) FindByID(ctx context.Context, id, userID string) (Data, *commo
 
 // Create ports create.
 func (s *Service) Create(ctx context.Context, in CreateInput) (Data, *common.ServiceError) {
+	if r := common.ValidateName(in.Name, "Name"); !r.Valid {
+		return Data{}, common.Err(r.Error, "VALIDATION_ERROR")
+	}
 	if _, err := s.q.FindServerGroupIDByName(ctx, in.Name); err == nil {
 		return Data{}, common.Err("Group name already exists", "CONFLICT")
 	} else if !errors.Is(err, pgx.ErrNoRows) {

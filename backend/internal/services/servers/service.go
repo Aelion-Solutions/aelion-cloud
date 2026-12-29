@@ -15,6 +15,7 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/domain/serverguards"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
+	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/netutil"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
@@ -762,8 +763,8 @@ func (s *Service) cleanupFailedCreate(ctx context.Context, serverID, nodeID stri
 }
 
 func (s *Service) Create(ctx context.Context, in CreateInput) (db.Server, *common.ServiceError) {
-	if strings.TrimSpace(in.Name) == "" {
-		return db.Server{}, common.Err("Name is required", "VALIDATION_ERROR")
+	if res := common.ValidateName(in.Name, "Name"); !res.Valid {
+		return db.Server{}, common.Err(res.Error, "VALIDATION_ERROR")
 	}
 
 	resolved, svcErr := s.resolveCreateInput(ctx, in)
@@ -774,7 +775,8 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Server, *commo
 	if _, err := s.q.FindServerIDByName(ctx, resolved.name); err == nil {
 		return db.Server{}, common.Err("Server name already exists", "CONFLICT")
 	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
+		applog.With("server").Error("server create name lookup failed", "error", err)
+		return db.Server{}, common.Err("Failed to create server", "CREATE_ERROR")
 	}
 
 	candidates, explicitNode, svcErr := s.resolveCreateCandidateNodes(ctx, resolved.nodeID)
