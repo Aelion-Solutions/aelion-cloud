@@ -155,6 +155,10 @@ func probesForPackage(id PackageID) []struct{ software, version string } {
 		return []struct{ software, version string }{
 			{"SPIGOT", "1.8.8"}, {"PAPER", "1.16.5"}, {"PAPER", "1.20.4"}, {"PAPER", "1.21.4"}, {"PAPER", "26.4.1"},
 		}
+	case PackageLuckPerms:
+		return []struct{ software, version string }{
+			{"PAPER", "1.21.4"}, {"SPIGOT", "1.8.8"}, {"VELOCITY", "4.4.1"}, {"BUNGEECORD", "1.21"},
+		}
 	case PackageParty:
 		return []struct{ software, version string }{{"VELOCITY", "4.4.1"}}
 	case PackageProxy:
