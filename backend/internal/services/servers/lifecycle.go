@@ -112,12 +112,12 @@ func NewLifecycleService(q *db.Queries, nodeManager *nodes.Manager, aero AeroInj
 		pub = events.NopPublisher{}
 	}
 	return &LifecycleService{
-		q:           q,
-		nodes:       nodeManager,
-		aero:        aero,
-		pub:         pub,
-		log:         applog.With("server"),
-		draining:    make(map[string]struct{}),
+		q:        q,
+		nodes:    nodeManager,
+		aero:     aero,
+		pub:      pub,
+		log:      applog.With("server"),
+		draining: make(map[string]struct{}),
 	}
 }
 
