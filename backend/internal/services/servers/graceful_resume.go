@@ -71,7 +71,7 @@ func (s *LifecycleService) keepGracefulActionAlive(ctx context.Context, serverID
 }
 
 // ResumeGracefulActions continues graceful stops and restarts whose panel stopped
-// during the countdown, for servers on the nodes connected here.
+// during the countdown, for servers on the nodes that can be reached.
 func (s *LifecycleService) ResumeGracefulActions(ctx context.Context) {
 	if s.nodes == nil {
 		return

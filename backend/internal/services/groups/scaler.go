@@ -440,8 +440,8 @@ func (a *AutoScaler) scaleDownGroup(
 			alreadyStopping++
 		}
 	}
-	// A dead node on another panel is noticed late, so the minimum must be met by
-	// members connected here.
+	// A dead node behind a panel that doesn't answer is noticed late, so the
+	// minimum must be met by members this panel can reach.
 	needToStop := min(
 		scaleDownNeedToStop(healthyCount, desired, alreadyStopping),
 		scaleDownNeedToStop(localCount, scaling.MinInstances, alreadyStopping),
@@ -551,6 +551,15 @@ func (a *AutoScaler) checkAndRecordHealAttempt(groupID string, scaling ScalingCo
 	return false, maxHeals, window
 }
 
+// dropLastHealAttempt takes back an attempt that replaced nothing.
+func (a *AutoScaler) dropLastHealAttempt(groupID string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if n := len(a.healHistory[groupID]); n > 0 {
+		a.healHistory[groupID] = a.healHistory[groupID][:n-1]
+	}
+}
+
 func (a *AutoScaler) openHealCircuit(ctx context.Context, groupID string, scaling ScalingConfig, maxHeals int, window time.Duration, healthyCount int) {
 	a.tripHealCircuit(ctx, groupID, scaling, healthyCount,
 		fmt.Sprintf("Heal circuit breaker tripped: %d heals within %s — inspect template/plugins and reset or resume group", maxHeals, window))
@@ -652,6 +661,11 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 		return
 	}
 
+	if err := a.svc.nodes.RefreshPeers(ctx); err != nil {
+		a.svc.log.Warn("Skipping group evaluation: another panel did not answer",
+			"source", "groups", "groupId", group.ID, "error", err)
+		return
+	}
 	runtimeMap := servers.BuildRuntimeMap(a.svc.nodes)
 	var autoscale []db.ListGroupServersForScalerRow
 	for _, srv := range groupServers {
@@ -1028,8 +1042,14 @@ func (a *AutoScaler) healUnhealthyMember(ctx context.Context, group db.ListServe
 		a.openHealCircuit(ctx, group.ID, scaling, maxHeals, window, healthyCount)
 		return
 	}
+	// While the old row stays, every pass would add another replacement.
+	if delErr := a.svc.servers.Delete(ctx, unhealthy.ID, true); delErr != nil && delErr.Code != "NOT_FOUND" {
+		a.dropLastHealAttempt(group.ID)
+		a.svc.log.Warn("Could not remove an unhealthy server, retrying before replacing it",
+			"source", "groups", "groupId", group.ID, "serverId", unhealthy.ID, "error", delErr.Message)
+		return
+	}
 	a.setStatus(ctx, group.ID, db.GroupStatusSCALING)
-	_ = a.svc.servers.Delete(ctx, unhealthy.ID, true)
 	provision, err := a.svc.ResolveProvisionForGroup(ctx, group)
 	if err != nil {
 		a.recordCapacityError(ctx, group.ID, scaling, "Heal failed (provision): "+err.Error(), healthyCount, scaling.MinInstances)
@@ -1188,6 +1208,9 @@ func (a *AutoScaler) runCapacityDegradationCheck(ctx context.Context, group db.L
 		IncludeStandalone: &includeStandalone,
 	})
 	if err != nil {
+		return
+	}
+	if err := a.svc.nodes.RefreshPeers(ctx); err != nil {
 		return
 	}
 	runtimeMap := servers.BuildRuntimeMap(a.svc.nodes)

@@ -1089,7 +1089,12 @@ func (s *Service) Delete(ctx context.Context, serverID string, force bool) *comm
 	if existing.NodeID != "" {
 		if force {
 			// Best-effort cleanup; the daemon will stop a running process if needed.
-			_ = s.nodes.RequestNodeControl(ctx, existing.NodeID, controls.DeleteServer(existing.ID), 30*time.Second, true)
+			result := s.nodes.RequestNodeControl(ctx, existing.NodeID, controls.DeleteServer(existing.ID), 30*time.Second, true)
+			// The node is alive on another panel that didn't answer. Without its
+			// row, the server would run on until an orphan sweep kills it.
+			if result == nil && s.nodes.IsHeldByPeer(ctx, existing.NodeID) {
+				return common.Err("Node is connected to another panel that did not answer; try again", "DELETE_NODE_UNAVAILABLE")
+			}
 		} else {
 			result := s.nodes.RequestNodeControl(ctx, existing.NodeID, controls.DeleteServer(existing.ID), 30*time.Second, true)
 			if result == nil {

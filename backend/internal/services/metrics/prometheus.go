@@ -64,7 +64,7 @@ func (s *Service) RenderPrometheus(ctx context.Context) (string, error) {
 	}
 
 	// 1. aelion_nodes_connected
-	writeHeader(&b, "aelion_nodes_connected", "Number of currently connected daemon nodes.", "gauge")
+	writeHeader(&b, "aelion_nodes_connected", "Number of daemon nodes connected to any panel replica.", "gauge")
 	fmt.Fprintf(&b, "aelion_nodes_connected %d\n", connectedCount)
 
 	// 2. aelion_node_memory_bytes

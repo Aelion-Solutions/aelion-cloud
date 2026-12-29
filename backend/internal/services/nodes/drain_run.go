@@ -159,7 +159,7 @@ func (s *Service) replaceActiveDrain(nodeID string) map[string]string {
 	return op.Replacements
 }
 
-// ResumeDrains continues drains whose panel stopped, for the nodes connected here.
+// ResumeDrains continues drains whose panel stopped, for the nodes that can be reached.
 func (s *Service) ResumeDrains(ctx context.Context) {
 	s.drainMu.Lock()
 	evac := s.drainEvacuator
