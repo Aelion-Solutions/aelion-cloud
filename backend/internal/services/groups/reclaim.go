@@ -27,12 +27,12 @@ func countReclaimableStaleMembers(rows []db.ListGroupServersForScalerRow, runtim
 	return count
 }
 
-// membersOnOfflineNodes splits the RUNNING members whose node has no session on
-// this panel but whose game servers normally keep running. Both count as capacity.
+// membersOnOfflineNodes splits the RUNNING members whose node this panel can't
+// reach but whose game servers normally keep running. Both count as capacity.
 //
 //   - awaitingNode: the node is inside its reconnect grace.
-//   - onPeerPanel: the node is connected to another panel replica, so the member
-//     serves players but cannot be controlled from here.
+//   - onPeerPanel: the node sent a heartbeat to another panel recently, but that
+//     panel doesn't answer, so the member can't be controlled.
 func (s *Service) membersOnOfflineNodes(ctx context.Context, rows []db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap) (awaitingNode, onPeerPanel []db.ListGroupServersForScalerRow, err error) {
 	if s.nodes == nil {
 		return nil, nil, nil
@@ -79,6 +79,11 @@ func (s *Service) ReclaimStaleGroupMembers(ctx context.Context, groupID string) 
 	})
 	if err != nil {
 		s.log.Warn("Failed to list group servers for reclaim",
+			"source", "groups", "groupId", groupID, "error", err)
+		return 0, 0
+	}
+	if err := s.nodes.RefreshPeers(ctx); err != nil {
+		s.log.Warn("Skipping reclaim: another panel did not answer",
 			"source", "groups", "groupId", groupID, "error", err)
 		return 0, 0
 	}

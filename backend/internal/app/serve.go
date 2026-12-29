@@ -38,6 +38,7 @@ const (
 	shutdownHTTPTimeout  = 10 * time.Second
 	shutdownJobsTimeout  = 10 * time.Second
 	shutdownLoopsTimeout = 5 * time.Second
+	relayCloseTimeout    = 2 * time.Second
 )
 
 // Run loads config, wires modules, and serves UI + API + daemon RPC on one listener.
@@ -282,6 +283,12 @@ func gracefulDrain(
 		for _, id := range mods.Registry.ConnectedNodeIDs() {
 			mods.Registry.CloseSession(id)
 		}
+	}
+	if mods != nil {
+		// The nodes reconnect to another panel now.
+		closeCtx, cancel := context.WithTimeout(context.Background(), relayCloseTimeout)
+		mods.Relay.Close(closeCtx)
+		cancel()
 	}
 
 	var wg sync.WaitGroup

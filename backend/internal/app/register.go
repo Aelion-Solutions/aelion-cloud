@@ -31,6 +31,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/eventbus"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/heartbeats"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/panelrelay"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/panelservice"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/sessionregistry"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/secrets"
@@ -87,6 +88,7 @@ type Modules struct {
 	Audit                *audit.Logger
 	Notifications        *notifsvc.Service
 	Leader               *ha.Manager
+	Relay                *panelrelay.Relay
 	StopJobs             func(context.Context) error
 	StartBackgroundLoops func(context.Context)
 }
@@ -262,6 +264,11 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	groupsSvc.SetJobs(dispatcher)
 
 	haLeader := ha.NewManager(rdb)
+	panelRelay, err := panelrelay.New(rdb, haLeader.InstanceID(), cfg.JWT.Secret, nodeManager)
+	if err != nil {
+		return nil, fmt.Errorf("panel relay: %w", err)
+	}
+	nodeManager.SetRelay(panelRelay)
 	eventsImpl.SetLeader(haLeader)
 	groupLifecycle.SetLeader(haLeader)
 	provisioningRecovery.SetLeader(haLeader)
@@ -290,6 +297,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 		loopsOnce.Do(func() {
 			startPanelEventCleanup(loopCtx, bus, eventsImpl, aeroSvc)
 			notificationsSvc.StartEventListener(loopCtx, bus)
+			panelRelay.Start(loopCtx)
 			nodeManager.StartHeartbeatLoop(loopCtx)
 			nodesSvc.StartSecurityEnforcementLoop(loopCtx, 0)
 			provisioningRecovery.StartLoop(loopCtx)
@@ -505,6 +513,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 		Audit:                auditLog,
 		Notifications:        notificationsSvc,
 		Leader:               haLeader,
+		Relay:                panelRelay,
 		StopJobs:             riverClient.Stop,
 		StartBackgroundLoops: startBackgroundLoops,
 	}, nil

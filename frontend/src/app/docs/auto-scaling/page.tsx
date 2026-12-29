@@ -245,9 +245,8 @@ export default function AutoScalingPage() {
         <DocsCardContent className="space-y-3">
           <p>With several panel replicas, only one evaluates scaling at a time.</p>
           <p>
-            Instances on nodes connected to another replica count toward the group, but only the replica
-            that holds a node&apos;s connection can stop them. When another replica takes over the
-            autoscaler, nodes get 90 seconds to reconnect before their instances are replaced.
+            It starts and stops instances on the nodes of all replicas. When another replica takes over
+            the autoscaler, nodes get 90 seconds to reconnect before their instances are replaced.
           </p>
           <p>
             See <Link href="/docs/architecture" className="text-[var(--ae-text-primary)] underline underline-offset-2">Architecture</Link>{' '}

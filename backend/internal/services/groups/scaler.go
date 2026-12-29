@@ -434,8 +434,8 @@ func (a *AutoScaler) scaleDownGroup(
 			alreadyStopping++
 		}
 	}
-	// A dead node on another panel is noticed late, so the minimum must be met by
-	// members connected here.
+	// A dead node behind a panel that doesn't answer is noticed late, so the
+	// minimum must be met by members this panel can reach.
 	needToStop := min(
 		scaleDownNeedToStop(healthyCount, desired, alreadyStopping),
 		scaleDownNeedToStop(localCount, scaling.MinInstances, alreadyStopping),
@@ -627,6 +627,11 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 		return
 	}
 
+	if err := a.svc.nodes.RefreshPeers(ctx); err != nil {
+		a.svc.log.Warn("Skipping group evaluation: another panel did not answer",
+			"source", "groups", "groupId", group.ID, "error", err)
+		return
+	}
 	runtimeMap := servers.BuildRuntimeMap(a.svc.nodes)
 	var autoscale []db.ListGroupServersForScalerRow
 	for _, srv := range groupServers {
@@ -1102,6 +1107,9 @@ func (a *AutoScaler) runCapacityDegradationCheck(ctx context.Context, group db.L
 		IncludeStandalone: &includeStandalone,
 	})
 	if err != nil {
+		return
+	}
+	if err := a.svc.nodes.RefreshPeers(ctx); err != nil {
 		return
 	}
 	runtimeMap := servers.BuildRuntimeMap(a.svc.nodes)
