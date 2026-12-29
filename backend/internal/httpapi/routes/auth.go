@@ -225,11 +225,12 @@ func (d *Deps) RegisterAuth(r chi.Router) {
 
 				result, svcErr := d.Users.RefreshAccessToken(r.Context(), cookie.Value)
 				if svcErr != nil {
-					d.Cookies.ClearRefreshToken(w, r)
 					switch svcErr.Code {
 					case "INVALID_REFRESH_TOKEN", "TOKEN_EXPIRED", "TOKEN_REVOKED", "TOKEN_REPLAY_DETECTED", "ACCOUNT_DISABLED", "USER_INACTIVE":
+						d.Cookies.ClearRefreshToken(w, r)
 						respond.Error(w, http.StatusUnauthorized, svcErr.Code, svcErr.Message)
 					default:
+						// The session may still be valid, so the browser keeps the cookie
 						respond.Error(w, http.StatusInternalServerError, svcErr.Code, svcErr.Message)
 					}
 					return

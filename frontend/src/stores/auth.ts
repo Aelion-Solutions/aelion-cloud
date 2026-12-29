@@ -49,7 +49,7 @@ interface AuthState {
   isHydrated: boolean
   isValidating: boolean
   isRefreshing: boolean
-  refreshDeferred: boolean // True if the last refresh ended without a verdict on the session (rate limited)
+  refreshDeferred: boolean // True if the last refresh ended without a verdict on the session (rate limited, network or server error)
   requiresTwoFactorSetup: boolean // True if 2FA is enforced but user hasn't set it up
   
   // Actions
@@ -102,7 +102,7 @@ async function withRefreshLock(request: () => Promise<Response>): Promise<Respon
 }
 
 type RefreshOutcome =
-  | { kind: 'refreshed' | 'failed' }
+  | { kind: 'refreshed' | 'rejected' | 'unknown' }
   | { kind: 'deferred'; retryAfterSeconds: number }
 
 function deferredOutcome(headers: unknown): RefreshOutcome {
@@ -277,9 +277,13 @@ export const useAuthStore = create<AuthState>()(
             if (response.status === 401 || response.status === 400) {
               // Token is invalid, or the cookie is gone (400), log out
               void get().logout()
+              return { kind: 'rejected' }
             }
 
-            return { kind: 'failed' }
+            // The CSRF token may be out of date, so fetch a new one next time
+            if (response.status === 403) clearCsrfTokenCache()
+
+            return { kind: 'unknown' }
           } catch (error) {
             // Fetching the CSRF token is rate limited too
             if (isAxiosError(error) && isRateLimited(error.response?.status, error.response?.headers)) {
@@ -289,7 +293,7 @@ export const useAuthStore = create<AuthState>()(
               console.debug('Token refresh error:', error)
             }
             // Don't logout on network errors - might be temporary
-            return { kind: 'failed' }
+            return { kind: 'unknown' }
           }
         }
 
@@ -300,7 +304,7 @@ export const useAuthStore = create<AuthState>()(
             const outcome = await attemptRefresh()
             if (outcome.kind !== 'deferred') {
               // Cleared only here: callers of the previous refresh may still read it
-              set({ refreshDeferred: false })
+              set({ refreshDeferred: outcome.kind === 'unknown' })
               return outcome.kind === 'refreshed'
             }
             if (attempt === MAX_REFRESH_ATTEMPTS) {
@@ -443,20 +447,22 @@ export const useAuthStore = create<AuthState>()(
             return true
           }
 
-          // Rate limited: the panel has not rejected the session, so keep it
-          const refreshDeferred = response?.status === 401 && get().refreshDeferred
-          if (isRateLimited(response?.status, response?.headers) || refreshDeferred) {
+          // Only a 401 rejects the session. Keep it on a rate limit or server error,
+          // and when the refresh got no verdict; the next 401 starts a new refresh.
+          const rejected = !response || response.status === 401
+          if (!rejected || get().refreshDeferred) {
             set({ isValidating: false })
-            // A deferred refresh has used up its attempts; the next 401 starts a new one
-            if (!refreshDeferred) get().startTokenRefreshTimer()
+            if (!rejected) get().startTokenRefreshTimer()
             return false
           }
 
           invalidate()
           return false
         } catch (error) {
+          // The panel did not answer, or the page was left while it did
           console.error('Session validation error:', error)
-          invalidate()
+          set({ isValidating: false })
+          get().startTokenRefreshTimer()
           return false
         }
       },

@@ -44,26 +44,49 @@ describe('auth store validateSession', () => {
     return useAuthStore
   }
 
-  it('invalidates a stale session when the backend is unreachable', async () => {
+  it('keeps the session when the panel does not answer', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
     const useAuthStore = await primeAuthenticatedState()
 
-    const result = await useAuthStore.getState().validateSession()
-
-    expect(result).toBe(false)
-    expect(useAuthStore.getState().isAuthenticated).toBe(false)
-    expect(useAuthStore.getState().user).toBeNull()
-    expect(useAuthStore.getState().accessToken).toBeNull()
+    expect(await useAuthStore.getState().validateSession()).toBe(false)
+    expect(useAuthStore.getState().isAuthenticated).toBe(true)
+    expect(useAuthStore.getState().accessToken).toBe('stale-token')
+    expect(useAuthStore.getState().isValidating).toBe(false)
+    useAuthStore.getState().stopTokenRefreshTimer()
   })
 
-  it('invalidates a stale session on a non-401 error response', async () => {
+  it('keeps the session on a server error', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 500 }))
     const useAuthStore = await primeAuthenticatedState()
 
-    const result = await useAuthStore.getState().validateSession()
+    expect(await useAuthStore.getState().validateSession()).toBe(false)
+    expect(useAuthStore.getState().isAuthenticated).toBe(true)
+    expect(useAuthStore.getState().isValidating).toBe(false)
+    useAuthStore.getState().stopTokenRefreshTimer()
+  })
 
-    expect(result).toBe(false)
+  it.each([
+    ['is lost on the way', () => { throw new TypeError('Failed to fetch') }, 0],
+    ['fails on the panel', () => new Response(null, { status: 500 }), 0],
+    ['is refused for its CSRF token', () => new Response(null, { status: 403 }), 1],
+  ])('keeps the session when the refresh %s, and logs out once it is rejected', async (_name, refresh, csrfResets) => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    let answerRefresh: () => Response = refresh
+    fetchMock.mockImplementation(async (url: string) =>
+      url === '/api/auth/refresh' ? answerRefresh() : new Response(null, { status: 401 }))
+    const { clearCsrfTokenCache } = await import('@/lib/csrf')
+    const useAuthStore = await primeAuthenticatedState()
+
+    expect(await useAuthStore.getState().validateSession()).toBe(false)
+    expect(useAuthStore.getState().isAuthenticated).toBe(true)
+    expect(useAuthStore.getState().refreshDeferred).toBe(true)
+    expect(clearCsrfTokenCache).toHaveBeenCalledTimes(csrfResets)
+
+    answerRefresh = () => new Response(null, { status: 401 })
+    expect(await useAuthStore.getState().validateSession()).toBe(false)
     expect(useAuthStore.getState().isAuthenticated).toBe(false)
+    expect(useAuthStore.getState().refreshDeferred).toBe(false)
   })
 
   it('logs out on an explicit 401', async () => {
