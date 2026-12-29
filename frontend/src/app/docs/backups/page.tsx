@@ -254,12 +254,9 @@ psql "$DATABASE_URL" < aelion.sql`}
         <AlertTriangle strokeWidth={1.5} aria-hidden="true" className="h-4 w-4" />
         <DocsAlertTitle>Hardware migration limitation</DocsAlertTitle>
         <DocsAlertDescription>
-          Aelion Cloud does not yet ship an interactive unlock or migrate-with-recovery endpoint. If moving the
-          panel to new hardware triggers an HWID mismatch with{' '}
-          <code className="rounded bg-[var(--ae-bg-surface)] px-1 text-[var(--ae-text-primary)]">
-            requiresMigration: true
-          </code>
-          , backend startup stops until the host environment matches or nodes are re-registered.
+          Aelion Cloud cannot unlock the master secret with the recovery key yet. If the hardware ID changes (OS
+          machine ID or install path), the panel starts without its master secret. Registering nodes, rotating
+          their keys, and migrating them then fail until the panel runs in its original environment again.
         </DocsAlertDescription>
       </DocsAlert>
 

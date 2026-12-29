@@ -496,13 +496,12 @@ describe('HighAvailabilityCard & Admin OverviewTab HA integration', () => {
 describe('Built-in Docs Wave A-D Sync', () => {
   it('renders ObservabilityPage and indexes all Wave A-D capabilities in Docs Search', () => {
     renderWithProviders(<ObservabilityPage />)
-    expect(screen.getByText('Observability & Automation')).toBeInTheDocument()
-    expect(screen.getByText(/Alerting & Notification Webhooks/i)).toBeInTheDocument()
-    expect(screen.getByText(/Scheduled Tasks & Cron Engine/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Observability' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Schedules & Alerts' })).toHaveAttribute('href', '/docs/schedules')
 
     expect(searchDocs('prometheus').some((e) => e.href === '/docs/observability')).toBe(true)
-    expect(searchDocs('webhooks').some((e) => e.href === '/docs/observability')).toBe(true)
-    expect(searchDocs('cron').some((e) => e.href === '/docs/observability')).toBe(true)
+    expect(searchDocs('webhooks').some((e) => e.href === '/docs/schedules')).toBe(true)
+    expect(searchDocs('cron').some((e) => e.href === '/docs/schedules')).toBe(true)
     expect(searchDocs('cordon drain').some((e) => e.href === '/docs/nodes')).toBe(true)
     expect(searchDocs('heal circuit').some((e) => e.href === '/docs/auto-scaling')).toBe(true)
     expect(searchDocs('rollback drift').some((e) => e.href === '/docs/plugins')).toBe(true)

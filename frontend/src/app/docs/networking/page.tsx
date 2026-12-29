@@ -41,6 +41,7 @@ const PORT_TABLE = [
   { service: 'Daemon SFTP (optional)', port: '2222', proto: 'TCP', direction: 'Inbound to node', notes: 'Disabled by default. Enable with AELION_SFTP_ENABLED=true and advertise via AELION_PUBLIC_IP.' },
   { service: 'Minecraft Proxy (Velocity/BungeeCord)', port: '25565', proto: 'TCP', direction: 'Inbound to proxy node', notes: 'Public player entry point.' },
   { service: 'Minecraft Backend Servers', port: '25566+', proto: 'TCP', direction: 'Proxy node -> game node', notes: 'Keep firewalled to proxy node IPs only so players cannot bypass proxy forwarding.' },
+  { service: 'Aelion Aero control port', port: '25580', proto: 'TCP', direction: 'Local only', notes: 'Never expose it publicly.' },
   { service: 'PostgreSQL / Redis', port: '5432 / 6379', proto: 'TCP', direction: 'Panel -> DB/Redis', notes: 'Bind to loopback or private network only.' },
 ] as const
 
@@ -130,13 +131,13 @@ export default function NetworkingPage() {
               <p>
                 When <code className="text-[var(--ae-text-primary)]">AELION_ENV=production</code> and no TLS cert or reverse proxy is present,
                 startup fails closed unless <code className="text-[var(--ae-text-primary)]">DAEMON_RPC_ALLOW_CLEARTEXT=true</code> is explicitly set.
-                Use cleartext h2c only inside WireGuard/Tailscale/private VLANs or loopback container links.
+                Use cleartext h2c only inside a VPN, a private VLAN, or loopback container links. Browser sign-in over HTTP also needs a private address, which Tailscale&apos;s 100.x range is not.
               </p>
             </div>
           </div>
 
           <p>
-            For complete Caddyfile, Nginx <code className="text-[var(--ae-text-primary)]">grpc_pass</code> streaming timeout, and Cloudflare Tunnel configs, see{' '}
+            For complete Caddyfile, Nginx <code className="text-[var(--ae-text-primary)]">grpc_pass</code> streaming timeout, Cloudflare Tunnel, and VPN (CGNAT) configs, see{' '}
             <Link
               href="/docs/deployment/expose"
               className="inline-flex items-center gap-1 text-[var(--ae-text-primary)] underline underline-offset-2"
@@ -157,11 +158,10 @@ export default function NetworkingPage() {
           <DocsCardDescription>Topology relations, forwarding configuration, and SyncProxiesForChild</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4 text-sm text-[var(--ae-text-secondary)]">
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid gap-3 md:grid-cols-2">
             {[
               { name: 'Velocity', badge: 'Recommended', detail: 'Modern forwarding (player-info-forwarding-mode = "modern") with shared secret.' },
               { name: 'BungeeCord', badge: 'Legacy', detail: 'Classic proxy; requires ip_forward: true and firewalled backend ports.' },
-              { name: 'Waterfall', badge: 'Legacy fork', detail: 'BungeeCord-compatible proxy with lower memory overhead.' },
             ].map((proxy) => (
               <div key={proxy.name} className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">
                 <div className="mb-1.5 flex items-center justify-between gap-2">

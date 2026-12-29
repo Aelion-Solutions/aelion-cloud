@@ -149,15 +149,9 @@ sudo systemctl enable --now aelion-panel
 sudo journalctl -u aelion-panel -n 40 --no-pager`}
           />
           <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
-            To install the daemon on a game node (or on the same host), run{' '}
-            <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">
-              sudo ./install.sh --component daemon --channel stable --install-service
-            </code>{' '}
-            and register it with the node token from the panel. Pass{' '}
-            <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">
-              --component all
-            </code>{' '}
-            for a single-host install.
+            The <Link href="/docs/deployment" className="text-[var(--ae-text-primary)] underline underline-offset-2">Deployment guide</Link>{' '}
+            covers single-host installs, services, and Windows. <Link href="/docs/nodes/setup" className="text-[var(--ae-text-primary)] underline underline-offset-2">Node Setup</Link>{' '}
+            shows how to add a game node.
           </p>
         </DocsCardContent>
       </DocsCard>

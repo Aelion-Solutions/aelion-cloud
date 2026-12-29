@@ -83,16 +83,11 @@ export default function DaemonConfigPage() {
             The outbound RPC multiplexer splits traffic into separate control and telemetry queues: lifecycle commands and status transitions always take priority over console batches and stats frames so high console volume never stalls server stop/start controls.
           </p>
 
-          <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
-            <p className="mb-2 font-medium text-[var(--ae-text-primary)]">5-Step RSA Authentication Flow</p>
-            <ol className="list-decimal space-y-1.5 pl-5 text-sm text-[var(--ae-text-secondary)]">
-              <li><strong className="font-medium text-[var(--ae-text-primary)]">Local key generation:</strong> The daemon generates a 4096-bit RSA key pair on the node; the private key never leaves the host.</li>
-              <li><strong className="font-medium text-[var(--ae-text-primary)]">Registration token:</strong> An administrator issues a single-use JWT registration token from the panel.</li>
-              <li><strong className="font-medium text-[var(--ae-text-primary)]">Public key exchange:</strong> <code className="text-[var(--ae-text-primary)]">daemonctl register</code> submits the node public key and stores the panel&apos;s public key in <code className="text-[var(--ae-text-primary)]">daemon-credentials.ae</code>.</li>
-              <li><strong className="font-medium text-[var(--ae-text-primary)]">Challenge-response signing:</strong> Every Connect-RPC reconnect verifies both sides with signed RSA challenges rather than static shared secrets.</li>
-              <li><strong className="font-medium text-[var(--ae-text-primary)]">Key rotation:</strong> Keys rotate automatically on schedule or on demand via <code className="text-[var(--ae-text-primary)]">daemonctl rotate-keys</code> (90-day recommended cycle) without stopping running servers.</li>
-            </ol>
-          </div>
+          <p>
+            <Link href="/docs/nodes/setup" className="text-[var(--ae-text-primary)] underline underline-offset-2">Node Setup</Link>{' '}
+            covers registration and keys. The daemon logs a reminder when its keys are due for rotation, but you rotate them yourself every 90 days
+            with <code className="text-[var(--ae-text-primary)]">daemonctl rotate-keys</code>.
+          </p>
         </DocsCardContent>
       </DocsCard>
 

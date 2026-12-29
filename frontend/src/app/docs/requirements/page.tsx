@@ -16,7 +16,8 @@ import {
 } from '@/components/docs'
 import { Tag } from '@/ui'
 import { Metadata } from 'next'
-import { AlertTriangle, Cpu, Database, Monitor, Network, Server } from 'lucide-react'
+import Link from 'next/link'
+import { AlertTriangle, Cpu, Database, Monitor, Server } from 'lucide-react'
 
 export const metadata: Metadata = {
   title: 'System Requirements - Aelion Cloud',
@@ -136,39 +137,6 @@ const sizingTiers = [
     ram: '100 MB agent + server RAM',
     storage: 'NVMe SSD for worlds & snapshots',
     notes: 'Node sizing is driven by Minecraft JVM memory, world size, and snapshot retention.',
-  },
-] as const
-
-const portTable = [
-  {
-    port: '80 / 443',
-    service: 'aelion-panel (production)',
-    direction: 'Inbound (browsers & daemons)',
-    notes: 'Single origin for UI, REST /api, ConnectRPC /rpc, and optional /mcp or /metrics.',
-  },
-  {
-    port: '8080',
-    service: 'aelion-panel (dev)',
-    direction: 'Local / LAN',
-    notes: 'Default development port for yarn dev:panel.',
-  },
-  {
-    port: '3000',
-    service: 'Next.js HMR (dev)',
-    direction: 'Local only',
-    notes: 'Used only during yarn dev:ui; proxies /api and /rpc to :8080.',
-  },
-  {
-    port: '2222',
-    service: 'AEmon SFTP (optional)',
-    direction: 'Inbound on daemon node',
-    notes: 'Enabled via AELION_SFTP_ENABLED=true; customizable with AELION_SFTP_PORT.',
-  },
-  {
-    port: '25565+',
-    service: 'Minecraft servers / proxies',
-    direction: 'Inbound on daemon node',
-    notes: 'Direct player traffic on game hosts. AEmon itself opens no inbound RPC port.',
   },
 ] as const
 
@@ -320,39 +288,14 @@ export default function RequirementsPage() {
 
       <DocsCard>
         <DocsCardHeader>
-          <div className="flex items-center gap-2">
-            <Network size={18} strokeWidth={1.5} aria-hidden="true" className="text-[var(--ae-text-secondary)]" />
-            <DocsCardTitle>Network Ports</DocsCardTitle>
-          </div>
-          <DocsCardDescription>
-            Allow these ports through host firewalls and cloud security groups as needed.
-          </DocsCardDescription>
+          <DocsCardTitle>Network Ports</DocsCardTitle>
         </DocsCardHeader>
-        <DocsCardContent>
-          <DocsTable>
-            <DocsTableHeader>
-              <DocsTableRow>
-                <DocsTableHead>Port</DocsTableHead>
-                <DocsTableHead>Service</DocsTableHead>
-                <DocsTableHead>Exposure</DocsTableHead>
-                <DocsTableHead>Purpose</DocsTableHead>
-              </DocsTableRow>
-            </DocsTableHeader>
-            <DocsTableBody>
-              {portTable.map((row) => (
-                <DocsTableRow key={row.port}>
-                  <DocsTableCell className="font-mono text-[var(--ae-text-primary)]">
-                    {row.port}
-                  </DocsTableCell>
-                  <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">
-                    {row.service}
-                  </DocsTableCell>
-                  <DocsTableCell>{row.direction}</DocsTableCell>
-                  <DocsTableCell>{row.notes}</DocsTableCell>
-                </DocsTableRow>
-              ))}
-            </DocsTableBody>
-          </DocsTable>
+        <DocsCardContent className="space-y-3 text-sm text-[var(--ae-text-secondary)]">
+          <p>
+            Players need the game ports on your nodes (25565 and up). Browsers and nodes need the panel on 80/443. The{' '}
+            <Link href="/docs/networking" className="text-[var(--ae-text-primary)] underline underline-offset-2">Networking guide</Link>{' '}
+            has the full list.
+          </p>
         </DocsCardContent>
       </DocsCard>
     </div>

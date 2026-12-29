@@ -135,7 +135,7 @@ const navigation: NavItem[] = [
       { title: 'Performance Tuning', href: '/docs/performance' },
       { title: 'Networking Guide', href: '/docs/networking' },
       { title: 'Auto-Scaling', href: '/docs/auto-scaling' },
-      { title: 'Observability & Cron', href: '/docs/observability' },
+      { title: 'Observability', href: '/docs/observability' },
       { title: 'Troubleshooting', href: '/docs/troubleshooting' },
       { title: 'FAQ', href: '/docs/faq' },
     ],
@@ -151,17 +151,9 @@ const navigation: NavItem[] = [
     ],
   },
   {
-    title: 'Hypervisors (Planned)',
+    title: 'Host Platforms',
     href: '/docs/hypervisors',
     icon: Cpu,
-    children: [
-      { title: 'Overview (Planned)', href: '/docs/hypervisors' },
-      { title: 'Planned Hypervisors', href: '/docs/hypervisors/supported' },
-      { title: 'Proxmox VE', href: '/docs/hypervisors/proxmox' },
-      { title: 'VMware ESXi', href: '/docs/hypervisors/vmware' },
-      { title: 'KVM/QEMU', href: '/docs/hypervisors/kvm' },
-      { title: 'Docker', href: '/docs/hypervisors/docker' },
-    ],
   },
   {
     title: 'Legal',

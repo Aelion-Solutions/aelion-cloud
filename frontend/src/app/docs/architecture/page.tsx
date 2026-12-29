@@ -77,6 +77,9 @@ const haLocks = [
   ['metrics-collector', '90s', 'Aggregates fleet and server telemetry series.'],
   ['backup-scheduler', '90s', 'Runs scheduled snapshots and offsite S3 uploads.'],
   ['console-log-pruner', '90s', 'Enforces retention limits on persisted console logs.'],
+  ['provisioning-recovery', '60s', 'Marks servers that are stuck in provisioning as failed and frees their node resources.'],
+  ['tracking-recovery', '60s', 'Closes tracked jobs that never finished.'],
+  ['node-security-enforcer', '120s', 'Revokes nodes whose key rotation is more than 7 days overdue.'],
 ] as const
 
 const terminology = [
@@ -191,10 +194,8 @@ export default function ArchitecturePage() {
         </DocsCardHeader>
         <DocsCardContent className="space-y-3 text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
           <p>
-            Each node enrolls with a one-time registration token generated in the panel. During registration, the panel and daemon exchange RSA key material so every subsequent ConnectRPC session is cryptographically authenticated.
-          </p>
-          <p>
-            The panel encrypts node private keys at rest using its master secret (unlocked at startup and backed by the first-login recovery key). On the node, credentials live in managed <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">.ae</code> files under the daemon data directory (<code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">/var/lib/aelion/daemon</code> on Linux services) and can be rotated with <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">aelion-daemon rotate-keys</code>.
+            Each node registers once with a one-time token and then authenticates with its own RSA key pair. <Link href="/docs/nodes/setup" className="text-[var(--ae-text-primary)] underline underline-offset-2">Node Setup</Link>{' '}
+            covers registration, key rotation, and revocation.
           </p>
         </DocsCardContent>
       </DocsCard>
@@ -211,7 +212,7 @@ export default function ArchitecturePage() {
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
           <p className="text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
-            Run two or more <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">aelion-panel</code> replicas behind a load balancer sharing PostgreSQL and Redis. Seven singleton background loops acquire auto-renewed Redis leases (<code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">aelion:ha:leader:*</code>) so only one replica executes each loop at a time.
+            Run two or more <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">aelion-panel</code> replicas behind a load balancer sharing PostgreSQL and Redis. Ten background loops acquire auto-renewed Redis leases (<code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">aelion:ha:leader:*</code>) so only one replica executes each loop at a time.
           </p>
 
           <DocsTable>

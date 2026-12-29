@@ -43,13 +43,6 @@ const RATE_LIMITS = [
   ['Player avatar proxy', '120 requests / min (burst 60)', 'Per client IP'],
 ] as const
 
-const PORT_EXPOSURE = [
-  ['80 / 443', 'Panel (UI + /api + /rpc)', 'Public HTTPS via reverse proxy (or private VPN)'],
-  ['2222', 'Daemon SFTP (optional)', 'Expose only when AELION_SFTP_ENABLED=true'],
-  ['25565+', 'Minecraft servers', 'Public player traffic as needed'],
-  ['25580', 'Aelion Aero control port', 'Localhost only — never expose publicly'],
-] as const
-
 export default function SecurityPage() {
   return (
     <div className="space-y-8">
@@ -84,7 +77,7 @@ export default function SecurityPage() {
               {
                 icon: UserCheck,
                 title: 'Lockout & session policy',
-                desc: 'Configure session timeout, refresh token validity, max failed login attempts, lockout duration, email verification, and public registration under Administration → Access & security → Security.',
+                desc: 'Configure session timeout, refresh token validity, max failed login attempts, lockout duration, and public registration under Administration → Access & security → Security.',
               },
               {
                 icon: FileKey,
@@ -171,7 +164,7 @@ export default function SecurityPage() {
         <DocsCardHeader>
           <DocsCardTitle className="flex items-center gap-2">
             <Clock strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            HTTP headers, rate limits &amp; avatar proxy
+            HTTP headers &amp; rate limits
           </DocsCardTitle>
           <DocsCardDescription>Built-in transport and request hardening</DocsCardDescription>
         </DocsCardHeader>
@@ -216,18 +209,6 @@ export default function SecurityPage() {
               </DocsTableBody>
             </DocsTable>
           </div>
-
-          <div className="space-y-1.5">
-            <h3 className="font-medium text-[var(--ae-text-primary)]">SSRF-hardened player avatar proxy</h3>
-            <p className="text-sm">
-              <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">
-                GET /api/players/:uuid/avatar
-              </code>{' '}
-              validates canonical Minecraft UUIDs, only contacts Mojang&apos;s fixed session and texture hosts
-              through a safe HTTP transport that blocks redirects and private IP ranges, enforces a 256 KiB
-              response cap and 128×128 max skin size, and falls back to offline Steve/Alex heads on upstream errors.
-            </p>
-          </div>
         </DocsCardContent>
       </DocsCard>
 
@@ -242,26 +223,9 @@ export default function SecurityPage() {
         <DocsCardContent className="space-y-3">
           <p>
             Put the panel behind an HTTPS reverse proxy (or a private VPN such as WireGuard or Tailscale).
-            Daemon nodes initiate outbound connections to the panel, so nodes do not need an inbound control port.
+            Nodes connect outbound to the panel and need no inbound control port. The <Link href="/docs/networking" className="text-[var(--ae-text-primary)] underline underline-offset-2">Networking guide</Link>{' '}
+            lists every port and who should reach it.
           </p>
-          <DocsTable>
-            <DocsTableHeader>
-              <DocsTableRow>
-                <DocsTableHead className="w-28">Port</DocsTableHead>
-                <DocsTableHead className="w-52">Service</DocsTableHead>
-                <DocsTableHead>Recommended exposure</DocsTableHead>
-              </DocsTableRow>
-            </DocsTableHeader>
-            <DocsTableBody>
-              {PORT_EXPOSURE.map(([port, service, exposure]) => (
-                <DocsTableRow key={port}>
-                  <DocsTableCell className="font-mono text-[var(--ae-text-primary)]">{port}</DocsTableCell>
-                  <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">{service}</DocsTableCell>
-                  <DocsTableCell>{exposure}</DocsTableCell>
-                </DocsTableRow>
-              ))}
-            </DocsTableBody>
-          </DocsTable>
         </DocsCardContent>
       </DocsCard>
 
@@ -286,12 +250,9 @@ export default function SecurityPage() {
         <AlertCircle strokeWidth={1.5} aria-hidden="true" className="h-4 w-4" />
         <DocsAlertTitle>Hardware migration limitation</DocsAlertTitle>
         <DocsAlertDescription>
-          Aelion Cloud does not yet ship an interactive unlock or migrate-with-recovery endpoint. If an HWID
-          change reports{' '}
-          <code className="rounded bg-[var(--ae-bg-surface)] px-1 text-[var(--ae-text-primary)]">
-            requiresMigration: true
-          </code>
-          , backend startup halts until the host environment is corrected or nodes are re-registered.
+          Aelion Cloud cannot unlock the master secret with the recovery key yet. If the hardware ID changes (OS
+          machine ID or install path), the panel starts without its master secret. Registering nodes, rotating
+          their keys, and migrating them then fail until the panel runs in its original environment again.
         </DocsAlertDescription>
       </DocsAlert>
 

@@ -60,7 +60,7 @@ describe('docs-search-index', () => {
     expect(keywordResults[0]?.href).toBe('/docs/deployment/upgrading')
 
     const sectionResults = searchDocs('Hypervisors')
-    expect(sectionResults.some((item) => item.href === '/docs/hypervisors/proxmox')).toBe(true)
+    expect(sectionResults.some((item) => item.href === '/docs/hypervisors')).toBe(true)
 
     const descResults = searchDocs('Aikar')
     expect(descResults.some((item) => item.href === '/docs/performance')).toBe(true)

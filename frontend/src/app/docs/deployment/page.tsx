@@ -52,13 +52,6 @@ const CORE_ENV_VARS = [
   { name: 'TLS_CERT / TLS_KEY', required: 'Direct TLS', defaultValue: '-', notes: 'Enables native HTTPS on HTTPS_PORT (default 443) and redirects PORT to HTTPS.' },
 ] as const
 
-const PORT_SUMMARY = [
-  { port: '80 / 443', component: 'aelion-panel', exposure: 'Public or VPN', notes: 'Single origin for dashboard UI, REST /api, and Connect-RPC /rpc.' },
-  { port: '8080', component: 'aelion-panel (dev)', exposure: 'Local / internal', notes: 'Default listener for yarn dev:panel.' },
-  { port: '25565+', component: 'Game servers', exposure: 'Public', notes: 'Minecraft Java proxy or backend ports on daemon hosts.' },
-  { port: '2222', component: 'Daemon SFTP', exposure: 'Optional', notes: 'Enabled only when AELION_SFTP_ENABLED=true.' },
-] as const
-
 export default function DeploymentPage() {
   return (
     <div className="space-y-8">
@@ -291,8 +284,7 @@ sc.exe start aelion-daemon`}
           </p>
           <ul className="list-disc space-y-1.5 pl-5">
             <li>
-              Redis leader leases coordinate background loops (auto-scaler, backup scheduler,
-              reconciliation, console pruner) so only one replica executes each loop at a time.
+              Leader locks in Redis make sure that each background loop runs on only one replica (see <Link href="/docs/architecture" className="text-[var(--ae-text-primary)] underline underline-offset-2">Architecture</Link>).
             </li>
             <li>
               Query <code className="text-[var(--ae-text-primary)]">GET /api/system/health</code> to inspect each replica&apos;s{' '}
@@ -311,33 +303,13 @@ sc.exe start aelion-daemon`}
       {/* Ports Summary */}
       <DocsCard>
         <DocsCardHeader>
-          <div className="flex items-center gap-2">
-            <Globe strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
-            <DocsCardTitle>Port Summary</DocsCardTitle>
-          </div>
-          <DocsCardDescription>Full firewall and proxy rules are covered in the Networking guide</DocsCardDescription>
+          <DocsCardTitle>Ports</DocsCardTitle>
         </DocsCardHeader>
-        <DocsCardContent>
-          <DocsTable>
-            <DocsTableHeader>
-              <DocsTableRow>
-                <DocsTableHead>Port</DocsTableHead>
-                <DocsTableHead>Component</DocsTableHead>
-                <DocsTableHead>Exposure</DocsTableHead>
-                <DocsTableHead>Notes</DocsTableHead>
-              </DocsTableRow>
-            </DocsTableHeader>
-            <DocsTableBody>
-              {PORT_SUMMARY.map((row) => (
-                <DocsTableRow key={row.port}>
-                  <DocsTableCell className="font-mono text-xs text-[var(--ae-text-primary)]">{row.port}</DocsTableCell>
-                  <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">{row.component}</DocsTableCell>
-                  <DocsTableCell><Tag tone="neutral">{row.exposure}</Tag></DocsTableCell>
-                  <DocsTableCell>{row.notes}</DocsTableCell>
-                </DocsTableRow>
-              ))}
-            </DocsTableBody>
-          </DocsTable>
+        <DocsCardContent className="space-y-3 text-sm text-[var(--ae-text-secondary)]">
+          <p>
+            The <Link href="/docs/networking" className="text-[var(--ae-text-primary)] underline underline-offset-2">Networking guide</Link>{' '}
+            lists all ports and firewall rules.
+          </p>
         </DocsCardContent>
       </DocsCard>
 
