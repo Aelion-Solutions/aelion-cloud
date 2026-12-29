@@ -915,11 +915,7 @@ func (s *Service) deleteServersForFullRollout(ctx context.Context, row db.GetSer
 		}
 		if drainPlayers && server.CurrentPlayers > 0 {
 			s.notifyServerDraining(ctx, server.ID, server.Name, row.ID, row.OwnerID)
-			moved, left := s.evacuateRolloutServerPlayers(ctx, server.ID, row.ID, string(row.Type), ownerID, true)
-			if moved > 0 {
-				s.waitForPlayersToLeave(ctx, server.ID, left)
-			}
-			evacuated += moved
+			evacuated += s.emptyServerForFullRollout(ctx, server.ID, row.ID, string(row.Type), ownerID)
 		}
 		// Waiting and moving players takes time, and the server may be released by now.
 		if !s.isRolloutStillActive(ctx, row.ID, rollout) {

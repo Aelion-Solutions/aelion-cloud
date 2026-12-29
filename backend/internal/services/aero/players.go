@@ -231,6 +231,38 @@ func (s *Service) ListAeroPlayers(ctx context.Context, serverID string) ([]AeroP
 	return players, nil
 }
 
+// playerSwitchWait limits how long a server waits for moved players to leave it.
+const playerSwitchWait = 5 * time.Second
+
+// PlayerLister lists the players on a server.
+type PlayerLister interface {
+	ListAeroPlayers(ctx context.Context, serverID string) ([]AeroPlayerEntry, *common.ServiceError)
+}
+
+// WaitForPlayersToLeave gives moved players a moment to switch servers before their old
+// one stops, because a transfer only reports that the proxy accepted it. Up to stay
+// players are expected to remain. It returns how many were still there at the end.
+func WaitForPlayersToLeave(ctx context.Context, lister PlayerLister, serverID string, stay int) int {
+	deadline := time.Now().Add(playerSwitchWait)
+	remaining := stay
+	for {
+		if players, svcErr := lister.ListAeroPlayers(ctx, serverID); svcErr == nil {
+			remaining = len(players)
+			if remaining <= stay {
+				return remaining
+			}
+		}
+		if !time.Now().Before(deadline) {
+			return remaining
+		}
+		select {
+		case <-ctx.Done():
+			return remaining
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
 const (
 	livePlayersMaxConcurrency = 8
 	livePlayersServerTimeout  = 4 * time.Second

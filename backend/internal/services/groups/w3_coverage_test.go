@@ -599,7 +599,8 @@ func TestW3GroupsAdapterEvacuatePurgeProvisionAndRollout(t *testing.T) {
 	injectOK := true
 	listPlayersJSON := `{"players":[{"uuid":"p1","name":"Steve"}]}`
 	listPlayersOK := true
-	moveOnTransfer := false
+	// Looks at the player list after a transfer until the player is gone, 0 to keep the list as it is.
+	listsUntilOut, listsAfterTransfer := 0, 0
 	kickOK := true
 	transferOK := true
 	var transferTargets []string
@@ -614,14 +615,16 @@ func TestW3GroupsAdapterEvacuatePurgeProvisionAndRollout(t *testing.T) {
 		case *servicespb.ControlEvent_AeroListPlayers:
 			resp.Success = listPlayersOK
 			resp.PayloadJson = []byte(listPlayersJSON)
+			if listsUntilOut > 0 && len(transferTargets) > 0 {
+				if listsAfterTransfer++; listsAfterTransfer >= listsUntilOut {
+					resp.PayloadJson = []byte(`{"players":[]}`)
+				}
+			}
 		case *servicespb.ControlEvent_AeroKickPlayer:
 			resp.Success = kickOK
 		case *servicespb.ControlEvent_AeroTransferPlayer:
 			resp.Success = transferOK
 			transferTargets = append(transferTargets, ev.GetAeroTransferPlayer().GetProxyServerName())
-			if moveOnTransfer {
-				listPlayersJSON = `{"players":[]}`
-			}
 		}
 		go reg.HandleDaemonEvent("n1", &servicespb.DaemonEvent{
 			Event: &servicespb.DaemonEvent_ControlResponse{ControlResponse: resp},
@@ -749,16 +752,52 @@ func TestW3GroupsAdapterEvacuatePurgeProvisionAndRollout(t *testing.T) {
 	}
 	stub.ownerServers, stub.ownerGroups, stub.lobbyRows = savedServers, savedGroups, savedLobbies
 
-	// A full rollout goes on as soon as the moved players are gone.
-	moveOnTransfer = true
-	svc.evacuateRolloutServerPlayers(ctx, "srv-1", gid, "GAME", owner, true)
-	started := time.Now()
-	svc.waitForPlayersToLeave(ctx, "srv-1", 0)
-	if waited := time.Since(started); waited >= rolloutPlayerSwitchWait {
-		t.Fatalf("waited %s for a server without players", waited)
+	// A full rollout sends players to the lobby and deletes the server only after they left.
+	fullRow := stub.groupsByID[gid]
+	savedDeploy := fullRow.TemplateDeploy
+	fullRow.OwnerID = &owner
+	fullRow.TemplateDeploy = []byte(`{"templateId":"tpl-1","revision":1,"rollout":{"mode":"full","startedAt":"2026-01-01T00:00:00Z","targetTemplateId":"tpl-1","targetRevision":2}}`)
+	stub.groupsByID[gid] = fullRow
+	fullRollout := ParseTemplateDeploy(fullRow.TemplateDeploy).Rollout
+	occupied := stub.serversByID["srv-1"]
+	for _, tc := range []struct {
+		name          string
+		listsUntilOut int
+		wantEvacuated int
+	}{
+		{"players leave", 2, 1},
+		{"player never leaves", -1, 0},
+	} {
+		occupied.CurrentPlayers = 1
+		stub.serversByID["srv-1"] = occupied
+		stub.ownerServers = append(slices.Clone(savedServers), member("srv-1", 1), member("srv-2", 0))
+		stub.ownerGroups = append(slices.Clone(savedGroups), db.ListServerGroupsByOwnerForAeroRow{
+			ID: gid, Name: "Bedwars", Status: db.GroupStatusACTIVE, PlayerDistribution: db.PlayerDistributionStrategyBALANCE,
+		})
+		transferTargets, listsAfterTransfer, listsUntilOut = nil, 0, tc.listsUntilOut
+		deleted, evacuated, cancelled, svcErr := svc.deleteServersForFullRollout(ctx, fullRow, fullRollout,
+			GroupTemplateRolloutTarget{TemplateID: "tpl-1", Revision: 2},
+			[]db.ListGroupServerSummariesRow{{ID: "srv-1", TemplateID: &[]string{"tpl-1"}[0], TemplateRevision: &[]int32{1}[0], ManagementType: db.ServerManagementTypeGROUP}})
+		if svcErr != nil || cancelled || deleted != 1 || evacuated != tc.wantEvacuated {
+			t.Fatalf("%s: deleted=%d evacuated=%d cancelled=%v err=%+v", tc.name, deleted, evacuated, cancelled, svcErr)
+		}
+		if len(transferTargets) == 0 || transferTargets[0] != "lobby-1" {
+			t.Fatalf("%s: targets=%v, want the lobby first", tc.name, transferTargets)
+		}
+		if tc.listsUntilOut > 0 && listsAfterTransfer < tc.listsUntilOut {
+			t.Fatalf("%s: deleted after %d looks, players needed %d to leave", tc.name, listsAfterTransfer, tc.listsUntilOut)
+		}
+		if tc.listsUntilOut < 0 && len(transferTargets) != 2 {
+			t.Fatalf("%s: %d transfers, want a second try", tc.name, len(transferTargets))
+		}
 	}
-	moveOnTransfer = false
-	listPlayersJSON = `{"players":[{"uuid":"p1","name":"Steve"}]}`
+	occupied.CurrentPlayers = 0
+	stub.serversByID["srv-1"] = occupied
+	fullRow.TemplateDeploy = savedDeploy
+	fullRow.OwnerID = nil
+	stub.groupsByID[gid] = fullRow
+	stub.ownerServers, stub.ownerGroups = savedServers, savedGroups
+	listsUntilOut = 0
 
 	// 3. NodeLifecycle + PurgeEphemeralGroupServersOnNode / OnOfflineNodes.
 	nl := NewNodeLifecycle(svc)

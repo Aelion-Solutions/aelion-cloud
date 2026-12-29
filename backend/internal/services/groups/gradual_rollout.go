@@ -22,9 +22,6 @@ const (
 	defaultRolloutDrainTimeoutSec = 300
 	rolloutEvacuateInterval       = 15 * time.Second
 	surgeReadinessTimeoutGrace    = 30 * time.Second
-	// rolloutPlayerSwitchWait limits how long a full rollout waits for moved players to
-	// leave a server.
-	rolloutPlayerSwitchWait = 5 * time.Second
 	// rolloutStopGrace is the time a server gets to stop once emptying it took too long.
 	rolloutStopGrace = time.Minute
 	// surgeStartTimeout limits how long a replacement may take from its creation to
@@ -152,21 +149,22 @@ func (s *Service) evacuateRolloutServerPlayers(ctx context.Context, serverID, gr
 	return transferred, len(players) - transferred
 }
 
-// waitForPlayersToLeave gives moved players a moment to switch servers before their
-// old one stops. Up to stay players are expected to remain on it.
-func (s *Service) waitForPlayersToLeave(ctx context.Context, serverID string, stay int) {
-	deadline := time.Now().Add(rolloutPlayerSwitchWait)
-	for {
-		players, svcErr := s.aero.ListAeroPlayers(ctx, serverID)
-		if svcErr != nil || len(players) <= stay || !time.Now().Before(deadline) {
-			return
+// emptyServerForFullRollout moves the players off a server right before it is deleted and
+// returns how many left. A second try covers players whose target was full or gone.
+func (s *Service) emptyServerForFullRollout(ctx context.Context, serverID, groupID, groupType, ownerID string) int {
+	gone := 0
+	for range 2 {
+		moved, left := s.evacuateRolloutServerPlayers(ctx, serverID, groupID, groupType, ownerID, true)
+		if moved == 0 {
+			break
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(250 * time.Millisecond):
+		remaining := aero.WaitForPlayersToLeave(ctx, s.aero, serverID, left)
+		gone += max(0, moved+left-remaining)
+		if remaining <= left {
+			break
 		}
 	}
+	return gone
 }
 
 func partitionRolloutServers(autoscale []db.ListGroupServersForScalerRow, target GroupTemplateRolloutTarget) (stale, fresh []db.ListGroupServersForScalerRow) {
