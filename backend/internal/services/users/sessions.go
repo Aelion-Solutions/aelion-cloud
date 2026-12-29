@@ -496,17 +496,27 @@ func (s *Service) RevokeAllSessions(ctx context.Context, userID string) *common.
 // all existing JWT access tokens for userID (called on account disable,
 // deletion, password change/reset, role/permission change, and 2FA disable).
 //
-// Unlike RevokeAllSessions it does not take the per-user refresh lock: it is
-// called from inside other flows (some already in a transaction), so locking
-// here would need a per-call-site deadlock audit. It bumps the Redis
-// revocation version via RevokeUserAuth, which invalidates access tokens at
-// once; a refresh token created by a rotation racing this call is the residual
-// gap, tracked separately.
+// Like RevokeAllSessions it takes the per-user refresh lock, so a token
+// rotation racing this call cannot leave behind a live refresh token: the
+// rotation and the revoke are serialized on the same per-user key. Its callers
+// (password change/reset, role/permission change, 2FA disable, account
+// disable/delete, and refresh rejection for a missing/inactive account) do not
+// hold that lock or an open transaction at the call site, so taking it here
+// cannot deadlock. It also bumps the Redis revocation version via
+// RevokeUserAuth, which invalidates existing access tokens at once.
+//
+// This serializes against rotation only, not login: CreateSession does not take
+// the lock, so on a flow where the account stays usable (password or role
+// change) a login completing at the same instant can still insert a fresh
+// token. Revocation is also best-effort - a failure is logged, not returned, so
+// the caller still reports success. Both are tracked as separate follow-ups.
 func (s *Service) InvalidateUserAuth(ctx context.Context, userID string) {
 	if userID == "" {
 		return
 	}
-	if err := s.q.RevokeAllUserTokens(ctx, userID); err != nil {
+	if err := s.withUserRefreshLock(ctx, userID, func(q *db.Queries) error {
+		return q.RevokeAllUserTokens(ctx, userID)
+	}); err != nil {
 		safeUserID := strings.ReplaceAll(strings.ReplaceAll(userID, "\r", ""), "\n", "")
 		s.log.Error("Failed to revoke user refresh tokens", "userId", safeUserID, "error", err)
 	}
