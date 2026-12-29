@@ -186,6 +186,8 @@ var defaultSettings = map[string]defaultSetting{
 	"plugins.signs.pluginVersion": {"", "string", "aero"},
 	"plugins.party.githubRepo":    {"Aelion-Solutions/aelion-cloud-plugins", "string", "aero"},
 	"plugins.party.pluginVersion": {"", "string", "aero"},
+	"plugins.proxy.githubRepo":    {"Aelion-Solutions/aelion-cloud-plugins", "string", "aero"},
+	"plugins.proxy.pluginVersion": {"", "string", "aero"},
 	"plugins.npcs.githubRepo":     {"Aelion-Solutions/aelion-cloud-plugins", "string", "aero"},
 	"plugins.npcs.pluginVersion":  {"", "string", "aero"},
 	// Operator-configured custom/private GitHub Release plugin sources (JSON array).

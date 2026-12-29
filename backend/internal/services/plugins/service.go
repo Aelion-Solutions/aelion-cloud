@@ -157,6 +157,8 @@ func probesForPackage(id PackageID) []struct{ software, version string } {
 		}
 	case PackageParty:
 		return []struct{ software, version string }{{"VELOCITY", "4.4.1"}}
+	case PackageProxy:
+		return []struct{ software, version string }{{"VELOCITY", "4.4.1"}, {"BUNGEECORD", "1.21"}}
 	default:
 		return nil
 	}

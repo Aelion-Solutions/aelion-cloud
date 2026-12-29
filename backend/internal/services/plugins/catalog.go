@@ -7,6 +7,7 @@ const (
 	PackageAero  PackageID = "aero"
 	PackageNPCs  PackageID = "npcs"
 	PackageParty PackageID = "party"
+	PackageProxy PackageID = "proxy"
 	PackageSigns PackageID = "signs"
 )
 
@@ -71,6 +72,16 @@ var catalog = map[PackageID]Package{
 		AssetPrefixes:     map[ArtifactKind]string{ArtifactVelocity: "aelion-party-"},
 		ModuleOnly:        true,
 	},
+	PackageProxy: {
+		ID: "proxy", DisplayName: "Aelion Proxy",
+		Description: "Server list text, tab list and network maintenance with an allow list. Loaded by Aero, so add it to the module list of the proxy.",
+		Role:        "optional", Availability: "available", DefaultGithubRepo: "Aelion-Solutions/aelion-cloud-plugins",
+		SoftwareArtifacts: map[string]ArtifactKind{"VELOCITY": "velocity", "BUNGEECORD": "bungee"},
+		AssetPrefixes: map[ArtifactKind]string{
+			ArtifactVelocity: "aelion-proxy-", ArtifactBungee: "aelion-proxy-",
+		},
+		ModuleOnly: true,
+	},
 	PackageSigns: {
 		ID: "signs", DisplayName: "Aelion Signs",
 		Description: "Server/group join and status signs via Aero fleet bridge (version bands 1.8–26.x).",
@@ -86,6 +97,7 @@ var jarCleanupPrefix = map[PackageID]string{
 	PackageSigns: "aelion-signs-",
 	PackageNPCs:  "aelion-npcs-",
 	PackageParty: "aelion-party-",
+	PackageProxy: "aelion-proxy-",
 }
 
 // ListPackages returns all catalog packages.
