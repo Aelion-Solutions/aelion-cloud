@@ -22,6 +22,24 @@ describe('RefreshButton', () => {
     expect(svgClass()).toContain('animate-spin')
   })
 
+  it('leaves no timer behind when the page closes during a refresh', async () => {
+    let finish = () => {}
+    const onRefresh = () => new Promise<void>((resolve) => { finish = resolve })
+    const { unmount } = renderWithProviders(<RefreshButton iconOnly onRefresh={onRefresh} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    unmount()
+
+    vi.useFakeTimers()
+    try {
+      finish()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('still refreshes when a parent tooltip trigger uses asChild', () => {
     const onRefresh = vi.fn(() => Promise.resolve())
     renderWithProviders(
