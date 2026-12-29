@@ -6,8 +6,9 @@ import { ShieldAlert } from 'lucide-react'
 import {
   formatGroupMemory,
   formatGroupScalingBounds,
+  groupBadgeTone,
   groupRowStatus,
-  groupStatusToTone,
+  hasNoRunningServer,
   isGroupAutoscaled,
   isGroupCapacityDraining,
   isGroupHealCircuitOpen,
@@ -50,6 +51,11 @@ export function GroupListTable({ groups, options }: GroupListTableProps) {
         render: (group) => {
           const status = normalizeGroupStatus(group.status)
           const draining = isGroupCapacityDraining(group)
+          const noRunningServer = hasNoRunningServer(
+            group,
+            options.getServerCount(group.id),
+            options.getRunningCount?.(group.id),
+          )
           const healCircuitOpen = isGroupHealCircuitOpen(group)
           const unhealthyLabel = unhealthyMembersLabel(options.getUnhealthyCount(group.id))
           const errorMessage = status === 'error' ? group.scaling?.lastScaleEvent?.message : undefined
@@ -65,13 +71,15 @@ export function GroupListTable({ groups, options }: GroupListTableProps) {
             <Tag tone="warn">Draining</Tag>
           ) : unhealthyLabel ? (
             <Tag tone="fault">{unhealthyLabel}</Tag>
+          ) : noRunningServer ? (
+            <Tag tone="warn">No server running</Tag>
           ) : null
 
           return (
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <StatusMark
-                  tone={groupStatusToTone(status)}
+                  tone={groupBadgeTone(group, options.getUnhealthyCount(group.id), noRunningServer)}
                   label={statusLabel}
                   title={errorMessage}
                 />
@@ -169,7 +177,17 @@ export function GroupListTable({ groups, options }: GroupListTableProps) {
       rows={groups}
       columns={columns}
       getRowKey={(group) => group.id}
-      getRowStatus={(group) => groupRowStatus(group, options.getUnhealthyCount(group.id))}
+      getRowStatus={(group) => 
+        groupRowStatus(
+          group,
+          options.getUnhealthyCount(group.id),
+          hasNoRunningServer(
+            group,
+            options.getServerCount(group.id),
+            options.getRunningCount?.(group.id),
+          ),
+        )
+      }
       getRowDegradedLabel={(group) => {
         if (normalizeGroupStatus(group.status) === 'error') return 'Fault'
         if (isGroupCapacityDraining(group)) return 'Drain'

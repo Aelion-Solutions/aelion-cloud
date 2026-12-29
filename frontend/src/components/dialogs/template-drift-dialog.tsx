@@ -39,7 +39,7 @@ function GroupDriftBadge({ group }: { group: TemplateDriftGroup }) {
     return <StatusMark variant="tag" tone="active" label="Rolling out" />
   }
   if (group.isStale) {
-    return <StatusMark variant="tag" tone="warn" label="Stale" />
+    return <StatusMark variant="tag" tone="warn" label="Outdated" />
   }
   return <StatusMark variant="tag" tone="live" label="Up to date" />
 }
@@ -91,7 +91,7 @@ export function TemplateDriftDialog({
       const skippedCount = result?.skippedGroups?.length ?? 0
       if (triggeredCount > 0) {
         toast.success(
-          `Started gradual rollout for ${triggeredCount} stale group${triggeredCount === 1 ? '' : 's'}`,
+          `Started gradual rollout for ${triggeredCount} outdated group${triggeredCount === 1 ? '' : 's'}`,
           skippedCount > 0
             ? {
                 description: `${skippedCount} group${skippedCount === 1 ? '' : 's'} skipped (already rolling out).`,
@@ -99,7 +99,7 @@ export function TemplateDriftDialog({
             : undefined,
         )
       } else if (skippedCount > 0) {
-        toast.info('All stale groups already have an active rollout in progress')
+        toast.info('All outdated groups already have an active rollout in progress')
       } else {
         toast.info('All groups are already up to date')
       }
@@ -107,7 +107,7 @@ export function TemplateDriftDialog({
       void queryClient.invalidateQueries({ queryKey: ['templates'] })
     },
     onError: (err: unknown) => {
-      toast.error(getApiErrorMessage(err, 'Failed to start stale group rollout'))
+      toast.error(getApiErrorMessage(err, 'Failed to start the rollout'))
     },
   })
 
@@ -161,7 +161,7 @@ export function TemplateDriftDialog({
                 leadingIcon={<Rocket size={14} strokeWidth={1.5} />}
                 onClick={() => rolloutMutation.mutate()}
               >
-                {rolloutMutation.isPending ? 'Rolling out…' : 'Rollout All Stale Groups (Gradual)'}
+                {rolloutMutation.isPending ? 'Rolling out…' : 'Update all outdated groups (gradual)'}
               </ActionButton>
             )}
           </div>
@@ -224,7 +224,7 @@ export function TemplateDriftDialog({
                 </p>
               </div>
               <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3 py-2">
-                <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Stale Groups</p>
+                <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Outdated groups</p>
                 <p className="font-mono text-[0.875rem] font-semibold tabular-nums">
                   {drift.staleGroups > 0 ? (
                     <span className="text-[var(--ae-status-warn)]">{drift.staleGroups}</span>
@@ -234,7 +234,7 @@ export function TemplateDriftDialog({
                 </p>
               </div>
               <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3 py-2">
-                <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Stale Servers</p>
+                <p className="text-[0.75rem] text-[var(--ae-text-muted)]">Outdated servers</p>
                 <p className="font-mono text-[0.875rem] font-semibold tabular-nums">
                   {drift.staleServers > 0 ? (
                     <span className="text-[var(--ae-status-warn)]">{drift.staleServers}</span>
@@ -323,7 +323,7 @@ export function TemplateDriftDialog({
                                 {formatRev(server.revision)} / {formatRev(group.latestRevision)}
                               </span>
                               {server.isStale ? (
-                                <StatusMark variant="tag" tone="warn" label="Stale" />
+                                <StatusMark variant="tag" tone="warn" label="Outdated" />
                               ) : (
                                 <StatusMark variant="tag" tone="live" label="Up to date" />
                               )}

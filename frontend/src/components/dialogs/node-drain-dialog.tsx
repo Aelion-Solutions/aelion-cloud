@@ -82,7 +82,7 @@ function NodeDrainDialogContent({
       description={
         mode === 'cordon'
           ? 'Mark this node unschedulable for new servers while leaving existing servers running.'
-          : 'Cordon this node, surge replacements for group servers on healthy nodes, and evacuate players.'
+          : 'Cordon this node, start replacements for its group servers on other nodes, and move the players.'
       }
       footer={
         <>

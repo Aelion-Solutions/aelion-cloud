@@ -7,4 +7,4 @@ export {
   isForbiddenHttpError,
   extractErrorRequestId,
 } from './group-helpers'
-export type { GroupListItem } from './group-helpers'
+export type { GroupListItem, GroupLiveStats } from './group-helpers'

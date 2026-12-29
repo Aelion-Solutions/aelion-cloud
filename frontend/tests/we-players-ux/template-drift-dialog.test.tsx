@@ -132,7 +132,7 @@ describe('TemplateDriftDialog and TemplatesPage Check Drift integration', () => 
     expect(screen.getByText('Lobby NA')).toBeInTheDocument()
     expect(screen.getByText('Lobby Asia')).toBeInTheDocument()
     expect(screen.getByText('Rolling out')).toBeInTheDocument()
-    expect(screen.getAllByText('Stale').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('Outdated').length).toBeGreaterThanOrEqual(2)
     expect(screen.getAllByText('Up to date').length).toBeGreaterThanOrEqual(2)
     expect(screen.getByRole('link', { name: 'Lobby-EU-01' })).toHaveAttribute(
       'href',
@@ -141,7 +141,7 @@ describe('TemplateDriftDialog and TemplatesPage Check Drift integration', () => 
     expect(screen.getByText('No servers currently provisioned in this group.')).toBeInTheDocument()
 
     // Mobile-normalized footer button widths and primary rollout CTA ordering
-    const rolloutBtn = screen.getByRole('button', { name: /Rollout All Stale Groups \(Gradual\)/i })
+    const rolloutBtn = screen.getByRole('button', { name: /Update all outdated groups \(gradual\)/i })
     const refreshBtn = screen.getByRole('button', { name: 'Refresh' })
     const footerCloseBtn = screen
       .getAllByRole('button', { name: 'Close' })
@@ -160,7 +160,7 @@ describe('TemplateDriftDialog and TemplatesPage Check Drift integration', () => 
         mode: 'gradual',
       })
       expect(toastMocks.success).toHaveBeenCalledWith(
-        'Started gradual rollout for 1 stale group',
+        'Started gradual rollout for 1 outdated group',
         { description: '1 group skipped (already rolling out).' },
       )
     })
@@ -190,7 +190,7 @@ describe('TemplateDriftDialog and TemplatesPage Check Drift integration', () => 
       />,
     )
     expect(await screen.findByText('No groups use this template')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Rollout All Stale Groups/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Update all outdated groups/i })).not.toBeInTheDocument()
     unmount()
 
     // 404 graceful empty state
@@ -239,13 +239,13 @@ describe('TemplateDriftDialog and TemplatesPage Check Drift integration', () => 
       />,
     )
     const rolloutBtn = await screen.findByRole('button', {
-      name: /Rollout All Stale Groups \(Gradual\)/i,
+      name: /Update all outdated groups \(gradual\)/i,
     })
 
     fireEvent.click(rolloutBtn)
     await waitFor(() => {
       expect(toastMocks.info).toHaveBeenCalledWith(
-        'All stale groups already have an active rollout in progress',
+        'All outdated groups already have an active rollout in progress',
       )
     })
 
@@ -256,7 +256,7 @@ describe('TemplateDriftDialog and TemplatesPage Check Drift integration', () => 
 
     fireEvent.click(rolloutBtn)
     await waitFor(() => {
-      expect(toastMocks.error).toHaveBeenCalledWith('Failed to start stale group rollout')
+      expect(toastMocks.error).toHaveBeenCalledWith('Failed to start the rollout')
     })
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))

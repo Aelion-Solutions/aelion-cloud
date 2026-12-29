@@ -17,6 +17,8 @@ import type { NodeDrainPhase, NodeDrainStatus } from '@/types/api-responses'
 
 interface NodeDrainStatusBannerProps {
   nodeId: string
+  /** Live state of the node, so that a drain started elsewhere shows up here too. */
+  isDraining: boolean
   canUpdate: boolean
   onOpenDrainDialog: () => void
 }
@@ -47,7 +49,7 @@ function formatPhaseLabel(phase: NodeDrainPhase): string {
     case 'draining':
       return 'Draining'
     case 'blocked':
-      return 'Blocked by Standalone'
+      return 'Blocked'
     case 'drained':
       return 'Drained'
     default:
@@ -57,18 +59,19 @@ function formatPhaseLabel(phase: NodeDrainPhase): string {
 
 export function NodeDrainStatusBanner({
   nodeId,
+  isDraining,
   canUpdate,
   onOpenDrainDialog,
 }: NodeDrainStatusBannerProps) {
   const queryClient = useQueryClient()
 
   const statusQuery = useQuery({
-    queryKey: ['node-drain-status', nodeId],
+    queryKey: ['node-drain-status', nodeId, isDraining],
     enabled: Boolean(nodeId),
     retry: false,
     refetchInterval: (query) => {
       const data = query.state.data as NodeDrainStatus | null | undefined
-      return data?.isDraining ? 4000 : false
+      return isDraining || data?.isDraining ? 4000 : false
     },
     queryFn: async (): Promise<NodeDrainStatus | null> => {
       try {
@@ -138,15 +141,19 @@ export function NodeDrainStatusBanner({
         <span className="font-medium text-[var(--ae-text-primary)]">{status.remainingPlayers}</span>
         {status.drainReason ? ` · Reason: ${status.drainReason}` : ''}
       </span>
-      {status.error ? (
-        <span className="block text-[0.75rem] text-[var(--ae-status-fault)]">
-          Drain warning: {status.error}
+      {status.stoppedServers ? (
+        <span className="block text-[0.75rem]">
+          {status.stoppedServers} stopped server{status.stoppedServers === 1 ? '' : 's'} stay
+          {status.stoppedServers === 1 ? 's' : ''} on this node.
         </span>
+      ) : null}
+      {status.error ? (
+        <span className="block text-[0.75rem] text-[var(--ae-status-fault)]">{status.error}</span>
       ) : null}
       {blocking.length > 0 ? (
         <span className="block space-y-1 pt-0.5">
           <span className="block text-[0.75rem] font-medium text-[var(--ae-text-primary)]">
-            Blocking standalone servers ({blocking.length})
+            Standalone servers to stop or move yourself ({blocking.length})
           </span>
           <span className="flex flex-wrap gap-1.5">
             {blocking.map((srv) => (

@@ -145,6 +145,19 @@ function findNodeMatchingHardware(
   return nodes.length === 1 ? nodes[0] : undefined
 }
 
+/** True when a group update shows a new version or sync state of its template. */
+function templateStateChanged(known: RestServerGroup, next: RestServerGroup): boolean {
+  if (
+    next.templateDrift &&
+    next.templateDrift.currentRevision !== known.templateDrift?.currentRevision
+  ) {
+    return true
+  }
+  const states = (group: RestServerGroup) =>
+    (group.templateSync?.nodes ?? []).map((node) => `${node.nodeId}:${node.status}`).join()
+  return Boolean(next.templateSync) && states(next) !== states(known)
+}
+
 export function useDashboardPanelSync(enabled = true): void {
   const queryClient = useQueryClient()
   const serverStatusRef = useRef<Map<string, ServerStatus>>(new Map())
@@ -261,6 +274,12 @@ export function useDashboardPanelSync(enabled = true): void {
       },
       onGroupUpdated: (group) => {
         const restGroup = mapProtoServerGroupToRest(group) as RestServerGroup
+        const known = queryClient
+          .getQueryData<RestServerGroup[]>(['groups'])
+          ?.find((item) => item.id === restGroup.id)
+        if (known && templateStateChanged(known, restGroup)) {
+          void queryClient.invalidateQueries({ queryKey: ['templates'] })
+        }
         queryClient.setQueryData<RestServerGroup[]>(['groups'], (current) =>
           upsertGroupInList(current, restGroup),
         )

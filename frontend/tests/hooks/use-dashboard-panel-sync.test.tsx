@@ -324,4 +324,27 @@ describe('useDashboardPanelSync', () => {
       disk: 0,
     })
   })
+
+  it('refreshes the templates when a group reports a new template version or sync state', () => {
+    mountSync()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const group = (currentRevision: number, status: string) =>
+      create(ServerGroupSchema, {
+        id: 'grp-1',
+        name: 'Lobby',
+        templateId: 'tpl-1',
+        templateDrift: { currentRevision, deployedRevision: 1 },
+        templateSync: { ready: status === 'synced', nodes: [{ nodeId: 'n1', status }] },
+      })
+    const handlers = panelMock.getHandlers()!
+    queryClient.setQueryData<RestServerGroup[]>(['groups'], [])
+    handlers.onGroupCreated?.(group(1, 'synced'))
+    handlers.onGroupUpdated?.(group(1, 'synced'))
+    expect(invalidate).not.toHaveBeenCalled()
+
+    handlers.onGroupUpdated?.(group(2, 'outdated'))
+    handlers.onGroupUpdated?.(group(2, 'synced'))
+    expect(invalidate).toHaveBeenCalledTimes(2)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['templates'] })
+  })
 })

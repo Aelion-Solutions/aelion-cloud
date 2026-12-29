@@ -81,6 +81,10 @@ export default function TemplatesPage() {
       const response = await api.get<ApiResponse<EditableTemplate[]>>('/api/templates')
       return response.data.data || []
     },
+    refetchInterval: (query) =>
+      query.state.data?.some((item) => item.nodeSync?.some((node) => (node.status as unknown as string) === 'syncing'))
+        ? 3000
+        : false,
   })
 
   const { data: syncJob } = useJob(activeSyncJobId, !!activeSyncJobId)
