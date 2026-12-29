@@ -320,6 +320,12 @@ func (s *Service) rotateRefreshTokenAtomic(ctx context.Context, tokenRecord db.R
 		return false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// Serialize this rotation against concurrent revoke/logout/revoke-all for the
+	// same user, so a token created mid-rotation cannot slip past a revoke that
+	// started at the same moment.
+	if _, err := tx.Exec(ctx, refreshUserLockSQL, tokenRecord.UserID); err != nil {
+		return false, err
+	}
 	qtx := s.q.WithTx(tx)
 
 	claimed, err := qtx.ClaimRefreshToken(ctx, db.ClaimRefreshTokenParams{ID: tokenRecord.ID, LastUsedAt: now})
@@ -364,14 +370,61 @@ func (s *Service) Sessions(ctx context.Context, userID string) ([]SessionInfo, *
 }
 
 // RevokeToken ports revokeToken (by raw token string).
-func (s *Service) RevokeToken(ctx context.Context, token string) *common.ServiceError {
-	count, err := s.q.RevokeRefreshTokenByToken(ctx, hashRefreshToken(token))
+// refreshUserLockSQL takes a transaction-scoped Postgres advisory lock keyed on
+// the user id, so refresh-token rotation and revocation for one user are
+// serialized (see rotateRefreshTokenAtomic, RevokeToken, RevokeAllSessions).
+const refreshUserLockSQL = "SELECT pg_advisory_xact_lock(hashtext($1))"
+
+// withUserRefreshLock runs fn inside a transaction that holds the per-user
+// refresh lock. With no pool (tests) fn runs directly without a lock.
+func (s *Service) withUserRefreshLock(ctx context.Context, userID string, fn func(q *db.Queries) error) error {
+	if s.pool == nil {
+		return fn(s.q)
+	}
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, refreshUserLockSQL, userID); err != nil {
+		return err
+	}
+	if err := fn(s.q.WithTx(tx)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Service) RevokeToken(ctx context.Context, token string) *common.ServiceError {
+	hashed := hashRefreshToken(token)
+	if s.pool == nil {
+		count, err := s.q.RevokeRefreshTokenByToken(ctx, hashed)
+		if err != nil {
+			s.log.Error("Revoke token error", "error", err)
+			return common.Err("Failed to revoke token", "REVOKE_TOKEN_ERROR")
+		}
+		if count == 0 {
+			return common.Err("Token not found", "TOKEN_NOT_FOUND")
+		}
+		return nil
+	}
+
+	// Look the token up for its family and user, then revoke the whole family
+	// under the per-user lock so a concurrent rotation can't outrun the revoke.
+	record, err := s.q.GetRefreshTokenByToken(ctx, hashed)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return common.Err("Token not found", "TOKEN_NOT_FOUND")
+		}
 		s.log.Error("Revoke token error", "error", err)
 		return common.Err("Failed to revoke token", "REVOKE_TOKEN_ERROR")
 	}
-	if count == 0 {
-		return common.Err("Token not found", "TOKEN_NOT_FOUND")
+	if err := s.withUserRefreshLock(ctx, record.UserID, func(q *db.Queries) error {
+		_, e := q.RevokeTokenFamily(ctx, record.FamilyID)
+		return e
+	}); err != nil {
+		s.log.Error("Revoke token error", "error", err)
+		return common.Err("Failed to revoke token", "REVOKE_TOKEN_ERROR")
 	}
 	return nil
 }
@@ -410,7 +463,9 @@ func (s *Service) RevokeTokenForUser(ctx context.Context, userID, token string) 
 
 // RevokeAllSessions ports revokeAllSessions.
 func (s *Service) RevokeAllSessions(ctx context.Context, userID string) *common.ServiceError {
-	if err := s.q.RevokeAllUserTokens(ctx, userID); err != nil {
+	if err := s.withUserRefreshLock(ctx, userID, func(q *db.Queries) error {
+		return q.RevokeAllUserTokens(ctx, userID)
+	}); err != nil {
 		s.log.Error("Revoke all sessions error", "error", err)
 		return common.Err("Failed to revoke all sessions", "REVOKE_ALL_SESSIONS_ERROR")
 	}
@@ -421,6 +476,13 @@ func (s *Service) RevokeAllSessions(ctx context.Context, userID string) *common.
 // InvalidateUserAuth revokes all refresh tokens and immediately invalidates
 // all existing JWT access tokens for userID (called on account disable,
 // deletion, password change/reset, role/permission change, and 2FA disable).
+//
+// Unlike RevokeAllSessions it does not take the per-user refresh lock: it is
+// called from inside other flows (some already in a transaction), so locking
+// here would need a per-call-site deadlock audit. It bumps the Redis
+// revocation version via RevokeUserAuth, which invalidates access tokens at
+// once; a refresh token created by a rotation racing this call is the residual
+// gap, tracked separately.
 func (s *Service) InvalidateUserAuth(ctx context.Context, userID string) {
 	if userID == "" {
 		return
