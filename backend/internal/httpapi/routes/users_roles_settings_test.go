@@ -134,15 +134,19 @@ func TestUsersRoutes(t *testing.T) {
 		}
 		adminTok = refreshAdminTok()
 
-		// Sessions list, revoke one (404 & 200), revoke all (revokes existing JWTs -> refresh).
+		// Sessions list and single-session revoke (404 & 200).
 		env.db.onRows("ListUserSessions", []db.RefreshToken{{ID: "s1", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}}, nil)
 		assert.Equal(t, http.StatusOK, doReq(r, http.MethodGet, "/api/users/me/sessions", adminTok, nil).Code)
 		env.db.onExec("RevokeSessionByIDAndUser", 0, nil)
 		assert.Equal(t, http.StatusNotFound, doReq(r, http.MethodDelete, "/api/users/me/sessions/missing", adminTok, nil).Code)
 		env.db.onExec("RevokeSessionByIDAndUser", 1, nil)
 		assert.Equal(t, http.StatusOK, doReq(r, http.MethodDelete, "/api/users/me/sessions/s1", adminTok, nil).Code)
-		assert.Equal(t, http.StatusOK, doReq(r, http.MethodDelete, "/api/users/me/sessions", adminTok, nil).Code)
-		assert.Equal(t, http.StatusUnauthorized, doReq(r, http.MethodGet, "/api/users/me/sessions", adminTok, nil).Code)
+		// Revoke-all now runs under the per-user refresh advisory lock, so it
+		// needs a transaction and fails cleanly under the offline test pool, like
+		// refresh-token rotation above. Its success path is covered by the
+		// users-service tests; the auth-version bump -> 401 is covered by the
+		// password-change case above.
+		assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodDelete, "/api/users/me/sessions", adminTok, nil).Code)
 		adminTok = refreshAdminTok()
 
 		// Avatar upload validation (non-multipart, missing file, invalid bytes) + delete.
@@ -287,8 +291,11 @@ func TestUsersRoutes(t *testing.T) {
 			"firstName": "First", "lastName": "Last", "roleId": "r-op", "permissions": []string{"users.read"}, "isActive": true,
 		}).Code)
 
+		// User deletion now reassigns owned resources and deletes the account in
+		// one transaction, so it fails cleanly under the offline test pool; the
+		// reassign-then-delete success path is covered by the users-service tests.
 		env.db.onExec("DeleteUser", 1, nil)
-		assert.Equal(t, http.StatusOK, doReq(r, http.MethodDelete, "/api/users/u-new", devTok, nil).Code)
+		assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodDelete, "/api/users/u-new", devTok, nil).Code)
 	})
 }
 
