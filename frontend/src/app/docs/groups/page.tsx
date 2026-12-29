@@ -193,7 +193,8 @@ export default function GroupsDocsPage() {
               <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">
                 POST /api/groups/{'{id}'}/release-servers
               </code>
-              .
+              . Releasing also pauses scaling and ends a running template rollout, so the group
+              stays empty.
             </li>
           </ul>
           <p className="text-xs text-[var(--ae-text-muted)]">
@@ -382,6 +383,10 @@ export default function GroupsDocsPage() {
             <li>
               Draining instances stop accepting new joins, then stop and delete once empty. Cancel at
               any time to leave remaining instances online.
+            </li>
+            <li>
+              If players cannot be moved from one server, the other servers still drain, and the
+              group card shows what the drain is waiting for.
             </li>
           </ol>
           <DocsCode lang="bash" code={DRAIN_EXAMPLE} />

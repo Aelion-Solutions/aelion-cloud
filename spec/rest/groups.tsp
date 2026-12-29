@@ -37,6 +37,18 @@ interface GroupRoutes {
   deleteGroup(@path id: string): ApiSuccess<EmptyData> | ApiError;
 
   @get
+  @route("/{id}/modules")
+  @useAuth(BearerAuth)
+  @summary("Get the module differences of a group")
+  getGroupModules(@path id: string): ApiSuccess<GroupModules> | ApiError;
+
+  @put
+  @route("/{id}/modules")
+  @useAuth(BearerAuth)
+  @summary("Set the module differences of a group")
+  setGroupModules(@path id: string, @body body: GroupModulesRequest): ApiSuccess<GroupModules> | ApiError;
+
+  @get
   @route("/{id}/members")
   @useAuth(BearerAuth)
   @summary("List group ACL members")

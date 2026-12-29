@@ -132,6 +132,7 @@ func (d *Deps) RegisterGroups(r chi.Router) {
 	}
 
 	r.Route("/groups", func(r chi.Router) {
+		d.registerGroupModules(r)
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("server_groups.read")).Get("/", func(w http.ResponseWriter, r *http.Request) {
 			pq, ok := parseOptionalPagination(r.URL.Query())
 			if !ok {
@@ -473,8 +474,8 @@ func restCreateGroupInput(body map[string]any) (groupssvc.CreateInput, bool) {
 	if !ok {
 		return groupssvc.CreateInput{}, false
 	}
-	scaling := mapScalingConfig(scalingRaw)
-	if scaling.MinInstances > scaling.MaxInstances {
+	scaling, ok := mapScalingConfig(scalingRaw)
+	if !ok || scaling.MinInstances > scaling.MaxInstances {
 		return groupssvc.CreateInput{}, false
 	}
 	serverCfg, ok := body["serverConfig"].(map[string]any)
@@ -528,7 +529,10 @@ func restUpdateGroupInput(body map[string]any) (groupssvc.UpdateInput, bool) {
 		input.StaticTemplatePolicy = &v
 	}
 	if raw, ok := body["scaling"].(map[string]any); ok {
-		sc := mapScalingConfig(raw)
+		sc, ok := mapScalingConfig(raw)
+		if !ok {
+			return groupssvc.UpdateInput{}, false
+		}
 		input.Scaling = &sc
 		if _, clear := raw["capacityDrain"]; clear && raw["capacityDrain"] == nil {
 			input.ClearCapacityDrain = true
@@ -543,14 +547,16 @@ func restUpdateGroupInput(body map[string]any) (groupssvc.UpdateInput, bool) {
 	return input, true
 }
 
-func mapScalingConfig(raw map[string]any) groupssvc.ScalingConfig {
-	b, _ := json.Marshal(raw)
+func mapScalingConfig(raw map[string]any) (groupssvc.ScalingConfig, bool) {
 	var sc groupssvc.ScalingConfig
-	_ = json.Unmarshal(b, &sc)
+	b, err := json.Marshal(raw)
+	if err != nil || json.Unmarshal(b, &sc) != nil {
+		return groupssvc.ScalingConfig{}, false
+	}
 	if sc.ScalingMetric == "" {
 		sc.ScalingMetric = "utilization"
 	}
-	return sc
+	return sc, true
 }
 
 func mapNodeSelector(raw map[string]any) *groupssvc.NodeSelector {

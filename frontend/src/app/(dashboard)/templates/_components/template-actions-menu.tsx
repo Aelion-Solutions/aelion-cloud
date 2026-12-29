@@ -1,7 +1,7 @@
 'use client'
 
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
-import { CloudUpload, FolderOpen, GitCompareArrows, MoreVertical } from 'lucide-react'
+import { CloudUpload, FolderOpen, GitCompareArrows, MoreVertical, Puzzle } from 'lucide-react'
 import { useT } from '@/lib/i18n'
 import { ActionButton } from '@/ui'
 import type { EditableTemplate, TemplateItemActions } from './template-helpers'
@@ -60,6 +60,18 @@ export function TemplateActionsMenu({ template, syncing, actions }: TemplateActi
               aria-hidden="true"
             />
             <span>{t('templates.action.manageFiles')}</span>
+          </DropdownMenuPrimitive.Item>
+          <DropdownMenuPrimitive.Item
+            className={MENU_ITEM_CLASS}
+            onSelect={() => actions.onModules(template)}
+          >
+            <Puzzle
+              size={14}
+              strokeWidth={1.5}
+              className="text-[var(--ae-text-secondary)]"
+              aria-hidden="true"
+            />
+            <span>{t('modules.action')}</span>
           </DropdownMenuPrimitive.Item>
           {canUpdate ? (
             <DropdownMenuPrimitive.Item

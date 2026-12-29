@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { ActionButton, CheckboxControl, InlineNotice, VantageModal } from '@/ui'
 import { Check, Copy, Eye, EyeOff, Shield } from 'lucide-react'
 import { toast } from 'sonner'
+import { copyText } from '@/lib/clipboard'
 
 interface RecoveryKeyDialogProps {
   open: boolean
@@ -21,7 +22,10 @@ export function RecoveryKeyDialog({
   const [acknowledged, setAcknowledged] = useState(false)
 
   const copyKey = async () => {
-    await navigator.clipboard.writeText(recoveryKey)
+    if (!(await copyText(recoveryKey))) {
+      toast.error('Could not copy to clipboard')
+      return
+    }
     setCopied(true)
     toast.success('Recovery key copied to clipboard')
     setTimeout(() => setCopied(false), 3000)

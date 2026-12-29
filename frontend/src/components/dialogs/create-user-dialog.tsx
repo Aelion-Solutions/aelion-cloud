@@ -200,6 +200,7 @@ export function CreateUserDialog({ open, onOpenChange }: CreateUserDialogProps) 
     onSuccess: () => {
       toast.success('User created successfully')
       void queryClient.invalidateQueries({ queryKey: ['users'] })
+      void queryClient.invalidateQueries({ queryKey: ['roles'] })
       onOpenChange(false)
       resetForm()
     },

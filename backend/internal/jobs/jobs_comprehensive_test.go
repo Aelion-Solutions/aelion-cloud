@@ -399,7 +399,8 @@ func TestWorkersExecution(t *testing.T) {
 	mgr := nodes.NewManager(reg, q, nil, 0)
 	ctx := context.Background()
 
-	deps := ServerActionDeps{Queries: q, Nodes: mgr, Pub: events.NopPublisher{}, Log: slog.Default()}
+	modules := &recordingModuleSyncer{}
+	deps := ServerActionDeps{Queries: q, Nodes: mgr, Modules: modules, Pub: events.NopPublisher{}, Log: slog.Default()}
 	startW := &ServerStartWorker{Deps: deps}
 	stopW := &ServerStopWorker{Deps: deps}
 	restartW := &ServerRestartWorker{Deps: deps}
@@ -431,6 +432,10 @@ func TestWorkersExecution(t *testing.T) {
 	}
 	if err := restartW.Work(ctx, &river.Job[ServerRestartArgs]{Args: ServerRestartArgs{ServerActionArgs: ServerActionArgs{Tracked: Tracked{TrackingID: "t1"}, ServerID: "srv-1"}}}); err != nil {
 		t.Fatalf("ServerRestartWorker: %v", err)
+	}
+	// One failed start, one start and one restart, but not the stop.
+	if modules.calls != 3 {
+		t.Fatalf("module syncs = %d, want 3", modules.calls)
 	}
 	if err := backupW.Work(ctx, &river.Job[ServerBackupArgs]{Args: ServerBackupArgs{Tracked: Tracked{TrackingID: "t1"}, ServerID: "srv-1", Compress: true}}); err != nil {
 		t.Fatalf("ServerBackupWorker: %v", err)
@@ -479,10 +484,17 @@ func TestWorkersExecution(t *testing.T) {
 	es := &fakeEmailSender{}
 	_ = (&TemplateSyncWorker{Domain: td}).Work(ctx, &river.Job[TemplateSyncArgs]{})
 	_ = (&TemplateDeployWorker{Domain: td}).Work(ctx, &river.Job[TemplateDeployArgs]{})
-	_ = (&GroupTemplateRolloutWorker{Domain: td}).Work(ctx, &river.Job[GroupTemplateRolloutArgs]{})
+	_ = (&GroupTemplateRolloutWorker{Domain: td}).Work(ctx, &river.Job[GroupTemplateRolloutArgs]{JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 3}})
 	_ = (&PluginPrefetchWorker{Domain: pd}).Work(ctx, &river.Job[PluginPrefetchArgs]{})
 	_ = (&EmailRetryWorker{Sender: es}).Work(ctx, &river.Job[EmailRetryArgs]{})
 	if len(td.called) != 3 || !pd.called || !es.called {
 		t.Fatalf("shell workers did not delegate: td=%v pd=%v es=%v", td.called, pd.called, es.called)
 	}
+}
+
+type recordingModuleSyncer struct{ calls int }
+
+func (r *recordingModuleSyncer) SyncBeforeStart(context.Context, string) error {
+	r.calls++
+	return errors.New("sync failed")
 }

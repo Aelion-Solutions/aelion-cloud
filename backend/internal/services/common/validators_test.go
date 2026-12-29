@@ -45,4 +45,11 @@ func TestValidateName(t *testing.T) {
 
 	long := ValidateName(strings.Repeat("a", MaxNameLength+1), "First name")
 	assert.False(t, long.Valid)
+
+	// Control characters (notably NUL, which Postgres text columns reject with
+	// a raw driver error) must be refused up front, not at the database.
+	nul := ValidateName("bad\x00name", "Name")
+	assert.False(t, nul.Valid)
+	assert.True(t, HasControlChars("x\ty"))
+	assert.False(t, HasControlChars("normal name 1"))
 }

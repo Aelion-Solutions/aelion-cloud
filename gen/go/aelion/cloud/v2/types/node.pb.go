@@ -1100,9 +1100,11 @@ type NodeHeartbeat struct {
 	Timestamp          *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
 	Hardware           *DetectedHardware      `protobuf:"bytes,7,opt,name=hardware,proto3,oneof" json:"hardware,omitempty"`
 	PublicIp           *string                `protobuf:"bytes,8,opt,name=public_ip,json=publicIp,proto3,oneof" json:"public_ip,omitempty"` // Public IP/DNS from AELION_PUBLIC_IP when set.
-	Sftp               *SftpListenerStatus    `protobuf:"bytes,9,opt,name=sftp,proto3" json:"sftp,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	Sftp               *SftpListenerStatus    `protobuf:"bytes,9,opt,name=sftp,proto3,oneof" json:"sftp,omitempty"`
+	// Subset of running_servers whose process has not reported ready yet.
+	StartingServers []string `protobuf:"bytes,10,rep,name=starting_servers,json=startingServers,proto3" json:"starting_servers,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *NodeHeartbeat) Reset() {
@@ -1194,6 +1196,13 @@ func (x *NodeHeartbeat) GetPublicIp() string {
 func (x *NodeHeartbeat) GetSftp() *SftpListenerStatus {
 	if x != nil {
 		return x.Sftp
+	}
+	return nil
+}
+
+func (x *NodeHeartbeat) GetStartingServers() []string {
+	if x != nil {
+		return x.StartingServers
 	}
 	return nil
 }
@@ -2272,7 +2281,7 @@ const file_aelion_cloud_v2_types_node_proto_rawDesc = "" +
 	"\tlistening\x18\x02 \x01(\bR\tlistening\x12\x12\n" +
 	"\x04port\x18\x03 \x01(\x05R\x04port\x125\n" +
 	"\x14host_key_fingerprint\x18\x04 \x01(\tH\x00R\x12hostKeyFingerprint\x88\x01\x01B\x17\n" +
-	"\x15_host_key_fingerprint\"\x8d\x04\n" +
+	"\x15_host_key_fingerprint\"\xc6\x04\n" +
 	"\rNodeHeartbeat\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x127\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x1f.aelion.cloud.v2.NodeLiveStatusR\x06status\x12<\n" +
@@ -2281,11 +2290,14 @@ const file_aelion_cloud_v2_types_node_proto_rawDesc = "" +
 	"\x0frunning_servers\x18\x05 \x03(\tR\x0erunningServers\x128\n" +
 	"\ttimestamp\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\x12B\n" +
 	"\bhardware\x18\a \x01(\v2!.aelion.cloud.v2.DetectedHardwareH\x00R\bhardware\x88\x01\x01\x12 \n" +
-	"\tpublic_ip\x18\b \x01(\tH\x01R\bpublicIp\x88\x01\x01\x127\n" +
-	"\x04sftp\x18\t \x01(\v2#.aelion.cloud.v2.SftpListenerStatusR\x04sftpB\v\n" +
+	"\tpublic_ip\x18\b \x01(\tH\x01R\bpublicIp\x88\x01\x01\x12<\n" +
+	"\x04sftp\x18\t \x01(\v2#.aelion.cloud.v2.SftpListenerStatusH\x02R\x04sftp\x88\x01\x01\x12)\n" +
+	"\x10starting_servers\x18\n" +
+	" \x03(\tR\x0fstartingServersB\v\n" +
 	"\t_hardwareB\f\n" +
 	"\n" +
-	"_public_ip\"\x9c\x06\n" +
+	"_public_ipB\a\n" +
+	"\x05_sftp\"\x9c\x06\n" +
 	"\x11CreateNodeRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12<\n" +

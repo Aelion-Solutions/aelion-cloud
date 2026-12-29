@@ -391,7 +391,7 @@ func (q *Queries) ListScheduledTasks(ctx context.Context) ([]ScheduledTask, erro
 }
 
 const listServersByTagID = `-- name: ListServersByTagID :many
-SELECT s.id, s.name, s.group_id, s.node_id, s.software, s.version, s.custom_jar_url, s.proxy_mode, s.aero_enabled, s.aero_token_hash, s.aero_token_prefix, s.aero_panel_token, s.aero_control_token, s.aero_control_port, s.aero_config_hash, s.status, s.last_error, s.management_type, s.port, s.memory, s.disk, s.cores, s.max_players, s.current_players, s.owner_id, s.template_id, s.template_revision, s.java_path, s.jvm_args, s.server_args, s.environment, s.auto_start, s.auto_start_on_boot, s.restart_on_crash, s.max_restarts, s.snapshot_schedule_enabled, s.snapshot_schedule_interval_minutes, s.snapshot_schedule_include_worlds, s.snapshot_schedule_include_logs, s.snapshot_schedule_include_cache, s.snapshot_schedule_last_run_at, s.snapshot_offsite_enabled, s.snapshot_offsite_target, s.snapshot_offsite_config, s.started_at, s.stopped_at, s.last_boot_duration_ms, s.created_at, s.updated_at
+SELECT s.id, s.name, s.group_id, s.node_id, s.software, s.version, s.custom_jar_url, s.proxy_mode, s.aero_enabled, s.aero_token_hash, s.aero_token_prefix, s.aero_panel_token, s.aero_control_token, s.aero_control_port, s.aero_config_hash, s.status, s.last_error, s.management_type, s.port, s.memory, s.disk, s.cores, s.max_players, s.current_players, s.owner_id, s.template_id, s.template_revision, s.java_path, s.jvm_args, s.server_args, s.environment, s.auto_start, s.auto_start_on_boot, s.restart_on_crash, s.max_restarts, s.snapshot_schedule_enabled, s.snapshot_schedule_interval_minutes, s.snapshot_schedule_include_worlds, s.snapshot_schedule_include_logs, s.snapshot_schedule_include_cache, s.snapshot_schedule_last_run_at, s.snapshot_offsite_enabled, s.snapshot_offsite_target, s.snapshot_offsite_config, s.started_at, s.stopped_at, s.last_boot_duration_ms, s.created_at, s.updated_at, s.modules, s.module_state
 FROM servers s
 INNER JOIN server_tags st ON st.server_id = s.id
 WHERE st.tag_id = $1
@@ -457,6 +457,8 @@ func (q *Queries) ListServersByTagID(ctx context.Context, tagID string) ([]Serve
 			&i.LastBootDurationMs,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Modules,
+			&i.ModuleState,
 		); err != nil {
 			return nil, err
 		}

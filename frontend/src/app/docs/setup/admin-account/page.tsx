@@ -175,7 +175,7 @@ docker compose -f examples/docker/docker-compose.full.yml logs panel | grep -A 2
             On first admin login, <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">aelion-panel</code> initializes its encrypted master secrets file (used to protect node private keys and stored webhook secrets) and displays a one-time <strong className="font-medium text-[var(--ae-text-primary)]">recovery key</strong>.
           </p>
           <p>
-            Store the recovery key offline alongside your database backups. If you move the panel to a host with a different machine hardware ID, the recovery key is required to unlock and migrate the secrets file.
+            Store the recovery key offline, separate from your database backups. The panel cannot use it to unlock the secrets file on new hardware yet, so keep the panel on the same host for now.
           </p>
           <ul className="space-y-1 text-[0.8125rem] text-[var(--ae-text-secondary)]">
             <li>• Enable TOTP 2FA on your admin account right after signing in.</li>

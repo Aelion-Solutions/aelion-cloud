@@ -2,7 +2,7 @@
   "openapi": "3.0.0",
   "info": {
     "title": "Aelion Cloud REST API",
-    "version": "0.8.0-nightly.2",
+    "version": "0.8.0-nightly.3",
     "contact": {
       "name": "Aelion Cloud",
       "url": "https://github.com/Aelion-Solutions/aelion-cloud"
@@ -2337,6 +2337,144 @@
         "tags": [
           "Groups"
         ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/groups/{id}/modules": {
+      "get": {
+        "operationId": "GroupRoutes_getGroupModules",
+        "summary": "Get the module differences of a group",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/GroupModules"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Groups"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "GroupRoutes_setGroupModules",
+        "summary": "Set the module differences of a group",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/GroupModules"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Groups"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupModulesRequest"
+              }
+            }
+          }
+        },
         "security": [
           {
             "BearerAuth": []
@@ -7844,6 +7982,137 @@
         ]
       }
     },
+    "/api/plugins/modules": {
+      "get": {
+        "operationId": "PluginRoutes_listModuleOptions",
+        "summary": "List modules and plugins that can be ticked in a module list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ModuleOptions"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Plugins"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/plugins/modules/{moduleId}/version": {
+      "put": {
+        "operationId": "PluginRoutes_approveModuleVersion",
+        "summary": "Approve the version that servers with a module list get at their next start",
+        "parameters": [
+          {
+            "name": "moduleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ModuleVersionResult"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Plugins"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginPinRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/plugins/{id}/rollback": {
       "post": {
         "operationId": "PluginRoutes_rollbackPlugin",
@@ -11715,6 +11984,144 @@
         "tags": [
           "Servers"
         ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/servers/{id}/modules": {
+      "get": {
+        "operationId": "ServerRoutes_getServerModules",
+        "summary": "Get the modules of a server",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ServerModules"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Servers"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "ServerRoutes_setServerModules",
+        "summary": "Set the modules of a server",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ServerModules"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Servers"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModuleList"
+              }
+            }
+          }
+        },
         "security": [
           {
             "BearerAuth": []
@@ -15594,6 +16001,144 @@
         ]
       }
     },
+    "/api/templates/{id}/modules": {
+      "get": {
+        "operationId": "TemplateRoutes_getTemplateModules",
+        "summary": "Get the module list of a template",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ModuleList"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Templates"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "TemplateRoutes_setTemplateModules",
+        "summary": "Set the module list of a template",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "success",
+                        "data"
+                      ],
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ModuleList"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/PaginationMeta"
+                        }
+                      },
+                      "description": "Standard success envelope: `{ \"success\": true, \"data\": T, \"pagination\"?: PaginationMeta }`."
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Templates"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModuleList"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/templates/{id}/rollout-stale": {
       "post": {
         "operationId": "TemplateRoutes_rolloutStaleTemplateGroups",
@@ -18383,6 +18928,110 @@
           }
         }
       },
+      "GroupModuleServer": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "pending",
+          "error",
+          "problems"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pending": {
+            "type": "boolean",
+            "description": "The server gets a different set with its next start."
+          },
+          "error": {
+            "type": "string"
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of modules that are not running as they should."
+          }
+        }
+      },
+      "GroupModules": {
+        "type": "object",
+        "required": [
+          "managed",
+          "templateId",
+          "templateName",
+          "templateModules",
+          "overrides",
+          "base",
+          "servers"
+        ],
+        "properties": {
+          "managed": {
+            "type": "boolean"
+          },
+          "templateId": {
+            "type": "string",
+            "nullable": true
+          },
+          "templateName": {
+            "type": "string",
+            "nullable": true
+          },
+          "templateModules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleEntry"
+            },
+            "nullable": true
+          },
+          "overrides": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ModuleOverrides"
+              }
+            ],
+            "nullable": true
+          },
+          "base": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleEntry"
+            },
+            "description": "What the group has without its own differences."
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupModuleServer"
+            }
+          }
+        }
+      },
+      "GroupModulesRequest": {
+        "type": "object",
+        "required": [
+          "overrides"
+        ],
+        "properties": {
+          "overrides": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ModuleOverrides"
+              }
+            ],
+            "nullable": true,
+            "description": "null makes the group follow its template."
+          }
+        }
+      },
       "HaLeaderStatus": {
         "type": "object",
         "required": [
@@ -18648,6 +19297,163 @@
           }
         }
       },
+      "ModuleEntry": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean",
+            "description": "The readiness check of the server fails without this module."
+          },
+          "version": {
+            "type": "string",
+            "description": "Overrides the approved version."
+          }
+        }
+      },
+      "ModuleList": {
+        "type": "object",
+        "required": [
+          "modules"
+        ],
+        "properties": {
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleEntry"
+            },
+            "nullable": true,
+            "description": "null removes the list, so the plugin scopes decide again."
+          }
+        }
+      },
+      "ModuleOption": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "custom",
+          "softwares",
+          "approvedVersion",
+          "latestVersion",
+          "updateAvailable"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "custom": {
+            "type": "boolean"
+          },
+          "softwares": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "approvedVersion": {
+            "type": "string"
+          },
+          "latestVersion": {
+            "type": "string"
+          },
+          "updateAvailable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ModuleOptions": {
+        "type": "object",
+        "required": [
+          "modules"
+        ],
+        "properties": {
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleOption"
+            }
+          }
+        }
+      },
+      "ModuleOverrides": {
+        "type": "object",
+        "required": [
+          "add",
+          "remove"
+        ],
+        "properties": {
+          "add": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleEntry"
+            }
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ModuleReport": {
+        "type": "object",
+        "required": [
+          "aeroVersion",
+          "moduleApi",
+          "modules",
+          "reportedAt"
+        ],
+        "properties": {
+          "aeroVersion": {
+            "type": "string"
+          },
+          "moduleApi": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportedModule"
+            }
+          },
+          "error": {
+            "type": "string"
+          },
+          "reportedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "ModuleVersionResult": {
+        "type": "object",
+        "required": [
+          "id",
+          "approvedVersion"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "approvedVersion": {
+            "type": "string"
+          }
+        }
+      },
       "NodeCordonRequest": {
         "type": "object",
         "properties": {
@@ -18698,6 +19504,11 @@
           "remainingServers": {
             "type": "integer",
             "format": "int32"
+          },
+          "stoppedServers": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Stopped standalone servers that stay on the node."
           },
           "remainingPlayers": {
             "type": "integer",
@@ -19410,13 +20221,17 @@
         "type": "object",
         "required": [
           "accessToken",
-          "expiresAt"
+          "expiresAt",
+          "refreshExpiresAt"
         ],
         "properties": {
           "accessToken": {
             "type": "string"
           },
           "expiresAt": {
+            "type": "string"
+          },
+          "refreshExpiresAt": {
             "type": "string"
           }
         }
@@ -19444,6 +20259,35 @@
           "config": {
             "type": "object",
             "additionalProperties": {}
+          }
+        }
+      },
+      "ReportedModule": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "loaded",
+              "missing",
+              "hash_mismatch",
+              "skipped",
+              "failed"
+            ]
+          },
+          "reason": {
+            "type": "string"
           }
         }
       },
@@ -20185,6 +21029,130 @@
             "items": {
               "$ref": "#/components/schemas/ServerMetricPoint"
             }
+          }
+        }
+      },
+      "ServerModule": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "required",
+          "version",
+          "runningVersion",
+          "origin",
+          "status",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          },
+          "runningVersion": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "",
+              "template",
+              "group",
+              "server",
+              "scope",
+              "local"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "loaded",
+              "installed",
+              "delivered",
+              "pending",
+              "removing",
+              "unavailable",
+              "missing",
+              "hash_mismatch",
+              "skipped",
+              "failed"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "ServerModules": {
+        "type": "object",
+        "required": [
+          "managed",
+          "groupId",
+          "templateId",
+          "templateName",
+          "list",
+          "modules",
+          "pending",
+          "syncedAt",
+          "error",
+          "report"
+        ],
+        "properties": {
+          "managed": {
+            "type": "boolean",
+            "description": "false: no list is set, the plugin scopes decide."
+          },
+          "groupId": {
+            "type": "string",
+            "nullable": true
+          },
+          "templateId": {
+            "type": "string",
+            "nullable": true
+          },
+          "templateName": {
+            "type": "string",
+            "nullable": true
+          },
+          "list": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleEntry"
+            },
+            "nullable": true,
+            "description": "The server's own list. Servers in a group don't have one."
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerModule"
+            }
+          },
+          "pending": {
+            "type": "boolean"
+          },
+          "syncedAt": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "report": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ModuleReport"
+              }
+            ],
+            "nullable": true
           }
         }
       },

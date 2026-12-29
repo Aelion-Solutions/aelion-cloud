@@ -136,6 +136,8 @@ func (TemplateDeployArgs) InsertOpts() river.InsertOpts {
 type GroupTemplateRolloutArgs struct {
 	Tracked
 	GroupID string `json:"groupId"`
+	// LastAttempt is set by the worker when the job will not run again after an error.
+	LastAttempt bool `json:"-"`
 }
 
 func (GroupTemplateRolloutArgs) Kind() string { return KindGroupTemplateRollout }

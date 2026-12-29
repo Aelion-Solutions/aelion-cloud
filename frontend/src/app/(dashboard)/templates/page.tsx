@@ -34,6 +34,7 @@ import { CreateTemplateDialog } from '@/components/dialogs/create-template-dialo
 import { EditTemplateDialog } from '@/components/dialogs/edit-template-dialog'
 import { DeleteTemplateDialog } from '@/components/dialogs/delete-template-dialog'
 import { TemplateFileManagerDialog } from '@/components/dialogs/template-file-manager-dialog'
+import { TemplateModulesDialog } from '@/components/dialogs/template-modules-dialog'
 import { TemplateSyncStatusDialog } from '@/components/dialogs/template-sync-status-dialog'
 import { TemplateDriftDialog } from '@/components/dialogs/template-drift-dialog'
 import { RefreshButton } from '@/components/refresh-button'
@@ -61,6 +62,7 @@ export default function TemplatesPage() {
   const [viewMode, setViewMode] = useViewMode('aelion-templates-view-mode', 'cards')
   const [createOpen, setCreateOpen] = useState(false)
   const [editTemplate, setEditTemplate] = useState<EditableTemplate | null>(null)
+  const [modulesTemplate, setModulesTemplate] = useState<EditableTemplate | null>(null)
   const [deleteTemplate, setDeleteTemplate] = useState<EditableTemplate | null>(null)
   const [fileManagerTemplateId, setFileManagerTemplateId] = useState<string | null>(null)
   const [categoryFilter, setCategoryFilter] = useState<string>('all')
@@ -79,6 +81,10 @@ export default function TemplatesPage() {
       const response = await api.get<ApiResponse<EditableTemplate[]>>('/api/templates')
       return response.data.data || []
     },
+    refetchInterval: (query) =>
+      query.state.data?.some((item) => item.nodeSync?.some((node) => (node.status as unknown as string) === 'syncing'))
+        ? 3000
+        : false,
   })
 
   const { data: syncJob } = useJob(activeSyncJobId, !!activeSyncJobId)
@@ -139,6 +145,7 @@ export default function TemplatesPage() {
     () => ({
       onEdit: setEditTemplate,
       onManageFiles: (template) => setFileManagerTemplateId(template.id),
+      onModules: setModulesTemplate,
       onSync: handleSync,
       onOpenSyncStatus: (template) => {
         setSelectedTemplateForSync(template)
@@ -414,6 +421,14 @@ export default function TemplatesPage() {
           template={deleteTemplate}
           open={!!deleteTemplate}
           onOpenChange={(open) => !open && setDeleteTemplate(null)}
+        />
+      ) : null}
+      {modulesTemplate ? (
+        <TemplateModulesDialog
+          templateId={modulesTemplate.id}
+          templateName={modulesTemplate.name}
+          open={!!modulesTemplate}
+          onOpenChange={(open) => !open && setModulesTemplate(null)}
         />
       ) : null}
       {fileManagerTemplate ? (

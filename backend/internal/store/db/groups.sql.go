@@ -112,6 +112,7 @@ SELECT
   g.id, g.name, g.description, g.type, g.template_id, g.template_deploy,
   g.scaling, g.server_config, g.node_selector, g.player_distribution,
   g.static_template_policy, g.status, g.owner_id, g.created_at, g.updated_at,
+  g.module_overrides,
   t.id AS template_row_id, t.name AS template_name, t.revision AS template_revision,
   t.file_count AS template_file_count, t.checksum AS template_checksum
 FROM server_groups g
@@ -135,6 +136,7 @@ type GetServerGroupByIDRow struct {
 	OwnerID              *string
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
+	ModuleOverrides      []byte
 	TemplateRowID        *string
 	TemplateName         *string
 	TemplateRevision     *int32
@@ -161,6 +163,7 @@ func (q *Queries) GetServerGroupByID(ctx context.Context, id string) (GetServerG
 		&i.OwnerID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ModuleOverrides,
 		&i.TemplateRowID,
 		&i.TemplateName,
 		&i.TemplateRevision,
@@ -263,7 +266,7 @@ INSERT INTO server_groups (
 ) VALUES (
   $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
 )
-RETURNING id, name, description, type, template_id, template_deploy, scaling, server_config, node_selector, player_distribution, static_template_policy, status, owner_id, created_at, updated_at
+RETURNING id, name, description, type, template_id, template_deploy, scaling, server_config, node_selector, player_distribution, static_template_policy, status, owner_id, created_at, updated_at, module_overrides
 `
 
 type InsertServerGroupParams struct {
@@ -313,6 +316,7 @@ func (q *Queries) InsertServerGroup(ctx context.Context, arg InsertServerGroupPa
 		&i.OwnerID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ModuleOverrides,
 	)
 	return i, err
 }
@@ -594,12 +598,37 @@ func (q *Queries) ListOwnerLobbyGroupsForAero(ctx context.Context, arg ListOwner
 	return items, nil
 }
 
+const listServerGroupIDsByTemplate = `-- name: ListServerGroupIDsByTemplate :many
+SELECT id FROM server_groups WHERE template_id = $1 ORDER BY id
+`
+
+func (q *Queries) ListServerGroupIDsByTemplate(ctx context.Context, templateID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listServerGroupIDsByTemplate, templateID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listServerGroups = `-- name: ListServerGroups :many
 
 SELECT
   g.id, g.name, g.description, g.type, g.template_id, g.template_deploy,
   g.scaling, g.server_config, g.node_selector, g.player_distribution,
   g.static_template_policy, g.status, g.owner_id, g.created_at, g.updated_at,
+  g.module_overrides,
   t.id AS template_row_id, t.name AS template_name, t.revision AS template_revision,
   t.file_count AS template_file_count, t.checksum AS template_checksum
 FROM server_groups g
@@ -624,6 +653,7 @@ type ListServerGroupsRow struct {
 	OwnerID              *string
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
+	ModuleOverrides      []byte
 	TemplateRowID        *string
 	TemplateName         *string
 	TemplateRevision     *int32
@@ -657,6 +687,7 @@ func (q *Queries) ListServerGroups(ctx context.Context, ids []string) ([]ListSer
 			&i.OwnerID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ModuleOverrides,
 			&i.TemplateRowID,
 			&i.TemplateName,
 			&i.TemplateRevision,
@@ -752,7 +783,30 @@ func (q *Queries) ListServerIDsInGroup(ctx context.Context, groupID *string) ([]
 
 const releaseServersFromGroup = `-- name: ReleaseServersFromGroup :execrows
 UPDATE servers
-SET group_id = NULL, management_type = 'STANDALONE'
+SET group_id = NULL, management_type = 'STANDALONE',
+  -- The server leaves its template behind, so it keeps the list it had there. A
+  -- group with differences on a template without a list started from the plugin
+  -- rules, and what those gave the server is only known from its last start.
+  modules = (
+    SELECT CASE
+      WHEN g.module_overrides IS NULL THEN COALESCE(t.modules, servers.modules)
+      WHEN t.modules IS NULL AND servers.module_state->>'syncedAt' IS NULL THEN servers.modules
+      ELSE COALESCE((
+        SELECT jsonb_agg(CASE WHEN t.modules IS NOT NULL THEN m
+          ELSE jsonb_build_object('id', m->'id', 'required', COALESCE(m->'required', 'false'::jsonb)) END)
+        FROM jsonb_array_elements(CASE
+          WHEN t.modules IS NOT NULL THEN t.modules
+          WHEN jsonb_typeof(servers.module_state->'modules') = 'array' THEN servers.module_state->'modules'
+          ELSE '[]'::jsonb END) m
+        WHERE NOT COALESCE(g.module_overrides->'remove', '[]'::jsonb) @> jsonb_build_array(m->'id')
+          AND NOT EXISTS (
+            SELECT 1 FROM jsonb_array_elements(COALESCE(g.module_overrides->'add', '[]'::jsonb)) a WHERE a->'id' = m->'id'
+          )
+      ), '[]'::jsonb) || COALESCE(g.module_overrides->'add', '[]'::jsonb)
+    END
+    FROM server_groups g LEFT JOIN templates t ON t.id = COALESCE(servers.template_id, g.template_id)
+    WHERE g.id = servers.group_id
+  )
 WHERE group_id = $1
 `
 
@@ -762,6 +816,41 @@ func (q *Queries) ReleaseServersFromGroup(ctx context.Context, groupID *string) 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setServerGroupModuleOverrides = `-- name: SetServerGroupModuleOverrides :one
+UPDATE server_groups SET module_overrides = $1
+WHERE id = $2
+RETURNING id, name, description, type, template_id, template_deploy, scaling, server_config, node_selector, player_distribution, static_template_policy, status, owner_id, created_at, updated_at, module_overrides
+`
+
+type SetServerGroupModuleOverridesParams struct {
+	ModuleOverrides []byte
+	ID              string
+}
+
+func (q *Queries) SetServerGroupModuleOverrides(ctx context.Context, arg SetServerGroupModuleOverridesParams) (ServerGroup, error) {
+	row := q.db.QueryRow(ctx, setServerGroupModuleOverrides, arg.ModuleOverrides, arg.ID)
+	var i ServerGroup
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.Type,
+		&i.TemplateID,
+		&i.TemplateDeploy,
+		&i.Scaling,
+		&i.ServerConfig,
+		&i.NodeSelector,
+		&i.PlayerDistribution,
+		&i.StaticTemplatePolicy,
+		&i.Status,
+		&i.OwnerID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ModuleOverrides,
+	)
+	return i, err
 }
 
 const setServerGroupOwner = `-- name: SetServerGroupOwner :exec
@@ -793,7 +882,7 @@ SET
   static_template_policy = COALESCE($10, static_template_policy),
   status = COALESCE($11, status)
 WHERE id = $12
-RETURNING id, name, description, type, template_id, template_deploy, scaling, server_config, node_selector, player_distribution, static_template_policy, status, owner_id, created_at, updated_at
+RETURNING id, name, description, type, template_id, template_deploy, scaling, server_config, node_selector, player_distribution, static_template_policy, status, owner_id, created_at, updated_at, module_overrides
 `
 
 type UpdateServerGroupFieldsParams struct {
@@ -843,6 +932,7 @@ func (q *Queries) UpdateServerGroupFields(ctx context.Context, arg UpdateServerG
 		&i.OwnerID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ModuleOverrides,
 	)
 	return i, err
 }
@@ -872,6 +962,21 @@ type UpdateServerGroupStatusParams struct {
 
 func (q *Queries) UpdateServerGroupStatus(ctx context.Context, arg UpdateServerGroupStatusParams) error {
 	_, err := q.db.Exec(ctx, updateServerGroupStatus, arg.ID, arg.Status)
+	return err
+}
+
+const updateServerGroupStatusUnlessPaused = `-- name: UpdateServerGroupStatusUnlessPaused :exec
+UPDATE server_groups SET status = $2 WHERE id = $1 AND status <> 'PAUSED'
+`
+
+type UpdateServerGroupStatusUnlessPausedParams struct {
+	ID     string
+	Status GroupStatus
+}
+
+// For automatic status changes: a pause made by a person in the meantime stays.
+func (q *Queries) UpdateServerGroupStatusUnlessPaused(ctx context.Context, arg UpdateServerGroupStatusUnlessPausedParams) error {
+	_, err := q.db.Exec(ctx, updateServerGroupStatusUnlessPaused, arg.ID, arg.Status)
 	return err
 }
 

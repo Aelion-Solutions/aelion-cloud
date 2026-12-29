@@ -181,7 +181,8 @@ export default function AutoScalingPage() {
               <h3 className="mb-1.5 font-medium text-[var(--ae-text-primary)]">Gradual template rollouts</h3>
               <p className="text-sm text-[var(--ae-text-secondary)]">
                 After editing a template, start a <strong className="font-medium text-[var(--ae-text-primary)]">Gradual rollout</strong> to
-                replace instances in batches as players drain rather than restarting every server at once.
+                replace instances one at a time as players drain rather than restarting every server at once.
+                If the new version fails to start three times, the rollout stops and the old servers keep running.
                 Cancel an active rollout anytime from the Groups page or via{' '}
                 <code className="rounded bg-[var(--ae-bg-surface)] px-1 text-[var(--ae-text-primary)]">
                   POST /api/groups/:id/template-rollout/cancel
@@ -201,6 +202,14 @@ export default function AutoScalingPage() {
                   POST /api/groups/:id/heal-circuit/reset
                 </code>
                 .
+              </p>
+            </div>
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
+              <h3 className="mb-1.5 font-medium text-[var(--ae-text-primary)]">Offline nodes</h3>
+              <p className="text-sm text-[var(--ae-text-secondary)]">
+                When a node loses its connection or the panel restarts, its instances keep counting for
+                90 seconds, because they usually keep running. If the node is still offline after that, the
+                autoscaler replaces them on another node.
               </p>
             </div>
           </div>
@@ -230,31 +239,19 @@ export default function AutoScalingPage() {
         <DocsCardHeader>
           <DocsCardTitle className="flex items-center gap-2">
             <Lock strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
-            High availability &amp; Redis leader locks
+            Several panel replicas
           </DocsCardTitle>
           <DocsCardDescription>Preventing duplicate scaling in multi-panel deployments</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-3">
+          <p>With several panel replicas, only one evaluates scaling at a time.</p>
           <p>
-            When multiple panel replicas share a Redis instance, singleton background loops — including{' '}
-            <strong className="font-medium text-[var(--ae-text-primary)]">Auto-scaler</strong> and{' '}
-            <strong className="font-medium text-[var(--ae-text-primary)]">Reconciliation</strong> — acquire
-            distributed Redis leader leases so only one replica evaluates scaling and reconciles capacity
-            at a time.
+            It starts and stops instances on the nodes of all replicas. When another replica takes over
+            the autoscaler, nodes get 90 seconds to reconnect before their instances are replaced.
           </p>
           <p>
-            You can inspect which replica currently holds each leader lock under{' '}
-            <strong className="font-medium text-[var(--ae-text-primary)]">
-              Administration → Cluster → Overview
-            </strong>
-            . See{' '}
-            <Link
-              href="/docs/observability"
-              className="text-[var(--ae-text-primary)] underline underline-offset-2"
-            >
-              Observability &amp; Automation
-            </Link>{' '}
-            for the full list of HA locks.
+            See <Link href="/docs/architecture" className="text-[var(--ae-text-primary)] underline underline-offset-2">Architecture</Link>{' '}
+            for all leader locks.
           </p>
         </DocsCardContent>
       </DocsCard>

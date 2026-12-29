@@ -184,7 +184,6 @@ var defaultRoles = []seedRole{
 			"servers.read",
 			"server_groups.read",
 			"tags.read",
-			"nodes.read",
 			"api_keys.read", "api_keys.create", "api_keys.delete",
 		},
 		Hierarchy: 100, IsSystem: true, IsDefault: true,

@@ -35,6 +35,12 @@ export function TemplateFileManagerDialog({
   const [showCreateFileDialog, setShowCreateFileDialog] = useState(false)
   const [createFileDir, setCreateFileDir] = useState('')
 
+  const markChanged = useCallback(() => {
+    setHasChanges(true)
+    // Every edit is a new version, so the sync state shown on the page is out of date.
+    void queryClient.invalidateQueries({ queryKey: ['templates'] })
+  }, [queryClient])
+
   const syncMutation = useMutation({
     mutationFn: async () => {
       const response = await api.post(`/api/templates/${template.id}/sync`, { syncAll: true })
@@ -64,8 +70,7 @@ export function TemplateFileManagerDialog({
     },
     onSuccess: () => {
       toast.success('Entry point updated')
-      void queryClient.invalidateQueries({ queryKey: ['templates'] })
-      setHasChanges(true)
+      markChanged()
     },
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to set entry point'))
@@ -128,7 +133,7 @@ export function TemplateFileManagerDialog({
                 current && isPathAffectedByDeletion(current.path, deletedPaths) ? null : current,
               )
             }}
-            onChanged={() => setHasChanges(true)}
+            onChanged={markChanged}
             className={
               editingFile
                 ? 'w-[38%] min-w-[280px] max-w-[420px] shrink-0 border-r border-[var(--ae-border-subtle)] pr-3'
@@ -149,7 +154,7 @@ export function TemplateFileManagerDialog({
               templateId={template.id}
               filePath={editingFile.path}
               fileName={editingFile.name}
-              onSaveSuccess={() => setHasChanges(true)}
+              onSaveSuccess={markChanged}
             />
           ) : (
             <div className="hidden flex-1 items-center justify-center border-l border-[var(--ae-border-subtle)] px-6 text-[0.875rem] text-[var(--ae-text-muted)] lg:flex">
@@ -204,7 +209,7 @@ export function TemplateFileManagerDialog({
         currentPath={createFileDir}
         directories={[]}
         onFileCreated={() => {
-          setHasChanges(true)
+          markChanged()
           void queryClient.invalidateQueries({ queryKey: ['template-files', template.id] })
         }}
       />

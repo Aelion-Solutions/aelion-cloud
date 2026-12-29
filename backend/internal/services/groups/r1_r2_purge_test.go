@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -44,11 +45,20 @@ type r1r2StubDB struct {
 	groupStatusHistory    []db.GroupStatus
 	scalingUpdateCount    int
 	templateDeployUpdates [][]byte
+	nodeHeartbeats        map[string]time.Time
+	nodeLookupErr         error
+	evacuatingNodeIDs     []string
 }
 
 func (d *r1r2StubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	d.mu.Lock()
 	switch {
+	case strings.Contains(sql, "ReleaseServersFromGroup"):
+		id := *args[0].(*string)
+		n := len(d.scalerSrvs[id])
+		delete(d.scalerSrvs, id)
+		d.mu.Unlock()
+		return pgconn.NewCommandTag(fmt.Sprintf("UPDATE %d", n)), nil
 	case strings.Contains(sql, "DeleteServer") && !strings.Contains(sql, "Group"):
 		id := args[0].(string)
 		hook := d.onBeforeDelete
@@ -75,6 +85,9 @@ func (d *r1r2StubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.Co
 	case strings.Contains(sql, "UpdateServerGroupStatus"):
 		id := args[0].(string)
 		st := args[1].(db.GroupStatus)
+		if strings.Contains(sql, "UnlessPaused") && d.groups[id].Status == db.GroupStatusPAUSED {
+			break
+		}
 		d.groupStatusHistory = append(d.groupStatusHistory, st)
 		if g, ok := d.groups[id]; ok {
 			g.Status = st
@@ -105,6 +118,12 @@ func (d *r1r2StubDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	switch {
+	case strings.Contains(sql, "ListServerIDsInGroup"):
+		var items []any
+		for _, srv := range d.scalerSrvs[*args[0].(*string)] {
+			items = append(items, srv.ID)
+		}
+		return &grpRows{items: items}, nil
 	case strings.Contains(sql, "ListGroupManagedServerIDsOnNode"):
 		nid, _ := args[0].(string)
 		ids := d.groupServerIDsOnNode[nid]
@@ -116,6 +135,12 @@ func (d *r1r2StubDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows
 	case strings.Contains(sql, "ListDistinctOfflineGroupNodeIDs"):
 		items := make([]any, len(d.offlineGroupNodeIDs))
 		for i, id := range d.offlineGroupNodeIDs {
+			items[i] = id
+		}
+		return &grpRows{items: items}, nil
+	case strings.Contains(sql, "ListEvacuatingNodeIDs"):
+		items := make([]any, len(d.evacuatingNodeIDs))
+		for i, id := range d.evacuatingNodeIDs {
 			items[i] = id
 		}
 		return &grpRows{items: items}, nil
@@ -226,6 +251,18 @@ func (d *r1r2StubDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Ro
 			return roRow{scan: func(...any) error { return pgx.ErrNoRows }}
 		}
 		return roRow{scan: func(dest ...any) error { return scanGroupStruct(tpl, dest) }}
+	case strings.Contains(sql, "GetNodeByID"):
+		at, ok := d.nodeHeartbeats[arg0]
+		if d.nodeLookupErr != nil || !ok {
+			err := d.nodeLookupErr
+			if err == nil {
+				err = pgx.ErrNoRows
+			}
+			return roRow{scan: func(...any) error { return err }}
+		}
+		return roRow{scan: func(dest ...any) error {
+			return scanGroupStruct(db.Node{ID: arg0, LastHeartbeat: &at}, dest)
+		}}
 	case strings.Contains(sql, "IsNodeRecentlyActive"):
 		return roRow{scan: func(dest ...any) error { *dest[0].(*bool) = false; return nil }}
 	case strings.Contains(sql, "SumServerResourcesForNode"):
@@ -511,11 +548,19 @@ func TestR2GradualRolloutDrainReplaceCompleteAndCancel(t *testing.T) {
 		t.Fatal("occupied stale server must not be deleted before drain timeout")
 	}
 
-	// Pass 2: drain timeout expires (65s > 60s) -> stale server deleted and DrainingServerID cleared!
+	// Pass 2: drain timeout expires (65s > 60s) -> the server is asked to stop, not cut off.
 	curTime = now.Add(65 * time.Second)
 	scaler.handleGradualRollout(context.Background(), grpRow, scaling, *deployAfter1.Rollout, autoscale, rt)
+	if got := stub.serversByID["s-stale"].Status; got != db.ServerStatusSTOPPING {
+		t.Fatalf("expected the stale server to be stopped after the drain timeout, got %q", got)
+	}
+
+	// It ignores the stop -> deleted a minute later and DrainingServerID cleared.
+	autoscale[0].Status = db.ServerStatusSTOPPING
+	curTime = now.Add(125 * time.Second)
+	scaler.handleGradualRollout(context.Background(), grpRow, scaling, *deployAfter1.Rollout, autoscale, rt)
 	if _, stillExists := stub.serversByID["s-stale"]; stillExists {
-		t.Fatal("expected stale server deleted once drain timeout expired")
+		t.Fatal("expected stale server deleted once the time to stop ran out")
 	}
 
 	// Pass 3: no stale servers remain -> CompleteRollout called and status returned to ACTIVE!
@@ -576,11 +621,16 @@ func TestExecuteFullRolloutResolvesNodeIDsAndNeverWedgesOnError(t *testing.T) {
 	srvSvc := servers.NewService(st, mgr, nil, nil, nil, events.NopPublisher{})
 	svc := NewService(q, mgr, srvSvc, nil, nil, nil, nil, nil, events.NopPublisher{}, nil)
 
-	// Force Delete error mid-loop -> ExecuteFullRollout MUST clear Rollout & not stay wedged in SCALING!
+	// A failed attempt keeps the rollout, because the job runs again.
 	_, svcErr := svc.ExecuteFullRollout(context.Background(), "g1")
 	if svcErr == nil {
 		t.Fatal("expected error from failing server delete")
 	}
+	if d := ParseTemplateDeploy(stub.groups["g1"].TemplateDeploy); d.Rollout == nil || d.Rollout.ServersBefore == nil || *d.Rollout.ServersBefore != 1 {
+		t.Fatalf("expected the rollout to wait for the next attempt, got %+v", d.Rollout)
+	}
+	// After the last attempt nothing may stay wedged in SCALING.
+	svc.AbandonFullRollout(context.Background(), "g1")
 	if d := ParseTemplateDeploy(stub.groups["g1"].TemplateDeploy); d.Rollout != nil {
 		t.Fatalf("expected Rollout cleared on mid-loop failure, got %+v", d.Rollout)
 	}

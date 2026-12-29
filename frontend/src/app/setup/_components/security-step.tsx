@@ -82,7 +82,7 @@ export function SecurityStep({ formData, updateFormData }: SecurityStepProps) {
             max="720"
             value={formData.sessionTimeout}
             onChange={(e) => updateFormData({ sessionTimeout: e.target.value })}
-            hint={`Idle logout window (default: ${DEFAULT_SECURITY.sessionTimeout} min)`}
+            hint={`Signs users out after this long without an open dashboard (default: ${DEFAULT_SECURITY.sessionTimeout} min)`}
           />
         </div>
 

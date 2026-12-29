@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
@@ -34,6 +35,18 @@ type GroupRolloutResume interface {
 }
 
 func (d JobDomain) SyncTemplate(ctx context.Context, args jobs.TemplateSyncArgs) error {
+	err := d.syncTemplate(ctx, args)
+	if err != nil && args.GroupID != "" {
+		if groups, ok := d.Groups.(interface {
+			FailPendingRollout(ctx context.Context, groupID, reason string)
+		}); ok {
+			groups.FailPendingRollout(context.WithoutCancel(ctx), args.GroupID, err.Error())
+		}
+	}
+	return err
+}
+
+func (d JobDomain) syncTemplate(ctx context.Context, args jobs.TemplateSyncArgs) error {
 	if d.Svc == nil {
 		return fmt.Errorf("template sync: service not configured")
 	}
@@ -141,6 +154,7 @@ func (d JobDomain) RolloutGroupTemplate(ctx context.Context, args jobs.GroupTemp
 	}
 	exec, ok := d.Groups.(interface {
 		ExecuteFullRollout(context.Context, string) (map[string]any, *common.ServiceError)
+		AbandonFullRollout(context.Context, string)
 	})
 	if !ok {
 		return fmt.Errorf("group template rollout: ExecuteFullRollout not available")
@@ -150,6 +164,9 @@ func (d JobDomain) RolloutGroupTemplate(ctx context.Context, args jobs.GroupTemp
 	}
 	result, svcErr := exec.ExecuteFullRollout(ctx, args.GroupID)
 	if svcErr != nil {
+		if args.LastAttempt || errors.Is(context.Cause(ctx), rivertype.ErrJobCancelledRemotely) {
+			exec.AbandonFullRollout(ctx, args.GroupID)
+		}
 		return errors.New(svcErr.Message)
 	}
 	if args.TrackingID != "" {

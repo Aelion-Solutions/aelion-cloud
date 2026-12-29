@@ -138,6 +138,22 @@ func principalFromClaims(claims *Claims, method Method) *Principal {
 
 // Authenticate validates identity via API key (X-API-Key) or JWT bearer
 // token, matching the TS error codes exactly.
+// LenientClaims returns the claims of a Bearer access token whose signature is
+// valid, even if the token has expired. It is for flows such as logout that
+// must still proceed (and identify the caller to revoke their JWT and audit the
+// action) once the short-lived access token has lapsed. It returns nil when no
+// bearer token is present, or when the token is malformed or badly signed.
+func (m *Middleware) LenientClaims(authHeader string) *Claims {
+	if authHeader == "" || !strings.HasPrefix(authHeader, "Bearer ") {
+		return nil
+	}
+	claims, err := ParseAccessTokenAllowExpired(m.cfg.JWT.Secret, strings.TrimPrefix(authHeader, "Bearer "))
+	if err != nil {
+		return nil
+	}
+	return claims
+}
+
 func (m *Middleware) Authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if apiKey := r.Header.Get("X-API-Key"); apiKey != "" {

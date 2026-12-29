@@ -89,7 +89,7 @@ export function ConfirmModal({
               variant={destructive ? 'danger' : 'primary'}
               size="sm"
               loading={loading}
-              disabled={disabled || loading}
+              disabled={disabled || loading || !open}
               onClick={() => void onConfirm()}
             >
               {confirmLabel}

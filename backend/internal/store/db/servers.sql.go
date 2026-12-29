@@ -15,14 +15,14 @@ INSERT INTO servers (
   id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode,
   status, management_type, port, memory, disk, cores, max_players, current_players,
   template_id, template_revision, java_path, jvm_args, server_args, environment,
-  auto_start, auto_start_on_boot, restart_on_crash, max_restarts
+  auto_start, auto_start_on_boot, restart_on_crash, max_restarts, modules
 ) VALUES (
   $1, $2, $3, $4, $5, $6, $7, $8,
   'PROVISIONING', $9, $10, $11, $12, $13, $14, 0,
   $15, $16, $17, $18, $19, $20,
-  $21, $22, $23, $24
+  $21, $22, $23, $24, $25
 )
-RETURNING id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode, aero_enabled, aero_token_hash, aero_token_prefix, aero_panel_token, aero_control_token, aero_control_port, aero_config_hash, status, last_error, management_type, port, memory, disk, cores, max_players, current_players, owner_id, template_id, template_revision, java_path, jvm_args, server_args, environment, auto_start, auto_start_on_boot, restart_on_crash, max_restarts, snapshot_schedule_enabled, snapshot_schedule_interval_minutes, snapshot_schedule_include_worlds, snapshot_schedule_include_logs, snapshot_schedule_include_cache, snapshot_schedule_last_run_at, snapshot_offsite_enabled, snapshot_offsite_target, snapshot_offsite_config, started_at, stopped_at, last_boot_duration_ms, created_at, updated_at
+RETURNING id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode, aero_enabled, aero_token_hash, aero_token_prefix, aero_panel_token, aero_control_token, aero_control_port, aero_config_hash, status, last_error, management_type, port, memory, disk, cores, max_players, current_players, owner_id, template_id, template_revision, java_path, jvm_args, server_args, environment, auto_start, auto_start_on_boot, restart_on_crash, max_restarts, snapshot_schedule_enabled, snapshot_schedule_interval_minutes, snapshot_schedule_include_worlds, snapshot_schedule_include_logs, snapshot_schedule_include_cache, snapshot_schedule_last_run_at, snapshot_offsite_enabled, snapshot_offsite_target, snapshot_offsite_config, started_at, stopped_at, last_boot_duration_ms, created_at, updated_at, modules, module_state
 `
 
 type CreateServerParams struct {
@@ -50,6 +50,7 @@ type CreateServerParams struct {
 	AutoStartOnBoot  bool
 	RestartOnCrash   bool
 	MaxRestarts      int32
+	Modules          []byte
 }
 
 func (q *Queries) CreateServer(ctx context.Context, arg CreateServerParams) (Server, error) {
@@ -78,6 +79,7 @@ func (q *Queries) CreateServer(ctx context.Context, arg CreateServerParams) (Ser
 		arg.AutoStartOnBoot,
 		arg.RestartOnCrash,
 		arg.MaxRestarts,
+		arg.Modules,
 	)
 	var i Server
 	err := row.Scan(
@@ -130,6 +132,8 @@ func (q *Queries) CreateServer(ctx context.Context, arg CreateServerParams) (Ser
 		&i.LastBootDurationMs,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Modules,
+		&i.ModuleState,
 	)
 	return i, err
 }
@@ -260,7 +264,7 @@ func (q *Queries) GetNodeWithResourcesByID(ctx context.Context, id string) (GetN
 }
 
 const getServerByID = `-- name: GetServerByID :one
-SELECT id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode, aero_enabled, aero_token_hash, aero_token_prefix, aero_panel_token, aero_control_token, aero_control_port, aero_config_hash, status, last_error, management_type, port, memory, disk, cores, max_players, current_players, owner_id, template_id, template_revision, java_path, jvm_args, server_args, environment, auto_start, auto_start_on_boot, restart_on_crash, max_restarts, snapshot_schedule_enabled, snapshot_schedule_interval_minutes, snapshot_schedule_include_worlds, snapshot_schedule_include_logs, snapshot_schedule_include_cache, snapshot_schedule_last_run_at, snapshot_offsite_enabled, snapshot_offsite_target, snapshot_offsite_config, started_at, stopped_at, last_boot_duration_ms, created_at, updated_at FROM servers WHERE id = $1
+SELECT id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode, aero_enabled, aero_token_hash, aero_token_prefix, aero_panel_token, aero_control_token, aero_control_port, aero_config_hash, status, last_error, management_type, port, memory, disk, cores, max_players, current_players, owner_id, template_id, template_revision, java_path, jvm_args, server_args, environment, auto_start, auto_start_on_boot, restart_on_crash, max_restarts, snapshot_schedule_enabled, snapshot_schedule_interval_minutes, snapshot_schedule_include_worlds, snapshot_schedule_include_logs, snapshot_schedule_include_cache, snapshot_schedule_last_run_at, snapshot_offsite_enabled, snapshot_offsite_target, snapshot_offsite_config, started_at, stopped_at, last_boot_duration_ms, created_at, updated_at, modules, module_state FROM servers WHERE id = $1
 `
 
 func (q *Queries) GetServerByID(ctx context.Context, id string) (Server, error) {
@@ -316,12 +320,14 @@ func (q *Queries) GetServerByID(ctx context.Context, id string) (Server, error) 
 		&i.LastBootDurationMs,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Modules,
+		&i.ModuleState,
 	)
 	return i, err
 }
 
 const getServerByIDWithGroup = `-- name: GetServerByIDWithGroup :one
-SELECT s.id, s.name, s.group_id, s.node_id, s.software, s.version, s.custom_jar_url, s.proxy_mode, s.aero_enabled, s.aero_token_hash, s.aero_token_prefix, s.aero_panel_token, s.aero_control_token, s.aero_control_port, s.aero_config_hash, s.status, s.last_error, s.management_type, s.port, s.memory, s.disk, s.cores, s.max_players, s.current_players, s.owner_id, s.template_id, s.template_revision, s.java_path, s.jvm_args, s.server_args, s.environment, s.auto_start, s.auto_start_on_boot, s.restart_on_crash, s.max_restarts, s.snapshot_schedule_enabled, s.snapshot_schedule_interval_minutes, s.snapshot_schedule_include_worlds, s.snapshot_schedule_include_logs, s.snapshot_schedule_include_cache, s.snapshot_schedule_last_run_at, s.snapshot_offsite_enabled, s.snapshot_offsite_target, s.snapshot_offsite_config, s.started_at, s.stopped_at, s.last_boot_duration_ms, s.created_at, s.updated_at, g.name AS group_name
+SELECT s.id, s.name, s.group_id, s.node_id, s.software, s.version, s.custom_jar_url, s.proxy_mode, s.aero_enabled, s.aero_token_hash, s.aero_token_prefix, s.aero_panel_token, s.aero_control_token, s.aero_control_port, s.aero_config_hash, s.status, s.last_error, s.management_type, s.port, s.memory, s.disk, s.cores, s.max_players, s.current_players, s.owner_id, s.template_id, s.template_revision, s.java_path, s.jvm_args, s.server_args, s.environment, s.auto_start, s.auto_start_on_boot, s.restart_on_crash, s.max_restarts, s.snapshot_schedule_enabled, s.snapshot_schedule_interval_minutes, s.snapshot_schedule_include_worlds, s.snapshot_schedule_include_logs, s.snapshot_schedule_include_cache, s.snapshot_schedule_last_run_at, s.snapshot_offsite_enabled, s.snapshot_offsite_target, s.snapshot_offsite_config, s.started_at, s.stopped_at, s.last_boot_duration_ms, s.created_at, s.updated_at, s.modules, s.module_state, g.name AS group_name
 FROM servers s
 LEFT JOIN server_groups g ON g.id = s.group_id
 WHERE s.id = $1
@@ -377,6 +383,8 @@ type GetServerByIDWithGroupRow struct {
 	LastBootDurationMs              *int32
 	CreatedAt                       time.Time
 	UpdatedAt                       time.Time
+	Modules                         []byte
+	ModuleState                     []byte
 	GroupName                       *string
 }
 
@@ -433,13 +441,63 @@ func (q *Queries) GetServerByIDWithGroup(ctx context.Context, id string) (GetSer
 		&i.LastBootDurationMs,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Modules,
+		&i.ModuleState,
 		&i.GroupName,
 	)
 	return i, err
 }
 
+const getServerModuleSources = `-- name: GetServerModuleSources :one
+SELECT
+  s.id, s.name, s.node_id, s.software, s.version, s.group_id, s.modules, s.module_state,
+  g.type AS group_type, g.module_overrides,
+  t.id AS template_id, t.name AS template_name, t.modules AS template_modules
+FROM servers s
+LEFT JOIN server_groups g ON g.id = s.group_id
+LEFT JOIN templates t ON t.id = COALESCE(s.template_id, g.template_id)
+WHERE s.id = $1
+`
+
+type GetServerModuleSourcesRow struct {
+	ID              string
+	Name            string
+	NodeID          string
+	Software        ServerSoftware
+	Version         string
+	GroupID         *string
+	Modules         []byte
+	ModuleState     []byte
+	GroupType       *ServerType
+	ModuleOverrides []byte
+	TemplateID      *string
+	TemplateName    *string
+	TemplateModules []byte
+}
+
+func (q *Queries) GetServerModuleSources(ctx context.Context, id string) (GetServerModuleSourcesRow, error) {
+	row := q.db.QueryRow(ctx, getServerModuleSources, id)
+	var i GetServerModuleSourcesRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.NodeID,
+		&i.Software,
+		&i.Version,
+		&i.GroupID,
+		&i.Modules,
+		&i.ModuleState,
+		&i.GroupType,
+		&i.ModuleOverrides,
+		&i.TemplateID,
+		&i.TemplateName,
+		&i.TemplateModules,
+	)
+	return i, err
+}
+
 const getTemplateDefaultsByID = `-- name: GetTemplateDefaultsByID :one
-SELECT default_ram, default_disk, default_cores, revision FROM templates WHERE id = $1
+SELECT default_ram, default_disk, default_cores, revision, modules FROM templates WHERE id = $1
 `
 
 type GetTemplateDefaultsByIDRow struct {
@@ -447,6 +505,7 @@ type GetTemplateDefaultsByIDRow struct {
 	DefaultDisk  int64
 	DefaultCores float64
 	Revision     int32
+	Modules      []byte
 }
 
 func (q *Queries) GetTemplateDefaultsByID(ctx context.Context, id string) (GetTemplateDefaultsByIDRow, error) {
@@ -457,6 +516,7 @@ func (q *Queries) GetTemplateDefaultsByID(ctx context.Context, id string) (GetTe
 		&i.DefaultDisk,
 		&i.DefaultCores,
 		&i.Revision,
+		&i.Modules,
 	)
 	return i, err
 }
@@ -501,6 +561,68 @@ func (q *Queries) IncrementNodeAllocatedResources(ctx context.Context, arg Incre
 		arg.NodeID,
 	)
 	return err
+}
+
+const listGroupModuleSources = `-- name: ListGroupModuleSources :many
+SELECT
+  s.id, s.name, s.node_id, s.software, s.version, s.group_id, s.modules, s.module_state,
+  g.type AS group_type, g.module_overrides,
+  t.id AS template_id, t.name AS template_name, t.modules AS template_modules
+FROM servers s
+LEFT JOIN server_groups g ON g.id = s.group_id
+LEFT JOIN templates t ON t.id = COALESCE(s.template_id, g.template_id)
+WHERE s.group_id = $1
+ORDER BY s.name
+`
+
+type ListGroupModuleSourcesRow struct {
+	ID              string
+	Name            string
+	NodeID          string
+	Software        ServerSoftware
+	Version         string
+	GroupID         *string
+	Modules         []byte
+	ModuleState     []byte
+	GroupType       *ServerType
+	ModuleOverrides []byte
+	TemplateID      *string
+	TemplateName    *string
+	TemplateModules []byte
+}
+
+func (q *Queries) ListGroupModuleSources(ctx context.Context, groupID *string) ([]ListGroupModuleSourcesRow, error) {
+	rows, err := q.db.Query(ctx, listGroupModuleSources, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGroupModuleSourcesRow
+	for rows.Next() {
+		var i ListGroupModuleSourcesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.NodeID,
+			&i.Software,
+			&i.Version,
+			&i.GroupID,
+			&i.Modules,
+			&i.ModuleState,
+			&i.GroupType,
+			&i.ModuleOverrides,
+			&i.TemplateID,
+			&i.TemplateName,
+			&i.TemplateModules,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listNodesWithResourcesByIDs = `-- name: ListNodesWithResourcesByIDs :many
@@ -586,7 +708,7 @@ func (q *Queries) ListServerPortsExcluding(ctx context.Context, arg ListServerPo
 }
 
 const listServers = `-- name: ListServers :many
-SELECT id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode, aero_enabled, aero_token_hash, aero_token_prefix, aero_panel_token, aero_control_token, aero_control_port, aero_config_hash, status, last_error, management_type, port, memory, disk, cores, max_players, current_players, owner_id, template_id, template_revision, java_path, jvm_args, server_args, environment, auto_start, auto_start_on_boot, restart_on_crash, max_restarts, snapshot_schedule_enabled, snapshot_schedule_interval_minutes, snapshot_schedule_include_worlds, snapshot_schedule_include_logs, snapshot_schedule_include_cache, snapshot_schedule_last_run_at, snapshot_offsite_enabled, snapshot_offsite_target, snapshot_offsite_config, started_at, stopped_at, last_boot_duration_ms, created_at, updated_at FROM servers
+SELECT id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode, aero_enabled, aero_token_hash, aero_token_prefix, aero_panel_token, aero_control_token, aero_control_port, aero_config_hash, status, last_error, management_type, port, memory, disk, cores, max_players, current_players, owner_id, template_id, template_revision, java_path, jvm_args, server_args, environment, auto_start, auto_start_on_boot, restart_on_crash, max_restarts, snapshot_schedule_enabled, snapshot_schedule_interval_minutes, snapshot_schedule_include_worlds, snapshot_schedule_include_logs, snapshot_schedule_include_cache, snapshot_schedule_last_run_at, snapshot_offsite_enabled, snapshot_offsite_target, snapshot_offsite_config, started_at, stopped_at, last_boot_duration_ms, created_at, updated_at, modules, module_state FROM servers
 WHERE ($1::text IS NULL OR group_id = $1)
   AND ($2::text IS NULL OR node_id = $2)
   AND ($3::server_status IS NULL OR status = $3)
@@ -668,6 +790,8 @@ func (q *Queries) ListServers(ctx context.Context, arg ListServersParams) ([]Ser
 			&i.LastBootDurationMs,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Modules,
+			&i.ModuleState,
 		); err != nil {
 			return nil, err
 		}
@@ -858,9 +982,32 @@ func (q *Queries) PersistPlayerCountIfChanged(ctx context.Context, arg PersistPl
 
 const releaseServerFromGroup = `-- name: ReleaseServerFromGroup :one
 UPDATE servers
-SET group_id = NULL, management_type = 'STANDALONE'
-WHERE id = $1 AND management_type = 'GROUP'
-RETURNING id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode, aero_enabled, aero_token_hash, aero_token_prefix, aero_panel_token, aero_control_token, aero_control_port, aero_config_hash, status, last_error, management_type, port, memory, disk, cores, max_players, current_players, owner_id, template_id, template_revision, java_path, jvm_args, server_args, environment, auto_start, auto_start_on_boot, restart_on_crash, max_restarts, snapshot_schedule_enabled, snapshot_schedule_interval_minutes, snapshot_schedule_include_worlds, snapshot_schedule_include_logs, snapshot_schedule_include_cache, snapshot_schedule_last_run_at, snapshot_offsite_enabled, snapshot_offsite_target, snapshot_offsite_config, started_at, stopped_at, last_boot_duration_ms, created_at, updated_at
+SET group_id = NULL, management_type = 'STANDALONE',
+  -- The server leaves its template behind, so it keeps the list it had there. A
+  -- group with differences on a template without a list started from the plugin
+  -- rules, and what those gave the server is only known from its last start.
+  modules = (
+    SELECT CASE
+      WHEN g.module_overrides IS NULL THEN COALESCE(t.modules, servers.modules)
+      WHEN t.modules IS NULL AND servers.module_state->>'syncedAt' IS NULL THEN servers.modules
+      ELSE COALESCE((
+        SELECT jsonb_agg(CASE WHEN t.modules IS NOT NULL THEN m
+          ELSE jsonb_build_object('id', m->'id', 'required', COALESCE(m->'required', 'false'::jsonb)) END)
+        FROM jsonb_array_elements(CASE
+          WHEN t.modules IS NOT NULL THEN t.modules
+          WHEN jsonb_typeof(servers.module_state->'modules') = 'array' THEN servers.module_state->'modules'
+          ELSE '[]'::jsonb END) m
+        WHERE NOT COALESCE(g.module_overrides->'remove', '[]'::jsonb) @> jsonb_build_array(m->'id')
+          AND NOT EXISTS (
+            SELECT 1 FROM jsonb_array_elements(COALESCE(g.module_overrides->'add', '[]'::jsonb)) a WHERE a->'id' = m->'id'
+          )
+      ), '[]'::jsonb) || COALESCE(g.module_overrides->'add', '[]'::jsonb)
+    END
+    FROM server_groups g LEFT JOIN templates t ON t.id = COALESCE(servers.template_id, g.template_id)
+    WHERE g.id = servers.group_id
+  )
+WHERE servers.id = $1 AND management_type = 'GROUP'
+RETURNING id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode, aero_enabled, aero_token_hash, aero_token_prefix, aero_panel_token, aero_control_token, aero_control_port, aero_config_hash, status, last_error, management_type, port, memory, disk, cores, max_players, current_players, owner_id, template_id, template_revision, java_path, jvm_args, server_args, environment, auto_start, auto_start_on_boot, restart_on_crash, max_restarts, snapshot_schedule_enabled, snapshot_schedule_interval_minutes, snapshot_schedule_include_worlds, snapshot_schedule_include_logs, snapshot_schedule_include_cache, snapshot_schedule_last_run_at, snapshot_offsite_enabled, snapshot_offsite_target, snapshot_offsite_config, started_at, stopped_at, last_boot_duration_ms, created_at, updated_at, modules, module_state
 `
 
 func (q *Queries) ReleaseServerFromGroup(ctx context.Context, id string) (Server, error) {
@@ -916,6 +1063,8 @@ func (q *Queries) ReleaseServerFromGroup(ctx context.Context, id string) (Server
 		&i.LastBootDurationMs,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Modules,
+		&i.ModuleState,
 	)
 	return i, err
 }
@@ -932,6 +1081,91 @@ type SetServerErrorStatusParams struct {
 func (q *Queries) SetServerErrorStatus(ctx context.Context, arg SetServerErrorStatusParams) error {
 	_, err := q.db.Exec(ctx, setServerErrorStatus, arg.ID, arg.LastError)
 	return err
+}
+
+const setServerModuleState = `-- name: SetServerModuleState :exec
+UPDATE servers SET module_state = $1
+WHERE id = $2
+`
+
+type SetServerModuleStateParams struct {
+	ModuleState []byte
+	ID          string
+}
+
+func (q *Queries) SetServerModuleState(ctx context.Context, arg SetServerModuleStateParams) error {
+	_, err := q.db.Exec(ctx, setServerModuleState, arg.ModuleState, arg.ID)
+	return err
+}
+
+const setServerModules = `-- name: SetServerModules :one
+UPDATE servers SET modules = $1
+WHERE id = $2
+RETURNING id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode, aero_enabled, aero_token_hash, aero_token_prefix, aero_panel_token, aero_control_token, aero_control_port, aero_config_hash, status, last_error, management_type, port, memory, disk, cores, max_players, current_players, owner_id, template_id, template_revision, java_path, jvm_args, server_args, environment, auto_start, auto_start_on_boot, restart_on_crash, max_restarts, snapshot_schedule_enabled, snapshot_schedule_interval_minutes, snapshot_schedule_include_worlds, snapshot_schedule_include_logs, snapshot_schedule_include_cache, snapshot_schedule_last_run_at, snapshot_offsite_enabled, snapshot_offsite_target, snapshot_offsite_config, started_at, stopped_at, last_boot_duration_ms, created_at, updated_at, modules, module_state
+`
+
+type SetServerModulesParams struct {
+	Modules []byte
+	ID      string
+}
+
+func (q *Queries) SetServerModules(ctx context.Context, arg SetServerModulesParams) (Server, error) {
+	row := q.db.QueryRow(ctx, setServerModules, arg.Modules, arg.ID)
+	var i Server
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.GroupID,
+		&i.NodeID,
+		&i.Software,
+		&i.Version,
+		&i.CustomJarUrl,
+		&i.ProxyMode,
+		&i.AeroEnabled,
+		&i.AeroTokenHash,
+		&i.AeroTokenPrefix,
+		&i.AeroPanelToken,
+		&i.AeroControlToken,
+		&i.AeroControlPort,
+		&i.AeroConfigHash,
+		&i.Status,
+		&i.LastError,
+		&i.ManagementType,
+		&i.Port,
+		&i.Memory,
+		&i.Disk,
+		&i.Cores,
+		&i.MaxPlayers,
+		&i.CurrentPlayers,
+		&i.OwnerID,
+		&i.TemplateID,
+		&i.TemplateRevision,
+		&i.JavaPath,
+		&i.JvmArgs,
+		&i.ServerArgs,
+		&i.Environment,
+		&i.AutoStart,
+		&i.AutoStartOnBoot,
+		&i.RestartOnCrash,
+		&i.MaxRestarts,
+		&i.SnapshotScheduleEnabled,
+		&i.SnapshotScheduleIntervalMinutes,
+		&i.SnapshotScheduleIncludeWorlds,
+		&i.SnapshotScheduleIncludeLogs,
+		&i.SnapshotScheduleIncludeCache,
+		&i.SnapshotScheduleLastRunAt,
+		&i.SnapshotOffsiteEnabled,
+		&i.SnapshotOffsiteTarget,
+		&i.SnapshotOffsiteConfig,
+		&i.StartedAt,
+		&i.StoppedAt,
+		&i.LastBootDurationMs,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Modules,
+		&i.ModuleState,
+	)
+	return i, err
 }
 
 const setServerOwner = `-- name: SetServerOwner :exec
@@ -993,7 +1227,7 @@ UPDATE servers SET
   server_args        = $14,
   environment        = $15
 WHERE id = $1
-RETURNING id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode, aero_enabled, aero_token_hash, aero_token_prefix, aero_panel_token, aero_control_token, aero_control_port, aero_config_hash, status, last_error, management_type, port, memory, disk, cores, max_players, current_players, owner_id, template_id, template_revision, java_path, jvm_args, server_args, environment, auto_start, auto_start_on_boot, restart_on_crash, max_restarts, snapshot_schedule_enabled, snapshot_schedule_interval_minutes, snapshot_schedule_include_worlds, snapshot_schedule_include_logs, snapshot_schedule_include_cache, snapshot_schedule_last_run_at, snapshot_offsite_enabled, snapshot_offsite_target, snapshot_offsite_config, started_at, stopped_at, last_boot_duration_ms, created_at, updated_at
+RETURNING id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode, aero_enabled, aero_token_hash, aero_token_prefix, aero_panel_token, aero_control_token, aero_control_port, aero_config_hash, status, last_error, management_type, port, memory, disk, cores, max_players, current_players, owner_id, template_id, template_revision, java_path, jvm_args, server_args, environment, auto_start, auto_start_on_boot, restart_on_crash, max_restarts, snapshot_schedule_enabled, snapshot_schedule_interval_minutes, snapshot_schedule_include_worlds, snapshot_schedule_include_logs, snapshot_schedule_include_cache, snapshot_schedule_last_run_at, snapshot_offsite_enabled, snapshot_offsite_target, snapshot_offsite_config, started_at, stopped_at, last_boot_duration_ms, created_at, updated_at, modules, module_state
 `
 
 type UpdateServerRowParams struct {
@@ -1083,6 +1317,8 @@ func (q *Queries) UpdateServerRow(ctx context.Context, arg UpdateServerRowParams
 		&i.LastBootDurationMs,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Modules,
+		&i.ModuleState,
 	)
 	return i, err
 }
@@ -1169,7 +1405,7 @@ UPDATE servers SET
   status = 'STOPPED',
   last_error = NULL
 WHERE id = $1
-RETURNING id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode, aero_enabled, aero_token_hash, aero_token_prefix, aero_panel_token, aero_control_token, aero_control_port, aero_config_hash, status, last_error, management_type, port, memory, disk, cores, max_players, current_players, owner_id, template_id, template_revision, java_path, jvm_args, server_args, environment, auto_start, auto_start_on_boot, restart_on_crash, max_restarts, snapshot_schedule_enabled, snapshot_schedule_interval_minutes, snapshot_schedule_include_worlds, snapshot_schedule_include_logs, snapshot_schedule_include_cache, snapshot_schedule_last_run_at, snapshot_offsite_enabled, snapshot_offsite_target, snapshot_offsite_config, started_at, stopped_at, last_boot_duration_ms, created_at, updated_at
+RETURNING id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode, aero_enabled, aero_token_hash, aero_token_prefix, aero_panel_token, aero_control_token, aero_control_port, aero_config_hash, status, last_error, management_type, port, memory, disk, cores, max_players, current_players, owner_id, template_id, template_revision, java_path, jvm_args, server_args, environment, auto_start, auto_start_on_boot, restart_on_crash, max_restarts, snapshot_schedule_enabled, snapshot_schedule_interval_minutes, snapshot_schedule_include_worlds, snapshot_schedule_include_logs, snapshot_schedule_include_cache, snapshot_schedule_last_run_at, snapshot_offsite_enabled, snapshot_offsite_target, snapshot_offsite_config, started_at, stopped_at, last_boot_duration_ms, created_at, updated_at, modules, module_state
 `
 
 type UpdateServerVersionRecordParams struct {
@@ -1232,6 +1468,8 @@ func (q *Queries) UpdateServerVersionRecord(ctx context.Context, arg UpdateServe
 		&i.LastBootDurationMs,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Modules,
+		&i.ModuleState,
 	)
 	return i, err
 }

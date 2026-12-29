@@ -1741,6 +1741,259 @@ func (x *EnsureAeroConfigRequest) GetReadinessGateJson() string {
 	return ""
 }
 
+// One JAR that a server should have. target is "module" (Aero's modules folder)
+// or "plugin" (the plugins folder).
+type ServerModuleFile struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	File          string                 `protobuf:"bytes,3,opt,name=file,proto3" json:"file,omitempty"`
+	Sha256        string                 `protobuf:"bytes,4,opt,name=sha256,proto3" json:"sha256,omitempty"` // Lowercase hex SHA-256 of the whole JAR.
+	Target        string                 `protobuf:"bytes,5,opt,name=target,proto3" json:"target,omitempty"`
+	Required      bool                   `protobuf:"varint,6,opt,name=required,proto3" json:"required,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServerModuleFile) Reset() {
+	*x = ServerModuleFile{}
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServerModuleFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServerModuleFile) ProtoMessage() {}
+
+func (x *ServerModuleFile) ProtoReflect() protoreflect.Message {
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServerModuleFile.ProtoReflect.Descriptor instead.
+func (*ServerModuleFile) Descriptor() ([]byte, []int) {
+	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ServerModuleFile) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ServerModuleFile) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *ServerModuleFile) GetFile() string {
+	if x != nil {
+		return x.File
+	}
+	return ""
+}
+
+func (x *ServerModuleFile) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *ServerModuleFile) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *ServerModuleFile) GetRequired() bool {
+	if x != nil {
+		return x.Required
+	}
+	return false
+}
+
+// Store the module set of a server. AEmon answers with the JARs it doesn't have yet
+// and applies the set at the next start, before the process runs.
+type SyncServerModulesRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	ServerId string                 `protobuf:"bytes,1,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
+	Files    []*ServerModuleFile    `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty"`
+	// Write modules.json. False removes it, so Aero keeps its loader off.
+	LoaderEnabled bool `protobuf:"varint,3,opt,name=loader_enabled,json=loaderEnabled,proto3" json:"loader_enabled,omitempty"`
+	// Plugin JARs with these name prefixes are removed unless they are in files.
+	CleanupPrefixes []string `protobuf:"bytes,4,rep,name=cleanup_prefixes,json=cleanupPrefixes,proto3" json:"cleanup_prefixes,omitempty"`
+	// Apply once, then forget the set: the server no longer has a module list.
+	Release bool `protobuf:"varint,5,opt,name=release,proto3" json:"release,omitempty"`
+	// Listed ids without a JAR in files. What the server has of them stays as it is.
+	KeepIds       []string `protobuf:"bytes,6,rep,name=keep_ids,json=keepIds,proto3" json:"keep_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncServerModulesRequest) Reset() {
+	*x = SyncServerModulesRequest{}
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncServerModulesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncServerModulesRequest) ProtoMessage() {}
+
+func (x *SyncServerModulesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncServerModulesRequest.ProtoReflect.Descriptor instead.
+func (*SyncServerModulesRequest) Descriptor() ([]byte, []int) {
+	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *SyncServerModulesRequest) GetServerId() string {
+	if x != nil {
+		return x.ServerId
+	}
+	return ""
+}
+
+func (x *SyncServerModulesRequest) GetFiles() []*ServerModuleFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *SyncServerModulesRequest) GetLoaderEnabled() bool {
+	if x != nil {
+		return x.LoaderEnabled
+	}
+	return false
+}
+
+func (x *SyncServerModulesRequest) GetCleanupPrefixes() []string {
+	if x != nil {
+		return x.CleanupPrefixes
+	}
+	return nil
+}
+
+func (x *SyncServerModulesRequest) GetRelease() bool {
+	if x != nil {
+		return x.Release
+	}
+	return false
+}
+
+func (x *SyncServerModulesRequest) GetKeepIds() []string {
+	if x != nil {
+		return x.KeepIds
+	}
+	return nil
+}
+
+// Upload one part of a JAR into the node's module cache. Parts arrive in order.
+type PutModuleChunkRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Sha256        string                 `protobuf:"bytes,1,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	UploadId      string                 `protobuf:"bytes,2,opt,name=upload_id,json=uploadId,proto3" json:"upload_id,omitempty"`
+	Offset        int64                  `protobuf:"varint,3,opt,name=offset,proto3" json:"offset,omitempty"`
+	Content       []byte                 `protobuf:"bytes,4,opt,name=content,proto3" json:"content,omitempty"`
+	Final         bool                   `protobuf:"varint,5,opt,name=final,proto3" json:"final,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PutModuleChunkRequest) Reset() {
+	*x = PutModuleChunkRequest{}
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PutModuleChunkRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PutModuleChunkRequest) ProtoMessage() {}
+
+func (x *PutModuleChunkRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PutModuleChunkRequest.ProtoReflect.Descriptor instead.
+func (*PutModuleChunkRequest) Descriptor() ([]byte, []int) {
+	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *PutModuleChunkRequest) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *PutModuleChunkRequest) GetUploadId() string {
+	if x != nil {
+		return x.UploadId
+	}
+	return ""
+}
+
+func (x *PutModuleChunkRequest) GetOffset() int64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *PutModuleChunkRequest) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+func (x *PutModuleChunkRequest) GetFinal() bool {
+	if x != nil {
+		return x.Final
+	}
+	return false
+}
+
 // Kick a player via localhost Aero control API (POST /v1/players/kick).
 type AeroKickPlayerRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1753,7 +2006,7 @@ type AeroKickPlayerRequest struct {
 
 func (x *AeroKickPlayerRequest) Reset() {
 	*x = AeroKickPlayerRequest{}
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[12]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1765,7 +2018,7 @@ func (x *AeroKickPlayerRequest) String() string {
 func (*AeroKickPlayerRequest) ProtoMessage() {}
 
 func (x *AeroKickPlayerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[12]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1778,7 +2031,7 @@ func (x *AeroKickPlayerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AeroKickPlayerRequest.ProtoReflect.Descriptor instead.
 func (*AeroKickPlayerRequest) Descriptor() ([]byte, []int) {
-	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{12}
+	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *AeroKickPlayerRequest) GetServerId() string {
@@ -1818,7 +2071,7 @@ type AeroTransferPlayerRequest struct {
 
 func (x *AeroTransferPlayerRequest) Reset() {
 	*x = AeroTransferPlayerRequest{}
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[13]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1830,7 +2083,7 @@ func (x *AeroTransferPlayerRequest) String() string {
 func (*AeroTransferPlayerRequest) ProtoMessage() {}
 
 func (x *AeroTransferPlayerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[13]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1843,7 +2096,7 @@ func (x *AeroTransferPlayerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AeroTransferPlayerRequest.ProtoReflect.Descriptor instead.
 func (*AeroTransferPlayerRequest) Descriptor() ([]byte, []int) {
-	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{13}
+	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *AeroTransferPlayerRequest) GetServerId() string {
@@ -1905,7 +2158,7 @@ type AeroListPlayersRequest struct {
 
 func (x *AeroListPlayersRequest) Reset() {
 	*x = AeroListPlayersRequest{}
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[14]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1917,7 +2170,7 @@ func (x *AeroListPlayersRequest) String() string {
 func (*AeroListPlayersRequest) ProtoMessage() {}
 
 func (x *AeroListPlayersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[14]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1930,7 +2183,7 @@ func (x *AeroListPlayersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AeroListPlayersRequest.ProtoReflect.Descriptor instead.
 func (*AeroListPlayersRequest) Descriptor() ([]byte, []int) {
-	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{14}
+	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *AeroListPlayersRequest) GetServerId() string {
@@ -1953,7 +2206,7 @@ type AeroPlayerEntry struct {
 
 func (x *AeroPlayerEntry) Reset() {
 	*x = AeroPlayerEntry{}
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[15]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1965,7 +2218,7 @@ func (x *AeroPlayerEntry) String() string {
 func (*AeroPlayerEntry) ProtoMessage() {}
 
 func (x *AeroPlayerEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[15]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1978,7 +2231,7 @@ func (x *AeroPlayerEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AeroPlayerEntry.ProtoReflect.Descriptor instead.
 func (*AeroPlayerEntry) Descriptor() ([]byte, []int) {
-	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{15}
+	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *AeroPlayerEntry) GetUuid() string {
@@ -2025,7 +2278,7 @@ type AeroListPlayersResponse struct {
 
 func (x *AeroListPlayersResponse) Reset() {
 	*x = AeroListPlayersResponse{}
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[16]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2037,7 +2290,7 @@ func (x *AeroListPlayersResponse) String() string {
 func (*AeroListPlayersResponse) ProtoMessage() {}
 
 func (x *AeroListPlayersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[16]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2050,7 +2303,7 @@ func (x *AeroListPlayersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AeroListPlayersResponse.ProtoReflect.Descriptor instead.
 func (*AeroListPlayersResponse) Descriptor() ([]byte, []int) {
-	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{16}
+	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *AeroListPlayersResponse) GetPlayers() []*AeroPlayerEntry {
@@ -2077,7 +2330,7 @@ type AeroBroadcastRequest struct {
 
 func (x *AeroBroadcastRequest) Reset() {
 	*x = AeroBroadcastRequest{}
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[17]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2089,7 +2342,7 @@ func (x *AeroBroadcastRequest) String() string {
 func (*AeroBroadcastRequest) ProtoMessage() {}
 
 func (x *AeroBroadcastRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[17]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2102,7 +2355,7 @@ func (x *AeroBroadcastRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AeroBroadcastRequest.ProtoReflect.Descriptor instead.
 func (*AeroBroadcastRequest) Descriptor() ([]byte, []int) {
-	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{17}
+	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *AeroBroadcastRequest) GetServerId() string {
@@ -2175,7 +2428,7 @@ type AeroFleetNotifyEvent struct {
 
 func (x *AeroFleetNotifyEvent) Reset() {
 	*x = AeroFleetNotifyEvent{}
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[18]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2187,7 +2440,7 @@ func (x *AeroFleetNotifyEvent) String() string {
 func (*AeroFleetNotifyEvent) ProtoMessage() {}
 
 func (x *AeroFleetNotifyEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[18]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2200,7 +2453,7 @@ func (x *AeroFleetNotifyEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AeroFleetNotifyEvent.ProtoReflect.Descriptor instead.
 func (*AeroFleetNotifyEvent) Descriptor() ([]byte, []int) {
-	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{18}
+	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *AeroFleetNotifyEvent) GetId() string {
@@ -2248,7 +2501,7 @@ type AeroFleetNotifyRequest struct {
 
 func (x *AeroFleetNotifyRequest) Reset() {
 	*x = AeroFleetNotifyRequest{}
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[19]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2260,7 +2513,7 @@ func (x *AeroFleetNotifyRequest) String() string {
 func (*AeroFleetNotifyRequest) ProtoMessage() {}
 
 func (x *AeroFleetNotifyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[19]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2273,7 +2526,7 @@ func (x *AeroFleetNotifyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AeroFleetNotifyRequest.ProtoReflect.Descriptor instead.
 func (*AeroFleetNotifyRequest) Descriptor() ([]byte, []int) {
-	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{19}
+	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *AeroFleetNotifyRequest) GetServerId() string {
@@ -2303,7 +2556,7 @@ type ConfigureBackendProxyModeRequest struct {
 
 func (x *ConfigureBackendProxyModeRequest) Reset() {
 	*x = ConfigureBackendProxyModeRequest{}
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[20]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2315,7 +2568,7 @@ func (x *ConfigureBackendProxyModeRequest) String() string {
 func (*ConfigureBackendProxyModeRequest) ProtoMessage() {}
 
 func (x *ConfigureBackendProxyModeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[20]
+	mi := &file_aelion_cloud_v2_types_server_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2328,7 +2581,7 @@ func (x *ConfigureBackendProxyModeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigureBackendProxyModeRequest.ProtoReflect.Descriptor instead.
 func (*ConfigureBackendProxyModeRequest) Descriptor() ([]byte, []int) {
-	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{20}
+	return file_aelion_cloud_v2_types_server_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ConfigureBackendProxyModeRequest) GetServerId() string {
@@ -2586,7 +2839,27 @@ const file_aelion_cloud_v2_types_server_proto_rawDesc = "" +
 	"\x12panel_insecure_ssl\x18\t \x01(\bR\x10panelInsecureSsl\x123\n" +
 	"\x13readiness_gate_json\x18\n" +
 	" \x01(\tH\x00R\x11readinessGateJson\x88\x01\x01B\x16\n" +
-	"\x14_readiness_gate_json\"o\n" +
+	"\x14_readiness_gate_json\"\x9c\x01\n" +
+	"\x10ServerModuleFile\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x12\n" +
+	"\x04file\x18\x03 \x01(\tR\x04file\x12\x16\n" +
+	"\x06sha256\x18\x04 \x01(\tR\x06sha256\x12\x16\n" +
+	"\x06target\x18\x05 \x01(\tR\x06target\x12\x1a\n" +
+	"\brequired\x18\x06 \x01(\bR\brequired\"\xf7\x01\n" +
+	"\x18SyncServerModulesRequest\x12\x1b\n" +
+	"\tserver_id\x18\x01 \x01(\tR\bserverId\x127\n" +
+	"\x05files\x18\x02 \x03(\v2!.aelion.cloud.v2.ServerModuleFileR\x05files\x12%\n" +
+	"\x0eloader_enabled\x18\x03 \x01(\bR\rloaderEnabled\x12)\n" +
+	"\x10cleanup_prefixes\x18\x04 \x03(\tR\x0fcleanupPrefixes\x12\x18\n" +
+	"\arelease\x18\x05 \x01(\bR\arelease\x12\x19\n" +
+	"\bkeep_ids\x18\x06 \x03(\tR\akeepIds\"\x94\x01\n" +
+	"\x15PutModuleChunkRequest\x12\x16\n" +
+	"\x06sha256\x18\x01 \x01(\tR\x06sha256\x12\x1b\n" +
+	"\tupload_id\x18\x02 \x01(\tR\buploadId\x12\x16\n" +
+	"\x06offset\x18\x03 \x01(\x03R\x06offset\x12\x18\n" +
+	"\acontent\x18\x04 \x01(\fR\acontent\x12\x14\n" +
+	"\x05final\x18\x05 \x01(\bR\x05final\"o\n" +
 	"\x15AeroKickPlayerRequest\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12\x1f\n" +
 	"\vplayer_uuid\x18\x02 \x01(\tR\n" +
@@ -2702,7 +2975,7 @@ func file_aelion_cloud_v2_types_server_proto_rawDescGZIP() []byte {
 }
 
 var file_aelion_cloud_v2_types_server_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_aelion_cloud_v2_types_server_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_aelion_cloud_v2_types_server_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_aelion_cloud_v2_types_server_proto_goTypes = []any{
 	(ServerType)(0),                          // 0: aelion.cloud.v2.ServerType
 	(ServerSoftware)(0),                      // 1: aelion.cloud.v2.ServerSoftware
@@ -2722,48 +2995,52 @@ var file_aelion_cloud_v2_types_server_proto_goTypes = []any{
 	(*ReplaceServerJarRequest)(nil),          // 15: aelion.cloud.v2.ReplaceServerJarRequest
 	(*EnsureVelocityForwardingRequest)(nil),  // 16: aelion.cloud.v2.EnsureVelocityForwardingRequest
 	(*EnsureAeroConfigRequest)(nil),          // 17: aelion.cloud.v2.EnsureAeroConfigRequest
-	(*AeroKickPlayerRequest)(nil),            // 18: aelion.cloud.v2.AeroKickPlayerRequest
-	(*AeroTransferPlayerRequest)(nil),        // 19: aelion.cloud.v2.AeroTransferPlayerRequest
-	(*AeroListPlayersRequest)(nil),           // 20: aelion.cloud.v2.AeroListPlayersRequest
-	(*AeroPlayerEntry)(nil),                  // 21: aelion.cloud.v2.AeroPlayerEntry
-	(*AeroListPlayersResponse)(nil),          // 22: aelion.cloud.v2.AeroListPlayersResponse
-	(*AeroBroadcastRequest)(nil),             // 23: aelion.cloud.v2.AeroBroadcastRequest
-	(*AeroFleetNotifyEvent)(nil),             // 24: aelion.cloud.v2.AeroFleetNotifyEvent
-	(*AeroFleetNotifyRequest)(nil),           // 25: aelion.cloud.v2.AeroFleetNotifyRequest
-	(*ConfigureBackendProxyModeRequest)(nil), // 26: aelion.cloud.v2.ConfigureBackendProxyModeRequest
-	nil,                                      // 27: aelion.cloud.v2.Server.EnvironmentEntry
-	nil,                                      // 28: aelion.cloud.v2.ServerStartConfig.EnvironmentEntry
-	nil,                                      // 29: aelion.cloud.v2.CreateServerRequest.EnvironmentEntry
-	nil,                                      // 30: aelion.cloud.v2.UpdateServerRequest.EnvironmentEntry
-	(*timestamppb.Timestamp)(nil),            // 31: google.protobuf.Timestamp
+	(*ServerModuleFile)(nil),                 // 18: aelion.cloud.v2.ServerModuleFile
+	(*SyncServerModulesRequest)(nil),         // 19: aelion.cloud.v2.SyncServerModulesRequest
+	(*PutModuleChunkRequest)(nil),            // 20: aelion.cloud.v2.PutModuleChunkRequest
+	(*AeroKickPlayerRequest)(nil),            // 21: aelion.cloud.v2.AeroKickPlayerRequest
+	(*AeroTransferPlayerRequest)(nil),        // 22: aelion.cloud.v2.AeroTransferPlayerRequest
+	(*AeroListPlayersRequest)(nil),           // 23: aelion.cloud.v2.AeroListPlayersRequest
+	(*AeroPlayerEntry)(nil),                  // 24: aelion.cloud.v2.AeroPlayerEntry
+	(*AeroListPlayersResponse)(nil),          // 25: aelion.cloud.v2.AeroListPlayersResponse
+	(*AeroBroadcastRequest)(nil),             // 26: aelion.cloud.v2.AeroBroadcastRequest
+	(*AeroFleetNotifyEvent)(nil),             // 27: aelion.cloud.v2.AeroFleetNotifyEvent
+	(*AeroFleetNotifyRequest)(nil),           // 28: aelion.cloud.v2.AeroFleetNotifyRequest
+	(*ConfigureBackendProxyModeRequest)(nil), // 29: aelion.cloud.v2.ConfigureBackendProxyModeRequest
+	nil,                                      // 30: aelion.cloud.v2.Server.EnvironmentEntry
+	nil,                                      // 31: aelion.cloud.v2.ServerStartConfig.EnvironmentEntry
+	nil,                                      // 32: aelion.cloud.v2.CreateServerRequest.EnvironmentEntry
+	nil,                                      // 33: aelion.cloud.v2.UpdateServerRequest.EnvironmentEntry
+	(*timestamppb.Timestamp)(nil),            // 34: google.protobuf.Timestamp
 }
 var file_aelion_cloud_v2_types_server_proto_depIdxs = []int32{
 	0,  // 0: aelion.cloud.v2.Server.type:type_name -> aelion.cloud.v2.ServerType
 	1,  // 1: aelion.cloud.v2.Server.software:type_name -> aelion.cloud.v2.ServerSoftware
 	2,  // 2: aelion.cloud.v2.Server.status:type_name -> aelion.cloud.v2.ServerStatus
 	3,  // 3: aelion.cloud.v2.Server.management_type:type_name -> aelion.cloud.v2.ServerManagementType
-	27, // 4: aelion.cloud.v2.Server.environment:type_name -> aelion.cloud.v2.Server.EnvironmentEntry
-	31, // 5: aelion.cloud.v2.Server.created_at:type_name -> google.protobuf.Timestamp
-	31, // 6: aelion.cloud.v2.Server.updated_at:type_name -> google.protobuf.Timestamp
-	31, // 7: aelion.cloud.v2.Server.started_at:type_name -> google.protobuf.Timestamp
-	31, // 8: aelion.cloud.v2.Server.stopped_at:type_name -> google.protobuf.Timestamp
-	31, // 9: aelion.cloud.v2.ServerStats.timestamp:type_name -> google.protobuf.Timestamp
+	30, // 4: aelion.cloud.v2.Server.environment:type_name -> aelion.cloud.v2.Server.EnvironmentEntry
+	34, // 5: aelion.cloud.v2.Server.created_at:type_name -> google.protobuf.Timestamp
+	34, // 6: aelion.cloud.v2.Server.updated_at:type_name -> google.protobuf.Timestamp
+	34, // 7: aelion.cloud.v2.Server.started_at:type_name -> google.protobuf.Timestamp
+	34, // 8: aelion.cloud.v2.Server.stopped_at:type_name -> google.protobuf.Timestamp
+	34, // 9: aelion.cloud.v2.ServerStats.timestamp:type_name -> google.protobuf.Timestamp
 	2,  // 10: aelion.cloud.v2.ServerStatusEvent.status:type_name -> aelion.cloud.v2.ServerStatus
-	28, // 11: aelion.cloud.v2.ServerStartConfig.environment:type_name -> aelion.cloud.v2.ServerStartConfig.EnvironmentEntry
+	31, // 11: aelion.cloud.v2.ServerStartConfig.environment:type_name -> aelion.cloud.v2.ServerStartConfig.EnvironmentEntry
 	0,  // 12: aelion.cloud.v2.CreateServerRequest.type:type_name -> aelion.cloud.v2.ServerType
 	1,  // 13: aelion.cloud.v2.CreateServerRequest.software:type_name -> aelion.cloud.v2.ServerSoftware
-	29, // 14: aelion.cloud.v2.CreateServerRequest.environment:type_name -> aelion.cloud.v2.CreateServerRequest.EnvironmentEntry
-	30, // 15: aelion.cloud.v2.UpdateServerRequest.environment:type_name -> aelion.cloud.v2.UpdateServerRequest.EnvironmentEntry
+	32, // 14: aelion.cloud.v2.CreateServerRequest.environment:type_name -> aelion.cloud.v2.CreateServerRequest.EnvironmentEntry
+	33, // 15: aelion.cloud.v2.UpdateServerRequest.environment:type_name -> aelion.cloud.v2.UpdateServerRequest.EnvironmentEntry
 	5,  // 16: aelion.cloud.v2.ProxyBackend.role:type_name -> aelion.cloud.v2.ProxyRelationRole
 	13, // 17: aelion.cloud.v2.UpdateProxyBackendsRequest.backends:type_name -> aelion.cloud.v2.ProxyBackend
 	1,  // 18: aelion.cloud.v2.ReplaceServerJarRequest.software:type_name -> aelion.cloud.v2.ServerSoftware
-	21, // 19: aelion.cloud.v2.AeroListPlayersResponse.players:type_name -> aelion.cloud.v2.AeroPlayerEntry
-	24, // 20: aelion.cloud.v2.AeroFleetNotifyRequest.events:type_name -> aelion.cloud.v2.AeroFleetNotifyEvent
-	21, // [21:21] is the sub-list for method output_type
-	21, // [21:21] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	18, // 19: aelion.cloud.v2.SyncServerModulesRequest.files:type_name -> aelion.cloud.v2.ServerModuleFile
+	24, // 20: aelion.cloud.v2.AeroListPlayersResponse.players:type_name -> aelion.cloud.v2.AeroPlayerEntry
+	27, // 21: aelion.cloud.v2.AeroFleetNotifyRequest.events:type_name -> aelion.cloud.v2.AeroFleetNotifyEvent
+	22, // [22:22] is the sub-list for method output_type
+	22, // [22:22] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_aelion_cloud_v2_types_server_proto_init() }
@@ -2780,15 +3057,15 @@ func file_aelion_cloud_v2_types_server_proto_init() {
 	file_aelion_cloud_v2_types_server_proto_msgTypes[7].OneofWrappers = []any{}
 	file_aelion_cloud_v2_types_server_proto_msgTypes[9].OneofWrappers = []any{}
 	file_aelion_cloud_v2_types_server_proto_msgTypes[11].OneofWrappers = []any{}
-	file_aelion_cloud_v2_types_server_proto_msgTypes[15].OneofWrappers = []any{}
-	file_aelion_cloud_v2_types_server_proto_msgTypes[17].OneofWrappers = []any{}
+	file_aelion_cloud_v2_types_server_proto_msgTypes[18].OneofWrappers = []any{}
+	file_aelion_cloud_v2_types_server_proto_msgTypes[20].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_aelion_cloud_v2_types_server_proto_rawDesc), len(file_aelion_cloud_v2_types_server_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   25,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

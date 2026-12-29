@@ -47,7 +47,13 @@ func (m *Manager) StopStatsCollection() {
 	}
 }
 
+// readyPingDelay gives the console the first chance to report a ready server,
+// because its line also tells how long the start took.
+const readyPingDelay = 20 * time.Second
+
 type statsTarget struct {
+	server    *runningServer
+	starting  bool
 	id        string
 	software  cloudv2.ServerSoftware
 	port      int
@@ -60,10 +66,13 @@ func (m *Manager) collectStats() {
 	m.mu.RLock()
 	targets := make([]statsTarget, 0, len(m.servers))
 	for _, s := range m.servers {
-		if s.status != cloudv2.ServerStatus_SERVER_STATUS_RUNNING {
+		starting := s.status == cloudv2.ServerStatus_SERVER_STATUS_STARTING
+		if s.status != cloudv2.ServerStatus_SERVER_STATUS_RUNNING && (!starting || time.Since(s.startedAt) < readyPingDelay) {
 			continue
 		}
 		targets = append(targets, statsTarget{
+			server:    s,
+			starting:  starting,
 			id:        s.info.ID,
 			software:  s.info.Software,
 			port:      s.info.Port,
@@ -93,6 +102,10 @@ func (m *Manager) collectStats() {
 				Port:     port,
 				Host:     "127.0.0.1",
 			})
+			// Software without a known ready line is ready once players can reach it.
+			if target.starting && (err != nil || !m.markReady(target.id, target.server, time.Since(target.startedAt).Milliseconds())) {
+				return
+			}
 			if err == nil {
 				m.UpdatePlayerCount(target.id, online, max)
 			}

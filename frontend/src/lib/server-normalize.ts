@@ -61,6 +61,18 @@ function isDesiredPassthrough(statusRaw: string | undefined): boolean {
   return DESIRED_PASSTHROUGH.has(statusRaw) || DESIRED_PASSTHROUGH.has(statusRaw.toLowerCase())
 }
 
+/** The process of a booting server exists before the server is ready, so it is not running yet. */
+function isStillBooting(server: {
+  statusRaw?: string
+  liveStatus?: unknown
+  liveStatusRaw?: string
+}): boolean {
+  if (server.statusRaw?.toLowerCase() !== 'starting') return false
+  return (
+    server.liveStatus === ServerStatus.RUNNING || server.liveStatusRaw?.toLowerCase() === 'running'
+  )
+}
+
 export function getServerDisplayStatus(
   server: {
     status?: unknown
@@ -72,6 +84,10 @@ export function getServerDisplayStatus(
   // Desired provisioning/error badges win over live status (product convention).
   if (isDesiredPassthrough(server.statusRaw)) {
     return serverStatusFromJSON(server.statusRaw!)
+  }
+
+  if (isStillBooting(server)) {
+    return ServerStatus.STARTING
   }
 
   if (typeof server.liveStatus === 'number') {
@@ -106,6 +122,10 @@ export function getServerDisplayStatusRaw(
 ): string {
   if (isDesiredPassthrough(server.statusRaw)) {
     return server.statusRaw!.toLowerCase()
+  }
+
+  if (isStillBooting(server)) {
+    return 'starting'
   }
 
   if (server.liveStatusRaw) {

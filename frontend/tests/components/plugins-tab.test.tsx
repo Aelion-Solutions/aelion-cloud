@@ -64,6 +64,18 @@ function mockCatalog(status = makeStatus()) {
                   ],
                 }),
               },
+              {
+                id: 'party',
+                displayName: 'Aelion Party',
+                description: 'Parties',
+                role: 'optional',
+                availability: 'available',
+                defaultGithubRepo: 'Aelion-Solutions/aelion-cloud-plugins',
+                softwares: ['VELOCITY'],
+                moduleOnly: true,
+                artifacts: [{ kind: 'velocity', prefix: 'aelion-party-' }],
+                status: makeStatus({ cachedVersions: [], cachedVersionSummaries: [] }),
+              },
             ],
             aero: status,
           },
@@ -96,6 +108,16 @@ describe('PluginsTab local cache', () => {
     toastMocks.success.mockReset()
     toastMocks.error.mockReset()
     toastMocks.info.mockReset()
+  })
+
+  it('offers no scope for packages that only Aero loads', async () => {
+    mockCatalog()
+    renderWithProviders(<PluginsTab enabled />)
+
+    expect((await screen.findAllByText('Module list')).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: 'Pin Aelion Party' }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: 'Scope Aelion Party' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Scope Aelion Signs' }).length).toBeGreaterThan(0)
   })
 
   it('renders compact version rows instead of JAR / remote asset dumps', async () => {

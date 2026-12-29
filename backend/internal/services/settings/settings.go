@@ -149,7 +149,6 @@ var defaultSettings = map[string]defaultSetting{
 		"servers.read",
 		"server_groups.read",
 		"api_keys.read", "api_keys.create", "api_keys.delete",
-		"nodes.read",
 	), "json", "roles"},
 
 	// Server defaults
@@ -173,14 +172,20 @@ var defaultSettings = map[string]defaultSetting{
 	"urls.backendUrl":  {"", "string", "urls"},
 
 	// Aelion Aero / first-party plugin defaults
-	"aero.controlPort":            {"25580", "number", "aero"},
-	"aero.panelInsecureSsl":       {"false", "boolean", "aero"},
-	"aero.plugins.enabled":        {"true", "boolean", "aero"},
+	"aero.controlPort":      {"25580", "number", "aero"},
+	"aero.panelInsecureSsl": {"false", "boolean", "aero"},
+	"aero.plugins.enabled":  {"true", "boolean", "aero"},
+	// Off: listed modules that are also normal plugins go to the plugins folder.
+	"aero.modules.enabled": {"true", "boolean", "aero"},
+	// Version per module id that servers with a module list get.
+	"aero.modules.versions":       {"{}", "json", "aero"},
 	"aero.pluginVersion":          {"", "string", "aero"},
 	"aero.minPluginVersion":       {"", "string", "aero"},
 	"aero.githubRepo":             {"Aelion-Solutions/aelion-aero", "string", "aero"},
 	"plugins.signs.githubRepo":    {"Aelion-Solutions/aelion-cloud-plugins", "string", "aero"},
 	"plugins.signs.pluginVersion": {"", "string", "aero"},
+	"plugins.party.githubRepo":    {"Aelion-Solutions/aelion-cloud-plugins", "string", "aero"},
+	"plugins.party.pluginVersion": {"", "string", "aero"},
 	"plugins.npcs.githubRepo":     {"Aelion-Solutions/aelion-cloud-plugins", "string", "aero"},
 	"plugins.npcs.pluginVersion":  {"", "string", "aero"},
 	// Operator-configured custom/private GitHub Release plugin sources (JSON array).
@@ -291,7 +296,6 @@ func (s *Service) migrateRolePermissions(ctx context.Context) {
 			"servers.read",
 			"server_groups.read",
 			"api_keys.read", "api_keys.create", "api_keys.delete",
-			"nodes.read",
 		},
 	}
 
@@ -478,6 +482,10 @@ func redactCustomSources(val any) any {
 
 // Set upserts a setting and records history when the value changed.
 func (s *Service) Set(ctx context.Context, key string, value any, changedBy string) error {
+	if err := validateSetting(key, value); err != nil {
+		return err
+	}
+
 	typ, category := "string", "general"
 	if def, ok := defaultSettings[key]; ok {
 		typ, category = def.Type, def.Category
@@ -563,6 +571,14 @@ func (s *Service) Set(ctx context.Context, key string, value any, changedBy stri
 
 // SetMany applies multiple settings sequentially (ports setSettings).
 func (s *Service) SetMany(ctx context.Context, values map[string]any, changedBy string) error {
+	// Validate every value before persisting any, so a rejected value in the
+	// batch doesn't leave earlier keys already written (map iteration order is
+	// random, and there is no surrounding transaction).
+	for key, value := range values {
+		if err := validateSetting(key, value); err != nil {
+			return err
+		}
+	}
 	for key, value := range values {
 		if err := s.Set(ctx, key, value, changedBy); err != nil {
 			return err

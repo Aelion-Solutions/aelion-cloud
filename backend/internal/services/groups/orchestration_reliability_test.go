@@ -310,13 +310,13 @@ func TestScaleDownAndDrainRevertStoppingOnRPCFailure(t *testing.T) {
 		{ID: "s1", NodeID: "n1", Status: db.ServerStatusRUNNING, CurrentPlayers: 0, ManagementType: db.ServerManagementTypeGROUP},
 	}
 
-	scaler.scaleDownGroup(context.Background(), grp, ScalingConfig{Enabled: true, MinInstances: 0, MaxInstances: 2}, rows, rt, 1, 0)
+	scaler.scaleDownGroup(context.Background(), grp, ScalingConfig{Enabled: true, MinInstances: 0, MaxInstances: 2}, rows, rt, 1, 0, 0)
 	if stub.serversByID["s1"].Status != db.ServerStatusRUNNING {
 		t.Fatalf("expected scaleDownGroup to revert status to RUNNING on RPC failure, got %s", stub.serversByID["s1"].Status)
 	}
 
 	stub.statusUpdates = nil
-	scaler.handleCapacityDrain(context.Background(), grp, CapacityDrainState{StartedAt: "2026-01-01T00:00:00Z"}, rows, rt)
+	scaler.handleCapacityDrain(context.Background(), grp, CapacityDrainState{StartedAt: "2026-01-01T00:00:00Z"}, rows, nil, rt)
 	if stub.serversByID["s1"].Status != db.ServerStatusRUNNING {
 		t.Fatalf("expected handleCapacityDrain to revert status to RUNNING on RPC failure, got %s", stub.serversByID["s1"].Status)
 	}

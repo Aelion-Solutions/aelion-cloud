@@ -49,9 +49,6 @@ const MEMORY_GUIDELINES = [
 const TELEMETRY_BUFFERS = [
   { param: 'CONSOLE_BUFFER_SIZE', defaultValue: '1000 lines (batch max 200)', behavior: 'In-memory ring per server on daemon; outbound RPC batches cap at 200 lines per flush.' },
   { param: 'CONSOLE_FLUSH_INTERVAL', defaultValue: '100 ms (min 10 ms)', behavior: 'Coalesces console lines into batches before sending to panel.' },
-  { param: 'Stats push throttle', defaultValue: '1000 ms (min 100 ms)', behavior: 'Throttles per-server CPU/memory stats events inside telemetryBuffer.' },
-  { param: 'Daemon outbound telemetry queue', defaultValue: '256 events (drop-oldest)', behavior: 'Control events (start/stop/drain) preempt telemetry; oldest telemetry drops under congestion.' },
-  { param: 'Panel inbound telemetry queue', defaultValue: '2048 events per node (drop-oldest)', behavior: 'Prevents console floods from starving RPC stream reads or delaying status updates.' },
 ] as const
 
 export default function PerformancePage() {
@@ -149,7 +146,7 @@ export default function PerformancePage() {
             <Cpu strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
             <DocsCardTitle>Daemon Telemetry Buffers and Backpressure</DocsCardTitle>
           </div>
-          <DocsCardDescription>How aelion-daemon and aelion-panel isolate control commands from console bursts</DocsCardDescription>
+          <DocsCardDescription>Start and stop commands always take priority over console output</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
           <DocsTable>

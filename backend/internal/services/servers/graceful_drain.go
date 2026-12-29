@@ -181,6 +181,7 @@ func (s *LifecycleService) StartGracefulAction(ctx context.Context, server db.Se
 	}
 
 	countdown := resolveCountdownSeconds(opts.CountdownSeconds)
+	s.saveGracefulAction(ctx, server.ID, action, opts, countdown)
 	graceTimeout := opts.GraceTimeout
 	if graceTimeout <= 0 {
 		graceTimeout = defaultDrainGraceTimeoutSec * time.Second
@@ -188,6 +189,7 @@ func (s *LifecycleService) StartGracefulAction(ctx context.Context, server db.Se
 	totalBudget := time.Duration(countdown)*time.Second + graceTimeout + 45*time.Second
 
 	bgCtx, cancel := context.WithTimeout(context.Background(), totalBudget)
+	go s.keepGracefulActionAlive(bgCtx, server.ID)
 	go func() {
 		defer cancel()
 		defer s.unmarkGracefullyDraining(server.ID)
@@ -293,7 +295,8 @@ func (s *LifecycleService) executeGracefulDrainBody(
 		s.evacuateServerPlayersForGracefulAction(ctx, server, opts, bridge, sleep)
 	}
 
-	// 3. Execute daemon stop/restart.
+	// 3. Execute daemon stop/restart. From here on a panel restart must not repeat it.
+	s.forgetGracefulAction(server.ID)
 	return s.PerformAction(ctx, server, action)
 }
 

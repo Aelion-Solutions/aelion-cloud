@@ -12,7 +12,7 @@
 [![Maintainability Rating](https://sonar.vrsn.dev/api/project_badges/measure?project=aelion-cloud&metric=software_quality_maintainability_rating&token=sqb_92bbc80ff883a98d4f53f2428347a6faad730b34)](https://sonar.vrsn.dev/summary/new_code?id=aelion-cloud)
 [![Security Rating](https://sonar.vrsn.dev/api/project_badges/measure?project=aelion-cloud&metric=software_quality_security_rating&token=sqb_92bbc80ff883a98d4f53f2428347a6faad730b34)](https://sonar.vrsn.dev/summary/new_code?id=aelion-cloud)
 
-![Panel](https://img.shields.io/badge/panel-0.8.0--nightly.2-3b82f6)
+![Panel](https://img.shields.io/badge/panel-0.8.0--nightly.3-3b82f6)
 ![Daemon](https://img.shields.io/badge/daemon-0.5.0-0f766e)
 
 Aelion Cloud is the main platform repo. It runs Minecraft infrastructure across multiple nodes via daemons.
@@ -35,7 +35,7 @@ This project is a big scope for one person, and using AI to help with writing he
 All code is manually reviewed and tested by me to ensure quality and correctness.
 I try to keep the codebase clean and maintainable from AI garbage/artifacts/hallucinations, and I welcome contributions that fix mistakes I overlooked.
 
-Active development happens on branch **`devel`**. Pull requests and Dependabot updates target `devel`. When changes are tested by me, `devel` gets merged into **`master`** (RC line). Stable releases are cut from `master` only.
+Active development happens on branch **`devel`**. Pull requests and Renovate updates target `devel`. When changes are tested by me, `devel` gets merged into **`master`** (RC line). Stable releases are cut from `master` only.
 Nightlies publish from `devel`, RCs from `master`.
 
 ## Web UI

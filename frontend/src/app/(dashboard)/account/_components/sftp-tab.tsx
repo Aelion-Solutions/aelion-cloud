@@ -14,6 +14,7 @@ import {
   Tag,
 } from '@/ui'
 import { toast } from 'sonner'
+import { copyText } from '@/lib/clipboard'
 import { AlertCircle, Copy, FolderOpen, KeyRound, Power, PowerOff } from 'lucide-react'
 
 export interface SftpJailInfo {
@@ -114,10 +115,9 @@ export function SftpTab() {
   })
 
   const copy = async (label: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value)
+    if (await copyText(value)) {
       toast.success(`Copied ${label}`)
-    } catch {
+    } else {
       toast.error('Could not copy to clipboard')
     }
   }

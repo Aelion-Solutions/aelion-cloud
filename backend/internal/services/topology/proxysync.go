@@ -307,10 +307,10 @@ func (s *Service) syncProxyBackendsOnce(ctx context.Context, proxyServerID strin
 func (s *Service) SyncProxyBackends(ctx context.Context, proxyServerID string) {
 	if _, svcErr := s.syncProxyBackends(ctx, proxyServerID); svcErr != nil {
 		if isTransientProxySyncErr(svcErr) {
-			s.log.Warn("Proxy backend sync deferred after proxy start (transient)", "proxyServerId", sanitizeProxyLog(proxyServerID), "error", sanitizeProxyLog(svcErr.Message))
+			s.log.Warn("Proxy backend sync deferred (transient)", "proxyServerId", sanitizeProxyLog(proxyServerID), "error", sanitizeProxyLog(svcErr.Message))
 			return
 		}
-		s.log.Error("Failed to sync proxy backends after proxy start", "proxyServerId", sanitizeProxyLog(proxyServerID), "error", sanitizeProxyLog(svcErr.Message))
+		s.log.Error("Failed to sync proxy backends", "proxyServerId", sanitizeProxyLog(proxyServerID), "error", sanitizeProxyLog(svcErr.Message))
 	}
 }
 

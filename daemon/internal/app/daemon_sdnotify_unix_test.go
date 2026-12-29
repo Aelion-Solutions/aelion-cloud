@@ -67,16 +67,23 @@ func TestStartDaemonContext_SystemdReadyWatchdogStoppingWithoutPanel(t *testing.
 	waitForMsg := func(wantSubstr string) {
 		t.Helper()
 		deadline := time.After(5 * time.Second)
+		exited := errCh
 		for {
 			select {
 			case got := <-msgs:
 				if strings.Contains(got, wantSubstr) {
 					return
 				}
-			case runErr := <-errCh:
-				t.Fatalf("StartDaemonContext exited early (%v) before emitting %q", runErr, wantSubstr)
+			case runErr := <-exited:
+				// The message may have been sent right before the exit and still be on its way.
+				errCh <- runErr
+				exited = nil
+				deadline = time.After(time.Second)
 			case <-deadline:
 				cancel()
+				if exited == nil {
+					t.Fatalf("StartDaemonContext exited (%v) without emitting %q", <-errCh, wantSubstr)
+				}
 				t.Fatalf("timed out waiting for sd_notify payload containing %q", wantSubstr)
 			}
 		}

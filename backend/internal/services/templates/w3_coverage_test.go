@@ -68,6 +68,8 @@ func (r *w3RolloutStub) ResumePendingRollout(_ context.Context, groupID string) 
 	r.resumed = append(r.resumed, groupID)
 }
 
+func (*w3RolloutStub) AbandonFullRollout(context.Context, string) {}
+
 func (r *w3RolloutStub) ExecuteFullRollout(_ context.Context, _ string) (map[string]any, *common.ServiceError) {
 	r.execCalled++
 	if r.execErr != nil {

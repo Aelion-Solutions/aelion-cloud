@@ -79,8 +79,10 @@ Servers with `managementType: 'group'` (auto-scaler members) are **strictly ephe
 - Created exclusively by the scaler from the group's template; never assign standalone servers into groups (use **tags** to organize standalone servers and groups).
 - On graceful AEmon shutdown, ephemeral server directories are wiped **while the RPC session is still connected** so `STOPPED` transitions reach the panel before disconnect.
 - On node disconnect, the panel schedules deferred purge of ephemeral DB rows (cancelled if the node reconnects in time); on reconnect, orphan cleanup deletes local directories for purged DB rows.
+- For the same 90 seconds after a disconnect or a panel start (`nodes.ReconnectGrace`), the scaler counts `RUNNING` members of an offline node as capacity. It replaces them only if the node is still gone afterwards. The grace also starts when a panel takes over the scaler lease, and members on nodes whose panel doesn't answer still count while the node's `last_heartbeat` is recent.
+- With several panels, `nodes.Manager` reaches the nodes of the others through `internal/rpc/panelrelay` (Redis). `IsNodeConnected`, `GetConnection` and `RequestNodeControl` cover all panels. What they know about other panels' nodes can be a few seconds old: call `RefreshPeers` after reading servers from the database and before stopping or deleting one that looks dead.
 - `.aelion-server.json` on disk records `managementType` so AEmon recognizes ephemeral servers without panel connectivity.
-- Provisioning copies from the golden image cache (`data/cache/group-images/`) keyed by `software+version+templateId+templateChecksum`.
+- Provisioning copies from the golden image cache (`<cache>/grim/`) keyed by `software+version+templateId+templateChecksum` (plus the custom JAR URL when set). Members get a full copy, so AEmon prunes the cache by size and age (`GROUP_IMAGE_CACHE_*`) without affecting running servers.
 - Queued start failures emit `ERROR` with a reason rather than leaving instances stuck in `STARTING`.
 
 ---

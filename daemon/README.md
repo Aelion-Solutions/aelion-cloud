@@ -114,6 +114,8 @@ Or after `make build`, invoke `daemon/bin/daemonctl` directly.
 | `AELION_LOG_CONSOLE` | Mirror slog to the terminal (`1` default; set `0` to file-only) |
 | `AELION_SFTP_ENABLED` | SFTP listener (`yarn dev:daemon` defaults to `true`; production compose stays off) |
 | `AELION_SFTP_PORT` | SFTP listen port (default `2222`) |
+| `GROUP_IMAGE_CACHE_MAX_MB` | Size limit for the group server golden images in `<cache>/grim` (default `10240`; `0` disables). Least recently used images are removed first, outdated templates before current ones. |
+| `GROUP_IMAGE_CACHE_MAX_AGE_HOURS` | How long an image of an outdated template is kept after its last use (default `72`; `0` disables) |
 
 Quick register when env vars are set:
 

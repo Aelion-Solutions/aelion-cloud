@@ -333,7 +333,8 @@ func (d *Deps) handleServerFileUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Deps) handleServerFileDownload(w http.ResponseWriter, r *http.Request) {
-	server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_VIEWER)
+	// Downloading returns file contents, so require operator (see files/content).
+	server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR)
 	if !ok {
 		return
 	}
@@ -425,7 +426,8 @@ func (d *Deps) handleServerFileDownload(w http.ResponseWriter, r *http.Request) 
 }
 
 func (d *Deps) handleServerFileDownloadZip(w http.ResponseWriter, r *http.Request) {
-	server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_VIEWER)
+	// A ZIP download returns file contents, so require operator (see files/content).
+	server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR)
 	if !ok {
 		return
 	}
@@ -611,8 +613,11 @@ func (d *Deps) RegisterServerFiles(r chi.Router) {
 	})
 
 	// GET /api/servers/{id}/files/content
+	// Reading file contents needs operator access: server files (configs,
+	// plugin data) can hold secrets such as RCON or database credentials.
+	// Listing the file tree stays at viewer level.
 	r.With(d.Auth.Authenticate, d.Auth.Authorize("servers.read")).Get("/{id}/files/content", func(w http.ResponseWriter, r *http.Request) {
-		server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_VIEWER)
+		server, ok := d.loadAuthorizedServer(w, r, types.ServerAccessLevel_SERVER_ACCESS_LEVEL_OPERATOR)
 		if !ok {
 			return
 		}

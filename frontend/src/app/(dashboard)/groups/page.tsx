@@ -4,10 +4,15 @@ import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
 import type { ApiResponse, RestServerGroup, Server as CloudServer } from '@aelion/shared'
+import { ServerStatus } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
 import { useT } from '@/lib/i18n'
-import { normalizeServersFromApi, type NormalizedServer } from '@/lib/server-normalize'
+import {
+  getServerDisplayStatus,
+  normalizeServersFromApi,
+  type NormalizedServer,
+} from '@/lib/server-normalize'
 import {
   ActionButton,
   EmptyView,
@@ -31,6 +36,7 @@ import { CreateGroupDialog } from '@/components/dialogs/create-group-dialog'
 import { EditGroupDialog } from '@/components/dialogs/edit-group-dialog'
 import { DeleteGroupDialog } from '@/components/dialogs/delete-group-dialog'
 import { GroupAccessDialog } from '@/components/dialogs/group-access-dialog'
+import { GroupModulesDialog } from '@/components/dialogs/group-modules-dialog'
 import { TemplateRolloutDialog } from '@/components/dialogs/template-rollout-dialog'
 import { CapacityDrainDialog } from '@/components/dialogs/capacity-drain-dialog'
 import { RefreshButton } from '@/components/refresh-button'
@@ -51,6 +57,7 @@ import {
   isGroupAutoscaled,
   isGroupMemberDisplayUnhealthy,
   type GroupListItem,
+  type GroupLiveStats,
 } from './_components'
 
 export default function GroupsPage() {
@@ -63,6 +70,7 @@ export default function GroupsPage() {
   const [rolloutGroup, setRolloutGroup] = useState<GroupListItem | null>(null)
   const [rolloutMode, setRolloutMode] = useState<'gradual' | 'full' | null>(null)
   const [drainGroup, setDrainGroup] = useState<GroupListItem | null>(null)
+  const [modulesGroup, setModulesGroup] = useState<GroupListItem | null>(null)
   const [accessGroup, setAccessGroup] = useState<GroupListItem | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
 
@@ -110,17 +118,23 @@ export default function GroupsPage() {
   })
 
   const groupLiveStats = useMemo(() => {
-    const stats = new Map<string, { serverCount: number; unhealthyCount: number }>()
+    const stats = new Map<string, GroupLiveStats>()
     for (const server of servers ?? []) {
       if (!server.groupId) continue
       const entry = stats.get(server.groupId) ?? {
         serverCount: 0,
         unhealthyCount: 0,
+        runningCount: 0,
+        playerCount: 0,
       }
       entry.serverCount += 1
       if (isGroupMemberDisplayUnhealthy(server)) {
         entry.unhealthyCount += 1
       }
+      if (getServerDisplayStatus(server) === ServerStatus.RUNNING) {
+        entry.runningCount += 1
+      }
+      entry.playerCount += server.currentPlayers || 0
       stats.set(server.groupId, entry)
     }
     return stats
@@ -139,6 +153,11 @@ export default function GroupsPage() {
   const getUnhealthyCount = useCallback(
     (groupId: string) => groupLiveStats.get(groupId)?.unhealthyCount ?? 0,
     [groupLiveStats],
+  )
+
+  const getRunningCount = useCallback(
+    (groupId: string) => (servers ? (groupLiveStats.get(groupId)?.runningCount ?? 0) : undefined),
+    [groupLiveStats, servers],
   )
 
   const filterCounts = useMemo(() => {
@@ -520,6 +539,7 @@ export default function GroupsPage() {
               groups={filteredGroups}
               options={{
                 getServerCount,
+                getRunningCount,
                 getUnhealthyCount,
                 canUpdate,
                 canDelete,
@@ -529,6 +549,7 @@ export default function GroupsPage() {
                 isResetHealCircuitPending: resetHealCircuitMutation.isPending,
                 actions: {
                   onAccess: setAccessGroup,
+                  onModules: setModulesGroup,
                   onEdit: setEditGroup,
                   onDelete: setDeleteGroup,
                   onViewServers: (group) => router.push(`/servers?groupId=${group.id}`),
@@ -550,6 +571,7 @@ export default function GroupsPage() {
                   options={{
                     serverCount: getServerCount(group.id),
                     unhealthyCount: getUnhealthyCount(group.id),
+                    runningCount: getRunningCount(group.id),
                     canUpdate,
                     canDelete,
                     isToggleScalingPending: toggleScalingMutation.isPending,
@@ -559,6 +581,7 @@ export default function GroupsPage() {
                     isResetHealCircuitPending: resetHealCircuitMutation.isPending,
                     actions: {
                       onAccess: () => setAccessGroup(group),
+                      onModules: () => setModulesGroup(group),
                       onEdit: () => setEditGroup(group),
                       onDelete: () => setDeleteGroup(group),
                       onViewServers: () => router.push(`/servers?groupId=${group.id}`),
@@ -607,6 +630,7 @@ export default function GroupsPage() {
       <TemplateRolloutDialog
         group={rolloutGroup}
         mode={rolloutMode}
+        onlinePlayers={rolloutGroup ? (groupLiveStats.get(rolloutGroup.id)?.playerCount ?? 0) : 0}
         open={!!rolloutGroup && !!rolloutMode}
         onOpenChange={(open) => {
           if (!open) {
@@ -624,6 +648,14 @@ export default function GroupsPage() {
           }
         }}
       />
+      {modulesGroup ? (
+        <GroupModulesDialog
+          groupId={modulesGroup.id}
+          groupName={modulesGroup.name}
+          open={!!modulesGroup}
+          onOpenChange={(open) => !open && setModulesGroup(null)}
+        />
+      ) : null}
       <GroupAccessDialog
         groupId={accessGroup?.id ?? null}
         groupName={accessGroup?.name ?? ''}

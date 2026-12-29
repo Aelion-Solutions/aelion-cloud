@@ -77,10 +77,11 @@ interface CatalogPackage {
   id: string
   displayName: string
   description: string
-  role: 'required' | 'recommended' | 'planned'
+  role: 'required' | 'recommended' | 'optional' | 'planned'
   availability: 'available' | 'coming_soon'
   defaultGithubRepo: string
   softwares: string[]
+  moduleOnly?: boolean
   artifacts: Array<{ kind: string; prefix?: string }>
   scope?: PluginScope | null
   status: PluginStatus | null
@@ -98,6 +99,7 @@ type CacheConfirm =
 function roleLabel(role: CatalogPackage['role']): string {
   if (role === 'required') return 'Required'
   if (role === 'recommended') return 'Recommended'
+  if (role === 'optional') return 'Optional'
   return 'Planned'
 }
 
@@ -416,7 +418,9 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
           <div className="space-y-1">
             <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">{roleLabel(pkg.role)}</p>
             {pkg.availability === 'available' ? (
-              <Tag tone="neutral">{formatPluginScopeSummary(pkg.scope)}</Tag>
+              <Tag tone="neutral">
+                {pkg.moduleOnly ? 'Module list' : formatPluginScopeSummary(pkg.scope)}
+              </Tag>
             ) : null}
           </div>
         ),
@@ -484,15 +488,17 @@ export function PluginsTab({ enabled }: PluginsTabProps) {
               >
                 Pin
               </ActionButton>
-              <ActionButton
-                variant="outline"
-                size="sm"
-                aria-label={`Scope ${pkg.displayName}`}
-                leadingIcon={<SlidersHorizontal size={13} strokeWidth={1.5} />}
-                onClick={() => setScopeTarget(pkg)}
-              >
-                Scope
-              </ActionButton>
+              {pkg.moduleOnly ? null : (
+                <ActionButton
+                  variant="outline"
+                  size="sm"
+                  aria-label={`Scope ${pkg.displayName}`}
+                  leadingIcon={<SlidersHorizontal size={13} strokeWidth={1.5} />}
+                  onClick={() => setScopeTarget(pkg)}
+                >
+                  Scope
+                </ActionButton>
+              )}
               <ActionButton
                 variant="outline"
                 size="sm"

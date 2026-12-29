@@ -22,6 +22,7 @@ const UnknownReconnectAgeMs int64 = math.MaxInt64
 type Runtime struct {
 	NodeConnected      bool
 	RunningServerIDs   []string
+	StartingServerIDs  []string
 	HeartbeatCount     int
 	NodeReconnectAgeMs int64
 }
@@ -174,6 +175,12 @@ func ComputeWithRuntime(serverID, nodeID, desiredStatus string, rt Runtime) type
 
 // RuntimeMap mirrors NodeRuntimeMap (nodeID -> runtime context).
 type RuntimeMap map[string]Runtime
+
+// IsReportedStarting tells whether the node itself says that the server's process
+// is up but not ready yet. Older nodes never say so.
+func (m RuntimeMap) IsReportedStarting(serverID, nodeID string) bool {
+	return contains(m.RuntimeFor(nodeID).StartingServerIDs, serverID)
+}
 
 // RuntimeFor ports getServerRuntimeContext.
 func (m RuntimeMap) RuntimeFor(nodeID string) Runtime {

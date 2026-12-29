@@ -14,10 +14,14 @@ WHERE id = $1 AND is_revoked = false;
 UPDATE refresh_tokens SET is_revoked = true WHERE family_id = $1 AND is_revoked = false;
 
 -- name: RevokeRefreshTokenByToken :execrows
-UPDATE refresh_tokens SET is_revoked = true WHERE token = $1;
+-- Renewals replace the row, so end the whole family and not just this token.
+UPDATE refresh_tokens SET is_revoked = true
+WHERE family_id = (SELECT t.family_id FROM refresh_tokens t WHERE t.token = $1);
 
 -- name: RevokeSessionByIDAndUser :execrows
-UPDATE refresh_tokens SET is_revoked = true WHERE id = $1 AND user_id = $2;
+-- The listed ID is out of date once the session was renewed, hence the family.
+UPDATE refresh_tokens SET is_revoked = true
+WHERE family_id = (SELECT t.family_id FROM refresh_tokens t WHERE t.id = $1 AND t.user_id = $2);
 
 -- name: RevokeAllUserTokens :exec
 UPDATE refresh_tokens SET is_revoked = true WHERE user_id = $1 AND is_revoked = false;

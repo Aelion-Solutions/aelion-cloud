@@ -81,6 +81,7 @@ type Events struct {
 	groupPurge     OfflineEphemeralPurger
 	templateRec    NodeTemplateReconciler
 	plugins        PluginInstaller
+	mods           ModuleSyncer
 	sftpSync       SftpAccountSyncer
 	leader         *ha.Manager
 	onFleetMutated func()
@@ -234,6 +235,9 @@ func (e *Events) SetGroupHooks(scaler GroupScalerTrigger, life EphemeralPurgeLif
 func (e *Events) SetTemplateReconciler(r NodeTemplateReconciler) {
 	e.templateRec = r
 }
+
+// SetModuleSyncer wires the module list check before post-provision starts.
+func (e *Events) SetModuleSyncer(m ModuleSyncer) { e.mods = m }
 
 func (e *Events) SetPluginInstaller(p PluginInstaller) {
 	e.plugins = p
@@ -616,7 +620,10 @@ func (e *Events) enqueuePlayerCountPersist(serverID string, players int32) {
 			cancel()
 			if err != nil {
 				e.log.Error("Failed to persist player count:", "error", err)
+				continue
 			}
+			// Server lists show the stored count, so tell open dashboards about it.
+			e.publisher.PublishServerUpdated(serverID)
 		}
 	}()
 }
@@ -728,6 +735,7 @@ func (e *Events) handleProvisionComplete(ctx context.Context, nodeID, serverID, 
 	if server.AutoStart && e.nodes != nil {
 		fullSrv, loadErr := e.q.GetServerByID(ctx, serverID)
 		if loadErr == nil {
+			syncModulesBeforeStart(ctx, e.mods, e.log, serverID)
 			startRes := e.nodes.RequestNodeControl(
 				ctx,
 				nodeID,

@@ -22,6 +22,7 @@ import {
   AlertCircle,
   GitBranch,
   Package,
+  ListChecks,
   Puzzle,
   RefreshCw,
   SlidersHorizontal,
@@ -115,6 +116,17 @@ export default function PluginsPage() {
                 </DocsTableCell>
               </DocsTableRow>
               <DocsTableRow>
+                <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">Aelion Party</DocsTableCell>
+                <DocsTableCell>
+                  <Tag tone="neutral">Optional</Tag>
+                </DocsTableCell>
+                <DocsTableCell>
+                  Parties for Velocity networks: players invite friends and join games together. It is loaded by
+                  Aelion Aero, so it only runs on proxies that have it in their module list.
+                  Source: <code className="font-mono text-[var(--ae-text-primary)]">Aelion-Solutions/aelion-cloud-plugins</code>.
+                </DocsTableCell>
+              </DocsTableRow>
+              <DocsTableRow>
                 <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">Aelion NPCs</DocsTableCell>
                 <DocsTableCell>
                   <Tag tone="neutral">Planned</Tag>
@@ -125,6 +137,42 @@ export default function PluginsPage() {
               </DocsTableRow>
             </DocsTableBody>
           </DocsTable>
+        </DocsCardContent>
+      </DocsCard>
+
+      <DocsCard>
+        <DocsCardHeader>
+          <DocsCardTitle className="flex items-center gap-2">
+            <ListChecks strokeWidth={1.5} aria-hidden="true" className="h-5 w-5 text-[var(--ae-text-secondary)]" />
+            Module lists
+          </DocsCardTitle>
+          <DocsCardDescription>
+            Choose per template, group, or server what runs next to Aelion Aero
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <ul className="list-disc space-y-1.5 pl-5">
+            <li>
+              Set the list on a template under Templates → Actions → Modules. Groups follow their template and
+              store only what they add or remove.
+            </li>
+            <li>
+              Proxies and standalone servers have their own list on the Modules tab of the server. A new server
+              starts with a copy of its template&apos;s list.
+            </li>
+            <li>
+              The panel checks the list before every start and delivers what is missing. If that check fails, the
+              server still starts with the files it has.
+            </li>
+            <li>
+              A module stays on its approved version until you update it in the list. The new version applies to
+              each server at its next start.
+            </li>
+            <li>
+              Without a list, a server keeps following the scope rules under Administration → Operations →
+              Plugins.
+            </li>
+          </ul>
         </DocsCardContent>
       </DocsCard>
 

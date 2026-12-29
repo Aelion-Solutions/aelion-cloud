@@ -158,7 +158,10 @@ function getInitialGroupFormData(group: RestServerGroup | null): EditGroupFormDa
           : 'java',
     templateId: group?.templateId || '',
     scalingEnabled: group?.scaling?.enabled || false,
-    scalingActive: normalizeGroupStatus(group?.status) === 'active',
+    // A group counts as active unless it is explicitly paused. Transient states
+    // such as "error" or "scaling" still have scaling running, so editing a
+    // group in one of them must not quietly save it as paused.
+    scalingActive: normalizeGroupStatus(group?.status) !== 'paused',
     minInstances: group?.scaling?.minInstances ?? 1,
     maxInstances: group?.scaling?.maxInstances ?? 5,
     minNonEmpty: group?.scaling?.minNonEmpty ?? 0,
@@ -570,6 +573,7 @@ function EditGroupDialogContent({ group, open, onOpenChange }: EditGroupDialogPr
                     label="Max Instances"
                     type="number"
                     min={1}
+                    max={1000}
                     value={formData.maxInstances}
                     onChange={(e) =>
                       setFormData({ ...formData, maxInstances: safeParseInt(e.target.value, 1) })

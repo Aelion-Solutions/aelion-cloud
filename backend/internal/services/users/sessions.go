@@ -43,8 +43,12 @@ type SessionInfo struct {
 
 const (
 	sessionRememberKeyPrefix = "session:remember:"
-	errCodeAccountDisabled   = "ACCOUNT_DISABLED"
-	errMsgAccountDisabled    = "Account is disabled"
+	// renewalGrace covers browsers that delay timers in background tabs, so a
+	// tab renewing right before its access token expires is not too late.
+	renewalGrace = 5 * time.Minute
+
+	errCodeAccountDisabled = "ACCOUNT_DISABLED"
+	errMsgAccountDisabled  = "Account is disabled"
 )
 
 // RefreshResult mirrors RefreshAccessTokenResult.
@@ -77,7 +81,33 @@ func (s *Service) refreshTokenExpiry(ctx context.Context, rememberMe bool) time.
 		return time.Duration(days) * 24 * time.Hour
 	}
 	minutes := s.settings.GetNumber(ctx, "security.sessionTimeout", settings.DefaultSecurity.SessionTimeout)
-	return time.Duration(minutes) * time.Minute
+	// Clients renew once per access token, so a shorter window would end
+	// sessions that are in use.
+	return max(time.Duration(minutes)*time.Minute, s.accessTokenLifetime+renewalGrace)
+}
+
+// renewedExpiry returns when a session ends after a renewal. The timeout of a
+// session without rememberMe counts from its last renewal, up to
+// refreshTokenDays after the login: the remember key is written once at login
+// with that TTL. Without the key the login time is unknown, so the session
+// keeps its current end. Remembered sessions always do.
+func (s *Service) renewedExpiry(ctx context.Context, tokenRecord db.RefreshToken, now time.Time) time.Time {
+	if s.rdb == nil || tokenRecord.FamilyID == "" {
+		return tokenRecord.ExpiresAt
+	}
+	key := sessionRememberKeyPrefix + tokenRecord.FamilyID
+	if val, err := s.rdb.Get(ctx, key).Result(); err != nil || val != "0" {
+		return tokenRecord.ExpiresAt
+	}
+	remaining, err := s.rdb.PTTL(ctx, key).Result()
+	if err != nil || remaining <= 0 {
+		return tokenRecord.ExpiresAt
+	}
+	expiry := now.Add(min(s.refreshTokenExpiry(ctx, false), remaining))
+	if expiry.Before(tokenRecord.ExpiresAt) {
+		return tokenRecord.ExpiresAt
+	}
+	return expiry
 }
 
 // signAccessTokenFor builds the JWT claims like createSession does.
@@ -194,7 +224,8 @@ func (s *Service) CreateSession(ctx context.Context, userID, userAgent, ipAddres
 		s.log.Error("Create session error", "error", err)
 		return nil, common.Err("Failed to create session", "CREATE_SESSION_ERROR")
 	}
-	s.setSessionRememberMe(ctx, familyID, rememberMe, expiry.Sub(now))
+	// Kept for the longest the session can last, see renewedExpiry.
+	s.setSessionRememberMe(ctx, familyID, rememberMe, max(expiry.Sub(now), s.refreshTokenExpiry(ctx, true)))
 
 	if err := s.q.UpdateUserLastLogin(ctx, db.UpdateUserLastLoginParams{ID: user.ID, LastLogin: &now}); err != nil {
 		s.log.Error("Create session error", "error", err)
@@ -260,7 +291,9 @@ func (s *Service) RefreshAccessToken(ctx context.Context, refreshToken string) (
 	}
 
 	nextRefreshToken := generateRefreshToken()
-	rotated, err := s.rotateRefreshTokenAtomic(ctx, tokenRecord, nextRefreshToken, time.Now())
+	now := time.Now()
+	expiresAt := s.renewedExpiry(ctx, tokenRecord, now)
+	rotated, err := s.rotateRefreshTokenAtomic(ctx, tokenRecord, nextRefreshToken, expiresAt, now)
 	if err != nil {
 		s.log.Error("Refresh token error", "error", err)
 		return nil, common.Err("Failed to refresh token", "REFRESH_TOKEN_ERROR")
@@ -274,19 +307,25 @@ func (s *Service) RefreshAccessToken(ctx context.Context, refreshToken string) (
 	return &RefreshResult{
 		AccessToken:        accessToken,
 		RefreshToken:       nextRefreshToken,
-		RefreshTokenExpiry: tokenRecord.ExpiresAt,
+		RefreshTokenExpiry: expiresAt,
 		RememberMe:         s.isSessionRemembered(ctx, tokenRecord),
 	}, nil
 }
 
 // rotateRefreshTokenAtomic ports rotateRefreshTokenAtomic: claim the current
 // token; if already claimed, revoke the family and report failure.
-func (s *Service) rotateRefreshTokenAtomic(ctx context.Context, tokenRecord db.RefreshToken, nextRefreshToken string, now time.Time) (bool, error) {
+func (s *Service) rotateRefreshTokenAtomic(ctx context.Context, tokenRecord db.RefreshToken, nextRefreshToken string, expiresAt, now time.Time) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// Serialize this rotation against concurrent revoke/logout/revoke-all for the
+	// same user, so a token created mid-rotation cannot slip past a revoke that
+	// started at the same moment.
+	if _, err := tx.Exec(ctx, refreshUserLockSQL, tokenRecord.UserID); err != nil {
+		return false, err
+	}
 	qtx := s.q.WithTx(tx)
 
 	claimed, err := qtx.ClaimRefreshToken(ctx, db.ClaimRefreshTokenParams{ID: tokenRecord.ID, LastUsedAt: now})
@@ -301,7 +340,7 @@ func (s *Service) rotateRefreshTokenAtomic(ctx context.Context, tokenRecord db.R
 	}
 
 	if _, err := qtx.CreateRefreshToken(ctx, newRefreshTokenParams(
-		nextRefreshToken, tokenRecord.UserID, tokenRecord.FamilyID, tokenRecord.ExpiresAt,
+		nextRefreshToken, tokenRecord.UserID, tokenRecord.FamilyID, expiresAt,
 		tokenRecord.IpAddress, tokenRecord.UserAgent, tokenRecord.DeviceName, now,
 	)); err != nil {
 		return false, err
@@ -331,16 +370,82 @@ func (s *Service) Sessions(ctx context.Context, userID string) ([]SessionInfo, *
 }
 
 // RevokeToken ports revokeToken (by raw token string).
-func (s *Service) RevokeToken(ctx context.Context, token string) *common.ServiceError {
-	count, err := s.q.RevokeRefreshTokenByToken(ctx, hashRefreshToken(token))
+// refreshUserLockSQL takes a transaction-scoped Postgres advisory lock keyed on
+// the user id, so refresh-token rotation and revocation for one user are
+// serialized (see rotateRefreshTokenAtomic, RevokeToken, RevokeAllSessions).
+const refreshUserLockSQL = "SELECT pg_advisory_xact_lock(hashtext($1))"
+
+// withUserRefreshLock runs fn inside a transaction that holds the per-user
+// refresh lock. With no pool (tests) fn runs directly without a lock.
+func (s *Service) withUserRefreshLock(ctx context.Context, userID string, fn func(q *db.Queries) error) error {
+	if s.pool == nil {
+		return fn(s.q)
+	}
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, refreshUserLockSQL, userID); err != nil {
+		return err
+	}
+	if err := fn(s.q.WithTx(tx)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Service) RevokeToken(ctx context.Context, token string) *common.ServiceError {
+	hashed := hashRefreshToken(token)
+	if s.pool == nil {
+		count, err := s.q.RevokeRefreshTokenByToken(ctx, hashed)
+		if err != nil {
+			s.log.Error("Revoke token error", "error", err)
+			return common.Err("Failed to revoke token", "REVOKE_TOKEN_ERROR")
+		}
+		if count == 0 {
+			return common.Err("Token not found", "TOKEN_NOT_FOUND")
+		}
+		return nil
+	}
+
+	// Look the token up for its family and user, then revoke the whole family
+	// under the per-user lock so a concurrent rotation can't outrun the revoke.
+	record, err := s.q.GetRefreshTokenByToken(ctx, hashed)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return common.Err("Token not found", "TOKEN_NOT_FOUND")
+		}
 		s.log.Error("Revoke token error", "error", err)
 		return common.Err("Failed to revoke token", "REVOKE_TOKEN_ERROR")
 	}
-	if count == 0 {
-		return common.Err("Token not found", "TOKEN_NOT_FOUND")
+	if err := s.withUserRefreshLock(ctx, record.UserID, func(q *db.Queries) error {
+		_, e := q.RevokeTokenFamily(ctx, record.FamilyID)
+		return e
+	}); err != nil {
+		s.log.Error("Revoke token error", "error", err)
+		return common.Err("Failed to revoke token", "REVOKE_TOKEN_ERROR")
 	}
 	return nil
+}
+
+// RefreshTokenOwner returns the user id and username that own a raw refresh
+// token, so an action can be attributed (e.g. a logout audit entry) when the
+// access token has already expired. Returns empty strings when the token is
+// unknown.
+func (s *Service) RefreshTokenOwner(ctx context.Context, token string) (userID, username string) {
+	if token == "" {
+		return "", ""
+	}
+	record, err := s.q.GetRefreshTokenByToken(ctx, hashRefreshToken(token))
+	if err != nil {
+		return "", ""
+	}
+	userID = record.UserID
+	if user, err := s.q.GetUserByID(ctx, record.UserID); err == nil {
+		username = user.Username
+	}
+	return userID, username
 }
 
 // RevokeSession ports revokeSession (by session id, scoped to the user).
@@ -377,7 +482,9 @@ func (s *Service) RevokeTokenForUser(ctx context.Context, userID, token string) 
 
 // RevokeAllSessions ports revokeAllSessions.
 func (s *Service) RevokeAllSessions(ctx context.Context, userID string) *common.ServiceError {
-	if err := s.q.RevokeAllUserTokens(ctx, userID); err != nil {
+	if err := s.withUserRefreshLock(ctx, userID, func(q *db.Queries) error {
+		return q.RevokeAllUserTokens(ctx, userID)
+	}); err != nil {
 		s.log.Error("Revoke all sessions error", "error", err)
 		return common.Err("Failed to revoke all sessions", "REVOKE_ALL_SESSIONS_ERROR")
 	}
@@ -388,11 +495,28 @@ func (s *Service) RevokeAllSessions(ctx context.Context, userID string) *common.
 // InvalidateUserAuth revokes all refresh tokens and immediately invalidates
 // all existing JWT access tokens for userID (called on account disable,
 // deletion, password change/reset, role/permission change, and 2FA disable).
+//
+// Like RevokeAllSessions it takes the per-user refresh lock, so a token
+// rotation racing this call cannot leave behind a live refresh token: the
+// rotation and the revoke are serialized on the same per-user key. Its callers
+// (password change/reset, role/permission change, 2FA disable, account
+// disable/delete, and refresh rejection for a missing/inactive account) do not
+// hold that lock or an open transaction at the call site, so taking it here
+// cannot deadlock. It also bumps the Redis revocation version via
+// RevokeUserAuth, which invalidates existing access tokens at once.
+//
+// This serializes against rotation only, not login: CreateSession does not take
+// the lock, so on a flow where the account stays usable (password or role
+// change) a login completing at the same instant can still insert a fresh
+// token. Revocation is also best-effort - a failure is logged, not returned, so
+// the caller still reports success. Both are tracked as separate follow-ups.
 func (s *Service) InvalidateUserAuth(ctx context.Context, userID string) {
 	if userID == "" {
 		return
 	}
-	if err := s.q.RevokeAllUserTokens(ctx, userID); err != nil {
+	if err := s.withUserRefreshLock(ctx, userID, func(q *db.Queries) error {
+		return q.RevokeAllUserTokens(ctx, userID)
+	}); err != nil {
 		safeUserID := strings.ReplaceAll(strings.ReplaceAll(userID, "\r", ""), "\n", "")
 		s.log.Error("Failed to revoke user refresh tokens", "userId", safeUserID, "error", err)
 	}

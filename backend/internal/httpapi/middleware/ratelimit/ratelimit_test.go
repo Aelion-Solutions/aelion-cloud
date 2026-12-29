@@ -362,6 +362,42 @@ func TestLimiterHandlerAndPresets(t *testing.T) {
 		assert.Equal(t, "99", recAPI.Header().Get("X-RateLimit-Remaining"))
 	})
 
+	t.Run("Refresh and Auth presets are not used up by API traffic from the same IP", func(t *testing.T) {
+		ip := testIP("198", "51", "100", "90")
+		send := func(h http.Handler, path string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(http.MethodPost, path, nil)
+			req.RemoteAddr = ip + ":61000"
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			return rec
+		}
+		// Same nesting as the router: API() wraps the auth routes.
+		apiH := limiter.API()(okNext)
+		refreshH := limiter.API()(limiter.Refresh()(okNext))
+		authH := limiter.API()(limiter.Auth()(okNext))
+
+		for range 40 {
+			require.Equal(t, http.StatusOK, send(apiH, "/api/servers").Code)
+		}
+
+		for range 10 {
+			require.Equal(t, http.StatusOK, send(refreshH, "/api/auth/refresh").Code)
+		}
+		assert.Equal(t, http.StatusTooManyRequests, send(refreshH, "/api/auth/refresh").Code)
+
+		for range 30 {
+			require.Equal(t, http.StatusOK, send(authH, "/api/auth/login").Code)
+		}
+		blocked := send(authH, "/api/auth/login")
+		assert.Equal(t, http.StatusTooManyRequests, blocked.Code)
+		// The login window is its own 15 minutes, not the shorter API window.
+		assert.Greater(t, mr.TTL(Key("auth:ip:"+ip)), 14*time.Minute)
+
+		mr.FastForward(61 * time.Second)
+		assert.Equal(t, http.StatusOK, send(refreshH, "/api/auth/refresh").Code)
+		assert.Equal(t, http.StatusTooManyRequests, send(authH, "/api/auth/login").Code)
+	})
+
 	t.Run("fail-closed returns 503 when Redis backend is unavailable", func(t *testing.T) {
 		mr.Close()
 		h := limiter.Handler(Config{WindowMS: 60_000, MaxRequests: 10, Message: "Backend down"})(okNext)

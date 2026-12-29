@@ -39,6 +39,7 @@ const (
 	defaultMaxStreamsPerUser    = 16
 	defaultMaxStreamsGlobal     = 1024
 	maxConsoleCommandBytes      = 4096
+	maxConsolesPerStream        = 32
 )
 
 // Service implements cloudv2connect.PanelServiceHandler (ports
@@ -534,29 +535,67 @@ func toConsoleLine(message console.Message) *types.ConsoleLine {
 	}
 }
 
+// consoleServerIDs merges server_id and server_ids without duplicates.
+func consoleServerIDs(req *types.ConsoleOpenRequest) []string {
+	ids := make([]string, 0, len(req.GetServerIds())+1)
+	seen := make(map[string]struct{}, len(req.GetServerIds())+1)
+	for _, id := range append([]string{req.GetServerId()}, req.GetServerIds()...) {
+		if _, dup := seen[id]; dup || (id == "" && len(req.GetServerIds()) > 0) {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func consoleErrorEvent(serverID, message string) *types.ConsoleEvent {
+	return &types.ConsoleEvent{
+		ServerId: serverID,
+		Event: &types.ConsoleEvent_Error{Error: &types.Error{
+			Code:    "FORBIDDEN",
+			Message: message,
+			Details: map[string]string{},
+		}},
+	}
+}
+
 // OpenConsole ports panelServiceHandlers.openConsole: auth + operator ACL,
-// then DB history followed by live console-bus events.
+// then DB history followed by live console-bus events. One stream can carry
+// several consoles; access is checked per server, so a denied server only
+// yields an error event while the others keep streaming.
 func (s *Service) OpenConsole(ctx context.Context, req *connect.Request[types.ConsoleOpenRequest], stream *connect.ServerStream[types.ConsoleEvent]) error {
 	user, err := UserFromContext(ctx)
 	if err != nil {
 		return err
 	}
-	serverID := req.Msg.GetServerId()
-
-	access, err := s.getConsoleAccessContext(ctx, user, serverID, req.Header(), true)
-	if err != nil {
-		return err
+	requested := consoleServerIDs(req.Msg)
+	if len(requested) > maxConsolesPerStream {
+		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("at most %d consoles per stream", maxConsolesPerStream))
 	}
-	if !access.allowed {
-		errMsg := access.error
-		if errMsg == "" {
-			errMsg = "Console access denied"
+
+	// open holds the servers whose console the caller may currently read.
+	open := make(map[string]struct{}, len(requested))
+	serverIDs := make([]string, 0, len(requested))
+	for _, serverID := range requested {
+		access, err := s.getConsoleAccessContext(ctx, user, serverID, req.Header(), true)
+		if err != nil {
+			return err
 		}
-		_ = stream.Send(&types.ConsoleEvent{Event: &types.ConsoleEvent_Error{Error: &types.Error{
-			Code:    "FORBIDDEN",
-			Message: errMsg,
-			Details: map[string]string{},
-		}}})
+		if !access.allowed {
+			errMsg := access.error
+			if errMsg == "" {
+				errMsg = "Console access denied"
+			}
+			if err := stream.Send(consoleErrorEvent(serverID, errMsg)); err != nil {
+				return nil
+			}
+			continue
+		}
+		open[serverID] = struct{}{}
+		serverIDs = append(serverIDs, serverID)
+	}
+	if len(serverIDs) == 0 {
 		return nil
 	}
 
@@ -566,20 +605,24 @@ func (s *Service) OpenConsole(ctx context.Context, req *connect.Request[types.Co
 	}
 	defer releaseSlot()
 
-	ch, unsubscribe := s.bus.SubscribeConsole(serverID)
+	ch, unsubscribe := s.bus.SubscribeConsole(serverIDs...)
 	defer unsubscribe()
 
-	latest, err := s.console.GetLatestMessages(ctx, serverID, 100)
-	if err != nil {
-		return connect.NewError(connect.CodeInternal, err)
-	}
-
-	lines := make([]*types.ConsoleLine, 0, len(latest.Messages))
-	for _, m := range latest.Messages {
-		lines = append(lines, toConsoleLine(m))
-	}
-	if err := stream.Send(&types.ConsoleEvent{Event: &types.ConsoleEvent_History{History: &types.ConsoleHistory{Lines: lines}}}); err != nil {
-		return nil
+	for _, serverID := range serverIDs {
+		latest, err := s.console.GetLatestMessages(ctx, serverID, 100)
+		if err != nil {
+			return connect.NewError(connect.CodeInternal, err)
+		}
+		lines := make([]*types.ConsoleLine, 0, len(latest.Messages))
+		for _, m := range latest.Messages {
+			lines = append(lines, toConsoleLine(m))
+		}
+		if err := stream.Send(&types.ConsoleEvent{
+			ServerId: serverID,
+			Event:    &types.ConsoleEvent_History{History: &types.ConsoleHistory{Lines: lines}},
+		}); err != nil {
+			return nil
+		}
 	}
 
 	reauthTicker := time.NewTicker(s.streamReauthInterval())
@@ -593,20 +636,36 @@ func (s *Service) OpenConsole(ctx context.Context, req *connect.Request[types.Co
 			if err := s.verifyStreamAuth(ctx, user); err != nil {
 				return err
 			}
-			freshAccess, err := s.getConsoleAccessContext(ctx, user, serverID, req.Header(), true)
-			if err != nil {
-				return err
-			}
-			if !freshAccess.allowed {
+			for _, serverID := range serverIDs {
+				if _, ok := open[serverID]; !ok {
+					continue
+				}
+				freshAccess, err := s.getConsoleAccessContext(ctx, user, serverID, req.Header(), true)
+				if err != nil {
+					return err
+				}
+				if freshAccess.allowed {
+					continue
+				}
 				errMsg := freshAccess.error
 				if errMsg == "" {
 					errMsg = "Console access revoked"
 				}
-				return connect.NewError(connect.CodePermissionDenied, errors.New(errMsg))
+				delete(open, serverID)
+				if len(open) == 0 {
+					return connect.NewError(connect.CodePermissionDenied, errors.New(errMsg))
+				}
+				if err := stream.Send(consoleErrorEvent(serverID, errMsg)); err != nil {
+					return nil
+				}
 			}
 		case event, ok := <-ch:
 			if !ok {
 				return nil
+			}
+			// Every bus event is a console line, which names its server.
+			if _, ok := open[event.GetLine().GetServerId()]; !ok {
+				continue
 			}
 			if err := stream.Send(event); err != nil {
 				return nil

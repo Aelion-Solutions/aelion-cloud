@@ -205,14 +205,16 @@ func anyTagMatches(candidates, targetTags []string) bool {
 	return false
 }
 
+func packageScopeKey(id PackageID) string { return "plugins." + string(id) + ".scope" }
+
 // GetPackageScope resolves the effective scope for a built-in package, reading
 // an optional override from system setting "plugins.<id>.scope".
 func (s *Service) GetPackageScope(ctx context.Context, id PackageID) PluginScope {
 	def := DefaultPackageScope(id)
-	if s.settings == nil {
+	if pkg := GetPackage(string(id)); s.settings == nil || (pkg != nil && pkg.ModuleOnly) {
 		return def
 	}
-	raw := s.settings.Get(ctx, "plugins."+string(id)+".scope")
+	raw := s.settings.Get(ctx, packageScopeKey(id))
 	if raw == nil {
 		return def
 	}
@@ -239,35 +241,48 @@ func (s *Service) GetPackageScope(ctx context.Context, id PackageID) PluginScope
 	return NormalizePluginScope(parsed)
 }
 
+// resolveScopeTarget is loadScopeTarget for callers that can live with a part of it.
 func (s *Service) resolveScopeTarget(ctx context.Context, serverID string) (ScopeTarget, bool) {
+	target, found, _ := s.loadScopeTarget(ctx, serverID)
+	return target, found
+}
+
+func (s *Service) loadScopeTarget(ctx context.Context, serverID string) (target ScopeTarget, found bool, err error) {
 	if s.q == nil {
-		return ScopeTarget{ServerID: serverID}, false
+		return ScopeTarget{ServerID: serverID}, false, errors.New("database unavailable")
 	}
 	server, err := s.q.GetServerByID(ctx, serverID)
 	if err != nil {
-		return ScopeTarget{ServerID: serverID}, false
+		return ScopeTarget{ServerID: serverID}, false, fmt.Errorf("load server: %w", err)
 	}
-	target := ScopeTarget{ServerID: server.ID}
+	target = ScopeTarget{ServerID: server.ID}
 	tags := make([]string, 0)
+	var errs []error
 	if srvTags, err := s.q.ListTagsForServer(ctx, server.ID); err == nil {
 		for _, t := range srvTags {
 			tags = append(tags, t.ID, t.Name)
 		}
+	} else {
+		errs = append(errs, fmt.Errorf("load server tags: %w", err))
 	}
 	if server.GroupID != nil && strings.TrimSpace(*server.GroupID) != "" {
 		gid := strings.TrimSpace(*server.GroupID)
 		target.GroupID = gid
 		if grp, err := s.q.GetServerGroupByID(ctx, gid); err == nil {
 			target.GroupType = string(grp.Type)
+		} else {
+			errs = append(errs, fmt.Errorf("load group: %w", err))
 		}
 		if grpTags, err := s.q.ListTagsForGroup(ctx, gid); err == nil {
 			for _, t := range grpTags {
 				tags = append(tags, t.ID, t.Name)
 			}
+		} else {
+			errs = append(errs, fmt.Errorf("load group tags: %w", err))
 		}
 	}
 	target.Tags = cleanScopeSlice(tags, false)
-	return target, true
+	return target, true, errors.Join(errs...)
 }
 
 // SyncCustomSourceToGroup installs a custom plugin source onto every compatible
@@ -309,6 +324,10 @@ func (s *Service) SyncCustomSourceToGroup(ctx context.Context, sourceID, groupID
 			Version:  version,
 		}
 		switch {
+		case svcErr == errManagedByList:
+			// The new version arrives with the module list at the next start.
+			row.Skipped = true
+			res.Skipped++
 		case svcErr != nil:
 			row.Error = svcErr.Message
 			row.Code = svcErr.Code

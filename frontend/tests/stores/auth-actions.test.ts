@@ -71,18 +71,39 @@ describe('auth store actions and selectors', () => {
     expect(useAuthStore.getState()._refreshTimerId).toBeNull()
   })
 
-  it('refreshes tokens, joins in-flight refresh, handles expired refresh tokens and failures', async () => {
-    vi.spyOn(console, 'log').mockImplementation(() => {})
+  it('renews a session whose stored end is out of date and takes over the new end', async () => {
     vi.spyOn(axios, 'get').mockResolvedValue({ data: { data: { csrfToken: 'csrf-ref' } } })
-
-    // Expired refresh token logs out immediately
+    const refreshExpiresAt = new Date(Date.now() + 20 * 60_000).toISOString()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ data: { accessToken: 'renewed', refreshExpiresAt } }), { status: 200 }),
+    )
+    // Another tab renewed the session, so this tab still holds the old end
     useAuthStore.setState({
       user: testUser,
       accessToken: 'old',
       refreshTokenExpiresAt: Date.now() - 10_000,
       isAuthenticated: true,
     })
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }))
+
+    expect(await useAuthStore.getState().refreshAccessToken()).toBe(true)
+    expect(useAuthStore.getState().isAuthenticated).toBe(true)
+    expect(useAuthStore.getState().refreshTokenExpiresAt).toBe(Date.parse(refreshExpiresAt))
+  })
+
+  it('refreshes tokens, joins in-flight refresh, handles expired refresh tokens and failures', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(axios, 'get').mockResolvedValue({ data: { data: { csrfToken: 'csrf-ref' } } })
+
+    // Refresh token that the panel rejects logs out
+    useAuthStore.setState({
+      user: testUser,
+      accessToken: 'old',
+      refreshTokenExpiresAt: Date.now() - 10_000,
+      isAuthenticated: true,
+    })
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('{}', { status: 200 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 401 }))
     expect(await useAuthStore.getState().refreshAccessToken()).toBe(false)
     await vi.waitFor(() => {
       expect(useAuthStore.getState().isAuthenticated).toBe(false)

@@ -310,7 +310,7 @@ describe('lib/api', () => {
     expect(logoutSpy).toHaveBeenCalledTimes(1)
     expect(window.location.href).toBe('/login?redirect=%2Fservers&reason=session_expired')
 
-    // Failed refresh request rejects queued calls and expires session
+    // A failed refresh rejects the calls, but only a rejected one ends the session
     logoutSpy.mockClear()
     useAuthStore.setState({
       isAuthenticated: true,
@@ -320,10 +320,117 @@ describe('lib/api', () => {
     vi.spyOn(axios, 'get').mockResolvedValue({
       data: { data: { csrfToken: 'csrf-1' } },
     })
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('refresh failed'))
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('refresh failed'))
 
+    // The refresh got no answer, which says nothing about the session
     await expect(api.get('/api/servers')).rejects.toThrow('Unauthorized')
-    expect(logoutSpy).toHaveBeenCalledTimes(1)
+    expect(logoutSpy).not.toHaveBeenCalled()
+
+    fetchSpy.mockResolvedValue(new Response(null, { status: 401 }))
+    window.location.href = 'http://localhost/servers'
+    await expect(api.get('/api/servers')).rejects.toThrow('Unauthorized')
+    expect(logoutSpy).toHaveBeenCalled()
+    expect(window.location.href).toBe('/login?redirect=%2Fservers&reason=session_expired')
+  })
+
+  describe('while the refresh is rate limited', () => {
+    const logoutSpy = vi.fn().mockResolvedValue(undefined)
+
+    beforeEach(() => {
+      vi.spyOn(Math, 'random').mockReturnValue(0)
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        writable: true,
+        value: { pathname: '/servers', href: 'http://localhost/servers' },
+      })
+      useAuthStore.setState({
+        accessToken: 'expired-tok',
+        refreshTokenExpiresAt: Date.now() + 60 * 60_000,
+        isAuthenticated: true,
+      })
+      vi.spyOn(axios, 'get').mockResolvedValue({ data: { data: { csrfToken: 'csrf-1' } } })
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+      useAuthStore.setState(useAuthStore.getInitialState(), true)
+    })
+
+    function acceptOnlyFreshToken() {
+      const accepted: Array<string | undefined> = []
+      api.defaults.adapter = async (cfg) => {
+        if (cfg.headers.Authorization === 'Bearer fresh-tok') {
+          accepted.push(cfg.url)
+          return makeAxiosResponse({ success: true, data: {} }, cfg)
+        }
+        throw new AxiosError(
+          'Unauthorized', 'ERR_BAD_REQUEST', cfg, undefined,
+          makeAxiosResponse({ success: false }, cfg, 401),
+        )
+      }
+      return accepted
+    }
+
+    it('keeps the user logged in when the refresh is given up', async () => {
+      useAuthStore.setState({ logout: logoutSpy })
+      acceptOnlyFreshToken()
+      vi.useFakeTimers()
+      vi.spyOn(globalThis, 'fetch').mockImplementation(
+        async () => new Response(null, { status: 429, headers: { 'Retry-After': '10' } }),
+      )
+
+      const results = Promise.allSettled([api.get('/api/servers'), api.get('/api/nodes')])
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect((await results).map((r) => r.status)).toEqual(['rejected', 'rejected'])
+      expect(logoutSpy).not.toHaveBeenCalled()
+      expect(useAuthStore.getState().isAuthenticated).toBe(true)
+      expect(window.location.href).toBe('http://localhost/servers')
+    })
+
+    it('keeps the user logged in when validation shares the given-up refresh', async () => {
+      useAuthStore.setState({ logout: logoutSpy, accessTokenExpiresAt: Date.now() - 1_000 })
+      acceptOnlyFreshToken()
+      vi.useFakeTimers()
+      let refreshCalls = 0
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+        if (String(url).includes('/api/auth/me')) return new Response(null, { status: 401 })
+        refreshCalls += 1
+        return new Response(null, { status: 429, headers: { 'Retry-After': '10' } })
+      })
+
+      const results = Promise.allSettled([
+        useAuthStore.getState().validateSession(),
+        api.get('/api/servers'),
+      ])
+      await vi.advanceTimersByTimeAsync(60_000)
+      await results
+
+      expect(refreshCalls).toBe(3)
+      expect(logoutSpy).not.toHaveBeenCalled()
+      expect(useAuthStore.getState().isAuthenticated).toBe(true)
+    })
+
+    it('replays reads after the wait but not writes', async () => {
+      const accepted = acceptOnlyFreshToken()
+      vi.useFakeTimers()
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '30' } }))
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ data: { accessToken: 'fresh-tok' } }), { status: 200 }),
+        )
+
+      const results = Promise.allSettled([
+        api.get('/api/servers'),
+        api.post('/api/servers/s1/restart', {}),
+      ])
+      await vi.advanceTimersByTimeAsync(30_000)
+
+      expect((await results).map((r) => r.status)).toEqual(['fulfilled', 'rejected'])
+      expect(accepted).toEqual(['/api/servers'])
+      expect(toastMocks.error).toHaveBeenCalledWith('Your change was not applied. Please try again.')
+      expect(useAuthStore.getState().isAuthenticated).toBe(true)
+    })
   })
 
   it('extracts friendly API error messages across Axios and non-Axios errors', () => {

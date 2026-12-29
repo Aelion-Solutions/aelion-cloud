@@ -114,9 +114,13 @@ type DesiredSync struct {
 	q     *db.Queries
 	nodes *nodes.Manager
 	aero  AeroInjector
+	mods  ModuleSyncer
 	pub   events.Publisher
 	log   *slog.Logger
 }
+
+// SetModuleSyncer wires the module list check before reconnect starts.
+func (d *DesiredSync) SetModuleSyncer(m ModuleSyncer) { d.mods = m }
 
 func NewDesiredSync(q *db.Queries, nodeManager *nodes.Manager, aeroSvc AeroInjector, pub events.Publisher) *DesiredSync {
 	if aeroSvc == nil {
@@ -156,8 +160,24 @@ func recordOrphanedDaemonServers(dbServerIDs map[string]bool, daemonRunningServe
 	}
 }
 
-// reconcileObservedRuntime ports reconcileObservedRuntime.
-func (d *DesiredSync) reconcileObservedRuntime(ctx context.Context, dbServers []DesiredSyncServer, daemonRunningServers []string) {
+// startingOnNode returns the servers the node reported as not ready yet.
+func (d *DesiredSync) startingOnNode(nodeID string) map[string]bool {
+	starting := map[string]bool{}
+	if d.nodes == nil {
+		return starting
+	}
+	if hb := d.nodes.LastHeartbeat(nodeID); hb != nil {
+		for _, id := range hb.StartingServers {
+			starting[id] = true
+		}
+	}
+	return starting
+}
+
+// reconcileObservedRuntime brings stored statuses in line with the processes
+// the node reports. A process that is still booting stays STARTING: marking it
+// RUNNING would hide a server that never becomes ready.
+func (d *DesiredSync) reconcileObservedRuntime(ctx context.Context, dbServers []DesiredSyncServer, daemonRunningServers []string, starting map[string]bool) {
 	daemonSet := map[string]bool{}
 	for _, id := range daemonRunningServers {
 		daemonSet[id] = true
@@ -165,6 +185,16 @@ func (d *DesiredSync) reconcileObservedRuntime(ctx context.Context, dbServers []
 
 	for _, server := range dbServers {
 		if daemonSet[server.ID] {
+			if starting[server.ID] {
+				switch server.Status {
+				case db.ServerStatusSTARTING, db.ServerStatusRESTARTING, db.ServerStatusRUNNING:
+					// RUNNING may come from a ready event newer than the heartbeat.
+				default:
+					d.updateStatusOnly(ctx, server.ID, db.ServerStatusSTARTING)
+					d.publishStatus(server.ID, types.ServerStatus_SERVER_STATUS_STARTING)
+				}
+				continue
+			}
 			if server.Status != db.ServerStatusRUNNING {
 				d.updateStatusOnly(ctx, server.ID, db.ServerStatusRUNNING)
 				d.publishStatus(server.ID, types.ServerStatus_SERVER_STATUS_RUNNING)
@@ -257,6 +287,8 @@ func (d *DesiredSync) ensureDesiredServersRunning(nodeID string, dbServers []Des
 			sem <- struct{}{}
 			go func(server DesiredSyncServer) {
 				defer func() { <-sem }()
+				// Has its own time limit, so the start below keeps its full 20 seconds.
+				syncModulesBeforeStart(context.Background(), d.mods, d.log, server.ID)
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
 				if err := d.aero.EnsureRuntimeConfig(ctx, server.ID); err != nil {
@@ -328,7 +360,7 @@ func (d *DesiredSync) SyncDesiredState(ctx context.Context, nodeID string, dbSer
 		dbServerIDs[s.ID] = true
 	}
 	recordOrphanedDaemonServers(dbServerIDs, daemonRunningServers, &result)
-	d.reconcileObservedRuntime(ctx, dbServers, daemonRunningServers)
+	d.reconcileObservedRuntime(ctx, dbServers, daemonRunningServers, d.startingOnNode(nodeID))
 	d.ensureDesiredServersRunning(nodeID, dbServers, daemonRunningServers, &result)
 
 	if len(result.Issues) > 0 {

@@ -23,6 +23,7 @@ import { formatError } from '@/lib/format-error'
 import { formatMemoryMiB, formatMemoryRatio } from '@/lib/format-memory'
 import { useT, type MessageKey, type TranslateFn } from '@/lib/i18n'
 import { getIdempotencyKey } from '@/lib/idempotency'
+import { mergeConsoleHistory } from '@/lib/multi-console'
 import { resolveDynamicRouteParam } from '@/lib/route-param'
 import {
   useConsoleStream,
@@ -84,11 +85,13 @@ import {
   OctagonX,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { copyText } from '@/lib/clipboard'
 import Link from 'next/link'
 import ServerDetailLoading from './loading'
 import { ServerContextRail, type ServerContextRailProxyInfo } from './_components/server-context-rail'
 import { SnapshotsTab } from './_components/snapshots-tab'
 import { MetricsTab } from './_components/metrics-tab'
+import { ModulesTab } from './_components/modules-tab'
 import { ActivityTab } from './_components/activity-tab'
 import { AccessTab } from './_components/access-tab'
 import { ConsoleTab } from './_components/console-tab'
@@ -127,11 +130,10 @@ function InlineCopyButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false)
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(value)
+    if (await copyText(value)) {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1500)
-    } catch {
+    } else {
       toast.error('Failed to copy to clipboard')
     }
   }
@@ -307,6 +309,7 @@ const SERVER_DETAIL_TABS = [
   'files',
   'config',
   'metrics',
+  'modules',
   'proxy',
   'backups',
   'activity',
@@ -321,6 +324,7 @@ const TAB_LABEL_KEYS: Record<ServerDetailTabId, MessageKey> = {
   files: 'serverDetail.tab.files',
   config: 'serverDetail.tab.config',
   metrics: 'serverDetail.tab.metrics',
+  modules: 'serverDetail.tab.modules',
   proxy: 'serverDetail.tab.proxy',
   backups: 'serverDetail.tab.backups',
   activity: 'serverDetail.tab.activity',
@@ -421,6 +425,10 @@ function ServerDetailContent() {
     setLiveStats((prev) => preferNewerLiveStats(prev, point))
   }, [server?.liveStats, serverId])
 
+  useEffect(() => {
+    setConsoleMessages([])
+  }, [serverId])
+
   const consoleStream = useConsoleStream(
     serverId,
     {
@@ -434,7 +442,10 @@ function ServerDetailContent() {
       },
       onHistory: (messages) => {
         setConsoleError(null)
-        setConsoleMessages(messages.slice(-500))
+        setConsoleMessages((prev) => {
+          const { kept, added } = mergeConsoleHistory(prev, messages)
+          return [...kept, ...added].slice(-500)
+        })
       },
       onError: (streamErr) => {
         const detail =
@@ -1089,6 +1100,12 @@ function ServerDetailContent() {
                 liveStats ?? (server.liveStats ? liveStatsToPoint(server.liveStats) : null)
               }
             />
+          </div>
+        )}
+
+        {activeTab === 'modules' && (
+          <div role="tabpanel">
+            <ModulesTab serverId={serverId} />
           </div>
         )}
 

@@ -52,9 +52,9 @@ func (q *Queries) UpsertRoleFromBackup(ctx context.Context, arg UpsertRoleFromBa
 const upsertServerGroupFromBackup = `-- name: UpsertServerGroupFromBackup :exec
 INSERT INTO server_groups (
   id, name, description, type, template_id, scaling, server_config,
-  node_selector, player_distribution, status
+  node_selector, player_distribution, status, module_overrides
 ) VALUES (
-  $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+  $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
 )
 ON CONFLICT (id) DO UPDATE SET
   name                 = EXCLUDED.name,
@@ -65,7 +65,8 @@ ON CONFLICT (id) DO UPDATE SET
   server_config        = EXCLUDED.server_config,
   node_selector        = EXCLUDED.node_selector,
   player_distribution  = EXCLUDED.player_distribution,
-  status               = EXCLUDED.status
+  status               = EXCLUDED.status,
+  module_overrides     = COALESCE(EXCLUDED.module_overrides, server_groups.module_overrides)
 `
 
 type UpsertServerGroupFromBackupParams struct {
@@ -79,6 +80,7 @@ type UpsertServerGroupFromBackupParams struct {
 	NodeSelector       []byte
 	PlayerDistribution PlayerDistributionStrategy
 	Status             GroupStatus
+	ModuleOverrides    []byte
 }
 
 func (q *Queries) UpsertServerGroupFromBackup(ctx context.Context, arg UpsertServerGroupFromBackupParams) error {
@@ -93,6 +95,7 @@ func (q *Queries) UpsertServerGroupFromBackup(ctx context.Context, arg UpsertSer
 		arg.NodeSelector,
 		arg.PlayerDistribution,
 		arg.Status,
+		arg.ModuleOverrides,
 	)
 	return err
 }
@@ -100,9 +103,9 @@ func (q *Queries) UpsertServerGroupFromBackup(ctx context.Context, arg UpsertSer
 const upsertTemplateFromBackup = `-- name: UpsertTemplateFromBackup :exec
 INSERT INTO templates (
   id, name, description, server_software, minecraft_version, category,
-  default_config, default_ram, default_disk, default_cores
+  default_config, default_ram, default_disk, default_cores, modules
 ) VALUES (
-  $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+  $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
 )
 ON CONFLICT (id) DO UPDATE SET
   name              = EXCLUDED.name,
@@ -113,7 +116,8 @@ ON CONFLICT (id) DO UPDATE SET
   default_config    = EXCLUDED.default_config,
   default_ram       = EXCLUDED.default_ram,
   default_disk      = EXCLUDED.default_disk,
-  default_cores     = EXCLUDED.default_cores
+  default_cores     = EXCLUDED.default_cores,
+  modules           = COALESCE(EXCLUDED.modules, templates.modules)
 `
 
 type UpsertTemplateFromBackupParams struct {
@@ -127,6 +131,7 @@ type UpsertTemplateFromBackupParams struct {
 	DefaultRam       int32
 	DefaultDisk      int64
 	DefaultCores     float64
+	Modules          []byte
 }
 
 func (q *Queries) UpsertTemplateFromBackup(ctx context.Context, arg UpsertTemplateFromBackupParams) error {
@@ -141,6 +146,7 @@ func (q *Queries) UpsertTemplateFromBackup(ctx context.Context, arg UpsertTempla
 		arg.DefaultRam,
 		arg.DefaultDisk,
 		arg.DefaultCores,
+		arg.Modules,
 	)
 	return err
 }

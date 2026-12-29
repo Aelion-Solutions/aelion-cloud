@@ -67,6 +67,12 @@ type BackupsConfig struct {
 	Compress   bool
 }
 
+// ImageCacheConfig bounds the golden image cache for group servers. Zero disables a limit.
+type ImageCacheConfig struct {
+	MaxSizeMB   int
+	MaxAgeHours int
+}
+
 type AppConfig struct {
 	Node      NodeConfig
 	API       APIConfig
@@ -77,7 +83,9 @@ type AppConfig struct {
 	Console   ConsoleConfig
 	Servers   ServersConfig
 	Backups   BackupsConfig
-	SFTP      SFTPConfig
+	// ImageCache limits <cache>/grim (GROUP_IMAGE_CACHE_*).
+	ImageCache ImageCacheConfig
+	SFTP       SFTPConfig
 	// PublicIP is the optional advertise address (AELION_PUBLIC_IP).
 	PublicIP string
 	// AdminBind overrides the localhost admin API bind (unix:… or tcp:127.0.0.1:port).
@@ -138,6 +146,8 @@ func applyEnvOverrides(cfg *AppConfig) {
 	overrideEnvInt("BACKUP_INTERVAL", &cfg.Backups.Interval)
 	overrideEnvInt("MAX_BACKUPS", &cfg.Backups.MaxBackups)
 	overrideEnvBool("BACKUP_COMPRESS", &cfg.Backups.Compress)
+	overrideEnvInt("GROUP_IMAGE_CACHE_MAX_MB", &cfg.ImageCache.MaxSizeMB)
+	overrideEnvInt("GROUP_IMAGE_CACHE_MAX_AGE_HOURS", &cfg.ImageCache.MaxAgeHours)
 	overrideEnvString("AELION_ADMIN_BIND", &cfg.AdminBind)
 	if v := os.Getenv("AELION_PUBLIC_IP"); v != "" {
 		cfg.PublicIP = strings.TrimSpace(v)
@@ -205,6 +215,10 @@ func Load() AppConfig {
 			Interval:   86400000,
 			MaxBackups: 5,
 			Compress:   true,
+		},
+		ImageCache: ImageCacheConfig{
+			MaxSizeMB:   10240,
+			MaxAgeHours: 72,
 		},
 		SFTP: SFTPConfig{
 			Enabled: false,

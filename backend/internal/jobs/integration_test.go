@@ -34,3 +34,32 @@ func TestRiver_SystemCleanupJobTransitions(t *testing.T) {
 		t.Fatalf("expected completed job, got %s", terminal)
 	}
 }
+
+func TestRiver_GroupRolloutQueued(t *testing.T) {
+	h := testutil.NewHarness(t)
+	ctx := h.Ctx
+	queued := func(groupID string) bool {
+		t.Helper()
+		got, err := h.Dispatcher.IsGroupRolloutQueued(ctx, groupID)
+		if err != nil {
+			t.Fatalf("lookup: %v", err)
+		}
+		return got
+	}
+
+	row, err := jobs.Enqueue(ctx, h.Dispatcher, db.JobTypeGROUPTEMPLATEROLLOUT,
+		jobs.GroupTemplateRolloutArgs{GroupID: "no-such-group"}, jobs.DispatchOptions{})
+	if err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	if !queued("no-such-group") {
+		t.Fatal("expected the new job to be found")
+	}
+	if queued("another-group") {
+		t.Fatal("a job of another group must not count")
+	}
+	if err := h.Dispatcher.CancelJob(ctx, row.ID, nil); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+	testutil.WaitFor(t, 15*time.Second, func() bool { return !queued("no-such-group") })
+}

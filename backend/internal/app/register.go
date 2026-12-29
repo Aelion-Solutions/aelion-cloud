@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/redis/go-redis/v9"
@@ -31,6 +32,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/eventbus"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/heartbeats"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/panelrelay"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/panelservice"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/sessionregistry"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/secrets"
@@ -87,6 +89,7 @@ type Modules struct {
 	Audit                *audit.Logger
 	Notifications        *notifsvc.Service
 	Leader               *ha.Manager
+	Relay                *panelrelay.Relay
 	StopJobs             func(context.Context) error
 	StartBackgroundLoops func(context.Context)
 }
@@ -172,6 +175,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 
 	provisioner := servers.NewDaemonProvisioner(st.Queries, nodeManager, aeroSvc, proxyModeSvc)
 	serversSvc := servers.NewService(st, nodeManager, settingsSvc, provisioner, aeroSvc, publisher)
+	serversSvc.SetTopologySyncer(topologySvc)
 	serversAccess := servers.NewAccessService(st, rolesSvc)
 	sftpSvc.SetAccess(serversAccess)
 	resyncSftp := func(ctx context.Context, nodeID string) { sftpSvc.SyncNode(ctx, nodeID) }
@@ -190,10 +194,21 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	serversSvc.SetTemplateSyncer(templatesSvc)
 	serversSvc.SetSftpResync(resyncSftp)
 	groupsSvc := groupssvc.NewService(st.Queries, nodeManager, serversSvc, serversAccess, settingsSvc, templatesSvc, topologySvc, aeroSvc, publisher, nil)
+	templatesSvc.SetChangeListener(func(templateID string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		groupsSvc.PublishTemplateGroups(ctx, templateID)
+	})
 	aeroCreator := aero.NewCreator(st.Queries, serversSvc, groupssvc.AeroAdapter{Svc: groupsSvc}, serversAccess, topologySvc, auditLog)
 	groupLifecycle := groupssvc.NewNodeLifecycle(groupsSvc)
 	pluginsSvc := plugins.NewService(st.Queries, nodeManager, settingsSvc, cfg.Plugins.AeroGithubToken, dataDir)
+	pluginsSvc.SetTemplateChangeListener(templatesSvc.NotifyChanged)
 	pluginsSvc.SetAllowPrivateEndpoints(cfg.Plugins.AllowPrivateEndpoints)
+	lifecycleSvc.SetModuleSyncer(pluginsSvc)
+	changeVersionSvc.SetModuleSyncer(pluginsSvc)
+	desiredSync.SetModuleSyncer(pluginsSvc)
+	proxyModeSvc.SetModuleSyncer(pluginsSvc)
+	eventsImpl.SetModuleSyncer(pluginsSvc)
 	filesSvc := filessvc.NewService(nodeManager, st.Queries)
 	logsSvc := logs.New(st.Queries)
 	healthChecker := health.New(st.Pool, st.Queries, rdb, nodeManager)
@@ -234,6 +249,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	jobWorkers := jobs.RegisterWorkers(jobs.WorkerDeps{
 		Queries:         st.Queries,
 		Nodes:           nodeManager,
+		Modules:         pluginsSvc,
 		OffsiteUploader: offsiteUploader,
 		MetricsPruner:   metricsSvc,
 		Alerts:          notificationsSvc,
@@ -255,6 +271,11 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	groupsSvc.SetJobs(dispatcher)
 
 	haLeader := ha.NewManager(rdb)
+	panelRelay, err := panelrelay.New(rdb, haLeader.InstanceID(), cfg.JWT.Secret, nodeManager)
+	if err != nil {
+		return nil, fmt.Errorf("panel relay: %w", err)
+	}
+	nodeManager.SetRelay(panelRelay)
 	eventsImpl.SetLeader(haLeader)
 	groupLifecycle.SetLeader(haLeader)
 	provisioningRecovery.SetLeader(haLeader)
@@ -270,6 +291,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	eventsImpl.SetGroupHooks(groupScalerLoop.Scaler(), groupLifecycle, offlinePurgerAdapter{groupsSvc, groupLifecycle})
 	trackingRecovery := loops.NewTrackingRecovery(st.Queries, 0)
 	trackingRecovery.SetLeader(haLeader)
+	drainRecovery := loops.NewDrainRecovery(nodesSvc, lifecycleSvc)
 	consolePruner := loops.NewConsoleLogPruner(consoleSvc, 0, 0)
 	consolePruner.SetLeader(haLeader)
 	consolePruner.SetRefreshTokenPruner(st.Queries, 0)
@@ -283,6 +305,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 		loopsOnce.Do(func() {
 			startPanelEventCleanup(loopCtx, bus, eventsImpl, aeroSvc)
 			notificationsSvc.StartEventListener(loopCtx, bus)
+			panelRelay.Start(loopCtx)
 			nodeManager.StartHeartbeatLoop(loopCtx)
 			nodesSvc.StartSecurityEnforcementLoop(loopCtx, 0)
 			provisioningRecovery.StartLoop(loopCtx)
@@ -290,6 +313,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 			reconciliationLoop.StartLoop(loopCtx)
 			groupScalerLoop.StartLoop(loopCtx)
 			trackingRecovery.StartLoop(loopCtx)
+			drainRecovery.StartLoop(loopCtx)
 			consolePruner.StartLoop(loopCtx)
 			pluginUpdateChecker.StartLoop(loopCtx)
 			metricsSvc.StartLoop(loopCtx)
@@ -388,6 +412,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 		SecretsDataDir:     dataDir,
 		SecretsInstallPath: installPath,
 	}
+	nodesSvc.SetDrainEvacuator(routeDeps.NodeDrainEvacuator())
 
 	daemonAuthenticator := daemonauth.New(st, rdb, settingsSvc, eventsImpl)
 
@@ -498,6 +523,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 		Audit:                auditLog,
 		Notifications:        notificationsSvc,
 		Leader:               haLeader,
+		Relay:                panelRelay,
 		StopJobs:             riverClient.Stop,
 		StartBackgroundLoops: startBackgroundLoops,
 	}, nil

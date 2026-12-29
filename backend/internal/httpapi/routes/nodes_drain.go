@@ -2,10 +2,7 @@ package routes
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
@@ -43,37 +40,11 @@ func (e routeNodeDrainEvacuator) NotifyNodeServersDraining(ctx context.Context, 
 	}
 }
 
-func (e routeNodeDrainEvacuator) SurgeReplacementForGroupServer(ctx context.Context, srv db.Server) error {
-	if e.d.Groups == nil || e.d.Nodes == nil || srv.GroupID == nil || *srv.GroupID == "" {
-		return nil
+func (e routeNodeDrainEvacuator) SurgeReplacementForGroupServer(ctx context.Context, srv db.Server) (string, error) {
+	if e.d.Groups == nil || srv.GroupID == nil || *srv.GroupID == "" {
+		return "", nil
 	}
-	row, err := e.d.q().GetServerGroupScalerRow(ctx, *srv.GroupID)
-	if err != nil {
-		return err
-	}
-	provision, err := e.d.Groups.ResolveGroupServerProvision(ctx, row.TemplateID, string(row.Type), row.ServerConfig)
-	if err != nil {
-		return err
-	}
-	var nodeSel *nodessvc.NodeSelectorOptions
-	if len(row.NodeSelector) > 0 {
-		var parsed nodessvc.NodeSelectorOptions
-		if json.Unmarshal(row.NodeSelector, &parsed) == nil {
-			nodeSel = &parsed
-		}
-	}
-	targetNodeID, err := e.d.Nodes.Manager().SelectNode(ctx, int(provision.Memory), nodeSel, provision.Cores)
-	if err != nil || targetNodeID == "" {
-		if err != nil {
-			return err
-		}
-		return errors.New("no eligible healthy node available for replacement surge")
-	}
-	name := fmt.Sprintf("%s-%s", row.Name, strconv.FormatInt(time.Now().UnixMilli(), 36))
-	if _, svcErr := e.d.Groups.CreateGroupManagedServer(ctx, db.ListServerGroupsForScalerRow(row), name, targetNodeID); svcErr != nil {
-		return errors.New(svcErr.Message)
-	}
-	return nil
+	return e.d.Groups.CreateDrainReplacement(ctx, *srv.GroupID)
 }
 
 func (e routeNodeDrainEvacuator) EvacuatePlayers(ctx context.Context, srv db.Server) int {
@@ -94,25 +65,21 @@ func (e routeNodeDrainEvacuator) EvacuatePlayers(ctx context.Context, srv db.Ser
 			fallbackLobbyID = lobby.GroupID
 		}
 	}
-	transferred := 0
 	for _, p := range players {
 		if targetGroupID != "" {
 			if _, err := e.d.Aero.TransferAeroPlayer(ctx, aerosvc.AeroTransferPlayerInput{
 				ServerID: srv.ID, UUID: p.UUID, GroupID: targetGroupID,
 			}); err == nil {
-				transferred++
 				continue
 			}
 		}
 		if fallbackLobbyID != "" {
-			if _, err := e.d.Aero.TransferAeroPlayer(ctx, aerosvc.AeroTransferPlayerInput{
+			_, _ = e.d.Aero.TransferAeroPlayer(ctx, aerosvc.AeroTransferPlayerInput{
 				ServerID: srv.ID, UUID: p.UUID, GroupID: fallbackLobbyID,
-			}); err == nil {
-				transferred++
-			}
+			})
 		}
 	}
-	return transferred
+	return len(players)
 }
 
 func (e routeNodeDrainEvacuator) DeleteEvacuatedGroupServer(ctx context.Context, srv db.Server) error {

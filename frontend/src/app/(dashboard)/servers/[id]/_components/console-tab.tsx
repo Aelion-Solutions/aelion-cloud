@@ -30,6 +30,7 @@ import {
   type ConsolePresencePlayer,
 } from '@/ui'
 import { toast } from 'sonner'
+import { copyText } from '@/lib/clipboard'
 import {
   AlertTriangle,
   ArrowDown,
@@ -588,12 +589,11 @@ export function ConsoleTab({
   const handleCopyLogs = useCallback(async () => {
     if (filteredMessages.length === 0) return
     const text = formatMessagesForExport(filteredMessages, showTimestamps)
-    try {
-      await navigator.clipboard.writeText(text)
+    if (await copyText(text)) {
       toast.success(
         `Copied ${filteredMessages.length} log line${filteredMessages.length === 1 ? '' : 's'}`,
       )
-    } catch {
+    } else {
       toast.error('Failed to copy logs to clipboard')
     }
   }, [filteredMessages, showTimestamps])
@@ -601,12 +601,11 @@ export function ConsoleTab({
   const handleCopyErrors = useCallback(async () => {
     if (errorAndWarnMessages.length === 0) return
     const text = formatMessagesForExport(errorAndWarnMessages, showTimestamps)
-    try {
-      await navigator.clipboard.writeText(text)
+    if (await copyText(text)) {
       toast.success(
         `Copied ${errorAndWarnMessages.length} warning/error line${errorAndWarnMessages.length === 1 ? '' : 's'}`,
       )
-    } catch {
+    } else {
       toast.error('Failed to copy errors to clipboard')
     }
   }, [errorAndWarnMessages, showTimestamps])

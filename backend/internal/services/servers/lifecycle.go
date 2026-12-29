@@ -43,21 +43,66 @@ type serverLifecycleLock struct {
 	refs int
 }
 
+// serverOpLockRegistry serializes mutating operations for a single server. It
+// is process-wide and shared between the lifecycle and version-change services
+// so that, for example, a user Stop issued during a version change cannot
+// interleave with the change's own stop/replace/start steps: the two run one
+// after the other, and the later intent wins instead of being silently
+// overridden.
+type serverOpLockRegistry struct {
+	mu    sync.Mutex
+	locks map[string]*serverLifecycleLock
+}
+
+func (r *serverOpLockRegistry) with(serverID string, fn func()) {
+	if serverID == "" {
+		fn()
+		return
+	}
+	r.mu.Lock()
+	if r.locks == nil {
+		r.locks = make(map[string]*serverLifecycleLock)
+	}
+	entry := r.locks[serverID]
+	if entry == nil {
+		entry = &serverLifecycleLock{}
+		r.locks[serverID] = entry
+	}
+	entry.refs++
+	r.mu.Unlock()
+
+	entry.mu.Lock()
+	defer func() {
+		entry.mu.Unlock()
+		r.mu.Lock()
+		entry.refs--
+		if entry.refs == 0 && r.locks[serverID] == entry {
+			delete(r.locks, serverID)
+		}
+		r.mu.Unlock()
+	}()
+	fn()
+}
+
+// serverOps serializes per-server lifecycle and version-change operations.
+var serverOps = &serverOpLockRegistry{locks: make(map[string]*serverLifecycleLock)}
+
 // LifecycleService implements the start/stop/restart/kill business logic.
 type LifecycleService struct {
 	q     *db.Queries
 	nodes *nodes.Manager
 	aero  AeroInjector
+	mods  ModuleSyncer
 	pub   events.Publisher
 	log   *slog.Logger
-
-	lockMu      sync.Mutex
-	serverLocks map[string]*serverLifecycleLock
 
 	drainMu     sync.RWMutex
 	draining    map[string]struct{}
 	drainBridge GracefulDrainBridge
 }
+
+// SetModuleSyncer wires the module list check before start and restart.
+func (s *LifecycleService) SetModuleSyncer(m ModuleSyncer) { s.mods = m }
 
 func NewLifecycleService(q *db.Queries, nodeManager *nodes.Manager, aero AeroInjector, pub events.Publisher) *LifecycleService {
 	if aero == nil {
@@ -67,44 +112,17 @@ func NewLifecycleService(q *db.Queries, nodeManager *nodes.Manager, aero AeroInj
 		pub = events.NopPublisher{}
 	}
 	return &LifecycleService{
-		q:           q,
-		nodes:       nodeManager,
-		aero:        aero,
-		pub:         pub,
-		log:         applog.With("server"),
-		serverLocks: make(map[string]*serverLifecycleLock),
-		draining:    make(map[string]struct{}),
+		q:        q,
+		nodes:    nodeManager,
+		aero:     aero,
+		pub:      pub,
+		log:      applog.With("server"),
+		draining: make(map[string]struct{}),
 	}
 }
 
 func (s *LifecycleService) withServerLock(serverID string, fn func()) {
-	if serverID == "" {
-		fn()
-		return
-	}
-	s.lockMu.Lock()
-	if s.serverLocks == nil {
-		s.serverLocks = make(map[string]*serverLifecycleLock)
-	}
-	entry := s.serverLocks[serverID]
-	if entry == nil {
-		entry = &serverLifecycleLock{}
-		s.serverLocks[serverID] = entry
-	}
-	entry.refs++
-	s.lockMu.Unlock()
-
-	entry.mu.Lock()
-	defer func() {
-		entry.mu.Unlock()
-		s.lockMu.Lock()
-		entry.refs--
-		if entry.refs == 0 && s.serverLocks[serverID] == entry {
-			delete(s.serverLocks, serverID)
-		}
-		s.lockMu.Unlock()
-	}()
-	fn()
+	serverOps.with(serverID, fn)
 }
 
 func (s *LifecycleService) revertStatusOnRPCFailure(ctx context.Context, server db.Server, desiredStatus db.ServerStatus, action LifecycleAction) {
@@ -244,6 +262,7 @@ func (s *LifecycleService) performActionLocked(ctx context.Context, server db.Se
 		if err := s.aero.EnsureRuntimeConfig(ctx, server.ID); err != nil {
 			s.log.Warn("Aero runtime config inject before start failed", "source", "server", "serverId", server.ID, "error", err)
 		}
+		syncModulesBeforeStart(ctx, s.mods, s.log, server.ID)
 	}
 
 	result := s.nodes.RequestNodeControl(ctx, server.NodeID, lifecycleControl(action, server), ActionControlTimeout, true)

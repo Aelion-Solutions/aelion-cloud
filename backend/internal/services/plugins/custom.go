@@ -630,6 +630,9 @@ func (s *Service) InstallCustomJarOnDaemon(ctx context.Context, serverID, source
 	if err != nil {
 		return false, "", "", common.Err("Server not found", "NOT_FOUND")
 	}
+	if s.managedByModuleList(ctx, serverID, src.ID) {
+		return false, "", "", errManagedByList
+	}
 	artifact, cleanupPrefix, svcErr := s.ResolveCustomArtifact(ctx, *src, string(server.Software))
 	if svcErr != nil {
 		return false, "", "", svcErr

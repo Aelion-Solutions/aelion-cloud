@@ -10,6 +10,7 @@ import {
   Server,
   Pause,
   Play,
+  Puzzle,
   Droplets,
   RotateCcw,
   XCircle,
@@ -24,6 +25,7 @@ import {
 
 export interface GroupListTableActions {
   onAccess: (group: GroupListItem) => void
+  onModules: (group: GroupListItem) => void
   onEdit: (group: GroupListItem) => void
   onDelete: (group: GroupListItem) => void
   onViewServers: (group: GroupListItem) => void
@@ -36,6 +38,8 @@ export interface GroupListTableActions {
 
 export interface GroupListTableOptions {
   getServerCount: (groupId: string) => number
+  /** Undefined until the server list is loaded. */
+  getRunningCount?: (groupId: string) => number | undefined
   getUnhealthyCount: (groupId: string) => number
   canUpdate: boolean
   canDelete: boolean
@@ -104,6 +108,13 @@ export function GroupRowActionsMenu({
           >
             <Users size={14} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
             <span>Members</span>
+          </DropdownMenuPrimitive.Item>
+          <DropdownMenuPrimitive.Item
+            className={MENU_ITEM_CLASS}
+            onSelect={() => actions.onModules(group)}
+          >
+            <Puzzle size={14} strokeWidth={1.5} className="text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <span>Modules</span>
           </DropdownMenuPrimitive.Item>
           <DropdownMenuPrimitive.Item
             className={MENU_ITEM_CLASS}

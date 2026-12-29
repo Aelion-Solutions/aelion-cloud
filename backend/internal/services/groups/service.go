@@ -36,8 +36,10 @@ type Service struct {
 	readinessLookup func(ctx context.Context, serverID string) (aero.ReadinessSnapshot, bool)
 	publisher       events.Publisher
 	jobs            *jobs.Dispatcher
-	scaler          *AutoScaler
-	log             *slog.Logger
+	// fullRolloutQueued tells whether the job of a group's full rollout can still run.
+	fullRolloutQueued func(ctx context.Context, groupID string) (bool, error)
+	scaler            *AutoScaler
+	log               *slog.Logger
 
 	scalingMu    sync.Mutex
 	scalingLocks map[string]*groupScalingLock
@@ -141,7 +143,13 @@ func (s *Service) withGroupScalingLock(groupID string, fn func()) {
 }
 
 // SetJobs wires the River dispatcher after construction (avoids duplicate Service instances).
-func (s *Service) SetJobs(d *jobs.Dispatcher) { s.jobs = d }
+func (s *Service) SetJobs(d *jobs.Dispatcher) {
+	s.jobs = d
+	s.fullRolloutQueued = nil
+	if d != nil {
+		s.fullRolloutQueued = d.IsGroupRolloutQueued
+	}
+}
 
 // SetScaler wires the active auto-scaler loop so group updates can wake it.
 func (s *Service) SetScaler(a *AutoScaler) { s.scaler = a }

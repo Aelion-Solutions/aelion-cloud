@@ -47,7 +47,7 @@ curl -X POST -H "X-API-Key: <key>" -H "Content-Type: application/json" \\
   -d '{"syncAll": true}' \\
   https://panel.example.com/api/templates/<template-id>/sync
 
-# Inspect stale groups and servers, then start gradual rollouts for all stale groups
+# Inspect outdated groups and servers, then start gradual rollouts for all of them
 curl -H "X-API-Key: <key>" https://panel.example.com/api/templates/<template-id>/drift
 curl -X POST -H "X-API-Key: <key>" -H "Content-Type: application/json" \\
   -d '{"mode": "gradual"}' \\
@@ -286,18 +286,18 @@ export default function TemplatesDocsPage() {
             <li>
               Summary counters show <strong className="text-[var(--ae-text-primary)]">Latest Rev</strong>,{' '}
               <strong className="text-[var(--ae-text-primary)]">Total Groups</strong>,{' '}
-              <strong className="text-[var(--ae-text-primary)]">Stale Groups</strong>, and{' '}
-              <strong className="text-[var(--ae-text-primary)]">Stale Servers</strong>.
+              <strong className="text-[var(--ae-text-primary)]">Outdated groups</strong>, and{' '}
+              <strong className="text-[var(--ae-text-primary)]">Outdated servers</strong>.
             </li>
             <li>
               Each group displays its status (<code className="font-mono text-xs">Up to date</code>,{' '}
-              <code className="font-mono text-xs">Stale</code>, or{' '}
+              <code className="font-mono text-xs">Outdated</code>, or{' '}
               <code className="font-mono text-xs">Rolling out</code>) and lists every server with a
               direct link to that server&apos;s detail page.
             </li>
             <li>
-              Click <strong className="text-[var(--ae-text-primary)]">Rollout All Stale Groups (Gradual)</strong>{' '}
-              to trigger zero-downtime rollouts across every stale group you have operator access to
+              Click <strong className="text-[var(--ae-text-primary)]">Update all outdated groups (gradual)</strong>{' '}
+              to trigger zero-downtime rollouts across every outdated group you have operator access to
               while skipping groups already rolling out.
             </li>
           </ul>
@@ -334,11 +334,12 @@ export default function TemplatesDocsPage() {
                   Player impact
                 </DocsTableCell>
                 <DocsTableCell>
-                  Zero downtime. New servers boot first; stale instances drain or wait until empty
-                  before removal.
+                  Zero downtime. An old server is only drained after its replacement has finished
+                  starting. Players who cannot be moved within 5 minutes are disconnected. API
+                  clients can change that with <code className="text-[var(--ae-text-primary)]">drainTimeoutSeconds</code>.
                 </DocsTableCell>
                 <DocsTableCell>
-                  Disruptive. Force-stops and deletes all stale group servers immediately, including
+                  Disruptive. Force-stops and deletes all old group servers, including
                   servers with online players.
                 </DocsTableCell>
               </DocsTableRow>
@@ -347,8 +348,7 @@ export default function TemplatesDocsPage() {
                   Temporary headroom
                 </DocsTableCell>
                 <DocsTableCell>
-                  Briefly runs extra capacity above <code className="font-mono text-xs">minInstances</code>{' '}
-                  (controlled by <code className="font-mono text-xs">maxSurge</code>).
+                  Servers are replaced one at a time, so the group runs one extra server.
                 </DocsTableCell>
                 <DocsTableCell>
                   No surge overhead; reprovisions <code className="font-mono text-xs">minInstances</code>{' '}
@@ -364,7 +364,7 @@ export default function TemplatesDocsPage() {
                   <code className="font-mono text-xs">POST /api/groups/{'{id}'}/template-rollout/cancel</code>.
                 </DocsTableCell>
                 <DocsTableCell>
-                  Runs as a single background job; servers are already deleted once started.
+                  Yes. Servers that were not replaced yet keep running on the old version.
                 </DocsTableCell>
               </DocsTableRow>
               <DocsTableRow>
@@ -379,8 +379,25 @@ export default function TemplatesDocsPage() {
                   Yes. Same automatic sync-then-rollout handoff when nodes are behind.
                 </DocsTableCell>
               </DocsTableRow>
+              <DocsTableRow>
+                <DocsTableCell className="text-[var(--ae-text-primary)]">
+                  New version does not start or crashes
+                </DocsTableCell>
+                <DocsTableCell>
+                  Stops after three new servers failed to start or crashed, and reports why. The
+                  old servers keep running.
+                </DocsTableCell>
+                <DocsTableCell>
+                  The group has no working server until the template is fixed.
+                </DocsTableCell>
+              </DocsTableRow>
             </DocsTableBody>
           </DocsTable>
+          <p>
+            Groups only change their version through a rollout. Until then, servers that the group
+            creates, for example when it scales up, use the files of the version it is on, even when
+            the template was edited since. Edits made during a rollout need another rollout.
+          </p>
           <p className="text-xs text-[var(--ae-text-muted)]">
             Need to deploy from a local Git checkout in one step? Use{' '}
             <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">

@@ -22,6 +22,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/fsperm"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/modules"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/monitor"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/profile"
@@ -928,6 +929,11 @@ func (m *Manager) startServerInternal(info Info, fromAutoRestart bool) (bool, er
 		info.Port = meta.Port
 	}
 
+	// A failed module change must not keep a server down: it starts with what it has.
+	if err := modules.Default().Apply(info.ID, serverPath, info.Software); err != nil {
+		log.Error("module set not applied, starting with the installed modules", "serverId", info.ID, "error", err)
+	}
+
 	prof := profile.ForSoftware(info.Software)
 	args := prof.BuildLaunchArgs(startupJar, profile.LaunchInput{
 		Memory:     info.Memory,
@@ -1032,29 +1038,11 @@ func (m *Manager) readOutput(serverID string, r io.Reader, lineType cloudv2.Cons
 			}
 		}
 		if prof.IsReadyLine(content) {
-			m.mu.Lock()
-			if cur, ok := m.servers[serverID]; ok && cur == rs && !rs.stopping && rs.status == cloudv2.ServerStatus_SERVER_STATUS_STARTING {
-				rs.status = cloudv2.ServerStatus_SERVER_STATUS_RUNNING
-				rs.runningAt = m.effectiveCrashPolicy().now()
-				bootMs := time.Since(rs.startedAt).Milliseconds()
-				if parsed, ok := profile.ParseReadyBootMs(content); ok {
-					bootMs = parsed
-				}
-				if bootMs < 0 {
-					bootMs = 0
-				}
-				m.scheduleHealthyResetLocked(serverID, rs)
-				m.mu.Unlock()
-				_ = m.writeRuntimeRecord(rs)
-				log.Info("server ready", "serverId", serverID, "bootDurationMs", bootMs)
-				m.emitStatus(StatusEvent{
-					ServerID:       serverID,
-					Status:         cloudv2.ServerStatus_SERVER_STATUS_RUNNING,
-					BootDurationMs: &bootMs,
-				})
-			} else {
-				m.mu.Unlock()
+			bootMs := time.Since(rs.startedAt).Milliseconds()
+			if parsed, ok := profile.ParseReadyBootMs(content); ok {
+				bootMs = parsed
 			}
+			m.markReady(serverID, rs, bootMs)
 		}
 	}
 
@@ -1079,6 +1067,28 @@ func (m *Manager) readOutput(serverID string, r io.Reader, lineType cloudv2.Cons
 			return
 		}
 	}
+}
+
+// markReady moves a starting server to RUNNING and reports it.
+func (m *Manager) markReady(serverID string, rs *runningServer, bootMs int64) bool {
+	bootMs = max(bootMs, 0)
+	m.mu.Lock()
+	if cur, ok := m.servers[serverID]; !ok || cur != rs || rs.stopping || rs.status != cloudv2.ServerStatus_SERVER_STATUS_STARTING {
+		m.mu.Unlock()
+		return false
+	}
+	rs.status = cloudv2.ServerStatus_SERVER_STATUS_RUNNING
+	rs.runningAt = m.effectiveCrashPolicy().now()
+	m.scheduleHealthyResetLocked(serverID, rs)
+	m.mu.Unlock()
+	_ = m.writeRuntimeRecord(rs)
+	log.Info("server ready", "serverId", serverID, "bootDurationMs", bootMs)
+	m.emitStatus(StatusEvent{
+		ServerID:       serverID,
+		Status:         cloudv2.ServerStatus_SERVER_STATUS_RUNNING,
+		BootDurationMs: &bootMs,
+	})
+	return true
 }
 
 func (m *Manager) waitProcess(info Info, rs *runningServer) {
@@ -1450,6 +1460,20 @@ func (m *Manager) GetRunningServers() []string {
 	ids := make([]string, 0, len(m.servers))
 	for id := range m.servers {
 		ids = append(ids, id)
+	}
+	return ids
+}
+
+// GetStartingServers returns the servers whose process is up but which neither
+// printed a ready line nor answered a status ping yet.
+func (m *Manager) GetStartingServers() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	ids := []string{}
+	for id, s := range m.servers {
+		if s.status == cloudv2.ServerStatus_SERVER_STATUS_STARTING {
+			ids = append(ids, id)
+		}
 	}
 	return ids
 }

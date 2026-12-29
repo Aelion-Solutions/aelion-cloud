@@ -15,6 +15,7 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/domain/serverguards"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
+	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/netutil"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
@@ -40,6 +41,7 @@ type Service struct {
 	settings    *settings.Service
 	provisioner Provisioner
 	fleet       FleetNotifier
+	topology    TopologySyncer
 	publisher   events.Publisher
 	templates   TemplateEnsureSynced
 	sftpResync  func(ctx context.Context, nodeID string)
@@ -69,6 +71,7 @@ func NewService(st *store.Store, nodeManager *nodes.Manager, settingsSvc *settin
 		settings:           settingsSvc,
 		provisioner:        provisioner,
 		fleet:              fleet,
+		topology:           NopTopologySyncer{},
 		publisher:          publisher,
 		nodePlacementLocks: make(map[string]*nodePlacementLock),
 	}
@@ -106,6 +109,15 @@ func (s *Service) withNodePlacementLock(nodeID string, fn func()) {
 
 func (s *Service) SetTemplateSyncer(t TemplateEnsureSynced) {
 	s.templates = t
+}
+
+// SetTopologySyncer sets what pushes the backend list to proxies after a
+// linked server is deleted.
+func (s *Service) SetTopologySyncer(t TopologySyncer) {
+	if t == nil {
+		t = NopTopologySyncer{}
+	}
+	s.topology = t
 }
 
 func (s *Service) SetSftpResync(fn func(ctx context.Context, nodeID string)) {
@@ -200,30 +212,33 @@ func (s *Service) Defaults(ctx context.Context) (map[string]any, error) {
 }
 
 type CreateInput struct {
-	Name            string
-	GroupID         *string
-	NodeID          *string
-	ManagementType  *string // "STANDALONE" | "GROUP"
-	Type            *string
-	Software        *string
-	Version         *string
-	ProxyMode       *bool
-	Port            *int32
-	Memory          *int32
-	Disk            *int64
-	Cores           *float64
-	MaxPlayers      *int32
-	TemplateID      *string
-	CustomJarURL    *string
-	JavaPath        *string
-	JvmArgs         []string
-	ServerArgs      []string
-	Environment     map[string]string
-	AutoStart       *bool
-	AutoStartOnBoot *bool
-	RestartOnCrash  *bool
-	MaxRestarts     *int32
-	SkipProvision   bool
+	Name           string
+	GroupID        *string
+	NodeID         *string
+	ManagementType *string // "STANDALONE" | "GROUP"
+	Type           *string
+	Software       *string
+	Version        *string
+	ProxyMode      *bool
+	Port           *int32
+	Memory         *int32
+	Disk           *int64
+	Cores          *float64
+	MaxPlayers     *int32
+	TemplateID     *string
+	// TemplateRevision is the template version the server is created from. When it is
+	// set, the caller brings the files of that version to the node.
+	TemplateRevision *int32
+	CustomJarURL     *string
+	JavaPath         *string
+	JvmArgs          []string
+	ServerArgs       []string
+	Environment      map[string]string
+	AutoStart        *bool
+	AutoStartOnBoot  *bool
+	RestartOnCrash   *bool
+	MaxRestarts      *int32
+	SkipProvision    bool
 }
 
 type resolvedCreateInput struct {
@@ -241,6 +256,7 @@ type resolvedCreateInput struct {
 	maxPlayers      int32
 	templateID      *string
 	templateRev     *int32
+	modules         []byte
 	customJarURL    *string
 	javaPath        string
 	jvmArgs         []string
@@ -410,7 +426,15 @@ func (s *Service) resolveCreateInput(ctx context.Context, in CreateInput) (resol
 	var templateRev *int32
 	if template != nil {
 		rev := template.Revision
+		if in.TemplateRevision != nil {
+			rev = *in.TemplateRevision
+		}
 		templateRev = &rev
+	}
+	// Only group servers stay linked to the template. The others start with a copy of its list.
+	var modules []byte
+	if template != nil && managementType != db.ServerManagementTypeGROUP {
+		modules = template.Modules
 	}
 
 	return resolvedCreateInput{
@@ -428,6 +452,7 @@ func (s *Service) resolveCreateInput(ctx context.Context, in CreateInput) (resol
 		maxPlayers:      maxPlayers,
 		templateID:      in.TemplateID,
 		templateRev:     templateRev,
+		modules:         modules,
 		customJarURL:    customJarURL,
 		javaPath:        javaPath,
 		jvmArgs:         jvmArgs,
@@ -718,6 +743,7 @@ func (s *Service) createServerRowTx(ctx context.Context, resolved resolvedCreate
 		AutoStartOnBoot:  resolved.autoStartOnBoot,
 		RestartOnCrash:   resolved.restartOnCrash,
 		MaxRestarts:      resolved.maxRestarts,
+		Modules:          resolved.modules,
 	})
 	if err != nil {
 		return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
@@ -743,8 +769,8 @@ func (s *Service) cleanupFailedCreate(ctx context.Context, serverID, nodeID stri
 }
 
 func (s *Service) Create(ctx context.Context, in CreateInput) (db.Server, *common.ServiceError) {
-	if strings.TrimSpace(in.Name) == "" {
-		return db.Server{}, common.Err("Name is required", "VALIDATION_ERROR")
+	if res := common.ValidateName(in.Name, "Name"); !res.Valid {
+		return db.Server{}, common.Err(res.Error, "VALIDATION_ERROR")
 	}
 
 	resolved, svcErr := s.resolveCreateInput(ctx, in)
@@ -755,7 +781,8 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Server, *commo
 	if _, err := s.q.FindServerIDByName(ctx, resolved.name); err == nil {
 		return db.Server{}, common.Err("Server name already exists", "CONFLICT")
 	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
+		applog.With("server").Error("server create name lookup failed", "error", err)
+		return db.Server{}, common.Err("Failed to create server", "CREATE_ERROR")
 	}
 
 	candidates, explicitNode, svcErr := s.resolveCreateCandidateNodes(ctx, resolved.nodeID)
@@ -771,7 +798,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Server, *commo
 	}
 
 	seedTemplateID := resolved.templateID
-	if seedTemplateID != nil && *seedTemplateID != "" && s.templates != nil {
+	if seedTemplateID != nil && *seedTemplateID != "" && s.templates != nil && in.TemplateRevision == nil {
 		if syncErr := s.templates.EnsureSynced(ctx, *seedTemplateID, resolvedNodeID, 0); syncErr != nil {
 			s.cleanupFailedCreate(ctx, row.ID, resolvedNodeID)
 			return db.Server{}, syncErr
@@ -805,10 +832,16 @@ func persistTemplateAssignment(managementType db.ServerManagementType, templateI
 }
 
 func (s *Service) StartProvision(ctx context.Context, serverID string) error {
+	return s.StartProvisionFrom(ctx, serverID, nil)
+}
+
+// StartProvisionFrom provisions a server from another template cached on its node,
+// such as a saved revision. A nil seedTemplateID uses the server's own template.
+func (s *Service) StartProvisionFrom(ctx context.Context, serverID string, seedTemplateID *string) error {
 	if s.provisioner == nil {
 		return nil
 	}
-	return s.provisioner.StartProvision(ctx, serverID, nil)
+	return s.provisioner.StartProvision(ctx, serverID, seedTemplateID)
 }
 
 func (s *Service) PublishCreated(serverID string) {
@@ -1049,10 +1082,21 @@ func (s *Service) Delete(ctx context.Context, serverID string, force bool) *comm
 		return common.Err("Server must be stopped before deletion", "SERVER_RUNNING")
 	}
 
+	// Deleting the row also deletes its proxy links, so read them first.
+	proxyLinks, err := s.q.ListParentsOfServer(ctx, serverID)
+	if err != nil {
+		return common.Err(err.Error(), "DELETE_ERROR")
+	}
+
 	if existing.NodeID != "" {
 		if force {
 			// Best-effort cleanup; the daemon will stop a running process if needed.
-			_ = s.nodes.RequestNodeControl(ctx, existing.NodeID, controls.DeleteServer(existing.ID), 30*time.Second, true)
+			result := s.nodes.RequestNodeControl(ctx, existing.NodeID, controls.DeleteServer(existing.ID), 30*time.Second, true)
+			// The node is alive on another panel that didn't answer. Without its
+			// row, the server would run on until an orphan sweep kills it.
+			if result == nil && s.nodes.IsHeldByPeer(ctx, existing.NodeID) {
+				return common.Err("Node is connected to another panel that did not answer; try again", "DELETE_NODE_UNAVAILABLE")
+			}
 		} else {
 			result := s.nodes.RequestNodeControl(ctx, existing.NodeID, controls.DeleteServer(existing.ID), 30*time.Second, true)
 			if result == nil {
@@ -1066,6 +1110,12 @@ func (s *Service) Delete(ctx context.Context, serverID string, force bool) *comm
 
 	if err := s.q.DeleteServer(ctx, serverID); err != nil {
 		return common.Err(err.Error(), "DELETE_ERROR")
+	}
+
+	// The sync on stop still lists the server, so proxies need another one now
+	// that it is gone.
+	for _, link := range proxyLinks {
+		go s.topology.SyncProxyBackends(context.Background(), link.ParentID)
 	}
 
 	if err := s.nodes.SyncAllocatedResourcesFromServers(ctx, existing.NodeID, serverID); err != nil {

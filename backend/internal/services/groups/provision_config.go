@@ -191,6 +191,14 @@ func isGroupScalableSoftware(sw types.ServerSoftware) bool {
 }
 
 func (s *Service) ResolveGroupServerProvision(ctx context.Context, templateID, groupType string, serverConfig []byte) (ResolvedGroupProvision, error) {
+	tpl, err := s.q.GetTemplateByID(ctx, templateID)
+	if err != nil {
+		return ResolvedGroupProvision{}, err
+	}
+	return s.resolveProvisionFromTemplate(ctx, tpl, groupType, serverConfig)
+}
+
+func (s *Service) resolveProvisionFromTemplate(ctx context.Context, tpl db.Template, groupType string, serverConfig []byte) (ResolvedGroupProvision, error) {
 	groupCfg := parseServerConfigJSON(serverConfig)
 	serverSettings, err := s.settings.ByCategory(ctx, "servers")
 	if err != nil {
@@ -219,10 +227,6 @@ func (s *Service) ResolveGroupServerProvision(ctx context.Context, templateID, g
 		instanceLayer.Version = v
 	}
 
-	tpl, err := s.q.GetTemplateByID(ctx, templateID)
-	if err != nil {
-		return ResolvedGroupProvision{}, err
-	}
 	templateLayer := parseTemplateDefaultConfig(tpl.DefaultConfig)
 	if templateLayer.Software == "" {
 		templateLayer.Software = mappers.ServerSoftwareToJSON(mappers.ServerSoftwareFromDb(string(tpl.ServerSoftware)))
@@ -342,8 +346,19 @@ func (s *Service) ResolveGroupServerProvision(ctx context.Context, templateID, g
 	}, nil
 }
 
+// CreateGroupManagedServer creates a server from the version that the group runs.
 func (s *Service) CreateGroupManagedServer(ctx context.Context, group db.ListServerGroupsForScalerRow, name, nodeID string) (db.Server, *common.ServiceError) {
-	provision, err := s.ResolveGroupServerProvision(ctx, group.TemplateID, string(group.Type), group.ServerConfig)
+	return s.createGroupServerAtRevision(ctx, group, nil, name, nodeID)
+}
+
+// createGroupServerAtRevision creates a server from the rollout target, or from the
+// version that the group runs when target is nil.
+func (s *Service) createGroupServerAtRevision(ctx context.Context, group db.ListServerGroupsForScalerRow, target *GroupTemplateRolloutTarget, name, nodeID string) (db.Server, *common.ServiceError) {
+	version, err := s.resolveGroupVersion(ctx, group, target)
+	if err != nil {
+		return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
+	}
+	provision, err := s.resolveProvisionFromTemplate(ctx, version.template, string(group.Type), group.ServerConfig)
 	if err != nil {
 		return db.Server{}, common.Err(err.Error(), "CREATE_ERROR")
 	}
@@ -363,28 +378,29 @@ func (s *Service) CreateGroupManagedServer(ctx context.Context, group db.ListSer
 	groupID := group.ID
 	typeStr := mappers.ServerTypeToJSON(mappers.ServerTypeFromDb(string(group.Type)))
 	created, svcErr := s.servers.Create(ctx, servers.CreateInput{
-		Name:           name,
-		GroupID:        &groupID,
-		NodeID:         &nodeID,
-		Type:           &typeStr,
-		ManagementType: &mgmt,
-		TemplateID:     &group.TemplateID,
-		Software:       &sw,
-		Version:        &provision.Version,
-		Memory:         &mem,
-		Disk:           &disk,
-		Cores:          &cores,
-		MaxPlayers:     &maxP,
-		CustomJarURL:   customJar,
-		JavaPath:       &javaPath,
-		JvmArgs:        provision.JvmArgs,
-		ServerArgs:     provision.ServerArgs,
-		Environment:    provision.Environment,
-		AutoStart:      &autoStart,
-		RestartOnCrash: &restart,
-		MaxRestarts:    &maxRestarts,
-		ProxyMode:      &proxyMode,
-		SkipProvision:  true,
+		Name:             name,
+		GroupID:          &groupID,
+		NodeID:           &nodeID,
+		Type:             &typeStr,
+		ManagementType:   &mgmt,
+		TemplateID:       &version.template.ID,
+		TemplateRevision: s.recordedRevision(version),
+		Software:         &sw,
+		Version:          &provision.Version,
+		Memory:           &mem,
+		Disk:             &disk,
+		Cores:            &cores,
+		MaxPlayers:       &maxP,
+		CustomJarURL:     customJar,
+		JavaPath:         &javaPath,
+		JvmArgs:          provision.JvmArgs,
+		ServerArgs:       provision.ServerArgs,
+		Environment:      provision.Environment,
+		AutoStart:        &autoStart,
+		RestartOnCrash:   &restart,
+		MaxRestarts:      &maxRestarts,
+		ProxyMode:        &proxyMode,
+		SkipProvision:    true,
 	})
 	if svcErr != nil {
 		return db.Server{}, svcErr
@@ -413,7 +429,7 @@ func (s *Service) CreateGroupManagedServer(ctx context.Context, group db.ListSer
 				"role", role,
 				"error", attachErr.Message,
 			)
-			_ = s.servers.Delete(ctx, created.ID, true)
+			s.discardServer(ctx, created.ID)
 			msg := attachErr.Message
 			if msg == "" {
 				msg = "Failed to register group member under proxy"
@@ -421,11 +437,25 @@ func (s *Service) CreateGroupManagedServer(ctx context.Context, group db.ListSer
 			return db.Server{}, common.Err(msg, "PROXY_ATTACH_FAILED")
 		}
 	}
-	if err := s.servers.StartProvision(ctx, created.ID); err != nil {
+	if err := s.provisionGroupServer(ctx, created, version); err != nil {
 		s.log.Error("Failed to start provision for group member", "groupId", group.ID, "serverId", created.ID, "error", err)
-		_ = s.servers.Delete(ctx, created.ID, true)
+		s.discardServer(ctx, created.ID)
 		return db.Server{}, common.Err("Failed to provision group member: "+err.Error(), "CREATE_ERROR")
+	}
+	if target == nil {
+		s.adoptVersion(ctx, group, version)
 	}
 	s.servers.PublishCreated(created.ID)
 	return created, nil
+}
+
+// discardServer removes a server that was created but cannot be used, even when the
+// caller has run out of time.
+func (s *Service) discardServer(ctx context.Context, serverID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discardServerTimeout)
+	defer cancel()
+	if err := s.servers.Delete(ctx, serverID, true); err != nil {
+		s.log.Warn("Failed to remove an unused group server",
+			"source", "groups", "serverId", serverID, "error", err)
+	}
 }

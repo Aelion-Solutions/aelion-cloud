@@ -224,6 +224,7 @@ model TwoFactorChallenge {
 model RefreshTokenData {
   accessToken: string;
   expiresAt: string;
+  refreshExpiresAt: string;
 }
 
 model CsrfTokenData {
@@ -831,6 +832,123 @@ model CustomPluginSyncGroupResult {
   results?: Record<unknown>[];
 }
 
+// ---- Module lists ----
+
+model ModuleEntry {
+  id: string;
+  /** The readiness check of the server fails without this module. */
+  required?: boolean;
+  /** Overrides the approved version. */
+  version?: string;
+}
+
+model ModuleList {
+  /** null removes the list, so the plugin scopes decide again. */
+  modules: ModuleEntry[] | null;
+}
+
+model ModuleOverrides {
+  add: ModuleEntry[];
+  remove: string[];
+}
+
+model GroupModulesRequest {
+  /** null makes the group follow its template. */
+  overrides: ModuleOverrides | null;
+}
+
+model GroupModuleServer {
+  id: string;
+  name: string;
+  /** The server gets a different set with its next start. */
+  pending: boolean;
+  error: string;
+  /** Names of modules that are not running as they should. */
+  problems: string[];
+}
+
+model GroupModules {
+  managed: boolean;
+  templateId: string | null;
+  templateName: string | null;
+  templateModules: ModuleEntry[] | null;
+  overrides: ModuleOverrides | null;
+  /** What the group has without its own differences. */
+  base: ModuleEntry[];
+  servers: GroupModuleServer[];
+}
+
+model ServerModule {
+  id: string;
+  name: string;
+  required: boolean;
+  version: string;
+  runningVersion: string;
+  origin: "" | "template" | "group" | "server" | "scope" | "local";
+  status:
+    | "loaded"
+    | "installed"
+    | "delivered"
+    | "pending"
+    | "removing"
+    | "unavailable"
+    | "missing"
+    | "hash_mismatch"
+    | "skipped"
+    | "failed";
+  reason: string;
+}
+
+model ReportedModule {
+  id: string;
+  version: string;
+  state: "loaded" | "missing" | "hash_mismatch" | "skipped" | "failed";
+  reason?: string;
+}
+
+model ModuleReport {
+  aeroVersion: string;
+  moduleApi: int32;
+  modules: ReportedModule[];
+  error?: string;
+  reportedAt: string;
+}
+
+model ServerModules {
+  /** false: no list is set, the plugin scopes decide. */
+  managed: boolean;
+  groupId: string | null;
+  templateId: string | null;
+  templateName: string | null;
+  /** The server's own list. Servers in a group don't have one. */
+  list: ModuleEntry[] | null;
+  modules: ServerModule[];
+  pending: boolean;
+  syncedAt: string;
+  error: string;
+  report: ModuleReport | null;
+}
+
+model ModuleOption {
+  id: string;
+  name: string;
+  description: string;
+  custom: boolean;
+  softwares: string[];
+  approvedVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+}
+
+model ModuleOptions {
+  modules: ModuleOption[];
+}
+
+model ModuleVersionResult {
+  id: string;
+  approvedVersion: string;
+}
+
 // ---- Graceful Server Drain ----
 
 model GracefulDrainRequest {
@@ -1098,6 +1216,8 @@ model NodeDrainStatus {
   isDraining: boolean;
   phase: string;
   remainingServers: int32;
+  /** Stopped standalone servers that stay on the node. */
+  stoppedServers?: int32;
   remainingPlayers: int32;
   blockingStandalone: BlockingStandaloneServer[];
   drainStartedAt?: unknown;

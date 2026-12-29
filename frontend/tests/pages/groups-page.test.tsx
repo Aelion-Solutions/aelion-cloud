@@ -5,7 +5,9 @@ import GroupsPage from '@/app/(dashboard)/groups/page'
 import {
   formatGroupMemory,
   groupRowStatus,
+  groupBadgeTone,
   groupStatusToTone,
+  hasNoRunningServer,
 } from '@/app/(dashboard)/groups/_components/group-helpers'
 import { useAuthStore } from '@/stores/auth'
 import { useUIPreferencesStore } from '@/stores/ui-preferences'
@@ -136,9 +138,24 @@ describe('GroupsPage', () => {
     expect(groupRowStatus({ status: 'paused' } as never, 0)).toBe('muted')
     expect(groupRowStatus({ status: 'active' } as never, 0)).toBe('live')
     expect(groupRowStatus({ status: 'active' } as never, 1)).toBe('fault')
+    expect(groupRowStatus({ status: 'active' } as never, 0, true)).toBe('warn')
 
     expect(formatGroupMemory({ serverConfig: { memory: 2048 } } as never)).toBe('2.0 GiB')
     expect(formatGroupMemory({ serverConfig: { memory: 512 } } as never)).toBe('512 MiB')
     expect(formatGroupMemory({} as never)).toBe('—')
+  })
+
+  it('shows an active group as healthy only while a server is running', () => {
+    const active = { status: 'active', scaling: { enabled: true, minInstances: 2 } } as never
+    expect(hasNoRunningServer(active, 2, 0)).toBe(true)
+    expect(hasNoRunningServer(active, 0, 0)).toBe(true)
+    expect(hasNoRunningServer(active, 2, 1)).toBe(false)
+    expect(hasNoRunningServer(active, 2, undefined)).toBe(false)
+    expect(hasNoRunningServer({ status: 'paused' } as never, 2, 0)).toBe(false)
+    expect(hasNoRunningServer({ status: 'active', scaling: {} } as never, 0, 0)).toBe(false)
+
+    expect(groupBadgeTone(active, 0, false)).toBe('live')
+    expect(groupBadgeTone(active, 0, true)).toBe('warn')
+    expect(groupBadgeTone(active, 1, true)).toBe('fault')
   })
 })

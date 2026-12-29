@@ -190,6 +190,7 @@ func sendHeartbeat(nodeID string, push func(*services.DaemonEvent)) {
 		},
 		AllocatedResources: &cloudv2.NodeResources{Cpu: cpuPct, Memory: memUsed, Disk: diskUsed},
 		RunningServers:     server.Default.GetRunningServers(),
+		StartingServers:    server.Default.GetStartingServers(),
 		Timestamp:          timestamppb.Now(),
 		Sftp: &cloudv2.SftpListenerStatus{
 			Enabled:   st.Enabled,
@@ -360,6 +361,10 @@ func HandleControlEvent(ctx context.Context, event *services.ControlEvent, dc *D
 		handleTriggerDaemonUpdate(ctx, ev, respond)
 	case *services.ControlEvent_ScanServerPlugins:
 		handleScanServerPlugins(ev, respond)
+	case *services.ControlEvent_SyncServerModules:
+		handleSyncServerModules(ev, respond)
+	case *services.ControlEvent_PutModuleChunk:
+		handlePutModuleChunk(ev, respond)
 	default:
 		respond(false, "unsupported control event", nil)
 	}

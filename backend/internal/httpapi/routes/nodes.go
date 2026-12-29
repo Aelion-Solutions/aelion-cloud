@@ -27,7 +27,7 @@ func handleNodeServiceErr(w http.ResponseWriter, err *common.ServiceError) {
 		respond.NotFound(w, strings.Replace(err.Message, " not found", "", 1))
 	case "CONFLICT":
 		respond.Conflict(w, err.Message)
-	case "NO_UPDATES", "NODE_IN_USE", "INVALID_PORT_RANGE", "INVALID_KEY", "NOT_REGISTERED", "NOT_CONNECTED", "VALIDATION_ERROR":
+	case "NO_UPDATES", "NODE_IN_USE", "INVALID_PORT_RANGE", "INVALID_KEY", "NOT_REGISTERED", "NOT_CONNECTED", "DRAIN_INCOMPLETE", "VALIDATION_ERROR":
 		respond.Error(w, http.StatusBadRequest, err.Code, err.Message)
 	case "UPDATE_FAILED":
 		respond.Error(w, http.StatusBadGateway, err.Code, err.Message)
@@ -402,6 +402,10 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 			if body.Reason != nil {
 				reason = strings.TrimSpace(*body.Reason)
 			}
+			visible, ok := d.visibleServers(w, r)
+			if !ok {
+				return
+			}
 			status, svcErr := svc.Drain(r.Context(), id, nodessvc.DrainOptions{
 				Reason:              reason,
 				StopStandalone:      body.StopStandalone,
@@ -410,6 +414,9 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 			if svcErr != nil {
 				handleNodeServiceErr(w, svcErr)
 				return
+			}
+			if !visible.all {
+				status.Restrict(visible.canSee)
 			}
 			nodeAudit(r, "update", id, map[string]any{
 				"action":         "drain",
@@ -422,10 +429,17 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 		// GET /api/nodes/{id}/drain-status
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("nodes.read")).Get("/{id}/drain-status", func(w http.ResponseWriter, r *http.Request) {
 			id := chi.URLParam(r, "id")
+			visible, ok := d.visibleServers(w, r)
+			if !ok {
+				return
+			}
 			status, svcErr := svc.GetDrainStatus(r.Context(), id)
 			if svcErr != nil {
 				handleNodeServiceErr(w, svcErr)
 				return
+			}
+			if !visible.all {
+				status.Restrict(visible.canSee)
 			}
 			respond.Success(w, status)
 		})
@@ -696,7 +710,16 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 				return
 			}
 
-			serverIDs := heartbeat.RunningServers
+			visible, ok := d.visibleServers(w, r)
+			if !ok {
+				return
+			}
+			serverIDs := make([]string, 0, len(heartbeat.RunningServers))
+			for _, serverID := range heartbeat.RunningServers {
+				if visible.canSee(serverID) {
+					serverIDs = append(serverIDs, serverID)
+				}
+			}
 			inventory := make([]map[string]any, 0, len(serverIDs))
 			if len(serverIDs) > 0 {
 				servers, err := d.q().ListServersBasicByIDs(r.Context(), serverIDs)

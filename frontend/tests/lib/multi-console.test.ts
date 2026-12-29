@@ -3,7 +3,7 @@ import {
   appendTaggedConsoleLine,
   filterFocusedConsoleMessages,
   parseMultiConsoleIds,
-  replaceServerConsoleHistory,
+  applyServerConsoleHistory,
   tagConsoleMessages,
 } from '@/lib/multi-console'
 
@@ -13,27 +13,33 @@ describe('multi-console helpers', () => {
     expect(parseMultiConsoleIds(null)).toEqual([])
   })
 
-  it('tags history and replaces prior lines for a server', () => {
-    const existing = tagConsoleMessages('srv-1', 'Lobby', [
+  it('adds only the replayed lines that are new and keeps the order on screen', () => {
+    const line = (content: string, second: number) => ({
+      type: 'info' as const,
+      content,
+      timestamp: `2026-01-01T00:00:0${second}.000Z`,
+    })
+    const shown = [
+      ...tagConsoleMessages('srv-1', 'Lobby', [line('a1', 0)], 0),
+      ...tagConsoleMessages('srv-2', 'Survival', [line('b1', 1)], 1),
+      ...tagConsoleMessages('srv-1', 'Lobby', [line('a2', 2)], 2),
+      ...tagConsoleMessages('srv-2', 'Survival', [line('b2', 3)], 3),
+    ]
+    // The panel stores lines a little later than the daemon stamps them.
+    const next = applyServerConsoleHistory(shown, 'srv-1', 'Lobby', [line('a2', 4), line('a3', 5)], 10)
+    expect(next.map((entry) => entry.content)).toEqual(['a1', 'b1', 'a2', 'b2', 'a3'])
+    expect(next.at(-1)?.seq).toBe(10)
+  })
+
+  it('keeps older lines when the replay starts after a gap and clears a purged console', () => {
+    const shown = tagConsoleMessages('srv-1', 'Lobby', [
       { type: 'info', content: 'old', timestamp: '2026-01-01T00:00:00.000Z' },
     ], 0)
-    const withOther = appendTaggedConsoleLine(
-      existing,
-      'srv-2',
-      'Survival',
-      { type: 'info', content: 'keep', timestamp: '2026-01-01T00:00:01.000Z' },
-      1,
-      100,
-    )
-    const next = replaceServerConsoleHistory(
-      withOther,
-      'srv-1',
-      'Lobby',
-      [{ type: 'info', content: 'new', timestamp: '2026-01-01T00:00:02.000Z' }],
-      10,
-    )
-    expect(next.map((line) => line.content)).toEqual(['keep', 'new'])
-    expect(next.find((line) => line.serverId === 'srv-1')?.seq).toBe(10)
+    const later = { type: 'info' as const, content: 'later', timestamp: '2026-01-01T01:00:00.000Z' }
+    expect(
+      applyServerConsoleHistory(shown, 'srv-1', 'Lobby', [later], 1).map((entry) => entry.content),
+    ).toEqual(['old', 'later'])
+    expect(applyServerConsoleHistory(shown, 'srv-1', 'Lobby', [], 1)).toEqual([])
   })
 
   it('filters focused messages and caps append buffer', () => {

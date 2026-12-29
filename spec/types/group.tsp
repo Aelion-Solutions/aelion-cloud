@@ -277,6 +277,8 @@ model GroupScaling {
   last_scale_event: GroupScaleEvent;
   @field(15)
   capacity_drain: GroupCapacityDrain;
+  @field(16)
+  heal_circuit_open: boolean;
 }
 model GroupServerConfig {
   @field(1)

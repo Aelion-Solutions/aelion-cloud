@@ -31,12 +31,12 @@ INSERT INTO servers (
   id, name, group_id, node_id, software, version, custom_jar_url, proxy_mode,
   status, management_type, port, memory, disk, cores, max_players, current_players,
   template_id, template_revision, java_path, jvm_args, server_args, environment,
-  auto_start, auto_start_on_boot, restart_on_crash, max_restarts
+  auto_start, auto_start_on_boot, restart_on_crash, max_restarts, modules
 ) VALUES (
   $1, $2, $3, $4, $5, $6, $7, $8,
   'PROVISIONING', $9, $10, $11, $12, $13, $14, 0,
   $15, $16, $17, $18, $19, $20,
-  $21, $22, $23, $24
+  $21, $22, $23, $24, sqlc.narg('modules')
 )
 RETURNING *;
 
@@ -103,8 +103,31 @@ WHERE id = $1;
 
 -- name: ReleaseServerFromGroup :one
 UPDATE servers
-SET group_id = NULL, management_type = 'STANDALONE'
-WHERE id = $1 AND management_type = 'GROUP'
+SET group_id = NULL, management_type = 'STANDALONE',
+  -- The server leaves its template behind, so it keeps the list it had there. A
+  -- group with differences on a template without a list started from the plugin
+  -- rules, and what those gave the server is only known from its last start.
+  modules = (
+    SELECT CASE
+      WHEN g.module_overrides IS NULL THEN COALESCE(t.modules, servers.modules)
+      WHEN t.modules IS NULL AND servers.module_state->>'syncedAt' IS NULL THEN servers.modules
+      ELSE COALESCE((
+        SELECT jsonb_agg(CASE WHEN t.modules IS NOT NULL THEN m
+          ELSE jsonb_build_object('id', m->'id', 'required', COALESCE(m->'required', 'false'::jsonb)) END)
+        FROM jsonb_array_elements(CASE
+          WHEN t.modules IS NOT NULL THEN t.modules
+          WHEN jsonb_typeof(servers.module_state->'modules') = 'array' THEN servers.module_state->'modules'
+          ELSE '[]'::jsonb END) m
+        WHERE NOT COALESCE(g.module_overrides->'remove', '[]'::jsonb) @> jsonb_build_array(m->'id')
+          AND NOT EXISTS (
+            SELECT 1 FROM jsonb_array_elements(COALESCE(g.module_overrides->'add', '[]'::jsonb)) a WHERE a->'id' = m->'id'
+          )
+      ), '[]'::jsonb) || COALESCE(g.module_overrides->'add', '[]'::jsonb)
+    END
+    FROM server_groups g LEFT JOIN templates t ON t.id = COALESCE(servers.template_id, g.template_id)
+    WHERE g.id = servers.group_id
+  )
+WHERE servers.id = $1 AND management_type = 'GROUP'
 RETURNING *;
 
 -- name: UpdateServerStatusOnly :exec
@@ -148,7 +171,7 @@ FROM servers
 WHERE node_id = $1;
 
 -- name: GetTemplateDefaultsByID :one
-SELECT default_ram, default_disk, default_cores, revision FROM templates WHERE id = $1;
+SELECT default_ram, default_disk, default_cores, revision, modules FROM templates WHERE id = $1;
 
 -- name: GetTemplateForApplyByID :one
 SELECT id, name, allowed_node_ids FROM templates WHERE id = $1;
@@ -183,3 +206,33 @@ WHERE snapshot_schedule_enabled = true AND snapshot_schedule_interval_minutes IS
 
 -- name: SetSnapshotScheduleLastRunAt :exec
 UPDATE servers SET snapshot_schedule_last_run_at = $2 WHERE id = $1;
+
+-- name: SetServerModules :one
+UPDATE servers SET modules = sqlc.narg('modules')
+WHERE id = sqlc.arg('id')
+RETURNING *;
+
+-- name: SetServerModuleState :exec
+UPDATE servers SET module_state = sqlc.narg('module_state')
+WHERE id = sqlc.arg('id');
+
+-- name: GetServerModuleSources :one
+SELECT
+  s.id, s.name, s.node_id, s.software, s.version, s.group_id, s.modules, s.module_state,
+  g.type AS group_type, g.module_overrides,
+  t.id AS template_id, t.name AS template_name, t.modules AS template_modules
+FROM servers s
+LEFT JOIN server_groups g ON g.id = s.group_id
+LEFT JOIN templates t ON t.id = COALESCE(s.template_id, g.template_id)
+WHERE s.id = $1;
+
+-- name: ListGroupModuleSources :many
+SELECT
+  s.id, s.name, s.node_id, s.software, s.version, s.group_id, s.modules, s.module_state,
+  g.type AS group_type, g.module_overrides,
+  t.id AS template_id, t.name AS template_name, t.modules AS template_modules
+FROM servers s
+LEFT JOIN server_groups g ON g.id = s.group_id
+LEFT JOIN templates t ON t.id = COALESCE(s.template_id, g.template_id)
+WHERE s.group_id = $1
+ORDER BY s.name;

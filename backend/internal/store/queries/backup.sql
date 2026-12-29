@@ -15,9 +15,9 @@ WHERE roles.is_system = false;
 -- name: UpsertTemplateFromBackup :exec
 INSERT INTO templates (
   id, name, description, server_software, minecraft_version, category,
-  default_config, default_ram, default_disk, default_cores
+  default_config, default_ram, default_disk, default_cores, modules
 ) VALUES (
-  $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+  $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, sqlc.narg('modules')
 )
 ON CONFLICT (id) DO UPDATE SET
   name              = EXCLUDED.name,
@@ -28,14 +28,15 @@ ON CONFLICT (id) DO UPDATE SET
   default_config    = EXCLUDED.default_config,
   default_ram       = EXCLUDED.default_ram,
   default_disk      = EXCLUDED.default_disk,
-  default_cores     = EXCLUDED.default_cores;
+  default_cores     = EXCLUDED.default_cores,
+  modules           = COALESCE(EXCLUDED.modules, templates.modules);
 
 -- name: UpsertServerGroupFromBackup :exec
 INSERT INTO server_groups (
   id, name, description, type, template_id, scaling, server_config,
-  node_selector, player_distribution, status
+  node_selector, player_distribution, status, module_overrides
 ) VALUES (
-  $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+  $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, sqlc.narg('module_overrides')
 )
 ON CONFLICT (id) DO UPDATE SET
   name                 = EXCLUDED.name,
@@ -46,4 +47,5 @@ ON CONFLICT (id) DO UPDATE SET
   server_config        = EXCLUDED.server_config,
   node_selector        = EXCLUDED.node_selector,
   player_distribution  = EXCLUDED.player_distribution,
-  status               = EXCLUDED.status;
+  status               = EXCLUDED.status,
+  module_overrides     = COALESCE(EXCLUDED.module_overrides, server_groups.module_overrides);

@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { config } from '@/config'
 import { clearCsrfTokenCache, getCsrfToken } from '@/lib/csrf'
 import { applyDebugSourceHeader } from '@/lib/debug-request-source'
+import { getRetryAfterSeconds } from '@/lib/retry-after'
 
 export const api = axios.create({
   baseURL: config.api.baseUrl,
@@ -27,63 +28,25 @@ type ApiRequestError = AxiosError<ApiResponse<unknown>> & {
   isHandled?: boolean
 }
 
-function parsePositiveSeconds(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-    return Math.ceil(value)
-  }
-  if (typeof value === 'string') {
-    const trimmed = value.trim()
-    if (!trimmed) return null
-    const asNumber = Number(trimmed)
-    if (Number.isFinite(asNumber) && asNumber > 0) {
-      return Math.ceil(asNumber)
-    }
-    const asDateMs = Date.parse(trimmed)
-    if (!Number.isNaN(asDateMs)) {
-      const diffSec = Math.ceil((asDateMs - Date.now()) / 1000)
-      if (diffSec > 0) return diffSec
-    }
-  }
-  return null
-}
+// A click should not take effect long after it was made, so writes that waited
+// longer than this for a token refresh are rejected instead of replayed.
+const MAX_WRITE_REPLAY_DELAY_MS = 5_000
 
-function readRetryAfterHeader(headers: unknown): unknown {
-  if (!headers || typeof headers !== 'object') return undefined
-  if ('get' in headers && typeof (headers as { get?: unknown }).get === 'function') {
-    return (headers as { get: (name: string) => unknown }).get('retry-after')
+function replayAfterRefresh(
+  request: RequestConfigWithMeta,
+  accessToken: string,
+  waitedSince: number,
+  error: ApiRequestError,
+) {
+  const method = request.method?.toUpperCase() ?? 'GET'
+  const isRead = method === 'GET' || method === 'HEAD'
+  if (!isRead && Date.now() - waitedSince > MAX_WRITE_REPLAY_DELAY_MS) {
+    toast.error('Your change was not applied. Please try again.')
+    error.isHandled = true
+    return Promise.reject(error)
   }
-  for (const [key, value] of Object.entries(headers as Record<string, unknown>)) {
-    if (key.toLowerCase() === 'retry-after') {
-      return value
-    }
-  }
-  return undefined
-}
-
-function getRetryAfterSeconds(error: ApiRequestError): number {
-  const fromHeader = parsePositiveSeconds(readRetryAfterHeader(error.response?.headers))
-  if (fromHeader !== null) {
-    return fromHeader
-  }
-
-  const errorPayload = error.response?.data?.error as
-    | { retryAfter?: unknown; details?: unknown }
-    | undefined
-
-  const fromTopLevel = parsePositiveSeconds(errorPayload?.retryAfter)
-  if (fromTopLevel !== null) {
-    return fromTopLevel
-  }
-
-  const details = errorPayload?.details
-  if (details && typeof details === 'object' && 'retryAfter' in details) {
-    const fromDetails = parsePositiveSeconds((details as { retryAfter?: unknown }).retryAfter)
-    if (fromDetails !== null) {
-      return fromDetails
-    }
-  }
-
-  return 60
+  request.headers.Authorization = `Bearer ${accessToken}`
+  return api(request)
 }
 
 // Track if we're currently refreshing to prevent multiple refresh attempts
@@ -188,7 +151,7 @@ api.interceptors.response.use(
 
     // Handle rate limiting
     if (error.response?.status === 429) {
-      const retryAfter = getRetryAfterSeconds(error)
+      const retryAfter = getRetryAfterSeconds(error.response.headers, error.response.data?.error)
       toast.error(`Rate limited. Please wait ${retryAfter} seconds.`)
       error.isHandled = true
       return Promise.reject(error)
@@ -214,15 +177,14 @@ api.interceptors.response.use(
         return Promise.reject(error)
       }
 
+      const waitedSince = Date.now()
+
       if (isRefreshing) {
         // If already refreshing, queue this request
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject })
         })
-          .then((token) => {
-            originalRequest.headers.Authorization = `Bearer ${token}`
-            return api(originalRequest)
-          })
+          .then((token) => replayAfterRefresh(originalRequest, token as string, waitedSince, error))
           .catch((err) => Promise.reject(err))
       }
 
@@ -234,7 +196,7 @@ api.interceptors.response.use(
       const wasAuthenticated = store.isAuthenticated
       const refreshTokenExpiresAt = store.refreshTokenExpiresAt
 
-      if (!refreshTokenExpiresAt || Date.now() > refreshTokenExpiresAt) {
+      if (!refreshTokenExpiresAt) {
         processQueue(error, null)
         isRefreshing = false
         handleSessionExpired(wasAuthenticated)
@@ -247,14 +209,16 @@ api.interceptors.response.use(
 
         if (!refreshed || !accessToken) {
           processQueue(error, null)
-          handleSessionExpired(wasAuthenticated)
+          // Without a verdict from the panel (rate limit, network error), keep the session
+          if (!useAuthStore.getState().refreshDeferred) {
+            handleSessionExpired(wasAuthenticated)
+          }
           return Promise.reject(error)
         }
 
         processQueue(null, accessToken)
 
-        originalRequest.headers.Authorization = `Bearer ${accessToken}`
-        return api(originalRequest)
+        return replayAfterRefresh(originalRequest, accessToken, waitedSince, error)
       } catch (refreshError: unknown) {
         processQueue(refreshError, null)
         handleSessionExpired(wasAuthenticated)

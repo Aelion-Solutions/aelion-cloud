@@ -6,6 +6,7 @@ import (
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
+	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/modules"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/paths"
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/servermetadata"
 	cloudv2 "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
@@ -129,6 +130,7 @@ func (m *Manager) DeleteServer(serverID string, force bool) (bool, error) {
 	if err := os.RemoveAll(serverPath); err != nil {
 		return false, err
 	}
+	modules.Default().Forget(serverID)
 	m.mu.Lock()
 	delete(m.servers, serverID)
 	m.clearCrashStateLocked(serverID)

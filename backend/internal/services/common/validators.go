@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Validation limits ported from services/common/validators.ts.
@@ -52,6 +53,18 @@ func ValidateMaxLength(value string, maxLength int, fieldName string) Validation
 	return validationOk()
 }
 
+// HasControlChars reports whether s contains any control character. A NUL byte
+// in particular makes Postgres text columns fail the insert with a raw driver
+// error, so names are rejected up front with a clean validation message.
+func HasControlChars(s string) bool {
+	for _, c := range s {
+		if unicode.IsControl(c) {
+			return true
+		}
+	}
+	return false
+}
+
 // ValidateUsername ports validateUsername.
 func ValidateUsername(username string) ValidationResult {
 	if r := ValidateRequired(username, "Username"); !r.Valid {
@@ -93,7 +106,13 @@ func ValidateName(name, fieldName string) ValidationResult {
 	if r := ValidateRequired(name, fieldName); !r.Valid {
 		return r
 	}
-	return ValidateMaxLength(name, MaxNameLength, fieldName)
+	if r := ValidateMaxLength(name, MaxNameLength, fieldName); !r.Valid {
+		return r
+	}
+	if HasControlChars(name) {
+		return validationError(fieldName + " contains invalid control characters")
+	}
+	return validationOk()
 }
 
 // ValidateHostname ports validateHostname (RFC 1035 labels, IPv4/IPv6, localhost).

@@ -132,7 +132,7 @@ func (d *appStubDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row
 			return nil
 		}}
 	}
-	if strings.Contains(sql, "FROM servers") && len(args) > 0 {
+	if strings.Contains(sql, "FROM servers") && !strings.Contains(sql, "GetServerModuleSources") && len(args) > 0 {
 		id, _ := args[0].(string)
 		if srv, ok := d.servers[id]; ok {
 			return appStubRow{scan: func(dest ...any) error {

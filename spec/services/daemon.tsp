@@ -49,6 +49,8 @@ alias Extern_AeroTransferPlayerRequest = Extern<"aelion/cloud/v2/types/server.pr
 alias Extern_AeroListPlayersRequest = Extern<"aelion/cloud/v2/types/server.proto", "aelion.cloud.v2.AeroListPlayersRequest">;
 alias Extern_AeroFleetNotifyRequest = Extern<"aelion/cloud/v2/types/server.proto", "aelion.cloud.v2.AeroFleetNotifyRequest">;
 alias Extern_AeroBroadcastRequest = Extern<"aelion/cloud/v2/types/server.proto", "aelion.cloud.v2.AeroBroadcastRequest">;
+alias Extern_SyncServerModulesRequest = Extern<"aelion/cloud/v2/types/server.proto", "aelion.cloud.v2.SyncServerModulesRequest">;
+alias Extern_PutModuleChunkRequest = Extern<"aelion/cloud/v2/types/server.proto", "aelion.cloud.v2.PutModuleChunkRequest">;
 alias Extern_ApplyTemplateRequest = Extern<"aelion/cloud/v2/types/template.proto", "aelion.cloud.v2.ApplyTemplateRequest">;
 alias Extern_SyncTemplateRequest = Extern<"aelion/cloud/v2/types/template.proto", "aelion.cloud.v2.SyncTemplateRequest">;
 alias Extern_CheckTemplateRequest = Extern<"aelion/cloud/v2/types/template.proto", "aelion.cloud.v2.CheckTemplateRequest">;
@@ -242,6 +244,12 @@ model ControlEvent {
   @field(49)
   @Aelion.oneof("event")
   aero_broadcast?: Extern_AeroBroadcastRequest;
+  @field(50)
+  @Aelion.oneof("event")
+  sync_server_modules?: Extern_SyncServerModulesRequest;
+  @field(51)
+  @Aelion.oneof("event")
+  put_module_chunk?: Extern_PutModuleChunkRequest;
 }
 
 /** Response from daemon for correlated control commands. */

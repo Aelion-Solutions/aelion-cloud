@@ -33,6 +33,8 @@ export interface RestGroupScaling {
   lastScaleEvent?: RestGroupScaleEvent;
   /** Present while ephemeral GROUP capacity is draining (paused groups only). */
   capacityDrain?: RestCapacityDrain;
+  /** Automatic replacement is stopped until someone resets the group. */
+  healCircuitOpen?: boolean;
 }
 
 export interface RestGroupScaleEvent {

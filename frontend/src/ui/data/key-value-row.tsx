@@ -4,6 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { Check, Copy } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { copyText } from '@/lib/clipboard'
 
 export interface KeyValueRowProps extends React.HTMLAttributes<HTMLDivElement> {
   label: string
@@ -28,13 +29,10 @@ export function KeyValueRow({
   const [copied, setCopied] = React.useState(false)
 
   const handleCopy = async () => {
-    if (!copyValue || typeof navigator === 'undefined' || !navigator.clipboard) return
-    try {
-      await navigator.clipboard.writeText(copyValue)
+    if (!copyValue) return
+    if (await copyText(copyValue)) {
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
-    } catch {
-      // Clipboard unavailable in restricted contexts
     }
   }
 

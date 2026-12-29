@@ -225,11 +225,12 @@ func (d *Deps) RegisterAuth(r chi.Router) {
 
 				result, svcErr := d.Users.RefreshAccessToken(r.Context(), cookie.Value)
 				if svcErr != nil {
-					d.Cookies.ClearRefreshToken(w, r)
 					switch svcErr.Code {
 					case "INVALID_REFRESH_TOKEN", "TOKEN_EXPIRED", "TOKEN_REVOKED", "TOKEN_REPLAY_DETECTED", "ACCOUNT_DISABLED", "USER_INACTIVE":
+						d.Cookies.ClearRefreshToken(w, r)
 						respond.Error(w, http.StatusUnauthorized, svcErr.Code, svcErr.Message)
 					default:
+						// The session may still be valid, so the browser keeps the cookie
 						respond.Error(w, http.StatusInternalServerError, svcErr.Code, svcErr.Message)
 					}
 					return
@@ -247,29 +248,48 @@ func (d *Deps) RegisterAuth(r chi.Router) {
 					lifetime = d.Auth.AccessTokenLifetime
 				}
 				respond.Success(w, map[string]any{
-					"accessToken": result.AccessToken,
-					"expiresAt":   common.ISO(time.Now().Add(lifetime)),
+					"accessToken":      result.AccessToken,
+					"expiresAt":        common.ISO(time.Now().Add(lifetime)),
+					"refreshExpiresAt": common.ISO(result.RefreshTokenExpiry),
 				})
 			})
 
 		// POST /api/auth/logout
-		r.With(d.Cookies.RequireSecureCookieRequest, d.CSRF.Require, d.Auth.Authenticate, d.Auth.RequireInteractiveSession).
+		//
+		// Logout is gated by the secure-cookie and CSRF checks, not by a valid
+		// access token: a session must still be revocable when its short-lived
+		// access token has already expired. The refresh cookie identifies the
+		// session to revoke; the access token, if still parseable, lets us also
+		// revoke its JTI and attribute the audit entry.
+		r.With(d.Cookies.RequireSecureCookieRequest, d.CSRF.Require).
 			Post("/logout", func(w http.ResponseWriter, r *http.Request) {
-				p := principal(r)
+				var userID, username, tokenID string
+				var tokenExpiresAt time.Time
+				if claims := d.Auth.LenientClaims(r.Header.Get("Authorization")); claims != nil {
+					userID, username, tokenID = claims.UserID, claims.Username, claims.ID
+					if claims.ExpiresAt != nil {
+						tokenExpiresAt = claims.ExpiresAt.Time
+					}
+				}
 
 				if cookie, err := r.Cookie(auth.RefreshTokenCookie); err == nil && cookie.Value != "" {
+					if userID == "" {
+						// No usable access token: attribute the audit entry from
+						// the refresh token being revoked.
+						userID, username = d.Users.RefreshTokenOwner(r.Context(), cookie.Value)
+					}
 					_ = d.Users.RevokeToken(r.Context(), cookie.Value)
 				}
-				if p.TokenID != "" {
-					_ = auth.RevokeJWTByJTI(r.Context(), d.Redis, p.TokenID, p.TokenExpiresAt)
+				if tokenID != "" {
+					_ = auth.RevokeJWTByJTI(r.Context(), d.Redis, tokenID, tokenExpiresAt)
 				}
 
 				d.Cookies.ClearRefreshToken(w, r)
 				d.Cookies.ClearCSRF(w, r)
 
 				d.Audit.Log(audit.Entry{
-					UserID:    p.UserID,
-					Username:  p.Username,
+					UserID:    userID,
+					Username:  username,
 					Action:    "logout",
 					Resource:  "auth",
 					IPAddress: auth.ClientIP(r),

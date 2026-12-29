@@ -187,6 +187,9 @@ func (s *Service) SetPackageScope(ctx context.Context, packageID PackageID, scop
 	if pkg == nil {
 		return PackageScopeResult{}, common.Err("Unknown plugin package", "PLUGIN_UNKNOWN")
 	}
+	if pkg.ModuleOnly {
+		return PackageScopeResult{}, errModuleOnly
+	}
 	if strings.TrimSpace(scope.Mode) == "" {
 		return PackageScopeResult{}, common.Err("Plugin scope mode is required (global, scoped, or manual)", "VALIDATION_ERROR")
 	}
@@ -363,7 +366,7 @@ func (s *Service) syncBuiltinPackageToGroup(ctx context.Context, pkgID PackageID
 	}
 	var lastErr string
 	for _, srvID := range serverIDs {
-		if _, _, _, svcErr := s.InstallJarOnDaemon(ctx, srvID, pkgID); svcErr != nil {
+		if _, _, _, svcErr := s.InstallJarOnDaemon(ctx, srvID, pkgID); svcErr != nil && svcErr != errManagedByList && svcErr != errModuleOnly {
 			lastErr = svcErr.Message
 		}
 	}
@@ -457,6 +460,10 @@ func (s *Service) checkBuiltinPackageUpdate(ctx context.Context, pkg Package, ch
 	latest := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v"), "V")
 	rec.LatestRemoteVersion = latest
 	rec.UpdateAvailable = isRemoteVersionNewer(current, latest)
+	if pkg.ModuleOnly && current == "" {
+		// No server uses it, so there is nothing to update.
+		rec.UpdateAvailable = false
+	}
 	if autoPrefetch && rec.UpdateAvailable && pin == "" {
 		if _, pErr := s.PrefetchPackage(ctx, string(pkg.ID), nil); pErr == nil {
 			rec.Prefetched = true
@@ -486,34 +493,7 @@ func (s *Service) checkCustomSourceUpdate(ctx context.Context, src CustomSource,
 	checkCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 
-	unpinned := src
-	unpinned.PinnedVersion = ""
-
-	var (
-		latest string
-		svcErr *common.ServiceError
-	)
-	switch unpinned.Provider {
-	case ProviderForgejo:
-		tok := ResolveCustomToken(unpinned, "", os.Getenv)
-		rel, err := s.fetchForgejoRelease(checkCtx, unpinned, tok)
-		if err != nil {
-			svcErr = err
-		} else {
-			latest = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v"), "V")
-		}
-	case ProviderMaven:
-		latest, svcErr = s.fetchLatestMavenVersionForCheck(checkCtx, unpinned)
-	default:
-		tok := ResolveCustomToken(unpinned, s.token, os.Getenv)
-		rel, err := s.fetchReleaseWithToken(checkCtx, unpinned.GithubRepo, "", tok)
-		if err != nil {
-			svcErr = err
-		} else {
-			latest = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v"), "V")
-		}
-	}
-
+	latest, svcErr := s.latestCustomSourceVersion(checkCtx, src)
 	if svcErr != nil {
 		rec.Error = svcErr.Message
 		return rec
@@ -527,6 +507,28 @@ func (s *Service) checkCustomSourceUpdate(ctx context.Context, src CustomSource,
 		}
 	}
 	return rec
+}
+
+// latestCustomSourceVersion asks the source for its newest release, whatever is pinned.
+func (s *Service) latestCustomSourceVersion(ctx context.Context, src CustomSource) (string, *common.ServiceError) {
+	src = NormalizeCustomSource(src)
+	src.PinnedVersion = ""
+	var (
+		rel    ghRelease
+		svcErr *common.ServiceError
+	)
+	switch src.Provider {
+	case ProviderForgejo:
+		rel, svcErr = s.fetchForgejoRelease(ctx, src, ResolveCustomToken(src, "", os.Getenv))
+	case ProviderMaven:
+		return s.fetchLatestMavenVersionForCheck(ctx, src)
+	default:
+		rel, svcErr = s.fetchReleaseWithToken(ctx, src.GithubRepo, "", ResolveCustomToken(src, s.token, os.Getenv))
+	}
+	if svcErr != nil {
+		return "", svcErr
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v"), "V"), nil
 }
 
 func (s *Service) fetchLatestMavenVersionForCheck(ctx context.Context, src CustomSource) (string, *common.ServiceError) {
@@ -596,6 +598,8 @@ func (s *Service) buildExpectedPluginMatchers(ctx context.Context) []expectedPlu
 			names = []string{"aelionsigns", "aelion-signs"}
 		case PackageNPCs:
 			names = []string{"aelionnpcs", "aelion-npcs"}
+		case PackageParty:
+			names = []string{"aelion-party"}
 		}
 		matchers = append(matchers, expectedPluginMatcher{
 			prefixes:        prefixes,

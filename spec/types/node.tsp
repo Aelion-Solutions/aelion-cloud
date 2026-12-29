@@ -208,6 +208,9 @@ model NodeHeartbeat {
   public_ip?: string;
   @field(9)
   sftp?: SftpListenerStatus;
+  /** Subset of running_servers whose process has not reported ready yet. */
+  @field(10)
+  starting_servers: string[];
 }
 model SftpListenerStatus {
   @field(1)

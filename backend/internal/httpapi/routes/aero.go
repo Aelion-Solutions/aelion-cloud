@@ -325,6 +325,7 @@ func decodeAeroSelfStatusBody(r *http.Request) aerosvc.AeroSelfStatusBody {
 		MapName:         jsonStringPtr(raw, "mapName"),
 		ReadinessState:  jsonStringPtr(raw, "readinessState"),
 		ReadinessReason: jsonStringPtr(raw, "readinessReason"),
+		Modules:         aerosvc.ParseModuleReport(raw),
 	}
 	if n, ok := jsonFiniteFloat64(raw, "currentPlayers"); ok {
 		v := int32(n)

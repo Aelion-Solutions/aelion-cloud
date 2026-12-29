@@ -16,6 +16,7 @@ export {
 
 const SERVER_SOFTWARE_LABELS: Partial<Record<ServerSoftware, string>> = {
   [ServerSoftware.PAPER]: 'Paper',
+  [ServerSoftware.SPIGOT]: 'Spigot',
   [ServerSoftware.VELOCITY]: 'Velocity (Proxy)',
   [ServerSoftware.BUNGEECORD]: 'BungeeCord (Proxy)',
   [ServerSoftware.FORGE]: 'Forge',

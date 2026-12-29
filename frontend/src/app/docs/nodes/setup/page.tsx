@@ -17,6 +17,7 @@ import {
 } from '@/components/docs'
 import { Tag } from '@/ui'
 import { Metadata } from 'next'
+import Link from 'next/link'
 import {
   AlertCircle,
   KeyRound,
@@ -59,7 +60,8 @@ export default function NodeSetupPage() {
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-[var(--ae-text-secondary)]">
             <li>Linux (systemd, x86_64 or arm64) or Windows host with reachable IP or FQDN for player traffic.</li>
             <li>Java 17 or Java 21/25 installed on the host (Eclipse Temurin recommended; bundled in the official daemon Docker image).</li>
-            <li>Outbound TCP access from the node to the panel origin (<code className="text-[var(--ae-text-primary)]">https://panel.example.com</code> over port 443, or private network HTTP port).</li>
+            <li>Outbound TCP access from the node to the panel origin (<code className="text-[var(--ae-text-primary)]">https://panel.example.com</code> over port 443, or private network HTTP port). If the panel is behind CGNAT, connect both over a{' '}
+              <Link href="/docs/deployment/expose#vpn" className="text-[var(--ae-text-primary)] underline underline-offset-2">VPN</Link>.</li>
             <li>Inbound TCP ports open for Minecraft game servers (<code className="text-[var(--ae-text-primary)]">25565+</code>) and optional SFTP (<code className="text-[var(--ae-text-primary)]">2222</code>).</li>
           </ul>
         </DocsCardContent>
@@ -152,9 +154,9 @@ sudo /opt/aelion/bin/daemonctl register \\
         <DocsCardContent className="space-y-4 text-sm text-[var(--ae-text-secondary)]">
           <div className="grid gap-3 md:grid-cols-3">
             <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">
-              <p className="mb-1 font-medium text-[var(--ae-text-primary)]">Key Rotation (90-day cycle)</p>
+              <p className="mb-1 font-medium text-[var(--ae-text-primary)]">Key Rotation (every 90 days)</p>
               <p className="text-xs">
-                Run <code className="text-[var(--ae-text-primary)]">daemonctl rotate-keys</code> while connected. Exchanges a fresh RSA keypair without taking down running servers.
+                Run <code className="text-[var(--ae-text-primary)]">daemonctl rotate-keys</code> on the node while it is connected. Running servers stay up. This does not happen on its own: the panel revokes a node 7 days after its rotation was due, and you then have to register it again.
               </p>
             </div>
             <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">

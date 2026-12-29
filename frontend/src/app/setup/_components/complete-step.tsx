@@ -2,6 +2,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { User, Mail, Copy, Check, Eye, EyeOff, ArrowRight, ExternalLink } from 'lucide-react'
 import { ActionButton, StatusMark } from '@/ui'
+import { copyText } from '@/lib/clipboard'
 
 interface CompleteStepProps {
   setupComplete: {
@@ -43,9 +44,12 @@ export function CompleteStep({ setupComplete, goToLogin }: CompleteStepProps) {
   const [passwordCopied, setPasswordCopied] = useState(false)
 
   const copyPassword = () => {
-    void navigator.clipboard.writeText(setupComplete.admin.password)
-    setPasswordCopied(true)
-    setTimeout(() => setPasswordCopied(false), 2000)
+    void copyText(setupComplete.admin.password).then((ok) => {
+      if (ok) {
+        setPasswordCopied(true)
+        setTimeout(() => setPasswordCopied(false), 2000)
+      }
+    })
   }
 
   return (

@@ -989,6 +989,16 @@ type ConsoleLog struct {
 	Content   string
 }
 
+type DrainOperation struct {
+	ID          string
+	TargetType  string
+	TargetID    string
+	Options     []byte
+	RunID       string
+	StartedAt   time.Time
+	HeartbeatAt time.Time
+}
+
 type GroupMember struct {
 	ID        string
 	GroupID   string
@@ -1315,6 +1325,8 @@ type Server struct {
 	LastBootDurationMs              *int32
 	CreatedAt                       time.Time
 	UpdatedAt                       time.Time
+	Modules                         []byte
+	ModuleState                     []byte
 }
 
 type ServerGroup struct {
@@ -1333,6 +1345,7 @@ type ServerGroup struct {
 	OwnerID              *string
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
+	ModuleOverrides      []byte
 }
 
 type ServerMember struct {
@@ -1500,6 +1513,7 @@ type Template struct {
 	AllowedNodeIds   []byte
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+	Modules          []byte
 }
 
 type TemplateNodeSync struct {

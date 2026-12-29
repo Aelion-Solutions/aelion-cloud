@@ -475,6 +475,24 @@ func (d *Dispatcher) CreateTrackingOnly(ctx context.Context, jobType db.JobType,
 	return row, nil
 }
 
+// IsGroupRolloutQueued reports whether the job of a group's full rollout is running or
+// will run again.
+func (d *Dispatcher) IsGroupRolloutQueued(ctx context.Context, groupID string) (bool, error) {
+	if d.river == nil {
+		return true, nil
+	}
+	res, err := d.river.JobList(ctx, river.NewJobListParams().
+		Kinds(KindGroupTemplateRollout).
+		States(rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRetryable,
+			rivertype.JobStateRunning, rivertype.JobStateScheduled).
+		Where("args->>'groupId' = @group_id", river.NamedArgs{"group_id": groupID}).
+		First(1))
+	if err != nil {
+		return false, err
+	}
+	return len(res.Jobs) > 0, nil
+}
+
 // CancelJob ports cancelJobById: pending/tracking-only jobs are cancelled
 // immediately, running jobs are flagged and left for the WorkEnd hook
 // (tracking.go) to finalize once River's context cancellation propagates

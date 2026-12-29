@@ -26,6 +26,7 @@ import (
 type ServerActionDeps struct {
 	Queries *db.Queries
 	Nodes   *nodes.Manager
+	Modules servers.ModuleSyncer
 	Pub     events.Publisher
 	Log     *slog.Logger
 }
@@ -59,6 +60,11 @@ func (d ServerActionDeps) runServerAction(ctx context.Context, trackingID, serve
 		builder = controls.RestartServer(server.ID)
 	}
 
+	if action != serverActionStop && d.Modules != nil {
+		if err := d.Modules.SyncBeforeStart(ctx, server.ID); err != nil {
+			d.Log.Warn("Module sync before start failed", "serverId", server.ID, "error", err)
+		}
+	}
 	result := d.Nodes.RequestNodeControl(ctx, server.NodeID, builder, 0, true)
 	if result == nil {
 		return fmt.Errorf("node %s unavailable or timed out for server:%s", server.NodeID, action)

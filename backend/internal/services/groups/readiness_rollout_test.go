@@ -108,27 +108,21 @@ func TestGradualRolloutSurge_ReadinessGateEnforcement(t *testing.T) {
 	ctx := context.Background()
 
 	// 1. Surge is RUNNING but no readiness status reported yet -> must WAIT and NOT drain srv-old.
-	if handled := scaler.checkGradualRolloutSurge(ctx, groupRow, scaling, rollout, stale, fresh, rt); !handled {
-		t.Fatal("expected handled=true while waiting for initial readiness")
-	}
+	scaler.checkGradualRolloutSurge(ctx, groupRow, scaling, rollout, stale, fresh, rt)
 	if d := ParseTemplateDeploy(stub.groups[groupID].TemplateDeploy); d.Rollout.DrainingServerID != "" {
 		t.Fatalf("must NOT drain stale server before READY, got DrainingServerID=%q", d.Rollout.DrainingServerID)
 	}
 
 	// 2. Surge reports PENDING -> still waits, healthy srv-old remains untouched.
 	readinessByServer["srv-surge"] = aero.ReadinessSnapshot{State: servers.ReadinessStatePending, Reason: "loading PluginA"}
-	if handled := scaler.checkGradualRolloutSurge(ctx, groupRow, scaling, rollout, stale, fresh, rt); !handled {
-		t.Fatal("expected handled=true while PENDING")
-	}
+	scaler.checkGradualRolloutSurge(ctx, groupRow, scaling, rollout, stale, fresh, rt)
 	if d := ParseTemplateDeploy(stub.groups[groupID].TemplateDeploy); d.Rollout.DrainingServerID != "" {
 		t.Fatalf("must NOT drain stale server while PENDING, got DrainingServerID=%q", d.Rollout.DrainingServerID)
 	}
 
 	// 3. Surge reports FAILED -> immediately deletes surge server, increments ConsecutiveSurgeFailures, protects srv-old!
 	readinessByServer["srv-surge"] = aero.ReadinessSnapshot{State: servers.ReadinessStateFailed, Reason: "missing required plugin: PluginA"}
-	if handled := scaler.checkGradualRolloutSurge(ctx, groupRow, scaling, rollout, stale, fresh, rt); !handled {
-		t.Fatal("expected handled=true on FAILED")
-	}
+	scaler.checkGradualRolloutSurge(ctx, groupRow, scaling, rollout, stale, fresh, rt)
 	if _, stillExists := stub.servers["srv-surge"]; stillExists {
 		t.Fatal("expected failed surge server to be deleted immediately")
 	}
@@ -172,7 +166,7 @@ func TestGradualRolloutSurge_ReadinessGateEnforcement(t *testing.T) {
 		t.Fatalf("expected ConsecutiveSurgeFailures=2 after timeout, got %d", afterTO.Rollout.ConsecutiveSurgeFailures)
 	}
 
-	// 5. Surge reports READY -> resets failures and starts draining srv-old!
+	// 5. Surge reports READY -> starts draining srv-old!
 	stub.servers["srv-surge-ok"] = db.Server{ID: "srv-surge-ok", Name: "lobby-ok", NodeID: "n1", Status: db.ServerStatusRUNNING, ManagementType: db.ServerManagementTypeGROUP}
 	readinessByServer["srv-surge-ok"] = aero.ReadinessSnapshot{State: servers.ReadinessStateReady}
 	freshOK := []db.ListGroupServersForScalerRow{
@@ -187,8 +181,8 @@ func TestGradualRolloutSurge_ReadinessGateEnforcement(t *testing.T) {
 	if afterReady.Rollout.DrainingServerID != "srv-old" {
 		t.Fatalf("expected READY surge to begin draining srv-old, got %+v", afterReady.Rollout)
 	}
-	if afterReady.Rollout.ConsecutiveSurgeFailures != 0 {
-		t.Fatalf("expected ConsecutiveSurgeFailures reset to 0 on READY, got %d", afterReady.Rollout.ConsecutiveSurgeFailures)
+	if afterReady.Rollout.ConsecutiveSurgeFailures != 2 {
+		t.Fatalf("expected the failures to count until srv-old is replaced, got %d", afterReady.Rollout.ConsecutiveSurgeFailures)
 	}
 
 	// 6. filterHealthyWithReadiness excludes servers reporting FAILED readiness.

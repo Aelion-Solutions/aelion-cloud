@@ -139,10 +139,7 @@ func TestGradualRollout_TripsHealCircuitAfterConsecutiveSurgeFailures(t *testing
 	}
 	fresh := []db.ListGroupServersForScalerRow{{ID: "srv-surge-3", Name: "surge-3", TemplateID: &tplID, TemplateRevision: &rev2, Status: db.ServerStatusCRASHED}}
 
-	handled := scaler.checkGradualRolloutSurge(context.Background(), group, scaling, rollout, stale, fresh, livestatus.RuntimeMap{})
-	if !handled {
-		t.Fatal("expected checkGradualRolloutSurge to handle crashed surge server")
-	}
+	scaler.checkGradualRolloutSurge(context.Background(), group, scaling, rollout, stale, fresh, livestatus.RuntimeMap{})
 	if stub.lastStatus != db.GroupStatusERROR {
 		t.Fatalf("expected group status ERROR after 3rd surge failure, got %s", stub.lastStatus)
 	}

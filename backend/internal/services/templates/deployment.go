@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,11 +26,15 @@ const (
 	syncAckTimeout          = 5 * time.Second
 	templateSyncWaitTimeout = 30 * time.Minute
 	syncPollInterval        = 2 * time.Second
+	syncCheckInterval       = 10 * time.Second
 	templateReconcileMaxAge = 90 * time.Second
 )
 
 // AssertTemplateAccessibleOnNode validates daemon pull access.
 func (s *Service) AssertTemplateAccessibleOnNode(ctx context.Context, templateID, nodeID string) *common.ServiceError {
+	if baseID, _, ok := ParseRevisionID(templateID); ok {
+		templateID = baseID
+	}
 	allowedRaw, err := s.q.GetTemplateAllowedNodeIDs(ctx, templateID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return common.Err("Template not found", "NOT_FOUND")
@@ -151,6 +156,7 @@ func (s *Service) WaitForTemplateSync(ctx context.Context, templateID string, no
 		timeout = templateSyncWaitTimeout
 	}
 	deadline := time.Now().Add(timeout)
+	lastCheck := time.Now()
 	for time.Now().Before(deadline) {
 		rows, err := s.q.ListTemplateNodeSyncForNodes(ctx, db.ListTemplateNodeSyncForNodesParams{
 			TemplateID: templateID,
@@ -166,7 +172,7 @@ func (s *Service) WaitForTemplateSync(ctx context.Context, templateID string, no
 		pending := 0
 		for _, nodeID := range nodeIDs {
 			row, ok := byNode[nodeID]
-			if !ok || (row.Status != db.TemplateSyncStateSYNCED && row.Status != db.TemplateSyncStateERROR) {
+			if !ok || !isSyncOver(row.Status) {
 				pending++
 			}
 		}
@@ -176,7 +182,7 @@ func (s *Service) WaitForTemplateSync(ctx context.Context, templateID string, no
 			for _, nodeID := range nodeIDs {
 				row := byNode[nodeID]
 				switch row.Status {
-				case db.TemplateSyncStateSYNCED:
+				case db.TemplateSyncStateSYNCED, db.TemplateSyncStateOUTDATED:
 					synced = append(synced, nodeID)
 				case db.TemplateSyncStateERROR:
 					msg := "Sync failed"
@@ -191,6 +197,13 @@ func (s *Service) WaitForTemplateSync(ctx context.Context, templateID string, no
 			}
 			return SyncWaitResult{Synced: synced, Failed: failed}, nil
 		}
+		// The node's final report can get lost, so ask it now and then.
+		if time.Since(lastCheck) >= syncCheckInterval {
+			lastCheck = time.Now()
+			for _, row := range byNode {
+				s.settleFinishedSync(ctx, row)
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return SyncWaitResult{}, common.Err("Template sync timed out", "SYNC_TIMEOUT")
@@ -199,13 +212,54 @@ func (s *Service) WaitForTemplateSync(ctx context.Context, templateID string, no
 	}
 	for _, nodeID := range nodeIDs {
 		row, err := s.q.GetTemplateNodeSync(ctx, db.GetTemplateNodeSyncParams{TemplateID: templateID, NodeID: nodeID})
-		if err != nil || row.Status == db.TemplateSyncStateSYNCED || row.Status == db.TemplateSyncStateERROR {
+		if err != nil || isSyncOver(row.Status) {
 			continue
 		}
 		msg := "Template sync timed out"
 		s.updateSyncStatus(ctx, templateID, nodeID, db.TemplateSyncStateERROR, nil, &msg)
 	}
 	return SyncWaitResult{}, common.Err("Template sync timed out", "SYNC_TIMEOUT")
+}
+
+// isSyncOver reports whether a node is done with a sync. OUTDATED means that it got
+// the files and that the template was edited afterwards.
+func isSyncOver(status db.TemplateSyncState) bool {
+	return status == db.TemplateSyncStateSYNCED || status == db.TemplateSyncStateOUTDATED || status == db.TemplateSyncStateERROR
+}
+
+// markSynced stores that a node has the files with this checksum. The template may
+// have been edited while they were sent.
+func (s *Service) markSynced(ctx context.Context, templateID, nodeID, checksum string) {
+	status := db.TemplateSyncStateSYNCED
+	if current, err := s.q.GetTemplateChecksum(ctx, templateID); err == nil && current != nil && *current != "" && *current != checksum {
+		status = db.TemplateSyncStateOUTDATED
+	}
+	s.updateSyncStatus(ctx, templateID, nodeID, status, &checksum, nil)
+}
+
+// settleFinishedSync marks a sync as done when the node already has the files.
+func (s *Service) settleFinishedSync(ctx context.Context, row db.TemplateNodeSync) bool {
+	if row.Status != db.TemplateSyncStateSYNCING || row.Checksum == nil || *row.Checksum == "" {
+		return false
+	}
+	exists, outdated := s.checkCachedTemplate(ctx, row.TemplateID, row.NodeID, *row.Checksum)
+	if !exists || outdated {
+		return false
+	}
+	s.markSynced(ctx, row.TemplateID, row.NodeID, *row.Checksum)
+	return true
+}
+
+// SettleFinishedSyncs repairs sync rows that still say "syncing" although the node
+// has the files, for example after a panel restart.
+func (s *Service) SettleFinishedSyncs(ctx context.Context, templateID string, nodeIDs []string) {
+	rows, err := s.q.ListTemplateNodeSyncForNodes(ctx, db.ListTemplateNodeSyncForNodesParams{TemplateID: templateID, Column2: nodeIDs})
+	if err != nil {
+		return
+	}
+	for _, row := range rows {
+		s.settleFinishedSync(ctx, row)
+	}
 }
 
 // CheckSync asks the daemon whether the template cache matches checksum.
@@ -222,10 +276,16 @@ func (s *Service) CheckSync(ctx context.Context, templateID, nodeID string, expe
 	} else if template != nil {
 		checksum = *template
 	}
-	req := &types.CheckTemplateRequest{TemplateId: templateID, Checksum: checksum}
+	exists, outdated := s.checkCachedTemplate(ctx, templateID, nodeID, checksum)
+	return exists, outdated, nil
+}
+
+// checkCachedTemplate asks the node about a template it cached under cacheID.
+func (s *Service) checkCachedTemplate(ctx context.Context, cacheID, nodeID, checksum string) (exists, outdated bool) {
+	req := &types.CheckTemplateRequest{TemplateId: cacheID, Checksum: checksum}
 	result := s.nodes.RequestNodeControl(ctx, nodeID, controls.CheckTemplate(req), 0, false)
 	if result == nil || !result.Success || len(result.Data) == 0 {
-		return false, true, nil
+		return false, true
 	}
 	var payload types.CheckTemplateResponse
 	opts := protojson.UnmarshalOptions{DiscardUnknown: true}
@@ -237,13 +297,11 @@ func (s *Service) CheckSync(ctx context.Context, templateID, nodeID string, expe
 			if !inSync {
 				inSync, _ = legacy["in_sync"].(bool)
 			}
-			return exists, exists && !inSync, nil
+			return exists, exists && !inSync
 		}
-		return false, true, nil
+		return false, true
 	}
-	exists := payload.Exists
-	inSync := payload.InSync
-	return exists, exists && !inSync, nil
+	return payload.Exists, payload.Exists && !payload.InSync
 }
 
 // EnsureSynced syncs the template to a node when needed.
@@ -292,20 +350,11 @@ func (s *Service) EnsureSynced(ctx context.Context, templateID, nodeID string, t
 
 // HandleTemplateSyncProgress updates sync rows from daemon progress events.
 func (s *Service) HandleTemplateSyncProgress(ctx context.Context, templateID, nodeID, stage string, message *string) {
-	normalized := stage
-	if len(normalized) > 0 {
-		// lower-case compare without importing strings only for this - use simple loop
-		buf := make([]byte, len(normalized))
-		for i := 0; i < len(normalized); i++ {
-			c := normalized[i]
-			if c >= 'A' && c <= 'Z' {
-				c += 'a' - 'A'
-			}
-			buf[i] = c
-		}
-		normalized = string(buf)
+	if revisionTemplateID, _, ok := ParseRevisionID(templateID); ok {
+		s.handleRevisionSyncProgress(templateID, revisionTemplateID, nodeID, stage, message)
+		return
 	}
-	switch normalized {
+	switch strings.ToLower(strings.TrimSpace(stage)) {
 	case "complete":
 		s.finalizeTemplateSyncComplete(ctx, templateID, nodeID)
 		return
@@ -317,7 +366,10 @@ func (s *Service) HandleTemplateSyncProgress(ctx context.Context, templateID, no
 		s.updateSyncStatus(ctx, templateID, nodeID, db.TemplateSyncStateERROR, nil, &msg)
 		return
 	default:
-		s.updateSyncStatus(ctx, templateID, nodeID, db.TemplateSyncStateSYNCING, nil, message)
+		_ = s.q.UpdateTemplateNodeSyncProgress(ctx, db.UpdateTemplateNodeSyncProgressParams{
+			TemplateID: templateID, NodeID: nodeID, ErrorMessage: message,
+		})
+		s.NotifyChanged(templateID)
 	}
 }
 
@@ -333,7 +385,7 @@ func (s *Service) finalizeTemplateSyncComplete(ctx context.Context, templateID, 
 	for attempt := 1; attempt <= 3; attempt++ {
 		exists, outdated, _ := s.CheckSync(ctx, templateID, nodeID, &expected)
 		if exists && !outdated {
-			s.updateSyncStatus(ctx, templateID, nodeID, db.TemplateSyncStateSYNCED, &expected, nil)
+			s.markSynced(ctx, templateID, nodeID, expected)
 			return
 		}
 		if exists && outdated {
@@ -347,7 +399,7 @@ func (s *Service) finalizeTemplateSyncComplete(ctx context.Context, templateID, 
 		case <-time.After(time.Duration(attempt) * time.Second):
 		}
 	}
-	s.updateSyncStatus(ctx, templateID, nodeID, db.TemplateSyncStateSYNCED, &expected, nil)
+	s.markSynced(ctx, templateID, nodeID, expected)
 }
 
 func (s *Service) updateSyncStatus(ctx context.Context, templateID, nodeID string, status db.TemplateSyncState, checksum *string, errMsg *string) {
@@ -370,6 +422,7 @@ func (s *Service) updateSyncStatus(ctx context.Context, templateID, nodeID strin
 		ErrorMessage: errMsg,
 		SyncedAt:     syncedAt,
 	})
+	s.NotifyChanged(templateID)
 }
 
 type scanFlightCall struct {
@@ -420,8 +473,12 @@ func (s *Service) buildManifest(template db.Template) (*types.TemplateManifest, 
 	if err != nil {
 		return nil, err
 	}
-	files := make([]*types.TemplateFile, 0, len(scan.Files))
-	for _, f := range scan.Files {
+	return manifestFromFiles(template, scan.Files, scan.TotalSize, scan.Checksum), nil
+}
+
+func manifestFromFiles(template db.Template, fileList []FileMeta, totalSize int64, checksum string) *types.TemplateManifest {
+	files := make([]*types.TemplateFile, 0, len(fileList))
+	for _, f := range fileList {
 		tf := &types.TemplateFile{
 			Path:     f.Path,
 			Size:     f.Size,
@@ -441,14 +498,14 @@ func (s *Service) buildManifest(template db.Template) (*types.TemplateManifest, 
 		TemplateName: template.Name,
 		Version:      template.MinecraftVersion,
 		Files:        files,
-		TotalSize:    scan.TotalSize,
-		Checksum:     scan.Checksum,
+		TotalSize:    totalSize,
+		Checksum:     checksum,
 		GeneratedAt:  time.Now().UTC().Format(time.RFC3339),
 	}
 	if template.EntryPointJar != nil {
 		manifest.EntryPointJar = template.EntryPointJar
 	}
-	return manifest, nil
+	return manifest
 }
 
 func containsString(slice []string, v string) bool {
@@ -483,8 +540,17 @@ func (s *Service) ReconcileNodeTemplates(ctx context.Context, nodeID string) {
 		if tid == "" {
 			continue
 		}
+		if templateID, revision, ok := ParseRevisionID(tid); ok {
+			if _, known := dbSet[templateID]; known {
+				if _, err := s.SavedRevision(templateID, revision); err == nil {
+					continue
+				}
+			}
+		}
 		if _, ok := dbSet[tid]; !ok {
 			s.nodes.RequestNodeControl(ctx, nodeID, controls.DeleteTemplate(tid), 0, true)
+			continue
 		}
+		s.SettleFinishedSyncs(ctx, tid, []string{nodeID})
 	}
 }

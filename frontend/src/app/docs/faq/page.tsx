@@ -155,7 +155,7 @@ const faqSections: readonly FAQSection[] = [
       {
         question: 'When is the recovery key shown and what does it protect?',
         answer:
-          'The recovery key is displayed once on the first admin login when the panel generates its master secrets file. That master secret encrypts stored node private keys and webhook secrets; keep the recovery key offline in case you migrate the panel to a host with a different hardware ID.',
+          'The recovery key is displayed once on the first admin login when the panel generates its master secrets file. That master secret encrypts stored node private keys and webhook secrets; keep the recovery key offline. Unlocking the panel with it on a host with a different hardware ID is not available yet.',
       },
       {
         question: 'Is HTTPS required?',
@@ -189,7 +189,7 @@ const faqSections: readonly FAQSection[] = [
             <code className="font-mono text-[var(--ae-text-primary)]">aelion-panel</code> to mount the Model Context Protocol endpoint at{' '}
             <code className="font-mono text-[var(--ae-text-primary)]">/mcp</code>. Clients authenticate with{' '}
             <code className="font-mono text-[var(--ae-text-primary)]">X-API-Key</code> or{' '}
-            <code className="font-mono text-[var(--ae-text-primary)]">Authorization: Bearer</code> headers and inherit the caller&apos;s RBAC permissions. By default, <code className="font-mono text-[var(--ae-text-primary)]">/mcp</code> is read-only (26 read-only tools and 6 <code className="font-mono text-[var(--ae-text-primary)]">aelion://*</code> resources); write operations require setting{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">Authorization: Bearer</code> headers and inherit the caller&apos;s RBAC permissions. By default, <code className="font-mono text-[var(--ae-text-primary)]">/mcp</code> is read-only (26 read-only tools and 7 <code className="font-mono text-[var(--ae-text-primary)]">aelion://*</code> resources); write operations require setting{' '}
             <code className="font-mono text-[var(--ae-text-primary)]">MCP_ALLOW_MUTATIONS=true</code>. See the{' '}
             <Link href="/docs/mcp" className="text-[var(--ae-text-primary)] underline underline-offset-2">
               MCP guide

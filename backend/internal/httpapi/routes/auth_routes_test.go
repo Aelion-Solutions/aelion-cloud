@@ -191,6 +191,7 @@ func TestAuthRoutes(t *testing.T) {
 		recInv := env.doWithCSRF(r, http.MethodPost, "/api/auth/refresh", "", nil,
 			&http.Cookie{Name: auth.RefreshTokenCookie, Value: "bad-refresh"})
 		assert.Equal(t, http.StatusUnauthorized, recInv.Code)
+		assert.Contains(t, recInv.Header().Get("Set-Cookie"), auth.RefreshTokenCookie+"=;")
 
 		// Expired refresh token -> 401 TOKEN_EXPIRED.
 		env.db.onRow("GetRefreshTokenByToken", db.RefreshToken{
@@ -210,11 +211,24 @@ func TestAuthRoutes(t *testing.T) {
 		recRef := env.doWithCSRF(r, http.MethodPost, "/api/auth/refresh", "", nil,
 			&http.Cookie{Name: auth.RefreshTokenCookie, Value: "good-refresh"})
 		assert.Equal(t, http.StatusInternalServerError, recRef.Code)
+		// The session may still be valid, so the browser keeps its cookie.
+		assert.Empty(t, recRef.Header().Values("Set-Cookie"))
 
 		// Logout revokes token and clears cookies.
 		recOut := env.doWithCSRF(r, http.MethodPost, "/api/auth/logout", env.adminToken(), nil,
 			&http.Cookie{Name: auth.RefreshTokenCookie, Value: "good-refresh"})
 		assert.Equal(t, http.StatusOK, recOut.Code)
+
+		// Logout still succeeds when the access token has expired, so the
+		// session is revoked rather than left alive.
+		expiredToken, errSign := auth.SignAccessToken(testJWTSecret, auth.Claims{
+			UserID: "admin-1", Username: "admin", Role: "admin", RoleID: "r-admin",
+		}, -time.Hour)
+		require.NoError(t, errSign)
+		recExpOut := env.doWithCSRF(r, http.MethodPost, "/api/auth/logout", expiredToken, nil,
+			&http.Cookie{Name: auth.RefreshTokenCookie, Value: "good-refresh"})
+		assert.Equal(t, http.StatusOK, recExpOut.Code)
+		assert.Contains(t, recExpOut.Header().Get("Set-Cookie"), auth.RefreshTokenCookie+"=;")
 	})
 
 	t.Run("GET /api/auth/me handles missing user, JWT user, and API key principal", func(t *testing.T) {

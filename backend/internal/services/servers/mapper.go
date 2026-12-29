@@ -281,9 +281,10 @@ func BuildRuntimeMap(manager *nodes.Manager) livestatus.RuntimeMap {
 		if conn == nil {
 			continue
 		}
-		var runningIDs []string
+		var runningIDs, startingIDs []string
 		if conn.LastHeartbeatData != nil {
 			runningIDs = conn.LastHeartbeatData.RunningServers
+			startingIDs = conn.LastHeartbeatData.StartingServers
 		}
 		var reconnectAge int64
 		if !conn.ConnectedAt.IsZero() {
@@ -292,6 +293,7 @@ func BuildRuntimeMap(manager *nodes.Manager) livestatus.RuntimeMap {
 		m[nodeID] = livestatus.Runtime{
 			NodeConnected:      true,
 			RunningServerIDs:   runningIDs,
+			StartingServerIDs:  startingIDs,
 			HeartbeatCount:     conn.HeartbeatCount,
 			NodeReconnectAgeMs: reconnectAge,
 		}

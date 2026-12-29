@@ -344,3 +344,15 @@ func ScanServerPlugins(serverID string) Builder {
 		}}
 	}
 }
+
+func SyncServerModules(req *types.SyncServerModulesRequest) Builder {
+	return func(cid string) *services.ControlEvent {
+		return &services.ControlEvent{CorrelationId: &cid, Event: &services.ControlEvent_SyncServerModules{SyncServerModules: req}}
+	}
+}
+
+func PutModuleChunk(req *types.PutModuleChunkRequest) Builder {
+	return func(cid string) *services.ControlEvent {
+		return &services.ControlEvent{CorrelationId: &cid, Event: &services.ControlEvent_PutModuleChunk{PutModuleChunk: req}}
+	}
+}

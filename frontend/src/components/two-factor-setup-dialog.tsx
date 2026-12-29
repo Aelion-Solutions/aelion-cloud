@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
+import { copyText } from '@/lib/clipboard'
 import { useAuthStore } from '@/stores/auth'
 import { ActionButton, Divider, InlineNotice, VantageModal } from '@/ui'
 import { toast } from 'sonner'
@@ -129,9 +130,14 @@ export function TwoFactorSetupDialog({
 
   const copyBackupCodes = () => {
     if (setupData?.backupCodes) {
-      void navigator.clipboard.writeText(setupData.backupCodes.join('\n'))
-      setBackupCodesCopied(true)
-      toast.success('Backup codes copied to clipboard')
+      void copyText(setupData.backupCodes.join('\n')).then((ok) => {
+        if (!ok) {
+          toast.error('Could not copy to clipboard')
+          return
+        }
+        setBackupCodesCopied(true)
+        toast.success('Backup codes copied to clipboard')
+      })
     }
   }
 
@@ -241,8 +247,10 @@ export function TwoFactorSetupDialog({
                   size="icon"
                   aria-label="Copy setup secret"
                   onClick={() => {
-                    void navigator.clipboard.writeText(setupData.secret)
-                    toast.success('Secret copied')
+                    void copyText(setupData.secret).then((ok) => {
+                      if (ok) toast.success('Secret copied')
+                      else toast.error('Could not copy to clipboard')
+                    })
                   }}
                 >
                   <Copy size={16} strokeWidth={1.5} aria-hidden="true" />
