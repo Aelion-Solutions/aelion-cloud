@@ -291,6 +291,20 @@ sc.exe start aelion-daemon`}
               <code className="text-[var(--ae-text-primary)]">instanceId</code> and <code className="text-[var(--ae-text-primary)]">activeLocks</code>.
             </li>
             <li>
+              A node connects to one replica. The other replicas reach it through Redis with encrypted messages, so
+              every replica can control all servers. This only works if{' '}
+              <code className="text-[var(--ae-text-primary)]">JWT_SECRET</code> is the same everywhere. Files over
+              about 4 MB can only be transferred through the replica that holds the node&apos;s connection.
+            </li>
+            <li>
+              Give all replicas the same template files, for example on a shared volume. A node downloads templates
+              from the replica it is connected to.
+            </li>
+            <li>
+              Live events, such as console output, only reach browsers that are connected to the same replica as the
+              node.
+            </li>
+            <li>
               Keep the clocks of all replicas in sync (NTP). They compare node heartbeats stored by each other.
             </li>
             <li>

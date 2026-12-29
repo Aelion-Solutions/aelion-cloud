@@ -260,10 +260,16 @@ func (a *AutoScaler) failGradualRolloutSurge(
 	freshCount, totalCount int,
 	failureDetail string,
 ) {
-	a.clearSurgeReadinessWait(surgeSrv.ID)
 	if a.svc.servers != nil {
-		_ = a.svc.servers.Delete(ctx, surgeSrv.ID, true)
+		// Keep the surge server on record until it is gone, or it counts as an
+		// updated member.
+		if delErr := a.svc.servers.Delete(ctx, surgeSrv.ID, true); delErr != nil {
+			a.svc.log.Warn("Could not remove a failed rollout server, retrying",
+				"source", "groups", "groupId", group.ID, "serverId", surgeSrv.ID, "error", delErr.Message)
+			return
+		}
 	}
+	a.clearSurgeReadinessWait(surgeSrv.ID)
 	rollout.SurgeServerID = ""
 	rollout.ConsecutiveSurgeFailures++
 	_ = a.svc.updateActiveRolloutState(ctx, group.ID, rollout)

@@ -19,9 +19,9 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/events"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/heartbeats"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/panelrelay"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/sessionregistry"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
-	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
@@ -37,9 +37,12 @@ const (
 
 // Connection mirrors the TS NodeConnection record.
 type Connection struct {
-	NodeID               string
-	DaemonVersion        string
-	ConnectedAt          time.Time
+	NodeID        string
+	DaemonVersion string
+	ConnectedAt   time.Time
+	// SessionStartedAt is the start of the current session. ConnectedAt also
+	// covers the ones it replaced.
+	SessionStartedAt     time.Time
 	LastHeartbeat        time.Time
 	HeartbeatCount       int
 	MissedHeartbeats     int
@@ -82,9 +85,11 @@ type Manager struct {
 	now            func() time.Time
 
 	registry sessionregistry.Registry
-	q        *db.Queries
-	txPool   txBeginner
-	events   events.Events
+	// relay reaches nodes connected to other panels (nil-safe).
+	relay  *panelrelay.Relay
+	q      *db.Queries
+	txPool txBeginner
+	events events.Events
 	// controlTimeout ports config.daemon.timeout (default requestNodeControl timeout).
 	controlTimeout time.Duration
 	log            *slog.Logger
@@ -173,6 +178,7 @@ func (m *Manager) RegisterNode(nodeID string) {
 	conn := &Connection{
 		NodeID:           nodeID,
 		ConnectedAt:      now,
+		SessionStartedAt: now,
 		LastHeartbeat:    now,
 		MissedHeartbeats: 0,
 	}
@@ -190,6 +196,7 @@ func (m *Manager) RegisterNode(nodeID string) {
 
 	// last_heartbeat is only written for real heartbeats: other panels take a
 	// recent one as proof that the node is alive.
+	m.relay.Announce()
 	m.events.OnNodeConnected(nodeID)
 }
 
@@ -262,6 +269,7 @@ func (m *Manager) UnregisterNode(nodeID string, generation *uint64) bool {
 	m.mu.Unlock()
 
 	m.log.Info(fmt.Sprintf("Node %s disconnected", nodeID), "source", "node", "nodeId", nodeID)
+	m.relay.Announce()
 	m.events.OnNodeDisconnected(nodeID)
 	return true
 }
@@ -325,32 +333,56 @@ func (m *Manager) checkHeartbeats() {
 	}
 }
 
-// GetConnection returns a copy of the tracked connection (nil when absent).
+// GetConnection returns a copy of the node's connection to this or another
+// panel (nil when it has none).
 func (m *Manager) GetConnection(nodeID string) *Connection {
+	peer, ok := m.relay.Node(nodeID)
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.connections[nodeID].clone()
+	conn := m.connections[nodeID].clone()
+	m.mu.Unlock()
+	if ok && (conn == nil || supersedes(peer, conn)) {
+		return connectionFromPeer(peer)
+	}
+	return conn
 }
 
-// Connections returns a snapshot of all tracked connections.
+// Connections returns a snapshot of the connections to all panels.
 func (m *Manager) Connections() map[string]*Connection {
+	peers := m.relay.Nodes()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := make(map[string]*Connection, len(m.connections))
+	out := make(map[string]*Connection, len(m.connections)+len(peers))
+	for id, peer := range peers {
+		out[id] = connectionFromPeer(peer)
+	}
 	for id, conn := range m.connections {
-		out[id] = conn.clone()
+		if peer, ok := peers[id]; !ok || !supersedes(peer, conn) {
+			out[id] = conn.clone()
+		}
 	}
 	return out
 }
 
-// ConnectedNodeIDs ports getConnectedNodeIds (session registry authoritative).
+// ConnectedNodeIDs returns the nodes that RequestNodeControl can reach,
+// directly or through another panel.
 func (m *Manager) ConnectedNodeIDs() []string {
-	return m.registry.ConnectedNodeIDs()
+	ids := m.registry.ConnectedNodeIDs()
+	for id := range m.relay.Nodes() {
+		if !m.registry.IsConnected(id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
-// IsNodeConnected ports isNodeConnected.
+// IsNodeConnected reports whether RequestNodeControl can reach the node,
+// directly or through another panel.
 func (m *Manager) IsNodeConnected(nodeID string) bool {
-	return m.registry.IsConnected(nodeID)
+	if m.registry.IsConnected(nodeID) {
+		return true
+	}
+	_, ok := m.relay.Node(nodeID)
+	return ok
 }
 
 // StartReconnectGrace gives every offline node a new grace beginning at t. It
@@ -464,9 +496,7 @@ func (m *Manager) IsNodeConnectedClusterWide(ctx context.Context, nodeID string)
 
 // LastHeartbeat ports getLastHeartbeat.
 func (m *Manager) LastHeartbeat(nodeID string) *heartbeats.Snapshot {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if conn := m.connections[nodeID]; conn != nil {
+	if conn := m.GetConnection(nodeID); conn != nil {
 		return conn.LastHeartbeatData
 	}
 	return nil
@@ -475,6 +505,7 @@ func (m *Manager) LastHeartbeat(nodeID string) *heartbeats.Snapshot {
 // RemoveServerFromHeartbeat drops a server from the cached heartbeat list so
 // live status does not stay Running until the next beat.
 func (m *Manager) RemoveServerFromHeartbeat(nodeID, serverID string) {
+	defer m.relay.Announce()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	conn := m.connections[nodeID]
@@ -502,6 +533,7 @@ func (m *Manager) RemoveServerFromHeartbeat(nodeID, serverID string) {
 // AddServerToHeartbeat optimistically marks a server as running (next real
 // beat replaces the list).
 func (m *Manager) AddServerToHeartbeat(nodeID, serverID string) {
+	defer m.relay.Announce()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	conn := m.connections[nodeID]
@@ -575,12 +607,22 @@ func (m *Manager) SyncAllocatedResourcesFromServers(ctx context.Context, nodeID,
 	})
 }
 
+// request sends a control request to the node, directly or through the panel
+// that holds its session.
+func (m *Manager) request(ctx context.Context, nodeID string, build controls.Builder, timeout time.Duration) sessionregistry.Result {
+	if _, ok := m.peerNode(nodeID); !ok {
+		return m.registry.Request(ctx, nodeID, build, timeout)
+	}
+	// The other panel sets its own correlation ID.
+	return m.relay.Control(ctx, nodeID, build(""), timeout)
+}
+
 // RequestNodeControl ports requestNodeControl. Returns nil on "not connected"
 // and transient failures ("Node not connected" / "Request timed out"), and a
 // Result otherwise.
 func (m *Manager) RequestNodeControl(ctx context.Context, nodeID string, build controls.Builder, timeout time.Duration, quiet bool) *Result {
 	safeNodeID := sanitizeDrainLog(nodeID)
-	if !m.registry.IsConnected(nodeID) {
+	if !m.IsNodeConnected(nodeID) {
 		if !quiet {
 			m.log.Error(fmt.Sprintf("No connection to node %s", safeNodeID))
 		}
@@ -590,7 +632,7 @@ func (m *Manager) RequestNodeControl(ctx context.Context, nodeID string, build c
 		timeout = m.controlTimeout
 	}
 
-	result := m.registry.Request(ctx, nodeID, func(cid string) *services.ControlEvent { return build(cid) }, timeout)
+	result := m.request(ctx, nodeID, build, timeout)
 
 	if !result.Success {
 		transient := result.Error == "Node not connected" || result.Error == "Request timed out"
@@ -615,11 +657,11 @@ func (m *Manager) RequestNodeControl(ctx context.Context, nodeID string, build c
 
 // SendConsoleCommand ports sendConsoleCommand (fire with 5s timeout).
 func (m *Manager) SendConsoleCommand(ctx context.Context, nodeID, serverID, command string) bool {
-	if !m.registry.IsConnected(nodeID) {
+	if !m.IsNodeConnected(nodeID) {
 		m.log.Error(fmt.Sprintf("No connection to node %s", nodeID))
 		return false
 	}
-	res := m.registry.Request(ctx, nodeID, controls.ConsoleCommandFromPayload(serverID, command, ""), 5*time.Second)
+	res := m.request(ctx, nodeID, controls.ConsoleCommandFromPayload(serverID, command, ""), 5*time.Second)
 	return res.Success
 }
 
@@ -637,6 +679,14 @@ func (m *Manager) PushConfigUpdate(ctx context.Context, nodeID string, configJSO
 // RevokeConnection ports revokeConnection: best-effort auth_revoked control,
 // then close the stream so the session cleanup runs generation-safe.
 func (m *Manager) RevokeConnection(nodeID, reason string) {
+	m.RevokeLocalNode(nodeID, reason)
+	if err := m.relay.Revoke(context.Background(), nodeID, reason); err != nil {
+		m.log.Warn("Failed to close the node's session on another panel", "nodeId", sanitizeDrainLog(nodeID), "error", sanitizeDrainLog(err.Error()))
+	}
+}
+
+// RevokeLocalNode closes the node's session if this panel holds it.
+func (m *Manager) RevokeLocalNode(nodeID, reason string) {
 	session := m.registry.Get(nodeID)
 	if session == nil {
 		m.UnregisterNode(nodeID, nil)
