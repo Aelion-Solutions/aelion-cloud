@@ -321,6 +321,79 @@ func TestW3NodesRoutesUncoveredBranches(t *testing.T) {
 	})
 }
 
+func TestNodeEndpointsHideInaccessibleServers(t *testing.T) {
+	env := newRouteTestEnv(t)
+	r := env.router(func(api chi.Router) { env.deps.RegisterNodes(api) })
+
+	env.db.onRow("GetNodeByID", db.Node{ID: "n1", Name: "Node", Tags: []byte(`[]`), IsDraining: true}, nil)
+	env.db.onExec("UpdateNodeLastHeartbeat", 1, nil)
+	env.db.onRows("ListServers", []db.Server{
+		{ID: "s-own", Name: "Own", NodeID: "n1", ManagementType: db.ServerManagementTypeSTANDALONE},
+		{ID: "s-other", Name: "Private", NodeID: "n1", ManagementType: db.ServerManagementTypeSTANDALONE, CurrentPlayers: 3},
+	}, nil)
+	names := map[string]string{"s-own": "Own", "s-other": "Private"}
+	env.db.onRowsFn("ListServersBasicByIDs", func(args ...any) (any, error) {
+		rows := []db.ListServersBasicByIDsRow{}
+		for _, id := range args[0].([]string) {
+			rows = append(rows, db.ListServersBasicByIDsRow{ID: id, Name: names[id], Port: 25565})
+		}
+		return rows, nil
+	})
+	env.deps.Nodes.Manager().RegisterNode("n1")
+	env.deps.Nodes.Manager().UpdateHeartbeat("n1", &heartbeats.Snapshot{
+		NodeID: "n1", Timestamp: time.Now().UTC(), RunningServers: []string{"s-own", "s-other"},
+	})
+
+	for _, path := range []string{"/api/nodes/n1/inventory", "/api/nodes/n1/drain-status"} {
+		env.db.onRows("ListAccessibleServerIDs", []string{"s-own"}, nil)
+		rec := doReq(r, http.MethodGet, path, env.viewerToken(), nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Contains(t, rec.Body.String(), "s-own")
+		assert.NotContains(t, rec.Body.String(), "s-other")
+		assert.NotContains(t, rec.Body.String(), "Private")
+
+		admin := doReq(r, http.MethodGet, path, env.adminToken(), nil)
+		require.Equal(t, http.StatusOK, admin.Code, admin.Body.String())
+		assert.Contains(t, admin.Body.String(), "s-own")
+		assert.Contains(t, admin.Body.String(), "s-other")
+
+		env.db.onRows("ListAccessibleServerIDs", nil, errors.New("db down"))
+		failed := doReq(r, http.MethodGet, path, env.viewerToken(), nil)
+		assert.Equal(t, http.StatusInternalServerError, failed.Code)
+		assert.NotContains(t, failed.Body.String(), "s-other")
+	}
+
+	env.db.onRows("ListAccessibleServerIDs", []string{"s-own"}, nil)
+	rec := doReq(r, http.MethodGet, "/api/nodes/n1/drain-status", env.viewerToken(), nil)
+	assert.Contains(t, rec.Body.String(), `"remainingServers":2`)
+	assert.Contains(t, rec.Body.String(), `"remainingPlayers":3`)
+
+	drainTok := env.sign("drainer-1", "viewer", "r-viewer")
+	roleID, slug := "r-viewer", "viewer"
+	env.db.onRowFn("GetUserWithRoleByID", func(...any) (any, error) {
+		return db.GetUserWithRoleByIDRow{
+			ID: "drainer-1", IsActive: true, RoleID: &roleID, RoleSlug: &slug, Permissions: []byte(`["nodes.update"]`),
+		}, nil
+	})
+	env.db.onRow("GetUserRoleAndPermissions", []any{&slug, []byte(`["nodes.update"]`)}, nil)
+	drainWrites := 0
+	env.db.onRowFn("UpdateNodeDrain", func(...any) (any, error) {
+		drainWrites++
+		return db.Node{ID: "n1", Name: "Node", Tags: []byte(`[]`), IsDraining: true}, nil
+	})
+	env.db.onRows("ListAccessibleServerIDs", nil, errors.New("db down"))
+	failed := doReq(r, http.MethodPost, "/api/nodes/n1/drain", drainTok, nil)
+	assert.Equal(t, http.StatusInternalServerError, failed.Code)
+	assert.Zero(t, drainWrites)
+
+	env.db.onRows("ListAccessibleServerIDs", []string{"s-own"}, nil)
+	drained := doReq(r, http.MethodPost, "/api/nodes/n1/drain", drainTok, nil)
+	require.Equal(t, http.StatusOK, drained.Code, drained.Body.String())
+	assert.Positive(t, drainWrites)
+	assert.Contains(t, drained.Body.String(), "s-own")
+	assert.NotContains(t, drained.Body.String(), "s-other")
+}
+
 func TestW3SnapshotsErrorAndRestoreBranches(t *testing.T) {
 	dbErr := errors.New("snapshots db boom")
 	env := newRouteTestEnv(t)

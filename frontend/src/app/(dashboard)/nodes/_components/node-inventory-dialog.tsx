@@ -102,8 +102,8 @@ export function NodeInventoryDialog({ node, open, onOpenChange }: NodeInventoryD
           runningServers.length === 0 ? (
             <EmptyView
               icon={Boxes}
-              title="No running servers reported"
-              description="Running server instances reported by the node heartbeat will appear here"
+              title="No running servers to show"
+              description="Running servers on this node that you have access to will appear here"
             />
           ) : (
             <div className="max-h-80 overflow-auto rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-surface)]">

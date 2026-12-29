@@ -201,7 +201,7 @@ describe('NodesPage', () => {
       <NodeInventoryDialog node={makeNode()} open onOpenChange={onOpenChange} />,
     )
 
-    expect(await screen.findByText('No running servers reported')).toBeInTheDocument()
+    expect(await screen.findByText('No running servers to show')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     const closeBtns = screen.getAllByRole('button', { name: 'Close' })
     fireEvent.click(closeBtns[closeBtns.length - 1]!)

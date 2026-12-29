@@ -58,6 +58,22 @@ type DrainStatus struct {
 	Error              string                     `json:"error,omitempty"`
 }
 
+// Restrict removes details about servers that canSee rejects. The totals still
+// count them, so a blocked drain stays explainable. Drain errors can quote server
+// IDs and paths from the daemon, so they are replaced with a general message.
+func (st *DrainStatus) Restrict(canSee func(serverID string) bool) {
+	kept := make([]BlockingStandaloneServer, 0, len(st.BlockingStandalone))
+	for _, srv := range st.BlockingStandalone {
+		if canSee(srv.ID) {
+			kept = append(kept, srv)
+		}
+	}
+	st.BlockingStandalone = kept
+	if st.Error != "" {
+		st.Error = "Some servers could not be moved. Ask an administrator for details."
+	}
+}
+
 // DrainEvacuator abstracts cross-domain evacuation operations (Aero fleet
 // notifications, group replacement surge, player evacuation, ephemeral delete,
 // and optional standalone graceful stop) without introducing package import cycles.
