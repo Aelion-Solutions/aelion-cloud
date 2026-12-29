@@ -149,7 +149,6 @@ var defaultSettings = map[string]defaultSetting{
 		"servers.read",
 		"server_groups.read",
 		"api_keys.read", "api_keys.create", "api_keys.delete",
-		"nodes.read",
 	), "json", "roles"},
 
 	// Server defaults
@@ -297,7 +296,6 @@ func (s *Service) migrateRolePermissions(ctx context.Context) {
 			"servers.read",
 			"server_groups.read",
 			"api_keys.read", "api_keys.create", "api_keys.delete",
-			"nodes.read",
 		},
 	}
 
