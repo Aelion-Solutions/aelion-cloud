@@ -644,8 +644,9 @@ func (s *Service) cleanUpCancelledRollout(ctx context.Context, groupID string, c
 	if cancelled.SurgeServerID != "" {
 		if srv, err := s.q.GetServerByID(ctx, cancelled.SurgeServerID); err == nil && srv.Status != db.ServerStatusRUNNING && srv.CurrentPlayers == 0 {
 			if svcErr := s.servers.Delete(ctx, srv.ID, true); svcErr != nil {
+				safeGroupID := strings.ReplaceAll(strings.ReplaceAll(groupID, "\r", ""), "\n", "")
 				s.log.Warn("Failed to remove the replacement of a cancelled rollout",
-					"source", "groups", "groupId", groupID, "serverId", srv.ID, "error", svcErr.Message)
+					"source", "groups", "groupId", safeGroupID, "serverId", srv.ID, "error", svcErr.Message)
 			}
 		}
 	}
