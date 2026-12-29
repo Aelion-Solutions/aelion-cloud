@@ -1,7 +1,7 @@
 'use client'
 
 import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
-import { CheckboxControl, Tag } from '@/ui'
+import { ActionButton, CheckboxControl, Tag } from '@/ui'
 import { cn } from '@/lib/utils'
 import { isFileEditable } from '@aelion/shared'
 import {
@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { FileTreeNode, formatBytes, getFileIconClass } from './utils'
 import type { FileBrowserFeatures } from './types'
+import type { DirectoryStatus } from './use-file-listing'
 
 const MENU_CONTENT_CLASS =
   'z-50 min-w-[11rem] overflow-hidden rounded-[var(--ae-radius-md)] border border-[var(--ae-border-control)] bg-[var(--ae-bg-overlay)] p-1 text-[var(--ae-text-primary)] shadow-md'
@@ -34,6 +35,37 @@ const MENU_ITEM_CLASS =
   'data-[highlighted]:bg-[var(--ae-bg-elevated)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45'
 
 const MENU_SEPARATOR_CLASS = 'my-1 h-px bg-[var(--ae-border-subtle)]'
+
+/** Stands in for the children of an open folder that has none to show. */
+export function DirectoryNote({
+  status,
+  level = 0,
+  onRetry,
+}: {
+  status: DirectoryStatus | undefined
+  level?: number
+  onRetry: () => void
+}) {
+  return (
+    <div
+      className="flex items-center gap-2 px-2 py-1.5 text-[0.8125rem] text-[var(--ae-text-muted)]"
+      style={{ paddingLeft: `${level * 16 + 28}px` }}
+    >
+      {status === 'error' ? (
+        <>
+          <span className="text-[var(--ae-status-fault)]">Failed to load this folder</span>
+          <ActionButton type="button" variant="outline" size="sm" onClick={onRetry}>
+            Retry
+          </ActionButton>
+        </>
+      ) : status === 'loaded' ? (
+        'This folder is empty'
+      ) : (
+        'Loading files'
+      )}
+    </div>
+  )
+}
 
 export interface FileTreeItemProps {
   node: FileTreeNode
@@ -47,6 +79,9 @@ export interface FileTreeItemProps {
   isMultiSelectMode?: boolean
   selectedPaths?: Set<string>
   features: FileBrowserFeatures
+  /** Load state of opened folders. Only set when folders are loaded on demand. */
+  directoryStatus?: ReadonlyMap<string, DirectoryStatus>
+  onRetryDirectory?: (path: string) => void
   onSelect: (path: string) => void
   onToggleExpand: (path: string) => void
   onDelete: (path: string) => void
@@ -78,6 +113,8 @@ export function FileTreeItem({
   isMultiSelectMode,
   selectedPaths,
   features,
+  directoryStatus,
+  onRetryDirectory,
   onSelect,
   onToggleExpand,
   onDelete,
@@ -420,6 +457,13 @@ export function FileTreeItem({
 
       {node.isDirectory && isExpanded && node.children && (
         <div>
+          {node.children.length === 0 && directoryStatus && (
+            <DirectoryNote
+              status={directoryStatus.get(node.path)}
+              level={level + 1}
+              onRetry={() => onRetryDirectory?.(node.path)}
+            />
+          )}
           {node.children.map((child) => (
             <FileTreeItem
               key={child.path}
@@ -434,6 +478,8 @@ export function FileTreeItem({
               isMultiSelectMode={isMultiSelectMode}
               selectedPaths={selectedPaths}
               features={features}
+              directoryStatus={directoryStatus}
+              onRetryDirectory={onRetryDirectory}
               onSelect={onSelect}
               onToggleExpand={onToggleExpand}
               onDelete={onDelete}

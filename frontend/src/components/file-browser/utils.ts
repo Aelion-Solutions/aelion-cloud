@@ -36,7 +36,11 @@ export function getFileIconClass(filename: string): { icon: typeof File; colorCl
   }
 }
 
-export function buildFileTree(files: FileBrowserEntry[]): FileTreeNode[] {
+/** Pass `sizes: false` for partial listings, where folder sizes would be too small. */
+export function buildFileTree(
+  files: FileBrowserEntry[],
+  { sizes = true }: { sizes?: boolean } = {},
+): FileTreeNode[] {
   const root: FileTreeNode[] = []
   const nodeMap = new Map<string, FileTreeNode>()
 
@@ -92,7 +96,7 @@ export function buildFileTree(files: FileBrowserEntry[]): FileTreeNode[] {
     }
     return total
   }
-  accumulate(root)
+  if (sizes) accumulate(root)
 
   const sortNodes = (nodes: FileTreeNode[]) => {
     nodes.sort((a, b) => {

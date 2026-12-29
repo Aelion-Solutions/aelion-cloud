@@ -29,7 +29,12 @@ export interface FileBrowserUploadProgress {
 }
 
 export interface FileBrowserAdapter {
-  list: () => Promise<FileBrowserListResult>
+  /**
+   * When set, `list` returns only the direct children of the given directory and
+   * the browser asks for a folder when it is opened. Otherwise `list` returns the whole tree.
+   */
+  lazy?: boolean
+  list: (path?: string) => Promise<FileBrowserListResult>
   readContent: (path: string) => Promise<FileBrowserContent>
   writeContent: (path: string, content: string, encoding?: string) => Promise<void>
   mkdir: (path: string) => Promise<void>
