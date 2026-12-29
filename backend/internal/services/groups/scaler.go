@@ -729,8 +729,8 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 		a.handleGradualRollout(ctx, group, scaling, *deploy.Rollout, autoscale, runtimeMap)
 		return
 	}
-	nodeSel := nodeSelectorFromBytes(group.NodeSelector)
 	if healCandidate != nil {
+		nodeSel := a.svc.nodeSelectorForTemplate(ctx, group.NodeSelector, group.TemplateID)
 		a.healUnhealthyMember(ctx, group, scaling, nodeSel, *healCandidate, healthyCount, len(autoscale))
 		return
 	}
@@ -770,6 +770,7 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 	recordedSpecificError := false
 	created := 0
 	if desired > healthyCount {
+		nodeSel := a.svc.nodeSelectorForTemplate(ctx, group.NodeSelector, group.TemplateID)
 		created, recordedSpecificError = a.scaleUpGroup(ctx, group, scaling, nodeSel, autoscale, runtimeMap, healthyCount, desired, belowMin)
 	} else {
 		// Members awaiting their node don't count here: never stop a reachable

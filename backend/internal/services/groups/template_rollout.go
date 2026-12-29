@@ -15,6 +15,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/templates"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
@@ -943,7 +944,7 @@ func (s *Service) refillAfterFullRollout(ctx context.Context, row db.GetServerGr
 		if cfg, err := s.resolveProvisionForTarget(ctx, group, &target); err != nil {
 			reason = err.Error()
 		} else if !waitUntil(ctx, nodesDeadline, func() bool {
-			nodeID, err = s.nodes.SelectNode(ctx, int(cfg.Memory), nodeSelectorFromBytes(row.NodeSelector), cfg.Cores)
+			nodeID, err = s.nodes.SelectNode(ctx, int(cfg.Memory), s.nodeSelectorForTemplate(ctx, row.NodeSelector, target.TemplateID), cfg.Cores)
 			return err == nil && nodeID != ""
 		}) {
 			reason = "no available nodes"
@@ -972,4 +973,52 @@ func nodeSelectorFromBytes(raw []byte) *nodes.NodeSelectorOptions {
 	return &nodes.NodeSelectorOptions{
 		Tags: sel.Tags, ExcludeNodes: sel.ExcludeNodes, PreferredNodes: sel.PreferredNodes,
 	}
+}
+
+// templateAllowedNodes returns the node-id allowlist a template restricts
+// placement to, or nil when the template sets none (or has no id).
+func (s *Service) templateAllowedNodes(ctx context.Context, templateID string) []string {
+	if base, _, ok := templates.ParseRevisionID(templateID); ok {
+		templateID = base
+	}
+	if templateID == "" {
+		return nil
+	}
+	raw, err := s.q.GetTemplateAllowedNodeIDs(ctx, templateID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// No allowlist row: the template sets no restriction.
+		return nil
+	}
+	if err != nil {
+		// Fail closed: a transient read error must not silently drop the
+		// restriction and let placement fall open onto a disallowed (or
+		// cross-panel) node. Hold placement this tick with an allowlist that
+		// matches no node; the next evaluation retries once the read recovers.
+		s.log.Warn("Template allowlist unreadable; holding placement for this template",
+			"source", "groups", "templateId", templateID, "error", err)
+		return []string{unresolvableAllowlistNodeID}
+	}
+	return common.StringsFromJSON(raw)
+}
+
+// unresolvableAllowlistNodeID is a node id that can never match a real node, so
+// an allowlist containing only it makes SelectNode pick nothing. Used to fail
+// closed when a template's allowed-node set cannot be read.
+const unresolvableAllowlistNodeID = "\x00:allowlist-unresolved"
+
+// nodeSelectorForTemplate builds the placement selector from a group's raw
+// NodeSelector and applies the template's allowed-node allowlist, so scaling
+// honors a template's node restriction (which SelectNode would otherwise ignore
+// now that it can offer nodes across panels).
+func (s *Service) nodeSelectorForTemplate(ctx context.Context, raw []byte, templateID string) *nodes.NodeSelectorOptions {
+	allowed := s.templateAllowedNodes(ctx, templateID)
+	sel := nodeSelectorFromBytes(raw)
+	if len(allowed) == 0 {
+		return sel
+	}
+	if sel == nil {
+		sel = &nodes.NodeSelectorOptions{}
+	}
+	sel.AllowedNodes = allowed
+	return sel
 }
