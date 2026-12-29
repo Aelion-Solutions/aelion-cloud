@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.8.0-nightly.4](https://github.com/Aelion-Solutions/aelion-cloud/compare/v0.8.0-nightly.3...v0.8.0-nightly.4) (2026-12-29)
+
+
+### Features
+
+* add Aelion Party to the module list ([#178](https://github.com/Aelion-Solutions/aelion-cloud/issues/178)) ([719080b](https://github.com/Aelion-Solutions/aelion-cloud/commit/719080b13381a414b10255a41519e0225e59be53))
+* **backend:** control servers on nodes of other panels ([#187](https://github.com/Aelion-Solutions/aelion-cloud/issues/187)) ([f6d13cb](https://github.com/Aelion-Solutions/aelion-cloud/commit/f6d13cb16ee8866f56760ba87bb778c72636d8d8))
+* module lists for templates, groups and servers ([#173](https://github.com/Aelion-Solutions/aelion-cloud/issues/173)) ([30d8dc1](https://github.com/Aelion-Solutions/aelion-cloud/commit/30d8dc1c21099d3f20cb11e83a380ed8837f2791))
+
+
+### Bug Fixes
+
+* **backend,daemon,frontend:** keep groups running through drains and rollouts ([#189](https://github.com/Aelion-Solutions/aelion-cloud/issues/189)) ([1cfa1c7](https://github.com/Aelion-Solutions/aelion-cloud/commit/1cfa1c76bc22c4c4ab655037acec72b8a7011c28))
+* **backend,frontend:** harden panel permissions, sessions and settings ([#188](https://github.com/Aelion-Solutions/aelion-cloud/issues/188)) ([afbd98b](https://github.com/Aelion-Solutions/aelion-cloud/commit/afbd98ba5f1c0a21150e5295c6abbc8d5aa09fb9))
+* **backend,frontend:** hide servers without access on node endpoints ([#184](https://github.com/Aelion-Solutions/aelion-cloud/issues/184)) ([b86913d](https://github.com/Aelion-Solutions/aelion-cloud/commit/b86913dd58ae495f8fc3193c8492424589e2ee72))
+* **backend,frontend:** honor template allowed nodes and stop error-state edits pausing scaling ([#190](https://github.com/Aelion-Solutions/aelion-cloud/issues/190)) ([5a004c1](https://github.com/Aelion-Solutions/aelion-cloud/commit/5a004c16a43a62fb4ebd07157bd918d0397f9dce))
+* **backend,frontend:** keep released groups empty and validate group limits ([#192](https://github.com/Aelion-Solutions/aelion-cloud/issues/192)) ([1f12ee3](https://github.com/Aelion-Solutions/aelion-cloud/commit/1f12ee3cc1aca1a42fbae81ce0db7b33305cfd1c))
+* **backend,frontend:** keep sessions alive while the dashboard is open ([#180](https://github.com/Aelion-Solutions/aelion-cloud/issues/180)) ([dc053fe](https://github.com/Aelion-Solutions/aelion-cloud/commit/dc053fe39130f8c4e2156c471460e34afd120504))
+* **backend,frontend:** keep the login when the panel does not answer ([#186](https://github.com/Aelion-Solutions/aelion-cloud/issues/186)) ([48ed92d](https://github.com/Aelion-Solutions/aelion-cloud/commit/48ed92d0e7bae62da1614f0249d0d16693f50354))
+* **backend,frontend:** keep the session when a token refresh is rate limited ([#175](https://github.com/Aelion-Solutions/aelion-cloud/issues/175)) ([1124fda](https://github.com/Aelion-Solutions/aelion-cloud/commit/1124fdade7efe55067a75707ef4492eeb31db2ef))
+* **backend,frontend:** stop live streams from blocking the dashboard ([#183](https://github.com/Aelion-Solutions/aelion-cloud/issues/183)) ([56ee5e3](https://github.com/Aelion-Solutions/aelion-cloud/commit/56ee5e3e1eb96c3ad6f9b23218cfefc72d802adc))
+* **backend:** count group servers on nodes of other panels ([#179](https://github.com/Aelion-Solutions/aelion-cloud/issues/179)) ([8a7bf1b](https://github.com/Aelion-Solutions/aelion-cloud/commit/8a7bf1b1a5ef527e6055a67f0dc97f6b22a91d0a))
+* **backend:** keep group servers while their node reconnects ([#176](https://github.com/Aelion-Solutions/aelion-cloud/issues/176)) ([f0b533f](https://github.com/Aelion-Solutions/aelion-cloud/commit/f0b533f53b48f50f6c210650c7475d823440d700))
+* **backend:** move players off servers that are replaced or restarted ([#193](https://github.com/Aelion-Solutions/aelion-cloud/issues/193)) ([4edeea6](https://github.com/Aelion-Solutions/aelion-cloud/commit/4edeea6413d6d5f6bec67468fa6791ebb444f330))
+* **backend:** remove deleted servers from their proxies ([#181](https://github.com/Aelion-Solutions/aelion-cloud/issues/181)) ([17ba27b](https://github.com/Aelion-Solutions/aelion-cloud/commit/17ba27b525c472887eb1ab82bf64746bdbeff43c))
+* **backend:** take the per-user lock when invalidating a user's auth ([#191](https://github.com/Aelion-Solutions/aelion-cloud/issues/191)) ([ae6bb86](https://github.com/Aelion-Solutions/aelion-cloud/commit/ae6bb865fdc485a7c85e905be07598c042708e81))
+
 ## [0.8.0-nightly.3](https://github.com/Aelion-Solutions/aelion-cloud/compare/v0.8.0-nightly.2...v0.8.0-nightly.3) (2026-12-28)
 
 

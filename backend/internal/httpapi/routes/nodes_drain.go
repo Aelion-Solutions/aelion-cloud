@@ -68,14 +68,14 @@ func (e routeNodeDrainEvacuator) EvacuatePlayers(ctx context.Context, srv db.Ser
 	for _, p := range players {
 		if targetGroupID != "" {
 			if _, err := e.d.Aero.TransferAeroPlayer(ctx, aerosvc.AeroTransferPlayerInput{
-				ServerID: srv.ID, UUID: p.UUID, GroupID: targetGroupID,
+				ServerID: srv.ID, UUID: p.UUID, GroupID: targetGroupID, LeaveServer: true,
 			}); err == nil {
 				continue
 			}
 		}
 		if fallbackLobbyID != "" {
 			_, _ = e.d.Aero.TransferAeroPlayer(ctx, aerosvc.AeroTransferPlayerInput{
-				ServerID: srv.ID, UUID: p.UUID, GroupID: fallbackLobbyID,
+				ServerID: srv.ID, UUID: p.UUID, GroupID: fallbackLobbyID, LeaveServer: true,
 			})
 		}
 	}

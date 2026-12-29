@@ -114,37 +114,57 @@ func (s *Service) notifyServerStatus(ctx context.Context, serverID, serverName, 
 	})
 }
 
-func (s *Service) evacuateRolloutServerPlayers(ctx context.Context, serverID, groupID, groupType, ownerID string) int {
+// evacuateRolloutServerPlayers moves the players off a server that a rollout replaces
+// and returns how many could be moved and how many could not. A gradual rollout has
+// servers on the new version in the group already. A full rollout replaces the other
+// members too, so it sets lobbyFirst and uses them only when no lobby is available.
+func (s *Service) evacuateRolloutServerPlayers(ctx context.Context, serverID, groupID, groupType, ownerID string, lobbyFirst bool) (transferred, left int) {
 	if s.aero == nil {
-		return 0
+		return 0, 0
 	}
 	players, svcErr := s.aero.ListAeroPlayers(ctx, serverID)
 	if svcErr != nil || len(players) == 0 {
-		return 0
+		return 0, 0
 	}
-	var fallbackLobbyGroupID string
+	targets := []string{groupID}
 	if !IsLobbyGroupType(groupType) && ownerID != "" {
 		if lobby, err := s.aero.FindJoinableLobbyGroupForOwner(ctx, ownerID, groupID); err == nil && lobby != nil {
-			fallbackLobbyGroupID = lobby.GroupID
-		}
-	}
-	transferred := 0
-	for _, p := range players {
-		if _, err := s.aero.TransferAeroPlayer(ctx, aero.AeroTransferPlayerInput{
-			ServerID: serverID, UUID: p.UUID, GroupID: groupID,
-		}); err == nil {
-			transferred++
-			continue
-		}
-		if fallbackLobbyGroupID != "" {
-			if _, err := s.aero.TransferAeroPlayer(ctx, aero.AeroTransferPlayerInput{
-				ServerID: serverID, UUID: p.UUID, GroupID: fallbackLobbyGroupID,
-			}); err == nil {
-				transferred++
+			if lobbyFirst {
+				targets = []string{lobby.GroupID, groupID}
+			} else {
+				targets = append(targets, lobby.GroupID)
 			}
 		}
 	}
-	return transferred
+	for _, p := range players {
+		for _, target := range targets {
+			if _, err := s.aero.TransferAeroPlayer(ctx, aero.AeroTransferPlayerInput{
+				ServerID: serverID, UUID: p.UUID, GroupID: target, LeaveServer: true,
+			}); err == nil {
+				transferred++
+				break
+			}
+		}
+	}
+	return transferred, len(players) - transferred
+}
+
+// emptyServerForFullRollout moves the players off a server right before it is deleted and
+// returns how many left. A second try covers players whose target was full or gone.
+func (s *Service) emptyServerForFullRollout(ctx context.Context, serverID, groupID, groupType, ownerID string) int {
+	gone := 0
+	for range 2 {
+		moved, left := s.evacuateRolloutServerPlayers(ctx, serverID, groupID, groupType, ownerID, true)
+		if moved == 0 {
+			break
+		}
+		remaining := aero.WaitForPlayersToLeave(ctx, s.aero, serverID, moved, left)
+		gone += max(0, moved+left-remaining)
+		if remaining <= left {
+			break
+		}
+	}
+	return gone
 }
 
 func partitionRolloutServers(autoscale []db.ListGroupServersForScalerRow, target GroupTemplateRolloutTarget) (stale, fresh []db.ListGroupServersForScalerRow) {
@@ -586,7 +606,7 @@ func (a *AutoScaler) advanceGradualRolloutDrain(
 				if group.OwnerID != nil {
 					ownerID = *group.OwnerID
 				}
-				transferred := a.svc.evacuateRolloutServerPlayers(ctx, staleSrv.ID, group.ID, string(group.Type), ownerID)
+				transferred, _ := a.svc.evacuateRolloutServerPlayers(ctx, staleSrv.ID, group.ID, string(group.Type), ownerID, false)
 				a.mu.Lock()
 				a.lastEvacuateAt[group.ID] = a.now()
 				a.mu.Unlock()

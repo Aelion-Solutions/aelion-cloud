@@ -37,6 +37,9 @@ type AeroTransferPlayerInput struct {
 	ServerName      string
 	GroupID         string
 	GroupName       string
+	// LeaveServer keeps ServerID itself from being picked as the target of a group
+	// transfer. Set it when the player has to get off that server.
+	LeaveServer bool
 }
 
 // AeroPlayerEntry ports AeroPlayerEntry and carries optional Wave E telemetry.
@@ -149,7 +152,16 @@ func (s *Service) resolveProxyServerName(ctx context.Context, actorServerID stri
 	if strategy == "" {
 		strategy = "balance"
 	}
-	member := pickJoinableMember(group.Members, strategy, s.rr, group.ID)
+	members := group.Members
+	if input.LeaveServer {
+		members = make([]AeroGroupMemberPayload, 0, len(group.Members))
+		for _, m := range group.Members {
+			if m.ID != input.ServerID {
+				members = append(members, m)
+			}
+		}
+	}
+	member := pickJoinableMember(members, strategy, s.rr, group.ID)
 	if member == nil {
 		return "", common.Err("no joinable member for group: "+targetGroupKey, "NO_CAPACITY")
 	}
@@ -217,6 +229,39 @@ func (s *Service) ListAeroPlayers(ctx context.Context, serverID string) ([]AeroP
 		players = append(players, entry)
 	}
 	return players, nil
+}
+
+// playerSwitchWait limits how long a server waits for moved players to leave it.
+const playerSwitchWait = 5 * time.Second
+
+// PlayerLister lists the players on a server.
+type PlayerLister interface {
+	ListAeroPlayers(ctx context.Context, serverID string) ([]AeroPlayerEntry, *common.ServiceError)
+}
+
+// WaitForPlayersToLeave gives moved players a moment to switch servers before their old
+// one stops, because a transfer only reports that the proxy accepted it. The stay players
+// who could not be moved are expected to remain. It returns how many were still there at
+// the end, which is everyone when the list could not be read.
+func WaitForPlayersToLeave(ctx context.Context, lister PlayerLister, serverID string, moved, stay int) int {
+	deadline := time.Now().Add(playerSwitchWait)
+	remaining := moved + stay
+	for {
+		if players, svcErr := lister.ListAeroPlayers(ctx, serverID); svcErr == nil {
+			remaining = len(players)
+			if remaining <= stay {
+				return remaining
+			}
+		}
+		if !time.Now().Before(deadline) {
+			return remaining
+		}
+		select {
+		case <-ctx.Done():
+			return remaining
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
 }
 
 const (

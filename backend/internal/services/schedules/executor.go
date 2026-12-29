@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -385,6 +386,12 @@ func (s *Service) runGracefulRestart(ctx context.Context, task db.ScheduledTask,
 	}
 	evacuate, _ := payload["evacuatePlayers"].(bool)
 	transferGroupID, _ := payload["transferGroupId"].(string)
+	restartsPerGroup := map[string]int{}
+	for _, srv := range srvs {
+		if srv.GroupID != nil {
+			restartsPerGroup[*srv.GroupID]++
+		}
+	}
 
 	for _, srv := range srvs {
 		if s.aero != nil {
@@ -401,7 +408,9 @@ func (s *Service) runGracefulRestart(ctx context.Context, task db.ScheduledTask,
 			}
 		}
 		if evacuate && s.aero != nil && srv.CurrentPlayers > 0 {
-			s.evacuateServerPlayers(ctx, srv, transferGroupID)
+			// Other members that restart in this run are no safe place either.
+			lobbyFirst := srv.GroupID != nil && restartsPerGroup[*srv.GroupID] > 1
+			s.evacuateServerPlayers(ctx, srv, transferGroupID, lobbyFirst)
 		}
 		if s.lifecycle == nil {
 			sum.failed++
@@ -419,27 +428,44 @@ func (s *Service) runGracefulRestart(ctx context.Context, task db.ScheduledTask,
 	return sum
 }
 
-func (s *Service) evacuateServerPlayers(ctx context.Context, srv db.Server, explicitGroupID string) {
+// evacuateServerPlayers moves the players off a server before it restarts: to the given
+// group, or to its own group and the lobby, in the order set by lobbyFirst.
+func (s *Service) evacuateServerPlayers(ctx context.Context, srv db.Server, explicitGroupID string, lobbyFirst bool) {
 	players, svcErr := s.aero.ListAeroPlayers(ctx, srv.ID)
 	if svcErr != nil || len(players) == 0 {
 		return
 	}
-	targetGroup := strings.TrimSpace(explicitGroupID)
-	if targetGroup == "" && srv.GroupID != nil {
-		targetGroup = *srv.GroupID
-	}
-	if targetGroup == "" && srv.OwnerID != nil && *srv.OwnerID != "" {
-		if lobby, err := s.aero.FindJoinableLobbyGroupForOwner(ctx, *srv.OwnerID, ""); err == nil && lobby != nil {
-			targetGroup = lobby.GroupID
+	var targets []string
+	if explicit := strings.TrimSpace(explicitGroupID); explicit != "" {
+		targets = []string{explicit}
+	} else {
+		ownGroup := ""
+		if srv.GroupID != nil && *srv.GroupID != "" {
+			ownGroup = *srv.GroupID
+			targets = append(targets, ownGroup)
+		}
+		if srv.OwnerID != nil && *srv.OwnerID != "" {
+			if lobby, err := s.aero.FindJoinableLobbyGroupForOwner(ctx, *srv.OwnerID, ownGroup); err == nil && lobby != nil {
+				targets = append(targets, lobby.GroupID)
+				if lobbyFirst {
+					slices.Reverse(targets)
+				}
+			}
 		}
 	}
-	if targetGroup == "" {
-		return
-	}
+	moved := 0
 	for _, p := range players {
-		_, _ = s.aero.TransferAeroPlayer(ctx, aerosvc.AeroTransferPlayerInput{
-			ServerID: srv.ID, UUID: p.UUID, GroupID: targetGroup,
-		})
+		for _, target := range targets {
+			if _, err := s.aero.TransferAeroPlayer(ctx, aerosvc.AeroTransferPlayerInput{
+				ServerID: srv.ID, UUID: p.UUID, GroupID: target, LeaveServer: true,
+			}); err == nil {
+				moved++
+				break
+			}
+		}
+	}
+	if moved > 0 {
+		aerosvc.WaitForPlayersToLeave(ctx, s.aero, srv.ID, moved, len(players)-moved)
 	}
 }
 
