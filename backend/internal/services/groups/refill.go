@@ -52,15 +52,19 @@ func (s *Service) refillAfterRollout(ctx context.Context, groupID string, pendin
 	return &GroupRefill{Servers: staying}
 }
 
-// requestRefill asks the scaler to bring the group back to a number of servers.
-func (s *Service) requestRefill(ctx context.Context, groupID string, wanted int) {
+// requestRefill asks the scaler to bring the group back to the number of servers it had
+// before a cancelled full rollout, unless the servers were released meanwhile.
+func (s *Service) requestRefill(ctx context.Context, groupID string, cancelled GroupTemplateRolloutActive) {
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rolloutRollbackTimeout)
 	defer cancel()
 	s.withGroupScalingLock(groupID, func() {
 		row, err := s.q.GetServerGroupByID(saveCtx, groupID)
 		if err == nil {
 			deploy := ParseTemplateDeploy(row.TemplateDeploy)
-			deploy.Refill = &GroupRefill{Servers: wanted}
+			if deploy.ReleasedAt != "" && deploy.ReleasedAt >= cancelled.StartedAt {
+				return
+			}
+			deploy.Refill = &GroupRefill{Servers: *cancelled.ServersBefore}
 			err = s.q.UpdateServerGroupTemplateDeploy(saveCtx, db.UpdateServerGroupTemplateDeployParams{
 				ID: groupID, TemplateDeploy: marshalTemplateDeploy(deploy),
 			})

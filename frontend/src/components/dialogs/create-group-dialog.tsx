@@ -554,6 +554,7 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
                     label="Max Instances"
                     type="number"
                     min={1}
+                    max={1000}
                     value={formData.maxInstances}
                     onChange={(e) =>
                       setFormData({

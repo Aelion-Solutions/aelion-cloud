@@ -74,6 +74,43 @@ describe('@/ui overlays', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
+  it('ignores a second click on confirm while ConfirmModal fades out', () => {
+    ensureRadixDomMocks()
+    // A running exit animation keeps the closed dialog in the page.
+    const original = window.getComputedStyle.bind(window)
+    vi.stubGlobal('getComputedStyle', (el: Element, pseudo?: string | null) => {
+      const style = original(el, pseudo)
+      return new Proxy(style, {
+        get: (target, key) => {
+          if (key === 'animationName') {
+            return el.getAttribute('data-state') === 'closed' ? 'fade-out' : 'fade-in'
+          }
+          const value: unknown = Reflect.get(target, key)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+    })
+    const onConfirm = vi.fn()
+    const modal = (open: boolean) => (
+      <ConfirmModal
+        open={open}
+        onOpenChange={vi.fn()}
+        title="Delete group"
+        description="This cannot be undone."
+        confirmLabel="Delete"
+        onConfirm={onConfirm}
+      />
+    )
+    const { rerender } = render(modal(true))
+    const button = screen.getByText('Delete').closest('button')!
+    fireEvent.click(button)
+    rerender(modal(false))
+    expect(button).toBeInTheDocument()
+    fireEvent.click(button)
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    vi.unstubAllGlobals()
+  })
+
   it('renders ConfirmModal with safe default focus on Cancel and solid crimson Danger button', () => {
     ensureRadixDomMocks()
     const onConfirm = vi.fn()

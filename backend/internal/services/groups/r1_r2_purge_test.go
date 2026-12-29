@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -52,6 +53,12 @@ type r1r2StubDB struct {
 func (d *r1r2StubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	d.mu.Lock()
 	switch {
+	case strings.Contains(sql, "ReleaseServersFromGroup"):
+		id := *args[0].(*string)
+		n := len(d.scalerSrvs[id])
+		delete(d.scalerSrvs, id)
+		d.mu.Unlock()
+		return pgconn.NewCommandTag(fmt.Sprintf("UPDATE %d", n)), nil
 	case strings.Contains(sql, "DeleteServer") && !strings.Contains(sql, "Group"):
 		id := args[0].(string)
 		hook := d.onBeforeDelete
@@ -111,6 +118,12 @@ func (d *r1r2StubDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	switch {
+	case strings.Contains(sql, "ListServerIDsInGroup"):
+		var items []any
+		for _, srv := range d.scalerSrvs[*args[0].(*string)] {
+			items = append(items, srv.ID)
+		}
+		return &grpRows{items: items}, nil
 	case strings.Contains(sql, "ListGroupManagedServerIDsOnNode"):
 		nid, _ := args[0].(string)
 		ids := d.groupServerIDsOnNode[nid]

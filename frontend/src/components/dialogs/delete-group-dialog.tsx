@@ -73,7 +73,10 @@ export function DeleteGroupDialog({
               still has {serverCount} server{serverCount === 1 ? '' : 's'} assigned. Release them
               before deleting this group.
             </p>
-            <p>Released servers become standalone and keep running on their nodes.</p>
+            <p>
+              Released servers become standalone and keep running on their nodes. This also pauses
+              scaling and ends a running template rollout.
+            </p>
           </div>
         ) : (
           <p>

@@ -3,6 +3,7 @@ package groups
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -170,6 +171,9 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Data, *common.Ser
 	}
 	if _, err := servers.ValidateReadinessGateMap(in.ServerConfig); err != nil {
 		return Data{}, common.Err(err.Error(), "VALIDATION_ERROR")
+	}
+	if svcErr := validateServerConfigNumbers(in.ServerConfig); svcErr != nil {
+		return Data{}, svcErr
 	}
 
 	scaling := applyScalingDefaults(in.Scaling)
@@ -500,6 +504,9 @@ func (s *Service) updateLocked(ctx context.Context, id string, in UpdateInput) (
 func (s *Service) applyGroupMetadataUpdates(ctx context.Context, id string, in UpdateInput, params *db.UpdateServerGroupFieldsParams) (bool, *common.ServiceError) {
 	hasUpdate := false
 	if in.Name != nil {
+		if r := common.ValidateName(*in.Name, "Name"); !r.Valid {
+			return false, common.Err(r.Error, "VALIDATION_ERROR")
+		}
 		if err := s.validateUniqueGroupNameExcluding(ctx, *in.Name, id); err != nil {
 			return false, err
 		}
@@ -537,6 +544,9 @@ func (s *Service) applyGroupMetadataUpdates(ctx context.Context, id string, in U
 		}
 		if _, err := servers.ValidateReadinessGateMap(in.ServerConfig); err != nil {
 			return false, common.Err(err.Error(), "VALIDATION_ERROR")
+		}
+		if svcErr := validateServerConfigNumbers(in.ServerConfig); svcErr != nil {
+			return false, svcErr
 		}
 		params.ServerConfig = marshalServerConfig(in.ServerConfig)
 		hasUpdate = true
@@ -610,27 +620,85 @@ func (s *Service) DeleteGroup(ctx context.Context, id string) (string, *common.S
 	return row.Name, nil
 }
 
-// ReleaseServers ports releaseServers.
+// ReleaseServers makes all members standalone. It also pauses scaling and ends a
+// rollout, otherwise the group would create new servers right away.
 func (s *Service) ReleaseServers(ctx context.Context, id string) (int, *common.ServiceError) {
-	if _, err := s.q.GetServerGroupByID(ctx, id); errors.Is(err, pgx.ErrNoRows) {
-		return 0, common.Err("Group not found", "NOT_FOUND")
-	} else if err != nil {
-		return 0, common.Err("Failed to release servers from group", "RELEASE_ERROR")
-	}
-	ids, err := s.q.ListServerIDsInGroup(ctx, &id)
-	if err != nil {
-		return 0, common.Err("Failed to release servers from group", "RELEASE_ERROR")
+	var (
+		ids       []string
+		cancelled *GroupTemplateRolloutActive
+		svcErr    *common.ServiceError
+	)
+	s.withGroupScalingLock(id, func() {
+		ids, cancelled, svcErr = s.releaseServersLocked(ctx, id)
+	})
+	if svcErr != nil {
+		return 0, svcErr
 	}
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	if _, err := s.q.ReleaseServersFromGroup(ctx, &id); err != nil {
-		return 0, common.Err("Failed to release servers from group", "RELEASE_ERROR")
+	if cancelled != nil {
+		removed := s.cleanUpCancelledRollout(ctx, id, *cancelled)
+		ids = slices.DeleteFunc(ids, func(serverID string) bool { return serverID == removed })
+	}
+	if s.scaler != nil {
+		s.scaler.ResetHealCircuit(id)
 	}
 	for _, serverID := range ids {
 		s.publisher.PublishServerUpdated(serverID)
 	}
+	s.publishUpdated(ctx, id)
 	return len(ids), nil
+}
+
+func (s *Service) releaseServersLocked(ctx context.Context, id string) ([]string, *GroupTemplateRolloutActive, *common.ServiceError) {
+	releaseErr := common.Err("Failed to release servers from group", "RELEASE_ERROR")
+	row, err := s.q.GetServerGroupByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, common.Err("Group not found", "NOT_FOUND")
+	}
+	if err != nil {
+		return nil, nil, releaseErr
+	}
+	ids, err := s.q.ListServerIDsInGroup(ctx, &id)
+	if err != nil {
+		return nil, nil, releaseErr
+	}
+	if len(ids) == 0 {
+		return nil, nil, nil
+	}
+
+	deploy := ParseTemplateDeploy(row.TemplateDeploy)
+	cancelled := deploy.Rollout
+	scaling := parseScalingJSON(row.Scaling)
+	deploy.Rollout, deploy.PendingRollout, deploy.Refill = nil, nil, nil
+	releasedAt := time.Now().UTC().Format(time.RFC3339)
+	deploy.ReleasedAt = releasedAt
+	scaling.Enabled = false
+	scaling.HealCircuitOpen = false
+	scaling.LastScaleEvent = &GroupScaleEvent{
+		At: releasedAt, Action: "hold",
+		Message: "All servers released, scaling is paused",
+	}
+	if err := s.q.UpdateServerGroupScaling(ctx, db.UpdateServerGroupScalingParams{
+		ID: id, Scaling: marshalScaling(scaling),
+	}); err != nil {
+		return nil, nil, releaseErr
+	}
+	if err := s.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{
+		ID: id, Status: db.GroupStatusPAUSED,
+	}); err != nil {
+		return nil, nil, releaseErr
+	}
+	if err := s.q.UpdateServerGroupTemplateDeploy(ctx, db.UpdateServerGroupTemplateDeployParams{
+		ID: id, TemplateDeploy: marshalTemplateDeploy(deploy),
+	}); err != nil {
+		return nil, nil, releaseErr
+	}
+	if _, err := s.q.ReleaseServersFromGroup(ctx, &id); err != nil {
+		return nil, nil, releaseErr
+	}
+	return ids, cancelled, nil
 }
 
 func (s *Service) authorizeProxyServerAccess(ctx context.Context, userID string, cfg ServerConfig) *common.ServiceError {

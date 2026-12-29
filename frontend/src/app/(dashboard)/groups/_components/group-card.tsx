@@ -146,6 +146,7 @@ export function GroupCard({ group, options }: GroupCardProps) {
   const autoscaled = isGroupAutoscaled(group)
   const draining = isGroupCapacityDraining(group)
   const healCircuitOpen = isGroupHealCircuitOpen(group)
+  const rolloutStopped = healCircuitOpen && group.templateDrift?.rolloutMode === 'gradual'
   const lastScaleEvent = getLastScaleEvent(group)
   const unhealthyLabel = unhealthyMembersLabel(unhealthyCount)
   const noOldServers = serverCount > 0 && group.templateDrift?.staleServerCount === 0
@@ -410,8 +411,12 @@ export function GroupCard({ group, options }: GroupCardProps) {
 
           {group.templateDrift?.rolloutActive ? (
             <InlineNotice
-              tone="active"
-              title={`Template rollout in progress (${group.templateDrift.rolloutMode})`}
+              tone={rolloutStopped ? 'warn' : 'active'}
+              title={
+                rolloutStopped
+                  ? `Template rollout stopped (${group.templateDrift.rolloutMode})`
+                  : `Template rollout in progress (${group.templateDrift.rolloutMode})`
+              }
               description={`${group.templateDrift.staleServerCount} server(s) still on the old version`}
               action={
                 <div className="flex flex-wrap items-center gap-1.5">

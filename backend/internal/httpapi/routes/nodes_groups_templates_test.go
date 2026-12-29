@@ -221,6 +221,8 @@ func TestGroupsRoutes(t *testing.T) {
 		})
 		assert.True(t, ok)
 		assert.True(t, upd.ClearCapacityDrain)
+		_, ok = restUpdateGroupInput(map[string]any{"scaling": map[string]any{"minInstances": "two"}})
+		assert.False(t, ok, "a text must not be saved as 0")
 	})
 
 	ownerID := "admin-1"

@@ -573,6 +573,7 @@ function EditGroupDialogContent({ group, open, onOpenChange }: EditGroupDialogPr
                     label="Max Instances"
                     type="number"
                     min={1}
+                    max={1000}
                     value={formData.maxInstances}
                     onChange={(e) =>
                       setFormData({ ...formData, maxInstances: safeParseInt(e.target.value, 1) })
