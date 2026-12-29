@@ -443,6 +443,34 @@ func (s *Service) Delete(ctx context.Context, id, currentUserID string) (string,
 		return "", common.Err("Cannot delete the original administrator account", "PROTECTED_USER")
 	}
 
+	// Reassign resources the user owns to the admin performing the deletion.
+	// owner_id is ON DELETE SET NULL, so without this the user's servers and
+	// groups would be left with no owner and manageable only by global admins.
+	// Done before the delete so a failure here leaves the account intact.
+	newOwner := &currentUserID
+	ownedServers, err := s.q.ListServersByOwnerForAero(ctx, &id)
+	if err != nil {
+		s.log.Error("deleteUser error", "error", err)
+		return "", common.Err("Failed to delete user", "DELETE_ERROR")
+	}
+	for _, srv := range ownedServers {
+		if err := s.q.SetServerOwner(ctx, db.SetServerOwnerParams{ID: srv.ID, OwnerID: newOwner}); err != nil {
+			s.log.Error("deleteUser error", "error", err)
+			return "", common.Err("Failed to delete user", "DELETE_ERROR")
+		}
+	}
+	ownedGroups, err := s.q.ListServerGroupsByOwnerForAero(ctx, &id)
+	if err != nil {
+		s.log.Error("deleteUser error", "error", err)
+		return "", common.Err("Failed to delete user", "DELETE_ERROR")
+	}
+	for _, g := range ownedGroups {
+		if err := s.q.SetServerGroupOwner(ctx, db.SetServerGroupOwnerParams{ID: g.ID, OwnerID: newOwner}); err != nil {
+			s.log.Error("deleteUser error", "error", err)
+			return "", common.Err("Failed to delete user", "DELETE_ERROR")
+		}
+	}
+
 	if _, err := s.q.DeleteUser(ctx, id); err != nil {
 		s.log.Error("deleteUser error", "error", err)
 		return "", common.Err("Failed to delete user", "DELETE_ERROR")
