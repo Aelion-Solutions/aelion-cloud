@@ -193,7 +193,8 @@ export default function GroupsDocsPage() {
               <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">
                 POST /api/groups/{'{id}'}/release-servers
               </code>
-              .
+              . Releasing also pauses scaling and ends a running template rollout, so the group
+              stays empty.
             </li>
           </ul>
           <p className="text-xs text-[var(--ae-text-muted)]">

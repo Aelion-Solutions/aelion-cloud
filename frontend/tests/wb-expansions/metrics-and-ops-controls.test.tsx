@@ -455,7 +455,8 @@ describe('R1 & R2 — Groups Cancel Rollout & Reset Heal Circuit', () => {
     renderWithProviders(<GroupsPage />, { queryClient: createFastQueryClient() })
 
     expect(await screen.findByText('Heal circuit open')).toBeInTheDocument()
-    expect(screen.getByText(/Template rollout in progress/i)).toBeInTheDocument()
+    expect(screen.queryByText(/Template rollout in progress/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/Template rollout stopped/i)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Reset Heal Circuit/i }))
     await waitFor(() => {

@@ -436,19 +436,21 @@ describe('DeleteNodeDialog, DeleteTemplateDialog, DeleteUserDialog', () => {
     // DeleteUserDialog
     apiMocks.delete.mockResolvedValueOnce({ data: { success: true } })
     const onUserClose = vi.fn()
-    const { unmount: unmountUser } = renderWithProviders(
+    const { unmount: unmountUser, queryClient } = renderWithProviders(
       <DeleteUserDialog
         user={{ id: 'u-1', username: 'charlie' } as User}
         open
         onOpenChange={onUserClose}
       />,
     )
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
     fireEvent.click(screen.getByRole('button', { name: /^Delete$/i }))
     await waitFor(() => {
       expect(apiMocks.delete).toHaveBeenCalledWith('/api/users/u-1')
     })
     expect(toastMocks.success).toHaveBeenCalledWith('User deleted successfully')
     expect(onUserClose).toHaveBeenCalledWith(false)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['roles'] })
     unmountUser()
 
     apiMocks.delete.mockRejectedValueOnce(new Error('last admin'))

@@ -410,8 +410,12 @@ export function GroupCard({ group, options }: GroupCardProps) {
 
           {group.templateDrift?.rolloutActive ? (
             <InlineNotice
-              tone="active"
-              title={`Template rollout in progress (${group.templateDrift.rolloutMode})`}
+              tone={healCircuitOpen ? 'warn' : 'active'}
+              title={
+                healCircuitOpen
+                  ? `Template rollout stopped (${group.templateDrift.rolloutMode})`
+                  : `Template rollout in progress (${group.templateDrift.rolloutMode})`
+              }
               description={`${group.templateDrift.staleServerCount} server(s) still on the old version`}
               action={
                 <div className="flex flex-wrap items-center gap-1.5">

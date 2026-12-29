@@ -448,7 +448,7 @@ func (a *AutoScaler) scaleDownGroup(
 	)
 
 	stopped := 0
-	for _, srv := range autoscale {
+	for _, srv := range startingFirst(autoscale, runtimeMap) {
 		if stopped >= needToStop {
 			break
 		}
@@ -478,6 +478,22 @@ func (a *AutoScaler) scaleDownGroup(
 			CurrentInstances: &healthyCount, DesiredInstances: &desired,
 		})
 	}
+}
+
+// startingFirst orders members so that a scale-down gives up servers that are not
+// up yet before servers that players can already join.
+func startingFirst(members []db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap) []db.ListGroupServersForScalerRow {
+	var starting, rest []db.ListGroupServersForScalerRow
+	for _, srv := range members {
+		switch {
+		case srv.Status == db.ServerStatusSTARTING, srv.Status == db.ServerStatusPROVISIONING,
+			srv.Status == db.ServerStatusRESTARTING, runtimeMap.IsReportedStarting(srv.ID, srv.NodeID):
+			starting = append(starting, srv)
+		default:
+			rest = append(rest, srv)
+		}
+	}
+	return append(starting, rest...)
 }
 
 func shouldEvaluateGroup(status db.GroupStatus, scalingEnabled, gradualRollout, capacityDrainActive bool) bool {
