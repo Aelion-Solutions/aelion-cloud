@@ -217,6 +217,7 @@ export default function FileManagerPage() {
         <DocsAlertTitle>Before making risky edits</DocsAlertTitle>
         <DocsAlertDescription>
           <ul className="list-disc space-y-1 pl-5">
+            <li>Folders load when you open them. The filter only covers folders you have opened.</li>
             <li>Deleted files are removed immediately and do not go to a recycle bin.</li>
             <li>
               Take a{' '}

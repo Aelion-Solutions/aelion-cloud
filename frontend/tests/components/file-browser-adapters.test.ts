@@ -112,28 +112,34 @@ describe('file-browser adapters', () => {
     )
   })
 
-  it('supports server file adapter recursive directory listing and mutations', async () => {
+  it('lists one server directory per request and supports mutations', async () => {
     const adapter = createServerFileAdapter('srv-9')
 
-    apiMocks.get
-      .mockResolvedValueOnce({
-        data: {
-          data: [
-            { name: 'plugins', path: 'plugins', type: 'directory', size: 0 },
-            { name: 'eula.txt', path: 'eula.txt', type: 'file', size: 12, modified: '2026-06-01' },
-          ],
-        },
-      })
-      .mockResolvedValueOnce({
-        data: {
-          data: [{ name: 'luckperms.jar', path: 'plugins/luckperms.jar', type: 'file', size: 500 }],
-        },
-      })
+    apiMocks.get.mockResolvedValueOnce({
+      data: {
+        data: [
+          { name: 'plugins', path: 'plugins', type: 'directory', size: 0 },
+          { name: 'eula.txt', path: 'eula.txt', type: 'file', size: 12, modified: '2026-06-01' },
+        ],
+      },
+    })
+    const root = await adapter.list()
+    expect(root.files.map((f) => [f.path, f.isDirectory])).toEqual([
+      ['plugins', true],
+      ['eula.txt', false],
+    ])
+    expect(apiMocks.get).toHaveBeenCalledTimes(1)
 
-    const listed = await adapter.list()
-    expect(listed.files).toHaveLength(3)
-    expect(listed.fileCount).toBe(2)
-    expect(listed.totalSize).toBe(512)
+    apiMocks.get.mockResolvedValueOnce({
+      data: {
+        data: [{ name: 'luckperms.jar', path: 'plugins/luckperms.jar', type: 'file', size: 500 }],
+      },
+    })
+    const plugins = await adapter.list('plugins')
+    expect(plugins.files.map((f) => f.path)).toEqual(['plugins/luckperms.jar'])
+    expect(apiMocks.get).toHaveBeenLastCalledWith('/api/servers/srv-9/files', {
+      params: { path: 'plugins' },
+    })
 
     apiMocks.get.mockResolvedValueOnce({ data: { data: { content: 'pvp=true' } } })
     expect(await adapter.readContent('server.properties')).toEqual({ content: 'pvp=true' })

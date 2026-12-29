@@ -86,23 +86,6 @@ function normalizeServerFiles(raw: unknown[]): FileBrowserEntry[] {
   })
 }
 
-/** Flatten server directory listings into a recursive tree by walking directories. */
-async function listServerRecursive(serverId: string, path = ''): Promise<FileBrowserEntry[]> {
-  const response = await api.get<ApiResponse<unknown[]>>(`/api/servers/${serverId}/files`, {
-    params: { path },
-  })
-  const entries = normalizeServerFiles(response.data.data ?? [])
-  const out: FileBrowserEntry[] = []
-  for (const entry of entries) {
-    out.push(entry)
-    if (entry.isDirectory) {
-      const children = await listServerRecursive(serverId, entry.path)
-      out.push(...children)
-    }
-  }
-  return out
-}
-
 function encodeTemplatePath(path: string): string {
   return path
     .split('/')
@@ -168,13 +151,10 @@ export function createTemplateFileAdapter(templateId: string): FileBrowserAdapte
 export function createServerFileAdapter(serverId: string): FileBrowserAdapter {
   const base = `/api/servers/${serverId}/files`
   return {
-    async list(): Promise<FileBrowserListResult> {
-      const files = await listServerRecursive(serverId)
-      return {
-        files,
-        fileCount: files.filter((f) => !f.isDirectory).length,
-        totalSize: files.reduce((s, f) => s + (f.isDirectory ? 0 : f.size), 0),
-      }
+    lazy: true,
+    async list(path = ''): Promise<FileBrowserListResult> {
+      const response = await api.get<ApiResponse<unknown[]>>(base, { params: { path } })
+      return { files: normalizeServerFiles(response.data.data ?? []) }
     },
     async readContent(path) {
       const response = await api.get<ApiResponse<FileBrowserContent>>(`${base}/content`, { params: { path } })

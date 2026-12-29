@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ActionButton,
   CheckboxControl,
@@ -10,7 +10,8 @@ import {
   ProgressMeter,
 } from '@/ui'
 import { PromptDialog } from '@/components/dialogs/prompt-dialog'
-import { FileTreeItem } from './file-tree-item'
+import { DirectoryNote, FileTreeItem } from './file-tree-item'
+import { useFileListing } from './use-file-listing'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { getFileBrowserErrorMessage } from './errors'
@@ -140,15 +141,21 @@ export function FileBrowser({
   const [copyPrompt, setCopyPrompt] = useState<{ path: string; name: string } | null>(null)
   const dragCounterRef = useRef(0)
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey,
-    queryFn: () => adapter.list(),
-    staleTime: 0,
-    refetchOnMount: 'always',
-  })
+  const {
+    lazy,
+    data,
+    files,
+    isLoading,
+    isError,
+    error,
+    statusByPath,
+    openDirectories,
+    forgetDirectories,
+    refresh,
+    retryDirectory,
+  } = useFileListing(adapter, queryKey)
 
-  const files = useMemo(() => data?.files ?? [], [data?.files])
-  const fileTree = useMemo(() => buildFileTree(files), [files])
+  const fileTree = useMemo(() => buildFileTree(files, { sizes: !lazy }), [files, lazy])
   const directories = useMemo(
     () =>
       files
@@ -210,17 +217,22 @@ export function FileBrowser({
     setSelectedPath(null)
   }, [])
 
-  const handleJumpToDir = useCallback((dirPath: string) => {
-    setFocusedDir(dirPath)
-    setSelectedPath(dirPath)
-    setExpandedPaths((prev) => {
-      const next = new Set(prev)
-      for (const ancestor of buildAncestors(dirPath)) {
-        next.add(ancestor)
-      }
-      return next
-    })
-  }, [])
+  const expandDirectories = useCallback(
+    (paths: string[]) => {
+      openDirectories(paths)
+      setExpandedPaths((prev) => new Set([...prev, ...paths]))
+    },
+    [openDirectories],
+  )
+
+  const handleJumpToDir = useCallback(
+    (dirPath: string) => {
+      setFocusedDir(dirPath)
+      setSelectedPath(dirPath)
+      expandDirectories(buildAncestors(dirPath))
+    },
+    [expandDirectories],
+  )
 
   const invalidate = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey })
@@ -305,9 +317,36 @@ export function FileBrowser({
       setShowNewFolderInput(false)
       setNewFolderName('')
       setNewFolderParent(null)
-      setExpandedPaths((prev) => new Set(prev).add(parentDir(folderPath) || folderPath))
+      expandDirectories([parentDir(folderPath) || folderPath])
     }
-  }, [adapter, files, newFolderName, newFolderParent, selectedPath, activeFocusedDir, runMutate])
+  }, [
+    adapter,
+    files,
+    newFolderName,
+    newFolderParent,
+    selectedPath,
+    activeFocusedDir,
+    runMutate,
+    expandDirectories,
+  ])
+
+  const dropDirectories = useCallback(
+    (paths: string[]) => {
+      forgetDirectories(paths)
+      setExpandedPaths(
+        (prev) => new Set([...prev].filter((path) => !isPathAffectedByDeletion(path, paths))),
+      )
+    },
+    [forgetDirectories],
+  )
+
+  const moveEntry = useCallback(
+    async (sourcePath: string, destPath: string) => {
+      await adapter.move(sourcePath, destPath)
+      dropDirectories([sourcePath])
+    },
+    [adapter, dropDirectories],
+  )
 
   const handleMove = useCallback(
     async (sourcePath: string, targetDir: string) => {
@@ -315,16 +354,23 @@ export function FileBrowser({
         ? sourcePath.slice(sourcePath.lastIndexOf('/') + 1)
         : sourcePath
       const destPath = joinPath(targetDir, name)
-      await runMutate(() => adapter.move(sourcePath, destPath), 'Moved', 'Failed to move')
+      await runMutate(() => moveEntry(sourcePath, destPath), 'Moved', 'Failed to move')
     },
-    [adapter, runMutate],
+    [moveEntry, runMutate],
   )
 
   const handleConfirmSingleDelete = useCallback(async () => {
     if (!deleteTarget || isSingleDeleting) return
     setIsSingleDeleting(true)
     try {
-      const ok = await runMutate(() => adapter.delete(deleteTarget), 'Deleted', 'Delete failed')
+      const ok = await runMutate(
+        async () => {
+          await adapter.delete(deleteTarget)
+          dropDirectories([deleteTarget])
+        },
+        'Deleted',
+        'Delete failed',
+      )
       if (ok) {
         const deletedPaths = [deleteTarget]
         if (selectedPath && isPathAffectedByDeletion(selectedPath, deletedPaths)) {
@@ -339,7 +385,16 @@ export function FileBrowser({
     } finally {
       setIsSingleDeleting(false)
     }
-  }, [adapter, deleteTarget, focusedDir, isSingleDeleting, onDeleted, runMutate, selectedPath])
+  }, [
+    adapter,
+    deleteTarget,
+    dropDirectories,
+    focusedDir,
+    isSingleDeleting,
+    onDeleted,
+    runMutate,
+    selectedPath,
+  ])
 
   const handleConfirmBulkDelete = useCallback(async () => {
     if (!bulkDeleteTargets || bulkDeleteTargets.length === 0 || isBulkDeleting) return
@@ -371,6 +426,7 @@ export function FileBrowser({
           setFocusedDir('')
         }
         onDeleted?.(deleted)
+        dropDirectories(deleted)
         invalidate()
       }
 
@@ -379,11 +435,20 @@ export function FileBrowser({
       setIsBulkDeleting(false)
       setBulkDeleteTargets(null)
     }
-  }, [adapter, bulkDeleteTargets, focusedDir, invalidate, isBulkDeleting, onDeleted, selectedPath])
+  }, [
+    adapter,
+    bulkDeleteTargets,
+    dropDirectories,
+    focusedDir,
+    invalidate,
+    isBulkDeleting,
+    onDeleted,
+    selectedPath,
+  ])
 
   const selectedNode = selectedPath ? findNodeByPath(fileTree, selectedPath) : null
   const selectedFile = selectedPath ? files.find((f) => f.path === selectedPath) : null
-  const selectedDirInfo = selectedNode?.isDirectory ? countChildren(selectedNode) : null
+  const selectedDirInfo = selectedNode?.isDirectory && !lazy ? countChildren(selectedNode) : null
   const dropUploadTarget = resolveUploadTargetPath(
     selectedPath ?? (activeFocusedDir || null),
     files,
@@ -403,7 +468,7 @@ export function FileBrowser({
           <p className="text-[0.8125rem] text-[var(--ae-status-fault)]">
             {getFileBrowserErrorMessage(error, 'Failed to load files')}
           </p>
-          <ActionButton type="button" variant="outline" size="sm" onClick={() => void refetch()}>
+          <ActionButton type="button" variant="outline" size="sm" onClick={refresh}>
             Retry
           </ActionButton>
         </div>
@@ -433,6 +498,14 @@ export function FileBrowser({
         </div>
       )
     }
+    if (lazy && activeFocusedDir && scopedTree.length === 0) {
+      const status = statusByPath.get(activeFocusedDir)
+      if (status !== 'loaded') {
+        return (
+          <DirectoryNote status={status} onRetry={() => retryDirectory(activeFocusedDir)} />
+        )
+      }
+    }
     if (visibleTree.length === 0) {
       return (
         <div className="space-y-2 p-8 text-center">
@@ -458,8 +531,11 @@ export function FileBrowser({
         isMultiSelectMode={isMultiSelectMode}
         selectedPaths={selectedPaths}
         features={features}
+        directoryStatus={lazy ? statusByPath : undefined}
+        onRetryDirectory={retryDirectory}
         onSelect={setSelectedPath}
         onToggleExpand={(path) => {
+          openDirectories([path])
           setExpandedPaths((prev) => {
             const next = new Set(prev)
             if (next.has(path)) next.delete(path)
@@ -535,30 +611,34 @@ export function FileBrowser({
   return (
     <div className={cn('flex min-h-0 flex-1 flex-col gap-3', className)}>
       <div className="flex flex-wrap items-center gap-6 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-4 py-2.5 text-[0.8125rem]">
-        <div className="flex items-center gap-2">
-          <Files
-            size={15}
-            strokeWidth={1.5}
-            className="text-[var(--ae-text-muted)]"
-            aria-hidden="true"
-          />
-          <span className="text-[var(--ae-text-muted)]">Files</span>
-          <span className="font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
-            {data?.fileCount ?? files.filter((f) => !f.isDirectory).length}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <HardDrive
-            size={15}
-            strokeWidth={1.5}
-            className="text-[var(--ae-text-muted)]"
-            aria-hidden="true"
-          />
-          <span className="text-[var(--ae-text-muted)]">Size</span>
-          <span className="font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
-            {formatBytes(data?.totalSize ?? 0)}
-          </span>
-        </div>
+        {!lazy && (
+          <>
+            <div className="flex items-center gap-2">
+              <Files
+                size={15}
+                strokeWidth={1.5}
+                className="text-[var(--ae-text-muted)]"
+                aria-hidden="true"
+              />
+              <span className="text-[var(--ae-text-muted)]">Files</span>
+              <span className="font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
+                {data?.fileCount ?? files.filter((f) => !f.isDirectory).length}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <HardDrive
+                size={15}
+                strokeWidth={1.5}
+                className="text-[var(--ae-text-muted)]"
+                aria-hidden="true"
+              />
+              <span className="text-[var(--ae-text-muted)]">Size</span>
+              <span className="font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
+                {formatBytes(data?.totalSize ?? 0)}
+              </span>
+            </div>
+          </>
+        )}
         {updatedAtLabel && (
           <div className="flex items-center gap-2 text-[var(--ae-text-muted)]">
             {updatedAtLabel}
@@ -571,7 +651,7 @@ export function FileBrowser({
             variant="ghost"
             size="sm"
             aria-label="Refresh files"
-            onClick={() => void refetch()}
+            onClick={refresh}
             disabled={isLoading}
           >
             <RefreshCw
@@ -866,6 +946,12 @@ export function FileBrowser({
         </div>
       )}
 
+      {lazy && searchQuery.trim().length > 0 && (
+        <p className="px-1 text-[0.75rem] text-[var(--ae-text-muted)]">
+          The filter covers the folders you have opened
+        </p>
+      )}
+
       <div
         data-testid="file-browser-dropzone"
         className={cn(
@@ -1052,7 +1138,7 @@ export function FileBrowser({
           if (!renamePrompt) return false
           const dest = renamePath(renamePrompt.path, value)
           const ok = await runMutate(
-            () => adapter.move(renamePrompt.path, dest),
+            () => moveEntry(renamePrompt.path, dest),
             'Renamed',
             'Rename failed',
           )
