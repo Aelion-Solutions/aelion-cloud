@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -409,7 +410,7 @@ func (r *Relay) Control(ctx context.Context, nodeID string, event *services.Cont
 		return sessionregistry.Result{Error: err.Error()}
 	case err != nil:
 		if ctx.Err() == nil {
-			r.log.Warn("Failed to reach the panel that holds a node", "nodeId", nodeID, "panel", owner.PanelID, "error", err)
+			r.log.Warn("Failed to reach the panel that holds a node", "nodeId", logSanitizer.Replace(nodeID), "panel", owner.PanelID, "error", logSanitizer.Replace(err.Error()))
 		}
 		return sessionregistry.Result{Error: ErrTimedOut}
 	case reply.Result == nil:
@@ -478,9 +479,9 @@ func (r *Relay) publish(ctx context.Context, channel string, msg *message) (int6
 	if err != nil {
 		return 0, err
 	}
-	sealed := r.sealer.seal(channel, plain)
-	if len(sealed) > maxMessageBytes {
-		return 0, errTooLarge
+	sealed, err := r.sealer.seal(channel, plain)
+	if err != nil {
+		return 0, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, publishTimeout)
 	defer cancel()
@@ -599,7 +600,7 @@ func (r *Relay) serve(ctx context.Context, req *message) {
 		// The caller has given up and may have acted on that, so a stop that
 		// Redis delivered late must not run anymore.
 		if age := r.now().Sub(req.SentAt); age > req.Timeout+replyMargin+lateMargin {
-			r.log.Warn("Dropping a late request of another panel", "panel", req.From, "nodeId", req.NodeID, "age", age)
+			r.log.Warn("Dropping a late request of another panel", "panel", req.From, "nodeId", logSanitizer.Replace(req.NodeID), "age", age)
 			return
 		}
 		event := &services.ControlEvent{}
@@ -623,5 +624,7 @@ func (r *Relay) serve(ctx context.Context, req *message) {
 		r.log.Warn("Failed to answer another panel", "panel", req.From, "error", err)
 	}
 }
+
+var logSanitizer = strings.NewReplacer("\r", "", "\n", "")
 
 func panelChannel(id string) string { return channelPrefix + "panel:" + id }

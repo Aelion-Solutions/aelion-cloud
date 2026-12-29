@@ -194,7 +194,9 @@ func TestReceiveRejectsReplayedOldAndRedirectedMessages(t *testing.T) {
 	}})
 	sealed := func(channel string, sentAt time.Time, id string) []byte {
 		plain := []byte(`{"kind":"control","id":"` + id + `","from":"a","nodeId":"n","sentAt":"` + sentAt.Format(time.RFC3339Nano) + `"}`)
-		return b.sealer.seal(channel, plain)
+		msg, err := b.sealer.seal(channel, plain)
+		require.NoError(t, err)
+		return msg
 	}
 	ctx := context.Background()
 	own := panelChannel("b")

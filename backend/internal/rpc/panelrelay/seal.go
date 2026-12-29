@@ -37,10 +37,13 @@ func newSealer(secret string) (*sealer, error) {
 }
 
 // seal binds the message to its channel, so it can't be replayed on another one.
-func (s *sealer) seal(channel string, plain []byte) []byte {
+func (s *sealer) seal(channel string, plain []byte) ([]byte, error) {
+	if len(plain) > maxMessageBytes {
+		return nil, errTooLarge
+	}
 	nonce := make([]byte, s.aead.NonceSize(), s.aead.NonceSize()+len(plain)+s.aead.Overhead())
 	_, _ = rand.Read(nonce)
-	return s.aead.Seal(nonce, nonce, plain, []byte(channel))
+	return s.aead.Seal(nonce, nonce, plain, []byte(channel)), nil
 }
 
 func (s *sealer) open(channel string, sealed []byte) ([]byte, error) {

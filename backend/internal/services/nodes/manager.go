@@ -681,7 +681,7 @@ func (m *Manager) PushConfigUpdate(ctx context.Context, nodeID string, configJSO
 func (m *Manager) RevokeConnection(nodeID, reason string) {
 	m.RevokeLocalNode(nodeID, reason)
 	if err := m.relay.Revoke(context.Background(), nodeID, reason); err != nil {
-		m.log.Warn("Failed to close the node's session on another panel", "nodeId", nodeID, "error", err)
+		m.log.Warn("Failed to close the node's session on another panel", "nodeId", sanitizeDrainLog(nodeID), "error", sanitizeDrainLog(err.Error()))
 	}
 }
 
