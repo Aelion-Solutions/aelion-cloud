@@ -398,5 +398,14 @@ func (s *ChangeVersionService) ChangeServerVersion(ctx context.Context, serverID
 		return Response{}, svcErr
 	}
 
-	return s.performVersionChange(ctx, server, software, version, customJarURL, in.StartAfter)
+	// Hold the shared per-server operation lock across the whole change so a
+	// concurrent lifecycle action (e.g. a user Stop) runs after it completes and
+	// wins, instead of interleaving with the stop/replace/start steps and being
+	// overridden by the post-change start.
+	var resp Response
+	var svcErr *common.ServiceError
+	serverOps.with(serverID, func() {
+		resp, svcErr = s.performVersionChange(ctx, server, software, version, customJarURL, in.StartAfter)
+	})
+	return resp, svcErr
 }

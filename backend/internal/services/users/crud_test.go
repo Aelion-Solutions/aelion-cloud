@@ -2,6 +2,7 @@ package users
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -19,12 +20,13 @@ import (
 )
 
 type crudStubDB struct {
-	users       map[string]db.User
-	listWithR   []db.ListUsersWithRoleRow
-	firstUserID string
-	emailUsed   bool
-	userExists  bool
-	nameUsed    bool
+	users        map[string]db.User
+	listWithR    []db.ListUsersWithRoleRow
+	firstUserID  string
+	emailUsed    bool
+	userExists   bool
+	nameUsed     bool
+	listOwnedErr bool
 }
 
 func (d *crudStubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
@@ -47,6 +49,9 @@ func (d *crudStubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.Co
 }
 
 func (d *crudStubDB) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
+	if strings.Contains(sql, "ListServersByOwnerForAero") && d.listOwnedErr {
+		return nil, errors.New("list owned servers failed")
+	}
 	if strings.Contains(sql, "ListUsersWithRole") {
 		items := make([]any, len(d.listWithR))
 		for i, r := range d.listWithR {
@@ -254,5 +259,19 @@ func TestUsersCRUDAndPasswordManagement(t *testing.T) {
 	}
 	if name, err := svc.Delete(ctx, created.ID, "u-root"); err != nil || name != "alice_1" {
 		t.Fatalf("Delete valid: name=%q err=%+v", name, err)
+	}
+
+	// Ownership reassignment runs before the user is removed, so if it fails the
+	// account must stay intact rather than be deleted with its servers orphaned.
+	stub.users["u-keep"] = db.User{
+		ID: "u-keep", Username: "keep", Email: "keep@example.com",
+		PasswordHash: "x", RoleID: &viewerRole, IsActive: true, CreatedAt: now, UpdatedAt: now,
+	}
+	stub.listOwnedErr = true
+	if _, err := svc.Delete(ctx, "u-keep", "u-root"); err == nil || err.Code != "DELETE_ERROR" {
+		t.Fatalf("Delete with reassignment failure: %+v", err)
+	}
+	if _, ok := stub.users["u-keep"]; !ok {
+		t.Fatal("user must remain when ownership reassignment fails")
 	}
 }

@@ -336,8 +336,14 @@ func TestW3RefreshRotationAndSessionErrors(t *testing.T) {
 	}
 
 	claimMode := "ok"
+	revokeAllErr := false
 	pool := startW3UserFakePgPool(t, func(sql string) w3UserPgResult {
 		switch {
+		case strings.Contains(sql, "RevokeAllUserTokens"):
+			if revokeAllErr {
+				return w3UserPgResult{errMsg: "revoke all failed"}
+			}
+			return w3UserPgResult{tag: "UPDATE 1"}
 		case strings.Contains(sql, "ClaimRefreshToken"):
 			switch claimMode {
 			case "zero":
@@ -468,7 +474,7 @@ func TestW3RefreshRotationAndSessionErrors(t *testing.T) {
 	if _, err := svc.Sessions(ctx, "u1"); err == nil || err.Code != "FETCH_SESSIONS_ERROR" {
 		t.Fatalf("Sessions err: %+v", err)
 	}
-	stub.errBySQL = map[string]error{"RevokeRefreshTokenByToken": dbErr}
+	stub.errBySQL = map[string]error{"GetRefreshTokenByToken": dbErr}
 	if err := svc.RevokeToken(ctx, "x"); err == nil || err.Code != "REVOKE_TOKEN_ERROR" {
 		t.Fatalf("RevokeToken err: %+v", err)
 	}
@@ -476,10 +482,12 @@ func TestW3RefreshRotationAndSessionErrors(t *testing.T) {
 	if err := svc.RevokeSession(ctx, "s1", "u1"); err == nil || err.Code != "REVOKE_SESSION_ERROR" {
 		t.Fatalf("RevokeSession err: %+v", err)
 	}
-	stub.errBySQL = map[string]error{"RevokeAllUserTokens": dbErr}
+	stub.errBySQL = nil
+	revokeAllErr = true
 	if err := svc.RevokeAllSessions(ctx, "u1"); err == nil || err.Code != "REVOKE_ALL_SESSIONS_ERROR" {
 		t.Fatalf("RevokeAllSessions err: %+v", err)
 	}
+	revokeAllErr = false
 }
 
 func TestW3UsersCRUDLoginAPIKeysAndAvatarsErrors(t *testing.T) {

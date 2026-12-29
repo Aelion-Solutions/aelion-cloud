@@ -61,6 +61,32 @@ func TestJWTExpired(t *testing.T) {
 	assert.ErrorIs(t, err, ErrTokenExpired)
 }
 
+func TestParseAccessTokenAllowExpired(t *testing.T) {
+	// Expired but validly signed: claims are returned, no error.
+	expired, err := SignAccessToken("secret", Claims{UserID: "u", Username: "name"}, -time.Minute)
+	require.NoError(t, err)
+	claims, err := ParseAccessTokenAllowExpired("secret", expired)
+	require.NoError(t, err)
+	assert.Equal(t, "u", claims.UserID)
+	assert.Equal(t, "name", claims.Username)
+
+	// Valid, unexpired token also parses.
+	fresh, err := SignAccessToken("secret", Claims{UserID: "u"}, time.Minute)
+	require.NoError(t, err)
+	_, err = ParseAccessTokenAllowExpired("secret", fresh)
+	require.NoError(t, err)
+
+	// Wrong signature is rejected even when expiry would be tolerated.
+	_, err = ParseAccessTokenAllowExpired("other-secret", expired)
+	assert.Error(t, err)
+
+	// Wrong token type is rejected.
+	setup, err := SignAccessToken("secret", Claims{UserID: "u", Type: TokenTypeTwoFactorSetup}, -time.Minute)
+	require.NoError(t, err)
+	_, err = ParseAccessTokenAllowExpired("secret", setup)
+	assert.Error(t, err)
+}
+
 func TestJWTRejectsNonHMACAlgorithm(t *testing.T) {
 	tok := jwt.NewWithClaims(jwt.SigningMethodNone, Claims{UserID: "u"})
 	signed, err := tok.SignedString(jwt.UnsafeAllowNoneSignatureType)

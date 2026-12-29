@@ -40,3 +40,27 @@ func TestNewStaticServiceLookups(t *testing.T) {
 		t.Fatalf("EffectivePermissions = (%v, %v)", eff, err)
 	}
 }
+
+// TestDefaultViewerExcludesNodeAccess guards the default read-only Viewer role
+// against regaining node access, which would expose node infrastructure
+// (hostnames, metrics, daemon settings) to every new account by default.
+func TestDefaultViewerExcludesNodeAccess(t *testing.T) {
+	var viewer *seedRole
+	for i := range defaultRoles {
+		if defaultRoles[i].Slug == "viewer" {
+			viewer = &defaultRoles[i]
+			break
+		}
+	}
+	if viewer == nil {
+		t.Fatal("viewer role missing from defaults")
+	}
+	if !viewer.IsDefault {
+		t.Error("viewer should be the default role for new users")
+	}
+	for _, p := range viewer.Permissions {
+		if len(p) >= 6 && p[:6] == "nodes." {
+			t.Errorf("default viewer role must not grant node access, found %q", p)
+		}
+	}
+}

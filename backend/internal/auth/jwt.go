@@ -102,6 +102,33 @@ func VerifyTwoFactorSetupToken(secret, tokenString string) (*Claims, error) {
 	return verifyTypedToken(secret, tokenString, TokenTypeTwoFactorSetup)
 }
 
+// ParseAccessTokenAllowExpired returns the claims of an access token whose
+// signature is valid even if it has expired. It is for flows such as logout
+// that must still identify the caller (to revoke their JWT and audit the
+// action) when the short-lived access token has already lapsed. Tokens that
+// are malformed or have a bad signature are rejected; expiry alone is allowed.
+func ParseAccessTokenAllowExpired(secret, tokenString string) (*Claims, error) {
+	claims := &Claims{}
+	_, err := jwt.ParseWithClaims(tokenString, claims, func(t *jwt.Token) (any, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method %v", t.Header["alg"])
+		}
+		return []byte(secret), nil
+	})
+	// Expiry is the only validation failure we tolerate; the signature was still
+	// verified. Any other error (bad signature, malformed, wrong alg) is fatal.
+	if err != nil && !errors.Is(err, jwt.ErrTokenExpired) {
+		return nil, err
+	}
+	if strings.TrimSpace(claims.UserID) == "" {
+		return nil, errors.New("token missing userId")
+	}
+	if claims.Type != "" && claims.Type != TokenTypeAccess {
+		return nil, fmt.Errorf("unexpected token type %q", claims.Type)
+	}
+	return claims, nil
+}
+
 // ParseLifetime parses JWT lifetime strings like the TS `expiresIn` values
 // ("15m", "12h", "7d", "30s", or bare seconds).
 func ParseLifetime(v string, fallback time.Duration) time.Duration {

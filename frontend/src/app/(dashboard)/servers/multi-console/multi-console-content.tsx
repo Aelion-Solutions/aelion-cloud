@@ -43,6 +43,7 @@ import { cn } from '@/lib/utils'
 import { createDebugHeaders } from '@/lib/debug-request-source'
 import { useConsoleCommandHistory } from '@/hooks/use-console-command-history'
 import { toast } from 'sonner'
+import { copyText } from '@/lib/clipboard'
 import {
   ArrowDown,
   ArrowLeft,
@@ -418,12 +419,11 @@ export function MultiConsoleContent() {
         return `[${time}]${prefix} ${stripAnsi(msg.content)}`
       })
       .join('\n')
-    try {
-      await navigator.clipboard.writeText(text)
+    if (await copyText(text)) {
       toast.success(
         `Copied ${visibleMessages.length} log line${visibleMessages.length === 1 ? '' : 's'}`,
       )
-    } catch {
+    } else {
       toast.error('Failed to copy logs to clipboard')
     }
   }, [visibleMessages, focusedServerId])

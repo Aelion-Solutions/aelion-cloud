@@ -149,7 +149,6 @@ var defaultSettings = map[string]defaultSetting{
 		"servers.read",
 		"server_groups.read",
 		"api_keys.read", "api_keys.create", "api_keys.delete",
-		"nodes.read",
 	), "json", "roles"},
 
 	// Server defaults
@@ -297,7 +296,6 @@ func (s *Service) migrateRolePermissions(ctx context.Context) {
 			"servers.read",
 			"server_groups.read",
 			"api_keys.read", "api_keys.create", "api_keys.delete",
-			"nodes.read",
 		},
 	}
 
@@ -484,6 +482,10 @@ func redactCustomSources(val any) any {
 
 // Set upserts a setting and records history when the value changed.
 func (s *Service) Set(ctx context.Context, key string, value any, changedBy string) error {
+	if err := validateSetting(key, value); err != nil {
+		return err
+	}
+
 	typ, category := "string", "general"
 	if def, ok := defaultSettings[key]; ok {
 		typ, category = def.Type, def.Category
@@ -569,6 +571,14 @@ func (s *Service) Set(ctx context.Context, key string, value any, changedBy stri
 
 // SetMany applies multiple settings sequentially (ports setSettings).
 func (s *Service) SetMany(ctx context.Context, values map[string]any, changedBy string) error {
+	// Validate every value before persisting any, so a rejected value in the
+	// batch doesn't leave earlier keys already written (map iteration order is
+	// random, and there is no surrounding transaction).
+	for key, value := range values {
+		if err := validateSetting(key, value); err != nil {
+			return err
+		}
+	}
 	for key, value := range values {
 		if err := s.Set(ctx, key, value, changedBy); err != nil {
 			return err

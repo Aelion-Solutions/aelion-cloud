@@ -443,12 +443,66 @@ func (s *Service) Delete(ctx context.Context, id, currentUserID string) (string,
 		return "", common.Err("Cannot delete the original administrator account", "PROTECTED_USER")
 	}
 
-	if _, err := s.q.DeleteUser(ctx, id); err != nil {
-		s.log.Error("deleteUser error", "error", err)
-		return "", common.Err("Failed to delete user", "DELETE_ERROR")
+	// Reassign the user's resources to the admin performing the deletion and
+	// then delete the account, all in one transaction so a partial failure
+	// neither orphans resources (owner_id is ON DELETE SET NULL) nor leaves
+	// some reassigned while the account survives. s.pool is nil under test, so
+	// fall back to the plain path there.
+	if s.pool != nil {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			s.log.Error("deleteUser error", "error", err)
+			return "", common.Err("Failed to delete user", "DELETE_ERROR")
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if svcErr := s.reassignAndDeleteUser(ctx, s.q.WithTx(tx), id, currentUserID); svcErr != nil {
+			return "", svcErr
+		}
+		if err := tx.Commit(ctx); err != nil {
+			s.log.Error("deleteUser error", "error", err)
+			return "", common.Err("Failed to delete user", "DELETE_ERROR")
+		}
+	} else if svcErr := s.reassignAndDeleteUser(ctx, s.q, id, currentUserID); svcErr != nil {
+		return "", svcErr
 	}
+
 	s.InvalidateUserAuth(ctx, id)
 	return user.Username, nil
+}
+
+// reassignAndDeleteUser reassigns every server and group owned by the user to
+// newOwnerID, then deletes the user, using the given queries (a transaction in
+// production). Templates also carry owner_id but have no owner-gated behavior,
+// so they are intentionally left to ON DELETE SET NULL.
+func (s *Service) reassignAndDeleteUser(ctx context.Context, q *db.Queries, id, newOwnerID string) *common.ServiceError {
+	newOwner := &newOwnerID
+	ownedServers, err := q.ListServersByOwnerForAero(ctx, &id)
+	if err != nil {
+		s.log.Error("deleteUser error", "error", err)
+		return common.Err("Failed to delete user", "DELETE_ERROR")
+	}
+	for _, srv := range ownedServers {
+		if err := q.SetServerOwner(ctx, db.SetServerOwnerParams{ID: srv.ID, OwnerID: newOwner}); err != nil {
+			s.log.Error("deleteUser error", "error", err)
+			return common.Err("Failed to delete user", "DELETE_ERROR")
+		}
+	}
+	ownedGroups, err := q.ListServerGroupsByOwnerForAero(ctx, &id)
+	if err != nil {
+		s.log.Error("deleteUser error", "error", err)
+		return common.Err("Failed to delete user", "DELETE_ERROR")
+	}
+	for _, g := range ownedGroups {
+		if err := q.SetServerGroupOwner(ctx, db.SetServerGroupOwnerParams{ID: g.ID, OwnerID: newOwner}); err != nil {
+			s.log.Error("deleteUser error", "error", err)
+			return common.Err("Failed to delete user", "DELETE_ERROR")
+		}
+	}
+	if _, err := q.DeleteUser(ctx, id); err != nil {
+		s.log.Error("deleteUser error", "error", err)
+		return common.Err("Failed to delete user", "DELETE_ERROR")
+	}
+	return nil
 }
 
 // ChangePassword ports changePassword.
