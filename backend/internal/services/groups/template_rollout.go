@@ -985,11 +985,26 @@ func (s *Service) templateAllowedNodes(ctx context.Context, templateID string) [
 		return nil
 	}
 	raw, err := s.q.GetTemplateAllowedNodeIDs(ctx, templateID)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
+		// No allowlist row: the template sets no restriction.
 		return nil
+	}
+	if err != nil {
+		// Fail closed: a transient read error must not silently drop the
+		// restriction and let placement fall open onto a disallowed (or
+		// cross-panel) node. Hold placement this tick with an allowlist that
+		// matches no node; the next evaluation retries once the read recovers.
+		s.log.Warn("Template allowlist unreadable; holding placement for this template",
+			"source", "groups", "templateId", templateID, "error", err)
+		return []string{unresolvableAllowlistNodeID}
 	}
 	return common.StringsFromJSON(raw)
 }
+
+// unresolvableAllowlistNodeID is a node id that can never match a real node, so
+// an allowlist containing only it makes SelectNode pick nothing. Used to fail
+// closed when a template's allowed-node set cannot be read.
+const unresolvableAllowlistNodeID = "\x00:allowlist-unresolved"
 
 // nodeSelectorForTemplate builds the placement selector from a group's raw
 // NodeSelector and applies the template's allowed-node allowlist, so scaling
