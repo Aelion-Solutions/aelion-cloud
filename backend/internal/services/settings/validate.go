@@ -50,7 +50,7 @@ func validateSetting(key string, value any) error {
 		if !ok {
 			return &ValidationError{Msg: key + " must be a string"}
 		}
-		if s != "" && !githubRepoRe.MatchString(s) {
+		if s != "" && (!githubRepoRe.MatchString(s) || strings.Contains(s, "..")) {
 			return &ValidationError{Msg: key + ` must be in "owner/repo" form`}
 		}
 	}

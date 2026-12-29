@@ -15,6 +15,8 @@ func TestValidateSetting(t *testing.T) {
 		{"servers.defaultDisk", float64(0)},
 		{"aero.githubRepo", "https://evil.example/x"},
 		{"plugins.party.githubRepo", "not a repo"},
+		{"aero.githubRepo", "../../orgs/secret"},
+		{"plugins.party.githubRepo", "owner/.."},
 	}
 	for _, c := range bad {
 		if err := validateSetting(c.key, c.val); err == nil {

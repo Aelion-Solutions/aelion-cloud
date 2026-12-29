@@ -571,6 +571,14 @@ func (s *Service) Set(ctx context.Context, key string, value any, changedBy stri
 
 // SetMany applies multiple settings sequentially (ports setSettings).
 func (s *Service) SetMany(ctx context.Context, values map[string]any, changedBy string) error {
+	// Validate every value before persisting any, so a rejected value in the
+	// batch doesn't leave earlier keys already written (map iteration order is
+	// random, and there is no surrounding transaction).
+	for key, value := range values {
+		if err := validateSetting(key, value); err != nil {
+			return err
+		}
+	}
 	for key, value := range values {
 		if err := s.Set(ctx, key, value, changedBy); err != nil {
 			return err
