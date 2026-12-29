@@ -283,7 +283,7 @@ func allGroupServersOnVersion(summaries []db.ListGroupServerSummariesRow, target
 // finishUnneededRollout records the version that all servers already run.
 func (s *Service) finishUnneededRollout(ctx context.Context, groupID string, row db.GetServerGroupByIDRow) (RolloutStartResult, *common.ServiceError) {
 	target := GroupTemplateRolloutTarget{TemplateID: row.TemplateID, Revision: int(*row.TemplateRevision)}
-	if err := s.CompleteRollout(ctx, groupID, target); err != nil {
+	if err := s.CompleteRollout(ctx, groupID, target, ParseTemplateDeploy(row.TemplateDeploy).Refill); err != nil {
 		return RolloutStartResult{}, common.Err("Failed to start rollout", "UPDATE_ERROR")
 	}
 	data, err := s.loadGroupData(ctx, groupID)
@@ -575,7 +575,7 @@ func (s *Service) CancelRollout(ctx context.Context, groupID string) (Data, *com
 		}
 		deploy.Rollout = nil
 		deploy.PendingRollout = nil
-		deploy.Refill = s.refillAfterCancel(ctx, groupID, deploy.Refill, cancelled)
+		deploy.Refill = s.refillAfterRollout(ctx, groupID, deploy.Refill, cancelled)
 		if err := s.q.UpdateServerGroupTemplateDeploy(ctx, db.UpdateServerGroupTemplateDeployParams{
 			ID: groupID, TemplateDeploy: marshalTemplateDeploy(deploy),
 		}); err != nil {
@@ -670,7 +670,15 @@ func (s *Service) completeActiveRollout(ctx context.Context, groupID string, rol
 		if !s.isRolloutStillActive(ctx, groupID, rollout) {
 			return
 		}
-		if err = s.CompleteRollout(ctx, groupID, target); err == nil {
+		var refill *GroupRefill
+		if rollout.Mode == "gradual" {
+			row, getErr := s.q.GetServerGroupByID(ctx, groupID)
+			if err = getErr; err != nil {
+				return
+			}
+			refill = s.refillAfterRollout(ctx, groupID, ParseTemplateDeploy(row.TemplateDeploy).Refill, *rollout)
+		}
+		if err = s.CompleteRollout(ctx, groupID, target, refill); err == nil {
 			completed = true
 		}
 	})
@@ -680,9 +688,9 @@ func (s *Service) completeActiveRollout(ctx context.Context, groupID string, rol
 	return completed, err
 }
 
-// CompleteRollout ports completeRollout.
-func (s *Service) CompleteRollout(ctx context.Context, groupID string, target GroupTemplateRolloutTarget) error {
-	next := GroupTemplateDeploy{TemplateID: target.TemplateID, Revision: target.Revision}
+// CompleteRollout records the new version, and the servers the group still misses.
+func (s *Service) CompleteRollout(ctx context.Context, groupID string, target GroupTemplateRolloutTarget, refill *GroupRefill) error {
+	next := GroupTemplateDeploy{TemplateID: target.TemplateID, Revision: target.Revision, Refill: refill}
 	return s.q.UpdateServerGroupTemplateDeploy(ctx, db.UpdateServerGroupTemplateDeployParams{
 		ID: groupID, TemplateDeploy: marshalTemplateDeploy(next),
 	})

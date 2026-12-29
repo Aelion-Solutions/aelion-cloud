@@ -91,6 +91,8 @@ type GroupTemplateDeploy struct {
 type GroupRefill struct {
 	Servers int `json:"servers"`
 	Created int `json:"created,omitempty"`
+	// Failures counts failed attempts in a row to create one of them.
+	Failures int `json:"failures,omitempty"`
 }
 
 // GroupTemplateRolloutActive is the rollout sub-object inside templateDeploy.

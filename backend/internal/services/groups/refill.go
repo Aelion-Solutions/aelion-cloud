@@ -12,6 +12,9 @@ import (
 // fullRolloutJobGrace covers the moment between storing a full rollout and queueing its job.
 const fullRolloutJobGrace = time.Minute
 
+// maxRefillFailures is how often in a row creating a missing server may fail.
+const maxRefillFailures = 10
+
 func scalerRowOf(row db.GetServerGroupByIDRow) db.ListServerGroupsForScalerRow {
 	return db.ListServerGroupsForScalerRow{
 		ID: row.ID, Name: row.Name, Type: row.Type, Status: row.Status,
@@ -21,27 +24,30 @@ func scalerRowOf(row db.GetServerGroupByIDRow) db.ListServerGroupsForScalerRow {
 	}
 }
 
-// refillAfterCancel returns how many servers the group should have again once a
-// rollout is cancelled, or the refill it already waits for.
-func (s *Service) refillAfterCancel(ctx context.Context, groupID string, pending *GroupRefill, cancelled GroupTemplateRolloutActive) *GroupRefill {
-	if cancelled.Mode == "full" {
-		if cancelled.ServersBefore == nil {
+// refillAfterRollout returns how many servers the group should have again once a
+// rollout has ended early, or the refill it already waits for.
+func (s *Service) refillAfterRollout(ctx context.Context, groupID string, pending *GroupRefill, ended GroupTemplateRolloutActive) *GroupRefill {
+	if ended.Mode == "full" {
+		if ended.ServersBefore == nil {
 			return pending
 		}
-		return &GroupRefill{Servers: *cancelled.ServersBefore}
+		return &GroupRefill{Servers: *ended.ServersBefore}
 	}
-	if cancelled.MissingServers == 0 {
+	if ended.MissingServers == 0 {
 		return pending
 	}
 	members, err := s.q.ListGroupServerSummaries(ctx, &groupID)
 	if err != nil {
 		return pending
 	}
-	staying := cancelled.MissingServers
+	staying := ended.MissingServers
 	for _, srv := range members {
-		if srv.ManagementType == db.ServerManagementTypeGROUP && srv.ID != cancelled.SurgeServerID && srv.ID != cancelled.DrainingServerID {
+		if srv.ManagementType == db.ServerManagementTypeGROUP && srv.ID != ended.SurgeServerID && srv.ID != ended.DrainingServerID {
 			staying++
 		}
+	}
+	if pending != nil {
+		staying = max(staying, pending.Servers)
 	}
 	return &GroupRefill{Servers: staying}
 }
@@ -87,6 +93,17 @@ func (s *Service) updateRefill(ctx context.Context, groupID string, refill *Grou
 	return updateErr
 }
 
+// isRefillDue reports whether the group still waits for servers. A full rollout that
+// began meanwhile brings them back itself.
+func (s *Service) isRefillDue(ctx context.Context, groupID string) bool {
+	row, err := s.q.GetServerGroupByID(ctx, groupID)
+	if err != nil {
+		return false
+	}
+	deploy := ParseTemplateDeploy(row.TemplateDeploy)
+	return deploy.Refill != nil && (deploy.Rollout == nil || deploy.Rollout.Mode != "full")
+}
+
 // refillGroup creates the servers an unfinished rollout has left missing, for groups
 // that are not scaled automatically. What does not work now is tried on the next pass.
 func (a *AutoScaler) refillGroup(ctx context.Context, group db.ListServerGroupsForScalerRow, scaling ScalingConfig, refill GroupRefill) {
@@ -106,6 +123,9 @@ func (a *AutoScaler) refillGroup(ctx context.Context, group db.ListServerGroupsF
 		return
 	}
 	for i := range missing {
+		if !a.svc.isRefillDue(ctx, group.ID) {
+			return
+		}
 		cfg, err := a.svc.resolveProvisionForTarget(ctx, group, nil)
 		nodeID := ""
 		if err == nil {
@@ -114,6 +134,7 @@ func (a *AutoScaler) refillGroup(ctx context.Context, group db.ListServerGroupsF
 		if err == nil && nodeID == "" {
 			err = errNoNodeForRefill
 		}
+		attempted := err == nil
 		if err == nil {
 			name := fmt.Sprintf("%s-%s-%d", group.Name, strconv.FormatInt(a.now().UnixMilli(), 36), i+1)
 			if _, svcErr := a.svc.createGroupServerAtRevision(ctx, group, nil, name, nodeID); svcErr != nil {
@@ -121,14 +142,26 @@ func (a *AutoScaler) refillGroup(ctx context.Context, group db.ListServerGroupsF
 			}
 		}
 		if err != nil {
-			a.persistScaleEvent(ctx, group.ID, scaling, GroupScaleEvent{
+			event := GroupScaleEvent{
 				At:      a.now().UTC().Format(time.RFC3339),
 				Action:  "warning",
 				Message: fmt.Sprintf("%d server(s) are missing after the rollout and cannot be created yet: %s", missing-i, err.Error()),
-			})
+			}
+			if attempted {
+				refill.Failures++
+				next := &refill
+				if refill.Failures >= maxRefillFailures {
+					next = nil
+					event.Action = "error"
+					event.Message = fmt.Sprintf("%d server(s) are missing after the rollout. Creating them failed %d times: %s", missing-i, refill.Failures, err.Error())
+				}
+				_ = a.svc.updateRefill(ctx, group.ID, next)
+			}
+			a.persistScaleEvent(ctx, group.ID, scaling, event)
 			break
 		}
 		refill.Created++
+		refill.Failures = 0
 		if a.svc.updateRefill(ctx, group.ID, &refill) != nil {
 			return
 		}

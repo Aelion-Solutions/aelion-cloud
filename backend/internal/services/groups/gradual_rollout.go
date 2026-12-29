@@ -202,6 +202,11 @@ func (a *AutoScaler) handleGradualRollout(
 		return
 	}
 
+	if rollout.ConsecutiveSurgeFailures >= maxConsecutiveCreateFailures {
+		// The rollout was halted and a person reset the group, so it gets new attempts.
+		rollout.ConsecutiveSurgeFailures = 0
+		rollout.CrashedReplacements = 0
+	}
 	if a.replaceCrashedReplacements(ctx, group, scaling, &rollout, stale, fresh) {
 		return
 	}
@@ -274,8 +279,9 @@ func (a *AutoScaler) replaceCrashedReplacements(
 	if crashed == 0 {
 		return false
 	}
-	rollout.CrashedReplacements += crashed
-	rollout.ConsecutiveSurgeFailures += crashed
+	// Several at once usually have one cause, such as a node without memory.
+	rollout.CrashedReplacements++
+	rollout.ConsecutiveSurgeFailures++
 	rollout.MissingServers += crashed
 	if draining := findScalerServerByID(stale, rollout.DrainingServerID); draining != nil && draining.Status == db.ServerStatusRUNNING {
 		// The old server stays, so it makes up for one of the crashed servers.
@@ -492,11 +498,6 @@ func (a *AutoScaler) surgeGradualRolloutReplacement(
 		a.tripHealCircuit(ctx, group.ID, scaling, staleCount,
 			fmt.Sprintf("Rollout stopped: creating a server on the new version failed %d times", failures))
 		return
-	}
-	if rollout.ConsecutiveSurgeFailures >= maxConsecutiveCreateFailures {
-		// The rollout was halted and a person reset the group, so it gets new attempts.
-		rollout.ConsecutiveSurgeFailures = 0
-		rollout.CrashedReplacements = 0
 	}
 
 	target := GroupTemplateRolloutTarget{TemplateID: rollout.TargetTemplateID, Revision: rollout.TargetRevision}

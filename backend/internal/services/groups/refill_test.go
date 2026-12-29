@@ -20,6 +20,10 @@ func (f *graceFixture) deploy() GroupTemplateDeploy {
 	return ParseTemplateDeploy(f.stub.groups["g1"].TemplateDeploy)
 }
 
+func (f *graceFixture) halted() bool {
+	return parseScalingJSON(f.stub.groups["g1"].Scaling).HealCircuitOpen
+}
+
 func (f *graceFixture) setMembers(ids ...string) {
 	f.stub.summaries = map[string][]db.ListGroupServerSummariesRow{}
 	for _, id := range ids {
@@ -142,6 +146,12 @@ func testCrashesAfterTakeover(t *testing.T, status db.GroupStatus, scaling strin
 	n2 := rolloutMember("n2", 2, db.ServerStatusRUNNING)
 
 	// n1 took over some time ago and crashes while n2 is about to take over for o1.
+	// The failure count of a halted rollout starts again after a reset.
+	pass(rolloutDeploy(`,"consecutiveSurgeFailures":3,"crashedReplacements":3`), o1, o2, rolloutMember("n0", 2, db.ServerStatusCRASHED), rolloutMember("n00", 2, db.ServerStatusCRASHED))
+	if r := f.rollout(); r == nil || r.CrashedReplacements != 1 || r.MissingServers != 2 || f.halted() {
+		t.Fatalf("expected two crashes at once to count as one failure, got %+v", r)
+	}
+	f.stub.deletedServerIDs = nil
 	pass(rolloutDeploy(`,"drainingServerId":"o1","drainingStartedAt":"2026-01-01T00:00:00Z","consecutiveSurgeFailures":1,"crashedReplacements":1`),
 		o1, o2, n2, rolloutMember("n1", 2, db.ServerStatusCRASHED))
 	r := f.rollout()
@@ -154,7 +164,7 @@ func testCrashesAfterTakeover(t *testing.T, status db.GroupStatus, scaling strin
 	if got := strings.Join(f.stub.deletedServerIDs, ","); got != "n1,n2" {
 		t.Fatalf("expected only crashed servers to be removed, got %s", got)
 	}
-	if !parseScalingJSON(f.stub.groups["g1"].Scaling).HealCircuitOpen {
+	if !f.halted() {
 		t.Fatal("expected the rollout to stop")
 	}
 
@@ -199,5 +209,31 @@ func TestGradualRolloutWaitsForRestartingServer(t *testing.T) {
 			t.Fatalf("n1 is %s: expected draining=%v, got %+v", status, drains, r)
 		}
 		f.wantUntouched(t)
+	}
+}
+
+func TestFinishedGradualRolloutOwesCrashedServers(t *testing.T) {
+	f := newGraceFixture(t, db.GroupStatusPAUSED, manualScaling, rolloutDeploy(`,"crashedReplacements":1,"missingServers":1`),
+		rolloutMember("n1", 2, db.ServerStatusRUNNING))
+	f.connect("n-on", "n1")
+	f.endGrace()
+	f.setMembers("n1")
+	f.evaluate(t)
+	if d := f.deploy(); d.Rollout != nil || d.Revision != 2 || d.Refill == nil || d.Refill.Servers != 2 {
+		t.Fatalf("expected version 2 and a refill to 2 servers, got %+v", d)
+	}
+}
+
+func TestRefillStopsWhenAFullRolloutBegins(t *testing.T) {
+	f := newGraceFixture(t, db.GroupStatusACTIVE, manualScaling, `{"templateId":"tpl","revision":1,"refill":{"servers":2}}`)
+	f.setMembers()
+	f.reload()
+	g := f.stub.groups["g1"]
+	g.TemplateDeploy = []byte(fullRolloutJSON)
+	f.stub.groups["g1"] = g
+	before := f.stub.scalingUpdateCount
+	f.scaler.refillGroup(context.Background(), f.group, parseScalingJSON(f.group.Scaling), GroupRefill{Servers: 2})
+	if f.stub.scalingUpdateCount != before {
+		t.Fatal("the refill must leave the servers to the rollout")
 	}
 }

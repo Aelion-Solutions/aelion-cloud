@@ -586,20 +586,22 @@ func (r *nodeDrainRun) moveGroupServerOnce(serverID string) error {
 	return nil
 }
 
-// dropReplacement forgets a replacement that did not start and removes it, unless
-// somebody plays on it.
+// dropReplacement removes a replacement that did not start, unless somebody plays on
+// it, and forgets it. One that cannot be removed now is tried again with the next attempt.
 func (r *nodeDrainRun) dropReplacement(serverID, replacementID string) {
-	r.setReplacement(serverID, "")
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), nodeDrainStopTimeout)
 	defer cancel()
 	srv, err := r.svc.q.GetServerByID(ctx, replacementID)
 	if err != nil || srv.CurrentPlayers > 0 {
+		r.setReplacement(serverID, "")
 		return
 	}
 	if err := r.evac.DeleteEvacuatedGroupServer(ctx, srv); err != nil {
 		r.svc.log.Warn("Failed to remove a replacement server that did not start",
 			"source", "nodes", "serverId", sanitizeDrainLog(replacementID), "error", sanitizeDrainLog(err.Error()))
+		return
 	}
+	r.setReplacement(serverID, "")
 }
 
 func (r *nodeDrainRun) beginRemoval(serverID string) bool {

@@ -134,7 +134,7 @@ func (s *Service) adoptVersion(ctx context.Context, group db.ListServerGroupsFor
 			}
 		}
 		_ = s.q.UpdateServerGroupTemplateDeploy(ctx, db.UpdateServerGroupTemplateDeployParams{
-			ID: group.ID, TemplateDeploy: marshalTemplateDeploy(GroupTemplateDeploy{TemplateID: target.TemplateID, Revision: target.Revision}),
+			ID: group.ID, TemplateDeploy: marshalTemplateDeploy(GroupTemplateDeploy{TemplateID: target.TemplateID, Revision: target.Revision, Refill: deploy.Refill}),
 		})
 	})
 }
