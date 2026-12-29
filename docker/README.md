@@ -63,7 +63,7 @@ Install as an OS service: `aelion-panel install` / `aelion-daemon install`.
   | `rc` | Tag contains `-rc` |
   | `nightly` | Tag contains `-nightly` |
 
-- **Pull a release directly:** `docker pull ghcr.io/aelion-solutions/aelion-cloud/panel:latest`
+- **Pull a release directly:** `docker pull ghcr.io/aelion-solutions/aelion-cloud/panel:nightly` (`latest` exists from the first stable release on)
 - Compose files without a `build:` block (`docker-compose.distributed.yml`, `examples/docker/*.yml`) default `PANEL_IMAGE`/`DAEMON_IMAGE` to this GHCR path — override with a locally built tag (e.g. `aelion-cloud/panel:dev`) to test unreleased changes instead.
 - **Manual republish:** re-run via `workflow_dispatch` with `tag: <existing tag>` on GitHub-hosted `ubuntu-latest` (`GITHUB_TOKEN` already has `packages: write`).
 

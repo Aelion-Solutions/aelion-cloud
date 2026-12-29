@@ -105,9 +105,9 @@ export default function NodeSetupPage() {
             </div>
             <DocsCode
               lang="bash"
-              code={`curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/master/scripts/install.sh -o install.sh
+              code={`curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh -o install.sh
 chmod +x install.sh
-sudo ./install.sh --component daemon --channel stable --install-service`}
+sudo ./install.sh --component daemon --channel nightly --install-service`}
             />
           </div>
 

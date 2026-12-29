@@ -122,20 +122,20 @@ export default function DeploymentPage() {
             lang="bash"
             filename="Install panel or daemon via scripts/install.sh"
             code={`# Download and inspect the installer
-curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/master/scripts/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh -o install.sh
 chmod +x install.sh
 
 # Install panel binary, generate /etc/aelion/panel.env, and register systemd unit
-sudo ./install.sh --component panel --channel stable --install-service
+sudo ./install.sh --component panel --channel nightly --install-service
 
 # Edit /etc/aelion/panel.env (DATABASE_URL, REDIS_URL, JWT_SECRET, JWT_REFRESH_SECRET)
 sudo systemctl enable --now aelion-panel
 
 # Or install and start immediately when /etc/aelion/panel.env is already populated
-sudo ./install.sh --component panel --channel stable --install-service --start
+sudo ./install.sh --component panel --channel nightly --install-service --start
 
 # On dedicated game-server hosts, install aelion-daemon + daemonctl
-sudo ./install.sh --component daemon --channel stable --install-service`}
+sudo ./install.sh --component daemon --channel nightly --install-service`}
           />
 
           <p className="text-sm text-[var(--ae-text-secondary)]">

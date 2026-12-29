@@ -530,8 +530,12 @@ func TestW3TwoFactorRoutesErrorBranches(t *testing.T) {
 	require.NoError(t, err)
 	encSecret, err := env.deps.Cipher.Encrypt(key.Secret())
 	require.NoError(t, err)
-	validCode, err := totp.GenerateCode(key.Secret(), time.Now())
-	require.NoError(t, err)
+	// Codes expire with the 30s step, so generate one per request.
+	validCode := func() string {
+		code, genErr := totp.GenerateCode(key.Secret(), time.Now())
+		require.NoError(t, genErr)
+		return code
+	}
 	corruptSecret := "not-valid-ciphertext"
 
 	// Status when GetSetting fails (is2FAEnforced returns false cleanly).
@@ -554,10 +558,10 @@ func TestW3TwoFactorRoutesErrorBranches(t *testing.T) {
 
 	// Verify error branches: GetUserByID DB err, Decrypt err, EnableTwoFactor DB err.
 	env.db.onRow("GetUserByID", nil, dbErr)
-	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/verify", adminTok, map[string]any{"code": validCode}).Code)
+	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/verify", adminTok, map[string]any{"code": validCode()}).Code)
 
 	env.db.onRow("GetUserByID", db.User{ID: "admin-1", TwoFactorSecret: &corruptSecret}, nil)
-	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/verify", adminTok, map[string]any{"code": validCode}).Code)
+	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/verify", adminTok, map[string]any{"code": validCode()}).Code)
 
 	resetTOTPReplay := func() {
 		auth.ResetTOTPStepForTest("admin-1")
@@ -571,35 +575,35 @@ func TestW3TwoFactorRoutesErrorBranches(t *testing.T) {
 	resetTOTPReplay()
 	env.db.onRow("GetUserByID", db.User{ID: "admin-1", TwoFactorSecret: &encSecret}, nil)
 	env.db.onExec("EnableTwoFactor", 0, dbErr)
-	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/verify", adminTok, map[string]any{"code": validCode}).Code)
+	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/verify", adminTok, map[string]any{"code": validCode()}).Code)
 
 	// Disable error branches: 404, GetUserByID DB err, Decrypt err, DisableTwoFactor DB err.
 	env.db.onRow("GetUserByID", nil, pgx.ErrNoRows)
-	assert.Equal(t, http.StatusNotFound, doReq(r, http.MethodPost, "/api/2fa/disable", adminTok, map[string]any{"password": "SecretPass123!", "code": validCode}).Code)
+	assert.Equal(t, http.StatusNotFound, doReq(r, http.MethodPost, "/api/2fa/disable", adminTok, map[string]any{"password": "SecretPass123!", "code": validCode()}).Code)
 
 	env.db.onRow("GetUserByID", nil, dbErr)
-	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/disable", adminTok, map[string]any{"password": "SecretPass123!", "code": validCode}).Code)
+	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/disable", adminTok, map[string]any{"password": "SecretPass123!", "code": validCode()}).Code)
 
 	env.db.onRow("GetSetting", db.SystemSetting{Key: "security.twoFactorEnabled", Value: "false"}, nil)
 	env.db.onRow("GetUserByID", db.User{ID: "admin-1", PasswordHash: pwHash, TwoFactorEnabled: true, TwoFactorSecret: &corruptSecret}, nil)
-	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/disable", adminTok, map[string]any{"password": "SecretPass123!", "code": validCode}).Code)
+	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/disable", adminTok, map[string]any{"password": "SecretPass123!", "code": validCode()}).Code)
 
 	resetTOTPReplay()
 	env.db.onRow("GetUserByID", db.User{ID: "admin-1", PasswordHash: pwHash, TwoFactorEnabled: true, TwoFactorSecret: &encSecret}, nil)
 	env.db.onExec("DisableTwoFactor", 0, dbErr)
-	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/disable", adminTok, map[string]any{"password": "SecretPass123!", "code": validCode}).Code)
+	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/disable", adminTok, map[string]any{"password": "SecretPass123!", "code": validCode()}).Code)
 
 	// Regenerate backup error branches: GetUserByID DB err, Decrypt err, UpdateTwoFactorBackupCodes DB err.
 	env.db.onRow("GetUserByID", nil, dbErr)
-	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/regenerate-backup", adminTok, map[string]any{"code": validCode}).Code)
+	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/regenerate-backup", adminTok, map[string]any{"code": validCode()}).Code)
 
 	env.db.onRow("GetUserByID", db.User{ID: "admin-1", TwoFactorEnabled: true, TwoFactorSecret: &corruptSecret}, nil)
-	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/regenerate-backup", adminTok, map[string]any{"code": validCode}).Code)
+	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/regenerate-backup", adminTok, map[string]any{"code": validCode()}).Code)
 
 	resetTOTPReplay()
 	env.db.onRow("GetUserByID", db.User{ID: "admin-1", TwoFactorEnabled: true, TwoFactorSecret: &encSecret}, nil)
 	env.db.onExec("UpdateTwoFactorBackupCodes", 0, dbErr)
-	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/regenerate-backup", adminTok, map[string]any{"code": validCode}).Code)
+	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/regenerate-backup", adminTok, map[string]any{"code": validCode()}).Code)
 
 	// Validate error branches: GetUserByID DB err, Decrypt err, backup code UpdateTwoFactorBackupCodes DB err.
 	// Generate2FAToken produces a single-use Redis challenge token.
@@ -610,10 +614,10 @@ func TestW3TwoFactorRoutesErrorBranches(t *testing.T) {
 	}
 
 	env.db.onRow("GetUserByID", nil, dbErr)
-	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/validate", "", map[string]any{"code": validCode, "twoFactorToken": new2FATok()}).Code)
+	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/validate", "", map[string]any{"code": validCode(), "twoFactorToken": new2FATok()}).Code)
 
 	env.db.onRow("GetUserByID", db.User{ID: "admin-1", TwoFactorEnabled: true, TwoFactorSecret: &corruptSecret}, nil)
-	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/validate", "", map[string]any{"code": validCode, "twoFactorToken": new2FATok()}).Code)
+	assert.Equal(t, http.StatusInternalServerError, doReq(r, http.MethodPost, "/api/2fa/validate", "", map[string]any{"code": validCode(), "twoFactorToken": new2FATok()}).Code)
 
 	rawBackupHash, err := bcrypt.GenerateFromPassword([]byte("ABCD1234"), bcrypt.MinCost)
 	require.NoError(t, err)
