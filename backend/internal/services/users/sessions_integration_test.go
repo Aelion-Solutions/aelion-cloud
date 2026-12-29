@@ -4,6 +4,7 @@ package users_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -82,4 +83,70 @@ func TestRenewedSessionExpiryAndRevocation(t *testing.T) {
 		_, svcErr := svc.RefreshAccessToken(ctx, newToken)
 		require.NotNil(t, svcErr)
 	})
+}
+
+// TestInvalidateUserAuthSerializesWithRotation guards the per-user lock on
+// InvalidateUserAuth: a rotation racing an invalidate must not leave a live
+// refresh token behind. Without the shared lock the rotation can create its
+// next token just after the invalidate revokes everything, leaving the account
+// renewable after a password change / role change / 2FA disable.
+func TestInvalidateUserAuthSerializesWithRotation(t *testing.T) {
+	testutil.SkipIfUnavailable(t)
+	applog.InitTest()
+	ctx := context.Background()
+	dbURL, drop := testutil.CreateIsolatedDatabase(t, testutil.DatabaseAdminURL())
+	defer drop()
+	st, err := store.Connect(ctx, dbURL)
+	require.NoError(t, err)
+	defer st.Close()
+	require.NoError(t, st.Migrate(ctx))
+	_, err = st.Pool.Exec(ctx, `INSERT INTO users (id, username, email, password_hash) VALUES
+		('u1', 'alice', 'alice@example.com', 'x')`)
+	require.NoError(t, err)
+
+	rdb := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	defer func() { _ = rdb.Close() }()
+	cfg := &config.Config{}
+	cfg.JWT.Secret = "unit-test-jwt-secret-32-chars-min"
+	cfg.JWT.ExpiresIn = "15m"
+	svc := users.NewService(st, rdb, cfg, roles.NewService(st), settings.NewService(st, cfg), nil)
+
+	liveTokenCount := func(t *testing.T) int {
+		t.Helper()
+		var live int
+		require.NoError(t, st.Pool.QueryRow(ctx,
+			`SELECT count(*) FROM refresh_tokens WHERE user_id = 'u1' AND NOT is_revoked`).Scan(&live))
+		return live
+	}
+
+	// Deterministic baseline: invalidate revokes the current live token.
+	_, err = st.Pool.Exec(ctx, `DELETE FROM refresh_tokens`)
+	require.NoError(t, err)
+	sess, svcErr := svc.CreateSession(ctx, "u1", "ua", "127.0.0.1", false)
+	require.Nil(t, svcErr)
+	require.Equal(t, 1, liveTokenCount(t))
+	svc.InvalidateUserAuth(ctx, "u1")
+	assert.Zero(t, liveTokenCount(t), "invalidate should revoke the live refresh token")
+	_, svcErr = svc.RefreshAccessToken(ctx, sess.RefreshToken)
+	require.NotNil(t, svcErr, "a revoked token must not refresh")
+
+	// Race the rotation against the invalidate many times; the lock must leave
+	// no live token behind regardless of interleaving.
+	for i := 0; i < 100; i++ {
+		_, err = st.Pool.Exec(ctx, `DELETE FROM refresh_tokens`)
+		require.NoError(t, err)
+		sess, svcErr = svc.CreateSession(ctx, "u1", "ua", "127.0.0.1", false)
+		require.Nil(t, svcErr)
+		_, err = st.Pool.Exec(ctx, `UPDATE refresh_tokens SET expires_at = now() + interval '1 minute'`)
+		require.NoError(t, err)
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); _, _ = svc.RefreshAccessToken(ctx, sess.RefreshToken) }()
+		go func() { defer wg.Done(); svc.InvalidateUserAuth(ctx, "u1") }()
+		wg.Wait()
+
+		require.Zerof(t, liveTokenCount(t),
+			"iteration %d: a rotation left a live token after InvalidateUserAuth", i)
+	}
 }
