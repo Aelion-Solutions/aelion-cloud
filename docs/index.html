@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aelion Cloud</title>
+<meta name="description" content="Aelion Cloud runs Minecraft networks across several machines: servers, templates, auto-scaling groups and players in one web panel. Open source and self-hosted.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta property="og:title" content="Aelion Cloud">
+<meta property="og:description" content="Run your Minecraft network across several machines, from one web panel.">
+<meta property="og:image" content="https://aelion-solutions.github.io/aelion-cloud/screenshots/dashboard.png">
+<link rel="icon" href="images/favicon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="wrap">
+  <a class="logo" href="./">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="images/logo-wordmark.svg">
+      <img src="images/logo-wordmark-light.svg" alt="Aelion Cloud" width="150" height="52">
+    </picture>
+  </a>
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#install">Install</a>
+    <a href="https://aelion-solutions.github.io/aelion-aero-modules/">Modules</a>
+    <a href="https://github.com/Aelion-Solutions/aelion-cloud">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero wrap">
+  <div>
+    <h1>Run your whole Minecraft network</h1>
+    <p>Aelion Cloud manages your servers and proxies on all your machines from one web panel. It starts new servers when players arrive and removes them when they leave.</p>
+    <p class="links">
+      <a class="button" href="#install">Install Aelion Cloud</a>
+      <a href="https://github.com/Aelion-Solutions/aelion-cloud">View on GitHub</a>
+    </p>
+  </div>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/dashboard.webp">
+    <img src="images/dashboard-light.webp" alt="Panel overview with player numbers, capacity and running servers" width="1440" height="810">
+  </picture>
+</section>
+
+<section id="features" class="band">
+  <div class="wrap">
+    <h2>Features</h2>
+
+    <article>
+      <img src="images/console.webp" alt="Live console of a survival server with four players online" width="960" height="540" loading="lazy">
+      <div>
+        <h3>Servers</h3>
+        <p>Watch the live console, edit files, take snapshots and restart on a schedule. Give team members access to single servers with their own role.</p>
+        <p class="runs">Paper, Vanilla, Velocity, BungeeCord or your own JAR</p>
+      </div>
+    </article>
+
+    <article>
+      <img src="images/groups.webp" alt="Two server groups with their scaling limits, one with a template update waiting" width="960" height="540" loading="lazy">
+      <div>
+        <h3>Groups that scale</h3>
+        <p>Set how many lobbies or game servers may run. Aelion Cloud adds servers as they fill up and removes empty ones. If a machine goes offline, its group servers are replaced on another one.</p>
+        <p class="runs">Scales by player load or time of day</p>
+      </div>
+    </article>
+
+    <article>
+      <img src="images/templates.webp" alt="List of server templates with revision, software and sync status" width="960" height="540" loading="lazy">
+      <div>
+        <h3>Templates</h3>
+        <p>Keep plugins, maps and settings in one place. After a change, roll it out server by server: players are moved away before their server is replaced.</p>
+        <p class="runs">Stops by itself if the new version fails to start</p>
+      </div>
+    </article>
+
+    <article>
+      <img src="images/signs.jpg" alt="A player clicks a join sign and connects to a BedWars server" width="1280" height="720" loading="lazy">
+      <div>
+        <h3>Modules for your players</h3>
+        <p>The Aelion Aero plugin connects your servers to the panel, so you can see, move and kick players. Modules add what players see: join signs, parties, a tab list and maintenance.</p>
+        <p class="runs">Installed from the panel</p>
+        <a href="https://aelion-solutions.github.io/aelion-aero-modules/">See all modules</a>
+      </div>
+    </article>
+  </div>
+</section>
+
+<section class="wrap" id="install">
+  <h2>Install</h2>
+  <p class="lead">Aelion Cloud is in alpha. Expect breaking changes, and try it on a test network first. Only nightly versions are published so far, so the commands below use them.</p>
+  <div class="two">
+    <div>
+      <h3>With Docker</h3>
+      <p>Starts the panel, one node, PostgreSQL and Redis on one machine.</p>
+      <pre><code>git clone https://github.com/Aelion-Solutions/aelion-cloud
+cd aelion-cloud/examples/docker
+cp .env.example .env
+sed -i 's/:latest/:nightly/' .env
+
+# set your own passwords and secrets in .env, then
+docker compose -f docker-compose.full.yml up -d</code></pre>
+    </div>
+    <div>
+      <h3>On Linux</h3>
+      <p>Installs the panel as a systemd service. PostgreSQL and Redis must already be running.</p>
+      <pre><code>curl -fsSLO https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh
+sudo bash install.sh --component panel \
+  --channel nightly --install-service
+
+# fill in /etc/aelion/panel.env, then
+sudo systemctl enable --now aelion-panel</code></pre>
+    </div>
+  </div>
+  <p>Then open the panel in your browser. The setup asks for a token, which you find in the panel's log. After that, add your first machine under <b>Nodes</b>. The full guide is in the panel under <code>/docs</code>.</p>
+</section>
+
+<section id="requirements" class="band">
+  <div class="wrap">
+    <h2>What you need</h2>
+    <table>
+      <thead><tr><th>Part</th><th>Needs</th><th>Good to know</th></tr></thead>
+      <tbody>
+        <tr><th>Panel</th><td data-l="Needs">Linux or Windows, 1 CPU core, 512 MB RAM</td><td data-l="Good to know">2 cores and 1 to 2 GB RAM are recommended</td></tr>
+        <tr><th>Database</th><td data-l="Needs">PostgreSQL 14 and Redis 6, or newer</td><td data-l="Good to know">Both are included in the Docker setup</td></tr>
+        <tr><th>Node</th><td data-l="Needs">Linux or Windows, Java 17 or newer</td><td data-l="Good to know">Java 21 for Minecraft 1.20.5 and newer. Plan RAM for your servers</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="how" class="wrap">
+  <h2>How it works</h2>
+  <div class="two">
+    <div>
+      <p>The panel is the web interface and makes the decisions. On every machine that runs Minecraft servers, a small program called AEmon takes its orders. We call such a machine a node.</p>
+      <ul>
+        <li><b>No open management port:</b> nodes connect to the panel, not the other way round.</li>
+        <li><b>Direct connection for players:</b> game traffic goes straight to the node and never through the panel.</li>
+        <li><b>Open source:</b> free to host yourself under AGPL-3.0.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>For the terminal</h3>
+      <p>The command line tool <code>aecli</code> controls the same panel, for example from your build scripts.</p>
+      <pre><code>aecli servers list --status online
+
+aecli deploy &lt;group-id&gt; --dir ./lobby \
+  --mode gradual --watch</code></pre>
+      <p><a href="https://github.com/Aelion-Solutions/aelioncloud-cli">Get aecli</a></p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">
+  <span>Aelion Solutions</span>
+  <a href="https://github.com/Aelion-Solutions/aelion-cloud">Aelion Cloud</a>
+  <a href="https://github.com/Aelion-Solutions/aelion-aero">Aelion Aero</a>
+  <a href="https://aelion-solutions.github.io/aelion-aero-modules/">Modules</a>
+  <span>Not affiliated with Mojang or Microsoft.</span>
+</footer>
+</body>
+</html>
