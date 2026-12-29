@@ -18,6 +18,17 @@
   },
   "packageRules": [
     {
+      "description": "aquasecurity blocks GitHub API lookups with an IP allow list, so read the tags over git",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "aquasecurity/trivy-action"
+      ],
+      "overrideDatasource": "git-tags",
+      "overridePackageName": "https://github.com/aquasecurity/trivy-action"
+    },
+    {
       "matchUpdateTypes": [
         "lockFileMaintenance"
       ],
