@@ -209,7 +209,7 @@ api.interceptors.response.use(
 
         if (!refreshed || !accessToken) {
           processQueue(error, null)
-          // A rate-limited refresh says nothing about the session, so keep it
+          // Without a verdict from the panel (rate limit, network error), keep the session
           if (!useAuthStore.getState().refreshDeferred) {
             handleSessionExpired(wasAuthenticated)
           }

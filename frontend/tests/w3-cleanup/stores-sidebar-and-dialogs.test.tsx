@@ -149,6 +149,7 @@ describe('LayoutSidebar, ConnectionMonitor, and AuthStore uncovered branches', (
     vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('network boom'))
     const ok = await useAuthStore.getState().validateSession()
     expect(ok).toBe(false)
-    expect(useAuthStore.getState().isAuthenticated).toBe(false)
+    // No answer from the panel is no reason to log out
+    expect(useAuthStore.getState().isAuthenticated).toBe(true)
   })
 })

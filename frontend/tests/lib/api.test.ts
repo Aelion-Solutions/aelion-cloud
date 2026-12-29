@@ -310,7 +310,7 @@ describe('lib/api', () => {
     expect(logoutSpy).toHaveBeenCalledTimes(1)
     expect(window.location.href).toBe('/login?redirect=%2Fservers&reason=session_expired')
 
-    // Failed refresh request rejects queued calls and expires session
+    // A failed refresh rejects the calls, but only a rejected one ends the session
     logoutSpy.mockClear()
     useAuthStore.setState({
       isAuthenticated: true,
@@ -320,10 +320,17 @@ describe('lib/api', () => {
     vi.spyOn(axios, 'get').mockResolvedValue({
       data: { data: { csrfToken: 'csrf-1' } },
     })
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('refresh failed'))
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('refresh failed'))
 
+    // The refresh got no answer, which says nothing about the session
     await expect(api.get('/api/servers')).rejects.toThrow('Unauthorized')
-    expect(logoutSpy).toHaveBeenCalledTimes(1)
+    expect(logoutSpy).not.toHaveBeenCalled()
+
+    fetchSpy.mockResolvedValue(new Response(null, { status: 401 }))
+    window.location.href = 'http://localhost/servers'
+    await expect(api.get('/api/servers')).rejects.toThrow('Unauthorized')
+    expect(logoutSpy).toHaveBeenCalled()
+    expect(window.location.href).toBe('/login?redirect=%2Fservers&reason=session_expired')
   })
 
   describe('while the refresh is rate limited', () => {
