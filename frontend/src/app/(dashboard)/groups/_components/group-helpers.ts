@@ -104,6 +104,38 @@ export function groupStatusBadgeVariant(
   return 'outline'
 }
 
+/** Numbers counted from the live server list, per group. */
+export interface GroupLiveStats {
+  serverCount: number
+  unhealthyCount: number
+  runningCount: number
+  playerCount: number
+}
+
+/** True when the group should be serving players but none of its servers is running. */
+export function hasNoRunningServer(
+  group: GroupListItem,
+  serverCount: number,
+  runningCount: number | undefined,
+): boolean {
+  if (runningCount === undefined || runningCount > 0) return false
+  if (normalizeGroupStatus(group.status) === 'paused') return false
+  return serverCount > 0 || (isGroupAutoscaled(group) && (group.scaling?.minInstances ?? 0) > 0)
+}
+
+/** Tone of the status label. "Active" is only green while the group really works. */
+export function groupBadgeTone(
+  group: GroupListItem,
+  unhealthyCount: number,
+  noRunningServer: boolean,
+): StatusTone {
+  const tone = groupStatusToTone(normalizeGroupStatus(group.status))
+  if (tone !== 'live') return tone
+  if (unhealthyCount > 0) return 'fault'
+  if (noRunningServer || isGroupHealCircuitOpen(group)) return 'warn'
+  return tone
+}
+
 export function groupStatusToTone(status: string): StatusTone {
   if (status === 'active') return 'live'
   if (status === 'scaling') return 'active'
@@ -111,12 +143,17 @@ export function groupStatusToTone(status: string): StatusTone {
   return 'neutral'
 }
 
-export function groupRowStatus(group: GroupListItem, unhealthyCount: number): LedgerRowStatus {
+export function groupRowStatus(
+  group: GroupListItem,
+  unhealthyCount: number,
+  noRunningServer = false,
+): LedgerRowStatus {
   const status = normalizeGroupStatus(group.status)
   if (status === 'error' || unhealthyCount > 0 || group.templateDrift?.templateEmpty) {
     return 'fault'
   }
   if (
+    noRunningServer ||
     isGroupCapacityDraining(group) ||
     isGroupHealCircuitOpen(group) ||
     group.templateDrift?.detected ||

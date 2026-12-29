@@ -211,30 +211,33 @@ func (s *Service) Defaults(ctx context.Context) (map[string]any, error) {
 }
 
 type CreateInput struct {
-	Name            string
-	GroupID         *string
-	NodeID          *string
-	ManagementType  *string // "STANDALONE" | "GROUP"
-	Type            *string
-	Software        *string
-	Version         *string
-	ProxyMode       *bool
-	Port            *int32
-	Memory          *int32
-	Disk            *int64
-	Cores           *float64
-	MaxPlayers      *int32
-	TemplateID      *string
-	CustomJarURL    *string
-	JavaPath        *string
-	JvmArgs         []string
-	ServerArgs      []string
-	Environment     map[string]string
-	AutoStart       *bool
-	AutoStartOnBoot *bool
-	RestartOnCrash  *bool
-	MaxRestarts     *int32
-	SkipProvision   bool
+	Name           string
+	GroupID        *string
+	NodeID         *string
+	ManagementType *string // "STANDALONE" | "GROUP"
+	Type           *string
+	Software       *string
+	Version        *string
+	ProxyMode      *bool
+	Port           *int32
+	Memory         *int32
+	Disk           *int64
+	Cores          *float64
+	MaxPlayers     *int32
+	TemplateID     *string
+	// TemplateRevision is the template version the server is created from. When it is
+	// set, the caller brings the files of that version to the node.
+	TemplateRevision *int32
+	CustomJarURL     *string
+	JavaPath         *string
+	JvmArgs          []string
+	ServerArgs       []string
+	Environment      map[string]string
+	AutoStart        *bool
+	AutoStartOnBoot  *bool
+	RestartOnCrash   *bool
+	MaxRestarts      *int32
+	SkipProvision    bool
 }
 
 type resolvedCreateInput struct {
@@ -422,6 +425,9 @@ func (s *Service) resolveCreateInput(ctx context.Context, in CreateInput) (resol
 	var templateRev *int32
 	if template != nil {
 		rev := template.Revision
+		if in.TemplateRevision != nil {
+			rev = *in.TemplateRevision
+		}
 		templateRev = &rev
 	}
 	// Only group servers stay linked to the template. The others start with a copy of its list.
@@ -790,7 +796,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (db.Server, *commo
 	}
 
 	seedTemplateID := resolved.templateID
-	if seedTemplateID != nil && *seedTemplateID != "" && s.templates != nil {
+	if seedTemplateID != nil && *seedTemplateID != "" && s.templates != nil && in.TemplateRevision == nil {
 		if syncErr := s.templates.EnsureSynced(ctx, *seedTemplateID, resolvedNodeID, 0); syncErr != nil {
 			s.cleanupFailedCreate(ctx, row.ID, resolvedNodeID)
 			return db.Server{}, syncErr
@@ -824,10 +830,16 @@ func persistTemplateAssignment(managementType db.ServerManagementType, templateI
 }
 
 func (s *Service) StartProvision(ctx context.Context, serverID string) error {
+	return s.StartProvisionFrom(ctx, serverID, nil)
+}
+
+// StartProvisionFrom provisions a server from another template cached on its node,
+// such as a saved revision. A nil seedTemplateID uses the server's own template.
+func (s *Service) StartProvisionFrom(ctx context.Context, serverID string, seedTemplateID *string) error {
 	if s.provisioner == nil {
 		return nil
 	}
-	return s.provisioner.StartProvision(ctx, serverID, nil)
+	return s.provisioner.StartProvision(ctx, serverID, seedTemplateID)
 }
 
 func (s *Service) PublishCreated(serverID string) {

@@ -225,6 +225,9 @@ func (s *Service) SetTemplateModules(ctx context.Context, templateID string, ent
 	if tpl, err = s.q.SetTemplateModules(ctx, db.SetTemplateModulesParams{ID: templateID, Modules: raw}); err != nil {
 		return TemplateModules{}, common.Err("Failed to save modules", "UPDATE_ERROR")
 	}
+	if s.onTemplateChanged != nil {
+		s.onTemplateChanged(templateID)
+	}
 	list, _ := DecodeModuleEntries(tpl.Modules)
 	return TemplateModules{Modules: list}, nil
 }

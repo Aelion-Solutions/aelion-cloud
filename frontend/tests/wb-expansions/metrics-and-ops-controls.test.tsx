@@ -302,12 +302,12 @@ describe('R4 — NodeDrainDialog & NodeDrainStatusBanner', () => {
     apiMocks.post.mockResolvedValue({ data: { success: true } })
 
     renderWithProviders(
-      <NodeDrainStatusBanner nodeId="node-1" canUpdate onOpenDrainDialog={vi.fn()} />,
+      <NodeDrainStatusBanner nodeId="node-1" isDraining canUpdate onOpenDrainDialog={vi.fn()} />,
       { queryClient: createFastQueryClient() },
     )
 
     expect(await screen.findByText('Node Maintenance Active')).toBeInTheDocument()
-    expect(screen.getByText('Blocked by Standalone')).toBeInTheDocument()
+    expect(screen.getByText('Blocked')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /SMP-World/i })).toHaveAttribute(
       'href',
       '/servers/srv-smp',
@@ -338,7 +338,7 @@ describe('R4 — NodeDrainDialog & NodeDrainStatusBanner', () => {
       },
     })
     const { unmount } = renderWithProviders(
-      <NodeDrainStatusBanner nodeId="node-2" canUpdate onOpenDrainDialog={onOpenDrainDialog} />,
+      <NodeDrainStatusBanner nodeId="node-2" isDraining canUpdate onOpenDrainDialog={onOpenDrainDialog} />,
       { queryClient: createFastQueryClient() },
     )
     expect(await screen.findByText('Cordoned')).toBeInTheDocument()
@@ -360,10 +360,42 @@ describe('R4 — NodeDrainDialog & NodeDrainStatusBanner', () => {
       },
     })
     renderWithProviders(
-      <NodeDrainStatusBanner nodeId="node-3" canUpdate={false} onOpenDrainDialog={vi.fn()} />,
+      <NodeDrainStatusBanner nodeId="node-3" isDraining canUpdate={false} onOpenDrainDialog={vi.fn()} />,
       { queryClient: createFastQueryClient() },
     )
     expect(await screen.findByText('Drained')).toBeInTheDocument()
+  })
+
+  it('shows a drain that was started somewhere else', async () => {
+    const status = {
+      nodeId: 'node-4',
+      nodeName: 'Edge-04',
+      isDraining: false,
+      phase: 'idle',
+      remainingServers: 1,
+      remainingPlayers: 0,
+      blockingStandalone: [],
+    }
+    apiMocks.get.mockResolvedValueOnce({ data: { data: status } })
+    const banner = (isDraining: boolean) => (
+      <NodeDrainStatusBanner
+        nodeId="node-4"
+        isDraining={isDraining}
+        canUpdate
+        onOpenDrainDialog={vi.fn()}
+      />
+    )
+    const { rerender } = renderWithProviders(banner(false), {
+      queryClient: createFastQueryClient(),
+    })
+    await waitFor(() => expect(apiMocks.get).toHaveBeenCalled())
+    expect(screen.queryByText('Node Maintenance Active')).not.toBeInTheDocument()
+
+    apiMocks.get.mockResolvedValue({
+      data: { data: { ...status, isDraining: true, phase: 'draining' } },
+    })
+    rerender(banner(true))
+    expect(await screen.findByText('Draining')).toBeInTheDocument()
   })
 })
 

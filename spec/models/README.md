@@ -9,7 +9,7 @@ are compiled by `spec/emitters/sql/generate.mjs` into
 | File | Tables |
 |------|--------|
 | `enums.tsp` | All `CREATE TYPE … AS ENUM` definitions (`@Aelion.pgEnum`) |
-| `system.tsp` | `system_settings`, `setup_state` |
+| `system.tsp` | `system_settings`, `setup_state`, `drain_operations` |
 | `users.tsp` | RBAC, users, tokens, API keys |
 | `nodes.tsp` | Nodes and related resource/security/hardware/config tables |
 | `templates.tsp` | Templates and node sync state |

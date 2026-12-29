@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useMemo, useState } from 'react'
+import { Suspense, useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useParams, usePathname, useRouter } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -34,6 +34,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { formatDuration, formatServerStatusLabel, ServerStatus } from '@aelion/shared'
+import type { ApiResponse, Server as CloudServer } from '@aelion/shared'
 import { api } from '@/lib/api'
 import { formatDate, formatDateTime } from '@/lib/format-date'
 import { formatError } from '@/lib/format-error'
@@ -45,6 +46,7 @@ import {
   getServerDisplayStatus,
   getServerDisplayStatusRaw,
   normalizeServersFromApi,
+  type NormalizedServer,
 } from '@/lib/server-normalize'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/use-permission'
@@ -70,13 +72,12 @@ import {
   type SightlineTone,
   type StatusTone,
 } from '@/ui'
-import type { NodeApiResponse, ServerApiResponse } from '@/types'
+import type { NodeApiResponse } from '@/types'
 import { buildNodeMetricStripItems } from './node-metric-strip'
 import { NodeDrainStatusBanner } from './_components/node-drain-status-banner'
 import { NodeMetricsPanel } from './_components/node-metrics-panel'
 
 type NodeData = NodeApiResponse
-type ServerData = ServerApiResponse
 
 const NODE_DETAIL_TABS = ['overview', 'hardware', 'servers', 'security'] as const
 
@@ -211,14 +212,20 @@ function NodeDetailContent() {
     refetchInterval: 10000,
   })
 
+  const selectNodeServers = useCallback(
+    (all: NormalizedServer<CloudServer>[]) => all.filter((server) => server.nodeId === id),
+    [id],
+  )
   const { data: servers = [] } = useQuery({
-    queryKey: ['servers', 'node', id],
+    // The shared list, which live events keep up to date, deletions included.
+    queryKey: ['servers'],
     enabled: hasNodeId && canReadServers,
-    queryFn: async () => {
-      const response = await api.get('/api/servers')
-      const allServers = response.data.data as ServerData[]
-      return normalizeServersFromApi(allServers.filter((s) => s.nodeId === id))
+    queryFn: async (): Promise<NormalizedServer<CloudServer>[]> => {
+      const response = await api.get<ApiResponse<CloudServer[]>>('/api/servers')
+      return normalizeServersFromApi(response.data.data)
     },
+    select: selectNodeServers,
+    staleTime: Infinity,
   })
 
   usePanelSubscription(
@@ -246,9 +253,6 @@ function NodeDetailContent() {
         if (nodeId === id) {
           void queryClient.invalidateQueries({ queryKey: ['node', id] })
         }
-      },
-      onServerStatus: () => {
-        void queryClient.invalidateQueries({ queryKey: ['servers', 'node', id] })
       },
     },
   )
@@ -278,7 +282,7 @@ function NodeDetailContent() {
         return displayStatus === ServerStatus.CRASHED || displayStatus === ServerStatus.ERROR
       }).length,
       totalPlayers: servers.reduce(
-        (sum, s) => sum + (s.currentPlayers ?? s.onlinePlayers ?? 0),
+        (sum, s) => sum + (s.currentPlayers ?? 0),
         0,
       ),
       maxPlayers: servers.reduce((sum, s) => sum + (s.maxPlayers ?? 0), 0),
@@ -521,6 +525,7 @@ function NodeDetailContent() {
 
       <NodeDrainStatusBanner
         nodeId={id}
+        isDraining={Boolean(node.isDraining) || node.liveStatus === 'maintenance'}
         canUpdate={canUpdate}
         onOpenDrainDialog={() => setMaintenanceMode('drain')}
       />
@@ -925,7 +930,7 @@ function NodeDetailContent() {
                             {server.port}
                           </td>
                           <td className="px-3 py-3 align-middle font-mono text-[0.8125rem] tabular-nums text-[var(--ae-text-secondary)]">
-                            {server.currentPlayers ?? server.onlinePlayers ?? 0}/{server.maxPlayers}
+                            {server.currentPlayers ?? 0}/{server.maxPlayers}
                           </td>
                           <td className="hidden px-3 py-3 align-middle font-mono text-[0.8125rem] tabular-nums text-[var(--ae-text-secondary)] md:table-cell">
                             {formatMemoryMiB(server.memory)}

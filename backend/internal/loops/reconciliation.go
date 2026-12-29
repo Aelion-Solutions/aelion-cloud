@@ -143,6 +143,10 @@ func (r *Reconciliation) tick(ctx context.Context) {
 		}
 	}
 
+	if r.groups != nil && r.templates != nil {
+		r.groups.SaveDeployedVersions(leaseCtx)
+	}
+
 	if len(connected) == 0 || r.templates == nil {
 		return
 	}

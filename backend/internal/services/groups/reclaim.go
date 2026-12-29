@@ -7,6 +7,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers/livestatus"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
 func shouldReclaimGroupMember(currentPlayers int, liveStopped bool) bool {
@@ -72,6 +73,10 @@ func filterGroupManagedMembers(rows []db.ListGroupServersForScalerRow) []db.List
 
 // ReclaimStaleGroupMembers deletes empty live-stopped GROUP-managed members.
 func (s *Service) ReclaimStaleGroupMembers(ctx context.Context, groupID string) (cleaned, failed int) {
+	return s.reclaimStaleGroupMembers(ctx, groupID, nil)
+}
+
+func (s *Service) reclaimStaleGroupMembers(ctx context.Context, groupID string, keep func(db.ListGroupServersForScalerRow) bool) (cleaned, failed int) {
 	includeStandalone := false
 	rows, err := s.q.ListGroupServersForScaler(ctx, db.ListGroupServersForScalerParams{
 		GroupID:           &groupID,
@@ -88,7 +93,13 @@ func (s *Service) ReclaimStaleGroupMembers(ctx context.Context, groupID string) 
 		return 0, 0
 	}
 	runtimeMap := servers.BuildRuntimeMap(s.nodes)
-	return s.reclaimStaleMembers(ctx, groupID, filterGroupManagedMembers(rows), runtimeMap)
+	members := make([]db.ListGroupServersForScalerRow, 0, len(rows))
+	for _, srv := range filterGroupManagedMembers(rows) {
+		if keep == nil || !keep(srv) {
+			members = append(members, srv)
+		}
+	}
+	return s.reclaimStaleMembers(ctx, groupID, members, runtimeMap)
 }
 
 func (s *Service) reclaimStaleMembers(ctx context.Context, groupID string, members []db.ListGroupServersForScalerRow, runtimeMap livestatus.RuntimeMap) (cleaned, failed int) {
@@ -171,4 +182,16 @@ func decideCapacityDegradation(in capacityDegradationInput) capacityDegradationD
 	}
 
 	return capacityDegradationDecision{}
+}
+
+// hasStartedMember reports whether a server has finished its start and its process
+// still exists.
+func hasStartedMember(rows []db.ListGroupServersForScalerRow, m livestatus.RuntimeMap) bool {
+	for _, srv := range rows {
+		if srv.Status == db.ServerStatusRUNNING &&
+			livestatus.ComputeWithRuntime(srv.ID, srv.NodeID, string(srv.Status), m.RuntimeFor(srv.NodeID)) == types.ServerStatus_SERVER_STATUS_RUNNING {
+			return true
+		}
+	}
+	return false
 }

@@ -57,6 +57,7 @@ type Service struct {
 	token                 string
 	dataDir               string
 	allowPrivateEndpoints bool
+	onTemplateChanged     func(templateID string)
 	log                   *slog.Logger
 	client                *http.Client
 	customClient          *http.Client
@@ -108,6 +109,12 @@ func newSafeHTTPClient(allowPrivate bool) *http.Client {
 			return http.ErrUseLastResponse
 		},
 	}
+}
+
+// SetTemplateChangeListener registers the function that runs after the modules of a
+// template changed.
+func (s *Service) SetTemplateChangeListener(listener func(templateID string)) {
+	s.onTemplateChanged = listener
 }
 
 // SetAllowPrivateEndpoints toggles RFC1918/loopback access for custom

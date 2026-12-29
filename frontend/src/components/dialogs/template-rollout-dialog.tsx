@@ -1,7 +1,7 @@
 'use client'
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type {
   ApiResponse,
   RestGroupTemplateDrift,
@@ -26,6 +26,8 @@ interface TemplateRolloutDialogProps {
   mode: 'gradual' | 'full' | null
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Players on the group's servers right now. */
+  onlinePlayers?: number
 }
 
 export function TemplateRolloutDialog({
@@ -33,10 +35,13 @@ export function TemplateRolloutDialog({
   mode,
   open,
   onOpenChange,
+  onlinePlayers = 0,
 }: TemplateRolloutDialogProps) {
   const queryClient = useQueryClient()
   const drift = group?.templateDrift
   const [pendingSyncJobId, setPendingSyncJobId] = useState<string | null>(null)
+
+  const startedRef = useRef(false)
 
   const { data: syncJob } = useJob(pendingSyncJobId, !!pendingSyncJobId)
 
@@ -92,6 +97,9 @@ export function TemplateRolloutDialog({
     onError: (error: unknown) => {
       toast.error(getApiErrorMessage(error, 'Failed to start template rollout'))
     },
+    onSettled: () => {
+      startedRef.current = false
+    },
   })
 
   if (!group || !mode || !drift) {
@@ -106,8 +114,7 @@ export function TemplateRolloutDialog({
   return (
     <VantageModal
       open={open}
-      onOpenChange={(next) => !waitingForSync && onOpenChange(next)}
-      hideCloseButton={waitingForSync}
+      onOpenChange={onOpenChange}
       size="md"
       title={isFull ? 'Full template rollout' : 'Gradual template rollout'}
       footer={
@@ -115,18 +122,23 @@ export function TemplateRolloutDialog({
           <ActionButton
             type="button"
             variant="secondary"
-            disabled={rolloutMutation.isPending || waitingForSync}
+            disabled={rolloutMutation.isPending}
             onClick={() => onOpenChange(false)}
           >
-            Cancel
+            {waitingForSync ? 'Close' : 'Cancel'}
           </ActionButton>
           {!waitingForSync && (
             <ActionButton
               type="button"
               variant={isFull ? 'danger-outline' : 'primary'}
               loading={rolloutMutation.isPending}
-              disabled={drift.templateEmpty}
-              onClick={() => rolloutMutation.mutate(mode)}
+              disabled={drift.templateEmpty || rolloutMutation.isPending}
+              onClick={() => {
+                // A double click must not send a second request, which would only fail.
+                if (startedRef.current) return
+                startedRef.current = true
+                rolloutMutation.mutate(mode)
+              }}
             >
               {rolloutMutation.isPending
                 ? 'Starting…'
@@ -143,7 +155,7 @@ export function TemplateRolloutDialog({
           <InlineNotice
             tone="active"
             title="Syncing template to nodes"
-            description="Rollout will start automatically when complete."
+            description="The rollout starts by itself when the sync is done. You can close this window."
             action={
               <ActionButton variant="ghost" size="sm" onClick={openJobsDrawer}>
                 Jobs
@@ -179,47 +191,45 @@ export function TemplateRolloutDialog({
                     force-stop and delete all{' '}
                     {drift.staleServerCount > 0 ? drift.staleServerCount : ''} group servers
                   </span>
-                  , including any with players online. Instance data on those servers is removed.
+                  . Files on those servers are removed.
                 </p>
-                {scalingEnabled ? (
-                  <p>
-                    Auto-scaling will then provision fresh servers from{' '}
-                    <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-recessed)] px-1 py-0.5 font-mono text-[0.8125rem] text-[var(--ae-text-primary)]">
-                      minInstances
-                    </code>{' '}
-                    ({minInstances}) using the updated template.
-                  </p>
-                ) : (
-                  <p>
-                    This manual group will then reprovision{' '}
-                    <span className="font-semibold tabular-nums text-[var(--ae-text-primary)]">
-                      {minInstances}
-                    </span>{' '}
-                    fresh server{minInstances === 1 ? '' : 's'} from{' '}
-                    <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-recessed)] px-1 py-0.5 font-mono text-[0.8125rem] text-[var(--ae-text-primary)]">
-                      minInstances
-                    </code>{' '}
-                    using the updated template.
-                    {minInstances === 0 && (
-                      <span className="mt-1 block text-[var(--ae-status-warn)]">
-                        minInstances is 0 - the group will be empty until you add servers manually.
-                      </span>
-                    )}
-                  </p>
-                )}
+                {onlinePlayers > 0 ? (
+                  <InlineNotice
+                    tone="warn"
+                    title={`${onlinePlayers} ${onlinePlayers === 1 ? 'player is' : 'players are'} online and will be disconnected`}
+                    description="Use a gradual rollout to move them to a new server first."
+                  />
+                ) : null}
+                <p>
+                  The group then creates{' '}
+                  <span className="font-semibold tabular-nums text-[var(--ae-text-primary)]">
+                    {minInstances}
+                  </span>{' '}
+                  new server{minInstances === 1 ? '' : 's'} from the updated template
+                  {scalingEnabled ? ', its minimum number of servers' : ''}.
+                  {!scalingEnabled && minInstances === 0 && (
+                    <span className="mt-1 block text-[var(--ae-status-warn)]">
+                      The minimum number of servers is 0, so the group stays empty until you add
+                      servers yourself.
+                    </span>
+                  )}
+                </p>
               </>
+            ) : drift.staleServerCount === 0 ? (
+              <p>
+                No server runs an older version. The rollout only makes the group use the new
+                version for the servers it creates from now on.
+              </p>
             ) : (
               <>
                 <p>
-                  Stale servers are replaced one at a time: a new server is provisioned, then empty
-                  stopped stale instances are removed when safe.
+                  Servers on the old version are replaced one at a time. Each old server keeps
+                  running until its replacement has started, then its players are moved and it is
+                  removed.
                 </p>
                 <p>
-                  The group may briefly run one extra instance above{' '}
-                  <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-recessed)] px-1 py-0.5 font-mono text-[0.8125rem] text-[var(--ae-text-primary)]">
-                    minInstances
-                  </code>{' '}
-                  during replacement.
+                  Players who cannot be moved within 5 minutes are disconnected. The group may run
+                  one extra server while this happens.
                 </p>
               </>
             )}

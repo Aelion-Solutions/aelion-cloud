@@ -19505,6 +19505,11 @@
             "type": "integer",
             "format": "int32"
           },
+          "stoppedServers": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Stopped standalone servers that stay on the node."
+          },
           "remainingPlayers": {
             "type": "integer",
             "format": "int32"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -131,6 +132,27 @@ func isValidNodeUpdateVersion(raw string) bool {
 	return true
 }
 
+// requireEmptyOfGroupServers refuses to go on while a drain has left group servers on
+// the node, because restarting the daemon ends them together with their players.
+func (s *Service) requireEmptyOfGroupServers(ctx context.Context, nodeID string) *common.ServiceError {
+	srvs, err := s.listNodeServers(ctx, nodeID)
+	if err != nil {
+		return common.Err("Failed to list servers on node", "FETCH_ERROR")
+	}
+	left := 0
+	for _, srv := range srvs {
+		if srv.ManagementType == db.ServerManagementTypeGROUP {
+			left++
+		}
+	}
+	if left == 0 {
+		return nil
+	}
+	return common.Err(fmt.Sprintf(
+		"The node was not updated, because %d group server(s) could not be moved to another node in time. Free up another node, or drain this one first",
+		left), "DRAIN_INCOMPLETE")
+}
+
 // TriggerDaemonUpdate validates input, optionally orchestrates an R4 node drain
 // before upgrading, dispatches trigger_daemon_update over the daemon session,
 // and auto-undrains the node once the daemon reconnects on the new version.
@@ -174,6 +196,12 @@ func (s *Service) TriggerDaemonUpdate(ctx context.Context, id string, input Trig
 			return nil, drainErr
 		}
 		drainedByUs = true
+		if svcErr := s.requireEmptyOfGroupServers(ctx, id); svcErr != nil {
+			if !wasDraining {
+				_, _ = s.StopDrain(context.WithoutCancel(ctx), id)
+			}
+			return nil, svcErr
+		}
 	}
 
 	triggeredAt := time.Now()

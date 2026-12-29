@@ -977,6 +977,8 @@ func TestW3GroupsAdapterEvacuatePurgeProvisionAndRollout(t *testing.T) {
 	if _, err := svc.ExecuteFullRollout(ctx, gid); err == nil || err.Code != "FETCH_ERROR" {
 		t.Fatalf("ExecuteFullRollout db err: %+v", err)
 	}
+	gRoll.TemplateDeploy = []byte(`{"templateId":"tpl-1","revision":1,"rollout":{"mode":"full","targetTemplateId":"tpl-1","targetRevision":2}}`)
+	stub.groupsByID[gid] = gRoll
 	stub.errBySQL = map[string]error{"ListGroupServerSummaries": dbErr}
 	if _, err := svc.ExecuteFullRollout(ctx, gid); err == nil || err.Code != "FETCH_ERROR" {
 		t.Fatalf("ExecuteFullRollout summaries err: %+v", err)
@@ -998,6 +1000,7 @@ func TestW3GroupsAdapterEvacuatePurgeProvisionAndRollout(t *testing.T) {
 		t.Fatalf("ExecuteFullRollout no nodes: %+v %+v", res, err)
 	}
 	stub.nodeCandidates = savedCand
+	stub.groupsByID[gid] = gRoll
 	if res, err := svc.ExecuteFullRollout(ctx, gid); err != nil || res["provisioned"] != 1 {
 		t.Fatalf("ExecuteFullRollout provisioned: %+v %+v", res, err)
 	}

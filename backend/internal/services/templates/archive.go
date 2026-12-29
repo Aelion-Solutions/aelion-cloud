@@ -264,6 +264,7 @@ func pruneArchiveDir(archiveDir, keepChecksum string, maxKeepOthers int, tempMax
 		name    string
 		modTime time.Time
 	}
+	saved := savedRevisionChecksums(archiveDir)
 	var others []archiveEntry
 	removed := 0
 	now := time.Now()
@@ -287,6 +288,9 @@ func pruneArchiveDir(archiveDir, keepChecksum string, maxKeepOthers int, tempMax
 			continue
 		}
 		if keepName != "" && name == keepName {
+			continue
+		}
+		if _, needed := saved[strings.TrimSuffix(name, ".tar.gz")]; needed {
 			continue
 		}
 		modTime := time.Time{}

@@ -5,7 +5,6 @@ package aelion.cloud.v2;
 import "google/protobuf/timestamp.proto";
 
 message NodeResources {
-
   double cpu = 1;
   int32 memory = 2;
   int32 disk = 3;
@@ -26,7 +25,6 @@ enum NodeLiveStatus {
 }
 
 message CpuInfo {
-
   string model = 1;
   int32 cores = 2;
   int32 threads = 3;
@@ -36,7 +34,6 @@ message CpuInfo {
 }
 
 message MemoryInfo {
-
   int32 total = 1;
   int32 available = 2;
   optional string type = 3;
@@ -44,7 +41,6 @@ message MemoryInfo {
 }
 
 message StorageInfo {
-
   int32 total = 1;
   int32 available = 2;
   optional string type = 3;
@@ -52,7 +48,6 @@ message StorageInfo {
 }
 
 message NetworkInterface {
-
   string name = 1;
   string ip = 2;
   optional string mac = 3;
@@ -61,12 +56,10 @@ message NetworkInterface {
 }
 
 message NetworkInfo {
-
   repeated NetworkInterface interfaces = 1;
 }
 
 message SystemInfo {
-
   string os = 1;
   string kernel = 2;
   string hostname = 3;
@@ -74,7 +67,6 @@ message SystemInfo {
 }
 
 message JavaInstallation {
-
   string version = 1;
   string vendor = 2;
   string path = 3;
@@ -83,7 +75,6 @@ message JavaInstallation {
 }
 
 message DetectedHardware {
-
   CpuInfo cpu = 1;
   MemoryInfo memory = 2;
   StorageInfo storage = 3;
@@ -94,7 +85,6 @@ message DetectedHardware {
 }
 
 message Node {
-
   reserved 4;
   reserved "port";
 
@@ -129,7 +119,6 @@ message Node {
 }
 
 message SftpListenerStatus {
-
   bool enabled = 1;
   bool listening = 2;
   int32 port = 3;
@@ -137,7 +126,6 @@ message SftpListenerStatus {
 }
 
 message NodeHeartbeat {
-
   string node_id = 1;
   NodeLiveStatus status = 2;
   NodeResources resources = 3;
@@ -146,11 +134,12 @@ message NodeHeartbeat {
   google.protobuf.Timestamp timestamp = 6;
   optional DetectedHardware hardware = 7;
   optional string public_ip = 8; // Public IP/DNS from AELION_PUBLIC_IP when set.
-  SftpListenerStatus sftp = 9;
+  optional SftpListenerStatus sftp = 9;
+  // Subset of running_servers whose process has not reported ready yet.
+  repeated string starting_servers = 10;
 }
 
 message CreateNodeRequest {
-
   reserved 3;
   reserved "port";
 
@@ -171,7 +160,6 @@ message CreateNodeRequest {
 }
 
 message UpdateNodeRequest {
-
   reserved 3;
   reserved "port";
 
@@ -193,7 +181,6 @@ message UpdateNodeRequest {
 }
 
 message NodeResourceLimits {
-
   optional double cpu_cores = 1;
   optional int32 memory = 2;
   optional int32 disk = 3;
@@ -203,20 +190,17 @@ message NodeResourceLimits {
 }
 
 message NodeJavaConfig {
-
   optional string default_path = 1;
   optional bool auto_detect = 2;
   optional int32 preferred_version = 3;
 }
 
 message NodeHeartbeatConfig {
-
   optional int32 interval = 1;
   optional int32 timeout = 2;
 }
 
 message NodeBackupConfig {
-
   optional bool auto_backup = 1;
   optional int32 interval = 2;
   optional int32 max_backups = 3;
@@ -224,20 +208,17 @@ message NodeBackupConfig {
 }
 
 message NodeConsoleConfig {
-
   optional int32 buffer_size = 1;
   optional int32 flush_interval = 2;
 }
 
 message NodeFeatureFlags {
-
   optional bool auto_update = 1;
   optional bool metrics_collection = 2;
   optional bool debug_mode = 3;
 }
 
 message NodeRemoteConfig {
-
   optional NodeResourceLimits resources = 1;
   optional NodeJavaConfig java = 2;
   optional NodeHeartbeatConfig heartbeat = 3;
@@ -250,20 +231,17 @@ message NodeRemoteConfig {
 }
 
 message NodeStatusEvent {
-
   string node_id = 1;
   NodeLiveStatus status = 2;
 }
 
 message NodeLockedEvent {
-
   string node_id = 1;
   string reason = 2;
   optional google.protobuf.Timestamp locked_until = 3;
 }
 
 message NodeRegisteredEvent {
-
   string node_id = 1;
   string hostname = 2;
 }

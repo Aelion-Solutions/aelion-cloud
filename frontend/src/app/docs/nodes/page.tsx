@@ -45,9 +45,9 @@ const NODE_STATES = [
 const DRAIN_PHASES = [
   { phase: 'idle', action: 'Normal scheduling; new placements permitted.' },
   { phase: 'cordoned', action: 'Node marked unschedulable (NODE_DRAINING); running servers stay untouched.' },
-  { phase: 'draining', action: 'Group-managed servers surge onto healthy peers, players evacuate, and evacuated instances are removed.' },
-  { phase: 'blocked', action: 'Stateful standalone servers remain active on the node while stopStandalone is false.' },
-  { phase: 'drained', action: 'Zero active servers remain; safe for OS reboots, kernel updates, or daemon replacement.' },
+  { phase: 'draining', action: 'Each group server is replaced on another node first. Once the replacement has started, players are moved and the old server is removed. Up to four servers are handled at a time.' },
+  { phase: 'blocked', action: 'Standalone servers still run on the node, or a group server could not be replaced after three attempts. The status says which one and why.' },
+  { phase: 'drained', action: 'Zero active servers remain; stopped standalone servers may stay. Safe for OS reboots, kernel updates, or daemon replacement.' },
 ] as const
 
 export default function NodesOverviewPage() {
@@ -216,7 +216,7 @@ export default function NodesOverviewPage() {
             <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">
               <p className="mb-1 font-medium text-[var(--ae-text-primary)]">Drain (Evacuate)</p>
               <p className="text-xs text-[var(--ae-text-secondary)]">
-                <code className="text-[var(--ae-text-primary)]">POST /api/nodes/:id/drain</code> cordons the node, surges group replacements on healthy nodes, evacuates players within{' '}
+                <code className="text-[var(--ae-text-primary)]">POST /api/nodes/:id/drain</code> cordons the node, surges group replacements on healthy nodes, gives players on each server time to move, up to{' '}
                 <code className="text-[var(--ae-text-primary)]">graceTimeoutSeconds</code> (5–600s, default 60s), and preserves stateful standalone servers unless{' '}
                 <code className="text-[var(--ae-text-primary)]">stopStandalone: true</code> is set (worlds are never deleted).
               </p>
@@ -241,7 +241,7 @@ export default function NodesOverviewPage() {
           </DocsTable>
 
           <p className="text-xs text-[var(--ae-text-muted)]">
-            Resume scheduling after maintenance with <code className="text-[var(--ae-text-primary)]">POST /api/nodes/:id/drain/stop</code> or the Undrain action on the node detail banner.
+            While no other node has room, the drain waits and group servers keep running. A running drain continues after a panel restart. Resume scheduling after maintenance with <code className="text-[var(--ae-text-primary)]">POST /api/nodes/:id/drain/stop</code> or the Undrain action on the node detail banner.
           </p>
         </DocsCardContent>
       </DocsCard>

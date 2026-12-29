@@ -4,10 +4,15 @@ import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
 import type { ApiResponse, RestServerGroup, Server as CloudServer } from '@aelion/shared'
+import { ServerStatus } from '@aelion/shared'
 import { api, getApiErrorMessage } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
 import { useT } from '@/lib/i18n'
-import { normalizeServersFromApi, type NormalizedServer } from '@/lib/server-normalize'
+import {
+  getServerDisplayStatus,
+  normalizeServersFromApi,
+  type NormalizedServer,
+} from '@/lib/server-normalize'
 import {
   ActionButton,
   EmptyView,
@@ -52,6 +57,7 @@ import {
   isGroupAutoscaled,
   isGroupMemberDisplayUnhealthy,
   type GroupListItem,
+  type GroupLiveStats,
 } from './_components'
 
 export default function GroupsPage() {
@@ -112,17 +118,23 @@ export default function GroupsPage() {
   })
 
   const groupLiveStats = useMemo(() => {
-    const stats = new Map<string, { serverCount: number; unhealthyCount: number }>()
+    const stats = new Map<string, GroupLiveStats>()
     for (const server of servers ?? []) {
       if (!server.groupId) continue
       const entry = stats.get(server.groupId) ?? {
         serverCount: 0,
         unhealthyCount: 0,
+        runningCount: 0,
+        playerCount: 0,
       }
       entry.serverCount += 1
       if (isGroupMemberDisplayUnhealthy(server)) {
         entry.unhealthyCount += 1
       }
+      if (getServerDisplayStatus(server) === ServerStatus.RUNNING) {
+        entry.runningCount += 1
+      }
+      entry.playerCount += server.currentPlayers || 0
       stats.set(server.groupId, entry)
     }
     return stats
@@ -141,6 +153,11 @@ export default function GroupsPage() {
   const getUnhealthyCount = useCallback(
     (groupId: string) => groupLiveStats.get(groupId)?.unhealthyCount ?? 0,
     [groupLiveStats],
+  )
+
+  const getRunningCount = useCallback(
+    (groupId: string) => (servers ? (groupLiveStats.get(groupId)?.runningCount ?? 0) : undefined),
+    [groupLiveStats, servers],
   )
 
   const filterCounts = useMemo(() => {
@@ -522,6 +539,7 @@ export default function GroupsPage() {
               groups={filteredGroups}
               options={{
                 getServerCount,
+                getRunningCount,
                 getUnhealthyCount,
                 canUpdate,
                 canDelete,
@@ -553,6 +571,7 @@ export default function GroupsPage() {
                   options={{
                     serverCount: getServerCount(group.id),
                     unhealthyCount: getUnhealthyCount(group.id),
+                    runningCount: getRunningCount(group.id),
                     canUpdate,
                     canDelete,
                     isToggleScalingPending: toggleScalingMutation.isPending,
@@ -611,6 +630,7 @@ export default function GroupsPage() {
       <TemplateRolloutDialog
         group={rolloutGroup}
         mode={rolloutMode}
+        onlinePlayers={rolloutGroup ? (groupLiveStats.get(rolloutGroup.id)?.playerCount ?? 0) : 0}
         open={!!rolloutGroup && !!rolloutMode}
         onOpenChange={(open) => {
           if (!open) {

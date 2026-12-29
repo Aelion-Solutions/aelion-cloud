@@ -383,6 +383,10 @@ export default function GroupsDocsPage() {
               Draining instances stop accepting new joins, then stop and delete once empty. Cancel at
               any time to leave remaining instances online.
             </li>
+            <li>
+              If players cannot be moved from one server, the other servers still drain, and the
+              group card shows what the drain is waiting for.
+            </li>
           </ol>
           <DocsCode lang="bash" code={DRAIN_EXAMPLE} />
         </DocsCardContent>

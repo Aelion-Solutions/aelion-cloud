@@ -15,7 +15,6 @@ enum GroupScaleAction {
 }
 
 message GroupScaleEvent {
-
   GroupScaleAction action = 1;
   string message = 2;
   optional double utilization = 3;
@@ -25,13 +24,11 @@ message GroupScaleEvent {
 }
 
 message GroupCapacityDrain {
-
   google.protobuf.Timestamp started_at = 1;
   optional string kick_message = 2;
 }
 
 message GroupTemplateSummary {
-
   optional string id = 1;
   string name = 2;
   optional int32 revision = 3;
@@ -45,7 +42,6 @@ enum TemplateRolloutMode {
 }
 
 message GroupTemplatePendingRollout {
-
   TemplateRolloutMode mode = 1;
   string target_template_id = 2;
   int32 target_revision = 3;
@@ -53,7 +49,6 @@ message GroupTemplatePendingRollout {
 }
 
 message GroupTemplateDeployRollout {
-
   TemplateRolloutMode mode = 1;
   string target_template_id = 2;
   int32 target_revision = 3;
@@ -61,11 +56,10 @@ message GroupTemplateDeployRollout {
 }
 
 message GroupTemplateDeploy {
-
   string template_id = 1;
   int32 revision = 2;
-  optional GroupTemplateDeployRollout rollout = 3;
-  optional GroupTemplatePendingRollout pending_rollout = 4;
+  GroupTemplateDeployRollout rollout = 3;
+  GroupTemplatePendingRollout pending_rollout = 4;
 }
 
 enum GroupTemplateDriftReason {
@@ -75,7 +69,6 @@ enum GroupTemplateDriftReason {
 }
 
 message GroupTemplateDrift {
-
   bool detected = 1;
   optional GroupTemplateDriftReason reason = 2;
   string current_template_id = 3;
@@ -90,7 +83,6 @@ message GroupTemplateDrift {
 }
 
 message GroupTemplateSyncNode {
-
   string node_id = 1;
   string node_name = 2;
   string status = 3;
@@ -99,14 +91,12 @@ message GroupTemplateSyncNode {
 }
 
 message GroupTemplateSync {
-
   bool ready = 1;
   repeated string required_node_ids = 2;
   repeated GroupTemplateSyncNode nodes = 3;
 }
 
 message ScalingSchedule {
-
   repeated int32 days_of_week = 1;
   string start_time = 2;
   string end_time = 3;
@@ -123,7 +113,6 @@ enum ScalingMetric {
 }
 
 message GroupScaling {
-
   bool enabled = 1;
   int32 min_instances = 2;
   int32 max_instances = 3;
@@ -137,12 +126,12 @@ message GroupScaling {
   int32 scale_up_increment = 11;
   int32 scale_down_increment = 12;
   repeated ScalingSchedule schedule = 13;
-  optional GroupScaleEvent last_scale_event = 14;
-  optional GroupCapacityDrain capacity_drain = 15;
+  GroupScaleEvent last_scale_event = 14;
+  GroupCapacityDrain capacity_drain = 15;
+  bool heal_circuit_open = 16;
 }
 
 message GroupServerConfig {
-
   int32 memory = 1;
   int32 max_players = 2;
   optional string java_path = 3;
@@ -155,7 +144,6 @@ message GroupServerConfig {
 }
 
 message NodeSelector {
-
   repeated string tags = 1;
   repeated string exclude_nodes = 2;
   repeated string preferred_nodes = 3;
@@ -192,7 +180,6 @@ enum GroupMode {
 }
 
 message ServerGroup {
-
   string id = 1;
   string name = 2;
   optional string description = 3;
@@ -200,7 +187,7 @@ message ServerGroup {
   string template_id = 5;
   GroupScaling scaling = 6;
   GroupServerConfig server_config = 7;
-  optional NodeSelector node_selector = 8;
+  NodeSelector node_selector = 8;
   PlayerDistributionStrategy player_distribution = 9;
   GroupStatus status = 10;
   repeated string servers = 11;
@@ -209,33 +196,31 @@ message ServerGroup {
   StaticTemplatePolicy static_template_policy = 14;
   GroupMode group_mode = 15;
   optional int32 static_member_count = 16;
-  optional GroupTemplateSummary template = 17;
-  optional GroupTemplateDeploy template_deploy = 18;
-  optional GroupTemplateDrift template_drift = 19;
-  optional GroupTemplateSync template_sync = 20;
+  GroupTemplateSummary template = 17;
+  GroupTemplateDeploy template_deploy = 18;
+  GroupTemplateDrift template_drift = 19;
+  GroupTemplateSync template_sync = 20;
 }
 
 message CreateGroupRequest {
-
   string name = 1;
   optional string description = 2;
   ServerType type = 3;
   string template_id = 4;
   GroupScaling scaling = 5;
   GroupServerConfig server_config = 6;
-  optional NodeSelector node_selector = 7;
+  NodeSelector node_selector = 7;
   optional PlayerDistributionStrategy player_distribution = 8;
 }
 
 message UpdateGroupRequest {
-
   optional string name = 1;
   optional string description = 2;
   optional ServerType type = 3;
   optional string template_id = 4;
-  optional GroupScaling scaling = 5;
-  optional GroupServerConfig server_config = 6;
-  optional NodeSelector node_selector = 7;
+  GroupScaling scaling = 5;
+  GroupServerConfig server_config = 6;
+  NodeSelector node_selector = 7;
   optional PlayerDistributionStrategy player_distribution = 8;
   optional GroupStatus status = 9;
 }

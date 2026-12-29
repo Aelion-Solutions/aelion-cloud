@@ -81,7 +81,9 @@ func (w *GroupTemplateRolloutWorker) Work(ctx context.Context, job *river.Job[Gr
 	if w.Domain == nil {
 		return errDomainRequired("template")
 	}
-	return w.Domain.RolloutGroupTemplate(ctx, job.Args)
+	args := job.Args
+	args.LastAttempt = job.Attempt >= job.MaxAttempts
+	return w.Domain.RolloutGroupTemplate(ctx, args)
 }
 
 // PluginPrefetchWorker ports the JobType.PLUGIN_PREFETCH processor.

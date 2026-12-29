@@ -490,7 +490,7 @@ describe('TemplateRolloutDialog', () => {
     expect(screen.getByText('Full template rollout')).toBeInTheDocument()
     expect(screen.getByText(/template changed/i)).toBeInTheDocument()
     expect(screen.getByText(/The template has no files uploaded/i)).toBeInTheDocument()
-    expect(screen.getByText(/minInstances is 0/i)).toBeInTheDocument()
+    expect(screen.getByText(/minimum number of servers is 0/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Delete all & redeploy/i })).toBeDisabled()
 
     // Non-empty template full rollout with jobId
@@ -515,6 +515,60 @@ describe('TemplateRolloutDialog', () => {
       })
       expect(onOpenChange).toHaveBeenCalledWith(false)
     })
+  })
+
+  function renderRollout(
+    mode: 'gradual' | 'full',
+    drift: Partial<RestGroupTemplateDrift> = {},
+    onlinePlayers = 0,
+  ) {
+    const onOpenChange = vi.fn()
+    renderWithProviders(
+      <TemplateRolloutDialog
+        group={{
+          id: 'grp-3',
+          name: 'Lobbies',
+          scaling: { enabled: true, minInstances: 2 },
+          templateDrift: { ...baseDrift, ...drift },
+        }}
+        mode={mode}
+        open
+        onOpenChange={onOpenChange}
+        onlinePlayers={onlinePlayers}
+      />,
+    )
+    return onOpenChange
+  }
+
+  it('sends one request for a double click', async () => {
+    apiMocks.post.mockResolvedValue({ data: { data: { needsSync: false } } })
+    const onOpenChange = renderRollout('gradual')
+    const start = screen.getByRole('button', { name: /Start gradual rollout/i })
+    fireEvent.click(start)
+    fireEvent.click(start)
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(apiMocks.post).toHaveBeenCalledTimes(1)
+    expect(toastMocks.error).not.toHaveBeenCalled()
+  })
+
+  it('can be closed while the template is still syncing', async () => {
+    apiMocks.post.mockResolvedValue({ data: { data: { needsSync: true, syncJobId: 'sync-3' } } })
+    apiMocks.get.mockResolvedValue({ data: { data: { id: 'sync-3', status: JobStatus.PROCESSING } } })
+    const onOpenChange = renderRollout('gradual')
+    fireEvent.click(screen.getByRole('button', { name: /Start gradual rollout/i }))
+    expect(await screen.findByText('Syncing template to nodes')).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]!)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('warns about online players before a full rollout', () => {
+    renderRollout('full', {}, 3)
+    expect(screen.getByText('3 players are online and will be disconnected')).toBeInTheDocument()
+  })
+
+  it('says so when no server runs an older version', () => {
+    renderRollout('gradual', { staleServerCount: 0 })
+    expect(screen.getByText(/No server runs an older version/)).toBeInTheDocument()
   })
 })
 

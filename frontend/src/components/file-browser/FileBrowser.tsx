@@ -936,23 +936,26 @@ export function FileBrowser({
         </div>
       </div>
 
-      {(selectedFile || selectedNode?.isDirectory) && (
-        <div className="px-1 text-[0.8125rem] text-[var(--ae-text-muted)]">
-          <span className="font-mono font-medium text-[var(--ae-text-primary)]">
-            {selectedPath}
-          </span>
-          {selectedDirInfo && (
-            <span className="ml-2 tabular-nums">
-              ({selectedDirInfo.files} files, {selectedDirInfo.folders} folders)
+      {/* Always present, so that the rows do not move between the two clicks of a double click. */}
+      <div className="min-h-5 truncate px-1 text-[0.8125rem] leading-5 text-[var(--ae-text-muted)]">
+        {(selectedFile || selectedNode?.isDirectory) && (
+          <>
+            <span className="font-mono font-medium text-[var(--ae-text-primary)]">
+              {selectedPath}
             </span>
-          )}
-          {selectedFile && !selectedFile.isDirectory && (
-            <span className="ml-2 font-mono tabular-nums">
-              {formatBytes(selectedFile.size)}
-            </span>
-          )}
-        </div>
-      )}
+            {selectedDirInfo && (
+              <span className="ml-2 tabular-nums">
+                ({selectedDirInfo.files} files, {selectedDirInfo.folders} folders)
+              </span>
+            )}
+            {selectedFile && !selectedFile.isDirectory && (
+              <span className="ml-2 font-mono tabular-nums">
+                {formatBytes(selectedFile.size)}
+              </span>
+            )}
+          </>
+        )}
+      </div>
 
       <ConfirmModal
         open={!!deleteTarget}

@@ -38,6 +38,8 @@ export interface GroupListTableActions {
 
 export interface GroupListTableOptions {
   getServerCount: (groupId: string) => number
+  /** Undefined until the server list is loaded. */
+  getRunningCount?: (groupId: string) => number | undefined
   getUnhealthyCount: (groupId: string) => number
   canUpdate: boolean
   canDelete: boolean

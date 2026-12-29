@@ -37,7 +37,9 @@ import {
   formatScaleEventTime,
   formatScalingMetric,
   getLastScaleEvent,
+  groupBadgeTone,
   groupRowStatus,
+  hasNoRunningServer,
   isGroupAutoscaled,
   isGroupCapacityDraining,
   isGroupHealCircuitOpen,
@@ -91,6 +93,8 @@ export interface GroupCardActions {
 export interface GroupCardOptions {
   serverCount: number
   unhealthyCount: number
+  /** Undefined until the server list is loaded. */
+  runningCount?: number
   canUpdate: boolean
   canDelete: boolean
   isToggleScalingPending: boolean
@@ -112,6 +116,7 @@ export function GroupCard({ group, options }: GroupCardProps) {
   const {
     serverCount,
     unhealthyCount,
+    runningCount,
     canUpdate,
     canDelete,
     isToggleScalingPending,
@@ -136,17 +141,18 @@ export function GroupCard({ group, options }: GroupCardProps) {
   } = options
 
   const status = normalizeGroupStatus(group.status)
-  const rowStatus = groupRowStatus(group, unhealthyCount)
+  const noRunningServer = hasNoRunningServer(group, serverCount, runningCount)
+  const rowStatus = groupRowStatus(group, unhealthyCount, noRunningServer)
   const autoscaled = isGroupAutoscaled(group)
   const draining = isGroupCapacityDraining(group)
   const healCircuitOpen = isGroupHealCircuitOpen(group)
   const lastScaleEvent = getLastScaleEvent(group)
   const unhealthyLabel = unhealthyMembersLabel(unhealthyCount)
+  const noOldServers = serverCount > 0 && group.templateDrift?.staleServerCount === 0
   const canDrain = canUpdate && status === 'paused' && !draining && serverCount > 0
   const showResume = status === 'paused' || group.scaling?.enabled === false
 
-  const primaryBadgeTone: TagTone =
-    status === 'error' ? 'fault' : status === 'scaling' ? 'active' : status === 'active' ? 'live' : 'neutral'
+  const primaryBadgeTone: TagTone = groupBadgeTone(group, unhealthyCount, noRunningServer)
 
   // Max 2 concise semantic tags in the header to prevent pill overload.
   const secondaryBadge = healCircuitOpen ? (
@@ -161,6 +167,8 @@ export function GroupCard({ group, options }: GroupCardProps) {
     </Tag>
   ) : unhealthyLabel ? (
     <Tag tone="fault">{unhealthyLabel}</Tag>
+  ) : noRunningServer ? (
+    <Tag tone="warn">No server running</Tag>
   ) : null
 
   return (
@@ -343,7 +351,11 @@ export function GroupCard({ group, options }: GroupCardProps) {
             <InlineNotice
               tone="warn"
               title={`Template updated (rev ${group.templateDrift.deployedRevision} → ${group.templateDrift.currentRevision})`}
-              description="Choose a rollout strategy"
+              description={
+                noOldServers
+                  ? 'No server runs an older version. Roll out so that new servers use it too'
+                  : 'Choose a rollout strategy'
+              }
               action={
                 canUpdate ? (
                   <div className="flex flex-wrap gap-1.5">
@@ -355,14 +367,16 @@ export function GroupCard({ group, options }: GroupCardProps) {
                     >
                       Gradual rollout
                     </ActionButton>
-                    <ActionButton
-                      variant="danger-outline"
-                      size="sm"
-                      disabled={group.templateSync != null && !group.templateSync.ready}
-                      onClick={() => onRollout('full')}
-                    >
-                      Full rollout
-                    </ActionButton>
+                    {noOldServers ? null : (
+                      <ActionButton
+                        variant="danger-outline"
+                        size="sm"
+                        disabled={group.templateSync != null && !group.templateSync.ready}
+                        onClick={() => onRollout('full')}
+                      >
+                        Full rollout
+                      </ActionButton>
+                    )}
                   </div>
                 ) : undefined
               }
@@ -372,8 +386,12 @@ export function GroupCard({ group, options }: GroupCardProps) {
           {healCircuitOpen ? (
             <InlineNotice
               tone="warn"
-              title="Auto-heal circuit breaker tripped"
-              description="Inspect template or plugins, then reset to resume auto-healing"
+              title="Automatic replacement stopped"
+              description={
+                lastScaleEvent?.action === 'error'
+                  ? lastScaleEvent.message
+                  : 'New servers kept failing. Fix the template or plugins, then reset'
+              }
               action={
                 canUpdate && onResetHealCircuit ? (
                   <ActionButton
@@ -394,7 +412,7 @@ export function GroupCard({ group, options }: GroupCardProps) {
             <InlineNotice
               tone="active"
               title={`Template rollout in progress (${group.templateDrift.rolloutMode})`}
-              description={`${group.templateDrift.staleServerCount} stale server(s) remaining`}
+              description={`${group.templateDrift.staleServerCount} server(s) still on the old version`}
               action={
                 <div className="flex flex-wrap items-center gap-1.5">
                   <ActionButton variant="ghost" size="sm" onClick={onViewServers}>
@@ -443,7 +461,7 @@ export function GroupCard({ group, options }: GroupCardProps) {
               ) : null}
               {(group.templateDrift.staleServerCount ?? 0) > 0 ? (
                 <span className="text-[var(--ae-status-warn)]">
-                  {group.templateDrift.staleServerCount} stale
+                  {group.templateDrift.staleServerCount} on an old version
                 </span>
               ) : null}
             </div>
@@ -457,7 +475,9 @@ export function GroupCard({ group, options }: GroupCardProps) {
               <span>Servers</span>
             </dt>
             <dd className="mt-0.5 font-mono font-medium tabular-nums text-[var(--ae-text-primary)]">
-              {serverCount}
+              {runningCount !== undefined && runningCount !== serverCount
+                ? `${runningCount}/${serverCount} running`
+                : serverCount}
               {unhealthyCount > 0 ? (
                 <span className="ml-1 text-[0.75rem] text-[var(--ae-status-fault)]">
                   ({unhealthyLabel})

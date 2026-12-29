@@ -163,6 +163,7 @@ function mapRestScalingToProto(scaling: RestGroupScaling | undefined) {
           kickMessage: scaling.capacityDrain.kickMessage,
         })
       : undefined,
+    healCircuitOpen: scaling.healCircuitOpen ?? false,
   });
 }
 
@@ -193,6 +194,7 @@ function mapProtoScalingToRest(scaling: ServerGroup['scaling']): RestGroupScalin
             : {}),
         }
       : undefined,
+    healCircuitOpen: scaling.healCircuitOpen,
   };
 }
 

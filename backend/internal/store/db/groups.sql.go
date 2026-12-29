@@ -598,6 +598,30 @@ func (q *Queries) ListOwnerLobbyGroupsForAero(ctx context.Context, arg ListOwner
 	return items, nil
 }
 
+const listServerGroupIDsByTemplate = `-- name: ListServerGroupIDsByTemplate :many
+SELECT id FROM server_groups WHERE template_id = $1 ORDER BY id
+`
+
+func (q *Queries) ListServerGroupIDsByTemplate(ctx context.Context, templateID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listServerGroupIDsByTemplate, templateID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listServerGroups = `-- name: ListServerGroups :many
 
 SELECT
@@ -938,6 +962,21 @@ type UpdateServerGroupStatusParams struct {
 
 func (q *Queries) UpdateServerGroupStatus(ctx context.Context, arg UpdateServerGroupStatusParams) error {
 	_, err := q.db.Exec(ctx, updateServerGroupStatus, arg.ID, arg.Status)
+	return err
+}
+
+const updateServerGroupStatusUnlessPaused = `-- name: UpdateServerGroupStatusUnlessPaused :exec
+UPDATE server_groups SET status = $2 WHERE id = $1 AND status <> 'PAUSED'
+`
+
+type UpdateServerGroupStatusUnlessPausedParams struct {
+	ID     string
+	Status GroupStatus
+}
+
+// For automatic status changes: a pause made by a person in the meantime stays.
+func (q *Queries) UpdateServerGroupStatusUnlessPaused(ctx context.Context, arg UpdateServerGroupStatusUnlessPausedParams) error {
+	_, err := q.db.Exec(ctx, updateServerGroupStatusUnlessPaused, arg.ID, arg.Status)
 	return err
 }
 

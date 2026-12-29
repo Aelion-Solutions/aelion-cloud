@@ -215,6 +215,10 @@ func (s *Service) startRollout(ctx context.Context, groupID, mode, createdBy str
 		res    RolloutStartResult
 		svcErr *common.ServiceError
 	)
+	// Packing the files can take a while, so it happens before the group is locked.
+	if row, err := s.q.GetServerGroupByID(ctx, groupID); err == nil && row.TemplateFileCount != nil && *row.TemplateFileCount > 0 {
+		_, _ = s.saveTemplateVersion(ctx, row.TemplateID)
+	}
 	s.withGroupScalingLock(groupID, func() {
 		res, svcErr = s.startRolloutLocked(ctx, groupID, mode, createdBy, opts)
 	})
@@ -228,9 +232,16 @@ func (s *Service) startRollout(ctx context.Context, groupID, mode, createdBy str
 }
 
 func (s *Service) startRolloutLocked(ctx context.Context, groupID, mode, createdBy string, opts RolloutOptions) (RolloutStartResult, *common.ServiceError) {
-	row, _, drift, svcErr := s.validateRolloutPreconditions(ctx, groupID)
+	row, summaries, _, svcErr := s.validateRolloutPreconditions(ctx, groupID)
 	if svcErr != nil {
 		return RolloutStartResult{}, svcErr
+	}
+	if allGroupServersOnVersion(summaries, GroupTemplateRolloutTarget{TemplateID: row.TemplateID, Revision: int(*row.TemplateRevision)}) {
+		return s.finishUnneededRollout(ctx, groupID, row)
+	}
+	// Later edits to the template must not leak into this rollout.
+	if revision, err := s.saveTemplateVersion(ctx, row.TemplateID); err == nil && revision > 0 {
+		row.TemplateRevision = &revision
 	}
 	syncResult, syncErr := s.ensureTemplateSyncedForGroup(ctx, groupID, row.TemplateID, createdBy)
 	if syncErr != nil {
@@ -240,15 +251,46 @@ func (s *Service) startRolloutLocked(ctx context.Context, groupID, mode, created
 		pending := GroupTemplatePendingRollout{
 			Mode: mode, TargetTemplateID: row.TemplateID,
 			TargetRevision: int(*row.TemplateRevision), RequestedAt: time.Now().UTC().Format(time.RFC3339),
+			Options: &opts,
 		}
-		_ = s.persistPendingRollout(ctx, groupID, row.TemplateDeploy, pending)
+		if err := s.persistPendingRollout(ctx, groupID, row.TemplateDeploy, pending); err != nil {
+			return RolloutStartResult{}, common.Err("Failed to start rollout", "UPDATE_ERROR")
+		}
 		return syncResult, nil
 	}
-	_ = drift
 	if mode == "gradual" {
 		return s.beginGradualRollout(ctx, groupID, row.TemplateDeploy, row.TemplateID, int(*row.TemplateRevision), opts)
 	}
 	return s.beginFullRollout(ctx, groupID, row.Status, row.TemplateDeploy, row.TemplateID, int(*row.TemplateRevision), createdBy, opts)
+}
+
+// allGroupServersOnVersion reports whether a rollout would have nothing to replace
+// although the group has servers.
+func allGroupServersOnVersion(summaries []db.ListGroupServerSummariesRow, target GroupTemplateRolloutTarget) bool {
+	count := 0
+	for _, srv := range summaries {
+		if srv.ManagementType != db.ServerManagementTypeGROUP {
+			continue
+		}
+		if IsServerStale(srv, target) {
+			return false
+		}
+		count++
+	}
+	return count > 0
+}
+
+// finishUnneededRollout records the version that all servers already run.
+func (s *Service) finishUnneededRollout(ctx context.Context, groupID string, row db.GetServerGroupByIDRow) (RolloutStartResult, *common.ServiceError) {
+	target := GroupTemplateRolloutTarget{TemplateID: row.TemplateID, Revision: int(*row.TemplateRevision)}
+	if err := s.CompleteRollout(ctx, groupID, target, ParseTemplateDeploy(row.TemplateDeploy).Refill); err != nil {
+		return RolloutStartResult{}, common.Err("Failed to start rollout", "UPDATE_ERROR")
+	}
+	data, err := s.loadGroupData(ctx, groupID)
+	if err != nil {
+		return RolloutStartResult{}, common.Err("Failed to load group", "FETCH_ERROR")
+	}
+	return RolloutStartResult{Group: &data}, nil
 }
 
 func (s *Service) validateRolloutPreconditions(ctx context.Context, groupID string) (db.GetServerGroupByIDRow, []db.ListGroupServerSummariesRow, GroupTemplateDrift, *common.ServiceError) {
@@ -292,13 +334,18 @@ func (s *Service) ensureTemplateSyncedForGroup(ctx context.Context, groupID, tem
 	if err != nil {
 		return RolloutStartResult{}, common.Err("Failed to check template sync", "FETCH_ERROR")
 	}
+	if !sync.Ready && s.templates != nil && anyNodeSyncing(sync) {
+		// The sync may have ended without the panel noticing.
+		s.templates.SettleFinishedSyncs(ctx, templateID, sync.RequiredNodeIDs)
+		if sync, err = s.computeGroupTemplateSync(ctx, groupID, templateID, tpl.Checksum); err != nil {
+			return RolloutStartResult{}, common.Err("Failed to check template sync", "FETCH_ERROR")
+		}
+	}
 	if sync.Ready {
 		return RolloutStartResult{}, nil
 	}
-	for _, n := range sync.Nodes {
-		if n.Status == "syncing" {
-			return RolloutStartResult{}, common.Err("Template sync already in progress", "SYNC_IN_PROGRESS")
-		}
+	if anyNodeSyncing(sync) {
+		return RolloutStartResult{}, common.Err("Template sync already in progress", "SYNC_IN_PROGRESS")
 	}
 	if s.jobs == nil {
 		return RolloutStartResult{}, common.Err("Failed to queue template sync job", "JOB_CREATE_FAILED")
@@ -314,6 +361,15 @@ func (s *Service) ensureTemplateSyncedForGroup(ctx context.Context, groupID, tem
 		return RolloutStartResult{}, common.Err("Failed to queue template sync job", "JOB_CREATE_FAILED")
 	}
 	return RolloutStartResult{NeedsSync: true, SyncJobID: job.ID}, nil
+}
+
+func anyNodeSyncing(sync GroupTemplateSync) bool {
+	for _, n := range sync.Nodes {
+		if n.Status == "syncing" {
+			return true
+		}
+	}
+	return false
 }
 
 func optionalCreatedBy(v string) *string {
@@ -391,8 +447,7 @@ func (s *Service) beginFullRollout(ctx context.Context, groupID string, prevStat
 	}); err != nil {
 		return RolloutStartResult{}, common.Err("Failed to start full rollout", "UPDATE_ERROR")
 	}
-	scaling := db.GroupStatusSCALING
-	_ = s.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: scaling})
+	_ = s.q.UpdateServerGroupStatusUnlessPaused(ctx, db.UpdateServerGroupStatusUnlessPausedParams{ID: groupID, Status: db.GroupStatusSCALING})
 
 	args := jobs.GroupTemplateRolloutArgs{GroupID: groupID}
 	resourceType := "server_groups"
@@ -431,32 +486,75 @@ func (s *Service) rollbackFullRolloutState(ctx context.Context, groupID string, 
 	}
 }
 
-// ResumePendingRollout ports resumePendingRollout.
+// ResumePendingRollout starts the rollout that waited for a template sync.
 func (s *Service) ResumePendingRollout(ctx context.Context, groupID string) {
-	row, err := s.q.GetServerGroupByID(ctx, groupID)
-	if err != nil {
-		return
-	}
-	deploy := ParseTemplateDeploy(row.TemplateDeploy)
-	if deploy.PendingRollout == nil || deploy.Rollout != nil {
-		return
-	}
-	pending := *deploy.PendingRollout
-	deploy.PendingRollout = nil
-	clearedDeploy := marshalTemplateDeploy(deploy)
-	_ = s.q.UpdateServerGroupTemplateDeploy(ctx, db.UpdateServerGroupTemplateDeployParams{
-		ID: groupID, TemplateDeploy: clearedDeploy,
+	startedGradual := false
+	s.withGroupScalingLock(groupID, func() {
+		row, err := s.q.GetServerGroupByID(ctx, groupID)
+		if err != nil {
+			return
+		}
+		deploy := ParseTemplateDeploy(row.TemplateDeploy)
+		if deploy.PendingRollout == nil || deploy.Rollout != nil {
+			return
+		}
+		pending := *deploy.PendingRollout
+		opts := RolloutOptions{}
+		if pending.Options != nil {
+			opts = *pending.Options
+		}
+		if HasActiveCapacityDrain(row.Scaling) {
+			s.dropPendingRolloutLocked(ctx, row, "Rollout not started: the group is being drained")
+			return
+		}
+		var svcErr *common.ServiceError
+		if pending.Mode == "gradual" {
+			_, svcErr = s.beginGradualRollout(ctx, groupID, row.TemplateDeploy, pending.TargetTemplateID, pending.TargetRevision, opts)
+			startedGradual = svcErr == nil
+		} else {
+			_, svcErr = s.beginFullRollout(ctx, groupID, row.Status, row.TemplateDeploy, pending.TargetTemplateID, pending.TargetRevision, "", opts)
+		}
+		if svcErr != nil {
+			s.dropPendingRolloutLocked(ctx, row, "Rollout not started: "+svcErr.Message)
+		}
 	})
-	if pending.Mode == "gradual" {
-		_, _ = s.beginGradualRollout(ctx, groupID, clearedDeploy, pending.TargetTemplateID, pending.TargetRevision, RolloutOptions{})
-		return
+	if startedGradual && s.scaler != nil {
+		s.scaler.TriggerForGroup(groupID, "gradual_rollout_started")
 	}
-	_, _ = s.beginFullRollout(ctx, groupID, row.Status, clearedDeploy, pending.TargetTemplateID, pending.TargetRevision, "")
+	s.publishUpdated(ctx, groupID)
+}
+
+// FailPendingRollout drops a rollout whose template sync failed.
+func (s *Service) FailPendingRollout(ctx context.Context, groupID, reason string) {
+	s.withGroupScalingLock(groupID, func() {
+		row, err := s.q.GetServerGroupByID(ctx, groupID)
+		if err != nil || ParseTemplateDeploy(row.TemplateDeploy).PendingRollout == nil {
+			return
+		}
+		s.dropPendingRolloutLocked(ctx, row, "Rollout not started, the template could not be synced: "+reason)
+	})
+	s.publishUpdated(ctx, groupID)
+}
+
+func (s *Service) dropPendingRolloutLocked(ctx context.Context, row db.GetServerGroupByIDRow, message string) {
+	deploy := ParseTemplateDeploy(row.TemplateDeploy)
+	deploy.PendingRollout = nil
+	_ = s.q.UpdateServerGroupTemplateDeploy(ctx, db.UpdateServerGroupTemplateDeployParams{
+		ID: row.ID, TemplateDeploy: marshalTemplateDeploy(deploy),
+	})
+	_ = s.q.UpdateServerGroupScaling(ctx, db.UpdateServerGroupScalingParams{
+		ID: row.ID, Scaling: patchScalingLastScaleEvent(row.Scaling, parseScalingJSON(row.Scaling), GroupScaleEvent{
+			At: time.Now().UTC().Format(time.RFC3339), Action: "error", Message: message,
+		}),
+	})
 }
 
 // CancelRollout cleanly aborts any active or pending template rollout on a group.
 func (s *Service) CancelRollout(ctx context.Context, groupID string) (Data, *common.ServiceError) {
-	var svcErr *common.ServiceError
+	var (
+		svcErr    *common.ServiceError
+		cancelled GroupTemplateRolloutActive
+	)
 	s.withGroupScalingLock(groupID, func() {
 		row, err := s.q.GetServerGroupByID(ctx, groupID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -472,8 +570,12 @@ func (s *Service) CancelRollout(ctx context.Context, groupID string) (Data, *com
 			svcErr = common.Err("No active template rollout to cancel", "NO_ACTIVE_ROLLOUT")
 			return
 		}
+		if deploy.Rollout != nil {
+			cancelled = *deploy.Rollout
+		}
 		deploy.Rollout = nil
 		deploy.PendingRollout = nil
+		deploy.Refill = s.refillAfterRollout(ctx, groupID, deploy.Refill, cancelled)
 		if err := s.q.UpdateServerGroupTemplateDeploy(ctx, db.UpdateServerGroupTemplateDeployParams{
 			ID: groupID, TemplateDeploy: marshalTemplateDeploy(deploy),
 		}); err != nil {
@@ -484,12 +586,15 @@ func (s *Service) CancelRollout(ctx context.Context, groupID string) (Data, *com
 		scaling.LastScaleEvent = &GroupScaleEvent{
 			At:      time.Now().UTC().Format(time.RFC3339),
 			Action:  "hold",
-			Message: "Template rollout cancelled",
+			Message: s.cancelledRolloutMessage(ctx, groupID, deploy, cancelled),
+		}
+		if cancelled.ConsecutiveSurgeFailures > 0 {
+			scaling.HealCircuitOpen = false
 		}
 		_ = s.q.UpdateServerGroupScaling(ctx, db.UpdateServerGroupScalingParams{
 			ID: groupID, Scaling: marshalScaling(scaling),
 		})
-		if row.Status == db.GroupStatusSCALING {
+		if row.Status == db.GroupStatusSCALING || (row.Status == db.GroupStatusERROR && cancelled.ConsecutiveSurgeFailures > 0) {
 			_ = s.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{
 				ID: groupID, Status: resolveStatusForScaling(scaling.Enabled),
 			})
@@ -498,6 +603,7 @@ func (s *Service) CancelRollout(ctx context.Context, groupID string) (Data, *com
 	if svcErr != nil {
 		return Data{}, svcErr
 	}
+	s.cleanUpCancelledRollout(ctx, groupID, cancelled)
 	data, loadErr := s.loadGroupData(ctx, groupID)
 	if loadErr != nil {
 		if se, ok := loadErr.(*common.ServiceError); ok {
@@ -509,31 +615,168 @@ func (s *Service) CancelRollout(ctx context.Context, groupID string) (Data, *com
 	return data, nil
 }
 
-// CompleteRollout ports completeRollout.
-func (s *Service) CompleteRollout(ctx context.Context, groupID string, target GroupTemplateRolloutTarget) error {
-	next := GroupTemplateDeploy{TemplateID: target.TemplateID, Revision: target.Revision}
+func (s *Service) cancelledRolloutMessage(ctx context.Context, groupID string, deploy GroupTemplateDeploy, cancelled GroupTemplateRolloutActive) string {
+	msg := "Template rollout cancelled"
+	if cancelled.TargetTemplateID == "" || deploy.TemplateID == "" {
+		return msg
+	}
+	members, err := s.q.ListGroupServerSummaries(ctx, &groupID)
+	if err != nil {
+		return msg
+	}
+	replaced := 0
+	target := GroupTemplateRolloutTarget{TemplateID: cancelled.TargetTemplateID, Revision: cancelled.TargetRevision}
+	for _, srv := range members {
+		if srv.ID != cancelled.SurgeServerID && srv.ManagementType == db.ServerManagementTypeGROUP && !IsServerStale(srv, target) {
+			replaced++
+		}
+	}
+	msg += fmt.Sprintf(". New servers use version %d again", deploy.Revision)
+	if replaced > 0 {
+		msg += fmt.Sprintf(", %d server(s) already run version %d. Stop them to go back completely", replaced, cancelled.TargetRevision)
+	}
+	return msg
+}
+
+// cleanUpCancelledRollout removes a replacement that has not started yet and opens
+// a server that was being emptied for players again.
+func (s *Service) cleanUpCancelledRollout(ctx context.Context, groupID string, cancelled GroupTemplateRolloutActive) {
+	if cancelled.SurgeServerID != "" {
+		if srv, err := s.q.GetServerByID(ctx, cancelled.SurgeServerID); err == nil && srv.Status != db.ServerStatusRUNNING && srv.CurrentPlayers == 0 {
+			if svcErr := s.servers.Delete(ctx, srv.ID, true); svcErr != nil {
+				safeGroupID := strings.ReplaceAll(strings.ReplaceAll(groupID, "\r", ""), "\n", "")
+				s.log.Warn("Failed to remove the replacement of a cancelled rollout",
+					"source", "groups", "groupId", safeGroupID, "serverId", srv.ID, "error", svcErr.Message)
+			}
+		}
+	}
+	if cancelled.DrainingServerID != "" {
+		if srv, err := s.q.GetServerByID(ctx, cancelled.DrainingServerID); err == nil && srv.Status == db.ServerStatusRUNNING {
+			s.notifyServerStatus(ctx, srv.ID, srv.Name, groupID, "running", srv.OwnerID)
+		}
+	}
+	if s.scaler != nil {
+		if cancelled.ConsecutiveSurgeFailures > 0 {
+			s.scaler.ResetHealCircuit(groupID)
+		}
+		s.scaler.TriggerForGroup(groupID, "rollout_cancelled")
+	}
+}
+
+// completeActiveRollout records the new version unless the rollout was cancelled.
+func (s *Service) completeActiveRollout(ctx context.Context, groupID string, rollout *GroupTemplateRolloutActive, target GroupTemplateRolloutTarget) (bool, error) {
+	completed := false
+	var err error
+	s.withGroupScalingLock(groupID, func() {
+		if !s.isRolloutStillActive(ctx, groupID, rollout) {
+			return
+		}
+		var refill *GroupRefill
+		if rollout.Mode == "gradual" {
+			row, getErr := s.q.GetServerGroupByID(ctx, groupID)
+			if err = getErr; err != nil {
+				return
+			}
+			refill = s.refillAfterRollout(ctx, groupID, ParseTemplateDeploy(row.TemplateDeploy).Refill, *rollout)
+		}
+		if err = s.CompleteRollout(ctx, groupID, target, refill); err == nil {
+			completed = true
+		}
+	})
+	if completed && s.templates != nil {
+		s.templates.PruneRevisions(ctx, target.TemplateID)
+	}
+	return completed, err
+}
+
+// CompleteRollout records the new version, and the servers the group still misses.
+func (s *Service) CompleteRollout(ctx context.Context, groupID string, target GroupTemplateRolloutTarget, refill *GroupRefill) error {
+	next := GroupTemplateDeploy{TemplateID: target.TemplateID, Revision: target.Revision, Refill: refill}
 	return s.q.UpdateServerGroupTemplateDeploy(ctx, db.UpdateServerGroupTemplateDeployParams{
 		ID: groupID, TemplateDeploy: marshalTemplateDeploy(next),
 	})
 }
 
-func (s *Service) clearAbortedFullRollout(ctx context.Context, groupID string, deployRaw []byte, scaling ScalingConfig) {
+// fullRolloutNodeWait is how long a full rollout waits for its nodes. A job that
+// continues after a panel restart runs before they have connected again.
+var fullRolloutNodeWait = scalerNodeConnectTimeout
+
+// waitUntil polls until ok reports true, the deadline passes or ctx ends.
+func waitUntil(ctx context.Context, deadline time.Time, ok func() bool) bool {
+	for {
+		if ok() {
+			return true
+		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(min(left, 2*time.Second)):
+		}
+	}
+}
+
+// AbandonFullRollout ends a full rollout whose job failed for good. The group keeps its
+// old version and the scaler brings back the servers that are missing. The job's
+// context has often ended by now.
+func (s *Service) AbandonFullRollout(ctx context.Context, groupID string) {
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rolloutRollbackTimeout)
 	defer cancel()
+	abandoned := false
 	s.withGroupScalingLock(groupID, func() {
-		deploy := ParseTemplateDeploy(deployRaw)
+		row, err := s.q.GetServerGroupByID(cleanupCtx, groupID)
+		if err != nil {
+			return
+		}
+		deploy := ParseTemplateDeploy(row.TemplateDeploy)
+		if deploy.Rollout == nil || deploy.Rollout.Mode != "full" {
+			return
+		}
+		abandoned = true
+		if deploy.Rollout.ServersBefore != nil {
+			deploy.Refill = &GroupRefill{Servers: *deploy.Rollout.ServersBefore}
+		}
 		deploy.Rollout = nil
 		_ = s.q.UpdateServerGroupTemplateDeploy(cleanupCtx, db.UpdateServerGroupTemplateDeployParams{
 			ID: groupID, TemplateDeploy: marshalTemplateDeploy(deploy),
 		})
-		_ = s.q.UpdateServerGroupStatus(cleanupCtx, db.UpdateServerGroupStatusParams{
+		_ = s.q.UpdateServerGroupStatusUnlessPaused(cleanupCtx, db.UpdateServerGroupStatusUnlessPausedParams{
 			ID: groupID, Status: db.GroupStatusERROR,
 		})
 	})
+	if !abandoned {
+		return
+	}
+	if s.scaler != nil {
+		s.scaler.TriggerForGroup(groupID, "full_rollout_failed")
+	}
 	s.publishUpdated(cleanupCtx, groupID)
 }
 
-// ExecuteFullRollout ports executeFullRollout (job processor entry).
+// serversWantedAfterFullRollout is the number of servers a finished rollout has to
+// bring back itself. It is 0 when the auto-scaler does that.
+func serversWantedAfterFullRollout(row db.GetServerGroupByIDRow, rollout *GroupTemplateRolloutActive) int {
+	before := 0
+	if rollout.ServersBefore != nil {
+		before = *rollout.ServersBefore
+	}
+	scaling := parseScalingJSON(row.Scaling)
+	switch {
+	case row.Status == db.GroupStatusPAUSED && HasActiveCapacityDrain(row.Scaling):
+		return 0
+	case !scaling.Enabled:
+		return scaling.MinInstances
+	case row.Status == db.GroupStatusPAUSED:
+		return before
+	}
+	return 0
+}
+
+// ExecuteFullRollout replaces all servers of a group at once (job processor entry).
+// After an error the rollout stays active, so running the job again finishes it.
 func (s *Service) ExecuteFullRollout(ctx context.Context, groupID string) (map[string]any, *common.ServiceError) {
 	row, err := s.q.GetServerGroupByID(ctx, groupID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -545,96 +788,180 @@ func (s *Service) ExecuteFullRollout(ctx context.Context, groupID string) (map[s
 	if row.TemplateRevision == nil {
 		return nil, common.Err("Group not found", "NOT_FOUND")
 	}
-	scaling := parseScalingJSON(row.Scaling)
-	completed := false
-	defer func() {
-		if !completed {
-			s.clearAbortedFullRollout(ctx, groupID, row.TemplateDeploy, scaling)
-		}
-	}()
+	rollout := ParseTemplateDeploy(row.TemplateDeploy).Rollout
+	if rollout == nil || rollout.Mode != "full" {
+		// Cancelled before the job started.
+		return map[string]any{"cancelled": true, "deleted": 0}, nil
+	}
+	target := GroupTemplateRolloutTarget{TemplateID: rollout.TargetTemplateID, Revision: rollout.TargetRevision}
 
-	if s.templates != nil && row.TemplateChecksum != nil {
-		if requiredNodes, reqErr := s.resolveRequiredNodeIDsForGroup(ctx, groupID, row.TemplateID); reqErr == nil {
-			for _, nodeID := range requiredNodes {
-				if strings.TrimSpace(nodeID) == "" {
-					continue
-				}
-				if waitErr := s.templates.EnsureSynced(ctx, row.TemplateID, nodeID, 0); waitErr != nil {
-					// best-effort; individual servers sync on provision
-					_ = waitErr
-				}
-			}
-		}
-	}
-
-	deploy := ParseTemplateDeploy(row.TemplateDeploy)
-	drainPlayers := true
-	if deploy.Rollout != nil && deploy.Rollout.DrainPlayers != nil {
-		drainPlayers = *deploy.Rollout.DrainPlayers
-	}
-	ownerID := ""
-	if row.OwnerID != nil {
-		ownerID = *row.OwnerID
-	}
+	s.syncTemplateForFullRollout(ctx, groupID, row)
 
 	summaries, err := s.q.ListGroupServerSummaries(ctx, &groupID)
 	if err != nil {
 		return nil, common.Err("Full rollout failed", "FETCH_ERROR")
 	}
-	deleted, applied, evacuated := 0, 0, 0
-	for _, server := range summaries {
-		if server.ManagementType == db.ServerManagementTypeSTANDALONE {
+	if rollout.ServersBefore == nil {
+		before := countGroupMembers(summaries)
+		if refill := ParseTemplateDeploy(row.TemplateDeploy).Refill; refill != nil {
+			before = max(before, refill.Servers)
+		}
+		rollout.ServersBefore = &before
+		if err := s.updateActiveRolloutState(ctx, groupID, *rollout); err != nil && !errors.Is(err, errRolloutNotActive) {
+			return nil, common.Err("Full rollout failed", "UPDATE_ERROR")
+		}
+	}
+	deleted, evacuated, cancelled, svcErr := s.deleteServersForFullRollout(ctx, row, rollout, target, summaries)
+	if svcErr != nil {
+		return nil, svcErr
+	}
+
+	provisioned, warning := 0, ""
+	if !cancelled {
+		if row, err = s.q.GetServerGroupByID(ctx, groupID); err != nil {
+			return nil, common.Err("Full rollout failed", "FETCH_ERROR")
+		}
+		// The rollout ends after the refill, so an interrupted refill continues too.
+		provisioned, warning, svcErr = s.refillAfterFullRollout(ctx, row, target, serversWantedAfterFullRollout(row, rollout))
+		if svcErr != nil {
+			return nil, svcErr
+		}
+		done, err := s.completeActiveRollout(ctx, groupID, rollout, target)
+		if err != nil {
+			return nil, common.Err("Full rollout failed", "UPDATE_ERROR")
+		}
+		cancelled = !done
+	}
+	if cancelled {
+		// Servers may have gone after the cancel had counted what is missing.
+		s.requestRefill(ctx, groupID, *rollout.ServersBefore)
+	}
+	scaling := parseScalingJSON(row.Scaling)
+	if !scaling.Enabled && !cancelled && scaling.MinInstances == 0 {
+		warning = "Full rollout completed with no servers reprovisioned (minInstances is 0)"
+	}
+	result := map[string]any{"deleted": deleted, "provisioned": provisioned, "applied": 0, "evacuated": evacuated, "warning": warning}
+	if cancelled {
+		result["cancelled"] = true
+	} else {
+		_ = s.q.UpdateServerGroupStatusUnlessPaused(ctx, db.UpdateServerGroupStatusUnlessPausedParams{ID: groupID, Status: resolveStatusForScaling(scaling.Enabled)})
+	}
+	if s.scaler != nil {
+		s.scaler.TriggerForGroup(groupID, "full_rollout_finished")
+	}
+	s.publishUpdated(ctx, groupID)
+	return result, nil
+}
+
+func countGroupMembers(summaries []db.ListGroupServerSummariesRow) int {
+	count := 0
+	for _, srv := range summaries {
+		if srv.ManagementType == db.ServerManagementTypeGROUP {
+			count++
+		}
+	}
+	return count
+}
+
+func (s *Service) syncTemplateForFullRollout(ctx context.Context, groupID string, row db.GetServerGroupByIDRow) {
+	if s.templates == nil || row.TemplateChecksum == nil {
+		return
+	}
+	requiredNodes, err := s.resolveRequiredNodeIDsForGroup(ctx, groupID, row.TemplateID)
+	if err != nil {
+		return
+	}
+	for _, nodeID := range requiredNodes {
+		if strings.TrimSpace(nodeID) == "" {
 			continue
 		}
+		// Best effort: every server syncs its template again when it is created.
+		_ = s.templates.EnsureSynced(ctx, row.TemplateID, nodeID, 0)
+	}
+}
+
+// deleteServersForFullRollout removes the group's servers one by one and stops when
+// the rollout is cancelled.
+func (s *Service) deleteServersForFullRollout(ctx context.Context, row db.GetServerGroupByIDRow, rollout *GroupTemplateRolloutActive, target GroupTemplateRolloutTarget, summaries []db.ListGroupServerSummariesRow) (deleted, evacuated int, cancelled bool, svcErr *common.ServiceError) {
+	drainPlayers := rollout.DrainPlayers == nil || *rollout.DrainPlayers
+	ownerID := ""
+	if row.OwnerID != nil {
+		ownerID = *row.OwnerID
+	}
+	nodesDeadline := time.Now().Add(fullRolloutNodeWait)
+	for _, listed := range summaries {
+		// Servers on the new version come from an earlier attempt of this rollout.
+		if listed.ManagementType == db.ServerManagementTypeSTANDALONE || !IsServerStale(listed, target) {
+			continue
+		}
+		if !s.isRolloutStillActive(ctx, row.ID, rollout) {
+			return deleted, evacuated, true, nil
+		}
+		server, err := s.q.GetServerByID(ctx, listed.ID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return deleted, evacuated, false, common.Err("Full rollout failed", "FETCH_ERROR")
+		}
+		// Without its node the server could not be stopped.
+		waitUntil(ctx, nodesDeadline, func() bool { return server.NodeID == "" || s.nodes.IsNodeConnected(server.NodeID) })
+		if ctx.Err() != nil {
+			return deleted, evacuated, false, common.Err("Full rollout was interrupted", "INTERRUPTED")
+		}
 		if drainPlayers && server.CurrentPlayers > 0 {
-			s.notifyServerDraining(ctx, server.ID, server.ID, groupID, row.OwnerID)
-			evacuated += s.evacuateRolloutServerPlayers(ctx, server.ID, groupID, string(row.Type), ownerID)
+			s.notifyServerDraining(ctx, server.ID, server.Name, row.ID, row.OwnerID)
+			evacuated += s.evacuateRolloutServerPlayers(ctx, server.ID, row.ID, string(row.Type), ownerID)
 		}
 		if err := s.servers.Delete(ctx, server.ID, true); err != nil {
-			return nil, err
+			return deleted, evacuated, false, err
 		}
 		deleted++
 	}
-	_ = s.CompleteRollout(ctx, groupID, GroupTemplateRolloutTarget{
-		TemplateID: row.TemplateID, Revision: int(*row.TemplateRevision),
-	})
-	completed = true
+	return deleted, evacuated, false, nil
+}
 
-	provisioned := 0
-	var warning string
-	if !scaling.Enabled {
-		minInstances := scaling.MinInstances
-		if minInstances == 0 {
-			warning = "Full rollout completed with no servers reprovisioned (minInstances is 0)"
-			_ = s.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: db.GroupStatusPAUSED})
-			return map[string]any{"deleted": deleted, "provisioned": provisioned, "applied": applied, "evacuated": evacuated, "warning": warning}, nil
-		}
-		scalerRow := db.ListServerGroupsForScalerRow{
-			ID: row.ID, Name: row.Name, Type: row.Type, Status: row.Status,
-			TemplateID: row.TemplateID, TemplateDeploy: row.TemplateDeploy,
-			Scaling: row.Scaling, ServerConfig: row.ServerConfig, NodeSelector: row.NodeSelector,
-			OwnerID: row.OwnerID,
-		}
-		for i := 0; i < minInstances; i++ {
-			cfg, _ := s.ResolveGroupServerProvision(ctx, row.TemplateID, string(row.Type), row.ServerConfig)
-			nodeID, err := s.nodes.SelectNode(ctx, int(cfg.Memory), nodeSelectorFromBytes(row.NodeSelector), cfg.Cores)
-			if err != nil || nodeID == "" {
-				warning = fmt.Sprintf("Reprovisioned %d of %d servers - no available nodes", provisioned, minInstances)
-				break
-			}
-			name := fmt.Sprintf("%s-%s-%d", row.Name, strconv.FormatInt(time.Now().UnixMilli(), 36), i+1)
-			if _, createErr := s.CreateGroupManagedServer(ctx, scalerRow, name, nodeID); createErr != nil {
-				warning = fmt.Sprintf("Reprovisioned %d of %d servers - %s", provisioned, minInstances, createErr.Message)
-				break
-			}
-			provisioned++
-		}
-		_ = s.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: resolveStatusForScaling(scaling.Enabled)})
-	} else {
-		_ = s.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: db.GroupStatusACTIVE})
+// refillAfterFullRollout creates servers until the group has the wanted number. It
+// returns an error only when it was interrupted and should run again.
+func (s *Service) refillAfterFullRollout(ctx context.Context, row db.GetServerGroupByIDRow, target GroupTemplateRolloutTarget, wanted int) (provisioned int, warning string, svcErr *common.ServiceError) {
+	if wanted <= 0 {
+		return 0, "", nil
 	}
-	s.publishUpdated(ctx, groupID)
-	return map[string]any{"deleted": deleted, "provisioned": provisioned, "applied": applied, "evacuated": evacuated, "warning": warning}, nil
+	members, err := s.q.ListGroupServerSummaries(ctx, &row.ID)
+	if err != nil {
+		return 0, "", common.Err("Full rollout failed", "FETCH_ERROR")
+	}
+	count := wanted - countGroupMembers(members)
+	group := scalerRowOf(row)
+	rollout := ParseTemplateDeploy(row.TemplateDeploy).Rollout
+	nodesDeadline := time.Now().Add(fullRolloutNodeWait)
+	for i := 0; i < count; i++ {
+		if !s.isRolloutStillActive(ctx, row.ID, rollout) && ctx.Err() == nil {
+			return provisioned, "", nil
+		}
+		reason, nodeID := "", ""
+		if cfg, err := s.resolveProvisionForTarget(ctx, group, &target); err != nil {
+			reason = err.Error()
+		} else if !waitUntil(ctx, nodesDeadline, func() bool {
+			nodeID, err = s.nodes.SelectNode(ctx, int(cfg.Memory), nodeSelectorFromBytes(row.NodeSelector), cfg.Cores)
+			return err == nil && nodeID != ""
+		}) {
+			reason = "no available nodes"
+		} else {
+			name := fmt.Sprintf("%s-%s-%d", row.Name, strconv.FormatInt(time.Now().UnixMilli(), 36), i+1)
+			if _, createErr := s.createGroupServerAtRevision(ctx, group, &target, name, nodeID); createErr != nil {
+				reason = createErr.Message
+			}
+		}
+		if ctx.Err() != nil {
+			return provisioned, "", common.Err("Full rollout was interrupted", "INTERRUPTED")
+		}
+		if reason != "" {
+			return provisioned, fmt.Sprintf("Reprovisioned %d of %d servers - %s", provisioned, count, reason), nil
+		}
+		provisioned++
+	}
+	return provisioned, "", nil
 }
 
 func nodeSelectorFromBytes(raw []byte) *nodes.NodeSelectorOptions {

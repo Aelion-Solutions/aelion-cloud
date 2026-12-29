@@ -181,7 +181,8 @@ export default function AutoScalingPage() {
               <h3 className="mb-1.5 font-medium text-[var(--ae-text-primary)]">Gradual template rollouts</h3>
               <p className="text-sm text-[var(--ae-text-secondary)]">
                 After editing a template, start a <strong className="font-medium text-[var(--ae-text-primary)]">Gradual rollout</strong> to
-                replace instances in batches as players drain rather than restarting every server at once.
+                replace instances one at a time as players drain rather than restarting every server at once.
+                If the new version fails to start three times, the rollout stops and the old servers keep running.
                 Cancel an active rollout anytime from the Groups page or via{' '}
                 <code className="rounded bg-[var(--ae-bg-surface)] px-1 text-[var(--ae-text-primary)]">
                   POST /api/groups/:id/template-rollout/cancel

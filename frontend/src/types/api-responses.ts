@@ -506,6 +506,8 @@ export interface NodeDrainStatus {
   phase: NodeDrainPhase
   remainingServers: number
   remainingPlayers: number
+  /** Stopped servers that stay on the node. They do not block the drain. */
+  stoppedServers?: number
   blockingStandalone: BlockingStandaloneServer[]
   drainStartedAt?: string | null
   drainReason?: string | null

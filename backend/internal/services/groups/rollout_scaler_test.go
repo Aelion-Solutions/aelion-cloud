@@ -60,6 +60,9 @@ func (d *rolloutStubDB) Exec(_ context.Context, sql string, args ...any) (pgconn
 	case strings.Contains(sql, "UpdateServerGroupStatus"):
 		id := args[0].(string)
 		st := args[1].(db.GroupStatus)
+		if strings.Contains(sql, "UnlessPaused") && d.groups[id].Status == db.GroupStatusPAUSED {
+			break
+		}
 		d.lastStatus = st
 		if g, ok := d.groups[id]; ok {
 			g.Status = st
@@ -331,6 +334,14 @@ func TestTemplateRolloutLifecycleAndSyncResolution(t *testing.T) {
 		t.Fatalf("expected rollout NOT locked on JOB_CREATE_FAILED, got %+v", d.Rollout)
 	}
 
+	// A job whose rollout was cancelled before it started leaves the servers alone.
+	if res, err := svc.ExecuteFullRollout(ctx, "g1"); err != nil || res["cancelled"] != true || len(stub.servers) != 1 {
+		t.Fatalf("ExecuteFullRollout after cancel: %+v err=%+v servers=%d", res, err, len(stub.servers))
+	}
+	activeFull := []byte(`{"templateId":"tpl-1","revision":1,"rollout":{"mode":"full","targetTemplateId":"tpl-1","targetRevision":2}}`)
+	g.TemplateDeploy = activeFull
+	stub.groups["g1"] = g
+
 	// ExecuteFullRollout (minInstances=0 -> warning + PAUSED)
 	execRes, svcErr := svc.ExecuteFullRollout(ctx, "g1")
 	if svcErr != nil || execRes["deleted"] != 1 || execRes["warning"] == "" {
@@ -338,6 +349,7 @@ func TestTemplateRolloutLifecycleAndSyncResolution(t *testing.T) {
 	}
 	// ExecuteFullRollout with minInstances=1 & no eligible nodes -> warning
 	g = stub.groups["g1"]
+	g.TemplateDeploy = activeFull
 	g.Scaling = []byte(`{"enabled":false,"minInstances":1,"maxInstances":2}`)
 	stub.groups["g1"] = g
 	stub.summaries = nil

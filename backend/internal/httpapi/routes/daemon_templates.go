@@ -82,25 +82,19 @@ func (d *Deps) RegisterDaemonTemplates(r chi.Router, auth *daemonauth.Authentica
 			if !ok {
 				return
 			}
-			row, svcErr := svc.FindByID(r.Context(), templateID)
+			archivePath, svcErr := svc.ArchiveForDownload(r.Context(), templateID)
 			if svcErr != nil {
-				if svcErr.Code == "NOT_FOUND" {
+				switch svcErr.Code {
+				case "NOT_FOUND":
 					respond.NotFound(w, "Template")
-					return
+				case "NO_CHECKSUM", "ARCHIVE_ERROR":
+					respond.Error(w, http.StatusBadRequest, svcErr.Code, svcErr.Message)
+				default:
+					handleTemplateServiceErr(w, svcErr)
 				}
-				handleTemplateServiceErr(w, svcErr)
 				return
 			}
-			if row.Checksum == nil || *row.Checksum == "" {
-				respond.Error(w, http.StatusBadRequest, "NO_CHECKSUM", "Template has no checksum")
-				return
-			}
-			safeID := filepath.Base(row.ID)
-			archivePath, err := templatessvc.BuildTemplateArchive(safeID, *row.Checksum)
-			if err != nil || archivePath == "" {
-				respond.Error(w, http.StatusBadRequest, "ARCHIVE_ERROR", "Template archive could not be built")
-				return
-			}
+			safeID := filepath.Base(templateID)
 			rootAbs, err := filepath.Abs(templatessvc.StorageDir)
 			cleanArchive, absErr := filepath.Abs(archivePath)
 			if err != nil || absErr != nil || !strings.HasPrefix(cleanArchive, rootAbs+string(filepath.Separator)) {

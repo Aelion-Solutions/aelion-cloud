@@ -119,6 +119,11 @@ ON CONFLICT (template_id, node_id) DO UPDATE SET
   error_message = EXCLUDED.error_message,
   synced_at = EXCLUDED.synced_at;
 
+-- name: UpdateTemplateNodeSyncProgress :exec
+-- A late progress report must not reopen a sync that has already ended.
+UPDATE template_node_sync SET error_message = $3
+WHERE template_id = $1 AND node_id = $2 AND status = 'SYNCING';
+
 -- name: ListTemplateNodeSyncByTemplateID :many
 SELECT * FROM template_node_sync WHERE template_id = $1;
 

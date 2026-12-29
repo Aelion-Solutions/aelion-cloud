@@ -620,7 +620,10 @@ func (e *Events) enqueuePlayerCountPersist(serverID string, players int32) {
 			cancel()
 			if err != nil {
 				e.log.Error("Failed to persist player count:", "error", err)
+				continue
 			}
+			// Server lists show the stored count, so tell open dashboards about it.
+			e.publisher.PublishServerUpdated(serverID)
 		}
 	}()
 }

@@ -51,6 +51,7 @@ type DrainStatus struct {
 	IsDraining         bool                       `json:"isDraining"`
 	Phase              DrainPhase                 `json:"phase"`
 	RemainingServers   int                        `json:"remainingServers"`
+	StoppedServers     int                        `json:"stoppedServers"`
 	RemainingPlayers   int32                      `json:"remainingPlayers"`
 	BlockingStandalone []BlockingStandaloneServer `json:"blockingStandalone"`
 	DrainStartedAt     any                        `json:"drainStartedAt,omitempty"`
@@ -79,28 +80,13 @@ func (st *DrainStatus) Restrict(canSee func(serverID string) bool) {
 // and optional standalone graceful stop) without introducing package import cycles.
 type DrainEvacuator interface {
 	NotifyNodeServersDraining(ctx context.Context, nodeID string, srvs []db.Server)
-	SurgeReplacementForGroupServer(ctx context.Context, srv db.Server) error
+	// SurgeReplacementForGroupServer creates a server on another node and returns
+	// its ID. An empty ID means that the group needs no replacement.
+	SurgeReplacementForGroupServer(ctx context.Context, srv db.Server) (string, error)
+	// EvacuatePlayers asks the players online to leave and returns how many were online.
 	EvacuatePlayers(ctx context.Context, srv db.Server) int
 	DeleteEvacuatedGroupServer(ctx context.Context, srv db.Server) error
 	StopStandaloneServer(ctx context.Context, srv db.Server) error
-}
-
-type activeNodeDrain struct {
-	evacuating bool
-	cordoned   bool
-	lastError  string
-	cancel     context.CancelFunc
-}
-
-func (s *Service) cancelActiveDrain(nodeID string) {
-	s.drainMu.Lock()
-	if st, ok := s.drains[nodeID]; ok {
-		if st.cancel != nil {
-			st.cancel()
-		}
-		delete(s.drains, nodeID)
-	}
-	s.drainMu.Unlock()
 }
 
 // Cordon marks a node as draining (blocking new server placements) without
@@ -110,15 +96,8 @@ func (s *Service) Cordon(ctx context.Context, id, reason string) (*DrainResult, 
 	if svcErr != nil {
 		return nil, svcErr
 	}
-	s.drainMu.Lock()
-	if s.drains == nil {
-		s.drains = make(map[string]*activeNodeDrain)
-	}
-	if prev, ok := s.drains[id]; ok && prev.cancel != nil {
-		prev.cancel()
-	}
-	s.drains[id] = &activeNodeDrain{cordoned: true}
-	s.drainMu.Unlock()
+	s.cancelActiveDrain(id)
+	_ = s.saveDrainOperation(ctx, id, nodeDrainOperation{Cordon: true})
 	return res, nil
 }
 
@@ -138,147 +117,28 @@ func (s *Service) Drain(ctx context.Context, id string, opts DrainOptions, evac 
 		evac.NotifyNodeServersDraining(ctx, id, srvs)
 	}
 
-	graceSec := opts.GraceTimeoutSeconds
-	if graceSec <= 0 {
-		graceSec = defaultNodeDrainGraceSec
+	if opts.GraceTimeoutSeconds <= 0 {
+		opts.GraceTimeoutSeconds = defaultNodeDrainGraceSec
 	}
-	opts.GraceTimeoutSeconds = graceSec
-
-	s.drainMu.Lock()
-	if s.drains == nil {
-		s.drains = make(map[string]*activeNodeDrain)
+	op := nodeDrainOperation{
+		StopStandalone:      opts.StopStandalone,
+		GraceTimeoutSeconds: opts.GraceTimeoutSeconds,
+		Replacements:        s.replaceActiveDrain(id),
 	}
-	if prev, ok := s.drains[id]; ok && prev.cancel != nil {
-		prev.cancel()
-	}
-	drainCtx, cancel := context.WithTimeout(context.Background(), time.Duration(graceSec)*time.Second+2*time.Minute)
-	state := &activeNodeDrain{evacuating: true, cancel: cancel}
-	s.drains[id] = state
-	s.drainMu.Unlock()
-
+	runID := s.saveDrainOperation(ctx, id, op)
+	run := s.newNodeDrainRun(id, runID, op, opts.Sync, evac)
 	if opts.Sync {
-		s.runDrainEvacuation(drainCtx, id, opts, evac, state)
-		cancel()
+		run.execute()
 	} else {
-		go func() {
-			defer cancel()
-			s.runDrainEvacuation(drainCtx, id, opts, evac, state)
-		}()
+		go run.execute()
 	}
-
 	return s.GetDrainStatus(ctx, id)
-}
-
-func (s *Service) runDrainEvacuation(ctx context.Context, nodeID string, opts DrainOptions, evac DrainEvacuator, state *activeNodeDrain) {
-	defer func() {
-		s.drainMu.Lock()
-		if s.drains[nodeID] == state {
-			state.evacuating = false
-		}
-		s.drainMu.Unlock()
-		s.events.OnNodeUpdated(context.Background(), nodeID)
-	}()
-
-	if evac == nil {
-		return
-	}
-	srvs, err := s.listNodeServers(ctx, nodeID)
-	if err != nil {
-		s.recordDrainError(nodeID, state, "Failed to list servers on node: "+err.Error())
-		return
-	}
-	evac.NotifyNodeServersDraining(ctx, nodeID, srvs)
-
-	grace := time.Duration(opts.GraceTimeoutSeconds) * time.Second
-	if grace <= 0 {
-		grace = defaultNodeDrainGraceSec * time.Second
-	}
-
-	for _, srv := range srvs {
-		if ctx.Err() != nil {
-			return
-		}
-		if srv.ManagementType == db.ServerManagementTypeGROUP {
-			s.evacuateGroupServer(ctx, nodeID, srv, grace, evac, state)
-			continue
-		}
-		// Stateful standalone server: NEVER delete silently.
-		if opts.StopStandalone {
-			s.stopStandaloneForDrain(ctx, nodeID, srv, grace, evac, state)
-		}
-	}
 }
 
 var logSanitizer = strings.NewReplacer("\r", "", "\n", "")
 
 func sanitizeDrainLog(s string) string {
 	return logSanitizer.Replace(s)
-}
-
-func (s *Service) evacuateGroupServer(ctx context.Context, nodeID string, srv db.Server, grace time.Duration, evac DrainEvacuator, state *activeNodeDrain) {
-	if err := evac.SurgeReplacementForGroupServer(ctx, srv); err != nil {
-		s.log.Warn("Node drain replacement surge failed; continuing evacuation",
-			"source", "nodes", "nodeId", sanitizeDrainLog(nodeID), "serverId", sanitizeDrainLog(srv.ID), "error", sanitizeDrainLog(err.Error()))
-		s.recordDrainError(nodeID, state, err.Error())
-	}
-	s.evacuatePlayersWithGrace(ctx, srv, grace, evac)
-	if ctx.Err() != nil {
-		return
-	}
-	if err := evac.DeleteEvacuatedGroupServer(ctx, srv); err != nil {
-		s.log.Warn("Node drain failed to remove ephemeral group server",
-			"source", "nodes", "nodeId", sanitizeDrainLog(nodeID), "serverId", sanitizeDrainLog(srv.ID), "error", sanitizeDrainLog(err.Error()))
-		s.recordDrainError(nodeID, state, err.Error())
-	}
-}
-
-func (s *Service) stopStandaloneForDrain(ctx context.Context, nodeID string, srv db.Server, grace time.Duration, evac DrainEvacuator, state *activeNodeDrain) {
-	if srv.Status == db.ServerStatusSTOPPED {
-		return
-	}
-	s.evacuatePlayersWithGrace(ctx, srv, grace, evac)
-	if ctx.Err() != nil {
-		return
-	}
-	if err := evac.StopStandaloneServer(ctx, srv); err != nil {
-		s.log.Warn("Node drain failed to stop standalone server",
-			"source", "nodes", "nodeId", sanitizeDrainLog(nodeID), "serverId", sanitizeDrainLog(srv.ID), "error", sanitizeDrainLog(err.Error()))
-		s.recordDrainError(nodeID, state, err.Error())
-	}
-}
-
-func (s *Service) evacuatePlayersWithGrace(ctx context.Context, srv db.Server, grace time.Duration, evac DrainEvacuator) {
-	if srv.CurrentPlayers <= 0 {
-		return
-	}
-	deadline := time.Now().Add(grace)
-	for {
-		evac.EvacuatePlayers(ctx, srv)
-		fresh, err := s.q.GetServerByID(ctx, srv.ID)
-		if err != nil || fresh.CurrentPlayers <= 0 {
-			return
-		}
-		if !time.Now().Before(deadline) {
-			return
-		}
-		poll := nodeDrainPollInterval
-		if rem := time.Until(deadline); rem < poll {
-			poll = rem
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(poll):
-		}
-	}
-}
-
-func (s *Service) recordDrainError(nodeID string, state *activeNodeDrain, msg string) {
-	s.drainMu.Lock()
-	if s.drains[nodeID] == state {
-		state.lastError = msg
-	}
-	s.drainMu.Unlock()
 }
 
 func (s *Service) listNodeServers(ctx context.Context, nodeID string) ([]db.Server, error) {
@@ -313,9 +173,12 @@ func (s *Service) GetDrainStatus(ctx context.Context, id string) (*DrainStatus, 
 	groupRemaining := 0
 	for _, srv := range srvs {
 		totalPlayers += srv.CurrentPlayers
-		if srv.ManagementType == db.ServerManagementTypeGROUP {
+		switch {
+		case srv.ManagementType == db.ServerManagementTypeGROUP:
 			groupRemaining++
-		} else {
+		case isStoppedStatus(srv.Status):
+			// A stopped standalone server stays on the node but does not hold it up.
+		default:
 			blocking = append(blocking, BlockingStandaloneServer{
 				ID:             srv.ID,
 				Name:           srv.Name,
@@ -325,46 +188,58 @@ func (s *Service) GetDrainStatus(ctx context.Context, id string) (*DrainStatus, 
 		}
 	}
 
-	s.drainMu.Lock()
-	st := s.drains[id]
-	evacuating := st != nil && st.evacuating
-	cordoned := st != nil && st.cordoned
-	lastErr := ""
-	if st != nil {
-		lastErr = st.lastError
+	phase, message := DrainPhaseIdle, ""
+	if node.IsDraining {
+		phase, message = s.resolveNodeDrainPhase(ctx, id, groupRemaining, len(blocking))
 	}
-	s.drainMu.Unlock()
-
-	phase := resolveDrainPhase(node.IsDraining, evacuating, cordoned, len(srvs), groupRemaining, len(blocking))
 	return &DrainStatus{
 		NodeID:             node.ID,
 		NodeName:           node.Name,
 		IsDraining:         node.IsDraining,
 		Phase:              phase,
-		RemainingServers:   len(srvs),
+		RemainingServers:   groupRemaining + len(blocking),
+		StoppedServers:     len(srvs) - groupRemaining - len(blocking),
 		RemainingPlayers:   totalPlayers,
 		BlockingStandalone: blocking,
 		DrainStartedAt:     isoOrNil(node.DrainStartedAt),
 		DrainReason:        valueOrNil(node.DrainReason),
-		Error:              lastErr,
+		Error:              message,
 	}, nil
 }
 
-func resolveDrainPhase(isDraining, evacuating, cordoned bool, totalServers, groupRemaining, standaloneCount int) DrainPhase {
-	if !isDraining {
-		return DrainPhaseIdle
+func isStoppedStatus(status db.ServerStatus) bool {
+	return status == db.ServerStatusSTOPPED || status == db.ServerStatusCRASHED || status == db.ServerStatusERROR
+}
+
+// resolveNodeDrainPhase returns the phase of a draining node and what holds it up.
+func (s *Service) resolveNodeDrainPhase(ctx context.Context, nodeID string, groupRemaining, standaloneRunning int) (DrainPhase, string) {
+	s.drainMu.Lock()
+	run := s.drains[nodeID]
+	s.drainMu.Unlock()
+	op, saved := s.loadDrainOperation(ctx, nodeID)
+
+	message := op.Failed
+	if run != nil {
+		blockedServers, msg := run.problems()
+		message = msg
+		if run.isRunning() {
+			if groupRemaining > 0 && blockedServers >= groupRemaining {
+				return DrainPhaseBlocked, message
+			}
+			return DrainPhaseDraining, message
+		}
+	} else if saved && !op.Cordon && op.Failed == "" {
+		// Another panel runs this drain, or this one resumes it in a moment.
+		return DrainPhaseDraining, ""
 	}
-	if evacuating {
-		return DrainPhaseDraining
+	switch {
+	case groupRemaining == 0 && standaloneRunning == 0:
+		return DrainPhaseDrained, ""
+	case op.Cordon:
+		return DrainPhaseCordoned, ""
+	case message != "" || groupRemaining == 0:
+		return DrainPhaseBlocked, message
+	default:
+		return DrainPhaseCordoned, ""
 	}
-	if totalServers == 0 {
-		return DrainPhaseDrained
-	}
-	if cordoned {
-		return DrainPhaseCordoned
-	}
-	if groupRemaining == 0 && standaloneCount > 0 {
-		return DrainPhaseBlocked
-	}
-	return DrainPhaseCordoned
 }
