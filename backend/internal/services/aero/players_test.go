@@ -76,13 +76,13 @@ func TestFindServerByIDOrName(t *testing.T) {
 		{ID: "srv-2", Name: "Survival"},
 	}
 
-	if got := findServerByIDOrName(list, "srv-2"); got == nil || got.ID != "srv-2" {
+	if got := FindServerByIDOrName(list, "srv-2"); got == nil || got.ID != "srv-2" {
 		t.Fatalf("expected match by id, got %+v", got)
 	}
-	if got := findServerByIDOrName(list, "lobby one"); got == nil || got.ID != "srv-1" {
+	if got := FindServerByIDOrName(list, "lobby one"); got == nil || got.ID != "srv-1" {
 		t.Fatalf("expected case-insensitive match by name, got %+v", got)
 	}
-	if got := findServerByIDOrName(list, "missing"); got != nil {
+	if got := FindServerByIDOrName(list, "missing"); got != nil {
 		t.Fatalf("expected no match, got %+v", got)
 	}
 }

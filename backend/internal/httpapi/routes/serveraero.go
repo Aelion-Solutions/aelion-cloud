@@ -85,25 +85,8 @@ func (d *Deps) ensureTransferDestinationAccess(
 			respond.Forbidden(w, "You do not have operator access to the destination server")
 			return false
 		}
-		checkTargetByName := func(needle string) bool {
-			if needle == "" {
-				return true
-			}
-			key := strings.ToLower(needle)
-			var matchedID string
-			for i := range listed {
-				if strings.ToLower(listed[i].ID) == key ||
-					strings.ToLower(listed[i].Name) == key ||
-					strings.ToLower(listed[i].ProxyName) == key {
-					matchedID = listed[i].ID
-					break
-				}
-			}
-			if matchedID == "" {
-				respond.Forbidden(w, "You do not have operator access to the destination server")
-				return false
-			}
-			allowed, err := d.ServersAccess.CanAccessServer(ctx, p.UserID, matchedID, serverssvc.AccessOperator)
+		canAccess := func(serverID string) bool {
+			allowed, err := d.ServersAccess.CanAccessServer(ctx, p.UserID, serverID, serverssvc.AccessOperator)
 			if err != nil {
 				respond.Error(w, http.StatusInternalServerError, "FETCH_ERROR", "Failed to check destination server access")
 				return false
@@ -114,8 +97,33 @@ func (d *Deps) ensureTransferDestinationAccess(
 			}
 			return true
 		}
-		if !checkTargetByName(destServerName) || !checkTargetByName(proxyServerName) {
-			return false
+		if destServerName != "" {
+			// The transfer resolves the name the same way.
+			match := aerosvc.FindServerByIDOrName(listed, destServerName)
+			if match == nil {
+				respond.Forbidden(w, "You do not have operator access to the destination server")
+				return false
+			}
+			if !canAccess(match.ID) {
+				return false
+			}
+		}
+		if proxyServerName != "" {
+			// The proxy picks the server, so every server this could mean counts.
+			found := false
+			for i := range listed {
+				if !aerosvc.MayBeNamedOnProxy(listed[i], proxyServerName) {
+					continue
+				}
+				found = true
+				if !canAccess(listed[i].ID) {
+					return false
+				}
+			}
+			if !found {
+				respond.Forbidden(w, "You do not have operator access to the destination server")
+				return false
+			}
 		}
 	}
 

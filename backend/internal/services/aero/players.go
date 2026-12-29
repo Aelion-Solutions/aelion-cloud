@@ -17,6 +17,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/topology"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
@@ -95,8 +96,8 @@ type ServerPlayerSnapshot struct {
 	Players []AeroPlayerEntry
 }
 
-// findServerByIDOrName ports findServer.
-func findServerByIDOrName(list []AeroServerInfoPayload, idOrName string) *AeroServerInfoPayload {
+// FindServerByIDOrName ports findServer.
+func FindServerByIDOrName(list []AeroServerInfoPayload, idOrName string) *AeroServerInfoPayload {
 	key := strings.ToLower(strings.TrimSpace(idOrName))
 	for i := range list {
 		if strings.ToLower(list[i].ID) == key || strings.ToLower(list[i].Name) == key {
@@ -104,6 +105,17 @@ func findServerByIDOrName(list []AeroServerInfoPayload, idOrName string) *AeroSe
 		}
 	}
 	return nil
+}
+
+// MayBeNamedOnProxy reports whether a proxy could know the server by this name.
+func MayBeNamedOnProxy(server AeroServerInfoPayload, name string) bool {
+	name = strings.TrimSpace(name)
+	if strings.EqualFold(server.ID, name) || strings.EqualFold(server.Name, name) || strings.EqualFold(server.ProxyName, name) {
+		return true
+	}
+	cleaned := topology.SanitizeBackendName(name)
+	return strings.EqualFold(topology.SanitizeBackendName(server.Name), cleaned) ||
+		strings.EqualFold(topology.SanitizeBackendName(server.ProxyName), cleaned)
 }
 
 // resolveProxyServerName ports resolveProxyServerName: prefer resolving
@@ -126,7 +138,7 @@ func (s *Service) resolveProxyServerName(ctx context.Context, actorServerID stri
 			// Fall through - daemon/plugin may still resolve via panel or registry.
 			return "", nil
 		}
-		match := findServerByIDOrName(listed, targetServerKey)
+		match := FindServerByIDOrName(listed, targetServerKey)
 		if match == nil {
 			return "", common.Err("server not found: "+targetServerKey, "NOT_FOUND")
 		}
