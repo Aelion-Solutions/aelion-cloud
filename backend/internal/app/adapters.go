@@ -61,9 +61,10 @@ func (a gracefulDrainBridgeAdapter) TransferPlayer(ctx context.Context, serverID
 		return nil
 	}
 	if _, svcErr := a.aero.TransferAeroPlayer(ctx, aero.AeroTransferPlayerInput{
-		ServerID: serverID,
-		UUID:     playerUUID,
-		GroupID:  targetGroupID,
+		ServerID:    serverID,
+		UUID:        playerUUID,
+		GroupID:     targetGroupID,
+		LeaveServer: true,
 	}); svcErr != nil {
 		return errors.New(svcErr.Message)
 	}

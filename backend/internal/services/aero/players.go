@@ -37,6 +37,9 @@ type AeroTransferPlayerInput struct {
 	ServerName      string
 	GroupID         string
 	GroupName       string
+	// LeaveServer keeps ServerID itself from being picked as the target of a group
+	// transfer. Set it when the player has to get off that server.
+	LeaveServer bool
 }
 
 // AeroPlayerEntry ports AeroPlayerEntry and carries optional Wave E telemetry.
@@ -149,7 +152,16 @@ func (s *Service) resolveProxyServerName(ctx context.Context, actorServerID stri
 	if strategy == "" {
 		strategy = "balance"
 	}
-	member := pickJoinableMember(group.Members, strategy, s.rr, group.ID)
+	members := group.Members
+	if input.LeaveServer {
+		members = make([]AeroGroupMemberPayload, 0, len(group.Members))
+		for _, m := range group.Members {
+			if m.ID != input.ServerID {
+				members = append(members, m)
+			}
+		}
+	}
+	member := pickJoinableMember(members, strategy, s.rr, group.ID)
 	if member == nil {
 		return "", common.Err("no joinable member for group: "+targetGroupKey, "NO_CAPACITY")
 	}

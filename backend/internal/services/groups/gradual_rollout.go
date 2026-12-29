@@ -22,6 +22,9 @@ const (
 	defaultRolloutDrainTimeoutSec = 300
 	rolloutEvacuateInterval       = 15 * time.Second
 	surgeReadinessTimeoutGrace    = 30 * time.Second
+	// rolloutPlayerSwitchWait limits how long a full rollout waits for moved players to
+	// leave a server.
+	rolloutPlayerSwitchWait = 5 * time.Second
 	// rolloutStopGrace is the time a server gets to stop once emptying it took too long.
 	rolloutStopGrace = time.Minute
 	// surgeStartTimeout limits how long a replacement may take from its creation to
@@ -114,37 +117,56 @@ func (s *Service) notifyServerStatus(ctx context.Context, serverID, serverName, 
 	})
 }
 
-func (s *Service) evacuateRolloutServerPlayers(ctx context.Context, serverID, groupID, groupType, ownerID string) int {
+// evacuateRolloutServerPlayers moves the players off a server that a rollout replaces
+// and returns how many could be moved and how many could not. A gradual rollout has
+// servers on the new version in the group already. A full rollout replaces the other
+// members too, so it sets lobbyFirst and uses them only when no lobby is available.
+func (s *Service) evacuateRolloutServerPlayers(ctx context.Context, serverID, groupID, groupType, ownerID string, lobbyFirst bool) (transferred, left int) {
 	if s.aero == nil {
-		return 0
+		return 0, 0
 	}
 	players, svcErr := s.aero.ListAeroPlayers(ctx, serverID)
 	if svcErr != nil || len(players) == 0 {
-		return 0
+		return 0, 0
 	}
-	var fallbackLobbyGroupID string
+	targets := []string{groupID}
 	if !IsLobbyGroupType(groupType) && ownerID != "" {
 		if lobby, err := s.aero.FindJoinableLobbyGroupForOwner(ctx, ownerID, groupID); err == nil && lobby != nil {
-			fallbackLobbyGroupID = lobby.GroupID
-		}
-	}
-	transferred := 0
-	for _, p := range players {
-		if _, err := s.aero.TransferAeroPlayer(ctx, aero.AeroTransferPlayerInput{
-			ServerID: serverID, UUID: p.UUID, GroupID: groupID,
-		}); err == nil {
-			transferred++
-			continue
-		}
-		if fallbackLobbyGroupID != "" {
-			if _, err := s.aero.TransferAeroPlayer(ctx, aero.AeroTransferPlayerInput{
-				ServerID: serverID, UUID: p.UUID, GroupID: fallbackLobbyGroupID,
-			}); err == nil {
-				transferred++
+			if lobbyFirst {
+				targets = []string{lobby.GroupID, groupID}
+			} else {
+				targets = append(targets, lobby.GroupID)
 			}
 		}
 	}
-	return transferred
+	for _, p := range players {
+		for _, target := range targets {
+			if _, err := s.aero.TransferAeroPlayer(ctx, aero.AeroTransferPlayerInput{
+				ServerID: serverID, UUID: p.UUID, GroupID: target, LeaveServer: true,
+			}); err == nil {
+				transferred++
+				break
+			}
+		}
+	}
+	return transferred, len(players) - transferred
+}
+
+// waitForPlayersToLeave gives moved players a moment to switch servers before their
+// old one stops. Up to stay players are expected to remain on it.
+func (s *Service) waitForPlayersToLeave(ctx context.Context, serverID string, stay int) {
+	deadline := time.Now().Add(rolloutPlayerSwitchWait)
+	for {
+		players, svcErr := s.aero.ListAeroPlayers(ctx, serverID)
+		if svcErr != nil || len(players) <= stay || !time.Now().Before(deadline) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
 }
 
 func partitionRolloutServers(autoscale []db.ListGroupServersForScalerRow, target GroupTemplateRolloutTarget) (stale, fresh []db.ListGroupServersForScalerRow) {
@@ -586,7 +608,7 @@ func (a *AutoScaler) advanceGradualRolloutDrain(
 				if group.OwnerID != nil {
 					ownerID = *group.OwnerID
 				}
-				transferred := a.svc.evacuateRolloutServerPlayers(ctx, staleSrv.ID, group.ID, string(group.Type), ownerID)
+				transferred, _ := a.svc.evacuateRolloutServerPlayers(ctx, staleSrv.ID, group.ID, string(group.Type), ownerID, false)
 				a.mu.Lock()
 				a.lastEvacuateAt[group.ID] = a.now()
 				a.mu.Unlock()

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -598,8 +599,10 @@ func TestW3GroupsAdapterEvacuatePurgeProvisionAndRollout(t *testing.T) {
 	injectOK := true
 	listPlayersJSON := `{"players":[{"uuid":"p1","name":"Steve"}]}`
 	listPlayersOK := true
+	moveOnTransfer := false
 	kickOK := true
 	transferOK := true
+	var transferTargets []string
 	reg.Register("n1", func(ev *servicespb.ControlEvent) error {
 		resp := &servicespb.ControlResponse{CorrelationId: ev.GetCorrelationId(), Success: true}
 		switch ev.GetEvent().(type) {
@@ -615,6 +618,10 @@ func TestW3GroupsAdapterEvacuatePurgeProvisionAndRollout(t *testing.T) {
 			resp.Success = kickOK
 		case *servicespb.ControlEvent_AeroTransferPlayer:
 			resp.Success = transferOK
+			transferTargets = append(transferTargets, ev.GetAeroTransferPlayer().GetProxyServerName())
+			if moveOnTransfer {
+				listPlayersJSON = `{"players":[]}`
+			}
 		}
 		go reg.HandleDaemonEvent("n1", &servicespb.DaemonEvent{
 			Event: &servicespb.DaemonEvent_ControlResponse{ControlResponse: resp},
@@ -695,6 +702,63 @@ func TestW3GroupsAdapterEvacuatePurgeProvisionAndRollout(t *testing.T) {
 		t.Fatalf("no joinable lobby = %+v", r)
 	}
 	stub.lobbyRows = savedLobbies
+
+	// Rollout evacuation: never back onto the server that is replaced.
+	aeroSvc.SetFleetCacheTTL(0)
+	savedServers, savedGroups := stub.ownerServers, stub.ownerGroups
+	member := func(id string, players int32) db.ListServersByOwnerForAeroRow {
+		return db.ListServersByOwnerForAeroRow{ID: id, Name: id, Status: db.ServerStatusRUNNING, Software: db.ServerSoftwarePAPER, NodeID: "n1", MaxPlayers: 20, CurrentPlayers: players, GroupID: &gid}
+	}
+	stub.ownerGroups = append(slices.Clone(savedGroups), db.ListServerGroupsByOwnerForAeroRow{
+		ID: gid, Name: "Bedwars", Status: db.GroupStatusACTIVE, PlayerDistribution: db.PlayerDistributionStrategyBALANCE,
+	})
+	mgr.UpdateHeartbeat("n1", &heartbeats.Snapshot{NodeID: "n1", Timestamp: time.Now(), RunningServers: []string{lobbySrvID, "srv-1", "srv-2"}})
+	for _, tc := range []struct {
+		name       string
+		sibling    bool
+		lobby      bool
+		lobbyFirst bool
+		want       string
+	}{
+		{"full, only member", false, true, true, "lobby-1"},
+		{"full, with sibling", true, true, true, "lobby-1"},
+		{"full, no lobby, with sibling", true, false, true, "srv-2"},
+		{"full, nowhere to go", false, false, true, ""},
+		{"gradual, only member", false, true, false, "lobby-1"},
+		{"gradual, with new server", true, true, false, "srv-2"},
+	} {
+		stub.ownerServers = append(slices.Clone(savedServers), member("srv-1", 0))
+		if tc.sibling {
+			stub.ownerServers = append(stub.ownerServers, member("srv-2", 5))
+		}
+		stub.lobbyRows = nil
+		if tc.lobby {
+			stub.lobbyRows = savedLobbies
+		}
+		transferTargets = nil
+		moved, left := svc.evacuateRolloutServerPlayers(ctx, "srv-1", gid, "GAME", owner, tc.lobbyFirst)
+		if tc.want == "" {
+			if moved != 0 || left != 1 || len(transferTargets) != 0 {
+				t.Fatalf("%s: moved=%d left=%d targets=%v", tc.name, moved, left, transferTargets)
+			}
+			continue
+		}
+		if moved != 1 || left != 0 || !slices.Equal(transferTargets, []string{tc.want}) {
+			t.Fatalf("%s: moved=%d left=%d targets=%v, want %s", tc.name, moved, left, transferTargets, tc.want)
+		}
+	}
+	stub.ownerServers, stub.ownerGroups, stub.lobbyRows = savedServers, savedGroups, savedLobbies
+
+	// A full rollout goes on as soon as the moved players are gone.
+	moveOnTransfer = true
+	svc.evacuateRolloutServerPlayers(ctx, "srv-1", gid, "GAME", owner, true)
+	started := time.Now()
+	svc.waitForPlayersToLeave(ctx, "srv-1", 0)
+	if waited := time.Since(started); waited >= rolloutPlayerSwitchWait {
+		t.Fatalf("waited %s for a server without players", waited)
+	}
+	moveOnTransfer = false
+	listPlayersJSON = `{"players":[{"uuid":"p1","name":"Steve"}]}`
 
 	// 3. NodeLifecycle + PurgeEphemeralGroupServersOnNode / OnOfflineNodes.
 	nl := NewNodeLifecycle(svc)
