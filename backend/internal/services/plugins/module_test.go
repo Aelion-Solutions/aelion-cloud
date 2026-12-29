@@ -733,6 +733,31 @@ func TestPartyIsOnlyDeliveredAsModule(t *testing.T) {
 	}
 }
 
+func TestProxyModuleRunsOnBothProxies(t *testing.T) {
+	ctx := context.Background()
+	env := newModuleEnv(t)
+	sum := env.release(t, "proxy", "aelion-proxy-", "1.0.0", map[string]string{
+		"aero-module.json": `{"id":"proxy","version":"1.0.0","moduleApi":1,"minAero":"0.7.0","main":{"velocity":"x.V","bungee":"x.B"}}`,
+	})
+	for software, version := range map[db.ServerSoftware]string{
+		db.ServerSoftwareVELOCITY: "4.4.1", db.ServerSoftwareBUNGEECORD: "1.21",
+	} {
+		id := string(software)
+		env.server(id, db.GetServerModuleSourcesRow{Modules: []byte(`[{"id":"proxy","version":"1.0.0"}]`)})
+		src, srv := env.db.sources[id], env.db.servers[id]
+		src.Software, src.Version = software, version
+		srv.Software, srv.Version = software, version
+		env.db.sources[id], env.db.servers[id] = src, srv
+		if err := env.svc.SyncBeforeStart(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		files := env.node.lastSet(t).GetFiles()
+		if len(files) != 1 || files[0].GetTarget() != "module" || files[0].GetSha256() != sum {
+			t.Fatalf("%s: files = %v", software, files)
+		}
+	}
+}
+
 func TestVersionWithoutJarIsNotApproved(t *testing.T) {
 	ctx := context.Background()
 	env := newModuleEnv(t)

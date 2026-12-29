@@ -127,6 +127,18 @@ export default function PluginsPage() {
                 </DocsTableCell>
               </DocsTableRow>
               <DocsTableRow>
+                <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">Aelion Proxy</DocsTableCell>
+                <DocsTableCell>
+                  <Tag tone="neutral">Optional</Tag>
+                </DocsTableCell>
+                <DocsTableCell>
+                  Server list text, tab list and network maintenance with an allow list, for Velocity and
+                  BungeeCord. It is loaded by Aelion Aero, so it only runs on proxies that have it in their
+                  module list. Source:{' '}
+                  <code className="font-mono text-[var(--ae-text-primary)]">Aelion-Solutions/aelion-cloud-plugins</code>.
+                </DocsTableCell>
+              </DocsTableRow>
+              <DocsTableRow>
                 <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">Aelion NPCs</DocsTableCell>
                 <DocsTableCell>
                   <Tag tone="neutral">Planned</Tag>
