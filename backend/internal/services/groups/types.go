@@ -84,6 +84,9 @@ type GroupTemplateDeploy struct {
 	Rollout        *GroupTemplateRolloutActive  `json:"rollout,omitempty"`
 	PendingRollout *GroupTemplatePendingRollout `json:"pendingRollout,omitempty"`
 	Refill         *GroupRefill                 `json:"refill,omitempty"`
+	// ReleasedAt is when all servers were released. A rollout that began before then
+	// brings no servers back.
+	ReleasedAt string `json:"releasedAt,omitempty"`
 }
 
 // GroupRefill is what a rollout that did not finish still owes the group. It is stored,

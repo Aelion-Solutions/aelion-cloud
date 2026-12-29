@@ -3,6 +3,7 @@ package groups
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -637,7 +638,11 @@ func (s *Service) ReleaseServers(ctx context.Context, id string) (int, *common.S
 		return 0, nil
 	}
 	if cancelled != nil {
-		s.cleanUpCancelledRollout(ctx, id, *cancelled)
+		removed := s.cleanUpCancelledRollout(ctx, id, *cancelled)
+		ids = slices.DeleteFunc(ids, func(serverID string) bool { return serverID == removed })
+	}
+	if s.scaler != nil {
+		s.scaler.ResetHealCircuit(id)
 	}
 	for _, serverID := range ids {
 		s.publisher.PublishServerUpdated(serverID)
@@ -668,9 +673,12 @@ func (s *Service) releaseServersLocked(ctx context.Context, id string) ([]string
 	scaling := parseScalingJSON(row.Scaling)
 	if scaling.Enabled || cancelled != nil || deploy.PendingRollout != nil || deploy.Refill != nil {
 		deploy.Rollout, deploy.PendingRollout, deploy.Refill = nil, nil, nil
+		releasedAt := time.Now().UTC().Format(time.RFC3339)
+		deploy.ReleasedAt = releasedAt
 		scaling.Enabled = false
+		scaling.HealCircuitOpen = false
 		scaling.LastScaleEvent = &GroupScaleEvent{
-			At: time.Now().UTC().Format(time.RFC3339), Action: "hold",
+			At: releasedAt, Action: "hold",
 			Message: "All servers released, scaling is paused",
 		}
 		if err := s.q.UpdateServerGroupScaling(ctx, db.UpdateServerGroupScalingParams{

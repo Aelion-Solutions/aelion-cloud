@@ -3,6 +3,7 @@ package groups
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
@@ -34,6 +35,67 @@ func TestReleaseServersKeepsTheGroupEmpty(t *testing.T) {
 				t.Fatalf("the scaler must leave the group alone, got %+v", before)
 			}
 		})
+	}
+}
+
+func TestReleaseDuringFullRolloutStopsTheJob(t *testing.T) {
+	f := newGraceFixture(t, db.GroupStatusPAUSED, manualScaling, fullRolloutJSON,
+		db.ListGroupServersForScalerRow{ID: "s-near", NodeID: "n-on", Status: db.ServerStatusRUNNING},
+		db.ListGroupServersForScalerRow{ID: "s-2", NodeID: "n-on", Status: db.ServerStatusRUNNING},
+		db.ListGroupServersForScalerRow{ID: "s-3", NodeID: "n-on", Status: db.ServerStatusRUNNING})
+	f.setMembers("s-near", "s-2", "s-3")
+	revision, checksum := int32(2), "sha"
+	group := f.stub.groups["g1"]
+	group.TemplateRevision, group.TemplateChecksum = &revision, &checksum
+	f.stub.groups["g1"] = group
+	f.stub.onBeforeDelete = func(string) {
+		f.stub.onBeforeDelete = nil
+		if _, err := f.scaler.svc.ReleaseServers(context.Background(), "g1"); err != nil {
+			t.Errorf("ReleaseServers: %+v", err)
+		}
+	}
+
+	res, err := f.scaler.svc.ExecuteFullRollout(context.Background(), "g1")
+	if err != nil || res["cancelled"] != true {
+		t.Fatalf("the job must see that the rollout is over, got %+v, %+v", res, err)
+	}
+	if len(f.stub.deletedServerIDs) != 1 {
+		t.Fatalf("released servers must stay, deleted %v", f.stub.deletedServerIDs)
+	}
+	if d := f.deploy(); d.Refill != nil {
+		t.Fatalf("a released group must stay empty, got %+v", d.Refill)
+	}
+}
+
+func TestFullRolloutSparesServerReleasedWhilePlayersMove(t *testing.T) {
+	f := newGraceFixture(t, db.GroupStatusPAUSED, manualScaling, fullRolloutJSON,
+		db.ListGroupServersForScalerRow{ID: "s-away", NodeID: "n-away", Status: db.ServerStatusRUNNING})
+	f.setMembers("s-away")
+	svc := f.scaler.svc
+	row := f.stub.groups["g1"]
+	rollout := f.deploy().Rollout
+	target := GroupTemplateRolloutTarget{TemplateID: "tpl", Revision: 2}
+	wait := fullRolloutNodeWait
+	fullRolloutNodeWait = 300 * time.Millisecond
+	defer func() { fullRolloutNodeWait = wait }()
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		_, _ = svc.ReleaseServers(context.Background(), "g1")
+	}()
+	deleted, _, cancelled, err := svc.deleteServersForFullRollout(context.Background(), row, rollout, target, f.stub.summaries["g1"])
+	if err != nil || deleted != 0 || !cancelled {
+		t.Fatalf("deleted=%d cancelled=%v err=%+v", deleted, cancelled, err)
+	}
+}
+
+func TestReleaseDoesNotCountTheRemovedReplacement(t *testing.T) {
+	f := newGraceFixture(t, db.GroupStatusACTIVE, graceScaling,
+		`{"templateId":"tpl","revision":1,"rollout":{"mode":"gradual","startedAt":"2026-01-01T00:00:00Z","targetTemplateId":"tpl","targetRevision":2,"surgeServerId":"s-new"}}`,
+		db.ListGroupServersForScalerRow{ID: "s-near", NodeID: "n-on", Status: db.ServerStatusRUNNING},
+		db.ListGroupServersForScalerRow{ID: "s-new", NodeID: "n-on", Status: db.ServerStatusSTARTING})
+	released, err := f.scaler.svc.ReleaseServers(context.Background(), "g1")
+	if err != nil || released != 1 || len(f.stub.deletedServerIDs) != 1 || f.stub.deletedServerIDs[0] != "s-new" {
+		t.Fatalf("released=%d deleted=%v err=%+v", released, f.stub.deletedServerIDs, err)
 	}
 }
 

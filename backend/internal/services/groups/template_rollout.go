@@ -640,14 +640,16 @@ func (s *Service) cancelledRolloutMessage(ctx context.Context, groupID string, d
 }
 
 // cleanUpCancelledRollout removes a replacement that has not started yet and opens
-// a server that was being emptied for players again.
-func (s *Service) cleanUpCancelledRollout(ctx context.Context, groupID string, cancelled GroupTemplateRolloutActive) {
+// a server that was being emptied for players again. It returns the removed server.
+func (s *Service) cleanUpCancelledRollout(ctx context.Context, groupID string, cancelled GroupTemplateRolloutActive) (removedServerID string) {
 	if cancelled.SurgeServerID != "" {
 		if srv, err := s.q.GetServerByID(ctx, cancelled.SurgeServerID); err == nil && srv.Status != db.ServerStatusRUNNING && srv.CurrentPlayers == 0 {
 			if svcErr := s.servers.Delete(ctx, srv.ID, true); svcErr != nil {
 				safeGroupID := strings.ReplaceAll(strings.ReplaceAll(groupID, "\r", ""), "\n", "")
 				s.log.Warn("Failed to remove the replacement of a cancelled rollout",
 					"source", "groups", "groupId", safeGroupID, "serverId", srv.ID, "error", svcErr.Message)
+			} else {
+				removedServerID = srv.ID
 			}
 		}
 	}
@@ -662,6 +664,7 @@ func (s *Service) cleanUpCancelledRollout(ctx context.Context, groupID string, c
 		}
 		s.scaler.TriggerForGroup(groupID, "rollout_cancelled")
 	}
+	return removedServerID
 }
 
 // completeActiveRollout records the new version unless the rollout was cancelled.
@@ -835,7 +838,7 @@ func (s *Service) ExecuteFullRollout(ctx context.Context, groupID string) (map[s
 	}
 	if cancelled {
 		// Servers may have gone after the cancel had counted what is missing.
-		s.requestRefill(ctx, groupID, *rollout.ServersBefore)
+		s.requestRefill(ctx, groupID, *rollout)
 	}
 	scaling := parseScalingJSON(row.Scaling)
 	if !scaling.Enabled && !cancelled && scaling.MinInstances == 0 {
@@ -913,6 +916,10 @@ func (s *Service) deleteServersForFullRollout(ctx context.Context, row db.GetSer
 		if drainPlayers && server.CurrentPlayers > 0 {
 			s.notifyServerDraining(ctx, server.ID, server.Name, row.ID, row.OwnerID)
 			evacuated += s.evacuateRolloutServerPlayers(ctx, server.ID, row.ID, string(row.Type), ownerID)
+		}
+		// Waiting and moving players takes time, and the server may be released by now.
+		if !s.isRolloutStillActive(ctx, row.ID, rollout) {
+			return deleted, evacuated, true, nil
 		}
 		if err := s.servers.Delete(ctx, server.ID, true); err != nil {
 			return deleted, evacuated, false, err
