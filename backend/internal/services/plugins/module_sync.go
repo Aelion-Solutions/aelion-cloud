@@ -315,7 +315,7 @@ func (s *Service) planModules(ctx context.Context, jarTime time.Duration, row db
 
 func optionalPackages() []Package {
 	out := []Package{}
-	for _, id := range []PackageID{PackageNPCs, PackageParty, PackageProxy, PackageSigns} {
+	for _, id := range []PackageID{PackageLuckPerms, PackageNPCs, PackageParty, PackageProxy, PackageSigns} {
 		if pkg := catalog[id]; pkg.Availability == pluginAvailabilityAvailable {
 			out = append(out, pkg)
 		}

@@ -266,24 +266,28 @@ func (q *Queries) ListServerGroupsByOwnerForAero(ctx context.Context, ownerID *s
 
 const listServersByOwnerForAero = `-- name: ListServersByOwnerForAero :many
 SELECT s.id, s.name, s.status, s.software, s.node_id, s.max_players, s.current_players,
-       s.group_id, s.management_type, g.name AS group_name
+       s.group_id, s.management_type, g.name AS group_name, r.config_name AS proxy_config_name
 FROM servers s
 LEFT JOIN server_groups g ON g.id = s.group_id
+LEFT JOIN LATERAL (
+  SELECT config_name FROM server_relations WHERE child_id = s.id ORDER BY created_at ASC LIMIT 1
+) r ON true
 WHERE s.owner_id = $1
 ORDER BY s.name ASC
 `
 
 type ListServersByOwnerForAeroRow struct {
-	ID             string
-	Name           string
-	Status         ServerStatus
-	Software       ServerSoftware
-	NodeID         string
-	MaxPlayers     int32
-	CurrentPlayers int32
-	GroupID        *string
-	ManagementType ServerManagementType
-	GroupName      *string
+	ID              string
+	Name            string
+	Status          ServerStatus
+	Software        ServerSoftware
+	NodeID          string
+	MaxPlayers      int32
+	CurrentPlayers  int32
+	GroupID         *string
+	ManagementType  ServerManagementType
+	GroupName       *string
+	ProxyConfigName *string
 }
 
 // Ports listAeroServersForActor's prisma.server.findMany (+ joined group name).
@@ -307,6 +311,7 @@ func (q *Queries) ListServersByOwnerForAero(ctx context.Context, ownerID *string
 			&i.GroupID,
 			&i.ManagementType,
 			&i.GroupName,
+			&i.ProxyConfigName,
 		); err != nil {
 			return nil, err
 		}

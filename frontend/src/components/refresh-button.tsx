@@ -41,11 +41,14 @@ export const RefreshButton = React.forwardRef<HTMLButtonElement, RefreshButtonPr
   ) {
     const [localSpinning, setLocalSpinning] = useState(false)
     const spinTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const mountedRef = useRef(false)
 
     const spinning = isRefreshing || localSpinning
 
     useEffect(() => {
+      mountedRef.current = true
       return () => {
+        mountedRef.current = false
         if (spinTimeoutRef.current) {
           clearTimeout(spinTimeoutRef.current)
         }
@@ -64,9 +67,8 @@ export const RefreshButton = React.forwardRef<HTMLButtonElement, RefreshButtonPr
           await onRefresh()
         } finally {
           const remaining = Math.max(0, MIN_SPIN_MS - (Date.now() - startedAt))
-          if (remaining === 0) {
-            setLocalSpinning(false)
-          } else {
+          // The page may be closed by now, and no timer may outlive the button.
+          if (mountedRef.current) {
             spinTimeoutRef.current = setTimeout(() => setLocalSpinning(false), remaining)
           }
         }

@@ -18,6 +18,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/servers/livestatus"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/topology"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
@@ -113,8 +114,10 @@ func (s *Service) resolvePlayers(serverID string, dbCurrent, dbMax int32) (curre
 }
 
 type serverPayloadInput struct {
-	ID                   string
-	Name                 string
+	ID   string
+	Name string
+	// ProxyConfigName is the custom name on the proxy, if the server has one.
+	ProxyConfigName      *string
 	Status               db.ServerStatus
 	Software             db.ServerSoftware
 	NodeID               string
@@ -178,7 +181,7 @@ func (s *Service) toServerPayload(ctx context.Context, in serverPayloadInput) Ae
 		GroupName:       in.GroupName,
 		Joinable:        joinable,
 		Draining:        in.Draining,
-		ProxyName:       in.Name,
+		ProxyName:       proxyNameOf(in.Name, in.ProxyConfigName),
 		Motd:            optionalNonEmptyString(selfStatus.Motd),
 		CustomState:     optionalNonEmptyString(selfStatus.CustomState),
 		GameGroup:       optionalNonEmptyString(selfStatus.GameGroup),
@@ -195,6 +198,15 @@ func (s *Service) toServerPayload(ctx context.Context, in serverPayloadInput) Ae
 		payload.Mspt = &v
 	}
 	return payload
+}
+
+// proxyNameOf returns the name a server goes by on its proxy. Without a custom
+// name that is the plain server name, which Aero cleans up itself.
+func proxyNameOf(name string, configName *string) string {
+	if configName == nil || strings.TrimSpace(*configName) == "" {
+		return name
+	}
+	return topology.ResolveRegistryName(configName, name)
 }
 
 func optionalNonEmptyString(s string) *string {
@@ -557,11 +569,21 @@ func (s *Service) GetAeroServerInfo(ctx context.Context, serverID string) (*Aero
 		return nil, common.Err(err.Error(), "AERO_SERVER_INFO_ERROR")
 	}
 
+	proxies, err := s.q.ListParentsOfServer(ctx, serverID)
+	if err != nil {
+		return nil, common.Err(err.Error(), "AERO_SERVER_INFO_ERROR")
+	}
+	var proxyConfigName *string
+	if len(proxies) > 0 {
+		proxyConfigName = proxies[0].ConfigName
+	}
+
 	runtimeMap := servers.BuildRuntimeMap(s.nodes)
 	draining, readinessGateEnabled := s.singleServerGroupFlags(ctx, row)
 	payload := s.toServerPayload(ctx, serverPayloadInput{
 		ID:                   row.ID,
 		Name:                 row.Name,
+		ProxyConfigName:      proxyConfigName,
 		Status:               row.Status,
 		Software:             row.Software,
 		NodeID:               row.NodeID,
@@ -708,6 +730,7 @@ func (s *Service) fetchAeroServersForOwner(ctx context.Context, ownerID string) 
 		payload = append(payload, s.toServerPayload(ctx, serverPayloadInput{
 			ID:                   row.ID,
 			Name:                 row.Name,
+			ProxyConfigName:      row.ProxyConfigName,
 			Status:               row.Status,
 			Software:             row.Software,
 			NodeID:               row.NodeID,
@@ -807,6 +830,7 @@ func (s *Service) fetchAeroGroupsForOwner(ctx context.Context, ownerID string) (
 			snap := s.toServerPayload(ctx, serverPayloadInput{
 				ID:                   row.ID,
 				Name:                 row.Name,
+				ProxyConfigName:      row.ProxyConfigName,
 				Status:               row.Status,
 				Software:             row.Software,
 				NodeID:               row.NodeID,

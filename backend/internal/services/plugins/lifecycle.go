@@ -598,6 +598,8 @@ func (s *Service) buildExpectedPluginMatchers(ctx context.Context) []expectedPlu
 			names = []string{"aelionsigns", "aelion-signs"}
 		case PackageNPCs:
 			names = []string{"aelionnpcs", "aelion-npcs"}
+		case PackageLuckPerms:
+			names = []string{"aelion-luckperms"}
 		case PackageParty:
 			names = []string{"aelion-party"}
 		case PackageProxy:

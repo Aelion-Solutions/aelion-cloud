@@ -27,12 +27,12 @@ func TestCatalogHelpersAndCacheManagementAPI(t *testing.T) {
 
 	// Catalog listing helpers.
 	all := ListPackages()
-	if len(all) != 5 {
-		t.Fatalf("ListPackages len = %d, want 5", len(all))
+	if len(all) != 6 {
+		t.Fatalf("ListPackages len = %d, want 6", len(all))
 	}
 	installable := ListInstallablePackages()
-	if len(installable) != 4 {
-		t.Fatalf("ListInstallablePackages len = %d, want 4", len(installable))
+	if len(installable) != 5 {
+		t.Fatalf("ListInstallablePackages len = %d, want 5", len(installable))
 	}
 	if GetPackage("unknown") != nil || GetPackage("aero") == nil {
 		t.Fatal("GetPackage mismatch")

@@ -139,6 +139,21 @@ export default function PluginsPage() {
                 </DocsTableCell>
               </DocsTableRow>
               <DocsTableRow>
+                <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">Aelion LuckPerms</DocsTableCell>
+                <DocsTableCell>
+                  <Tag tone="neutral">Optional</Tag>
+                </DocsTableCell>
+                <DocsTableCell>
+                  Lets LuckPerms ranks apply to one group or server only, through the contexts{' '}
+                  <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">aelion-group</code>{' '}
+                  and{' '}
+                  <code className="rounded bg-[var(--ae-bg-elevated)] px-1 text-[var(--ae-text-primary)]">aelion-server</code>.
+                  Needs the LuckPerms plugin on the same server. It is loaded by Aelion Aero, so it only runs on
+                  servers and proxies that have it in their module list. Source:{' '}
+                  <code className="font-mono text-[var(--ae-text-primary)]">Aelion-Solutions/aelion-aero-modules</code>.
+                </DocsTableCell>
+              </DocsTableRow>
+              <DocsTableRow>
                 <DocsTableCell className="font-medium text-[var(--ae-text-primary)]">Aelion NPCs</DocsTableCell>
                 <DocsTableCell>
                   <Tag tone="neutral">Planned</Tag>

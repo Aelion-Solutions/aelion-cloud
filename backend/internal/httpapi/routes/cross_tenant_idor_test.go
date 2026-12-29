@@ -135,6 +135,31 @@ func TestCrossTenantDestinationAndProxyIDORBlocked(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, recProxyName.Code, "body=%s", recProxyName.Body.String())
 	})
 
+	t.Run("a custom proxy name does not open another server", func(t *testing.T) {
+		customName := "private-b"
+		env.db.onRowFn("GetAeroActorByID", func(...any) (any, error) {
+			return db.GetAeroActorByIDRow{ID: "srv-a", OwnerID: &ownerOp}, nil
+		})
+		env.db.onRowFn("GetServerByIDWithGroup", func(...any) (any, error) {
+			return db.GetServerByIDWithGroupRow{ID: "srv-a", Name: "lobby-a", NodeID: "node-1", OwnerID: &ownerOp}, nil
+		})
+		env.db.onRows("ListServersByOwnerForAero", []db.ListServersByOwnerForAeroRow{
+			{ID: "srv-a", Name: "lobby-a", NodeID: "node-1", ProxyConfigName: &customName},
+			{ID: "srv-b", Name: "private-b", NodeID: "node-1"},
+		}, nil)
+		for target, want := range map[[2]string]int{
+			{"serverName", "private-b"}:      http.StatusForbidden,
+			{"proxyServerName", "private-b"}: http.StatusForbidden,
+			{"proxyServerName", "private b"}: http.StatusForbidden,
+			{"serverName", "lobby-a"}:        http.StatusOK,
+		} {
+			rec := doReq(r, http.MethodPost, "/api/servers/srv-a/aero/players/transfer", opTok, map[string]any{
+				"uuid": "player-1", target[0]: target[1],
+			})
+			assert.Equal(t, want, rec.Code, "%v body=%s", target, rec.Body.String())
+		}
+	})
+
 	t.Run("POST /api/players/{uuid}/transfer blocks cross-tenant targetServerId and targetGroupId", func(t *testing.T) {
 		recSrv := doReq(r, http.MethodPost, "/api/players/player-1/transfer", opTok, map[string]any{
 			"targetServerId": "srv-b",

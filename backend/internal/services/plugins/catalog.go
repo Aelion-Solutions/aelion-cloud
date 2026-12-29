@@ -4,11 +4,12 @@ package plugins
 type PackageID string
 
 const (
-	PackageAero  PackageID = "aero"
-	PackageNPCs  PackageID = "npcs"
-	PackageParty PackageID = "party"
-	PackageProxy PackageID = "proxy"
-	PackageSigns PackageID = "signs"
+	PackageAero      PackageID = "aero"
+	PackageLuckPerms PackageID = "aelion-luckperms"
+	PackageNPCs      PackageID = "npcs"
+	PackageParty     PackageID = "party"
+	PackageProxy     PackageID = "proxy"
+	PackageSigns     PackageID = "signs"
 )
 
 // ArtifactKind is the release artifact kind.
@@ -57,6 +58,18 @@ var catalog = map[PackageID]Package{
 		},
 		Compat: &CompatMeta{AssetName: "aero-compat.yml", RepoPath: "compat/aero-compat.yml", Product: "aelion-aero"},
 	},
+	PackageLuckPerms: {
+		ID: "aelion-luckperms", DisplayName: "Aelion LuckPerms",
+		Description: "Lets LuckPerms ranks apply to one group or server only. Needs the LuckPerms plugin. Loaded by Aero, so add it to the module lists of servers and proxies.",
+		Role:        "optional", Availability: "available", DefaultGithubRepo: "Aelion-Solutions/aelion-aero-modules",
+		SoftwareArtifacts: map[string]ArtifactKind{
+			"PAPER": "paper", "SPIGOT": "paper", "VELOCITY": "velocity", "BUNGEECORD": "bungee",
+		},
+		AssetPrefixes: map[ArtifactKind]string{
+			ArtifactPaper: "aelion-luckperms-", ArtifactVelocity: "aelion-luckperms-", ArtifactBungee: "aelion-luckperms-",
+		},
+		ModuleOnly: true,
+	},
 	PackageNPCs: {
 		ID: "npcs", DisplayName: "Aelion NPCs",
 		Description: "Panel-managed NPCs that can route players to servers and groups (planned).",
@@ -93,11 +106,12 @@ var catalog = map[PackageID]Package{
 }
 
 var jarCleanupPrefix = map[PackageID]string{
-	PackageAero:  "aero-",
-	PackageSigns: "aelion-signs-",
-	PackageNPCs:  "aelion-npcs-",
-	PackageParty: "aelion-party-",
-	PackageProxy: "aelion-proxy-",
+	PackageAero:      "aero-",
+	PackageLuckPerms: "aelion-luckperms-",
+	PackageSigns:     "aelion-signs-",
+	PackageNPCs:      "aelion-npcs-",
+	PackageParty:     "aelion-party-",
+	PackageProxy:     "aelion-proxy-",
 }
 
 // ListPackages returns all catalog packages.
