@@ -61,12 +61,14 @@ export function ForbiddenState({
     (effectiveTimestamp ? `ERR-${effectiveTimestamp.getTime().toString(36).toUpperCase()}` : 'ERR-PENDING')
 
   const handleCopyRef = () => {
-    void copyText(referenceCode)
-    setCopied(true)
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current)
-    }
-    copyTimerRef.current = setTimeout(() => setCopied(false), 2000)
+    void copyText(referenceCode).then((ok) => {
+      if (!ok) return
+      setCopied(true)
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+      }
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000)
+    })
   }
 
   if (compact) {

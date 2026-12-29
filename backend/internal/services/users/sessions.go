@@ -429,6 +429,25 @@ func (s *Service) RevokeToken(ctx context.Context, token string) *common.Service
 	return nil
 }
 
+// RefreshTokenOwner returns the user id and username that own a raw refresh
+// token, so an action can be attributed (e.g. a logout audit entry) when the
+// access token has already expired. Returns empty strings when the token is
+// unknown.
+func (s *Service) RefreshTokenOwner(ctx context.Context, token string) (userID, username string) {
+	if token == "" {
+		return "", ""
+	}
+	record, err := s.q.GetRefreshTokenByToken(ctx, hashRefreshToken(token))
+	if err != nil {
+		return "", ""
+	}
+	userID = record.UserID
+	if user, err := s.q.GetUserByID(ctx, record.UserID); err == nil {
+		username = user.Username
+	}
+	return userID, username
+}
+
 // RevokeSession ports revokeSession (by session id, scoped to the user).
 func (s *Service) RevokeSession(ctx context.Context, sessionID, userID string) *common.ServiceError {
 	count, err := s.q.RevokeSessionByIDAndUser(ctx, db.RevokeSessionByIDAndUserParams{ID: sessionID, UserID: userID})

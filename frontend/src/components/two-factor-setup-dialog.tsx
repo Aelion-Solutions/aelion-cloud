@@ -130,9 +130,14 @@ export function TwoFactorSetupDialog({
 
   const copyBackupCodes = () => {
     if (setupData?.backupCodes) {
-      void copyText(setupData.backupCodes.join('\n'))
-      setBackupCodesCopied(true)
-      toast.success('Backup codes copied to clipboard')
+      void copyText(setupData.backupCodes.join('\n')).then((ok) => {
+        if (!ok) {
+          toast.error('Could not copy to clipboard')
+          return
+        }
+        setBackupCodesCopied(true)
+        toast.success('Backup codes copied to clipboard')
+      })
     }
   }
 
@@ -242,8 +247,10 @@ export function TwoFactorSetupDialog({
                   size="icon"
                   aria-label="Copy setup secret"
                   onClick={() => {
-                    void copyText(setupData.secret)
-                    toast.success('Secret copied')
+                    void copyText(setupData.secret).then((ok) => {
+                      if (ok) toast.success('Secret copied')
+                      else toast.error('Could not copy to clipboard')
+                    })
                   }}
                 >
                   <Copy size={16} strokeWidth={1.5} aria-hidden="true" />

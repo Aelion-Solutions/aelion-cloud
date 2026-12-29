@@ -28,14 +28,13 @@ export function RegistrationTokenPicker({
   const snippet = buildRegistrationSnippet(format, token, backendUrl)
 
   const copy = async () => {
-    try {
-      await copyText(snippet)
-      setCopied(true)
-      toast.success('Copied to clipboard')
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
+    if (!(await copyText(snippet))) {
       toast.error('Failed to copy')
+      return
     }
+    setCopied(true)
+    toast.success('Copied to clipboard')
+    setTimeout(() => setCopied(false), 2000)
   }
 
   return (

@@ -273,6 +273,11 @@ func (d *Deps) RegisterAuth(r chi.Router) {
 				}
 
 				if cookie, err := r.Cookie(auth.RefreshTokenCookie); err == nil && cookie.Value != "" {
+					if userID == "" {
+						// No usable access token: attribute the audit entry from
+						// the refresh token being revoked.
+						userID, username = d.Users.RefreshTokenOwner(r.Context(), cookie.Value)
+					}
 					_ = d.Users.RevokeToken(r.Context(), cookie.Value)
 				}
 				if tokenID != "" {

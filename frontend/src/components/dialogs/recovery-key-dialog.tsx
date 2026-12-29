@@ -22,7 +22,10 @@ export function RecoveryKeyDialog({
   const [acknowledged, setAcknowledged] = useState(false)
 
   const copyKey = async () => {
-    await copyText(recoveryKey)
+    if (!(await copyText(recoveryKey))) {
+      toast.error('Could not copy to clipboard')
+      return
+    }
     setCopied(true)
     toast.success('Recovery key copied to clipboard')
     setTimeout(() => setCopied(false), 3000)

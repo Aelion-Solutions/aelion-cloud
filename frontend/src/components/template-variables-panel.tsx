@@ -47,7 +47,7 @@ export function TemplateVariablesPanel({ content, onInsert }: TemplateVariablesP
   )
 
   const handleCopy = async (placeholder: string, name: string) => {
-    await copyText(placeholder)
+    if (!(await copyText(placeholder))) return
     setCopiedVar(name)
     setTimeout(() => setCopiedVar(null), 1500)
   }
