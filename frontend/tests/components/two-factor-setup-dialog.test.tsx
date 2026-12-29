@@ -81,7 +81,7 @@ describe('TwoFactorSetupDialog', () => {
     // Copy backup codes and close
     fireEvent.click(screen.getByRole('button', { name: /Copy All Codes/i }))
     expect(writeText).toHaveBeenCalledWith('CODE-1111\nCODE-2222')
-    expect(screen.getByText('Copied')).toBeInTheDocument()
+    expect(await screen.findByText('Copied')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Saved My Codes/i }))
     expect(onSuccess).toHaveBeenCalledTimes(1)
