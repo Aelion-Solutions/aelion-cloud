@@ -182,13 +182,13 @@ var defaultSettings = map[string]defaultSetting{
 	"aero.pluginVersion":          {"", "string", "aero"},
 	"aero.minPluginVersion":       {"", "string", "aero"},
 	"aero.githubRepo":             {"Aelion-Solutions/aelion-aero", "string", "aero"},
-	"plugins.signs.githubRepo":    {"Aelion-Solutions/aelion-cloud-plugins", "string", "aero"},
+	"plugins.signs.githubRepo":    {"Aelion-Solutions/aelion-aero-modules", "string", "aero"},
 	"plugins.signs.pluginVersion": {"", "string", "aero"},
-	"plugins.party.githubRepo":    {"Aelion-Solutions/aelion-cloud-plugins", "string", "aero"},
+	"plugins.party.githubRepo":    {"Aelion-Solutions/aelion-aero-modules", "string", "aero"},
 	"plugins.party.pluginVersion": {"", "string", "aero"},
-	"plugins.proxy.githubRepo":    {"Aelion-Solutions/aelion-cloud-plugins", "string", "aero"},
+	"plugins.proxy.githubRepo":    {"Aelion-Solutions/aelion-aero-modules", "string", "aero"},
 	"plugins.proxy.pluginVersion": {"", "string", "aero"},
-	"plugins.npcs.githubRepo":     {"Aelion-Solutions/aelion-cloud-plugins", "string", "aero"},
+	"plugins.npcs.githubRepo":     {"Aelion-Solutions/aelion-aero-modules", "string", "aero"},
 	"plugins.npcs.pluginVersion":  {"", "string", "aero"},
 	// Operator-configured custom/private GitHub Release plugin sources (JSON array).
 	// Prefer tokenEnv (referencing a *_TOKEN or *_PAT env var) over inline token.

@@ -199,7 +199,7 @@ yarn set-daemon-version 0.6.0             # set daemon version (version.go + bad
 ## Related Repos
 
 - Core Aero Plugins: [Aelion Aero](https://github.com/Aelion-Solutions/aelion-aero)
-- Utility Plugins: [Aelion Cloud Plugins](https://github.com/Aelion-Solutions/aelion-cloud-plugins)
+- Modules (Signs, Party, Proxy): [Aelion Aero Modules](https://github.com/Aelion-Solutions/aelion-aero-modules)
 - CLI: [Aelion Cloud CLI (`aecli`)](https://github.com/Aelion-Solutions/aelioncloud-cli)
 
 ## License

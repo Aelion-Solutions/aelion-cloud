@@ -255,7 +255,7 @@ func TestR3MetadataTTLCacheOfflineFallbackAndAtomicWrites(t *testing.T) {
 			rel := ghRelease{
 				TagName: "v1.2.0",
 				Assets: []ghAsset{
-					{Name: "aelion-signs-1.2.0.jar", Size: int64(len("cached-signs-jar-bytes")), BrowserDownloadURL: "https://github.com/Aelion-Solutions/aelion-cloud-plugins/releases/download/v1.2.0/aelion-signs-1.2.0.jar"},
+					{Name: "aelion-signs-1.2.0.jar", Size: int64(len("cached-signs-jar-bytes")), BrowserDownloadURL: "https://github.com/Aelion-Solutions/aelion-aero-modules/releases/download/v1.2.0/aelion-signs-1.2.0.jar"},
 				},
 			}
 			raw, _ := json.Marshal(rel)
@@ -268,10 +268,10 @@ func TestR3MetadataTTLCacheOfflineFallbackAndAtomicWrites(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	if _, err := svc.fetchRelease(ctx, "Aelion-Solutions/aelion-cloud-plugins", ""); err != nil {
+	if _, err := svc.fetchRelease(ctx, "Aelion-Solutions/aelion-aero-modules", ""); err != nil {
 		t.Fatalf("first fetchRelease: %+v", err)
 	}
-	if _, err := svc.fetchRelease(ctx, "Aelion-Solutions/aelion-cloud-plugins", ""); err != nil {
+	if _, err := svc.fetchRelease(ctx, "Aelion-Solutions/aelion-aero-modules", ""); err != nil {
 		t.Fatalf("second fetchRelease (cached): %+v", err)
 	}
 	if ghCalls != 1 {

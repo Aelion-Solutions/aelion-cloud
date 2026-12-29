@@ -60,14 +60,14 @@ var catalog = map[PackageID]Package{
 	PackageNPCs: {
 		ID: "npcs", DisplayName: "Aelion NPCs",
 		Description: "Panel-managed NPCs that can route players to servers and groups (planned).",
-		Role:        "recommended", Availability: "coming_soon", DefaultGithubRepo: "Aelion-Solutions/aelion-cloud-plugins",
+		Role:        "recommended", Availability: "coming_soon", DefaultGithubRepo: "Aelion-Solutions/aelion-aero-modules",
 		SoftwareArtifacts: map[string]ArtifactKind{"PAPER": "paper", "SPIGOT": "paper"},
 		AssetPrefixes:     map[ArtifactKind]string{ArtifactPaper: "aelion-npcs-"},
 	},
 	PackageParty: {
 		ID: "party", DisplayName: "Aelion Party",
 		Description: "Parties for Velocity networks: players invite friends and join games together. Loaded by Aero, so add it to the module list of the proxy.",
-		Role:        "optional", Availability: "available", DefaultGithubRepo: "Aelion-Solutions/aelion-cloud-plugins",
+		Role:        "optional", Availability: "available", DefaultGithubRepo: "Aelion-Solutions/aelion-aero-modules",
 		SoftwareArtifacts: map[string]ArtifactKind{"VELOCITY": "velocity"},
 		AssetPrefixes:     map[ArtifactKind]string{ArtifactVelocity: "aelion-party-"},
 		ModuleOnly:        true,
@@ -75,7 +75,7 @@ var catalog = map[PackageID]Package{
 	PackageProxy: {
 		ID: "proxy", DisplayName: "Aelion Proxy",
 		Description: "Server list text, tab list and network maintenance with an allow list. Loaded by Aero, so add it to the module list of the proxy.",
-		Role:        "optional", Availability: "available", DefaultGithubRepo: "Aelion-Solutions/aelion-cloud-plugins",
+		Role:        "optional", Availability: "available", DefaultGithubRepo: "Aelion-Solutions/aelion-aero-modules",
 		SoftwareArtifacts: map[string]ArtifactKind{"VELOCITY": "velocity", "BUNGEECORD": "bungee"},
 		AssetPrefixes: map[ArtifactKind]string{
 			ArtifactVelocity: "aelion-proxy-", ArtifactBungee: "aelion-proxy-",
@@ -85,7 +85,7 @@ var catalog = map[PackageID]Package{
 	PackageSigns: {
 		ID: "signs", DisplayName: "Aelion Signs",
 		Description: "Server/group join and status signs via Aero fleet bridge (version bands 1.8–26.x).",
-		Role:        "recommended", Availability: "available", DefaultGithubRepo: "Aelion-Solutions/aelion-cloud-plugins",
+		Role:        "recommended", Availability: "available", DefaultGithubRepo: "Aelion-Solutions/aelion-aero-modules",
 		SoftwareArtifacts: map[string]ArtifactKind{"PAPER": "paper", "SPIGOT": "paper"},
 		AssetPrefixes:     map[ArtifactKind]string{ArtifactPaper: "aelion-signs-"},
 		Compat:            &CompatMeta{AssetName: "signs-compat.yml", RepoPath: "compat/signs-compat.yml", Product: "aelion-signs"},
