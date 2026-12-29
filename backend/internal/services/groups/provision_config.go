@@ -429,7 +429,7 @@ func (s *Service) createGroupServerAtRevision(ctx context.Context, group db.List
 				"role", role,
 				"error", attachErr.Message,
 			)
-			_ = s.servers.Delete(ctx, created.ID, true)
+			s.discardServer(ctx, created.ID)
 			msg := attachErr.Message
 			if msg == "" {
 				msg = "Failed to register group member under proxy"
@@ -439,7 +439,7 @@ func (s *Service) createGroupServerAtRevision(ctx context.Context, group db.List
 	}
 	if err := s.provisionGroupServer(ctx, created, version); err != nil {
 		s.log.Error("Failed to start provision for group member", "groupId", group.ID, "serverId", created.ID, "error", err)
-		_ = s.servers.Delete(ctx, created.ID, true)
+		s.discardServer(ctx, created.ID)
 		return db.Server{}, common.Err("Failed to provision group member: "+err.Error(), "CREATE_ERROR")
 	}
 	if target == nil {
@@ -447,4 +447,15 @@ func (s *Service) createGroupServerAtRevision(ctx context.Context, group db.List
 	}
 	s.servers.PublishCreated(created.ID)
 	return created, nil
+}
+
+// discardServer removes a server that was created but cannot be used, even when the
+// caller has run out of time.
+func (s *Service) discardServer(ctx context.Context, serverID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discardServerTimeout)
+	defer cancel()
+	if err := s.servers.Delete(ctx, serverID, true); err != nil {
+		s.log.Warn("Failed to remove an unused group server",
+			"source", "groups", "serverId", serverID, "error", err)
+	}
 }

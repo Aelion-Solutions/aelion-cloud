@@ -1038,29 +1038,11 @@ func (m *Manager) readOutput(serverID string, r io.Reader, lineType cloudv2.Cons
 			}
 		}
 		if prof.IsReadyLine(content) {
-			m.mu.Lock()
-			if cur, ok := m.servers[serverID]; ok && cur == rs && !rs.stopping && rs.status == cloudv2.ServerStatus_SERVER_STATUS_STARTING {
-				rs.status = cloudv2.ServerStatus_SERVER_STATUS_RUNNING
-				rs.runningAt = m.effectiveCrashPolicy().now()
-				bootMs := time.Since(rs.startedAt).Milliseconds()
-				if parsed, ok := profile.ParseReadyBootMs(content); ok {
-					bootMs = parsed
-				}
-				if bootMs < 0 {
-					bootMs = 0
-				}
-				m.scheduleHealthyResetLocked(serverID, rs)
-				m.mu.Unlock()
-				_ = m.writeRuntimeRecord(rs)
-				log.Info("server ready", "serverId", serverID, "bootDurationMs", bootMs)
-				m.emitStatus(StatusEvent{
-					ServerID:       serverID,
-					Status:         cloudv2.ServerStatus_SERVER_STATUS_RUNNING,
-					BootDurationMs: &bootMs,
-				})
-			} else {
-				m.mu.Unlock()
+			bootMs := time.Since(rs.startedAt).Milliseconds()
+			if parsed, ok := profile.ParseReadyBootMs(content); ok {
+				bootMs = parsed
 			}
+			m.markReady(serverID, rs, bootMs)
 		}
 	}
 
@@ -1085,6 +1067,28 @@ func (m *Manager) readOutput(serverID string, r io.Reader, lineType cloudv2.Cons
 			return
 		}
 	}
+}
+
+// markReady moves a starting server to RUNNING and reports it.
+func (m *Manager) markReady(serverID string, rs *runningServer, bootMs int64) bool {
+	bootMs = max(bootMs, 0)
+	m.mu.Lock()
+	if cur, ok := m.servers[serverID]; !ok || cur != rs || rs.stopping || rs.status != cloudv2.ServerStatus_SERVER_STATUS_STARTING {
+		m.mu.Unlock()
+		return false
+	}
+	rs.status = cloudv2.ServerStatus_SERVER_STATUS_RUNNING
+	rs.runningAt = m.effectiveCrashPolicy().now()
+	m.scheduleHealthyResetLocked(serverID, rs)
+	m.mu.Unlock()
+	_ = m.writeRuntimeRecord(rs)
+	log.Info("server ready", "serverId", serverID, "bootDurationMs", bootMs)
+	m.emitStatus(StatusEvent{
+		ServerID:       serverID,
+		Status:         cloudv2.ServerStatus_SERVER_STATUS_RUNNING,
+		BootDurationMs: &bootMs,
+	})
+	return true
 }
 
 func (m *Manager) waitProcess(info Info, rs *runningServer) {
@@ -1460,8 +1464,8 @@ func (m *Manager) GetRunningServers() []string {
 	return ids
 }
 
-// GetStartingServers returns the servers whose process is up but has not
-// printed its ready line yet.
+// GetStartingServers returns the servers whose process is up but which neither
+// printed a ready line nor answered a status ping yet.
 func (m *Manager) GetStartingServers() []string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

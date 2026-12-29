@@ -13,6 +13,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/sessionregistry"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	servicespb "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 )
 
 // surgingEvacuator creates its replacements in the stub with a given status.
@@ -132,8 +133,11 @@ func TestNodeDrainGivesUpWhenReplacementsKeepFailing(t *testing.T) {
 		svc.drainMu.Unlock()
 		return !run.isRunning()
 	})
-	if evac.count(&evac.surged) != nodeDrainMaxAttempts || evac.count(&evac.deleted) != 0 {
-		t.Fatalf("expected %d attempts and no removal, got surged=%v deleted=%v", nodeDrainMaxAttempts, evac.surged, evac.deleted)
+	if evac.count(&evac.surged) != nodeDrainMaxAttempts {
+		t.Fatalf("expected %d attempts, got %v", nodeDrainMaxAttempts, evac.surged)
+	}
+	if got := strings.Join(evac.deleted, ","); got != "a-new,a-new,a-new" {
+		t.Fatalf("expected only the failed replacements to be removed, got %s", got)
 	}
 	if st := drainPhase(t, svc); st.Phase != DrainPhaseBlocked || !strings.Contains(st.Error, errReplacementLost.Error()) {
 		t.Fatalf("expected a blocked drain with a reason, got %+v", st)
@@ -169,5 +173,45 @@ func TestNoReplacementNodeKeepsTheReason(t *testing.T) {
 	err := NoReplacementNode(errors.New("db down"))
 	if !errors.Is(err, errNoReplacementNode) || !strings.Contains(err.Error(), "db down") {
 		t.Fatalf("unexpected error %v", err)
+	}
+}
+
+func TestDaemonUpdateStopsWhenGroupServersCannotMove(t *testing.T) {
+	svc, evac := newDrainFixture(t, db.ServerStatusRUNNING, db.Server{ID: "a", Name: "a", Status: db.ServerStatusRUNNING, CurrentPlayers: 3})
+	evac.surgeErr = NoReplacementNode(nil)
+	updates := 0
+	svc.manager.registry.Register("n1", func(*servicespb.ControlEvent) error {
+		updates++
+		return nil
+	}, func() {})
+	svc.manager.RegisterNode("n1")
+
+	_, svcErr := svc.TriggerDaemonUpdate(context.Background(), "n1", TriggerNodeUpdateInput{DrainFirst: true}, evac)
+	if svcErr == nil || svcErr.Code != "DRAIN_INCOMPLETE" {
+		t.Fatalf("expected the update to be refused, got %+v", svcErr)
+	}
+	if updates != 0 || evac.count(&evac.deleted) != 0 {
+		t.Fatalf("the node must be left alone, got %d updates and deleted=%v", updates, evac.deleted)
+	}
+	if st := drainPhase(t, svc); st.IsDraining {
+		t.Fatalf("expected the drain to be undone, got %+v", st)
+	}
+}
+
+func TestStaleDrainRunNoticesThatItWasReplaced(t *testing.T) {
+	svc, evac := newDrainFixture(t, db.ServerStatusRUNNING)
+	op := nodeDrainOperation{}
+	runID := svc.saveDrainOperation(context.Background(), "n1", op)
+	run := svc.newNodeDrainRun("n1", runID, op, false, evac)
+	if run.isSuperseded() {
+		t.Fatal("the run still owns the stored drain")
+	}
+	svc.saveDrainOperation(context.Background(), "n1", nodeDrainOperation{Cordon: true})
+	if !run.isSuperseded() {
+		t.Fatal("the run must notice the cordon")
+	}
+	run.finish()
+	if stored, ok := svc.loadDrainOperation(context.Background(), "n1"); !ok || !stored.Cordon {
+		t.Fatalf("the old run must not remove the newer entry, got %+v ok=%v", stored, ok)
 	}
 }

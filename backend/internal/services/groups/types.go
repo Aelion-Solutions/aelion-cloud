@@ -99,6 +99,8 @@ type GroupTemplateRolloutActive struct {
 	DrainingStartedAt        string `json:"drainingStartedAt,omitempty"`
 	SurgeServerID            string `json:"surgeServerId,omitempty"`
 	ConsecutiveSurgeFailures int    `json:"consecutiveSurgeFailures,omitempty"`
+	// ServersBefore is how many servers the group had when a full rollout began.
+	ServersBefore *int `json:"serversBefore,omitempty"`
 }
 
 // RolloutOptions carries optional rollout strategy parameters.

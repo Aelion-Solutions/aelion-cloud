@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS drain_operations (
   target_type text NOT NULL,
   target_id text NOT NULL,
   options jsonb NOT NULL DEFAULT '{}',
+  run_id text NOT NULL DEFAULT '',
   started_at timestamptz NOT NULL DEFAULT now(),
   heartbeat_at timestamptz NOT NULL DEFAULT now()
 );

@@ -213,6 +213,7 @@ sudo /opt/aelion/bin/daemonctl upgrade --channel rc --no-restart`}
             Users with <code className="text-[var(--ae-text-primary)]">system.update</code> permission can trigger signed upgrades without SSH.
             When <code className="text-[var(--ae-text-primary)]">drainFirst: true</code> is passed on a node update, the panel cordons the node,
             evacuates group-managed servers onto healthy peers, dispatches the signed daemon upgrade over Connect-RPC, and automatically undrains the node once the daemon reconnects on the new version (up to 5 minutes).
+            If group servers cannot be moved, for example because no other node has room, the node is not updated and they keep running.
           </p>
           <DocsCode
             lang="bash"

@@ -10,15 +10,20 @@ import (
 )
 
 const claimAbandonedNodeDrains = `-- name: ClaimAbandonedNodeDrains :many
-UPDATE drain_operations SET heartbeat_at = now()
+UPDATE drain_operations SET heartbeat_at = now(), run_id = $1
 WHERE target_type = 'node' AND NOT options ?| ARRAY['cordon', 'failed']
   AND heartbeat_at < now() - interval '20 seconds'
-  AND target_id = ANY($1::text[])
-RETURNING id, target_type, target_id, options, started_at, heartbeat_at
+  AND target_id = ANY($2::text[])
+RETURNING id, target_type, target_id, options, run_id, started_at, heartbeat_at
 `
 
-func (q *Queries) ClaimAbandonedNodeDrains(ctx context.Context, nodeIds []string) ([]DrainOperation, error) {
-	rows, err := q.db.Query(ctx, claimAbandonedNodeDrains, nodeIds)
+type ClaimAbandonedNodeDrainsParams struct {
+	RunID   string
+	NodeIds []string
+}
+
+func (q *Queries) ClaimAbandonedNodeDrains(ctx context.Context, arg ClaimAbandonedNodeDrainsParams) ([]DrainOperation, error) {
+	rows, err := q.db.Query(ctx, claimAbandonedNodeDrains, arg.RunID, arg.NodeIds)
 	if err != nil {
 		return nil, err
 	}
@@ -31,6 +36,7 @@ func (q *Queries) ClaimAbandonedNodeDrains(ctx context.Context, nodeIds []string
 			&i.TargetType,
 			&i.TargetID,
 			&i.Options,
+			&i.RunID,
 			&i.StartedAt,
 			&i.HeartbeatAt,
 		); err != nil {
@@ -49,7 +55,7 @@ UPDATE drain_operations SET heartbeat_at = now()
 WHERE target_type = 'server'
   AND heartbeat_at < now() - interval '20 seconds'
   AND target_id IN (SELECT s.id FROM servers s WHERE s.node_id = ANY($1::text[]))
-RETURNING id, target_type, target_id, options, started_at, heartbeat_at
+RETURNING id, target_type, target_id, options, run_id, started_at, heartbeat_at
 `
 
 func (q *Queries) ClaimAbandonedServerDrains(ctx context.Context, nodeIds []string) ([]DrainOperation, error) {
@@ -66,6 +72,7 @@ func (q *Queries) ClaimAbandonedServerDrains(ctx context.Context, nodeIds []stri
 			&i.TargetType,
 			&i.TargetID,
 			&i.Options,
+			&i.RunID,
 			&i.StartedAt,
 			&i.HeartbeatAt,
 		); err != nil {
@@ -93,8 +100,23 @@ func (q *Queries) DeleteDrainOperation(ctx context.Context, arg DeleteDrainOpera
 	return err
 }
 
+const finishDrainOperation = `-- name: FinishDrainOperation :exec
+DELETE FROM drain_operations WHERE target_type = $1 AND target_id = $2 AND run_id = $3
+`
+
+type FinishDrainOperationParams struct {
+	TargetType string
+	TargetID   string
+	RunID      string
+}
+
+func (q *Queries) FinishDrainOperation(ctx context.Context, arg FinishDrainOperationParams) error {
+	_, err := q.db.Exec(ctx, finishDrainOperation, arg.TargetType, arg.TargetID, arg.RunID)
+	return err
+}
+
 const getDrainOperation = `-- name: GetDrainOperation :one
-SELECT id, target_type, target_id, options, started_at, heartbeat_at FROM drain_operations WHERE target_type = $1 AND target_id = $2
+SELECT id, target_type, target_id, options, run_id, started_at, heartbeat_at FROM drain_operations WHERE target_type = $1 AND target_id = $2
 `
 
 type GetDrainOperationParams struct {
@@ -110,6 +132,7 @@ func (q *Queries) GetDrainOperation(ctx context.Context, arg GetDrainOperationPa
 		&i.TargetType,
 		&i.TargetID,
 		&i.Options,
+		&i.RunID,
 		&i.StartedAt,
 		&i.HeartbeatAt,
 	)
@@ -142,16 +165,17 @@ func (q *Queries) ListEvacuatingNodeIDs(ctx context.Context) ([]string, error) {
 }
 
 const touchDrainOperation = `-- name: TouchDrainOperation :execrows
-UPDATE drain_operations SET heartbeat_at = now() WHERE target_type = $1 AND target_id = $2
+UPDATE drain_operations SET heartbeat_at = now() WHERE target_type = $1 AND target_id = $2 AND run_id = $3
 `
 
 type TouchDrainOperationParams struct {
 	TargetType string
 	TargetID   string
+	RunID      string
 }
 
 func (q *Queries) TouchDrainOperation(ctx context.Context, arg TouchDrainOperationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, touchDrainOperation, arg.TargetType, arg.TargetID)
+	result, err := q.db.Exec(ctx, touchDrainOperation, arg.TargetType, arg.TargetID, arg.RunID)
 	if err != nil {
 		return 0, err
 	}
@@ -159,25 +183,32 @@ func (q *Queries) TouchDrainOperation(ctx context.Context, arg TouchDrainOperati
 }
 
 const updateDrainOperationOptions = `-- name: UpdateDrainOperationOptions :exec
-UPDATE drain_operations SET options = $3 WHERE target_type = $1 AND target_id = $2
+UPDATE drain_operations SET options = $3 WHERE target_type = $1 AND target_id = $2 AND run_id = $4
 `
 
 type UpdateDrainOperationOptionsParams struct {
 	TargetType string
 	TargetID   string
 	Options    []byte
+	RunID      string
 }
 
 func (q *Queries) UpdateDrainOperationOptions(ctx context.Context, arg UpdateDrainOperationOptionsParams) error {
-	_, err := q.db.Exec(ctx, updateDrainOperationOptions, arg.TargetType, arg.TargetID, arg.Options)
+	_, err := q.db.Exec(ctx, updateDrainOperationOptions,
+		arg.TargetType,
+		arg.TargetID,
+		arg.Options,
+		arg.RunID,
+	)
 	return err
 }
 
 const upsertDrainOperation = `-- name: UpsertDrainOperation :exec
-INSERT INTO drain_operations (id, target_type, target_id, options)
-VALUES ($1::text || ':' || $2::text, $1, $2, $3)
+INSERT INTO drain_operations (id, target_type, target_id, options, run_id)
+VALUES ($1::text || ':' || $2::text, $1, $2, $3, $4)
 ON CONFLICT (id) DO UPDATE SET
   options = EXCLUDED.options,
+  run_id = EXCLUDED.run_id,
   started_at = now(),
   heartbeat_at = now()
 `
@@ -186,9 +217,15 @@ type UpsertDrainOperationParams struct {
 	TargetType string
 	TargetID   string
 	Options    []byte
+	RunID      string
 }
 
 func (q *Queries) UpsertDrainOperation(ctx context.Context, arg UpsertDrainOperationParams) error {
-	_, err := q.db.Exec(ctx, upsertDrainOperation, arg.TargetType, arg.TargetID, arg.Options)
+	_, err := q.db.Exec(ctx, upsertDrainOperation,
+		arg.TargetType,
+		arg.TargetID,
+		arg.Options,
+		arg.RunID,
+	)
 	return err
 }

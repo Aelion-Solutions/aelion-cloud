@@ -166,7 +166,7 @@ func (s *Service) SaveDeployedVersions(ctx context.Context) {
 	}
 	done := map[string]bool{}
 	defer func() {
-		for templateID := range done {
+		for _, templateID := range templates.IDsWithSavedRevisions() {
 			s.templates.PruneRevisions(ctx, templateID)
 		}
 	}()

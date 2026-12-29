@@ -1216,6 +1216,8 @@ model NodeDrainStatus {
   isDraining: boolean;
   phase: string;
   remainingServers: int32;
+  /** Stopped standalone servers that stay on the node. */
+  stoppedServers?: int32;
   remainingPlayers: int32;
   blockingStandalone: BlockingStandaloneServer[];
   drainStartedAt?: unknown;

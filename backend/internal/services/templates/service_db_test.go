@@ -552,6 +552,8 @@ func (f *fakeGroupRollout) ResumePendingRollout(_ context.Context, groupID strin
 	}
 }
 
+func (*fakeGroupRollout) AbandonFullRollout(context.Context, string) {}
+
 func (f *fakeGroupRollout) ExecuteFullRollout(_ context.Context, groupID string) (map[string]any, *common.ServiceError) {
 	if f.onExec != nil {
 		f.onExec(groupID)

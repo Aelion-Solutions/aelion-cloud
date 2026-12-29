@@ -97,7 +97,7 @@ func (s *Service) Cordon(ctx context.Context, id, reason string) (*DrainResult, 
 		return nil, svcErr
 	}
 	s.cancelActiveDrain(id)
-	s.saveDrainOperation(ctx, id, nodeDrainOperation{Cordon: true})
+	_ = s.saveDrainOperation(ctx, id, nodeDrainOperation{Cordon: true})
 	return res, nil
 }
 
@@ -125,8 +125,8 @@ func (s *Service) Drain(ctx context.Context, id string, opts DrainOptions, evac 
 		GraceTimeoutSeconds: opts.GraceTimeoutSeconds,
 		Replacements:        s.replaceActiveDrain(id),
 	}
-	s.saveDrainOperation(ctx, id, op)
-	run := s.newNodeDrainRun(id, op, opts.Sync, evac)
+	runID := s.saveDrainOperation(ctx, id, op)
+	run := s.newNodeDrainRun(id, runID, op, opts.Sync, evac)
 	if opts.Sync {
 		run.execute()
 	} else {

@@ -52,12 +52,25 @@ func (r *drainStubRows) RawValues() [][]byte    { return nil }
 func (r *drainStubRows) Conn() *pgx.Conn        { return nil }
 
 type drainStubDB struct {
+	drain   *db.DrainOperation
 	mu      sync.Mutex
 	nodes   map[string]db.Node
 	servers map[string]db.Server
 }
 
-func (d *drainStubDB) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+func (d *drainStubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch {
+	case strings.Contains(sql, "UpsertDrainOperation"):
+		d.drain = &db.DrainOperation{TargetType: args[0].(string), TargetID: args[1].(string), Options: args[2].([]byte), RunID: args[3].(string)}
+	case strings.Contains(sql, "DeleteDrainOperation"):
+		d.drain = nil
+	case strings.Contains(sql, "FinishDrainOperation"):
+		if d.drain != nil && d.drain.RunID == args[2].(string) {
+			d.drain = nil
+		}
+	}
 	return pgconn.NewCommandTag("OK 1"), nil
 }
 
@@ -116,6 +129,8 @@ func (d *drainStubDB) QueryRow(_ context.Context, sql string, args ...any) pgx.R
 		n.DrainReason = args[4].(*string)
 		d.nodes[id] = n
 		return scanVal(n)
+	case strings.Contains(sql, "GetDrainOperation") && d.drain != nil:
+		return scanVal(*d.drain)
 	case strings.Contains(sql, "GetServerByID"):
 		id := args[0].(string)
 		s, ok := d.servers[id]

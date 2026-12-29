@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/controls"
@@ -153,6 +154,7 @@ func (d JobDomain) RolloutGroupTemplate(ctx context.Context, args jobs.GroupTemp
 	}
 	exec, ok := d.Groups.(interface {
 		ExecuteFullRollout(context.Context, string) (map[string]any, *common.ServiceError)
+		AbandonFullRollout(context.Context, string)
 	})
 	if !ok {
 		return fmt.Errorf("group template rollout: ExecuteFullRollout not available")
@@ -162,6 +164,9 @@ func (d JobDomain) RolloutGroupTemplate(ctx context.Context, args jobs.GroupTemp
 	}
 	result, svcErr := exec.ExecuteFullRollout(ctx, args.GroupID)
 	if svcErr != nil {
+		if args.LastAttempt || errors.Is(context.Cause(ctx), rivertype.ErrJobCancelledRemotely) {
+			exec.AbandonFullRollout(ctx, args.GroupID)
+		}
 		return errors.New(svcErr.Message)
 	}
 	if args.TrackingID != "" {

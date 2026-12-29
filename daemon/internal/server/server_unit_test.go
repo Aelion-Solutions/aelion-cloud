@@ -3,10 +3,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -836,4 +838,48 @@ func TestSetEventHandlers_ConcurrentWithEmit(t *testing.T) {
 	}()
 
 	wg.Wait()
+}
+
+func TestCollectStats_ServerThatAnswersPingsIsReady(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			// One status response: packet length, packet ID 0, string length, JSON.
+			body := `{"players":{"online":2,"max":20}}`
+			_, _ = conn.Read(make([]byte, 512))
+			_, _ = conn.Write(append([]byte{byte(len(body) + 2), 0, byte(len(body))}, body...))
+			_, _ = conn.Read(make([]byte, 512))
+			_ = conn.Close()
+		}
+	}()
+	_, portStr, _ := net.SplitHostPort(ln.Addr().String())
+	port, _ := strconv.Atoi(portStr)
+
+	starting := cloudv2.ServerStatus_SERVER_STATUS_STARTING
+	member := func(id string, port int, age time.Duration) *runningServer {
+		return &runningServer{info: Info{ID: id, Port: port}, status: starting, startedAt: time.Now().Add(-age)}
+	}
+	mgr := &Manager{servers: map[string]*runningServer{
+		"custom": member("custom", port, time.Minute),
+		"fresh":  member("fresh", port, time.Second),
+		"hung":   member("hung", 1, time.Minute),
+	}}
+	mgr.collectStats()
+
+	if s := mgr.servers["custom"]; s.status != cloudv2.ServerStatus_SERVER_STATUS_RUNNING || s.players == nil || s.players.Online != 2 {
+		t.Errorf("custom = %v with players %+v, want RUNNING with 2 players", s.status, s.players)
+	}
+	for _, id := range []string{"fresh", "hung"} {
+		if got := mgr.servers[id].status; got != starting {
+			t.Errorf("%s = %v, want STARTING", id, got)
+		}
+	}
 }

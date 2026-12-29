@@ -484,7 +484,7 @@ func TestWorkersExecution(t *testing.T) {
 	es := &fakeEmailSender{}
 	_ = (&TemplateSyncWorker{Domain: td}).Work(ctx, &river.Job[TemplateSyncArgs]{})
 	_ = (&TemplateDeployWorker{Domain: td}).Work(ctx, &river.Job[TemplateDeployArgs]{})
-	_ = (&GroupTemplateRolloutWorker{Domain: td}).Work(ctx, &river.Job[GroupTemplateRolloutArgs]{})
+	_ = (&GroupTemplateRolloutWorker{Domain: td}).Work(ctx, &river.Job[GroupTemplateRolloutArgs]{JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 3}})
 	_ = (&PluginPrefetchWorker{Domain: pd}).Work(ctx, &river.Job[PluginPrefetchArgs]{})
 	_ = (&EmailRetryWorker{Sender: es}).Work(ctx, &river.Job[EmailRetryArgs]{})
 	if len(td.called) != 3 || !pd.called || !es.called {

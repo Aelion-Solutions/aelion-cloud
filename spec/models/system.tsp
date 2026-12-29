@@ -86,6 +86,12 @@ model DrainOperations {
   @Aelion.default("'{}'")
   options: string;
 
+  /** Changes when an operation is started again, so that an older run notices it. */
+  @Aelion.pgType("text")
+  @Aelion.notNull
+  @Aelion.default("''")
+  run_id: string;
+
   @Aelion.pgType("timestamptz")
   @Aelion.notNull
   @Aelion.default("now()")

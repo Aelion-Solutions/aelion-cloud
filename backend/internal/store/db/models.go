@@ -994,6 +994,7 @@ type DrainOperation struct {
 	TargetType  string
 	TargetID    string
 	Options     []byte
+	RunID       string
 	StartedAt   time.Time
 	HeartbeatAt time.Time
 }

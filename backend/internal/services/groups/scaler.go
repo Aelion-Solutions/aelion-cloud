@@ -27,11 +27,12 @@ const (
 	terminalStatusTriggerDebounce = time.Second
 	maxConsecutiveCreateFailures  = 3
 	scalerTriggerTimeout          = 60 * time.Second
+	discardServerTimeout          = 30 * time.Second
 	scalerNodeConnectTimeout      = 2 * time.Minute
 	stuckStoppingThreshold        = 2 * time.Minute
 	stuckStartingThreshold        = 5 * time.Minute
 	// A server whose process exists may just be slow, so it gets more time.
-	stuckStartingWithProcessThreshold = 10 * time.Minute
+	stuckStartingWithProcessThreshold = 15 * time.Minute
 	stuckProvisioningThreshold        = 5 * time.Minute
 	stuckRestartingThreshold          = 5 * time.Minute
 	transitionalPruneThreshold        = 256
@@ -890,7 +891,7 @@ func (a *AutoScaler) recoverSingleTransitionalMember(
 		return "", false
 	}
 	if isLiveRunningStartup(srv, runtimeMap) {
-		if srv.CurrentPlayers > 0 {
+		if srv.CurrentPlayers > 0 || !runtimeMap.IsReportedStarting(srv.ID, srv.NodeID) {
 			a.clearTransitionalState(srv.ID)
 			return "", false
 		}

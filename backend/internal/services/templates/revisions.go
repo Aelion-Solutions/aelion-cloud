@@ -209,6 +209,19 @@ func writeSavedRevision(templateID, archiveDir string, row db.Template) error {
 	return err
 }
 
+// IDsWithSavedRevisions lists the templates that have saved revisions on disk.
+func IDsWithSavedRevisions() []string {
+	dirs, err := filepath.Glob(filepath.Join(StorageDir, "*", ".archives", revisionsDirName))
+	if err != nil {
+		return nil
+	}
+	ids := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		ids = append(ids, filepath.Base(filepath.Dir(filepath.Dir(dir))))
+	}
+	return ids
+}
+
 // PruneRevisions drops the saved revisions of a template that no group runs or
 // rolls out anymore. The current revision always stays.
 func (s *Service) PruneRevisions(ctx context.Context, templateID string) {

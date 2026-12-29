@@ -2,6 +2,7 @@ package groups
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -69,6 +70,8 @@ func (s *Service) isRolloutStillActive(ctx context.Context, groupID string, roll
 	return err == nil && isSameRollout(ParseTemplateDeploy(row.TemplateDeploy).Rollout, rollout)
 }
 
+var errRolloutNotActive = errors.New("the rollout is no longer active")
+
 func (s *Service) updateActiveRolloutState(ctx context.Context, groupID string, rollout GroupTemplateRolloutActive) error {
 	var updateErr error
 	s.withGroupScalingLock(groupID, func() {
@@ -79,6 +82,7 @@ func (s *Service) updateActiveRolloutState(ctx context.Context, groupID string, 
 		}
 		deploy := ParseTemplateDeploy(row.TemplateDeploy)
 		if !isSameRollout(deploy.Rollout, &rollout) {
+			updateErr = errRolloutNotActive
 			return
 		}
 		cp := rollout
@@ -371,7 +375,6 @@ func (a *AutoScaler) checkGradualRolloutSurge(
 		a.mu.Lock()
 		delete(a.consecutiveCreateFailures, group.ID)
 		a.mu.Unlock()
-		rollout.ConsecutiveSurgeFailures = 0
 		a.startDrainingStaleRolloutServer(ctx, group, scaling, rollout, stale[0], fresh, runtimeMap)
 		return
 	}
@@ -429,13 +432,12 @@ func (a *AutoScaler) surgeGradualRolloutReplacement(
 		return
 	}
 
-	if !a.svc.isRolloutStillActive(ctx, group.ID, &rollout) {
-		// Cancelled while the server was being created.
-		_ = a.svc.servers.Delete(ctx, created.ID, true)
+	rollout.SurgeServerID = created.ID
+	if err := a.svc.updateActiveRolloutState(ctx, group.ID, rollout); err != nil {
+		// Cancelled while the server was being created, so nobody else knows about it.
+		a.svc.discardServer(ctx, created.ID)
 		return
 	}
-	rollout.SurgeServerID = created.ID
-	_ = a.svc.updateActiveRolloutState(ctx, group.ID, rollout)
 	a.persistScaleEvent(ctx, group.ID, scaling, GroupScaleEvent{
 		At:      a.now().UTC().Format(time.RFC3339),
 		Action:  "scale_up",
@@ -455,7 +457,9 @@ func (a *AutoScaler) startDrainingStaleRolloutServer(
 	rollout.SurgeServerID = ""
 	rollout.DrainingServerID = staleSrv.ID
 	rollout.DrainingStartedAt = a.now().UTC().Format(time.RFC3339)
-	_ = a.svc.updateActiveRolloutState(ctx, group.ID, rollout)
+	if err := a.svc.updateActiveRolloutState(ctx, group.ID, rollout); err != nil {
+		return
+	}
 	a.svc.notifyServerDraining(ctx, staleSrv.ID, staleSrv.Name, group.ID, group.OwnerID)
 	a.advanceGradualRolloutDrain(ctx, group, scaling, rollout, staleSrv, fresh, runtimeMap)
 }
@@ -505,6 +509,11 @@ func (a *AutoScaler) advanceGradualRolloutDrain(
 	stopTimedOut := timedOut && a.now().Sub(drainStartedAt) >= timeout+rolloutStopGrace
 	if hasStartedMember([]db.ListGroupServersForScalerRow{staleSrv}, runtimeMap) && !hasStartedMember(fresh, runtimeMap) {
 		// The replacement died while this server was emptied, so keep this one.
+		for i := range fresh {
+			if fresh[i].CurrentPlayers == 0 && (fresh[i].Status == db.ServerStatusCRASHED || fresh[i].Status == db.ServerStatusERROR) {
+				_ = a.svc.servers.Delete(ctx, fresh[i].ID, true)
+			}
+		}
 		rollout.DrainingServerID = ""
 		rollout.DrainingStartedAt = ""
 		rollout.ConsecutiveSurgeFailures++
@@ -542,6 +551,8 @@ func (a *AutoScaler) advanceGradualRolloutDrain(
 
 	rollout.DrainingServerID = ""
 	rollout.DrainingStartedAt = ""
+	// Only a finished replacement proves that the new version works.
+	rollout.ConsecutiveSurgeFailures = 0
 	_ = a.svc.updateActiveRolloutState(ctx, group.ID, rollout)
 	a.persistScaleEvent(ctx, group.ID, scaling, GroupScaleEvent{
 		At:      a.now().UTC().Format(time.RFC3339),

@@ -608,11 +608,16 @@ func TestExecuteFullRolloutResolvesNodeIDsAndNeverWedgesOnError(t *testing.T) {
 	srvSvc := servers.NewService(st, mgr, nil, nil, nil, events.NopPublisher{})
 	svc := NewService(q, mgr, srvSvc, nil, nil, nil, nil, nil, events.NopPublisher{}, nil)
 
-	// Force Delete error mid-loop -> ExecuteFullRollout MUST clear Rollout & not stay wedged in SCALING!
+	// A failed attempt keeps the rollout, because the job runs again.
 	_, svcErr := svc.ExecuteFullRollout(context.Background(), "g1")
 	if svcErr == nil {
 		t.Fatal("expected error from failing server delete")
 	}
+	if d := ParseTemplateDeploy(stub.groups["g1"].TemplateDeploy); d.Rollout == nil || d.Rollout.ServersBefore == nil || *d.Rollout.ServersBefore != 1 {
+		t.Fatalf("expected the rollout to wait for the next attempt, got %+v", d.Rollout)
+	}
+	// After the last attempt nothing may stay wedged in SCALING.
+	svc.AbandonFullRollout(context.Background(), "g1")
 	if d := ParseTemplateDeploy(stub.groups["g1"].TemplateDeploy); d.Rollout != nil {
 		t.Fatalf("expected Rollout cleared on mid-loop failure, got %+v", d.Rollout)
 	}

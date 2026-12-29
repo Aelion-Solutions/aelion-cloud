@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
@@ -26,7 +27,7 @@ const (
 	nodeDrainStopTimeout       = 2 * time.Minute
 
 	// The scaler gives a slow start the same time before it replaces the server.
-	nodeDrainReplacementTimeout = 10 * time.Minute
+	nodeDrainReplacementTimeout = 15 * time.Minute
 	// A synchronous drain keeps a request open.
 	nodeDrainSyncReplacementTimeout = 2 * time.Minute
 )
@@ -64,6 +65,8 @@ type nodeDrainRun struct {
 	surgeMu sync.Mutex
 
 	mu       sync.Mutex
+	runID    string          // the stored drain belongs to this run while both IDs match
+	removing map[string]bool // servers whose removal has begun, so their replacements stay
 	op       nodeDrainOperation
 	running  bool
 	blocked  map[string]drainProblem // server ID -> why it cannot be moved right now
@@ -71,7 +74,7 @@ type nodeDrainRun struct {
 	disposed bool
 }
 
-func (s *Service) newNodeDrainRun(nodeID string, op nodeDrainOperation, sync bool, evac DrainEvacuator) *nodeDrainRun {
+func (s *Service) newNodeDrainRun(nodeID, runID string, op nodeDrainOperation, sync bool, evac DrainEvacuator) *nodeDrainRun {
 	ctx, cancel := context.WithCancel(context.Background())
 	if op.Replacements == nil {
 		op.Replacements = map[string]string{}
@@ -79,7 +82,8 @@ func (s *Service) newNodeDrainRun(nodeID string, op nodeDrainOperation, sync boo
 	run := &nodeDrainRun{
 		svc: s, nodeID: nodeID, evac: evac, sync: sync, ctx: ctx, cancel: cancel,
 		slots: make(chan struct{}, nodeDrainParallelServers),
-		op:    op, running: true, blocked: map[string]drainProblem{},
+		runID: runID, removing: map[string]bool{},
+		op: op, running: true, blocked: map[string]drainProblem{},
 	}
 	s.drainMu.Lock()
 	if s.drains == nil {
@@ -166,7 +170,7 @@ func (s *Service) ResumeDrains(ctx context.Context) {
 	if len(connected) == 0 {
 		return
 	}
-	rows, err := s.q.ClaimAbandonedNodeDrains(ctx, connected)
+	rows, err := s.q.ClaimAbandonedNodeDrains(ctx, db.ClaimAbandonedNodeDrainsParams{NodeIds: connected, RunID: store.NewID()})
 	if err != nil {
 		s.log.Warn("Failed to look for interrupted node drains", "source", "nodes", "error", err)
 		return
@@ -176,6 +180,7 @@ func (s *Service) ResumeDrains(ctx context.Context) {
 		run := s.drains[row.TargetID]
 		s.drainMu.Unlock()
 		if run != nil && run.isRunning() {
+			run.setRunID(row.RunID)
 			continue
 		}
 		var op nodeDrainOperation
@@ -184,7 +189,7 @@ func (s *Service) ResumeDrains(ctx context.Context) {
 			continue
 		}
 		s.log.Info("Continuing interrupted node drain", "source", "nodes", "nodeId", row.TargetID)
-		go s.newNodeDrainRun(row.TargetID, op, false, evac).execute()
+		go s.newNodeDrainRun(row.TargetID, row.RunID, op, false, evac).execute()
 	}
 }
 
@@ -203,17 +208,20 @@ func (s *Service) loadDrainOperation(ctx context.Context, nodeID string) (nodeDr
 	return op, true
 }
 
-func (s *Service) saveDrainOperation(ctx context.Context, nodeID string, op nodeDrainOperation) {
+// saveDrainOperation stores a new drain and returns the ID of its run.
+func (s *Service) saveDrainOperation(ctx context.Context, nodeID string, op nodeDrainOperation) string {
+	runID := store.NewID()
 	raw, err := json.Marshal(op)
 	if err == nil {
 		err = s.q.UpsertDrainOperation(ctx, db.UpsertDrainOperationParams{
-			TargetType: nodeDrainOperationTarget, TargetID: nodeID, Options: raw,
+			TargetType: nodeDrainOperationTarget, TargetID: nodeID, Options: raw, RunID: runID,
 		})
 	}
 	if err != nil {
 		s.log.Warn("Failed to store node drain; it will not continue after a panel restart",
 			"source", "nodes", "nodeId", sanitizeDrainLog(nodeID), "error", err)
 	}
+	return runID
 }
 
 func (s *Service) deleteDrainOperation(nodeID string) {
@@ -224,6 +232,18 @@ func (s *Service) deleteDrainOperation(nodeID string) {
 	}); err != nil {
 		s.log.Warn("Failed to remove stored node drain", "source", "nodes", "nodeId", sanitizeDrainLog(nodeID), "error", err)
 	}
+}
+
+func (r *nodeDrainRun) currentRunID() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.runID
+}
+
+func (r *nodeDrainRun) setRunID(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.runID = id
 }
 
 func (r *nodeDrainRun) isRunning() bool {
@@ -295,7 +315,11 @@ func (r *nodeDrainRun) dispose() map[string]string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.disposed = true
-	return maps.Clone(r.op.Replacements)
+	replacements := maps.Clone(r.op.Replacements)
+	for original := range r.removing {
+		delete(replacements, original)
+	}
+	return replacements
 }
 
 func (r *nodeDrainRun) storeLocked() {
@@ -306,7 +330,7 @@ func (r *nodeDrainRun) storeLocked() {
 	ctx, cancel := context.WithTimeout(context.Background(), nodeDrainStoreTimeout)
 	defer cancel()
 	if err := r.svc.q.UpdateDrainOperationOptions(ctx, db.UpdateDrainOperationOptionsParams{
-		TargetType: nodeDrainOperationTarget, TargetID: r.nodeID, Options: raw,
+		TargetType: nodeDrainOperationTarget, TargetID: r.nodeID, Options: raw, RunID: r.runID,
 	}); err != nil {
 		r.svc.log.Warn("Failed to store node drain progress", "source", "nodes", "nodeId", sanitizeDrainLog(r.nodeID), "error", err)
 	}
@@ -373,13 +397,19 @@ func (r *nodeDrainRun) finish() {
 	r.mu.Unlock()
 	r.cancel()
 	if !disposed && !r.gaveUp {
-		r.svc.deleteDrainOperation(r.nodeID)
+		ctx, cancel := context.WithTimeout(context.Background(), nodeDrainStoreTimeout)
+		if err := r.svc.q.FinishDrainOperation(ctx, db.FinishDrainOperationParams{
+			TargetType: nodeDrainOperationTarget, TargetID: r.nodeID, RunID: r.currentRunID(),
+		}); err != nil {
+			r.svc.log.Warn("Failed to remove stored node drain", "source", "nodes", "nodeId", sanitizeDrainLog(r.nodeID), "error", err)
+		}
+		cancel()
 	}
 	r.svc.events.OnNodeUpdated(context.Background(), r.nodeID)
 }
 
 // keepAlive marks the stored drain as still being worked on. It ends the drain
-// when another panel has cancelled it.
+// when another panel has cancelled or replaced it.
 func (r *nodeDrainRun) keepAlive() {
 	ticker := time.NewTicker(nodeDrainHeartbeatInterval)
 	defer ticker.Stop()
@@ -390,17 +420,30 @@ func (r *nodeDrainRun) keepAlive() {
 		case <-ticker.C:
 			ctx, cancel := context.WithTimeout(r.ctx, nodeDrainStoreTimeout)
 			rows, err := r.svc.q.TouchDrainOperation(ctx, db.TouchDrainOperationParams{
-				TargetType: nodeDrainOperationTarget, TargetID: r.nodeID,
+				TargetType: nodeDrainOperationTarget, TargetID: r.nodeID, RunID: r.currentRunID(),
 			})
 			cancel()
-			if err == nil && rows == 0 && r.ctx.Err() == nil {
-				if node, err := r.svc.q.GetNodeByID(r.ctx, r.nodeID); err == nil && !node.IsDraining {
-					r.cancel()
-					return
-				}
+			if err == nil && rows == 0 && r.ctx.Err() == nil && r.isSuperseded() {
+				r.dispose()
+				r.cancel()
+				return
 			}
 		}
 	}
+}
+
+// isSuperseded tells apart a drain that was cancelled or replaced from one that could
+// not be stored.
+func (r *nodeDrainRun) isSuperseded() bool {
+	row, err := r.svc.q.GetDrainOperation(r.ctx, db.GetDrainOperationParams{TargetType: nodeDrainOperationTarget, TargetID: r.nodeID})
+	if err == nil {
+		return row.RunID != r.currentRunID()
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return false
+	}
+	node, err := r.svc.q.GetNodeByID(r.ctx, r.nodeID)
+	return err == nil && !node.IsDraining
 }
 
 func (r *nodeDrainRun) sleep(d time.Duration) bool {
@@ -506,20 +549,58 @@ func (r *nodeDrainRun) moveGroupServerOnce(serverID string) error {
 	// Only a server that is up has something to hand over.
 	if replacementID != "" && (srv.Status == db.ServerStatusRUNNING || srv.CurrentPlayers > 0) {
 		if err := r.waitForReplacement(serverID, replacementID); err != nil {
-			r.setReplacement(serverID, "")
+			if r.ctx.Err() == nil {
+				r.dropReplacement(serverID, replacementID)
+			}
 			return err
 		}
 	}
 	r.evacuatePlayers(srv)
-	if r.ctx.Err() != nil {
+	if !r.beginRemoval(serverID) {
 		return nil
 	}
-	if err := r.evac.DeleteEvacuatedGroupServer(r.ctx, srv); err != nil {
-		if _, getErr := r.svc.q.GetServerByID(r.ctx, serverID); !errors.Is(getErr, pgx.ErrNoRows) {
+	defer r.endRemoval(serverID)
+	// A removal that has begun is finished even when the drain is cancelled.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), nodeDrainStopTimeout)
+	defer cancel()
+	if err := r.evac.DeleteEvacuatedGroupServer(ctx, srv); err != nil {
+		if _, getErr := r.svc.q.GetServerByID(ctx, serverID); !errors.Is(getErr, pgx.ErrNoRows) {
 			return err
 		}
 	}
 	return nil
+}
+
+// dropReplacement forgets a replacement that did not start and removes it, unless
+// somebody plays on it.
+func (r *nodeDrainRun) dropReplacement(serverID, replacementID string) {
+	r.setReplacement(serverID, "")
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), nodeDrainStopTimeout)
+	defer cancel()
+	srv, err := r.svc.q.GetServerByID(ctx, replacementID)
+	if err != nil || srv.CurrentPlayers > 0 {
+		return
+	}
+	if err := r.evac.DeleteEvacuatedGroupServer(ctx, srv); err != nil {
+		r.svc.log.Warn("Failed to remove a replacement server that did not start",
+			"source", "nodes", "serverId", sanitizeDrainLog(replacementID), "error", sanitizeDrainLog(err.Error()))
+	}
+}
+
+func (r *nodeDrainRun) beginRemoval(serverID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.disposed || r.ctx.Err() != nil {
+		return false
+	}
+	r.removing[serverID] = true
+	return true
+}
+
+func (r *nodeDrainRun) endRemoval(serverID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.removing, serverID)
 }
 
 // waitForReplacement returns once the replacement has started, or once the old
