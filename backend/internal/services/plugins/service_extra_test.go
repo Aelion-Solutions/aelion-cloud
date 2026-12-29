@@ -260,7 +260,7 @@ proxies: []
 					},
 				})
 				return newHTTPResp(200, string(body), nil), nil
-			case "https://api.github.com/repos/Aelion-Solutions/aelion-cloud-plugins/releases/latest":
+			case "https://api.github.com/repos/Aelion-Solutions/aelion-aero-modules/releases/latest":
 				if signsFail {
 					return newHTTPResp(502, "upstream fail", nil), nil
 				}

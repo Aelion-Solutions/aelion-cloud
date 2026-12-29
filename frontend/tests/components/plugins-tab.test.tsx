@@ -51,7 +51,7 @@ function mockCatalog(status = makeStatus()) {
                 description: 'Sign walls',
                 role: 'recommended',
                 availability: 'available',
-                defaultGithubRepo: 'Aelion-Solutions/aelion-cloud-plugins',
+                defaultGithubRepo: 'Aelion-Solutions/aelion-aero-modules',
                 softwares: ['PAPER'],
                 artifacts: [{ kind: 'paper', prefix: 'aelion-signs-paper' }],
                 status: makeStatus({
@@ -70,7 +70,7 @@ function mockCatalog(status = makeStatus()) {
                 description: 'Parties',
                 role: 'optional',
                 availability: 'available',
-                defaultGithubRepo: 'Aelion-Solutions/aelion-cloud-plugins',
+                defaultGithubRepo: 'Aelion-Solutions/aelion-aero-modules',
                 softwares: ['VELOCITY'],
                 moduleOnly: true,
                 artifacts: [{ kind: 'velocity', prefix: 'aelion-party-' }],

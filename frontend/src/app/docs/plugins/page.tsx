@@ -112,7 +112,7 @@ export default function PluginsPage() {
                 </DocsTableCell>
                 <DocsTableCell>
                   Server and group join/status signs powered by the Aelion Aero fleet bridge (Paper and Spigot).
-                  Source: <code className="font-mono text-[var(--ae-text-primary)]">Aelion-Solutions/aelion-cloud-plugins</code>.
+                  Source: <code className="font-mono text-[var(--ae-text-primary)]">Aelion-Solutions/aelion-aero-modules</code>.
                 </DocsTableCell>
               </DocsTableRow>
               <DocsTableRow>
@@ -123,7 +123,7 @@ export default function PluginsPage() {
                 <DocsTableCell>
                   Parties for Velocity networks: players invite friends and join games together. It is loaded by
                   Aelion Aero, so it only runs on proxies that have it in their module list.
-                  Source: <code className="font-mono text-[var(--ae-text-primary)]">Aelion-Solutions/aelion-cloud-plugins</code>.
+                  Source: <code className="font-mono text-[var(--ae-text-primary)]">Aelion-Solutions/aelion-aero-modules</code>.
                 </DocsTableCell>
               </DocsTableRow>
               <DocsTableRow>
@@ -135,7 +135,7 @@ export default function PluginsPage() {
                   Server list text, tab list and network maintenance with an allow list, for Velocity and
                   BungeeCord. It is loaded by Aelion Aero, so it only runs on proxies that have it in their
                   module list. Source:{' '}
-                  <code className="font-mono text-[var(--ae-text-primary)]">Aelion-Solutions/aelion-cloud-plugins</code>.
+                  <code className="font-mono text-[var(--ae-text-primary)]">Aelion-Solutions/aelion-aero-modules</code>.
                 </DocsTableCell>
               </DocsTableRow>
               <DocsTableRow>
