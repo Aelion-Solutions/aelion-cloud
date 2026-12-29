@@ -86,6 +86,36 @@ func ensureServerAccess(w http.ResponseWriter, r *http.Request, access *serverss
 	return true
 }
 
+// visibleServers returns a check for whether the caller may view a server.
+// Node endpoints use it so nodes.read does not reveal servers of other users.
+func (d *Deps) visibleServers(w http.ResponseWriter, r *http.Request) (canSee func(serverID string) bool, ok bool) {
+	p := principal(r)
+	if p == nil {
+		respond.Unauthorized(w, "")
+		return nil, false
+	}
+	if d.ServersAccess == nil {
+		respond.Error(w, http.StatusInternalServerError, "FETCH_ERROR", "Failed to check server access")
+		return nil, false
+	}
+	all, ids, err := d.ServersAccess.AccessibleServerIDs(r.Context(), p.UserID, serverssvc.AccessViewer)
+	if err != nil {
+		respond.Error(w, http.StatusInternalServerError, "FETCH_ERROR", "Failed to check server access")
+		return nil, false
+	}
+	allowed := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		allowed[id] = struct{}{}
+	}
+	return func(serverID string) bool {
+		if all {
+			return true
+		}
+		_, found := allowed[serverID]
+		return found
+	}, true
+}
+
 // ensureGroupAccess mirrors ensureServerAccess for server groups.
 func ensureGroupAccess(w http.ResponseWriter, r *http.Request, access *serverssvc.AccessService, groupID string, level types.ServerAccessLevel) bool {
 	p := principal(r)

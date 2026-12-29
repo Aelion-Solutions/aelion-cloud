@@ -58,6 +58,18 @@ type DrainStatus struct {
 	Error              string                     `json:"error,omitempty"`
 }
 
+// KeepBlocking drops the blocking servers that canSee rejects. The totals still
+// count them, so a blocked drain stays explainable.
+func (st *DrainStatus) KeepBlocking(canSee func(serverID string) bool) {
+	kept := make([]BlockingStandaloneServer, 0, len(st.BlockingStandalone))
+	for _, srv := range st.BlockingStandalone {
+		if canSee(srv.ID) {
+			kept = append(kept, srv)
+		}
+	}
+	st.BlockingStandalone = kept
+}
+
 // DrainEvacuator abstracts cross-domain evacuation operations (Aero fleet
 // notifications, group replacement surge, player evacuation, ephemeral delete,
 // and optional standalone graceful stop) without introducing package import cycles.
