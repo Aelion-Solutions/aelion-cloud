@@ -73,10 +73,10 @@ func filterGroupManagedMembers(rows []db.ListGroupServersForScalerRow) []db.List
 
 // ReclaimStaleGroupMembers deletes empty live-stopped GROUP-managed members.
 func (s *Service) ReclaimStaleGroupMembers(ctx context.Context, groupID string) (cleaned, failed int) {
-	return s.reclaimStaleGroupMembers(ctx, groupID, "")
+	return s.reclaimStaleGroupMembers(ctx, groupID, nil)
 }
 
-func (s *Service) reclaimStaleGroupMembers(ctx context.Context, groupID, keepServerID string) (cleaned, failed int) {
+func (s *Service) reclaimStaleGroupMembers(ctx context.Context, groupID string, keep func(db.ListGroupServersForScalerRow) bool) (cleaned, failed int) {
 	includeStandalone := false
 	rows, err := s.q.ListGroupServersForScaler(ctx, db.ListGroupServersForScalerParams{
 		GroupID:           &groupID,
@@ -90,7 +90,7 @@ func (s *Service) reclaimStaleGroupMembers(ctx context.Context, groupID, keepSer
 	runtimeMap := servers.BuildRuntimeMap(s.nodes)
 	members := make([]db.ListGroupServersForScalerRow, 0, len(rows))
 	for _, srv := range filterGroupManagedMembers(rows) {
-		if keepServerID == "" || srv.ID != keepServerID {
+		if keep == nil || !keep(srv) {
 			members = append(members, srv)
 		}
 	}

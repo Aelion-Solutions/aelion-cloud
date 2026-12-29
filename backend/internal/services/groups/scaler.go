@@ -603,19 +603,26 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 
 	scaling := parseScalingJSON(group.Scaling)
 	deploy := ParseTemplateDeploy(group.TemplateDeploy)
-	surgeServerID := ""
-	if deploy.Rollout != nil {
-		// The rollout itself judges its new server, otherwise a crash goes unnoticed.
-		surgeServerID = deploy.Rollout.SurgeServerID
+	var keep func(db.ListGroupServersForScalerRow) bool
+	if deploy.Rollout != nil && deploy.Rollout.Mode == "gradual" && !scaling.HealCircuitOpen && !HasActiveCapacityDrain(group.Scaling) {
+		// The rollout itself judges its new servers, otherwise a crash goes unnoticed.
+		rollout := *deploy.Rollout
+		keep = func(srv db.ListGroupServersForScalerRow) bool {
+			return srv.ID == rollout.SurgeServerID || isCrashedReplacement(srv, rollout)
+		}
 	}
-	cleaned, reclaimFailed := a.svc.reclaimStaleGroupMembers(ctx, group.ID, surgeServerID)
+	cleaned, reclaimFailed := a.svc.reclaimStaleGroupMembers(ctx, group.ID, keep)
 	if cleaned > 0 || reclaimFailed > 0 {
 		a.svc.publishUpdated(ctx, group.ID)
 	}
 	a.runCapacityDegradationCheck(ctx, group, scaling, reclaimFailed)
 
 	if deploy.Rollout != nil && deploy.Rollout.Mode == "full" {
+		a.endOrphanedFullRollout(ctx, group.ID, *deploy.Rollout)
 		return
+	}
+	if deploy.Refill != nil {
+		a.refillGroup(ctx, group, scaling, *deploy.Refill)
 	}
 	gradualRollout := deploy.Rollout != nil && deploy.Rollout.Mode == "gradual"
 	capacityDrain := ParseCapacityDrainFromScaling(&scaling)

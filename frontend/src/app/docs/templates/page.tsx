@@ -381,10 +381,11 @@ export default function TemplatesDocsPage() {
               </DocsTableRow>
               <DocsTableRow>
                 <DocsTableCell className="text-[var(--ae-text-primary)]">
-                  New version does not start
+                  New version does not start or crashes
                 </DocsTableCell>
                 <DocsTableCell>
-                  Stops after three failed starts and reports why. The old servers keep running.
+                  Stops after three new servers failed to start or crashed, and reports why. The
+                  old servers keep running.
                 </DocsTableCell>
                 <DocsTableCell>
                   The group has no working server until the template is fixed.

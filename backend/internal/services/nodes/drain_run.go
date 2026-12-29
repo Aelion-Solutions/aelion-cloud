@@ -113,7 +113,7 @@ func (s *Service) cancelActiveDrain(nodeID string) {
 	var replacements map[string]string
 	if run != nil {
 		run.cancel()
-		replacements = run.dispose()
+		replacements = run.dispose(true)
 		if run.evac != nil {
 			evac = run.evac
 		}
@@ -152,7 +152,8 @@ func (s *Service) replaceActiveDrain(nodeID string) map[string]string {
 	s.drainMu.Unlock()
 	if run != nil {
 		run.cancel()
-		return run.dispose()
+		// A server that is just being removed keeps its replacement in the new run too.
+		return run.dispose(false)
 	}
 	op, _ := s.loadDrainOperation(context.Background(), nodeID)
 	return op.Replacements
@@ -310,14 +311,17 @@ func (r *nodeDrainRun) setReplacement(serverID, replacementID string) {
 	}
 }
 
-// dispose detaches the run from the stored drain and returns its replacements.
-func (r *nodeDrainRun) dispose() map[string]string {
+// dispose detaches the run from the stored drain and returns its replacements, on
+// request without those whose servers are just being removed.
+func (r *nodeDrainRun) dispose(skipRemoving bool) map[string]string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.disposed = true
 	replacements := maps.Clone(r.op.Replacements)
-	for original := range r.removing {
-		delete(replacements, original)
+	if skipRemoving {
+		for original := range r.removing {
+			delete(replacements, original)
+		}
 	}
 	return replacements
 }
@@ -424,8 +428,9 @@ func (r *nodeDrainRun) keepAlive() {
 			})
 			cancel()
 			if err == nil && rows == 0 && r.ctx.Err() == nil && r.isSuperseded() {
-				r.dispose()
+				r.dispose(true)
 				r.cancel()
+				r.svc.forgetDrain(r)
 				return
 			}
 		}
@@ -444,6 +449,16 @@ func (r *nodeDrainRun) isSuperseded() bool {
 	}
 	node, err := r.svc.q.GetNodeByID(r.ctx, r.nodeID)
 	return err == nil && !node.IsDraining
+}
+
+// forgetDrain drops a run that another panel has taken over, so that its result no
+// longer hides the stored drain.
+func (s *Service) forgetDrain(run *nodeDrainRun) {
+	s.drainMu.Lock()
+	defer s.drainMu.Unlock()
+	if s.drains[run.nodeID] == run {
+		delete(s.drains, run.nodeID)
+	}
 }
 
 func (r *nodeDrainRun) sleep(d time.Duration) bool {

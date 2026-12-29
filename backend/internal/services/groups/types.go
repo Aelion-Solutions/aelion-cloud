@@ -83,6 +83,14 @@ type GroupTemplateDeploy struct {
 	Revision       int                          `json:"revision"`
 	Rollout        *GroupTemplateRolloutActive  `json:"rollout,omitempty"`
 	PendingRollout *GroupTemplatePendingRollout `json:"pendingRollout,omitempty"`
+	Refill         *GroupRefill                 `json:"refill,omitempty"`
+}
+
+// GroupRefill is what a rollout that did not finish still owes the group. It is stored,
+// so the servers come back even when the panel stops in between.
+type GroupRefill struct {
+	Servers int `json:"servers"`
+	Created int `json:"created,omitempty"`
 }
 
 // GroupTemplateRolloutActive is the rollout sub-object inside templateDeploy.
@@ -99,6 +107,10 @@ type GroupTemplateRolloutActive struct {
 	DrainingStartedAt        string `json:"drainingStartedAt,omitempty"`
 	SurgeServerID            string `json:"surgeServerId,omitempty"`
 	ConsecutiveSurgeFailures int    `json:"consecutiveSurgeFailures,omitempty"`
+	// CrashedReplacements counts new servers that crashed after they had taken over.
+	CrashedReplacements int `json:"crashedReplacements,omitempty"`
+	// MissingServers is how many of those have not been made up for yet.
+	MissingServers int `json:"missingServers,omitempty"`
 	// ServersBefore is how many servers the group had when a full rollout began.
 	ServersBefore *int `json:"serversBefore,omitempty"`
 }

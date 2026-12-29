@@ -70,6 +70,8 @@ func (s *Service) isRolloutStillActive(ctx context.Context, groupID string, roll
 	return err == nil && isSameRollout(ParseTemplateDeploy(row.TemplateDeploy).Rollout, rollout)
 }
 
+var errNoNodeForRefill = errors.New("no node has room")
+
 var errRolloutNotActive = errors.New("the rollout is no longer active")
 
 func (s *Service) updateActiveRolloutState(ctx context.Context, groupID string, rollout GroupTemplateRolloutActive) error {
@@ -200,6 +202,10 @@ func (a *AutoScaler) handleGradualRollout(
 		return
 	}
 
+	if a.replaceCrashedReplacements(ctx, group, scaling, &rollout, stale, fresh) {
+		return
+	}
+
 	if rollout.DrainingServerID != "" {
 		if draining := findScalerServerByID(stale, rollout.DrainingServerID); draining != nil {
 			a.advanceGradualRolloutDrain(ctx, group, scaling, rollout, *draining, fresh, runtimeMap)
@@ -216,6 +222,74 @@ func (a *AutoScaler) handleGradualRollout(
 	}
 
 	a.surgeGradualRolloutReplacement(ctx, group, scaling, rollout, len(stale))
+}
+
+// isCrashedReplacement reports whether a server on the new version crashed after it had
+// taken over for an old one.
+func isCrashedReplacement(srv db.ListGroupServersForScalerRow, rollout GroupTemplateRolloutActive) bool {
+	if srv.ID == rollout.SurgeServerID || srv.CurrentPlayers > 0 ||
+		(srv.Status != db.ServerStatusCRASHED && srv.Status != db.ServerStatusERROR) {
+		return false
+	}
+	target := GroupTemplateRolloutTarget{TemplateID: rollout.TargetTemplateID, Revision: rollout.TargetRevision}
+	_, fresh := partitionRolloutServers([]db.ListGroupServersForScalerRow{srv}, target)
+	return len(fresh) == 1
+}
+
+func hasRestartingMember(fresh []db.ListGroupServersForScalerRow, exceptID string) bool {
+	for _, srv := range fresh {
+		if srv.ID != exceptID && (srv.Status == db.ServerStatusRESTARTING || srv.Status == db.ServerStatusSTARTING) {
+			return true
+		}
+	}
+	return false
+}
+
+// replaceCrashedReplacements removes new servers that crashed after they had started
+// and counts them as failures, so that a version that dies after some minutes does not
+// take over the whole group. It reports whether the rollout has to wait for the next pass.
+func (a *AutoScaler) replaceCrashedReplacements(
+	ctx context.Context,
+	group db.ListServerGroupsForScalerRow,
+	scaling ScalingConfig,
+	rollout *GroupTemplateRolloutActive,
+	stale, fresh []db.ListGroupServersForScalerRow,
+) bool {
+	crashed, lastName := 0, ""
+	for _, srv := range fresh {
+		if !isCrashedReplacement(srv, *rollout) {
+			continue
+		}
+		if err := a.svc.servers.Delete(ctx, srv.ID, true); err != nil {
+			a.svc.log.Warn("Failed to remove a crashed replacement server",
+				"source", "groups", "groupId", group.ID, "serverId", srv.ID, "error", err)
+			continue
+		}
+		crashed++
+		lastName = srv.Name
+	}
+	if crashed == 0 {
+		return false
+	}
+	rollout.CrashedReplacements += crashed
+	rollout.ConsecutiveSurgeFailures += crashed
+	rollout.MissingServers += crashed
+	if draining := findScalerServerByID(stale, rollout.DrainingServerID); draining != nil && draining.Status == db.ServerStatusRUNNING {
+		// The old server stays, so it makes up for one of the crashed servers.
+		rollout.DrainingServerID = ""
+		rollout.DrainingStartedAt = ""
+		rollout.MissingServers--
+		a.svc.notifyServerStatus(ctx, draining.ID, draining.Name, group.ID, "running", group.OwnerID)
+	}
+	_ = a.svc.updateActiveRolloutState(ctx, group.ID, *rollout)
+	if rollout.ConsecutiveSurgeFailures >= maxConsecutiveCreateFailures {
+		a.haltGradualRollout(ctx, group, scaling, *rollout, len(stale), "crashed after starting")
+		return true
+	}
+	a.recordCapacityError(ctx, group.ID, scaling,
+		fmt.Sprintf("Gradual rollout: %s crashed on the new version after starting (%d/%d failures)",
+			lastName, rollout.ConsecutiveSurgeFailures, maxConsecutiveCreateFailures), len(fresh)-crashed, len(stale)+len(fresh)-crashed)
+	return true
 }
 
 func (a *AutoScaler) completeGradualRollout(
@@ -312,7 +386,7 @@ func (a *AutoScaler) haltGradualRollout(
 	failureDetail string,
 ) {
 	a.tripHealCircuit(ctx, group.ID, scaling, serverCount, fmt.Sprintf(
-		"Rollout stopped: the new version failed to start %d times (last one %s). The servers on the old version keep running. Cancel the rollout, fix the template and start again",
+		"Rollout stopped: the new version failed %d times (last one %s). The servers on the old version keep running. Cancel the rollout, fix the template and start again",
 		rollout.ConsecutiveSurgeFailures, failureDetail))
 }
 
@@ -375,6 +449,17 @@ func (a *AutoScaler) checkGradualRolloutSurge(
 		a.mu.Lock()
 		delete(a.consecutiveCreateFailures, group.ID)
 		a.mu.Unlock()
+		if rollout.MissingServers > 0 {
+			// It stands in for a new server that crashed, so no old server goes for it.
+			rollout.MissingServers--
+			rollout.SurgeServerID = ""
+			_ = a.svc.updateActiveRolloutState(ctx, group.ID, rollout)
+			return
+		}
+		if hasRestartingMember(fresh, surgeSrv.ID) {
+			// Another new server has just crashed. Wait whether it comes back.
+			return
+		}
 		a.startDrainingStaleRolloutServer(ctx, group, scaling, rollout, stale[0], fresh, runtimeMap)
 		return
 	}
@@ -402,6 +487,7 @@ func (a *AutoScaler) surgeGradualRolloutReplacement(
 	if rollout.ConsecutiveSurgeFailures >= maxConsecutiveCreateFailures {
 		// The rollout was halted and a person reset the group, so it gets new attempts.
 		rollout.ConsecutiveSurgeFailures = 0
+		rollout.CrashedReplacements = 0
 	}
 
 	target := GroupTemplateRolloutTarget{TemplateID: rollout.TargetTemplateID, Revision: rollout.TargetRevision}
@@ -551,8 +637,8 @@ func (a *AutoScaler) advanceGradualRolloutDrain(
 
 	rollout.DrainingServerID = ""
 	rollout.DrainingStartedAt = ""
-	// Only a finished replacement proves that the new version works.
-	rollout.ConsecutiveSurgeFailures = 0
+	// A finished replacement proves that the new version starts, but not that it keeps running.
+	rollout.ConsecutiveSurgeFailures = rollout.CrashedReplacements
 	_ = a.svc.updateActiveRolloutState(ctx, group.ID, rollout)
 	a.persistScaleEvent(ctx, group.ID, scaling, GroupScaleEvent{
 		At:      a.now().UTC().Format(time.RFC3339),

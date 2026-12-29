@@ -215,3 +215,17 @@ func TestStaleDrainRunNoticesThatItWasReplaced(t *testing.T) {
 		t.Fatalf("the old run must not remove the newer entry, got %+v ok=%v", stored, ok)
 	}
 }
+
+func TestRestartedNodeDrainKeepsReplacementOfServerBeingRemoved(t *testing.T) {
+	svc, _ := newDrainFixture(t, db.ServerStatusRUNNING)
+	run := svc.newNodeDrainRun("n1", "run-1", nodeDrainOperation{Replacements: map[string]string{"a": "a-new"}}, false, nil)
+	if !run.beginRemoval("a") {
+		t.Fatal("expected the removal to begin")
+	}
+	if got := svc.replaceActiveDrain("n1"); got["a"] != "a-new" {
+		t.Fatalf("the next run would create a second replacement, got %v", got)
+	}
+	if got := run.dispose(true); len(got) != 0 {
+		t.Fatalf("a cancel must leave the replacement alone, got %v", got)
+	}
+}

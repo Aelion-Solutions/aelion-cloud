@@ -215,6 +215,11 @@ sudo /opt/aelion/bin/daemonctl upgrade --channel rc --no-restart`}
             evacuates group-managed servers onto healthy peers, dispatches the signed daemon upgrade over Connect-RPC, and automatically undrains the node once the daemon reconnects on the new version (up to 5 minutes).
             If group servers cannot be moved, for example because no other node has room, the node is not updated and they keep running.
           </p>
+          <p className="text-sm text-[var(--ae-text-secondary)]">
+            Custom server software that prints no startup message counts as started once it answers a status ping on its port, so keep{' '}
+            <code className="text-[var(--ae-text-primary)]">enable-status</code> on. Nodes on an older daemon version cannot detect this.
+            Update them without <code className="text-[var(--ae-text-primary)]">drainFirst</code> if they run such servers in groups.
+          </p>
           <DocsCode
             lang="bash"
             code={`# Inspect panel and per-node daemon versions
