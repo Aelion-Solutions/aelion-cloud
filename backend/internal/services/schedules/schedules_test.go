@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -495,13 +496,33 @@ func (f *fakeRollouter) StartFullRollout(_ context.Context, gid, _ string) (grou
 
 type fakeAero struct {
 	transferred int
+	noOwnGroup  bool
+	lists       int
+	targets     []string
+	stayed      bool
+	moved       map[string]bool
 }
 
-func (f *fakeAero) ListAeroPlayers(context.Context, string) ([]aerosvc.AeroPlayerEntry, *common.ServiceError) {
+func (f *fakeAero) ListAeroPlayers(_ context.Context, serverID string) ([]aerosvc.AeroPlayerEntry, *common.ServiceError) {
+	f.lists++
+	if f.moved[serverID] {
+		return nil, nil
+	}
 	return []aerosvc.AeroPlayerEntry{{UUID: "uuid-1", Name: "Steve"}}, nil
 }
-func (f *fakeAero) TransferAeroPlayer(context.Context, aerosvc.AeroTransferPlayerInput) (aerosvc.TransferAeroPlayerResult, *common.ServiceError) {
+func (f *fakeAero) TransferAeroPlayer(_ context.Context, in aerosvc.AeroTransferPlayerInput) (aerosvc.TransferAeroPlayerResult, *common.ServiceError) {
+	f.targets = append(f.targets, in.GroupID)
+	if !in.LeaveServer {
+		f.stayed = true
+	}
+	if f.noOwnGroup && in.GroupID != "grp_lobby" {
+		return aerosvc.TransferAeroPlayerResult{}, common.Err("no joinable member", "NO_CAPACITY")
+	}
 	f.transferred++
+	if f.moved == nil {
+		f.moved = map[string]bool{}
+	}
+	f.moved[in.ServerID] = true
 	return aerosvc.TransferAeroPlayerResult{}, nil
 }
 func (f *fakeAero) FindJoinableLobbyGroupForOwner(context.Context, string, string) (*aerosvc.LobbyTarget, error) {
@@ -935,7 +956,30 @@ func TestSchedulesTxClaimingAndFailurePaths(t *testing.T) {
 	svcOff.recordSnapshotMetadata(ctx, srvOffsite, json.RawMessage(`{"id":"snap_fail","size":123,"path":"/tmp/a.tar.gz","serverName":"off-1","compressed":true}`))
 	// Lobby evacuation fallback when server has no GroupID.
 	ownerID := "usr_1"
-	svcOff.evacuateServerPlayers(ctx, db.Server{ID: "srv_solo", OwnerID: &ownerID}, "")
+	svcOff.evacuateServerPlayers(ctx, db.Server{ID: "srv_solo", OwnerID: &ownerID}, "", false)
+	// The own group comes first, the lobby takes over when no other member can.
+	ownGroup := "grp_game"
+	for _, tc := range []struct {
+		noOwnGroup bool
+		explicit   string
+		lobbyFirst bool
+		want       []string
+	}{
+		{false, "", false, []string{"grp_game"}},
+		{true, "", false, []string{"grp_game", "grp_lobby"}},
+		{true, "grp_other", false, []string{"grp_other"}},
+		{false, "", true, []string{"grp_lobby"}},
+	} {
+		fake := &fakeAero{noOwnGroup: tc.noOwnGroup}
+		svcOff.aero = fake
+		svcOff.evacuateServerPlayers(ctx, db.Server{ID: "srv_game", GroupID: &ownGroup, OwnerID: &ownerID}, tc.explicit, tc.lobbyFirst)
+		if fake.transferred > 0 && fake.lists < 2 {
+			t.Fatal("the restart must wait until the players have left")
+		}
+		if !slices.Equal(fake.targets, tc.want) || fake.stayed {
+			t.Fatalf("evacuation of a group server: targets=%v stayed=%v, want %v", fake.targets, fake.stayed, tc.want)
+		}
+	}
 
 	// Cron parser & Next edge cases.
 	var nilCron *CronSchedule
