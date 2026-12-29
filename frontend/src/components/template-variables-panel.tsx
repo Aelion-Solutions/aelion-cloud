@@ -12,6 +12,7 @@ import {
 } from '@/lib/template-variables'
 import { Variable, Server, Network, Settings, Search, Copy, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { copyText } from '@/lib/clipboard'
 
 interface TemplateVariablesPanelProps {
   content: string
@@ -46,8 +47,7 @@ export function TemplateVariablesPanel({ content, onInsert }: TemplateVariablesP
   )
 
   const handleCopy = async (placeholder: string, name: string) => {
-    if (typeof navigator === 'undefined' || !navigator.clipboard) return
-    await navigator.clipboard.writeText(placeholder)
+    await copyText(placeholder)
     setCopiedVar(name)
     setTimeout(() => setCopiedVar(null), 1500)
   }

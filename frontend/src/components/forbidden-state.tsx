@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ShieldX, ArrowLeft, Home, Copy, Check } from 'lucide-react'
 import { ActionButton, EmptyView, Tag } from '@/ui'
+import { copyText } from '@/lib/clipboard'
 
 interface ForbiddenStateProps {
   /** The resource being accessed */
@@ -60,7 +61,7 @@ export function ForbiddenState({
     (effectiveTimestamp ? `ERR-${effectiveTimestamp.getTime().toString(36).toUpperCase()}` : 'ERR-PENDING')
 
   const handleCopyRef = () => {
-    void navigator.clipboard.writeText(referenceCode)
+    void copyText(referenceCode)
     setCopied(true)
     if (copyTimerRef.current) {
       clearTimeout(copyTimerRef.current)

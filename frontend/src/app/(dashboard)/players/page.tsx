@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from '@/lib/api'
+import { copyText } from '@/lib/clipboard'
 import { formatError } from '@/lib/format-error'
 import { useT } from '@/lib/i18n'
 import { usePermission } from '@/hooks/use-permission'
@@ -58,11 +59,11 @@ function CopyUuidButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false)
 
   const handleCopy = async () => {
-    if (typeof navigator === 'undefined' || !navigator.clipboard) return
     try {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
+      if (await copyText(value)) {
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1500)
+      }
     } catch {
       // Clipboard unavailable in restricted contexts
     }

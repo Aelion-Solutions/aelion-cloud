@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, CheckCircle2, Eye, Key, Plus, Search, Trash2, Users } from 'lucide-react'
 import { toast } from 'sonner'
+import { copyText } from '@/lib/clipboard'
 import { PermissionChecklist, type PermissionCategory } from '@/components/permission-checklist'
 import { api } from '@/lib/api'
 import { formatDateTime, formatRelativeTime } from '@/lib/format-date'
@@ -183,8 +184,9 @@ export function ApiKeysManagerTab({ enabled = true }: ApiKeysManagerTabProps) {
 
   const copyCreatedKey = async () => {
     if (!newlyCreatedKey) return
-    await navigator.clipboard.writeText(newlyCreatedKey.key)
-    toast.success('Copied to clipboard')
+    if (await copyText(newlyCreatedKey.key)) {
+      toast.success('Copied to clipboard')
+    }
   }
 
   const columns = useMemo<LedgerColumn<ApiKeyRecord>[]>(

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { toast } from 'sonner'
+import { copyText } from '@/lib/clipboard'
 import { ActionButton, SelectField } from '@/ui'
 import {
   REGISTRATION_SNIPPET_OPTIONS,
@@ -28,7 +29,7 @@ export function RegistrationTokenPicker({
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(snippet)
+      await copyText(snippet)
       setCopied(true)
       toast.success('Copied to clipboard')
       setTimeout(() => setCopied(false), 2000)

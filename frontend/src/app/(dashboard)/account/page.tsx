@@ -12,6 +12,7 @@ import type { PermissionCategory } from '@/components/permission-checklist'
 import { PageBand, Sightline } from '@/ui'
 import { User, Key, Shield, FolderOpen, Bell } from 'lucide-react'
 import { toast } from 'sonner'
+import { copyText } from '@/lib/clipboard'
 import { cn } from '@/lib/utils'
 import { TwoFactorSetupDialog } from '@/components/two-factor-setup-dialog'
 import {
@@ -366,10 +367,9 @@ function AccountSettingsContent() {
   }
 
   const copyToClipboard = (text: string) => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      void navigator.clipboard.writeText(text)
-    }
-    toast.success('Copied to clipboard')
+    void copyText(text).then((ok) => {
+      if (ok) toast.success('Copied to clipboard')
+    })
   }
 
   return (

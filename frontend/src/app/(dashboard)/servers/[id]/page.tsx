@@ -85,6 +85,7 @@ import {
   OctagonX,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { copyText } from '@/lib/clipboard'
 import Link from 'next/link'
 import ServerDetailLoading from './loading'
 import { ServerContextRail, type ServerContextRailProxyInfo } from './_components/server-context-rail'
@@ -129,11 +130,10 @@ function InlineCopyButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false)
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(value)
+    if (await copyText(value)) {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1500)
-    } catch {
+    } else {
       toast.error('Failed to copy to clipboard')
     }
   }
