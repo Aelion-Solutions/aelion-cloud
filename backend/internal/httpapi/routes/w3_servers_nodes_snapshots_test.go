@@ -367,6 +367,31 @@ func TestNodeEndpointsHideInaccessibleServers(t *testing.T) {
 	rec := doReq(r, http.MethodGet, "/api/nodes/n1/drain-status", env.viewerToken(), nil)
 	assert.Contains(t, rec.Body.String(), `"remainingServers":2`)
 	assert.Contains(t, rec.Body.String(), `"remainingPlayers":3`)
+
+	drainTok := env.sign("drainer-1", "viewer", "r-viewer")
+	roleID, slug := "r-viewer", "viewer"
+	env.db.onRowFn("GetUserWithRoleByID", func(...any) (any, error) {
+		return db.GetUserWithRoleByIDRow{
+			ID: "drainer-1", IsActive: true, RoleID: &roleID, RoleSlug: &slug, Permissions: []byte(`["nodes.update"]`),
+		}, nil
+	})
+	env.db.onRow("GetUserRoleAndPermissions", []any{&slug, []byte(`["nodes.update"]`)}, nil)
+	drainWrites := 0
+	env.db.onRowFn("UpdateNodeDrain", func(...any) (any, error) {
+		drainWrites++
+		return db.Node{ID: "n1", Name: "Node", Tags: []byte(`[]`), IsDraining: true}, nil
+	})
+	env.db.onRows("ListAccessibleServerIDs", nil, errors.New("db down"))
+	failed := doReq(r, http.MethodPost, "/api/nodes/n1/drain", drainTok, nil)
+	assert.Equal(t, http.StatusInternalServerError, failed.Code)
+	assert.Zero(t, drainWrites)
+
+	env.db.onRows("ListAccessibleServerIDs", []string{"s-own"}, nil)
+	drained := doReq(r, http.MethodPost, "/api/nodes/n1/drain", drainTok, nil)
+	require.Equal(t, http.StatusOK, drained.Code, drained.Body.String())
+	assert.Positive(t, drainWrites)
+	assert.Contains(t, drained.Body.String(), "s-own")
+	assert.NotContains(t, drained.Body.String(), "s-other")
 }
 
 func TestW3SnapshotsErrorAndRestoreBranches(t *testing.T) {

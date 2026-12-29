@@ -285,3 +285,24 @@ func TestR4NodeCordonDrainEvacuationAndStatus(t *testing.T) {
 		t.Fatalf("expected idle after StopDrain, got %+v", stFinal)
 	}
 }
+
+func TestDrainStatusRestrictHidesServersAndErrorDetails(t *testing.T) {
+	st := &DrainStatus{
+		RemainingServers:   2,
+		BlockingStandalone: []BlockingStandaloneServer{{ID: "own"}, {ID: "other"}},
+		Error:              "open /var/lib/aelion/servers/other/velocity.toml: permission denied",
+	}
+	st.Restrict(func(id string) bool { return id == "own" })
+	if len(st.BlockingStandalone) != 1 || st.BlockingStandalone[0].ID != "own" || st.RemainingServers != 2 {
+		t.Fatalf("unexpected status: %+v", st)
+	}
+	if st.Error == "" || strings.Contains(st.Error, "other") {
+		t.Fatalf("error should be kept without details, got %q", st.Error)
+	}
+
+	st = &DrainStatus{}
+	st.Restrict(func(string) bool { return false })
+	if st.Error != "" || st.BlockingStandalone == nil {
+		t.Fatalf("unexpected empty status: %+v", st)
+	}
+}

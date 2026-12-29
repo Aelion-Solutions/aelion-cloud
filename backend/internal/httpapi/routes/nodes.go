@@ -402,7 +402,7 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 			if body.Reason != nil {
 				reason = strings.TrimSpace(*body.Reason)
 			}
-			canSee, ok := d.visibleServers(w, r)
+			visible, ok := d.visibleServers(w, r)
 			if !ok {
 				return
 			}
@@ -415,7 +415,9 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 				handleNodeServiceErr(w, svcErr)
 				return
 			}
-			status.KeepBlocking(canSee)
+			if !visible.all {
+				status.Restrict(visible.canSee)
+			}
 			nodeAudit(r, "update", id, map[string]any{
 				"action":         "drain",
 				"reason":         reason,
@@ -427,7 +429,7 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 		// GET /api/nodes/{id}/drain-status
 		r.With(d.Auth.Authenticate, d.Auth.Authorize("nodes.read")).Get("/{id}/drain-status", func(w http.ResponseWriter, r *http.Request) {
 			id := chi.URLParam(r, "id")
-			canSee, ok := d.visibleServers(w, r)
+			visible, ok := d.visibleServers(w, r)
 			if !ok {
 				return
 			}
@@ -436,7 +438,9 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 				handleNodeServiceErr(w, svcErr)
 				return
 			}
-			status.KeepBlocking(canSee)
+			if !visible.all {
+				status.Restrict(visible.canSee)
+			}
 			respond.Success(w, status)
 		})
 
@@ -706,13 +710,13 @@ func (d *Deps) RegisterNodes(r chi.Router) {
 				return
 			}
 
-			canSee, ok := d.visibleServers(w, r)
+			visible, ok := d.visibleServers(w, r)
 			if !ok {
 				return
 			}
 			serverIDs := make([]string, 0, len(heartbeat.RunningServers))
 			for _, serverID := range heartbeat.RunningServers {
-				if canSee(serverID) {
+				if visible.canSee(serverID) {
 					serverIDs = append(serverIDs, serverID)
 				}
 			}

@@ -86,34 +86,42 @@ func ensureServerAccess(w http.ResponseWriter, r *http.Request, access *serverss
 	return true
 }
 
-// visibleServers returns a check for whether the caller may view a server.
-// Node endpoints use it so nodes.read does not reveal servers of other users.
-func (d *Deps) visibleServers(w http.ResponseWriter, r *http.Request) (canSee func(serverID string) bool, ok bool) {
+// serverVisibility holds which servers a caller may view.
+type serverVisibility struct {
+	all bool
+	ids map[string]struct{}
+}
+
+func (v serverVisibility) canSee(serverID string) bool {
+	if v.all {
+		return true
+	}
+	_, found := v.ids[serverID]
+	return found
+}
+
+// visibleServers resolves which servers the caller may view. Node endpoints use
+// it so nodes.read does not reveal servers of other users.
+func (d *Deps) visibleServers(w http.ResponseWriter, r *http.Request) (serverVisibility, bool) {
 	p := principal(r)
 	if p == nil {
 		respond.Unauthorized(w, "")
-		return nil, false
+		return serverVisibility{}, false
 	}
 	if d.ServersAccess == nil {
 		respond.Error(w, http.StatusInternalServerError, "FETCH_ERROR", "Failed to check server access")
-		return nil, false
+		return serverVisibility{}, false
 	}
 	all, ids, err := d.ServersAccess.AccessibleServerIDs(r.Context(), p.UserID, serverssvc.AccessViewer)
 	if err != nil {
 		respond.Error(w, http.StatusInternalServerError, "FETCH_ERROR", "Failed to check server access")
-		return nil, false
+		return serverVisibility{}, false
 	}
 	allowed := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
 		allowed[id] = struct{}{}
 	}
-	return func(serverID string) bool {
-		if all {
-			return true
-		}
-		_, found := allowed[serverID]
-		return found
-	}, true
+	return serverVisibility{all: all, ids: allowed}, true
 }
 
 // ensureGroupAccess mirrors ensureServerAccess for server groups.
