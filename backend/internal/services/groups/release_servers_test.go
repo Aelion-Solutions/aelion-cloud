@@ -67,6 +67,27 @@ func TestReleaseDuringFullRolloutStopsTheJob(t *testing.T) {
 	}
 }
 
+func TestReleaseAfterCancelledFullRolloutKeepsTheGroupEmpty(t *testing.T) {
+	f := newGraceFixture(t, db.GroupStatusPAUSED, manualScaling, `{"templateId":"tpl","revision":1}`,
+		db.ListGroupServersForScalerRow{ID: "s-near", NodeID: "n-on", Status: db.ServerStatusRUNNING})
+	if _, err := f.scaler.svc.ReleaseServers(context.Background(), "g1"); err != nil {
+		t.Fatalf("ReleaseServers: %+v", err)
+	}
+	// The job of the rollout that was cancelled before notices it only now.
+	rollout := ParseTemplateDeploy([]byte(fullRolloutJSON)).Rollout
+	f.scaler.svc.requestRefill(context.Background(), "g1", *rollout)
+	if d := f.deploy(); d.Refill != nil {
+		t.Fatalf("a released group must stay empty, got %+v", d.Refill)
+	}
+
+	later := *rollout
+	later.StartedAt = "2999-01-01T00:00:00Z"
+	f.scaler.svc.requestRefill(context.Background(), "g1", later)
+	if d := f.deploy(); d.Refill == nil || d.Refill.Servers != 2 {
+		t.Fatalf("a later rollout must bring its servers back, got %+v", d.Refill)
+	}
+}
+
 func TestFullRolloutSparesServerReleasedWhilePlayersMove(t *testing.T) {
 	f := newGraceFixture(t, db.GroupStatusPAUSED, manualScaling, fullRolloutJSON,
 		db.ListGroupServersForScalerRow{ID: "s-away", NodeID: "n-away", Status: db.ServerStatusRUNNING})

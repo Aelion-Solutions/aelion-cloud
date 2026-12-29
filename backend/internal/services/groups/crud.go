@@ -671,31 +671,29 @@ func (s *Service) releaseServersLocked(ctx context.Context, id string) ([]string
 	deploy := ParseTemplateDeploy(row.TemplateDeploy)
 	cancelled := deploy.Rollout
 	scaling := parseScalingJSON(row.Scaling)
-	if scaling.Enabled || cancelled != nil || deploy.PendingRollout != nil || deploy.Refill != nil {
-		deploy.Rollout, deploy.PendingRollout, deploy.Refill = nil, nil, nil
-		releasedAt := time.Now().UTC().Format(time.RFC3339)
-		deploy.ReleasedAt = releasedAt
-		scaling.Enabled = false
-		scaling.HealCircuitOpen = false
-		scaling.LastScaleEvent = &GroupScaleEvent{
-			At: releasedAt, Action: "hold",
-			Message: "All servers released, scaling is paused",
-		}
-		if err := s.q.UpdateServerGroupScaling(ctx, db.UpdateServerGroupScalingParams{
-			ID: id, Scaling: marshalScaling(scaling),
-		}); err != nil {
-			return nil, nil, releaseErr
-		}
-		if err := s.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{
-			ID: id, Status: db.GroupStatusPAUSED,
-		}); err != nil {
-			return nil, nil, releaseErr
-		}
-		if err := s.q.UpdateServerGroupTemplateDeploy(ctx, db.UpdateServerGroupTemplateDeployParams{
-			ID: id, TemplateDeploy: marshalTemplateDeploy(deploy),
-		}); err != nil {
-			return nil, nil, releaseErr
-		}
+	deploy.Rollout, deploy.PendingRollout, deploy.Refill = nil, nil, nil
+	releasedAt := time.Now().UTC().Format(time.RFC3339)
+	deploy.ReleasedAt = releasedAt
+	scaling.Enabled = false
+	scaling.HealCircuitOpen = false
+	scaling.LastScaleEvent = &GroupScaleEvent{
+		At: releasedAt, Action: "hold",
+		Message: "All servers released, scaling is paused",
+	}
+	if err := s.q.UpdateServerGroupScaling(ctx, db.UpdateServerGroupScalingParams{
+		ID: id, Scaling: marshalScaling(scaling),
+	}); err != nil {
+		return nil, nil, releaseErr
+	}
+	if err := s.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{
+		ID: id, Status: db.GroupStatusPAUSED,
+	}); err != nil {
+		return nil, nil, releaseErr
+	}
+	if err := s.q.UpdateServerGroupTemplateDeploy(ctx, db.UpdateServerGroupTemplateDeployParams{
+		ID: id, TemplateDeploy: marshalTemplateDeploy(deploy),
+	}); err != nil {
+		return nil, nil, releaseErr
 	}
 	if _, err := s.q.ReleaseServersFromGroup(ctx, &id); err != nil {
 		return nil, nil, releaseErr
