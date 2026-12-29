@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/audit"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
@@ -30,7 +31,11 @@ type Service struct {
 	log      *slog.Logger
 
 	drainMu sync.Mutex
-	drains  map[string]*activeNodeDrain
+	drains  map[string]*nodeDrainRun
+	// drainEvacuator continues stored drains after a panel restart.
+	drainEvacuator DrainEvacuator
+	drainPoll      time.Duration
+	drainRetry     time.Duration
 }
 
 func NewService(
@@ -46,16 +51,18 @@ func NewService(
 		ev = events.Nop{}
 	}
 	return &Service{
-		st:       st,
-		q:        st.Queries,
-		manager:  manager,
-		settings: settingsSvc,
-		secrets:  secretsMgr,
-		cfg:      cfg,
-		events:   ev,
-		audit:    auditLog,
-		log:      applog.With("nodes"),
-		drains:   make(map[string]*activeNodeDrain),
+		st:         st,
+		q:          st.Queries,
+		manager:    manager,
+		settings:   settingsSvc,
+		secrets:    secretsMgr,
+		cfg:        cfg,
+		events:     ev,
+		audit:      auditLog,
+		log:        applog.With("nodes"),
+		drains:     make(map[string]*nodeDrainRun),
+		drainPoll:  nodeDrainPollInterval,
+		drainRetry: nodeDrainRetryInterval,
 	}
 }
 

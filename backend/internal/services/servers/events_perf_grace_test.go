@@ -22,6 +22,13 @@ import (
 	types "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/types"
 )
 
+type serverUpdateRecorder struct {
+	events.NopPublisher
+	updates atomic.Int32
+}
+
+func (r *serverUpdateRecorder) PublishServerUpdated(string) { r.updates.Add(1) }
+
 type countingEventsDB struct {
 	mu              sync.Mutex
 	onNode          map[string]bool
@@ -88,7 +95,8 @@ func TestOnServerStatsCachesLookupAndDedupsPlayerPersist(t *testing.T) {
 	reg := sessionregistry.New()
 	mgr := nodes.NewManager(reg, q, nil, 0)
 	stats := NewStatsCache()
-	ev := NewEvents(q, mgr, stats, nil, console.New(q), nil, nil, nil, nil, events.NopPublisher{})
+	pub := &serverUpdateRecorder{}
+	ev := NewEvents(q, mgr, stats, nil, console.New(q), nil, nil, nil, nil, pub)
 
 	var invalidated atomic.Int32
 	ev.SetFleetCacheInvalidator(func() { invalidated.Add(1) })
@@ -126,6 +134,14 @@ func TestOnServerStatsCachesLookupAndDedupsPlayerPersist(t *testing.T) {
 	}
 	if got := invalidated.Load(); got != 2 {
 		t.Fatalf("fleet invalidations after change = %d, want 2", got)
+	}
+	// Open server lists learn about each stored count.
+	deadline = time.Now().Add(2 * time.Second)
+	for pub.updates.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := pub.updates.Load(); got != 2 {
+		t.Fatalf("published server updates = %d, want 2", got)
 	}
 }
 

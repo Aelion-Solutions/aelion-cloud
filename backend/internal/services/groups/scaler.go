@@ -30,12 +30,14 @@ const (
 	scalerNodeConnectTimeout      = 2 * time.Minute
 	stuckStoppingThreshold        = 2 * time.Minute
 	stuckStartingThreshold        = 5 * time.Minute
-	stuckProvisioningThreshold    = 5 * time.Minute
-	stuckRestartingThreshold      = 5 * time.Minute
-	transitionalPruneThreshold    = 256
-	transitionalStaleEntryAge     = time.Hour
-	defaultHealCircuitMaxHeals    = 3
-	defaultHealCircuitWindowSec   = 600
+	// A server whose process exists may just be slow, so it gets more time.
+	stuckStartingWithProcessThreshold = 10 * time.Minute
+	stuckProvisioningThreshold        = 5 * time.Minute
+	stuckRestartingThreshold          = 5 * time.Minute
+	transitionalPruneThreshold        = 256
+	transitionalStaleEntryAge         = time.Hour
+	defaultHealCircuitMaxHeals        = 3
+	defaultHealCircuitWindowSec       = 600
 	// takeoverGraceInterval keeps a flapping lease from renewing the reconnect
 	// grace over and over, which would block replacements.
 	takeoverGraceInterval = 5 * time.Minute
@@ -356,7 +358,7 @@ func (a *AutoScaler) handleCooldownWindow(ctx context.Context, group db.ListServ
 		return
 	}
 	if group.Status == db.GroupStatusERROR {
-		_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: group.ID, Status: db.GroupStatusACTIVE})
+		a.setStatus(ctx, group.ID, db.GroupStatusACTIVE)
 	}
 	a.persistScaleEvent(ctx, group.ID, scaling, GroupScaleEvent{
 		At: now.UTC().Format(time.RFC3339), Action: "cooldown",
@@ -379,7 +381,10 @@ func (a *AutoScaler) scaleUpGroup(
 			_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: group.ID, Status: db.GroupStatusPAUSED})
 			break
 		}
-		provision, err := a.svc.ResolveGroupServerProvision(ctx, group.TemplateID, string(group.Type), group.ServerConfig)
+		if !a.mayStillScale(ctx, group.ID) {
+			break
+		}
+		provision, err := a.svc.ResolveProvisionForGroup(ctx, group)
 		if err != nil {
 			a.recordCapacityError(ctx, group.ID, scaling, "Failed to resolve provision: "+err.Error(), healthyCount, desired)
 			recordedSpecificError = true
@@ -546,7 +551,12 @@ func (a *AutoScaler) checkAndRecordHealAttempt(groupID string, scaling ScalingCo
 }
 
 func (a *AutoScaler) openHealCircuit(ctx context.Context, groupID string, scaling ScalingConfig, maxHeals int, window time.Duration, healthyCount int) {
-	msg := fmt.Sprintf("Heal circuit breaker tripped: %d heals within %s — inspect template/plugins and reset or resume group", maxHeals, window)
+	a.tripHealCircuit(ctx, groupID, scaling, healthyCount,
+		fmt.Sprintf("Heal circuit breaker tripped: %d heals within %s — inspect template/plugins and reset or resume group", maxHeals, window))
+}
+
+// tripHealCircuit stops automatic changes to a group until a person resets it.
+func (a *AutoScaler) tripHealCircuit(ctx context.Context, groupID string, scaling ScalingConfig, healthyCount int, msg string) {
 	event := GroupScaleEvent{
 		At:               a.now().UTC().Format(time.RFC3339),
 		Action:           "error",
@@ -577,9 +587,9 @@ func (a *AutoScaler) openHealCircuit(ctx context.Context, groupID string, scalin
 			})
 		}
 	})
-	_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: db.GroupStatusERROR})
+	a.setStatus(ctx, groupID, db.GroupStatusERROR)
 	a.svc.log.Warn("Group heal circuit breaker opened",
-		"source", "groups", "groupId", groupID, "maxHeals", maxHeals, "window", window)
+		"source", "groups", "groupId", groupID, "reason", msg)
 	a.svc.publishUpdated(ctx, groupID)
 }
 
@@ -591,13 +601,18 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 	defer release(ctx)
 
 	scaling := parseScalingJSON(group.Scaling)
-	cleaned, reclaimFailed := a.svc.ReclaimStaleGroupMembers(ctx, group.ID)
+	deploy := ParseTemplateDeploy(group.TemplateDeploy)
+	surgeServerID := ""
+	if deploy.Rollout != nil {
+		// The rollout itself judges its new server, otherwise a crash goes unnoticed.
+		surgeServerID = deploy.Rollout.SurgeServerID
+	}
+	cleaned, reclaimFailed := a.svc.reclaimStaleGroupMembers(ctx, group.ID, surgeServerID)
 	if cleaned > 0 || reclaimFailed > 0 {
 		a.svc.publishUpdated(ctx, group.ID)
 	}
 	a.runCapacityDegradationCheck(ctx, group, scaling, reclaimFailed)
 
-	deploy := ParseTemplateDeploy(group.TemplateDeploy)
 	if deploy.Rollout != nil && deploy.Rollout.Mode == "full" {
 		return
 	}
@@ -636,7 +651,7 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 	}
 	a.recoverStuckTransitionalMembers(ctx, group.ID, autoscale, runtimeMap, now)
 	healthy := a.filterHealthyWithReadiness(ctx, autoscale, runtimeMap)
-	localCount := countOnConnectedNodes(healthy, runtimeMap)
+	localHealthy := healthy
 	awaitingNode, onPeerPanel, err := a.svc.membersOnOfflineNodes(ctx, autoscale, runtimeMap)
 	if err != nil {
 		a.svc.log.Warn("Skipping group evaluation: failed to check for nodes on other panels",
@@ -726,7 +741,7 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 		return
 	}
 
-	_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: group.ID, Status: db.GroupStatusSCALING})
+	a.setStatus(ctx, group.ID, db.GroupStatusSCALING)
 
 	recordedSpecificError := false
 	created := 0
@@ -735,12 +750,23 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 	} else {
 		// Members awaiting their node don't count here: never stop a reachable
 		// member in favor of one that may not return.
-		a.scaleDownGroup(ctx, group, scaling, autoscale, runtimeMap, localCount, len(onPeerPanel), desired)
+		evacuatingNodes, err := a.svc.q.ListEvacuatingNodeIDs(ctx)
+		if err != nil {
+			a.svc.log.Warn("Skipping scale-down: failed to look for draining nodes",
+				"source", "groups", "groupId", group.ID, "error", err)
+			return
+		}
+		// Servers on a draining node go anyway, so the ones that take over must stay.
+		stayingLocal, _ := splitLeavingMembers(localHealthy, evacuatingNodes)
+		stayingPeer, _ := splitLeavingMembers(onPeerPanel, evacuatingNodes)
+		candidates, _ := splitLeavingMembers(autoscale, evacuatingNodes)
+		a.scaleDownGroup(ctx, group, scaling, candidates, runtimeMap,
+			countOnConnectedNodes(stayingLocal, runtimeMap), len(stayingPeer), desired)
 	}
 	if !recordedSpecificError {
 		a.setGroupCapacityStatus(ctx, group.ID, scaling, healthyCount+created, len(autoscale))
 	} else if belowMin {
-		_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: group.ID, Status: db.GroupStatusERROR})
+		a.setStatus(ctx, group.ID, db.GroupStatusERROR)
 	}
 	a.svc.publishUpdated(ctx, group.ID)
 }
@@ -859,9 +885,16 @@ func (a *AutoScaler) recoverSingleTransitionalMember(
 	now time.Time,
 ) (db.ServerStatus, bool) {
 	threshold, transitional := stuckThresholdForStatus(srv.Status)
-	if !transitional || isLiveRunningStartup(srv, runtimeMap) {
+	if !transitional {
 		a.clearTransitionalState(srv.ID)
 		return "", false
+	}
+	if isLiveRunningStartup(srv, runtimeMap) {
+		if srv.CurrentPlayers > 0 {
+			a.clearTransitionalState(srv.ID)
+			return "", false
+		}
+		threshold = stuckStartingWithProcessThreshold
 	}
 	if srv.Status == db.ServerStatusSTOPPING && srv.CurrentPlayers > 0 {
 		return "", false
@@ -939,6 +972,21 @@ func (a *AutoScaler) persistScaleEvent(ctx context.Context, groupID string, scal
 	a.svc.publishUpdated(ctx, groupID)
 }
 
+// setStatus changes the group status, except while a person has paused the group.
+func (a *AutoScaler) setStatus(ctx context.Context, groupID string, status db.GroupStatus) {
+	_ = a.svc.q.UpdateServerGroupStatusUnlessPaused(ctx, db.UpdateServerGroupStatusUnlessPausedParams{ID: groupID, Status: status})
+}
+
+// mayStillScale re-reads the group, so that a pause, drain or rollout that started
+// in the meantime stops the creation of more servers.
+func (a *AutoScaler) mayStillScale(ctx context.Context, groupID string) bool {
+	row, err := a.svc.q.GetServerGroupByID(ctx, groupID)
+	if err != nil {
+		return false
+	}
+	return row.Status != db.GroupStatusPAUSED && !HasActiveCapacityDrain(row.Scaling) && ParseTemplateDeploy(row.TemplateDeploy).Rollout == nil
+}
+
 func (a *AutoScaler) setGroupCapacityStatus(ctx context.Context, groupID string, scaling ScalingConfig, healthyCount, totalMembers int) {
 	belowMin := scaling.Enabled && scaling.MinInstances > 0 && healthyCount < scaling.MinInstances
 	if belowMin {
@@ -951,7 +999,7 @@ func (a *AutoScaler) setGroupCapacityStatus(ctx context.Context, groupID string,
 	if scaling.Enabled && healthyCount == 0 && totalMembers > 0 {
 		return
 	}
-	_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: db.GroupStatusACTIVE})
+	a.setStatus(ctx, groupID, db.GroupStatusACTIVE)
 }
 
 func (a *AutoScaler) recordCapacityError(ctx context.Context, groupID string, scaling ScalingConfig, msg string, healthyCount, desired int) {
@@ -959,17 +1007,20 @@ func (a *AutoScaler) recordCapacityError(ctx context.Context, groupID string, sc
 		At: time.Now().UTC().Format(time.RFC3339), Action: "error",
 		Message: msg, CurrentInstances: &healthyCount, DesiredInstances: &desired,
 	})
-	_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: db.GroupStatusERROR})
+	a.setStatus(ctx, groupID, db.GroupStatusERROR)
 }
 
 func (a *AutoScaler) healUnhealthyMember(ctx context.Context, group db.ListServerGroupsForScalerRow, scaling ScalingConfig, nodeSel *nodes.NodeSelectorOptions, unhealthy db.ListGroupServersForScalerRow, healthyCount, totalMembers int) {
+	if !a.mayStillScale(ctx, group.ID) {
+		return
+	}
 	if tripped, maxHeals, window := a.checkAndRecordHealAttempt(group.ID, scaling, a.now()); tripped {
 		a.openHealCircuit(ctx, group.ID, scaling, maxHeals, window, healthyCount)
 		return
 	}
-	_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: group.ID, Status: db.GroupStatusSCALING})
+	a.setStatus(ctx, group.ID, db.GroupStatusSCALING)
 	_ = a.svc.servers.Delete(ctx, unhealthy.ID, true)
-	provision, err := a.svc.ResolveGroupServerProvision(ctx, group.TemplateID, string(group.Type), group.ServerConfig)
+	provision, err := a.svc.ResolveProvisionForGroup(ctx, group)
 	if err != nil {
 		a.recordCapacityError(ctx, group.ID, scaling, "Heal failed (provision): "+err.Error(), healthyCount, scaling.MinInstances)
 		return
@@ -1053,28 +1104,53 @@ func (a *AutoScaler) handleCapacityDrain(ctx context.Context, group db.ListServe
 	if time.Since(lastEvac) < drainOnlyEvaluationPeriodSec*time.Second {
 		return
 	}
-	target := occupied[0]
 	ownerID := ""
 	if group.OwnerID != nil {
 		ownerID = *group.OwnerID
 	}
-	result := a.svc.EvacuateOccupiedDrainServer(ctx, struct {
-		ServerID, GroupID, GroupType, OwnerID string
-		CapacityDrain                         CapacityDrainState
-		IsDrainStillActive                    func(context.Context) bool
-	}{
-		ServerID: target.ID, GroupID: group.ID, GroupType: string(group.Type), OwnerID: ownerID,
-		CapacityDrain: drain,
-		IsDrainStillActive: func(c context.Context) bool {
-			return a.svc.IsCapacityDrainStillActive(c, group.ID, drain.StartedAt)
-		},
-	})
+	stillActive := func(c context.Context) bool {
+		return a.svc.IsCapacityDrainStillActive(c, group.ID, drain.StartedAt)
+	}
+	// Go through all of them: players who cannot be moved off one server must not
+	// hold up the others.
+	stuck, firstReason := 0, ""
+	for _, target := range occupied {
+		result := a.svc.EvacuateOccupiedDrainServer(ctx, struct {
+			ServerID, GroupID, GroupType, OwnerID string
+			CapacityDrain                         CapacityDrainState
+			IsDrainStillActive                    func(context.Context) bool
+		}{
+			ServerID: target.ID, GroupID: group.ID, GroupType: string(group.Type), OwnerID: ownerID,
+			CapacityDrain: drain, IsDrainStillActive: stillActive,
+		})
+		if result.Kind == "cancelled" {
+			return
+		}
+		reason := ""
+		switch result.Kind {
+		case "waiting_lobby":
+			reason = "no lobby group can take the players"
+		case "passive":
+			reason = "the players could not be moved: " + result.Reason
+		}
+		if reason != "" {
+			if stuck == 0 {
+				firstReason = target.Name + ": " + reason
+			}
+			stuck++
+		}
+	}
 	a.mu.Lock()
 	a.lastEvacuateAt[group.ID] = time.Now()
 	a.mu.Unlock()
-	if result.Kind == "empty" && livestatus.IsServerLiveStopped(target.ID, target.NodeID, string(target.Status), runtimeMap) {
-		_ = a.svc.servers.Delete(ctx, target.ID, true)
-		a.svc.publishUpdated(ctx, group.ID)
+	if stuck > 0 {
+		if stuck > 1 {
+			firstReason = fmt.Sprintf("%s (and %d more)", firstReason, stuck-1)
+		}
+		a.persistScaleEvent(ctx, group.ID, parseScalingJSON(group.Scaling), GroupScaleEvent{
+			At: time.Now().UTC().Format(time.RFC3339), Action: "warning",
+			Message: "Drain is waiting for players to leave. " + firstReason,
+		})
 	}
 }
 
@@ -1146,9 +1222,7 @@ func (a *AutoScaler) runCapacityDegradationCheckWithMembers(
 		DesiredInstances: &desired,
 	})
 	if decision.SetErrorStatus {
-		_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{
-			ID: group.ID, Status: db.GroupStatusERROR,
-		})
+		a.setStatus(ctx, group.ID, db.GroupStatusERROR)
 	}
 }
 
@@ -1171,6 +1245,6 @@ func (a *AutoScaler) recordCreateFailure(ctx context.Context, groupID string, sc
 		delete(a.consecutiveCreateFailures, groupID)
 		a.mu.Unlock()
 	} else {
-		_ = a.svc.q.UpdateServerGroupStatus(ctx, db.UpdateServerGroupStatusParams{ID: groupID, Status: db.GroupStatusERROR})
+		a.setStatus(ctx, groupID, db.GroupStatusERROR)
 	}
 }

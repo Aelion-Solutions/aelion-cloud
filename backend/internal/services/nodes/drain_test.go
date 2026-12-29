@@ -61,13 +61,23 @@ func (d *drainStubDB) Exec(context.Context, string, ...any) (pgconn.CommandTag, 
 	return pgconn.NewCommandTag("OK 1"), nil
 }
 
-func (d *drainStubDB) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
+func (d *drainStubDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if strings.Contains(sql, "ListServers") {
 		items := make([]any, 0, len(d.servers))
+		onNode := func(s db.Server) bool {
+			for _, arg := range args {
+				if id, ok := arg.(*string); ok && id != nil {
+					return s.NodeID == *id
+				}
+			}
+			return true
+		}
 		for _, s := range d.servers {
-			items = append(items, s)
+			if onNode(s) {
+				items = append(items, s)
+			}
 		}
 		return &drainStubRows{items: items}, nil
 	}
@@ -136,12 +146,12 @@ func (f *fakeDrainEvacuator) NotifyNodeServersDraining(_ context.Context, _ stri
 	f.mu.Unlock()
 }
 
-func (f *fakeDrainEvacuator) SurgeReplacementForGroupServer(_ context.Context, srv db.Server) error {
+func (f *fakeDrainEvacuator) SurgeReplacementForGroupServer(_ context.Context, srv db.Server) (string, error) {
 	f.mu.Lock()
 	f.surged = append(f.surged, srv.ID)
 	err := f.surgeErr
 	f.mu.Unlock()
-	return err
+	return "", err
 }
 
 func (f *fakeDrainEvacuator) EvacuatePlayers(_ context.Context, srv db.Server) int {
@@ -150,12 +160,13 @@ func (f *fakeDrainEvacuator) EvacuatePlayers(_ context.Context, srv db.Server) i
 	f.mu.Unlock()
 	// Simulate players draining cleanly after transfer.
 	f.stub.mu.Lock()
+	online := int(f.stub.servers[srv.ID].CurrentPlayers)
 	if s, ok := f.stub.servers[srv.ID]; ok {
 		s.CurrentPlayers = 0
 		f.stub.servers[srv.ID] = s
 	}
 	f.stub.mu.Unlock()
-	return int(srv.CurrentPlayers)
+	return online
 }
 
 func (f *fakeDrainEvacuator) DeleteEvacuatedGroupServer(_ context.Context, srv db.Server) error {
@@ -267,8 +278,8 @@ func TestR4NodeCordonDrainEvacuationAndStatus(t *testing.T) {
 	if _, stillThere := stub.servers["srv-solo"]; !stillThere {
 		t.Fatal("standalone server MUST NEVER be deleted by node drain")
 	}
-	if stAfterStop.RemainingPlayers != 0 || stAfterStop.BlockingStandalone[0].Status != string(db.ServerStatusSTOPPED) {
-		t.Fatalf("expected standalone stopped & 0 players, got %+v", stAfterStop)
+	if stAfterStop.Phase != DrainPhaseDrained || stAfterStop.RemainingServers != 0 || stAfterStop.StoppedServers != 1 || len(stAfterStop.BlockingStandalone) != 0 {
+		t.Fatalf("expected a drained node with one stopped standalone server, got %+v", stAfterStop)
 	}
 
 	// 5. Once no servers remain, phase becomes drained; StopDrain returns to idle.

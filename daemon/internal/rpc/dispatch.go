@@ -190,6 +190,7 @@ func sendHeartbeat(nodeID string, push func(*services.DaemonEvent)) {
 		},
 		AllocatedResources: &cloudv2.NodeResources{Cpu: cpuPct, Memory: memUsed, Disk: diskUsed},
 		RunningServers:     server.Default.GetRunningServers(),
+		StartingServers:    server.Default.GetStartingServers(),
 		Timestamp:          timestamppb.Now(),
 		Sftp: &cloudv2.SftpListenerStatus{
 			Enabled:   st.Enabled,

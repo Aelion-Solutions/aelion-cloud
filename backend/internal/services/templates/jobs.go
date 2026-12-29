@@ -34,6 +34,18 @@ type GroupRolloutResume interface {
 }
 
 func (d JobDomain) SyncTemplate(ctx context.Context, args jobs.TemplateSyncArgs) error {
+	err := d.syncTemplate(ctx, args)
+	if err != nil && args.GroupID != "" {
+		if groups, ok := d.Groups.(interface {
+			FailPendingRollout(ctx context.Context, groupID, reason string)
+		}); ok {
+			groups.FailPendingRollout(context.WithoutCancel(ctx), args.GroupID, err.Error())
+		}
+	}
+	return err
+}
+
+func (d JobDomain) syncTemplate(ctx context.Context, args jobs.TemplateSyncArgs) error {
 	if d.Svc == nil {
 		return fmt.Errorf("template sync: service not configured")
 	}

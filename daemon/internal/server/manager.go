@@ -1460,6 +1460,20 @@ func (m *Manager) GetRunningServers() []string {
 	return ids
 }
 
+// GetStartingServers returns the servers whose process is up but has not
+// printed its ready line yet.
+func (m *Manager) GetStartingServers() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	ids := []string{}
+	for id, s := range m.servers {
+		if s.status == cloudv2.ServerStatus_SERVER_STATUS_STARTING {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 func (m *Manager) GetAllocatedResources() (cpu, memory, disk int32) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

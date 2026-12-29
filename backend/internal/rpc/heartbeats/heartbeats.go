@@ -17,9 +17,12 @@ type Resources struct {
 
 // Snapshot mirrors the TS HeartbeatSnapshot / HeartbeatData shape.
 type Snapshot struct {
-	NodeID          string
-	Timestamp       time.Time
-	RunningServers  []string
+	NodeID         string
+	Timestamp      time.Time
+	RunningServers []string
+	// StartingServers is the part of RunningServers that has not reported
+	// ready yet. Older daemons leave it empty.
+	StartingServers []string
 	Allocated       Resources
 	Total           Resources
 	PublicIP        string

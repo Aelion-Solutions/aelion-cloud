@@ -786,6 +786,23 @@ func (q *Queries) UpdateTemplateFileMetadata(ctx context.Context, arg UpdateTemp
 	return i, err
 }
 
+const updateTemplateNodeSyncProgress = `-- name: UpdateTemplateNodeSyncProgress :exec
+UPDATE template_node_sync SET error_message = $3
+WHERE template_id = $1 AND node_id = $2 AND status = 'SYNCING'
+`
+
+type UpdateTemplateNodeSyncProgressParams struct {
+	TemplateID   string
+	NodeID       string
+	ErrorMessage *string
+}
+
+// A late progress report must not reopen a sync that has already ended.
+func (q *Queries) UpdateTemplateNodeSyncProgress(ctx context.Context, arg UpdateTemplateNodeSyncProgressParams) error {
+	_, err := q.db.Exec(ctx, updateTemplateNodeSyncProgress, arg.TemplateID, arg.NodeID, arg.ErrorMessage)
+	return err
+}
+
 const upsertTemplateNodeSync = `-- name: UpsertTemplateNodeSync :exec
 INSERT INTO template_node_sync (
   id, template_id, node_id, status, checksum, error_message, synced_at

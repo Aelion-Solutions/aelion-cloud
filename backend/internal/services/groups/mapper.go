@@ -240,6 +240,7 @@ func scalingToProto(s ScalingConfig) *types.GroupScaling {
 	if s.LastScaleEvent != nil {
 		out.LastScaleEvent = scaleEventToProto(s.LastScaleEvent)
 	}
+	out.HealCircuitOpen = s.HealCircuitOpen
 	if s.CapacityDrain != nil && s.CapacityDrain.StartedAt != "" {
 		drain := &types.GroupCapacityDrain{}
 		if t, err := time.Parse(time.RFC3339, s.CapacityDrain.StartedAt); err == nil {

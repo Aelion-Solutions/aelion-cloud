@@ -989,6 +989,15 @@ type ConsoleLog struct {
 	Content   string
 }
 
+type DrainOperation struct {
+	ID          string
+	TargetType  string
+	TargetID    string
+	Options     []byte
+	StartedAt   time.Time
+	HeartbeatAt time.Time
+}
+
 type GroupMember struct {
 	ID        string
 	GroupID   string

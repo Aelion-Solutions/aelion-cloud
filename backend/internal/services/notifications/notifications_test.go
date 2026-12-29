@@ -920,3 +920,50 @@ func TestNotificationsEdgeCasesAndErrorBranches(t *testing.T) {
 	}
 	nilSvc.Emit(ctx, Event{Type: EventNodeOffline})
 }
+
+func TestRolloutEndAlerts(t *testing.T) {
+	applog.InitTest()
+	rolling := &types.GroupTemplateDeploy{
+		Rollout: &types.GroupTemplateDeployRollout{Mode: types.TemplateRolloutMode_TEMPLATE_ROLLOUT_MODE_GRADUAL},
+	}
+	scaling := func(message string, open bool) *types.GroupScaling {
+		return &types.GroupScaling{HealCircuitOpen: open, LastScaleEvent: &types.GroupScaleEvent{Message: message}}
+	}
+	for _, tc := range []struct {
+		name string
+		next *types.ServerGroup
+		want string
+	}{
+		{"completed", &types.ServerGroup{Status: types.GroupStatus_GROUP_STATUS_ACTIVE, Scaling: scaling("Gradual template rollout complete", false)}, EventGroupRolloutCompleted},
+		{"cancelled", &types.ServerGroup{Status: types.GroupStatus_GROUP_STATUS_ACTIVE, Scaling: scaling("Template rollout cancelled", false)}, ""},
+		{"stopped", &types.ServerGroup{Status: types.GroupStatus_GROUP_STATUS_ERROR, TemplateDeploy: rolling, Scaling: scaling("Rollout stopped: the new version failed to start 3 times", true)}, EventGroupHealCircuitOpen},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := NewService(db.New(newMockNotifDB()), NewCrypto(nil, "test-secret-0123456789abcdef0123456789"), Options{
+				HTTPClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+				})},
+				Resolver: staticResolver{ips: map[string][]net.IP{"hooks.example.com": {net.ParseIP("93.184.216.34")}}},
+			})
+			ctx := context.Background()
+			if _, err := svc.CreateChannel(ctx, CreateChannelInput{Name: "Ops", Type: "slack", URL: "https://hooks.example.com/services/A/B", Events: []string{"*"}}); err != nil {
+				t.Fatal(err)
+			}
+			state := &listenerState{groups: map[string]groupAlertState{}}
+			svc.handleGroupUpdatedAlert(ctx, state, &types.ServerGroup{Id: "g1", Name: "Lobby", TemplateDeploy: rolling}, time.Now())
+			tc.next.Id, tc.next.Name = "g1", "Lobby"
+			svc.handleGroupUpdatedAlert(ctx, state, tc.next, time.Now())
+			if err := svc.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			deliveries, _ := svc.ListDeliveries(ctx, 10)
+			var got []string
+			for _, d := range deliveries {
+				got = append(got, d.EventType)
+			}
+			if strings.Join(got, ",") != tc.want {
+				t.Fatalf("alerts = %v, want %q", got, tc.want)
+			}
+		})
+	}
+}

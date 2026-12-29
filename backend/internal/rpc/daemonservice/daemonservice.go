@@ -329,9 +329,10 @@ func (h *Handler) onNodeDisconnect(nodeID string, generation uint64) {
 
 func buildHeartbeatSnapshot(nodeID string, hb *types.NodeHeartbeat, now time.Time) *heartbeats.Snapshot {
 	snapshot := &heartbeats.Snapshot{
-		NodeID:         nodeID,
-		Timestamp:      now,
-		RunningServers: append([]string{}, hb.GetRunningServers()...),
+		NodeID:          nodeID,
+		Timestamp:       now,
+		RunningServers:  append([]string{}, hb.GetRunningServers()...),
+		StartingServers: append([]string{}, hb.GetStartingServers()...),
 	}
 	if allocated := hb.GetAllocatedResources(); allocated != nil {
 		snapshot.Allocated = heartbeats.Resources{

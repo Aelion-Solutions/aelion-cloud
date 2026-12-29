@@ -74,6 +74,20 @@ func (s *Service) publishUpdated(ctx context.Context, id string) {
 	}
 }
 
+// PublishTemplateGroups sends the groups that use a template to open dashboards, so
+// they show a new template version or sync state right away.
+func (s *Service) PublishTemplateGroups(ctx context.Context, templateID string) {
+	ids, err := s.q.ListServerGroupIDsByTemplate(ctx, templateID)
+	if err != nil {
+		s.log.Warn("Failed to list groups of a changed template",
+			"source", "groups", "templateId", templateID, "error", err)
+		return
+	}
+	for _, id := range ids {
+		s.publishUpdated(ctx, id)
+	}
+}
+
 // FindAll ports findAll.
 func (s *Service) FindAll(ctx context.Context, userID string) ([]Data, *common.ServiceError) {
 	var ids []string

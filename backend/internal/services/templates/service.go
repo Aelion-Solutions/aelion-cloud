@@ -4,6 +4,8 @@ package templates
 import (
 	"log/slog"
 	"path/filepath"
+	"sync"
+	"time"
 
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
@@ -15,6 +17,12 @@ type Service struct {
 	q     *db.Queries
 	nodes *nodes.Manager
 	log   *slog.Logger
+
+	// revisionSyncErrors holds the last error per saved revision and node.
+	revisionSyncErrors sync.Map
+	revisionSyncPoll   time.Duration
+
+	changes changeNotifier
 }
 
 // NewService constructs a templates service. storageRoot is the backend data

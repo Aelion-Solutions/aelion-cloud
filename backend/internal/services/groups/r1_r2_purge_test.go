@@ -46,6 +46,7 @@ type r1r2StubDB struct {
 	templateDeployUpdates [][]byte
 	nodeHeartbeats        map[string]time.Time
 	nodeLookupErr         error
+	evacuatingNodeIDs     []string
 }
 
 func (d *r1r2StubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
@@ -77,6 +78,9 @@ func (d *r1r2StubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.Co
 	case strings.Contains(sql, "UpdateServerGroupStatus"):
 		id := args[0].(string)
 		st := args[1].(db.GroupStatus)
+		if strings.Contains(sql, "UnlessPaused") && d.groups[id].Status == db.GroupStatusPAUSED {
+			break
+		}
 		d.groupStatusHistory = append(d.groupStatusHistory, st)
 		if g, ok := d.groups[id]; ok {
 			g.Status = st
@@ -118,6 +122,12 @@ func (d *r1r2StubDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows
 	case strings.Contains(sql, "ListDistinctOfflineGroupNodeIDs"):
 		items := make([]any, len(d.offlineGroupNodeIDs))
 		for i, id := range d.offlineGroupNodeIDs {
+			items[i] = id
+		}
+		return &grpRows{items: items}, nil
+	case strings.Contains(sql, "ListEvacuatingNodeIDs"):
+		items := make([]any, len(d.evacuatingNodeIDs))
+		for i, id := range d.evacuatingNodeIDs {
 			items[i] = id
 		}
 		return &grpRows{items: items}, nil
@@ -525,11 +535,19 @@ func TestR2GradualRolloutDrainReplaceCompleteAndCancel(t *testing.T) {
 		t.Fatal("occupied stale server must not be deleted before drain timeout")
 	}
 
-	// Pass 2: drain timeout expires (65s > 60s) -> stale server deleted and DrainingServerID cleared!
+	// Pass 2: drain timeout expires (65s > 60s) -> the server is asked to stop, not cut off.
 	curTime = now.Add(65 * time.Second)
 	scaler.handleGradualRollout(context.Background(), grpRow, scaling, *deployAfter1.Rollout, autoscale, rt)
+	if got := stub.serversByID["s-stale"].Status; got != db.ServerStatusSTOPPING {
+		t.Fatalf("expected the stale server to be stopped after the drain timeout, got %q", got)
+	}
+
+	// It ignores the stop -> deleted a minute later and DrainingServerID cleared.
+	autoscale[0].Status = db.ServerStatusSTOPPING
+	curTime = now.Add(125 * time.Second)
+	scaler.handleGradualRollout(context.Background(), grpRow, scaling, *deployAfter1.Rollout, autoscale, rt)
 	if _, stillExists := stub.serversByID["s-stale"]; stillExists {
-		t.Fatal("expected stale server deleted once drain timeout expired")
+		t.Fatal("expected stale server deleted once the time to stop ran out")
 	}
 
 	// Pass 3: no stale servers remain -> CompleteRollout called and status returned to ACTIVE!

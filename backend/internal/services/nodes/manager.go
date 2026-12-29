@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -509,13 +510,11 @@ func (m *Manager) AddServerToHeartbeat(nodeID, serverID string) {
 		return
 	}
 	if data := conn.LastHeartbeatData; data != nil {
-		for _, id := range data.RunningServers {
-			if id == serverID {
-				return
-			}
-		}
 		next := *data
-		next.RunningServers = append(append([]string{}, data.RunningServers...), serverID)
+		next.StartingServers = slices.DeleteFunc(slices.Clone(data.StartingServers), func(id string) bool { return id == serverID })
+		if !slices.Contains(data.RunningServers, serverID) {
+			next.RunningServers = append(append([]string{}, data.RunningServers...), serverID)
+		}
 		conn.LastHeartbeatData = &next
 		return
 	}

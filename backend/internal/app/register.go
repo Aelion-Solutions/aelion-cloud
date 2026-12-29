@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/redis/go-redis/v9"
@@ -191,9 +192,15 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	serversSvc.SetTemplateSyncer(templatesSvc)
 	serversSvc.SetSftpResync(resyncSftp)
 	groupsSvc := groupssvc.NewService(st.Queries, nodeManager, serversSvc, serversAccess, settingsSvc, templatesSvc, topologySvc, aeroSvc, publisher, nil)
+	templatesSvc.SetChangeListener(func(templateID string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		groupsSvc.PublishTemplateGroups(ctx, templateID)
+	})
 	aeroCreator := aero.NewCreator(st.Queries, serversSvc, groupssvc.AeroAdapter{Svc: groupsSvc}, serversAccess, topologySvc, auditLog)
 	groupLifecycle := groupssvc.NewNodeLifecycle(groupsSvc)
 	pluginsSvc := plugins.NewService(st.Queries, nodeManager, settingsSvc, cfg.Plugins.AeroGithubToken, dataDir)
+	pluginsSvc.SetTemplateChangeListener(templatesSvc.NotifyChanged)
 	pluginsSvc.SetAllowPrivateEndpoints(cfg.Plugins.AllowPrivateEndpoints)
 	lifecycleSvc.SetModuleSyncer(pluginsSvc)
 	changeVersionSvc.SetModuleSyncer(pluginsSvc)
@@ -277,6 +284,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 	eventsImpl.SetGroupHooks(groupScalerLoop.Scaler(), groupLifecycle, offlinePurgerAdapter{groupsSvc, groupLifecycle})
 	trackingRecovery := loops.NewTrackingRecovery(st.Queries, 0)
 	trackingRecovery.SetLeader(haLeader)
+	drainRecovery := loops.NewDrainRecovery(nodesSvc, lifecycleSvc)
 	consolePruner := loops.NewConsoleLogPruner(consoleSvc, 0, 0)
 	consolePruner.SetLeader(haLeader)
 	consolePruner.SetRefreshTokenPruner(st.Queries, 0)
@@ -297,6 +305,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 			reconciliationLoop.StartLoop(loopCtx)
 			groupScalerLoop.StartLoop(loopCtx)
 			trackingRecovery.StartLoop(loopCtx)
+			drainRecovery.StartLoop(loopCtx)
 			consolePruner.StartLoop(loopCtx)
 			pluginUpdateChecker.StartLoop(loopCtx)
 			metricsSvc.StartLoop(loopCtx)
@@ -395,6 +404,7 @@ func RegisterModules(ctx context.Context, opts Options, deps *httpapi.Deps, st *
 		SecretsDataDir:     dataDir,
 		SecretsInstallPath: installPath,
 	}
+	nodesSvc.SetDrainEvacuator(routeDeps.NodeDrainEvacuator())
 
 	daemonAuthenticator := daemonauth.New(st, rdb, settingsSvc, eventsImpl)
 

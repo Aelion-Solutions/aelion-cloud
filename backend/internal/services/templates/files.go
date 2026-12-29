@@ -259,6 +259,7 @@ func (s *Service) finalizeFileMutation(ctx context.Context, id string) (UploadFi
 		return UploadFilesResult{}, common.Err("Failed to upload files", "UPLOAD_ERROR")
 	}
 	_ = s.q.MarkSyncedTemplateNodeSyncOutdated(ctx, id)
+	s.NotifyChanged(id)
 	PruneTemplateArchives(id, scan.Checksum, maxRetainedPreviousArchives)
 	return UploadFilesResult{
 		UploadedCount: len(scan.Files),
@@ -488,6 +489,7 @@ func (s *Service) MoveFile(ctx context.Context, id, sourcePath, targetPath strin
 		return common.Err("Failed to move file", "MOVE_ERROR")
 	}
 	_ = s.q.MarkSyncedTemplateNodeSyncOutdated(ctx, id)
+	s.NotifyChanged(id)
 	return nil
 }
 

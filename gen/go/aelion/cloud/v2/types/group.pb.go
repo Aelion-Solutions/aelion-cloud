@@ -791,8 +791,8 @@ type GroupTemplateDeploy struct {
 	state          protoimpl.MessageState       `protogen:"open.v1"`
 	TemplateId     string                       `protobuf:"bytes,1,opt,name=template_id,json=templateId,proto3" json:"template_id,omitempty"`
 	Revision       int32                        `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
-	Rollout        *GroupTemplateDeployRollout  `protobuf:"bytes,3,opt,name=rollout,proto3,oneof" json:"rollout,omitempty"`
-	PendingRollout *GroupTemplatePendingRollout `protobuf:"bytes,4,opt,name=pending_rollout,json=pendingRollout,proto3,oneof" json:"pending_rollout,omitempty"`
+	Rollout        *GroupTemplateDeployRollout  `protobuf:"bytes,3,opt,name=rollout,proto3" json:"rollout,omitempty"`
+	PendingRollout *GroupTemplatePendingRollout `protobuf:"bytes,4,opt,name=pending_rollout,json=pendingRollout,proto3" json:"pending_rollout,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -1206,8 +1206,9 @@ type GroupScaling struct {
 	ScaleUpIncrement       int32                  `protobuf:"varint,11,opt,name=scale_up_increment,json=scaleUpIncrement,proto3" json:"scale_up_increment,omitempty"`
 	ScaleDownIncrement     int32                  `protobuf:"varint,12,opt,name=scale_down_increment,json=scaleDownIncrement,proto3" json:"scale_down_increment,omitempty"`
 	Schedule               []*ScalingSchedule     `protobuf:"bytes,13,rep,name=schedule,proto3" json:"schedule,omitempty"`
-	LastScaleEvent         *GroupScaleEvent       `protobuf:"bytes,14,opt,name=last_scale_event,json=lastScaleEvent,proto3,oneof" json:"last_scale_event,omitempty"`
-	CapacityDrain          *GroupCapacityDrain    `protobuf:"bytes,15,opt,name=capacity_drain,json=capacityDrain,proto3,oneof" json:"capacity_drain,omitempty"`
+	LastScaleEvent         *GroupScaleEvent       `protobuf:"bytes,14,opt,name=last_scale_event,json=lastScaleEvent,proto3" json:"last_scale_event,omitempty"`
+	CapacityDrain          *GroupCapacityDrain    `protobuf:"bytes,15,opt,name=capacity_drain,json=capacityDrain,proto3" json:"capacity_drain,omitempty"`
+	HealCircuitOpen        bool                   `protobuf:"varint,16,opt,name=heal_circuit_open,json=healCircuitOpen,proto3" json:"heal_circuit_open,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -1345,6 +1346,13 @@ func (x *GroupScaling) GetCapacityDrain() *GroupCapacityDrain {
 		return x.CapacityDrain
 	}
 	return nil
+}
+
+func (x *GroupScaling) GetHealCircuitOpen() bool {
+	if x != nil {
+		return x.HealCircuitOpen
+	}
+	return false
 }
 
 type GroupServerConfig struct {
@@ -1524,7 +1532,7 @@ type ServerGroup struct {
 	TemplateId           string                     `protobuf:"bytes,5,opt,name=template_id,json=templateId,proto3" json:"template_id,omitempty"`
 	Scaling              *GroupScaling              `protobuf:"bytes,6,opt,name=scaling,proto3" json:"scaling,omitempty"`
 	ServerConfig         *GroupServerConfig         `protobuf:"bytes,7,opt,name=server_config,json=serverConfig,proto3" json:"server_config,omitempty"`
-	NodeSelector         *NodeSelector              `protobuf:"bytes,8,opt,name=node_selector,json=nodeSelector,proto3,oneof" json:"node_selector,omitempty"`
+	NodeSelector         *NodeSelector              `protobuf:"bytes,8,opt,name=node_selector,json=nodeSelector,proto3" json:"node_selector,omitempty"`
 	PlayerDistribution   PlayerDistributionStrategy `protobuf:"varint,9,opt,name=player_distribution,json=playerDistribution,proto3,enum=aelion.cloud.v2.PlayerDistributionStrategy" json:"player_distribution,omitempty"`
 	Status               GroupStatus                `protobuf:"varint,10,opt,name=status,proto3,enum=aelion.cloud.v2.GroupStatus" json:"status,omitempty"`
 	Servers              []string                   `protobuf:"bytes,11,rep,name=servers,proto3" json:"servers,omitempty"`
@@ -1533,10 +1541,10 @@ type ServerGroup struct {
 	StaticTemplatePolicy StaticTemplatePolicy       `protobuf:"varint,14,opt,name=static_template_policy,json=staticTemplatePolicy,proto3,enum=aelion.cloud.v2.StaticTemplatePolicy" json:"static_template_policy,omitempty"`
 	GroupMode            GroupMode                  `protobuf:"varint,15,opt,name=group_mode,json=groupMode,proto3,enum=aelion.cloud.v2.GroupMode" json:"group_mode,omitempty"`
 	StaticMemberCount    *int32                     `protobuf:"varint,16,opt,name=static_member_count,json=staticMemberCount,proto3,oneof" json:"static_member_count,omitempty"`
-	Template             *GroupTemplateSummary      `protobuf:"bytes,17,opt,name=template,proto3,oneof" json:"template,omitempty"`
-	TemplateDeploy       *GroupTemplateDeploy       `protobuf:"bytes,18,opt,name=template_deploy,json=templateDeploy,proto3,oneof" json:"template_deploy,omitempty"`
-	TemplateDrift        *GroupTemplateDrift        `protobuf:"bytes,19,opt,name=template_drift,json=templateDrift,proto3,oneof" json:"template_drift,omitempty"`
-	TemplateSync         *GroupTemplateSync         `protobuf:"bytes,20,opt,name=template_sync,json=templateSync,proto3,oneof" json:"template_sync,omitempty"`
+	Template             *GroupTemplateSummary      `protobuf:"bytes,17,opt,name=template,proto3" json:"template,omitempty"`
+	TemplateDeploy       *GroupTemplateDeploy       `protobuf:"bytes,18,opt,name=template_deploy,json=templateDeploy,proto3" json:"template_deploy,omitempty"`
+	TemplateDrift        *GroupTemplateDrift        `protobuf:"bytes,19,opt,name=template_drift,json=templateDrift,proto3" json:"template_drift,omitempty"`
+	TemplateSync         *GroupTemplateSync         `protobuf:"bytes,20,opt,name=template_sync,json=templateSync,proto3" json:"template_sync,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -1719,7 +1727,7 @@ type CreateGroupRequest struct {
 	TemplateId         string                      `protobuf:"bytes,4,opt,name=template_id,json=templateId,proto3" json:"template_id,omitempty"`
 	Scaling            *GroupScaling               `protobuf:"bytes,5,opt,name=scaling,proto3" json:"scaling,omitempty"`
 	ServerConfig       *GroupServerConfig          `protobuf:"bytes,6,opt,name=server_config,json=serverConfig,proto3" json:"server_config,omitempty"`
-	NodeSelector       *NodeSelector               `protobuf:"bytes,7,opt,name=node_selector,json=nodeSelector,proto3,oneof" json:"node_selector,omitempty"`
+	NodeSelector       *NodeSelector               `protobuf:"bytes,7,opt,name=node_selector,json=nodeSelector,proto3" json:"node_selector,omitempty"`
 	PlayerDistribution *PlayerDistributionStrategy `protobuf:"varint,8,opt,name=player_distribution,json=playerDistribution,proto3,enum=aelion.cloud.v2.PlayerDistributionStrategy,oneof" json:"player_distribution,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
@@ -1817,9 +1825,9 @@ type UpdateGroupRequest struct {
 	Description        *string                     `protobuf:"bytes,2,opt,name=description,proto3,oneof" json:"description,omitempty"`
 	Type               *ServerType                 `protobuf:"varint,3,opt,name=type,proto3,enum=aelion.cloud.v2.ServerType,oneof" json:"type,omitempty"`
 	TemplateId         *string                     `protobuf:"bytes,4,opt,name=template_id,json=templateId,proto3,oneof" json:"template_id,omitempty"`
-	Scaling            *GroupScaling               `protobuf:"bytes,5,opt,name=scaling,proto3,oneof" json:"scaling,omitempty"`
-	ServerConfig       *GroupServerConfig          `protobuf:"bytes,6,opt,name=server_config,json=serverConfig,proto3,oneof" json:"server_config,omitempty"`
-	NodeSelector       *NodeSelector               `protobuf:"bytes,7,opt,name=node_selector,json=nodeSelector,proto3,oneof" json:"node_selector,omitempty"`
+	Scaling            *GroupScaling               `protobuf:"bytes,5,opt,name=scaling,proto3" json:"scaling,omitempty"`
+	ServerConfig       *GroupServerConfig          `protobuf:"bytes,6,opt,name=server_config,json=serverConfig,proto3" json:"server_config,omitempty"`
+	NodeSelector       *NodeSelector               `protobuf:"bytes,7,opt,name=node_selector,json=nodeSelector,proto3" json:"node_selector,omitempty"`
 	PlayerDistribution *PlayerDistributionStrategy `protobuf:"varint,8,opt,name=player_distribution,json=playerDistribution,proto3,enum=aelion.cloud.v2.PlayerDistributionStrategy,oneof" json:"player_distribution,omitempty"`
 	Status             *GroupStatus                `protobuf:"varint,9,opt,name=status,proto3,enum=aelion.cloud.v2.GroupStatus,oneof" json:"status,omitempty"`
 	unknownFields      protoimpl.UnknownFields
@@ -1958,16 +1966,13 @@ const file_aelion_cloud_v2_types_group_proto_rawDesc = "" +
 	"\x12target_template_id\x18\x02 \x01(\tR\x10targetTemplateId\x12'\n" +
 	"\x0ftarget_revision\x18\x03 \x01(\x05R\x0etargetRevision\x129\n" +
 	"\n" +
-	"started_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\"\x9a\x02\n" +
+	"started_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\"\xf0\x01\n" +
 	"\x13GroupTemplateDeploy\x12\x1f\n" +
 	"\vtemplate_id\x18\x01 \x01(\tR\n" +
 	"templateId\x12\x1a\n" +
-	"\brevision\x18\x02 \x01(\x05R\brevision\x12J\n" +
-	"\arollout\x18\x03 \x01(\v2+.aelion.cloud.v2.GroupTemplateDeployRolloutH\x00R\arollout\x88\x01\x01\x12Z\n" +
-	"\x0fpending_rollout\x18\x04 \x01(\v2,.aelion.cloud.v2.GroupTemplatePendingRolloutH\x01R\x0ependingRollout\x88\x01\x01B\n" +
-	"\n" +
-	"\b_rolloutB\x12\n" +
-	"\x10_pending_rollout\"\xc8\x04\n" +
+	"\brevision\x18\x02 \x01(\x05R\brevision\x12E\n" +
+	"\arollout\x18\x03 \x01(\v2+.aelion.cloud.v2.GroupTemplateDeployRolloutR\arollout\x12U\n" +
+	"\x0fpending_rollout\x18\x04 \x01(\v2,.aelion.cloud.v2.GroupTemplatePendingRolloutR\x0ependingRollout\"\xc8\x04\n" +
 	"\x12GroupTemplateDrift\x12\x1a\n" +
 	"\bdetected\x18\x01 \x01(\bR\bdetected\x12F\n" +
 	"\x06reason\x18\x02 \x01(\x0e2).aelion.cloud.v2.GroupTemplateDriftReasonH\x00R\x06reason\x88\x01\x01\x12.\n" +
@@ -2003,7 +2008,7 @@ const file_aelion_cloud_v2_types_group_proto_rawDesc = "" +
 	"\bend_time\x18\x03 \x01(\tR\aendTime\x12#\n" +
 	"\rmin_instances\x18\x04 \x01(\x05R\fminInstances\x12\x1f\n" +
 	"\btimezone\x18\x05 \x01(\tH\x00R\btimezone\x88\x01\x01B\v\n" +
-	"\t_timezone\"\xd9\x06\n" +
+	"\t_timezone\"\xd3\x06\n" +
 	"\fGroupScaling\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12#\n" +
 	"\rmin_instances\x18\x02 \x01(\x05R\fminInstances\x12#\n" +
@@ -2018,12 +2023,11 @@ const file_aelion_cloud_v2_types_group_proto_rawDesc = "" +
 	" \x01(\x05R\x0ecooldownPeriod\x12,\n" +
 	"\x12scale_up_increment\x18\v \x01(\x05R\x10scaleUpIncrement\x120\n" +
 	"\x14scale_down_increment\x18\f \x01(\x05R\x12scaleDownIncrement\x12<\n" +
-	"\bschedule\x18\r \x03(\v2 .aelion.cloud.v2.ScalingScheduleR\bschedule\x12O\n" +
-	"\x10last_scale_event\x18\x0e \x01(\v2 .aelion.cloud.v2.GroupScaleEventH\x01R\x0elastScaleEvent\x88\x01\x01\x12O\n" +
-	"\x0ecapacity_drain\x18\x0f \x01(\v2#.aelion.cloud.v2.GroupCapacityDrainH\x02R\rcapacityDrain\x88\x01\x01B\x1c\n" +
-	"\x1a_target_players_per_serverB\x13\n" +
-	"\x11_last_scale_eventB\x11\n" +
-	"\x0f_capacity_drain\"\xbb\x03\n" +
+	"\bschedule\x18\r \x03(\v2 .aelion.cloud.v2.ScalingScheduleR\bschedule\x12J\n" +
+	"\x10last_scale_event\x18\x0e \x01(\v2 .aelion.cloud.v2.GroupScaleEventR\x0elastScaleEvent\x12J\n" +
+	"\x0ecapacity_drain\x18\x0f \x01(\v2#.aelion.cloud.v2.GroupCapacityDrainR\rcapacityDrain\x12*\n" +
+	"\x11heal_circuit_open\x18\x10 \x01(\bR\x0fhealCircuitOpenB\x1c\n" +
+	"\x1a_target_players_per_server\"\xbb\x03\n" +
 	"\x11GroupServerConfig\x12\x16\n" +
 	"\x06memory\x18\x01 \x01(\x05R\x06memory\x12\x1f\n" +
 	"\vmax_players\x18\x02 \x01(\x05R\n" +
@@ -2045,8 +2049,7 @@ const file_aelion_cloud_v2_types_group_proto_rawDesc = "" +
 	"\fNodeSelector\x12\x12\n" +
 	"\x04tags\x18\x01 \x03(\tR\x04tags\x12#\n" +
 	"\rexclude_nodes\x18\x02 \x03(\tR\fexcludeNodes\x12'\n" +
-	"\x0fpreferred_nodes\x18\x03 \x03(\tR\x0epreferredNodes\"\xa1\n" +
-	"\n" +
+	"\x0fpreferred_nodes\x18\x03 \x03(\tR\x0epreferredNodes\"\xb0\t\n" +
 	"\vServerGroup\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12%\n" +
@@ -2055,8 +2058,8 @@ const file_aelion_cloud_v2_types_group_proto_rawDesc = "" +
 	"\vtemplate_id\x18\x05 \x01(\tR\n" +
 	"templateId\x127\n" +
 	"\ascaling\x18\x06 \x01(\v2\x1d.aelion.cloud.v2.GroupScalingR\ascaling\x12G\n" +
-	"\rserver_config\x18\a \x01(\v2\".aelion.cloud.v2.GroupServerConfigR\fserverConfig\x12G\n" +
-	"\rnode_selector\x18\b \x01(\v2\x1d.aelion.cloud.v2.NodeSelectorH\x01R\fnodeSelector\x88\x01\x01\x12\\\n" +
+	"\rserver_config\x18\a \x01(\v2\".aelion.cloud.v2.GroupServerConfigR\fserverConfig\x12B\n" +
+	"\rnode_selector\x18\b \x01(\v2\x1d.aelion.cloud.v2.NodeSelectorR\fnodeSelector\x12\\\n" +
 	"\x13player_distribution\x18\t \x01(\x0e2+.aelion.cloud.v2.PlayerDistributionStrategyR\x12playerDistribution\x124\n" +
 	"\x06status\x18\n" +
 	" \x01(\x0e2\x1c.aelion.cloud.v2.GroupStatusR\x06status\x12\x18\n" +
@@ -2068,18 +2071,13 @@ const file_aelion_cloud_v2_types_group_proto_rawDesc = "" +
 	"\x16static_template_policy\x18\x0e \x01(\x0e2%.aelion.cloud.v2.StaticTemplatePolicyR\x14staticTemplatePolicy\x129\n" +
 	"\n" +
 	"group_mode\x18\x0f \x01(\x0e2\x1a.aelion.cloud.v2.GroupModeR\tgroupMode\x123\n" +
-	"\x13static_member_count\x18\x10 \x01(\x05H\x02R\x11staticMemberCount\x88\x01\x01\x12F\n" +
-	"\btemplate\x18\x11 \x01(\v2%.aelion.cloud.v2.GroupTemplateSummaryH\x03R\btemplate\x88\x01\x01\x12R\n" +
-	"\x0ftemplate_deploy\x18\x12 \x01(\v2$.aelion.cloud.v2.GroupTemplateDeployH\x04R\x0etemplateDeploy\x88\x01\x01\x12O\n" +
-	"\x0etemplate_drift\x18\x13 \x01(\v2#.aelion.cloud.v2.GroupTemplateDriftH\x05R\rtemplateDrift\x88\x01\x01\x12L\n" +
-	"\rtemplate_sync\x18\x14 \x01(\v2\".aelion.cloud.v2.GroupTemplateSyncH\x06R\ftemplateSync\x88\x01\x01B\x0e\n" +
-	"\f_descriptionB\x10\n" +
-	"\x0e_node_selectorB\x16\n" +
-	"\x14_static_member_countB\v\n" +
-	"\t_templateB\x12\n" +
-	"\x10_template_deployB\x11\n" +
-	"\x0f_template_driftB\x10\n" +
-	"\x0e_template_sync\"\x89\x04\n" +
+	"\x13static_member_count\x18\x10 \x01(\x05H\x01R\x11staticMemberCount\x88\x01\x01\x12A\n" +
+	"\btemplate\x18\x11 \x01(\v2%.aelion.cloud.v2.GroupTemplateSummaryR\btemplate\x12M\n" +
+	"\x0ftemplate_deploy\x18\x12 \x01(\v2$.aelion.cloud.v2.GroupTemplateDeployR\x0etemplateDeploy\x12J\n" +
+	"\x0etemplate_drift\x18\x13 \x01(\v2#.aelion.cloud.v2.GroupTemplateDriftR\rtemplateDrift\x12G\n" +
+	"\rtemplate_sync\x18\x14 \x01(\v2\".aelion.cloud.v2.GroupTemplateSyncR\ftemplateSyncB\x0e\n" +
+	"\f_descriptionB\x16\n" +
+	"\x14_static_member_count\"\xf2\x03\n" +
 	"\x12CreateGroupRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12%\n" +
 	"\vdescription\x18\x02 \x01(\tH\x00R\vdescription\x88\x01\x01\x12/\n" +
@@ -2087,31 +2085,26 @@ const file_aelion_cloud_v2_types_group_proto_rawDesc = "" +
 	"\vtemplate_id\x18\x04 \x01(\tR\n" +
 	"templateId\x127\n" +
 	"\ascaling\x18\x05 \x01(\v2\x1d.aelion.cloud.v2.GroupScalingR\ascaling\x12G\n" +
-	"\rserver_config\x18\x06 \x01(\v2\".aelion.cloud.v2.GroupServerConfigR\fserverConfig\x12G\n" +
-	"\rnode_selector\x18\a \x01(\v2\x1d.aelion.cloud.v2.NodeSelectorH\x01R\fnodeSelector\x88\x01\x01\x12a\n" +
-	"\x13player_distribution\x18\b \x01(\x0e2+.aelion.cloud.v2.PlayerDistributionStrategyH\x02R\x12playerDistribution\x88\x01\x01B\x0e\n" +
-	"\f_descriptionB\x10\n" +
-	"\x0e_node_selectorB\x16\n" +
-	"\x14_player_distribution\"\xa8\x05\n" +
+	"\rserver_config\x18\x06 \x01(\v2\".aelion.cloud.v2.GroupServerConfigR\fserverConfig\x12B\n" +
+	"\rnode_selector\x18\a \x01(\v2\x1d.aelion.cloud.v2.NodeSelectorR\fnodeSelector\x12a\n" +
+	"\x13player_distribution\x18\b \x01(\x0e2+.aelion.cloud.v2.PlayerDistributionStrategyH\x01R\x12playerDistribution\x88\x01\x01B\x0e\n" +
+	"\f_descriptionB\x16\n" +
+	"\x14_player_distribution\"\xe9\x04\n" +
 	"\x12UpdateGroupRequest\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tH\x00R\x04name\x88\x01\x01\x12%\n" +
 	"\vdescription\x18\x02 \x01(\tH\x01R\vdescription\x88\x01\x01\x124\n" +
 	"\x04type\x18\x03 \x01(\x0e2\x1b.aelion.cloud.v2.ServerTypeH\x02R\x04type\x88\x01\x01\x12$\n" +
 	"\vtemplate_id\x18\x04 \x01(\tH\x03R\n" +
-	"templateId\x88\x01\x01\x12<\n" +
-	"\ascaling\x18\x05 \x01(\v2\x1d.aelion.cloud.v2.GroupScalingH\x04R\ascaling\x88\x01\x01\x12L\n" +
-	"\rserver_config\x18\x06 \x01(\v2\".aelion.cloud.v2.GroupServerConfigH\x05R\fserverConfig\x88\x01\x01\x12G\n" +
-	"\rnode_selector\x18\a \x01(\v2\x1d.aelion.cloud.v2.NodeSelectorH\x06R\fnodeSelector\x88\x01\x01\x12a\n" +
-	"\x13player_distribution\x18\b \x01(\x0e2+.aelion.cloud.v2.PlayerDistributionStrategyH\aR\x12playerDistribution\x88\x01\x01\x129\n" +
-	"\x06status\x18\t \x01(\x0e2\x1c.aelion.cloud.v2.GroupStatusH\bR\x06status\x88\x01\x01B\a\n" +
+	"templateId\x88\x01\x01\x127\n" +
+	"\ascaling\x18\x05 \x01(\v2\x1d.aelion.cloud.v2.GroupScalingR\ascaling\x12G\n" +
+	"\rserver_config\x18\x06 \x01(\v2\".aelion.cloud.v2.GroupServerConfigR\fserverConfig\x12B\n" +
+	"\rnode_selector\x18\a \x01(\v2\x1d.aelion.cloud.v2.NodeSelectorR\fnodeSelector\x12a\n" +
+	"\x13player_distribution\x18\b \x01(\x0e2+.aelion.cloud.v2.PlayerDistributionStrategyH\x04R\x12playerDistribution\x88\x01\x01\x129\n" +
+	"\x06status\x18\t \x01(\x0e2\x1c.aelion.cloud.v2.GroupStatusH\x05R\x06status\x88\x01\x01B\a\n" +
 	"\x05_nameB\x0e\n" +
 	"\f_descriptionB\a\n" +
 	"\x05_typeB\x0e\n" +
-	"\f_template_idB\n" +
-	"\n" +
-	"\b_scalingB\x10\n" +
-	"\x0e_server_configB\x10\n" +
-	"\x0e_node_selectorB\x16\n" +
+	"\f_template_idB\x16\n" +
 	"\x14_player_distributionB\t\n" +
 	"\a_status*\xd6\x01\n" +
 	"\x10GroupScaleAction\x12\"\n" +
@@ -2262,7 +2255,6 @@ func file_aelion_cloud_v2_types_group_proto_init() {
 	file_aelion_cloud_v2_types_group_proto_msgTypes[0].OneofWrappers = []any{}
 	file_aelion_cloud_v2_types_group_proto_msgTypes[1].OneofWrappers = []any{}
 	file_aelion_cloud_v2_types_group_proto_msgTypes[2].OneofWrappers = []any{}
-	file_aelion_cloud_v2_types_group_proto_msgTypes[5].OneofWrappers = []any{}
 	file_aelion_cloud_v2_types_group_proto_msgTypes[6].OneofWrappers = []any{}
 	file_aelion_cloud_v2_types_group_proto_msgTypes[7].OneofWrappers = []any{}
 	file_aelion_cloud_v2_types_group_proto_msgTypes[9].OneofWrappers = []any{}

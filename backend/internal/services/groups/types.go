@@ -73,6 +73,8 @@ type GroupTemplatePendingRollout struct {
 	TargetTemplateID string `json:"targetTemplateId"`
 	TargetRevision   int    `json:"targetRevision"`
 	RequestedAt      string `json:"requestedAt"`
+	// Options are the settings the rollout starts with once the sync is done.
+	Options *RolloutOptions `json:"options,omitempty"`
 }
 
 // GroupTemplateDeploy mirrors GroupTemplateDeploy.

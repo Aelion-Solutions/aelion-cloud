@@ -300,6 +300,7 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (Dat
 		return Data{}, common.Err("Failed to update template", "UPDATE_ERROR")
 	}
 	_ = s.q.MarkSyncedTemplateNodeSyncOutdated(ctx, id)
+	s.NotifyChanged(id)
 	return mapTemplate(row, nil), nil
 }
 
@@ -333,6 +334,7 @@ func (s *Service) SetEntryPoint(ctx context.Context, id string, entryPoint *stri
 		return Data{}, common.Err("Failed to update entry point", "UPDATE_ERROR")
 	}
 	_ = s.q.MarkSyncedTemplateNodeSyncOutdated(ctx, id)
+	s.NotifyChanged(id)
 	return mapTemplate(updated, nil), nil
 }
 

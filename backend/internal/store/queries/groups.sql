@@ -66,6 +66,10 @@ UPDATE server_groups SET template_deploy = $2 WHERE id = $1;
 -- name: UpdateServerGroupStatus :exec
 UPDATE server_groups SET status = $2 WHERE id = $1;
 
+-- name: UpdateServerGroupStatusUnlessPaused :exec
+-- For automatic status changes: a pause made by a person in the meantime stays.
+UPDATE server_groups SET status = $2 WHERE id = $1 AND status <> 'PAUSED';
+
 -- name: SetServerGroupOwner :exec
 UPDATE server_groups SET owner_id = $2 WHERE id = $1;
 
@@ -199,3 +203,6 @@ ORDER BY g.name ASC, s.name ASC;
 UPDATE server_groups SET module_overrides = sqlc.narg('module_overrides')
 WHERE id = sqlc.arg('id')
 RETURNING *;
+
+-- name: ListServerGroupIDsByTemplate :many
+SELECT id FROM server_groups WHERE template_id = $1 ORDER BY id;

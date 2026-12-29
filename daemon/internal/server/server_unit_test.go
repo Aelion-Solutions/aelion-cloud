@@ -417,6 +417,19 @@ func TestGetRunningServers_MultipleServers(t *testing.T) {
 	}
 }
 
+func TestGetStartingServers_OnlyThoseStillBooting(t *testing.T) {
+	mgr := &Manager{servers: map[string]*runningServer{
+		"booting": {info: Info{ID: "booting"}, status: cloudv2.ServerStatus_SERVER_STATUS_STARTING},
+		"ready":   {info: Info{ID: "ready"}, status: cloudv2.ServerStatus_SERVER_STATUS_RUNNING},
+	}}
+	if ids := mgr.GetStartingServers(); len(ids) != 1 || ids[0] != "booting" {
+		t.Errorf("GetStartingServers() = %v, want [booting]", ids)
+	}
+	if ids := mgr.GetRunningServers(); len(ids) != 2 {
+		t.Errorf("GetRunningServers() = %v, want both servers", ids)
+	}
+}
+
 // --- GetAllocatedResources tests ---
 
 func TestGetAllocatedResources_SumsMemory(t *testing.T) {

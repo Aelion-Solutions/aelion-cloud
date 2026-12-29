@@ -200,7 +200,7 @@ func (s *Service) handleGroupUpdatedAlert(ctx context.Context, state *listenerSt
 	lowerMsg := strings.ToLower(lastMsg)
 	lowerAction := strings.ToLower(lastAction)
 
-	healOpen := strings.Contains(lowerMsg, "heal circuit breaker tripped") || lowerAction == "heal_circuit_open"
+	healOpen := scaling.GetHealCircuitOpen() || strings.Contains(lowerMsg, "heal circuit breaker tripped") || lowerAction == "heal_circuit_open"
 	capDegraded := strings.Contains(lowerMsg, "capacity degraded") || lowerAction == "capacity_degraded"
 	rolloutActive := g.GetTemplateDeploy() != nil && g.GetTemplateDeploy().GetRollout() != nil
 
@@ -214,6 +214,10 @@ func (s *Service) handleGroupUpdatedAlert(ctx context.Context, state *listenerSt
 	}
 	state.groups[g.GetId()] = next
 	state.mu.Unlock()
+
+	rolloutEnded := hadPrev && prev.rolloutActive && !rolloutActive
+	// A person who cancels a rollout does not need to be told that it completed.
+	rolloutCancelled := strings.HasPrefix(lowerMsg, "template rollout cancelled")
 
 	if healOpen && (!hadPrev || !prev.healCircuitOpen || prev.lastScaleAt != lastAt) {
 		s.Emit(ctx, Event{
@@ -239,7 +243,7 @@ func (s *Service) handleGroupUpdatedAlert(ctx context.Context, state *listenerSt
 		})
 	}
 
-	if hadPrev && prev.rolloutActive && !rolloutActive {
+	if rolloutEnded && !rolloutCancelled {
 		if g.GetStatus() == types.GroupStatus_GROUP_STATUS_ERROR {
 			s.Emit(ctx, Event{
 				Type:         EventGroupRolloutFailed,
