@@ -242,6 +242,21 @@ func TestSelectNodeRankingAndFilters(t *testing.T) {
 		t.Fatalf("overallocation = %q err=%v, want n3", id, err)
 	}
 
+	// AllowedNodes restricts placement to the allowlist (n2 is otherwise best).
+	if id, err := m.SelectNode(context.Background(), 2048, &NodeSelectorOptions{AllowedNodes: []string{"n1", "n3"}}, 1); err != nil || id != "n1" {
+		t.Fatalf("allowed n1,n3 = %q err=%v, want n1", id, err)
+	}
+
+	// AllowedNodes wins over a preferred node outside the allowlist.
+	if id, err := m.SelectNode(context.Background(), 1024, &NodeSelectorOptions{AllowedNodes: []string{"n1"}, PreferredNodes: []string{"n2"}}, 1); err != nil || id != "n1" {
+		t.Fatalf("allowed n1 + preferred n2 = %q err=%v, want n1", id, err)
+	}
+
+	// AllowedNodes with no eligible member selects nothing.
+	if id, err := m.SelectNode(context.Background(), 2048, &NodeSelectorOptions{AllowedNodes: []string{"nonexistent"}}, 1); err != nil || id != "" {
+		t.Fatalf("allowed nonexistent = %q err=%v, want empty", id, err)
+	}
+
 	// parseNodeTags helper
 	if parseNodeTags(nil) != nil || parseNodeTags([]byte("bad")) != nil {
 		t.Fatal("parseNodeTags edge cases")

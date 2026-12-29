@@ -27,7 +27,7 @@ func (s *Service) CreateDrainReplacement(ctx context.Context, groupID string) (s
 	if err != nil {
 		return "", err
 	}
-	nodeID, err := s.nodes.SelectNode(ctx, int(provision.Memory), nodeSelectorFromBytes(group.NodeSelector), provision.Cores)
+	nodeID, err := s.nodes.SelectNode(ctx, int(provision.Memory), s.nodeSelectorForTemplate(ctx, group.NodeSelector, group.TemplateID), provision.Cores)
 	if err != nil || nodeID == "" {
 		return "", nodes.NoReplacementNode(err)
 	}

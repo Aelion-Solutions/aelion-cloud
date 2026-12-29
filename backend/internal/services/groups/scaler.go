@@ -729,7 +729,7 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 		a.handleGradualRollout(ctx, group, scaling, *deploy.Rollout, autoscale, runtimeMap)
 		return
 	}
-	nodeSel := nodeSelectorFromBytes(group.NodeSelector)
+	nodeSel := a.svc.nodeSelectorForTemplate(ctx, group.NodeSelector, group.TemplateID)
 	if healCandidate != nil {
 		a.healUnhealthyMember(ctx, group, scaling, nodeSel, *healCandidate, healthyCount, len(autoscale))
 		return

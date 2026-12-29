@@ -15,6 +15,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/common"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/templates"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
 
@@ -943,7 +944,7 @@ func (s *Service) refillAfterFullRollout(ctx context.Context, row db.GetServerGr
 		if cfg, err := s.resolveProvisionForTarget(ctx, group, &target); err != nil {
 			reason = err.Error()
 		} else if !waitUntil(ctx, nodesDeadline, func() bool {
-			nodeID, err = s.nodes.SelectNode(ctx, int(cfg.Memory), nodeSelectorFromBytes(row.NodeSelector), cfg.Cores)
+			nodeID, err = s.nodes.SelectNode(ctx, int(cfg.Memory), s.nodeSelectorForTemplate(ctx, row.NodeSelector, target.TemplateID), cfg.Cores)
 			return err == nil && nodeID != ""
 		}) {
 			reason = "no available nodes"
@@ -972,4 +973,37 @@ func nodeSelectorFromBytes(raw []byte) *nodes.NodeSelectorOptions {
 	return &nodes.NodeSelectorOptions{
 		Tags: sel.Tags, ExcludeNodes: sel.ExcludeNodes, PreferredNodes: sel.PreferredNodes,
 	}
+}
+
+// templateAllowedNodes returns the node-id allowlist a template restricts
+// placement to, or nil when the template sets none (or has no id).
+func (s *Service) templateAllowedNodes(ctx context.Context, templateID string) []string {
+	if base, _, ok := templates.ParseRevisionID(templateID); ok {
+		templateID = base
+	}
+	if templateID == "" {
+		return nil
+	}
+	raw, err := s.q.GetTemplateAllowedNodeIDs(ctx, templateID)
+	if err != nil {
+		return nil
+	}
+	return common.StringsFromJSON(raw)
+}
+
+// nodeSelectorForTemplate builds the placement selector from a group's raw
+// NodeSelector and applies the template's allowed-node allowlist, so scaling
+// honors a template's node restriction (which SelectNode would otherwise ignore
+// now that it can offer nodes across panels).
+func (s *Service) nodeSelectorForTemplate(ctx context.Context, raw []byte, templateID string) *nodes.NodeSelectorOptions {
+	allowed := s.templateAllowedNodes(ctx, templateID)
+	sel := nodeSelectorFromBytes(raw)
+	if len(allowed) == 0 {
+		return sel
+	}
+	if sel == nil {
+		sel = &nodes.NodeSelectorOptions{}
+	}
+	sel.AllowedNodes = allowed
+	return sel
 }

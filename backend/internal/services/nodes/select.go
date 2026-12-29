@@ -14,6 +14,10 @@ type NodeSelectorOptions struct {
 	Tags           []string
 	ExcludeNodes   []string
 	PreferredNodes []string
+	// AllowedNodes, when non-empty, restricts placement to these node IDs
+	// (a hard allowlist, e.g. a template's allowed nodes). Nodes outside it are
+	// never selected, even when preferred or otherwise eligible.
+	AllowedNodes []string
 }
 
 type rankedNode struct {
@@ -83,6 +87,23 @@ func filterExcludedNodes(ranked []rankedNode, excludeIDs []string) []rankedNode 
 	return filtered
 }
 
+func filterAllowedNodes(ranked []rankedNode, allowedIDs []string) []rankedNode {
+	if len(allowedIDs) == 0 {
+		return ranked
+	}
+	allowed := make(map[string]struct{}, len(allowedIDs))
+	for _, id := range allowedIDs {
+		allowed[id] = struct{}{}
+	}
+	filtered := ranked[:0]
+	for _, r := range ranked {
+		if _, ok := allowed[r.nodeID]; ok {
+			filtered = append(filtered, r)
+		}
+	}
+	return filtered
+}
+
 func filterNodesByTags(ranked []rankedNode, requiredTags []string, tagByNode map[string][]string) []rankedNode {
 	if len(requiredTags) == 0 {
 		return ranked
@@ -129,6 +150,7 @@ func (m *Manager) SelectNode(ctx context.Context, memoryMb int, selector *NodeSe
 
 	ranked := rankEligibleNodes(rows, memoryMb, math.Max(cores, 0))
 	if selector != nil {
+		ranked = filterAllowedNodes(ranked, selector.AllowedNodes)
 		ranked = filterExcludedNodes(ranked, selector.ExcludeNodes)
 		if len(selector.Tags) > 0 {
 			tagByNode := make(map[string][]string, len(connected))

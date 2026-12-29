@@ -506,7 +506,7 @@ func (a *AutoScaler) surgeGradualRolloutReplacement(
 		a.recordCapacityError(ctx, group.ID, scaling, "Gradual rollout provision resolution failed: "+err.Error(), 0, staleCount)
 		return
 	}
-	nodeID, err := a.svc.nodes.SelectNode(ctx, int(provision.Memory), nodeSelectorFromBytes(group.NodeSelector), provision.Cores)
+	nodeID, err := a.svc.nodes.SelectNode(ctx, int(provision.Memory), a.svc.nodeSelectorForTemplate(ctx, group.NodeSelector, rollout.TargetTemplateID), provision.Cores)
 	if err != nil || nodeID == "" {
 		msg := "Gradual rollout waiting: no node has room for the replacement server"
 		if err != nil {

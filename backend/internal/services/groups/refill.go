@@ -129,7 +129,7 @@ func (a *AutoScaler) refillGroup(ctx context.Context, group db.ListServerGroupsF
 		cfg, err := a.svc.resolveProvisionForTarget(ctx, group, nil)
 		nodeID := ""
 		if err == nil {
-			nodeID, err = a.svc.nodes.SelectNode(ctx, int(cfg.Memory), nodeSelectorFromBytes(group.NodeSelector), cfg.Cores)
+			nodeID, err = a.svc.nodes.SelectNode(ctx, int(cfg.Memory), a.svc.nodeSelectorForTemplate(ctx, group.NodeSelector, group.TemplateID), cfg.Cores)
 		}
 		if err == nil && nodeID == "" {
 			err = errNoNodeForRefill
