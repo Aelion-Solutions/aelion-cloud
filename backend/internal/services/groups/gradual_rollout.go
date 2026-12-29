@@ -231,9 +231,12 @@ func isCrashedReplacement(srv db.ListGroupServersForScalerRow, rollout GroupTemp
 		(srv.Status != db.ServerStatusCRASHED && srv.Status != db.ServerStatusERROR) {
 		return false
 	}
-	target := GroupTemplateRolloutTarget{TemplateID: rollout.TargetTemplateID, Revision: rollout.TargetRevision}
-	_, fresh := partitionRolloutServers([]db.ListGroupServersForScalerRow{srv}, target)
-	return len(fresh) == 1
+	return !isStaleInRollout(srv, rollout)
+}
+
+func isStaleInRollout(srv db.ListGroupServersForScalerRow, rollout GroupTemplateRolloutActive) bool {
+	return IsServerStale(GroupServerRolloutRecord{TemplateID: srv.TemplateID, TemplateRevision: srv.TemplateRevision},
+		GroupTemplateRolloutTarget{TemplateID: rollout.TargetTemplateID, Revision: rollout.TargetRevision})
 }
 
 func hasRestartingMember(fresh []db.ListGroupServersForScalerRow, exceptID string) bool {

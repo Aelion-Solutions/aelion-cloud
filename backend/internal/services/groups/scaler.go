@@ -608,7 +608,9 @@ func (a *AutoScaler) evaluateGroup(ctx context.Context, group db.ListServerGroup
 		// The rollout itself judges its new servers, otherwise a crash goes unnoticed.
 		rollout := *deploy.Rollout
 		keep = func(srv db.ListGroupServersForScalerRow) bool {
-			return srv.ID == rollout.SurgeServerID || isCrashedReplacement(srv, rollout)
+			// One that restarts after a crash has no process for a moment.
+			return srv.ID == rollout.SurgeServerID || isCrashedReplacement(srv, rollout) ||
+				(srv.Status == db.ServerStatusRESTARTING && !isStaleInRollout(srv, rollout))
 		}
 	}
 	cleaned, reclaimFailed := a.svc.reclaimStaleGroupMembers(ctx, group.ID, keep)

@@ -188,11 +188,16 @@ func TestGradualRolloutWaitsForRestartingServer(t *testing.T) {
 		o1.CurrentPlayers = 1
 		f := newGraceFixture(t, db.GroupStatusSCALING, graceScaling, rolloutDeploy(`,"surgeServerId":"n2"`),
 			o1, rolloutMember("n1", 2, status), rolloutMember("n2", 2, db.ServerStatusRUNNING))
-		f.connect("n-on", "o1", "n1", "n2")
+		running := []string{"o1", "n2"}
+		if status == db.ServerStatusRUNNING {
+			running = append(running, "n1")
+		}
+		f.connect("n-on", running...)
 		f.endGrace()
 		f.evaluate(t)
 		if r := f.rollout(); r == nil || (r.DrainingServerID == "o1") != drains {
 			t.Fatalf("n1 is %s: expected draining=%v, got %+v", status, drains, r)
 		}
+		f.wantUntouched(t)
 	}
 }
