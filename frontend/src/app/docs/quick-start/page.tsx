@@ -128,18 +128,18 @@ export default function QuickStartPage() {
             <Tag tone="live">Production</Tag>
           </div>
           <DocsCardDescription>
-            Downloads Ed25519-signed release binaries to <code className="font-mono text-[var(--ae-text-primary)]">/opt/aelion/bin</code>, creates <code className="font-mono text-[var(--ae-text-primary)]">/etc/aelion/*.env</code> templates, and registers systemd units.
+            Downloads Ed25519-signed release binaries to <code className="font-mono text-[var(--ae-text-primary)]">/opt/aelion/bin</code>, creates <code className="font-mono text-[var(--ae-text-primary)]">/etc/aelion/*.env</code> templates, and registers systemd units. There is no stable release yet, so the commands use the nightly channel.
           </DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
           <DocsCode
             lang="bash"
             code={`# 1. Download and inspect the official installer
-curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/master/scripts/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh -o install.sh
 chmod +x install.sh
 
 # 2. Install aelion-panel and register aelion-panel.service
-sudo ./install.sh --component panel --channel stable --install-service
+sudo ./install.sh --component panel --channel nightly --install-service
 
 # 3. Edit /etc/aelion/panel.env (set DATABASE_URL, REDIS_URL, JWT_SECRET, JWT_REFRESH_SECRET)
 sudo $EDITOR /etc/aelion/panel.env

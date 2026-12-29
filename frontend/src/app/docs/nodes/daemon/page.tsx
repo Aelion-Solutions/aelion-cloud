@@ -140,7 +140,7 @@ daemonctl unregister
 
 # Signed self-upgrade of both aelion-daemon and daemonctl
 sudo /opt/aelion/bin/daemonctl upgrade --check
-sudo /opt/aelion/bin/daemonctl upgrade --channel stable
+sudo /opt/aelion/bin/daemonctl upgrade --channel nightly
 
 # Install or remove the OS service (systemd / Windows SCM)
 sudo /opt/aelion/bin/aelion-daemon install

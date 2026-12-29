@@ -32,7 +32,7 @@ services:
     restart: unless-stopped
 
   panel:
-    image: ${PANEL_IMAGE:-ghcr.io/aelion-solutions/aelion-cloud/panel:latest}
+    image: ${PANEL_IMAGE:-ghcr.io/aelion-solutions/aelion-cloud/panel:nightly}
     container_name: aelion-panel
     ports:
       - "80:80"
@@ -64,7 +64,7 @@ services:
       start_period: 30s
 
   daemon:
-    image: ${DAEMON_IMAGE:-ghcr.io/aelion-solutions/aelion-cloud/daemon:latest}
+    image: ${DAEMON_IMAGE:-ghcr.io/aelion-solutions/aelion-cloud/daemon:nightly}
     container_name: aelion-daemon
     ports:
       - "25565-25575:25565-25575"

@@ -23,8 +23,8 @@ Optional — build images locally instead of pulling from GHCR (set `PANEL_IMAGE
 
 ```bash
 cd ../..
-docker build -t ghcr.io/aelion-solutions/aelion-cloud/panel:latest -f docker/Dockerfile.panel .
-docker build -t ghcr.io/aelion-solutions/aelion-cloud/daemon:latest -f docker/Dockerfile.daemon .
+docker build -t ghcr.io/aelion-solutions/aelion-cloud/panel:nightly -f docker/Dockerfile.panel .
+docker build -t ghcr.io/aelion-solutions/aelion-cloud/daemon:nightly -f docker/Dockerfile.daemon .
 ```
 
 ## 3) Check full stack
@@ -53,8 +53,9 @@ docker compose -f docker-compose.external.yml --env-file .env logs -f daemon
 ## Notes
 
 - Default GHCR images used by the compose files:
-  - `ghcr.io/aelion-solutions/aelion-cloud/panel:latest`
-  - `ghcr.io/aelion-solutions/aelion-cloud/daemon:latest`
+  - `ghcr.io/aelion-solutions/aelion-cloud/panel:nightly`
+  - `ghcr.io/aelion-solutions/aelion-cloud/daemon:nightly`
+- There is no stable release yet, so `latest` does not exist. Switch to it once 0.8.0 is released.
 - You can override images with `PANEL_IMAGE` and `DAEMON_IMAGE` in `.env`.
 - **Ports:** panel publishes **80** (and **443** when Caddy or panel TLS is used). UI, `/api`, and `/rpc` (including daemon sessions) share that origin. The daemon is an outbound client - it does not listen on any API port.
 - If external services require TLS, provide full `DATABASE_URL` and `REDIS_URL` and leave host/port vars as defaults.

@@ -165,13 +165,13 @@ pg_restore --list "$BACKUP_FILE" >/dev/null && echo "Verified: $BACKUP_FILE"`}
 /opt/aelion/bin/aelion-panel upgrade --check
 
 # Download and verify Ed25519 signature + SHA256 only
-sudo /opt/aelion/bin/aelion-panel upgrade --channel stable --dry-run
+sudo /opt/aelion/bin/aelion-panel upgrade --channel nightly --dry-run
 
 # Atomic upgrade: backup .bak, restorecon -F, restart systemd, poll /api/health (15s timeout)
-sudo /opt/aelion/bin/aelion-panel upgrade --channel stable
+sudo /opt/aelion/bin/aelion-panel upgrade --channel nightly
 
 # Pin a specific version or override the local health probe URL
-sudo /opt/aelion/bin/aelion-panel upgrade --version v0.8.0 --health-url http://127.0.0.1:8080/api/health`}
+sudo /opt/aelion/bin/aelion-panel upgrade --version v0.8.0-nightly.4 --health-url http://127.0.0.1:8080/api/health`}
             />
           </div>
 
@@ -190,7 +190,7 @@ sudo /opt/aelion/bin/aelion-panel upgrade --version v0.8.0 --health-url http://1
 /opt/aelion/bin/daemonctl upgrade --check
 
 # Upgrade both binaries and restart aelion-daemon
-sudo /opt/aelion/bin/daemonctl upgrade --channel stable
+sudo /opt/aelion/bin/daemonctl upgrade --channel nightly
 
 # Stage binaries without restarting the service yet
 sudo /opt/aelion/bin/daemonctl upgrade --channel rc --no-restart`}
@@ -224,16 +224,16 @@ sudo /opt/aelion/bin/daemonctl upgrade --channel rc --no-restart`}
             lang="bash"
             code={`# Inspect panel and per-node daemon versions
 curl -H "Authorization: Bearer <TOKEN>" \\
-  "https://panel.example.com/api/system/update-status?channel=stable"
+  "https://panel.example.com/api/system/update-status?channel=nightly"
 
 # Dry-run or apply panel self-upgrade (defers systemd restart 500ms so response completes)
 curl -X POST -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \\
-  -d '{"channel":"stable","dryRun":true}' \\
+  -d '{"channel":"nightly","dryRun":true}' \\
   "https://panel.example.com/api/system/update"
 
 # Trigger remote daemon upgrade with automatic drain and post-reconnect undrain
 curl -X POST -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" \\
-  -d '{"channel":"stable","drainFirst":true}' \\
+  -d '{"channel":"nightly","drainFirst":true}' \\
   "https://panel.example.com/api/nodes/<node-id>/update"`}
           />
         </DocsCardContent>
@@ -249,9 +249,9 @@ curl -X POST -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/js
           <DocsCode
             lang="bash"
             code={`# Upgrade panel, daemon, or both via scripts/install.sh
-sudo ./install.sh --component panel --channel stable --upgrade
-sudo ./install.sh --component daemon --channel stable --upgrade
-sudo ./install.sh --component all --version v0.8.0 --upgrade`}
+sudo ./install.sh --component panel --channel nightly --upgrade
+sudo ./install.sh --component daemon --channel nightly --upgrade
+sudo ./install.sh --component all --version v0.8.0-nightly.4 --upgrade`}
           />
 
           <DocsAlert tone="warn">

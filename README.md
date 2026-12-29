@@ -115,9 +115,9 @@ cp .env.example .env
 docker compose -f docker-compose.full.yml --env-file .env up -d
 ```
 
-Prebuilt container images are published to GHCR (`ghcr.io/aelion-solutions/aelion-cloud/panel:latest` and `ghcr.io/aelion-solutions/aelion-cloud/daemon:latest`). See [`examples/docker/README.md`](./examples/docker/README.md) for external DB/Redis and TLS options.
+Prebuilt container images are published to GHCR (`ghcr.io/aelion-solutions/aelion-cloud/panel:nightly` and `ghcr.io/aelion-solutions/aelion-cloud/daemon:nightly`). There is no stable release yet, so the examples use the `nightly` images. See [`examples/docker/README.md`](./examples/docker/README.md) for external DB/Redis and TLS options.
 
-For bare-metal Linux installs (signed Ed25519 binaries + systemd service setup), use [`scripts/install.sh`](./scripts/install.sh).
+For bare-metal Linux installs (signed Ed25519 binaries + systemd service setup), use [`scripts/install.sh`](./scripts/install.sh) with `--channel nightly`.
 
 ### Contributors (Local Development)
 

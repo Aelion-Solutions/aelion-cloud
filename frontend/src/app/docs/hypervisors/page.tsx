@@ -97,7 +97,7 @@ qm set 210 --scsi0 local-nvme:120,iothread=1,discard=on,ssd=1,cache=none`,
     filename: 'docker-compose.node.yml',
     code: `services:
   aelion-daemon:
-    image: ghcr.io/aelion-solutions/aelion-cloud/daemon:latest
+    image: ghcr.io/aelion-solutions/aelion-cloud/daemon:nightly
     container_name: aelion-daemon
     restart: unless-stopped
     network_mode: host
