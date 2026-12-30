@@ -1,6 +1,7 @@
 import { Shield } from 'lucide-react'
 import { Field, SwitchControl } from '@/ui'
 import type { SetupData } from '@/types/setup'
+import { isValidSetupEmail } from '@aelion/shared'
 import { SetupDocsLink } from './setup-docs'
 
 interface AdminStepProps {
@@ -53,6 +54,11 @@ export function AdminStep({
           hint="Recovery and notifications"
           value={formData.adminEmail}
           onChange={(e) => updateFormData({ adminEmail: e.target.value })}
+          error={
+            formData.adminEmail && !isValidSetupEmail(formData.adminEmail)
+              ? 'Enter an address like admin@example.com'
+              : undefined
+          }
         />
 
         <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3.5 py-2.5">

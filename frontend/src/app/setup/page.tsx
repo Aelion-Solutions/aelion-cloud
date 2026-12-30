@@ -19,6 +19,7 @@ import {
   buildSetupSubmissionPayload,
   getVersionString,
   inferSetupUrls,
+  isValidSetupEmail,
 } from '@aelion/shared'
 import { ActionButton, InlineNotice, Sightline } from '@/ui'
 import { api } from '@/lib/api'
@@ -235,7 +236,7 @@ export default function SetupPage() {
       case 'token':
         return tokenVerifyStatus === 'valid'
       case 'admin':
-        if (!formData.adminUsername || !formData.adminEmail) return false
+        if (!formData.adminUsername.trim() || !isValidSetupEmail(formData.adminEmail)) return false
         if (customPassword) {
           if (formData.adminPassword.length < 8) return false
           if (formData.adminPassword !== confirmPassword) return false

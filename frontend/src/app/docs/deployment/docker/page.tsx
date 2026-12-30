@@ -140,7 +140,7 @@ docker compose -f docker-compose.full.yml up -d`}
             <li>Until the node has a token, the daemon container keeps restarting. That is expected.</li>
             <li>PostgreSQL keeps the password of its first start. If you change it in <code className="text-[var(--ae-text-primary)]">.env</code> later, the panel can no longer connect.</li>
             <li>Keep a copy of <code className="text-[var(--ae-text-primary)]">.env</code>. Without <code className="text-[var(--ae-text-primary)]">TWO_FACTOR_ENCRYPTION_KEY</code>, two-factor logins stop working.</li>
-            <li>The node publishes ports 25565 to 25575. For more servers, widen the range in the compose file.</li>
+            <li>The node publishes ports 25565 to 25575, but the panel hands out ports up to 25665. After adding the node, open its resources and set the port range to 25565 to 25575, or widen the range in the compose file.</li>
           </ul>
           <DocsAlert tone="neutral">
             <Server strokeWidth={1.5} aria-hidden="true" />

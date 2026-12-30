@@ -31,6 +31,11 @@ export interface SetupSubmissionPayload {
   twoFactorEnabled: boolean
 }
 
+/** Same rule as ValidateEmail in the panel. */
+export function isValidSetupEmail(email: string): boolean {
+  return /^[a-zA-Z0-9](?:[a-zA-Z0-9.+_-]*[a-zA-Z0-9])?@[^\s@]+\.[^\s@]+$/.test(email)
+}
+
 function normalizeUrl(url: string): string {
   return url.replace(/\/$/, '')
 }

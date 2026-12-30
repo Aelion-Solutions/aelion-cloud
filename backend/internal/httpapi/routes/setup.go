@@ -209,7 +209,7 @@ func (d *Deps) RegisterSetup(r chi.Router) {
 				return
 			}
 			if !isValidEmail(body.AdminEmail) {
-				validationFailed(w)
+				respond.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Enter a valid email address for the admin account")
 				return
 			}
 			if body.AdminPassword != "" && len(body.AdminPassword) < 8 {
