@@ -1721,6 +1721,7 @@ prepare_setup() {
 # --- Panel setup ------------------------------------------------------------
 
 MIN_POSTGRES=15
+REDIS_MARKER="/etc/aelion/.redis-install-unfinished"
 SETUP_TOKEN_FILE="/var/lib/aelion/panel/setup.token"
 PANEL_DATABASE_URL=""
 PANEL_REDIS_URL=""
@@ -1933,7 +1934,7 @@ setup_redis() {
     PANEL_REDIS_URL="${KEEP_REDIS_URL}"
     return
   fi
-  local password="" answer i service="" conf=""
+  local password="" answer i service="" conf="" package=""
   for i in /etc/redis/redis.conf /etc/redis.conf /etc/valkey/valkey.conf; do
     if [[ -f "${i}" ]]; then conf="${i}"; fi
   done
@@ -1942,7 +1943,12 @@ setup_redis() {
     password="$(sed -n '/^# Added by the Aelion Cloud installer$/{n;s/^requirepass //p}' "${conf}" | tail -n 1)"
   fi
 
-  if [[ -z "${password}" ]] && port_in_use 6379; then
+  # Data means that another program has started to use it since then.
+  if [[ -f "${REDIS_MARKER}" ]] && port_in_use 6379 && redis_ask 'INFO keyspace' | grep '^db[0-9]*:' >/dev/null; then
+    rm -f "${REDIS_MARKER}"
+  fi
+
+  if [[ -z "${password}" && ! -f "${REDIS_MARKER}" ]] && port_in_use 6379; then
     if [[ "$(redis_ask PING | head -n 1)" != "+PONG" ]]; then
       die "Port 6379 is taken by a Redis with a password or by another program. Pass --redis-url redis://:<password>@127.0.0.1:6379/0"
     fi
@@ -1958,24 +1964,25 @@ setup_redis() {
     die "The Redis on this machine has no empty database. Pass --redis-url to use another one"
   fi
 
-  if command -v redis-server >/dev/null 2>&1 || command -v valkey-server >/dev/null 2>&1; then
+  if [[ ! -f "${REDIS_MARKER}" ]] && { command -v redis-server >/dev/null 2>&1 || command -v valkey-server >/dev/null 2>&1; }; then
     # Other programs may use this Redis in its own way, so leave it alone.
     if [[ -z "${password}" ]]; then
       die "Redis is installed on this machine but does not answer on port 6379. Start it there and run this again, or pass --redis-url"
     fi
   else
     log "Installing Redis..."
+    # The package starts Redis without a password. If this run stops before one
+    # is set, the next run knows that this Redis is its own.
+    mkdir -p "${REDIS_MARKER%/*}"
+    touch "${REDIS_MARKER}"
     case "${PKG}" in
-      apt) install_packages redis-server || die "Could not install Redis" ;;
-      dnf)
-        if [[ -n "$(package_major redis)" ]]; then
-          install_packages redis || die "Could not install Redis"
-        else
-          install_packages valkey || die "Could not install Valkey"
-        fi
-        ;;
-      *) die "Redis cannot be installed automatically here. Pass --redis-url" ;;
+      apt) package="redis-server" ;;
+      dnf) if [[ -n "$(package_major redis)" ]]; then package="redis"; else package="valkey"; fi ;;
     esac
+    if [[ -z "${package}" ]] || ! install_packages "${package}"; then
+      rm -f "${REDIS_MARKER}"
+      die "Redis could not be installed. Pass --redis-url to use your own"
+    fi
     for i in /etc/redis/redis.conf /etc/redis.conf /etc/valkey/valkey.conf; do
       if [[ -f "${i}" ]]; then conf="${i}"; fi
     done
@@ -1996,6 +2003,7 @@ setup_redis() {
     password="$(random_hex)"
     printf '\n# Added by the Aelion Cloud installer\nrequirepass %s\n' "${password}" >>"${conf}"
   fi
+  rm -f "${REDIS_MARKER}"
   quiet_run systemctl enable "${service}" || die "Could not enable ${service}"
   quiet_run systemctl restart "${service}" || die "Redis does not start (see: journalctl -u ${service})"
   redis_login_works() {
@@ -2108,22 +2116,45 @@ write_panel_env() {
   mv -f "${tmp}" "${env_file}"
 }
 
+active_firewall() {
+  if command -v ufw >/dev/null 2>&1 && [[ "$(LC_ALL=C ufw status 2>/dev/null)" == *"Status: active"* ]]; then
+    echo ufw
+  elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    echo firewalld
+  fi
+}
+
 open_firewall_ports() {
   local port
   [[ "${OPEN_FIREWALL}" -eq 1 ]] || return 0
-  if command -v ufw >/dev/null 2>&1 && [[ "$(LC_ALL=C ufw status 2>/dev/null)" == *"Status: active"* ]]; then
-    for port in "$@"; do quiet_run ufw allow "${port}/tcp" || warn "Could not open port ${port} in ufw"; done
-    log "Opened ports $* in ufw"
-  elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
-    for port in "$@"; do quiet_run firewall-cmd --permanent --add-port="${port}/tcp" || warn "Could not open port ${port} in firewalld"; done
-    quiet_run firewall-cmd --reload || warn "Could not reload firewalld"
-    log "Opened ports $* in firewalld"
-  fi
+  case "$(active_firewall)" in
+    ufw)
+      for port in "$@"; do quiet_run ufw allow "${port}/tcp" || warn "Could not open port ${port} in ufw"; done
+      log "Opened ports $* in ufw"
+      ;;
+    firewalld)
+      for port in "$@"; do quiet_run firewall-cmd --permanent --add-port="${port}/tcp" || warn "Could not open port ${port} in firewalld"; done
+      quiet_run firewall-cmd --reload || warn "Could not reload firewalld"
+      log "Opened ports $* in firewalld"
+      ;;
+  esac
 }
 
 show_service_log() {
   warn "The last lines of its log:"
   journalctl -u "$1" -n 25 --no-pager -o cat >&2 || true
+}
+
+# Signs in with the addresses before they are saved or the panel starts.
+check_panel_services() {
+  local bin="${INSTALL_DIR}/aelion-panel" help error
+  # An older panel would take the unknown command as a normal start.
+  help="$("${bin}" --help 2>&1 || true)"
+  [[ "${help}" == *check-services* ]] || return 0
+  if ! error="$(DATABASE_URL="$1" REDIS_URL="$2" timeout 30 "${bin}" check-services 2>&1 >/dev/null </dev/null)"; then
+    printf '%s\n' "${error#fatal: }" >&2
+    die "The panel cannot use this PostgreSQL or Redis. Correct the address with --database-url or --redis-url. The value local installs the server on this machine"
+  fi
 }
 
 wait_for_panel_start() {
@@ -2173,7 +2204,10 @@ setup_panel() {
   if [[ "${fresh}" -eq 1 ]]; then
     setup_postgres
     setup_redis
+    check_panel_services "${PANEL_DATABASE_URL}" "${PANEL_REDIS_URL}"
     write_panel_env
+  else
+    check_panel_services "$(read_panel_env_var DATABASE_URL)" "$(read_panel_env_var REDIS_URL)"
   fi
   install_systemd_service panel >/dev/null
   log "Starting the panel..."
@@ -2383,8 +2417,14 @@ start_node() {
   fi
   printf '\n  This node is connected to the panel.\n'
   printf '  You can now create servers on it in the panel.\n\n'
-  printf '  Players connect to this machine directly, so open the game ports (25565 and up)\n'
-  printf '  in its firewall. Log: journalctl -u aelion-daemon\n\n'
+  printf '  Players connect to this machine directly. Open the port of your proxy, or of a\n'
+  printf '  server without a proxy, in the firewall. For port 25565:\n\n'
+  case "$(active_firewall)" in
+    ufw) printf '    sudo ufw allow 25565/tcp\n' ;;
+    firewalld) printf '    sudo firewall-cmd --permanent --add-port=25565/tcp && sudo firewall-cmd --reload\n' ;;
+    *) printf '    No active firewall found on this machine. Check the one of your provider or router.\n' ;;
+  esac
+  printf '\n  Keep the ports of servers behind a proxy closed. Log: journalctl -u aelion-daemon\n\n'
 }
 
 main() {
