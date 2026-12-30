@@ -192,6 +192,54 @@ server {
         </DocsCardContent>
       </DocsCard>
 
+      {/* Nginx Proxy Manager */}
+      <DocsCard>
+        <DocsCardHeader>
+          <div className="flex items-center gap-2">
+            <Network strokeWidth={1.5} className="h-5 w-5 text-[var(--ae-text-secondary)]" aria-hidden="true" />
+            <DocsCardTitle>Nginx Proxy Manager</DocsCardTitle>
+          </div>
+          <DocsCardDescription>The default settings are not enough for nodes, change these</DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4 text-sm text-[var(--ae-text-secondary)]">
+          <ol className="list-decimal space-y-1.5 pl-5">
+            <li>
+              Install the panel with <code className="text-[var(--ae-text-primary)]">--guided</code> and choose your own reverse proxy. If the proxy runs on
+              another machine, <code className="text-[var(--ae-text-primary)]">/etc/aelion/panel.env</code> also needs its address, for example{' '}
+              <code className="text-[var(--ae-text-primary)]">TRUSTED_PROXIES=192.168.1.5</code>. Then run{' '}
+              <code className="text-[var(--ae-text-primary)]">sudo systemctl restart aelion-panel</code>. Without it you can finish the setup but not sign in.
+            </li>
+            <li>
+              Add a proxy host with your domain, scheme <code className="text-[var(--ae-text-primary)]">http</code>, the IP address of the panel and its port.
+            </li>
+            <li>
+              Under SSL, choose a certificate and turn on <strong className="font-medium text-[var(--ae-text-primary)]">Force SSL</strong> and{' '}
+              <strong className="font-medium text-[var(--ae-text-primary)]">HTTP/2 Support</strong>. Websockets Support is not needed.
+            </li>
+            <li>Paste this under Advanced:</li>
+          </ol>
+          <DocsCode
+            lang="nginx"
+            filename="Advanced"
+            code={`location /rpc/ {
+  grpc_pass grpc://$server:$port;
+  grpc_set_header Host $host;
+  grpc_set_header X-Real-IP $remote_addr;
+  grpc_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  grpc_set_header X-Forwarded-Proto $scheme;
+  grpc_read_timeout 1h;
+  grpc_send_timeout 1h;
+  client_body_timeout 1h;
+}`}
+          />
+          <p>
+            A node in the same network can also skip the proxy. Replace the address after{' '}
+            <code className="text-[var(--ae-text-primary)]">--panel-url</code> in its command with the address of the panel, for example{' '}
+            <code className="text-[var(--ae-text-primary)]">http://192.168.1.10:8080</code>.
+          </p>
+        </DocsCardContent>
+      </DocsCard>
+
       {/* Native TLS & Cloudflare Tunnel */}
       <div className="grid gap-4 md:grid-cols-2">
         <DocsCard>
