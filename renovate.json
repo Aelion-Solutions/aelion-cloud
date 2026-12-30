@@ -14,7 +14,10 @@
   "commitMessageAction": "update",
   "prConcurrentLimit": 5,
   "lockFileMaintenance": {
-    "enabled": true
+    "enabled": true,
+    "schedule": [
+      "on monday"
+    ]
   },
   "packageRules": [
     {
