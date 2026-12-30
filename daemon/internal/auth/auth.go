@@ -209,7 +209,7 @@ func NewPanelHTTPClient(timeout time.Duration) (*http.Client, error) {
 func validatePanelURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
-		return fmt.Errorf("invalid panel URL %q: it must start with http:// or https://, for example https://panel.example.com", raw)
+		return errors.New("the panel URL must start with http:// or https://, for example https://panel.example.com")
 	}
 	return nil
 }
@@ -218,6 +218,10 @@ func RegisterDaemon(backendURL, token, dataDir string) (*Credentials, error) {
 	backendURL = strings.TrimSpace(backendURL)
 	if err := validatePanelURL(backendURL); err != nil {
 		return nil, err
+	}
+	shownURL := backendURL
+	if u, err := url.Parse(backendURL); err == nil {
+		shownURL = u.Redacted()
 	}
 	client, err := NewPanelHTTPClient(30 * time.Second)
 	if err != nil {
@@ -240,7 +244,7 @@ func RegisterDaemon(backendURL, token, dataDir string) (*Credentials, error) {
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("could not reach the panel at %s, check the address, the port and the firewall: %w", backendURL, err)
+		return nil, fmt.Errorf("could not reach the panel at %s, check the address, the port and the firewall: %w", shownURL, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -250,7 +254,10 @@ func RegisterDaemon(backendURL, token, dataDir string) (*Credentials, error) {
 	}
 	var envelope apiEnvelope
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return nil, fmt.Errorf("%s did not answer like an Aelion panel (HTTP %d), use the address of the dashboard without a path", backendURL, resp.StatusCode)
+		if final := resp.Request.URL; final.Host != req.URL.Host || final.Scheme != req.URL.Scheme {
+			return nil, fmt.Errorf("%s redirects to %s://%s, use that address", shownURL, final.Scheme, final.Host)
+		}
+		return nil, fmt.Errorf("%s did not answer like an Aelion panel (HTTP %d), use the address of the dashboard without a path", shownURL, resp.StatusCode)
 	}
 	if !envelope.Success {
 		msg := "registration failed"

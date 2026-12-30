@@ -35,13 +35,13 @@ const platformMatrix = [
     component: 'Daemon (aelion-daemon)',
     linux: 'Primary (systemd service)',
     windows: 'Supported (Windows service)',
-    notes: 'Lightweight Go agent per game host. Requires Java 17+ for Minecraft servers.',
+    notes: 'Lightweight Go agent per game host. Requires Java 25 for current Velocity and Minecraft versions, older ones run on Java 17 or 21.',
   },
   {
     component: 'PostgreSQL',
     linux: 'Local or managed',
     windows: 'Local, Docker, or managed',
-    notes: 'Version 14+ required. Stores panel state and River background job queues.',
+    notes: 'Version 15+ required. Stores panel state and River background job queues.',
   },
   {
     component: 'Redis',

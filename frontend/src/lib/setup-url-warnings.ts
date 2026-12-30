@@ -67,6 +67,12 @@ export function getSetupUrlWarnings(
     )
   }
 
+  if (host && isTrustedInsecureHost(host) && hasLocalhostConfiguredUrl(panelUrl)) {
+    warnings.push(
+      'Nodes and plugins connect to this address, and localhost only works on this computer. If you opened the panel through an SSH tunnel, enter the address of the server, for example http://203.0.113.10.',
+    )
+  }
+
   if (hasPublicHttpUrl(panelUrl)) {
     warnings.push(
       'The panel URL uses HTTP on a public host. Cookie login requires HTTPS unless you use localhost or a private-network address.',

@@ -98,9 +98,9 @@ export default function QuickStartPage() {
         <DocsCardContent>
           <ul className="space-y-2 text-[0.875rem] text-[var(--ae-text-secondary)]">
             {[
-              'PostgreSQL 14+ and Redis 6+ reachable by the panel (bundled automatically in Docker Compose).',
+              'PostgreSQL 15+ and Redis 6+ reachable by the panel (bundled automatically in Docker Compose).',
               'Linux x86_64/arm64 (recommended for production systemd) or Windows host. macOS is not a supported host OS.',
-              'Java 17+ (Java 21+ recommended for Minecraft 1.20.5+) installed on every daemon node.',
+              'Java 25 on every daemon node (already in the daemon Docker image). Older Minecraft versions also run on Java 17 or 21.',
               'For source development only: Node.js 22+ (24+ recommended), Corepack (Yarn 4), and Go 1.26+.',
             ].map((item) => (
               <li key={item} className="flex items-start gap-2">

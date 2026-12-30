@@ -2,24 +2,21 @@ package app
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/redis/go-redis/v9"
-	"golang.org/x/crypto/bcrypt"
-
-	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/auth"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/appdir"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/redisx"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/users"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
-	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
 )
+
+const systemEnvFile = "/etc/aelion/panel.env"
 
 // runResetPassword gives a user a new random password. It is the way back in
 // when the only administrator lost the password, and needs access to the host.
@@ -27,16 +24,21 @@ func runResetPassword(args []string, out io.Writer) error {
 	if len(args) != 1 || strings.TrimSpace(args[0]) == "" || strings.HasPrefix(args[0], "-") {
 		return errors.New("usage: aelion-panel reset-password <username or email>")
 	}
+	if f, err := os.Open(systemEnvFile); err == nil {
+		_ = f.Close()
+	} else if errors.Is(err, os.ErrPermission) {
+		return fmt.Errorf("can't read %s, run this command with sudo", systemEnvFile)
+	}
 	cfg, err := config.Load()
 	if err != nil {
-		return err
+		return fmt.Errorf("%w (settings from %s)", err, appdir.EnvFile())
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
 	st, err := store.Connect(ctx, cfg.Database.URL)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w (settings from %s)", err, appdir.EnvFile())
 	}
 	defer st.Close()
 	rdb, err := redisx.Connect(ctx, cfg.Redis.URL)
@@ -45,36 +47,13 @@ func runResetPassword(args []string, out io.Writer) error {
 	}
 	defer func() { _ = rdb.Close() }()
 
-	username, password, err := resetPassword(ctx, st.Queries, rdb, strings.TrimSpace(args[0]), cfg.Security.BcryptRounds)
+	reset, err := users.ResetPasswordOnHost(ctx, st.Pool, rdb, strings.TrimSpace(args[0]), cfg.Security.BcryptRounds)
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(out, "New password for %s: %s\nAll sessions of this user were signed out.\n", username, password)
+	_, _ = fmt.Fprintf(out, "New password for %s: %s\nOld sessions of this user were signed out.\n", reset.Username, reset.Password)
+	for _, note := range reset.Notes {
+		_, _ = fmt.Fprintln(out, "Note: "+note)
+	}
 	return nil
-}
-
-func resetPassword(ctx context.Context, q *db.Queries, rdb *redis.Client, login string, bcryptRounds int) (username, password string, err error) {
-	user, err := q.GetUserWithRoleByLogin(ctx, login)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", fmt.Errorf("no user with the name or email %q", login)
-	}
-	if err != nil {
-		return "", "", fmt.Errorf("find user: %w", err)
-	}
-	password = rand.Text()
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcryptRounds)
-	if err != nil {
-		return "", "", fmt.Errorf("hash password: %w", err)
-	}
-	if err := q.UpdateUserPasswordHash(ctx, db.UpdateUserPasswordHashParams{ID: user.ID, PasswordHash: string(hash)}); err != nil {
-		return "", "", fmt.Errorf("save password: %w", err)
-	}
-	if err := q.RevokeAllUserTokens(ctx, user.ID); err != nil {
-		return "", "", fmt.Errorf("password changed, but signing out old sessions failed: %w", err)
-	}
-	auth.RevokeUserAuth(ctx, rdb, user.ID)
-	if err := users.ClearLoginLocks(ctx, rdb, user.ID, user.Username, user.Email); err != nil {
-		return "", "", fmt.Errorf("password changed, but removing the login lock failed: %w", err)
-	}
-	return user.Username, password, nil
 }

@@ -119,7 +119,9 @@ export default function DockerDeploymentPage() {
           <DocsCode
             lang="bash"
             filename="examples/docker"
-            code={`cd examples/docker
+            code={`# Needs git and Docker. Put sudo before the docker commands if your user is not in the docker group.
+git clone https://github.com/Aelion-Solutions/aelion-cloud
+cd aelion-cloud/examples/docker
 [ -f .env ] || install -m 600 .env.example .env
 
 # Fill in random passwords and secrets

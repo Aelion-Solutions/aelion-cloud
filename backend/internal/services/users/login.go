@@ -122,14 +122,12 @@ func (s *Service) recordFailedLogin(ctx context.Context, loginKey string) {
 	_, _ = recordLoginFailureScript.Run(ctx, s.rdb, []string{failKey, lockKey}, int64(lockoutTTL/time.Millisecond), maxAttempts).Result()
 }
 
-// ClearLoginLocks removes the lockouts of one user by ID, username and email.
-func ClearLoginLocks(ctx context.Context, rdb *redis.Client, userID, username, email string) error {
-	var keys []string
-	for _, loginKey := range []string{
-		"uid:" + userID,
-		strings.ToLower(strings.TrimSpace(username)),
-		strings.ToLower(strings.TrimSpace(email)),
-	} {
+func clearLoginLocks(ctx context.Context, rdb *redis.Client, loginKeys ...string) error {
+	keys := make([]string, 0, len(loginKeys)*2)
+	for _, loginKey := range loginKeys {
+		if !strings.HasPrefix(loginKey, "uid:") {
+			loginKey = strings.ToLower(strings.TrimSpace(loginKey))
+		}
 		keys = append(keys, loginFailuresKeyPrefix+loginKey, loginLockoutKeyPrefix+loginKey)
 	}
 	return rdb.Del(ctx, keys...).Err()

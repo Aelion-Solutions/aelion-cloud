@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -111,7 +112,9 @@ func Main(binaryName string) {
 		}
 		return
 	case "reset-password":
-		_ = os.Setenv("AELION_SYSTEM", "1")
+		if runtime.GOOS == "windows" {
+			_ = os.Setenv("AELION_SYSTEM", "1")
+		}
 		if err := runResetPassword(args[1:], os.Stdout); err != nil {
 			fatal("reset-password: %v", err)
 		}

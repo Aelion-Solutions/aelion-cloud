@@ -43,7 +43,7 @@ const FHS_PATHS = [
 
 const CORE_ENV_VARS = [
   { name: 'AELION_ENV', required: 'Yes', defaultValue: 'development', notes: 'Set to production on live hosts (switches default PORT to 80 and enforces TLS/proxy rules).' },
-  { name: 'DATABASE_URL', required: 'Yes', defaultValue: '-', notes: 'PostgreSQL 14+ connection URI (also hosts River background job queues).' },
+  { name: 'DATABASE_URL', required: 'Yes', defaultValue: '-', notes: 'PostgreSQL 15+ connection URI (also hosts River background job queues).' },
   { name: 'REDIS_URL', required: 'Yes', defaultValue: '-', notes: 'Redis connection URI for sessions, pub/sub console fan-out, and HA leader locks.' },
   { name: 'JWT_SECRET / JWT_REFRESH_SECRET', required: 'Yes', defaultValue: '-', notes: 'Independent random strings (minimum 32 bytes each).' },
   { name: 'TWO_FACTOR_ENCRYPTION_KEY', required: 'Yes', defaultValue: '-', notes: '64 hex characters (openssl rand -hex 32). Encrypts two-factor secrets, so keep a copy. Use the same value on all panels.' },
@@ -83,7 +83,7 @@ export default function DeploymentPage() {
               <p className="text-sm text-[var(--ae-text-secondary)]">
                 Single Go binary embedding the static Next.js dashboard, chi REST API (<code className="text-[var(--ae-text-primary)]">/api</code>),
                 Connect-RPC server (<code className="text-[var(--ae-text-primary)]">/rpc</code>) for browsers and daemons, and River job workers.
-                Requires PostgreSQL 14+ and Redis. No Node.js runtime is required in production.
+                Requires PostgreSQL 15+ and Redis. No Node.js runtime is required in production.
               </p>
             </div>
             <div className="rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-4">
@@ -119,6 +119,30 @@ export default function DeploymentPage() {
             install binaries into <code className="text-[var(--ae-text-primary)]">/opt/aelion/bin</code>, create starter env files under{' '}
             <code className="text-[var(--ae-text-primary)]">/etc/aelion/</code>, register the systemd unit, and optionally start the service.
           </p>
+          <p className="text-sm text-[var(--ae-text-secondary)]">
+            The panel needs a PostgreSQL 15+ database and Redis. If you don&apos;t have them yet, install both on the same
+            machine. Ubuntu 22.04 only has PostgreSQL 14, use a newer release or Docker there.
+          </p>
+          <DocsCode
+            lang="bash"
+            filename="PostgreSQL and Redis"
+            code={`# Debian 12+ and Ubuntu 24.04+
+sudo apt install postgresql redis-server
+
+# Rocky, AlmaLinux and RHEL 10 (Valkey replaces Redis there)
+sudo dnf install postgresql-server valkey
+sudo postgresql-setup --initdb
+sudo sed -i -E '/^host/s/ident$/scram-sha-256/' /var/lib/pgsql/data/pg_hba.conf
+sudo systemctl enable --now postgresql valkey
+
+# All systems: create the user and the database, choose a password of letters and numbers
+sudo -u postgres createuser --pwprompt aelion
+sudo -u postgres createdb --owner aelion aelion
+
+# In /etc/aelion/panel.env, after the panel is installed:
+# DATABASE_URL=postgresql://aelion:YOUR_PASSWORD@127.0.0.1:5432/aelion
+# REDIS_URL=redis://127.0.0.1:6379`}
+          />
           <DocsCode
             lang="bash"
             filename="Install panel or daemon via scripts/install.sh"

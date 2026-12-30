@@ -70,7 +70,7 @@ export default function FirstNetworkPage() {
       <DocsCard>
         <DocsCardHeader>
           <DocsCardTitle>What you will create</DocsCardTitle>
-          <DocsCardDescription>Three servers, all on the same node. Together they need about 5 GB of RAM.</DocsCardDescription>
+          <DocsCardDescription>Three servers, all on the same node. With the default memory they need about 5 GB of free RAM. On a smaller node, give the lobby and the game server 1 GB each.</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent>
           <DocsTable>
@@ -109,6 +109,10 @@ export default function FirstNetworkPage() {
             <strong className={strongClass}>Velocity (Proxy)</strong>, select your node, turn on{' '}
             <strong className={strongClass}>Set custom port</strong> and enter <code>25565</code>. That is the default
             Minecraft port, so players don&apos;t have to type it.
+          </p>
+          <p className={textClass}>
+            Turn on <strong className={strongClass}>Auto-start on daemon boot</strong> for all three servers, so they
+            come back after the machine restarts.
           </p>
           <p className={textClass}>Wait until the proxy shows Running before you go on.</p>
         </DocsCardContent>

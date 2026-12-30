@@ -12,7 +12,8 @@ import (
 
 const panelSystemd = `[Unit]
 Description={{.Description}}
-After=network-online.target
+# Ordered after a local database, so that it also stops before it.
+After=network-online.target postgresql.service redis.service redis-server.service valkey.service
 Wants=network-online.target
 
 [Service]

@@ -231,12 +231,14 @@ func decideEnsureRunning(server DesiredSyncServer, daemonHasServer bool) ensureR
 	if daemonHasServer {
 		return ensureRunningDecision{}
 	}
-	if server.Status == db.ServerStatusSTOPPING || server.Status == db.ServerStatusPROVISIONING {
+	if server.Status == db.ServerStatusPROVISIONING {
 		return ensureRunningDecision{}
 	}
 
+	// STOPPING without a process is a stop whose end the panel never saw, for
+	// example because the whole machine was restarted.
 	autoStartOnBootStale := server.AutoStartOnBoot &&
-		(server.Status == db.ServerStatusSTOPPED || server.Status == db.ServerStatusCRASHED || server.Status == db.ServerStatusERROR)
+		(server.Status == db.ServerStatusSTOPPED || server.Status == db.ServerStatusSTOPPING || server.Status == db.ServerStatusCRASHED || server.Status == db.ServerStatusERROR)
 	desiredUp := server.Status == db.ServerStatusRUNNING ||
 		server.Status == db.ServerStatusSTARTING ||
 		server.Status == db.ServerStatusRESTARTING ||
@@ -246,7 +248,7 @@ func decideEnsureRunning(server DesiredSyncServer, daemonHasServer bool) ensureR
 	}
 
 	reason := "Desired-up server missing from daemon after reconnect. Clean-started."
-	if autoStartOnBootStale && server.Status == db.ServerStatusSTOPPED {
+	if autoStartOnBootStale && (server.Status == db.ServerStatusSTOPPED || server.Status == db.ServerStatusSTOPPING) {
 		reason = "autoStartOnBoot server found stopped/crashed on node connect. Re-started."
 	}
 	return ensureRunningDecision{ShouldStart: true, Reason: reason}

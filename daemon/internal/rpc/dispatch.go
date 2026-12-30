@@ -175,18 +175,32 @@ func bindServiceEvents(nodeID string, push func(*services.DaemonEvent)) func() {
 }
 
 // UNTESTED: reads from global singletons (server.Default, monitor, config.C).
+// nodeCapacity prefers NODE_MEMORY and NODE_DISK over the detected size.
+func nodeCapacity(configured config.ResourcesConfig, hardware *cloudv2.DetectedHardware) (memory, disk int32) {
+	memory, disk = int32(configured.Memory), int32(configured.Disk)
+	if memory <= 0 {
+		memory = hardware.GetMemory().GetTotal()
+	}
+	if disk <= 0 {
+		disk = hardware.GetStorage().GetTotal()
+	}
+	return memory, disk
+}
+
 func sendHeartbeat(nodeID string, push func(*services.DaemonEvent)) {
 	cpuPct, memUsed, diskUsed := server.Default.GetHostResourceUsage()
-	totalCPU := int(monitor.CollectDetectedHardware().GetCpu().GetCores())
+	hardware := monitor.CollectDetectedHardware()
+	totalCPU := int(hardware.GetCpu().GetCores())
 	if totalCPU <= 0 {
 		totalCPU = config.C.Resources.CPUCores
 	}
+	totalMemory, totalDisk := nodeCapacity(config.C.Resources, hardware)
 	st := sftpsvc.Default.Status()
 	hb := &cloudv2.NodeHeartbeat{
 		NodeId: nodeID,
 		Status: cloudv2.NodeLiveStatus_NODE_LIVE_STATUS_ONLINE,
 		Resources: &cloudv2.NodeResources{
-			Cpu: float64(totalCPU), Memory: int32(config.C.Resources.Memory), Disk: int32(config.C.Resources.Disk),
+			Cpu: float64(totalCPU), Memory: totalMemory, Disk: totalDisk,
 		},
 		AllocatedResources: &cloudv2.NodeResources{Cpu: cpuPct, Memory: memUsed, Disk: diskUsed},
 		RunningServers:     server.Default.GetRunningServers(),
