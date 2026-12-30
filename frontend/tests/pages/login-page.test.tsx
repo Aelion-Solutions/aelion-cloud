@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { useAuthStore } from '@/stores/auth'
 import { useConnectionStore } from '@/stores/connection'
 import { renderWithProviders } from '../utils/render'
@@ -165,6 +165,7 @@ describe('LoginPage', () => {
 
   it('lets an account without an authenticator app set one up when two-factor is required', async () => {
     document.elementFromPoint = vi.fn(() => null)
+    let answerVerify: (response: unknown) => void = () => {}
     apiMocks.post
       .mockResolvedValueOnce({
         data: {
@@ -185,9 +186,11 @@ describe('LoginPage', () => {
           },
         },
       })
-      .mockResolvedValueOnce({
-        data: { data: { user: testAdmin, accessToken: 'tok', sessionId: 's', recoveryKey: 'KEY-1' } },
-      })
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerVerify = resolve
+        }),
+      )
 
     renderWithProviders(<LoginPage />)
     fireEvent.change(await screen.findByLabelText(/Username or email/i), { target: { value: 'admin' } })
@@ -198,6 +201,16 @@ describe('LoginPage', () => {
     expect(await screen.findByText('Verify Your Authenticator')).toBeInTheDocument()
     fireEvent.change(document.querySelector('input[autocomplete="one-time-code"]')!, {
       target: { value: '123456' },
+    })
+    await waitFor(() => expect(apiMocks.post).toHaveBeenCalledTimes(3))
+
+    // Closing while the code is checked must not lose the codes that are shown only once.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    expect(screen.getByText('Verify Your Authenticator')).toBeInTheDocument()
+    await act(async () => {
+      answerVerify({
+        data: { data: { user: testAdmin, accessToken: 'tok', sessionId: 's', recoveryKey: 'KEY-1' } },
+      })
     })
     fireEvent.click(await screen.findByRole('button', { name: /Saved My Codes/i }))
 

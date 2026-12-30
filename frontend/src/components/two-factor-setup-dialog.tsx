@@ -156,6 +156,9 @@ export function TwoFactorSetupDialog({
   }
 
   const handleClose = () => {
+    // The answer can hold codes that are shown only once, so wait for it.
+    if (isLoading) return
+
     if (step === 'backup') {
       onSuccess?.(verifiedRef.current)
     }
@@ -328,7 +331,7 @@ export function TwoFactorSetupDialog({
             <InlineNotice
               tone="warn"
               title="Save these codes somewhere safe"
-              description="Each backup code can only be used once"
+              description="Each backup code can only be used once. Don't reload this page before you have saved them."
             />
 
             <div className="grid grid-cols-2 gap-2 rounded-[var(--ae-radius-md)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] p-3.5 font-mono text-[0.8125rem] tabular-nums text-[var(--ae-text-primary)]">
