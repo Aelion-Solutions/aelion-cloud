@@ -196,7 +196,8 @@ func Load() AppConfig {
 		},
 		Resources: ResourcesConfig{
 			CPUCores: 4,
-			// Memory and Disk stay 0 unless set, then the detected size is reported.
+			// Memory stays 0 unless set, then the detected size is reported.
+			Disk:                   102400,
 			CPUWarningThreshold:    80,
 			MemoryWarningThreshold: 85,
 			DiskWarningThreshold:   90,

@@ -353,21 +353,15 @@ detect_default_health_url() {
     if [[ -n "${tls_ca}" && -f "${tls_ca}" ]]; then
       HEALTH_CA_CERT="${tls_ca}"
     fi
-    # Same order as the panel. PUBLIC_URL was in older templates.
-    local url_key
-    for url_key in API_URL BACKEND_URL AELION_PUBLIC_URL PUBLIC_URL; do
-      public_url="$(read_panel_env_var "${url_key}")"
-      [[ "${public_url}" != https://* ]] || break
-    done
+    public_url="$(read_panel_env_var "PUBLIC_URL")"
+    if [[ -z "${public_url}" ]]; then
+      public_url="$(read_panel_env_var "BACKEND_URL")"
+    fi
     host=""
     if [[ "${public_url}" == https://* ]]; then
       host="${public_url#https://}"
       host="${host%%/*}"
-      if [[ "${host}" == \[* ]]; then
-        host="${host%%]*}]"
-      else
-        host="${host%%:*}"
-      fi
+      host="${host%%:*}"
     fi
     if [[ -n "${host}" ]]; then
       HEALTH_RESOLVE="${host}:${https_port}:127.0.0.1"

@@ -228,6 +228,9 @@ func RegisterDaemon(backendURL, token, dataDir string) (*Credentials, error) {
 		return nil, err
 	}
 
+	// A followed redirect would turn the POST into a GET or save the wrong address.
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 	log.Info("Generating RSA key pair...")
 	pub, priv, err := GenerateKeyPair()
 	if err != nil {
@@ -248,15 +251,16 @@ func RegisterDaemon(backendURL, token, dataDir string) (*Credentials, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	if target, err := resp.Location(); err == nil && resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return nil, fmt.Errorf("%s redirects to %s://%s, use that address", shownURL, target.Scheme, target.Host)
+	}
+
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxRegisterRespBytes))
 	if err != nil {
 		return nil, err
 	}
 	var envelope apiEnvelope
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		if final := resp.Request.URL; final.Host != req.URL.Host || final.Scheme != req.URL.Scheme {
-			return nil, fmt.Errorf("%s redirects to %s://%s, use that address", shownURL, final.Scheme, final.Host)
-		}
 		return nil, fmt.Errorf("%s did not answer like an Aelion panel (HTTP %d), use the address of the dashboard without a path", shownURL, resp.StatusCode)
 	}
 	if !envelope.Success {

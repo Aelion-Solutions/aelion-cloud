@@ -125,17 +125,21 @@ export default function DeploymentPage() {
           </p>
           <DocsCode
             lang="bash"
-            filename="PostgreSQL and Redis"
-            code={`# Debian 12+ and Ubuntu 24.04+
-sudo apt install postgresql redis-server
-
-# Rocky, AlmaLinux and RHEL 10 (Valkey replaces Redis there)
-sudo dnf install postgresql-server valkey
+            filename="Debian 12+ and Ubuntu 24.04+"
+            code={`sudo apt install postgresql redis-server`}
+          />
+          <DocsCode
+            lang="bash"
+            filename="Rocky, AlmaLinux and RHEL 10 (Valkey replaces Redis there)"
+            code={`sudo dnf install postgresql-server valkey
 sudo postgresql-setup --initdb
 sudo sed -i -E '/^host/s/ident$/scram-sha-256/' /var/lib/pgsql/data/pg_hba.conf
-sudo systemctl enable --now postgresql valkey
-
-# All systems: create the user and the database, choose a password of letters and numbers
+sudo systemctl enable --now postgresql valkey`}
+          />
+          <DocsCode
+            lang="bash"
+            filename="All systems"
+            code={`# Create the user and the database, choose a password of letters and numbers
 sudo -u postgres createuser --pwprompt aelion
 sudo -u postgres createdb --owner aelion aelion
 
