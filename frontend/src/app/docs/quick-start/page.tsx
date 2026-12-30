@@ -31,7 +31,7 @@ const firstRunSteps = [
   {
     step: '1',
     title: 'Finish the setup in your browser',
-    body: 'Open /setup on your panel, enter the setup token from the panel logs, create your account, and check the name and address of the panel.',
+    body: 'Open the link that the install command printed, create your account, and check the name and address of the panel. With Docker Compose, open /setup and enter the setup token from the panel logs first.',
     href: '/docs/setup',
     linkLabel: 'Setup guide',
   },
