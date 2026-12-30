@@ -44,6 +44,10 @@ const FHS_PATHS = [
 const CORE_ENV_VARS = [
   { name: 'AELION_ENV', required: 'Yes', defaultValue: 'development', notes: 'Set to production on live hosts (switches default PORT to 80 and enforces TLS/proxy rules).' },
   { name: 'DATABASE_URL', required: 'Yes', defaultValue: '-', notes: 'PostgreSQL 15+ connection URI (also hosts River background job queues).' },
+  { name: 'AUTO_HTTPS', required: 'No', defaultValue: 'false', notes: 'The panel serves HTTPS itself: with a Let\'s Encrypt certificate for AUTO_HTTPS_HOSTS, self-signed for other addresses. Set by the install command.' },
+  { name: 'AUTO_HTTPS_HOSTS', required: 'No', defaultValue: '-', notes: 'Public domains or IPs of the panel. Ports 80 and 443 must be reachable from the internet.' },
+  { name: 'ACME_EMAIL', required: 'No', defaultValue: '-', notes: 'Contact address for Let\'s Encrypt.' },
+  { name: 'ACME_CA', required: 'No', defaultValue: '-', notes: 'Directory URL of another ACME certificate authority.' },
   { name: 'REDIS_URL', required: 'Yes', defaultValue: '-', notes: 'Redis connection URI for sessions, pub/sub console fan-out, and HA leader locks.' },
   { name: 'JWT_SECRET / JWT_REFRESH_SECRET', required: 'Yes', defaultValue: '-', notes: 'Independent random strings (minimum 32 bytes each).' },
   { name: 'TWO_FACTOR_ENCRYPTION_KEY', required: 'Yes', defaultValue: '-', notes: '64 hex characters (openssl rand -hex 32). Encrypts two-factor secrets, so keep a copy. Use the same value on all panels.' },
@@ -115,7 +119,30 @@ export default function DeploymentPage() {
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
           <p className="text-sm text-[var(--ae-text-secondary)]">
-            Use <code className="text-[var(--ae-text-primary)]">scripts/install.sh</code> to verify Ed25519 release signatures,
+            One command sets up the panel with its own PostgreSQL and Redis. Options change what it does:
+          </p>
+          <DocsCode
+            lang="bash"
+            filename="Panel in one command"
+            code={`# Everything on this machine
+curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh | sudo bash
+
+# With a domain and a free Let's Encrypt certificate
+curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh | sudo bash -s -- --host panel.example.com
+
+# With your own database and Redis
+curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh | sudo bash -s -- \\
+  --database-url "postgresql://aelion:PASSWORD@db.example.com:5432/aelion" \\
+  --redis-url "redis://:PASSWORD@redis.example.com:6379"
+
+# Other ports, for example next to a web server
+curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh | sudo bash -s -- --port 8080 --https-port 8443
+
+# Questions in the terminal
+curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh | sudo bash -s -- --guided`}
+          />
+          <p className="text-sm text-[var(--ae-text-secondary)]">
+            To do each step yourself instead, use <code className="text-[var(--ae-text-primary)]">scripts/install.sh</code> to verify Ed25519 release signatures,
             install binaries into <code className="text-[var(--ae-text-primary)]">/opt/aelion/bin</code>, create starter env files under{' '}
             <code className="text-[var(--ae-text-primary)]">/etc/aelion/</code>, register the systemd unit, and optionally start the service.
           </p>
