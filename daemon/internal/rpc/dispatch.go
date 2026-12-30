@@ -183,7 +183,7 @@ func nodeMemory(configured int, hardware *cloudv2.DetectedHardware) int32 {
 }
 
 // UNTESTED: reads from global singletons (server.Default, monitor, config.C).
-func sendHeartbeat(nodeID string, push func(*services.DaemonEvent)) {
+func sendHeartbeat(nodeID string, reconnected bool, push func(*services.DaemonEvent)) {
 	cpuPct, memUsed, diskUsed := server.Default.GetHostResourceUsage()
 	hardware := monitor.CollectDetectedHardware()
 	totalCPU := int(hardware.GetCpu().GetCores())
@@ -201,6 +201,7 @@ func sendHeartbeat(nodeID string, push func(*services.DaemonEvent)) {
 		RunningServers:     server.Default.GetRunningServers(),
 		StartingServers:    server.Default.GetStartingServers(),
 		Timestamp:          timestamppb.Now(),
+		Reconnected:        reconnected,
 		Sftp: &cloudv2.SftpListenerStatus{
 			Enabled:   st.Enabled,
 			Listening: st.Listening,

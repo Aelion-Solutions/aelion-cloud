@@ -333,6 +333,7 @@ func buildHeartbeatSnapshot(nodeID string, hb *types.NodeHeartbeat, now time.Tim
 		Timestamp:       now,
 		RunningServers:  append([]string{}, hb.GetRunningServers()...),
 		StartingServers: append([]string{}, hb.GetStartingServers()...),
+		Reconnected:     hb.GetReconnected(),
 	}
 	if allocated := hb.GetAllocatedResources(); allocated != nil {
 		snapshot.Allocated = heartbeats.Resources{
@@ -415,8 +416,9 @@ func (h *Handler) persistHeartbeatAsync(nodeID string, now time.Time, hb *types.
 func (h *Handler) handleHeartbeatEvent(ctx context.Context, nodeID string, hb *types.NodeHeartbeat) {
 	now := time.Now()
 	snapshot := buildHeartbeatSnapshot(nodeID, hb, now)
-	h.heartbeats.Set(snapshot)
+	// The connect sync waits for the cache and then reads the manager's copy.
 	h.manager.UpdateHeartbeat(nodeID, snapshot)
+	h.heartbeats.Set(snapshot)
 	go h.runNodeConnectSync(nodeID)
 	// Booking (allocated*) stays panel-authoritative via reserve/release/sync.
 	// Heartbeat may refresh capacity totals only.
@@ -678,6 +680,9 @@ func (h *Handler) Session(ctx context.Context, stream *connect.BidiStream[servic
 	outbound := newControlQueue()
 
 	generation := h.registry.Register(nodeID, outbound.push, outbound.close)
+	// A session that was replaced before it closed leaves its last heartbeat
+	// behind. The connect sync must wait for one from this session.
+	h.heartbeats.Delete(nodeID)
 
 	h.log.Info(fmt.Sprintf("Daemon RPC session opened: %s", nodeID), "source", "rpc", "nodeId", nodeID, "generation", generation)
 	go h.onNodeConnect(nodeID, dctx.DaemonVersion, generation)

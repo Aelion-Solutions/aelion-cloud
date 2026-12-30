@@ -211,6 +211,9 @@ model NodeHeartbeat {
   /** Subset of running_servers whose process has not reported ready yet. */
   @field(10)
   starting_servers: string[];
+  /** Set when this daemon process was already connected to the panel before. */
+  @field(11)
+  reconnected: boolean;
 }
 model SftpListenerStatus {
   @field(1)

@@ -23,6 +23,9 @@ type Snapshot struct {
 	// StartingServers is the part of RunningServers that has not reported
 	// ready yet. Older daemons leave it empty.
 	StartingServers []string
+	// Reconnected is set when the daemon was already connected since it
+	// started. Older daemons never set it.
+	Reconnected     bool
 	Allocated       Resources
 	Total           Resources
 	PublicIP        string

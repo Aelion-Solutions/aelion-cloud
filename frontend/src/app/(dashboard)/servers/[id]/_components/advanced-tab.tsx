@@ -83,7 +83,7 @@ export function AdvancedTab({
               <SwitchControl
                 id="advanced-autoStartOnBoot"
                 label="Auto-start on daemon boot"
-                description="Start when the daemon reconnects if stopped"
+                description="Start when the node restarts, even if stopped before"
                 checked={settings.autoStartOnBoot}
                 onCheckedChange={(checked) =>
                   onSettingsChange((prev) => ({ ...prev, autoStartOnBoot: checked }))

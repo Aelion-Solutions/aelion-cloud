@@ -1103,8 +1103,10 @@ type NodeHeartbeat struct {
 	Sftp               *SftpListenerStatus    `protobuf:"bytes,9,opt,name=sftp,proto3,oneof" json:"sftp,omitempty"`
 	// Subset of running_servers whose process has not reported ready yet.
 	StartingServers []string `protobuf:"bytes,10,rep,name=starting_servers,json=startingServers,proto3" json:"starting_servers,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Set when this daemon process was already connected to the panel before.
+	Reconnected   bool `protobuf:"varint,11,opt,name=reconnected,proto3" json:"reconnected,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *NodeHeartbeat) Reset() {
@@ -1205,6 +1207,13 @@ func (x *NodeHeartbeat) GetStartingServers() []string {
 		return x.StartingServers
 	}
 	return nil
+}
+
+func (x *NodeHeartbeat) GetReconnected() bool {
+	if x != nil {
+		return x.Reconnected
+	}
+	return false
 }
 
 type CreateNodeRequest struct {
@@ -2281,7 +2290,7 @@ const file_aelion_cloud_v2_types_node_proto_rawDesc = "" +
 	"\tlistening\x18\x02 \x01(\bR\tlistening\x12\x12\n" +
 	"\x04port\x18\x03 \x01(\x05R\x04port\x125\n" +
 	"\x14host_key_fingerprint\x18\x04 \x01(\tH\x00R\x12hostKeyFingerprint\x88\x01\x01B\x17\n" +
-	"\x15_host_key_fingerprint\"\xc6\x04\n" +
+	"\x15_host_key_fingerprint\"\xe8\x04\n" +
 	"\rNodeHeartbeat\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x127\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x1f.aelion.cloud.v2.NodeLiveStatusR\x06status\x12<\n" +
@@ -2293,7 +2302,8 @@ const file_aelion_cloud_v2_types_node_proto_rawDesc = "" +
 	"\tpublic_ip\x18\b \x01(\tH\x01R\bpublicIp\x88\x01\x01\x12<\n" +
 	"\x04sftp\x18\t \x01(\v2#.aelion.cloud.v2.SftpListenerStatusH\x02R\x04sftp\x88\x01\x01\x12)\n" +
 	"\x10starting_servers\x18\n" +
-	" \x03(\tR\x0fstartingServersB\v\n" +
+	" \x03(\tR\x0fstartingServers\x12 \n" +
+	"\vreconnected\x18\v \x01(\bR\vreconnectedB\v\n" +
 	"\t_hardwareB\f\n" +
 	"\n" +
 	"_public_ipB\a\n" +

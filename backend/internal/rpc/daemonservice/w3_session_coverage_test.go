@@ -232,6 +232,63 @@ func TestW3SessionFullLifecycleAndInlineControlResponse(t *testing.T) {
 	}
 }
 
+func TestConnectSyncIgnoresHeartbeatOfReplacedSession(t *testing.T) {
+	applog.InitTest()
+	st := &store.Store{Queries: db.New(&dsStubDB{})}
+	reg := sessionregistry.New()
+	hb := heartbeats.NewCache()
+	ev := &w3SpyEvents{statusCh: make(chan string, 4), syncCh: make(chan string, 4)}
+	mgr := nodes.NewManager(reg, st.Queries, ev, 0)
+	h := New(reg, mgr, hb, ev, st, secrets.NewManager(), settings.NewService(st, nil))
+	_, client := newW3H2CServer(t, h)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	const nodeID = "node-replaced"
+	open := func(first *services.DaemonEvent) *connect.BidiStreamForClient[services.DaemonEvent, services.ControlEvent] {
+		t.Helper()
+		stream := client.Session(ctx)
+		stream.RequestHeader().Set("x-test-node-id", nodeID)
+		if err := stream.Send(first); err != nil {
+			t.Fatalf("send: %v", err)
+		}
+		return stream
+	}
+	heartbeat := func(reconnected bool, running ...string) *services.DaemonEvent {
+		return &services.DaemonEvent{Event: &services.DaemonEvent_Heartbeat{Heartbeat: &types.NodeHeartbeat{
+			NodeId: nodeID, RunningServers: running, Reconnected: reconnected,
+		}}}
+	}
+	waitFor := func(ch chan string, what string) {
+		t.Helper()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+
+	open(heartbeat(true, "srv-a"))
+	waitFor(ev.syncCh, "first connect sync")
+
+	// The machine was reset, so the first session never closed.
+	second := open(&services.DaemonEvent{Event: &services.DaemonEvent_ServerStatusChanged{
+		ServerStatusChanged: &types.ServerStatusEvent{ServerId: "srv-a"},
+	}})
+	waitFor(ev.statusCh, "second session")
+	if got := hb.Get(nodeID); got != nil {
+		t.Fatalf("heartbeat of the replaced session is still used: %+v", got)
+	}
+
+	if err := second.Send(heartbeat(false)); err != nil {
+		t.Fatalf("send heartbeat: %v", err)
+	}
+	waitFor(ev.syncCh, "second connect sync")
+	if got := mgr.LastHeartbeat(nodeID); got == nil || got.Reconnected || len(got.RunningServers) != 0 {
+		t.Fatalf("LastHeartbeat = %+v, want the one of the new session", got)
+	}
+}
+
 func TestW3SessionCancelClosesCleanly(t *testing.T) {
 	applog.InitTest()
 	stub := &dsStubDB{}

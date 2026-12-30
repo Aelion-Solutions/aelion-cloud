@@ -843,7 +843,7 @@ func TestDispatchBindingsHeartbeatHealthAndConfig(t *testing.T) {
 	config.C.PublicIP = "203.0.113.5"
 	t.Cleanup(func() { config.C.PublicIP = origPubIP })
 
-	sendHeartbeat("node-bind", push)
+	sendHeartbeat("node-bind", false, push)
 	hw, err := collectHardwareInfo()
 	if err != nil || hw == nil {
 		t.Fatalf("collectHardwareInfo: hw=%v err=%v", hw, err)

@@ -95,7 +95,7 @@ func TestW3ClientSessionAndQueueBranches(t *testing.T) {
 	config.C.Heartbeat.Interval = 0
 	t.Cleanup(func() { config.C.Heartbeat.Interval = origHB })
 	hbCtx, hbCancel := context.WithCancel(context.Background())
-	startHeartbeat(hbCtx, "n1", func(_ *services.DaemonEvent) {})
+	startHeartbeat(hbCtx, "n1", false, func(_ *services.DaemonEvent) {})
 	hbCancel()
 
 	// Prevent periodic heartbeat ticks from racing session close in tests below.
@@ -294,7 +294,7 @@ func TestW3DispatchCoreServerSnapshotAndTelemetry(t *testing.T) {
 		t.Fatalf("sftp.Start: %v", err)
 	}
 	var hbEv *services.DaemonEvent
-	sendHeartbeat("node-hb", func(ev *services.DaemonEvent) { hbEv = ev })
+	sendHeartbeat("node-hb", false, func(ev *services.DaemonEvent) { hbEv = ev })
 	if hbEv == nil || hbEv.GetHeartbeat().GetSftp().GetHostKeyFingerprint() == "" || hbEv.GetHeartbeat().GetPublicIp() != "203.0.113.42" {
 		t.Fatalf("unexpected heartbeat: %+v", hbEv)
 	}

@@ -42,7 +42,7 @@ func TestDecideEnsureRunning(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := decideEnsureRunning(server(c.status, c.autoStartOnBoot), c.daemonHasServer)
+			got := decideEnsureRunning(server(c.status, c.autoStartOnBoot), c.daemonHasServer, false)
 			if got.ShouldStart != c.wantStart {
 				t.Fatalf("ShouldStart = %v, want %v (reason=%q)", got.ShouldStart, c.wantStart, got.Reason)
 			}
@@ -50,6 +50,24 @@ func TestDecideEnsureRunning(t *testing.T) {
 				t.Fatalf("Reason = %q, want to contain %q", got.Reason, c.wantReasonHas)
 			}
 		})
+	}
+}
+
+func TestDecideEnsureRunning_DaemonReconnected(t *testing.T) {
+	cases := map[db.ServerStatus]bool{
+		db.ServerStatusSTOPPED:    false,
+		db.ServerStatusSTOPPING:   false,
+		db.ServerStatusCRASHED:    false,
+		db.ServerStatusERROR:      false,
+		db.ServerStatusRUNNING:    true,
+		db.ServerStatusSTARTING:   true,
+		db.ServerStatusRESTARTING: true,
+	}
+	for status, want := range cases {
+		server := DesiredSyncServer{ID: "srv-1", Status: status, AutoStartOnBoot: true}
+		if got := decideEnsureRunning(server, false, true); got.ShouldStart != want {
+			t.Errorf("%s: ShouldStart = %v, want %v", status, got.ShouldStart, want)
+		}
 	}
 }
 

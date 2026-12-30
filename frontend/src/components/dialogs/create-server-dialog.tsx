@@ -701,7 +701,7 @@ export function CreateServerDialog({ open, onOpenChange }: CreateServerDialogPro
               <SwitchControl
                 id="autoStartOnBoot"
                 label="Auto-start on daemon boot"
-                description="Start again when the daemon reconnects (if the server is stopped)"
+                description="Start when the node restarts, even if stopped before"
                 checked={formData.autoStartOnBoot}
                 onCheckedChange={(checked) =>
                   setFormData({ ...formData, autoStartOnBoot: checked })

@@ -234,6 +234,78 @@ func TestW2OnHealthyFiresOnceAcrossMultipleFrames(t *testing.T) {
 	}
 }
 
+func TestHeartbeatReportsReconnectOnlyAfterSettledSession(t *testing.T) {
+	setupRPCPaths(t)
+	t.Setenv("AELION_RPC_URL", "")
+	t.Setenv("AELION_RPC_HTTP2_PORT", "")
+
+	origDelay := sessionSettleDelay
+	wasConnected.Store(false)
+	t.Cleanup(func() {
+		sessionSettleDelay = origDelay
+		wasConnected.Store(false)
+	})
+
+	reported := make(chan bool, 4)
+	svc := &w3CustomDaemonSvc{
+		sessionFn: func(ctx context.Context, stream *connect.BidiStream[services.DaemonEvent, services.ControlEvent]) error {
+			id := "ping"
+			if err := stream.Send(&services.ControlEvent{
+				CorrelationId: &id,
+				Event:         &services.ControlEvent_Ping{Ping: &services.Ping{}},
+			}); err != nil {
+				return err
+			}
+			for {
+				ev, err := stream.Receive()
+				if err != nil {
+					return nil
+				}
+				if hb := ev.GetHeartbeat(); hb != nil {
+					reported <- hb.GetReconnected()
+				}
+			}
+		},
+	}
+	ts := startFakeConnectRPCServer(t, svc)
+	privKey := testPrivateKeyPEM(t)
+
+	connectOnce := func(waitSettled bool) bool {
+		t.Helper()
+		healthy := make(chan struct{})
+		sess, err := StartSession("node-settle", privKey, ts.URL, StartSessionOptions{OnHealthy: func() { close(healthy) }})
+		if err != nil {
+			t.Fatalf("StartSession: %v", err)
+		}
+		defer func() { _ = sess.Disconnect() }()
+		var got bool
+		select {
+		case got = <-reported:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for the heartbeat")
+		}
+		<-healthy
+		for deadline := time.Now().Add(5 * time.Second); waitSettled && !wasConnected.Load(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("session never settled")
+			}
+		}
+		return got
+	}
+
+	sessionSettleDelay = 300 * time.Millisecond
+	if connectOnce(false) {
+		t.Fatal("first session reported a reconnect")
+	}
+	time.Sleep(2 * sessionSettleDelay)
+	if connectOnce(true) {
+		t.Fatal("a session lost right away counted as a connection")
+	}
+	if !connectOnce(false) {
+		t.Fatal("reconnect after a settled session was not reported")
+	}
+}
+
 func TestW2HTTPClientTimeoutsAndTLSCAConfiguration(t *testing.T) {
 	// 1. h2c transport preserves AllowHTTP and sets ReadIdleTimeout / PingTimeout.
 	t.Setenv("AELION_RPC_TLS_CA", "")

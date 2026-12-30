@@ -137,6 +137,8 @@ message NodeHeartbeat {
   optional SftpListenerStatus sftp = 9;
   // Subset of running_servers whose process has not reported ready yet.
   repeated string starting_servers = 10;
+  // Set when this daemon process was already connected to the panel before.
+  bool reconnected = 11;
 }
 
 message CreateNodeRequest {
