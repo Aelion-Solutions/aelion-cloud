@@ -19,6 +19,7 @@ PANEL_HOST=""
 PANEL_PORT=""
 PANEL_HTTPS_PORT=""
 ACME_EMAIL=""
+PROXY_ADDRESSES=""
 TLS_CERT_ARG=""
 TLS_KEY_ARG=""
 DATABASE_URL_ARG=""
@@ -1460,6 +1461,27 @@ is_ipv6() {
   if [[ "${rest}" == *::* ]]; then [[ "${groups}" -le 7 ]]; else [[ "${groups}" -eq 8 ]]; fi
 }
 
+check_proxy_addresses() {
+  local entry address prefix part
+  local -a entries parts
+  IFS=, read -ra entries <<<"$1"
+  for entry in "${entries[@]}"; do
+    address="${entry%%/*}"
+    prefix="${entry#"${address}"}"
+    if is_ipv4 "${address}" && [[ "${prefix}" =~ ^(/([0-9]|[12][0-9]|3[0-2]))?$ ]]; then
+      IFS=. read -ra parts <<<"${address}"
+      for part in "${parts[@]}"; do
+        if [[ ! "${part}" =~ ^(0|[1-9][0-9]*)$ ]] || ((part > 255)); then address=""; fi
+      done
+      if [[ -n "${address}" ]]; then continue; fi
+    elif is_ipv6 "${address}" && [[ "${prefix}" =~ ^(/([0-9]|[1-9][0-9]|1[01][0-9]|12[0-8]))?$ ]]; then
+      continue
+    fi
+    echo "Enter the IP address of the proxy, for example 192.168.1.10. Separate several with a comma, without spaces."
+    return 1
+  done
+}
+
 check_email() {
   if [[ -z "$1" || "$1" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]]; then return 0; fi
   echo "That is not an email address."
@@ -1547,7 +1569,9 @@ run_guide() {
       ;;
     proxy)
       ask PANEL_PORT "Port the panel listens on for your proxy" "$(free_port 8080 8088)" check_port
-      reach_text="port ${PANEL_PORT}, behind your reverse proxy"
+      printf '\n%sSign-in only works if the panel trusts your proxy. Keep 127.0.0.1 if it runs on\nthis machine. For a proxy in Docker here, enter its network, such as 172.18.0.0/16%s\n' "${DIM}" "${RESET}" >&3
+      ask PROXY_ADDRESSES "IP address of your reverse proxy" "$(read_panel_env_var TRUSTED_PROXIES | grep . || echo 127.0.0.1)" check_proxy_addresses
+      reach_text="port ${PANEL_PORT}, behind your reverse proxy at ${PROXY_ADDRESSES}"
       ;;
     cert)
       ask PANEL_HOST "Domain of the panel" "" check_host
@@ -2117,6 +2141,7 @@ PANEL_ENV_BACKUP=""
 write_panel_env() {
   local env_file="/etc/aelion/panel.env" tmp kept
   local managed='AELION_ENV|NODE_ENV|PORT|HTTPS_PORT|DATABASE_URL|REDIS_URL|AUTO_HTTPS|AUTO_HTTPS_HOSTS|ACME_EMAIL|TLS_CERT|TLS_KEY|HTTPS_CERT|HTTPS_KEY|TRUST_PROXY|DAEMON_RPC_ALLOW_CLEARTEXT|JWT_SECRET|JWT_REFRESH_SECRET|TWO_FACTOR_ENCRYPTION_KEY'
+  if [[ -n "${PROXY_ADDRESSES}" ]]; then managed+='|TRUSTED_PROXIES'; fi
   if [[ -n "${PANEL_HOST}" ]]; then managed+='|API_URL|BACKEND_URL|AELION_PUBLIC_URL'; fi
   mkdir -p /etc/aelion
   chmod 0750 /etc/aelion
@@ -2155,7 +2180,11 @@ write_panel_env() {
       proxy)
         echo "# Your reverse proxy handles HTTPS. If it runs on another machine, list it:"
         echo "TRUST_PROXY=true"
-        echo "# TRUSTED_PROXIES=192.168.1.10"
+        if [[ -n "${PROXY_ADDRESSES}" ]]; then
+          echo "TRUSTED_PROXIES=${PROXY_ADDRESSES}"
+        else
+          echo "# TRUSTED_PROXIES=192.168.1.10"
+        fi
         ;;
       cert)
         echo "HTTPS_PORT=${PANEL_HTTPS_PORT}"
@@ -2413,7 +2442,9 @@ print_panel_result() {
         ;;
       proxy)
         printf '\n  Point your proxy to http://%s:%s and pass on Host and X-Forwarded-Proto.\n' "${PANEL_ADDRESS}" "${PANEL_PORT}"
-        printf '  If it runs on another machine, set TRUSTED_PROXIES in /etc/aelion/panel.env.\n'
+        if [[ -z "$(read_panel_env_var TRUSTED_PROXIES)" ]]; then
+          printf '  If it runs on another machine, set TRUSTED_PROXIES in /etc/aelion/panel.env.\n'
+        fi
         ;;
     esac
   fi
@@ -2466,7 +2497,7 @@ check_panel_reachable() {
       ;;
   esac
   if [[ "${error}" == *certificate* ]]; then
-    die "The panel at ${NODE_PANEL_URL} has no trusted certificate yet. Set AUTO_HTTPS_HOSTS to its domain or public IP in /etc/aelion/panel.env there, then run this again"
+    die "The panel at ${NODE_PANEL_URL} has no trusted certificate. Behind a reverse proxy, add one there. Otherwise set AUTO_HTTPS_HOSTS to the domain or public IP in /etc/aelion/panel.env on the panel machine. Then run this again"
   fi
   die "Cannot reach the panel at ${NODE_PANEL_URL}: ${error}"
 }
@@ -2525,6 +2556,7 @@ start_node() {
   HEALTH_TIMEOUT=60
   if ! poll_daemon_health "${ctl}"; then
     show_service_log aelion-daemon
+    warn "If the panel is behind a reverse proxy, the proxy needs HTTP/2, and in nginx grpc_pass for /rpc/. Nodes can also use the panel's private address as --panel-url"
     die "The node is registered but does not connect. Check the log above, then run: systemctl restart aelion-daemon. If the panel no longer knows this node, run the command from the panel with --force"
   fi
   printf '\n  This node is connected to the panel.\n'
