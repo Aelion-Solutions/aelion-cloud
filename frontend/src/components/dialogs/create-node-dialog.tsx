@@ -408,8 +408,8 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
                   Available Resources
                 </p>
                 <p className="mt-0.5 text-[0.75rem] text-[var(--ae-text-muted)]">
-                  Set memory and disk limits for this node. CPU core count is detected automatically
-                  when the daemon connects.
+                  Only used until the node connects, then it reports its own CPU cores, memory and disk
+                  size. You can limit what servers may use later in the resources of the node.
                 </p>
               </div>
 
