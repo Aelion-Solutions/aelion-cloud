@@ -119,7 +119,9 @@ export default function DockerDeploymentPage() {
           <DocsCode
             lang="bash"
             filename="examples/docker"
-            code={`cd examples/docker
+            code={`# Needs git and Docker. Put sudo before the docker commands if your user is not in the docker group.
+git clone https://github.com/Aelion-Solutions/aelion-cloud
+cd aelion-cloud/examples/docker
 [ -f .env ] || install -m 600 .env.example .env
 
 # Fill in random passwords and secrets
@@ -140,7 +142,7 @@ docker compose -f docker-compose.full.yml up -d`}
             <li>Until the node has a token, the daemon container keeps restarting. That is expected.</li>
             <li>PostgreSQL keeps the password of its first start. If you change it in <code className="text-[var(--ae-text-primary)]">.env</code> later, the panel can no longer connect.</li>
             <li>Keep a copy of <code className="text-[var(--ae-text-primary)]">.env</code>. Without <code className="text-[var(--ae-text-primary)]">TWO_FACTOR_ENCRYPTION_KEY</code>, two-factor logins stop working.</li>
-            <li>The node publishes ports 25565 to 25575. For more servers, widen the range in the compose file.</li>
+            <li>The node publishes ports 25565 to 25575, but the panel hands out ports up to 25665. After adding the node, open its resources and set the port range to 25565 to 25575, or widen the range in the compose file.</li>
           </ul>
           <DocsAlert tone="neutral">
             <Server strokeWidth={1.5} aria-hidden="true" />

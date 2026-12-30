@@ -22,7 +22,9 @@ func TestDecideEnsureRunning(t *testing.T) {
 		wantReasonHas   string
 	}{
 		{"already running on daemon: skip", db.ServerStatusRUNNING, false, true, false, ""},
-		{"stopping: skip regardless of daemon state", db.ServerStatusSTOPPING, false, false, false, ""},
+		{"stopping without autoStartOnBoot: skip", db.ServerStatusSTOPPING, false, false, false, ""},
+		{"stopping, process still there: skip", db.ServerStatusSTOPPING, true, true, false, ""},
+		{"stopping with autoStartOnBoot, process gone: re-start", db.ServerStatusSTOPPING, true, false, true, "autoStartOnBoot"},
 		{"provisioning: skip regardless of daemon state", db.ServerStatusPROVISIONING, false, false, false, ""},
 		{"stopped without autoStartOnBoot: skip", db.ServerStatusSTOPPED, false, false, false, ""},
 		{"stopped with autoStartOnBoot: re-start", db.ServerStatusSTOPPED, true, false, true, "autoStartOnBoot"},

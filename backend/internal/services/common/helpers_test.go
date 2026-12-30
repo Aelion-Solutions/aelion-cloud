@@ -126,6 +126,8 @@ func TestValidateHostnameAndMiscValidators(t *testing.T) {
 		{"empty label dot", "a..b.com", false},
 		{"leading dash label", "-bad.example.com", false},
 		{"underscore label", "bad_host.example.com", false},
+		{"with scheme", "http://203.0.113.10", false},
+		{"with port", "203.0.113.10:8080", false},
 	}
 
 	for _, tc := range hostTests {

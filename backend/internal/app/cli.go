@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -110,6 +111,14 @@ func Main(binaryName string) {
 			fatal("%v", err)
 		}
 		return
+	case "reset-password":
+		if runtime.GOOS == "windows" {
+			_ = os.Setenv("AELION_SYSTEM", "1")
+		}
+		if err := runResetPassword(args[1:], os.Stdout); err != nil {
+			fatal("reset-password: %v", err)
+		}
+		return
 	case "upgrade":
 		if err := updater.RunCLI(binaryName, args[1:], project.ResolvedVersion(), os.Stdout, os.Stderr); err != nil {
 			fatal("upgrade: %v", err)
@@ -159,6 +168,8 @@ func printPanelHelpTo(out io.Writer, name string) {
     %s --no-ui         API-only (no embedded dashboard)
     %s install         Install as an OS service (systemd / Windows SCM)
     %s uninstall       Remove the OS service
+    %s reset-password <user>
+                       Set a new random password when a login is lost
     %s upgrade         Upgrade panel binary from a signed GitHub release
     %s --version       Print panel version and exit
 
@@ -179,7 +190,7 @@ func printPanelHelpTo(out io.Writer, name string) {
   on PORT (dev default 8080, production 80). When TLS_CERT/TLS_KEY are set,
   HTTPS_PORT (443) terminates TLS and PORT redirects to HTTPS.
 
-`, name, name, name, name, name, name)
+`, name, name, name, name, name, name, name)
 }
 
 func fatal(format string, args ...any) {

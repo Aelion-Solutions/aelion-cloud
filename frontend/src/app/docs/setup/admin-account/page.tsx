@@ -159,6 +159,29 @@ docker compose -f examples/docker/docker-compose.full.yml logs panel | grep -A 2
         </DocsCardContent>
       </DocsCard>
 
+      {/* Lost password */}
+      <DocsCard>
+        <DocsCardHeader>
+          <div className="flex items-center gap-2">
+            <Key size={18} strokeWidth={1.5} aria-hidden="true" className="text-[var(--ae-text-secondary)]" />
+            <DocsCardTitle>Lost the admin password?</DocsCardTitle>
+          </div>
+          <DocsCardDescription>
+            Set a new random password on the machine that runs the panel. Old sessions of this user are signed out.
+          </DocsCardDescription>
+        </DocsCardHeader>
+        <DocsCardContent className="space-y-4">
+          <DocsCode
+            lang="bash"
+            code={`# Linux service
+sudo /opt/aelion/bin/aelion-panel reset-password admin
+
+# Docker Compose
+docker exec aelion-panel aelion-panel reset-password admin`}
+          />
+        </DocsCardContent>
+      </DocsCard>
+
       {/* First Login & Recovery Key */}
       <DocsCard>
         <DocsCardHeader>

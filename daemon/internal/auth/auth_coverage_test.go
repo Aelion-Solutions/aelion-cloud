@@ -179,6 +179,13 @@ func TestRegisterDaemonAndHandleRegister(t *testing.T) {
 		if gotToken != "tok-force" {
 			t.Fatalf("gotToken = %q, want tok-force", gotToken)
 		}
+		// A failed --force keeps the working registration.
+		if err := auth.HandleRegister("tok-typo", srv.URL+"/wrong", dir, true); err == nil {
+			t.Fatal("expected an error for a wrong address")
+		}
+		if !auth.CredentialsExist(dir) {
+			t.Fatal("failed --force removed the credentials")
+		}
 	})
 
 	t.Run("backend error responses", func(t *testing.T) {
@@ -204,8 +211,21 @@ func TestRegisterDaemonAndHandleRegister(t *testing.T) {
 			t.Fatalf("error-default: got %v", err)
 		}
 		mode = "bad-json"
-		if _, err := auth.RegisterDaemon(srv.URL, "t", dir); err == nil {
-			t.Fatal("expected JSON decode error")
+		if _, err := auth.RegisterDaemon(srv.URL, "t", dir); err == nil || !strings.Contains(err.Error(), "did not answer like an Aelion panel") {
+			t.Fatalf("bad-json: got %v", err)
+		}
+	})
+
+	t.Run("wrong address", func(t *testing.T) {
+		for _, address := range []string{"", "panel.example.com", "203.0.113.10:8080", "ftp://panel.example.com", "http://"} {
+			if _, err := auth.RegisterDaemon(address, "t", t.TempDir()); err == nil || !strings.Contains(err.Error(), "must start with http:// or https://") {
+				t.Fatalf("%q: got %v", address, err)
+			}
+		}
+		srv := httptest.NewServer(http.NotFoundHandler())
+		srv.Close()
+		if _, err := auth.RegisterDaemon(srv.URL, "t", t.TempDir()); err == nil || !strings.Contains(err.Error(), "could not reach the panel") {
+			t.Fatalf("closed port: got %v", err)
 		}
 	})
 }

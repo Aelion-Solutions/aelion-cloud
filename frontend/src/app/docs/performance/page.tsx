@@ -191,7 +191,7 @@ export default function PerformancePage() {
               <DocsTableRow>
                 <DocsTableHead>Fleet Scale</DocsTableHead>
                 <DocsTableHead>aelion-panel</DocsTableHead>
-                <DocsTableHead>PostgreSQL 14–18</DocsTableHead>
+                <DocsTableHead>PostgreSQL 15–18</DocsTableHead>
                 <DocsTableHead>Redis 7–8</DocsTableHead>
               </DocsTableRow>
             </DocsTableHeader>

@@ -44,6 +44,7 @@ func TestPanelSystemdTemplateWatchdogAndNotifyDirectives(t *testing.T) {
 	}
 	unit := rendered.String()
 	for _, want := range []string{
+		"After=network-online.target postgresql.service",
 		"Type=notify",
 		"NotifyAccess=main",
 		"WatchdogSec=30s",
