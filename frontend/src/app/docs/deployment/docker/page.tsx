@@ -119,16 +119,29 @@ export default function DockerDeploymentPage() {
           <DocsCode
             lang="bash"
             filename="examples/docker"
-            code={`cp examples/docker/.env.example examples/docker/.env
-# Set POSTGRES_PASSWORD, REDIS_PASSWORD, JWT_SECRET, JWT_REFRESH_SECRET, and DOMAIN
+            code={`cd examples/docker
+cp .env.example .env
 
-docker compose -f examples/docker/docker-compose.full.yml \\
-  --env-file examples/docker/.env up -d
+# Fill in random passwords and secrets
+for key in POSTGRES_PASSWORD REDIS_PASSWORD JWT_SECRET JWT_REFRESH_SECRET TWO_FACTOR_ENCRYPTION_KEY; do
+  sed -i "s/^$key=$/$key=$(openssl rand -hex 32)/" .env
+done
+
+docker compose -f docker-compose.full.yml up -d
 
 # Read the one-time setup token printed by the panel on first boot
-docker compose -f examples/docker/docker-compose.full.yml logs -f panel`}
+docker compose -f docker-compose.full.yml logs panel | grep -A 1 "SETUP TOKEN"
+
+# After the setup: click Nodes > Add node, set the token as AELION_TOKEN in .env, then
+docker compose -f docker-compose.full.yml up -d`}
           />
 
+          <ul className="list-disc space-y-1.5 pl-5 text-sm text-[var(--ae-text-secondary)]">
+            <li>Until the node has a token, the daemon container keeps restarting. That is expected.</li>
+            <li>PostgreSQL keeps the password of its first start. If you change it in <code className="text-[var(--ae-text-primary)]">.env</code> later, the panel can no longer connect.</li>
+            <li>Keep a copy of <code className="text-[var(--ae-text-primary)]">.env</code>. Without <code className="text-[var(--ae-text-primary)]">TWO_FACTOR_ENCRYPTION_KEY</code>, two-factor logins stop working.</li>
+            <li>The node publishes ports 25565 to 25575. For more servers, widen the range in the compose file.</li>
+          </ul>
           <DocsAlert tone="neutral">
             <Server strokeWidth={1.5} aria-hidden="true" />
             <DocsAlertTitle>Production Compose network isolation</DocsAlertTitle>

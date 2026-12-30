@@ -43,6 +43,7 @@ INSTALL_SERVICE=0
 START_SERVICE=0
 DRY_RUN=0
 HEALTH_TIMEOUT=15
+DAEMON_CREDENTIALS="/var/lib/aelion/daemon/daemon/daemon-credentials.ae"
 
 WORK_DIR=""
 STAGED_FILES=()
@@ -820,6 +821,10 @@ systemd_unit_exists() {
   command -v systemctl >/dev/null 2>&1 && systemctl cat "${unit}.service" >/dev/null 2>&1
 }
 
+random_hex() {
+  od -An -N32 -tx1 /dev/urandom | tr -d ' \n'
+}
+
 ensure_env_template() {
   local component="$1"
   local env_dir="/etc/aelion"
@@ -837,17 +842,33 @@ ensure_env_template() {
   if [[ "${component}" == "panel" ]]; then
     cat > "${env_file}" <<'EOF'
 # Aelion Cloud Panel environment configuration
-# Edit all CHANGE_ME placeholders before starting aelion-panel.service.
+# Before starting aelion-panel.service, replace both CHANGE_ME values and choose
+# how the panel is reached.
 AELION_ENV=production
 PORT=80
+# Use only letters and digits in these passwords, or percent-encode them.
 DATABASE_URL=postgresql://aelion:CHANGE_ME@127.0.0.1:5432/aelion
 REDIS_URL=redis://:CHANGE_ME@127.0.0.1:6379
-JWT_SECRET=CHANGE_ME_REPLACE_WITH_32_PLUS_CHAR_RANDOM_SECRET
-JWT_REFRESH_SECRET=CHANGE_ME_REPLACE_WITH_DIFFERENT_32_PLUS_CHAR_SECRET
-# PUBLIC_URL=https://panel.example.com
+
+# How the panel is reached. It does not start until one of these is set.
+# Behind Caddy or Nginx with HTTPS:
+# TRUST_PROXY=true
+# With its own certificate:
 # TLS_CERT=/etc/aelion/tls/panel.crt
 # TLS_KEY=/etc/aelion/tls/panel.key
+# Without HTTPS, only in a private network or VPN:
+# DAEMON_RPC_ALLOW_CLEARTEXT=true
+
+# PUBLIC_URL=https://panel.example.com
+
+# Generated for this installation. Keep a copy: without
+# TWO_FACTOR_ENCRYPTION_KEY, two-factor logins stop working.
 EOF
+    {
+      printf 'JWT_SECRET=%s\n' "$(random_hex)"
+      printf 'JWT_REFRESH_SECRET=%s\n' "$(random_hex)"
+      printf 'TWO_FACTOR_ENCRYPTION_KEY=%s\n' "$(random_hex)"
+    } >> "${env_file}"
   else
     cat > "${env_file}" <<'EOF'
 # Aelion Cloud Daemon environment configuration
@@ -864,15 +885,18 @@ env_has_required_config() {
   if [[ "${component}" == "panel" ]]; then
     [[ -f /etc/aelion/panel.env ]] || return 1
     local key val
-    for key in DATABASE_URL REDIS_URL JWT_SECRET JWT_REFRESH_SECRET; do
+    for key in DATABASE_URL REDIS_URL JWT_SECRET JWT_REFRESH_SECRET TWO_FACTOR_ENCRYPTION_KEY; do
       val="$(read_panel_env_var "${key}")"
       if [[ -z "${val}" || "${val}" == *"CHANGE_ME"* ]]; then
         return 1
       fi
     done
-    return 0
+    [[ -n "$(read_panel_env_var TLS_CERT)" || -n "$(read_panel_env_var HTTPS_CERT)" \
+      || "$(read_panel_env_var TRUST_PROXY)" == "true" \
+      || "$(read_panel_env_var DAEMON_RPC_ALLOW_CLEARTEXT)" == "true" ]]
+    return
   fi
-  [[ -f /var/lib/aelion/daemon/daemon-credentials.ae ]]
+  [[ -f "${DAEMON_CREDENTIALS}" ]]
 }
 
 install_systemd_service() {
@@ -893,8 +917,12 @@ install_systemd_service() {
   require_cmd systemctl
 
   ensure_env_template "${component}"
-  log "Registering systemd unit via ${INSTALL_DIR}/${bin} install..."
-  "${INSTALL_DIR}/${bin}" install
+  if [[ -f "/etc/systemd/system/${unit}.service" ]]; then
+    log "Keeping existing /etc/systemd/system/${unit}.service"
+  else
+    log "Registering systemd unit via ${INSTALL_DIR}/${bin} install..."
+    "${INSTALL_DIR}/${bin}" install
+  fi
   systemctl daemon-reload
   log "Registered ${unit}.service and reloaded systemd"
 
@@ -907,7 +935,7 @@ install_systemd_service() {
       warn "Skipping auto-start for ${unit}.service: required configuration is incomplete"
       if [[ "${component}" == "panel" ]]; then
         log "Next steps to start ${unit}:"
-        printf '  1. sudo $EDITOR %s   # replace CHANGE_ME values\n' "${env_file}"
+        printf '  1. sudo $EDITOR %s   # replace CHANGE_ME values, choose how the panel is reached\n' "${env_file}"
         printf '  2. sudo systemctl enable --now %s\n' "${unit}"
       else
         log "Next steps to start ${unit}:"
@@ -952,7 +980,7 @@ poll_daemon_health() {
   local deadline=$((SECONDS + HEALTH_TIMEOUT))
   while (( SECONDS <= deadline )); do
     if systemctl is-active --quiet aelion-daemon; then
-      if [[ -f /var/lib/aelion/daemon/daemon-credentials.ae ]] && [[ -x "${ctl_bin}" ]]; then
+      if [[ -f "${DAEMON_CREDENTIALS}" ]] && [[ -x "${ctl_bin}" ]]; then
         if "${ctl_bin}" health >/dev/null 2>&1; then
           return 0
         fi

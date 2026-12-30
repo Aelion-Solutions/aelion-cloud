@@ -76,13 +76,18 @@ export function SecurityStep({ formData, updateFormData }: SecurityStepProps) {
         <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-recessed)] px-3.5 py-3">
           <Field
             id="sessionTimeout"
-            label="Session timeout (hours)"
+            label="Session timeout (minutes)"
             type="number"
             min="1"
-            max="720"
+            max="525600"
             value={formData.sessionTimeout}
-            onChange={(e) => updateFormData({ sessionTimeout: e.target.value })}
-            hint={`Signs users out after this long without an open dashboard (default: ${DEFAULT_SECURITY.sessionTimeout} min)`}
+            onChange={(e) =>
+              updateFormData({
+                sessionTimeout:
+                  Number.parseInt(e.target.value, 10) || DEFAULT_SECURITY.sessionTimeout,
+              })
+            }
+            hint={`Signs users out after this long without an open dashboard (default: ${DEFAULT_SECURITY.sessionTimeout})`}
           />
         </div>
 

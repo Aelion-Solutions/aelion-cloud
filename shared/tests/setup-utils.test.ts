@@ -44,7 +44,7 @@ describe('buildSetupSubmissionPayload', () => {
     backendUrl: 'https://panel.example.com',
     allowRegistration: false,
     requireEmailVerification: true,
-    sessionTimeout: '24h',
+    sessionTimeout: 30,
     maxLoginAttempts: 5,
     twoFactorEnabled: true,
   }

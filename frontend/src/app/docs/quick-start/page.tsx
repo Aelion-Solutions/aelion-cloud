@@ -37,22 +37,22 @@ const firstRunSteps = [
   },
   {
     step: '2',
-    title: 'Connect your first daemon node',
-    body: 'Sign in, open Nodes, create a node, and copy its one-time registration token. Run aelion-daemon register (or daemonctl register) on the target machine and enable aelion-daemon.service.',
+    title: 'Connect your first node',
+    body: 'Sign in, open Nodes, click Add node and follow the dialog. It shows a one-time registration token. With Docker Compose, set it as AELION_TOKEN in .env and run the up -d command again. On other machines, install the daemon and run the command from the dialog.',
     href: '/docs/nodes/setup',
     linkLabel: 'Node setup guide',
   },
   {
     step: '3',
-    title: 'Create a template and first server',
-    body: 'Upload or build a reusable template for configs and plugins (optional), then create a Vanilla, Paper, Velocity, BungeeCord, or custom JAR server on your online node.',
-    href: '/docs/servers/creating',
-    linkLabel: 'Creating servers',
+    title: 'Create a proxy and a lobby',
+    body: 'Create a Velocity proxy on port 25565 and a Paper server that is registered under it. The panel sets up the connection between them.',
+    href: '/docs/first-network',
+    linkLabel: 'Your first network',
   },
   {
     step: '4',
     title: 'Open the game port on the node',
-    body: 'Players connect directly to the daemon node IP on the Minecraft port (25565+ by default), not to the panel origin.',
+    body: 'Players connect to the address of the node on the port of the proxy (25565), not to the panel address.',
     href: '/docs/networking',
     linkLabel: 'Networking guide',
   },
@@ -141,12 +141,13 @@ chmod +x install.sh
 # 2. Install aelion-panel and register aelion-panel.service
 sudo ./install.sh --component panel --channel nightly --install-service
 
-# 3. Edit /etc/aelion/panel.env (set DATABASE_URL, REDIS_URL, JWT_SECRET, JWT_REFRESH_SECRET)
+# 3. Set the passwords in DATABASE_URL and REDIS_URL, and choose how the panel is reached
+#    (TRUST_PROXY, TLS_CERT or DAEMON_RPC_ALLOW_CLEARTEXT). The secrets are already generated.
 sudo $EDITOR /etc/aelion/panel.env
 
 # 4. Enable and start the panel, then read the one-time setup token
 sudo systemctl enable --now aelion-panel
-sudo journalctl -u aelion-panel -n 40 --no-pager`}
+sudo journalctl -u aelion-panel | grep -A 1 "SETUP TOKEN"`}
           />
           <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
             The <Link href="/docs/deployment" className="text-[var(--ae-text-primary)] underline underline-offset-2">Deployment guide</Link>{' '}
@@ -173,14 +174,19 @@ sudo journalctl -u aelion-panel -n 40 --no-pager`}
         <DocsCardContent className="space-y-4">
           <DocsCode
             lang="bash"
-            code={`cd examples/docker
+            code={`git clone https://github.com/Aelion-Solutions/aelion-cloud
+cd aelion-cloud/examples/docker
 cp .env.example .env
-# Edit .env and set strong POSTGRES_PASSWORD, REDIS_PASSWORD, JWT_SECRET, and JWT_REFRESH_SECRET
 
-docker compose -f docker-compose.full.yml --env-file .env up -d
+# Fill in random passwords and secrets
+for key in POSTGRES_PASSWORD REDIS_PASSWORD JWT_SECRET JWT_REFRESH_SECRET TWO_FACTOR_ENCRYPTION_KEY; do
+  sed -i "s/^$key=$/$key=$(openssl rand -hex 32)/" .env
+done
 
-# Read the one-time setup token printed by the panel container
-docker compose -f docker-compose.full.yml --env-file .env logs -f panel`}
+docker compose -f docker-compose.full.yml up -d
+
+# Read the one-time setup token
+docker compose -f docker-compose.full.yml logs panel | grep -A 1 "SETUP TOKEN"`}
           />
           <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
             Need external PostgreSQL/Redis or Caddy TLS? Use{' '}
@@ -239,6 +245,14 @@ yarn dev:daemon   # Local AEmon node agent`}
         </DocsCardContent>
       </DocsCard>
 
+      <DocsAlert tone="warn">
+        <Info size={16} strokeWidth={1.5} aria-hidden="true" />
+        <DocsAlertTitle>Signing in needs HTTPS or a private address</DocsAlertTitle>
+        <DocsAlertDescription>
+          On a rented server, setup works at <code className="font-mono text-[var(--ae-text-primary)]">http://</code> and its public IP, but signing in afterwards does not. For the first steps, open a tunnel from your own computer with <code className="font-mono text-[var(--ae-text-primary)]">ssh -L 8080:localhost:80 user@your-server</code> and use <code className="font-mono text-[var(--ae-text-primary)]">http://localhost:8080</code>. For daily use, set up <Link href="/docs/deployment/expose" className="text-[var(--ae-accent)] underline-offset-2 hover:underline">HTTPS</Link>.
+        </DocsAlertDescription>
+      </DocsAlert>
+
       {/* First-Run Walkthrough */}
       <section className="flex flex-col gap-3" aria-labelledby="first-run-heading">
         <div className="flex flex-col gap-0.5">
@@ -249,7 +263,7 @@ yarn dev:daemon   # Local AEmon node agent`}
             First-Run Checklist
           </h2>
           <p className="text-[0.875rem] text-[var(--ae-text-secondary)]">
-            Once the panel is running, go from a blank install to a playable Minecraft server in four steps.
+            Once the panel is running, go from a blank install to a network that players can join in four steps.
           </p>
         </div>
 

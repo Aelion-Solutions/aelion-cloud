@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -102,5 +103,49 @@ func TestDaemonProgram_EarlyStopDoesNotHang(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("early Stop() hung instead of canceling startup context immediately")
+	}
+}
+
+func TestDaemonProgram_ReportsStartFailure(t *testing.T) {
+	origStart := daemonServiceStartFn
+	t.Cleanup(func() { daemonServiceStartFn = origStart })
+
+	boom := errors.New("not registered")
+	daemonServiceStartFn = func(context.Context) error { return boom }
+
+	failed := make(chan error, 1)
+	prog := daemonProgram{failed: func(err error) { failed <- err }}
+	if err := prog.Start(nil); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	select {
+	case err := <-failed:
+		if !errors.Is(err, boom) {
+			t.Fatalf("failed(%v), want %v", err, boom)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("start failure was not reported")
+	}
+}
+
+func TestDaemonProgram_StopIsNotAFailure(t *testing.T) {
+	origStart := daemonServiceStartFn
+	t.Cleanup(func() { daemonServiceStartFn = origStart })
+
+	daemonServiceStartFn = func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+
+	failed := make(chan error, 1)
+	prog := daemonProgram{failed: func(err error) { failed <- err }}
+	if err := prog.Start(nil); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	_ = prog.Stop(nil)
+	select {
+	case err := <-failed:
+		t.Fatalf("a requested stop was reported as a failure: %v", err)
+	case <-time.After(50 * time.Millisecond):
 	}
 }

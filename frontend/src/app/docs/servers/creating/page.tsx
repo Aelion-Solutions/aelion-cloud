@@ -38,7 +38,7 @@ const CREATE_FIELDS = [
   {
     icon: Package,
     title: 'Software & version',
-    desc: 'Pick Paper, Vanilla, Spigot, Velocity, BungeeCord, or Custom JAR with a direct download URL.',
+    desc: 'Pick Paper, Vanilla, Forge, Fabric, Velocity, BungeeCord, or Custom JAR with a direct download URL.',
   },
   {
     icon: Package,

@@ -109,7 +109,7 @@ export default function SetupPage() {
     backendUrl: initialUrls.backendUrl,
     allowRegistration: DEFAULT_SECURITY.allowRegistration,
     requireEmailVerification: DEFAULT_SECURITY.requireEmailVerification,
-    sessionTimeout: `${DEFAULT_SECURITY.refreshTokenDays}d`,
+    sessionTimeout: DEFAULT_SECURITY.sessionTimeout,
     maxLoginAttempts: DEFAULT_SECURITY.maxLoginAttempts,
     twoFactorEnabled: DEFAULT_SECURITY.twoFactorEnabled,
   })

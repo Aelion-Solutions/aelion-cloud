@@ -20,6 +20,7 @@ services:
       - DAEMON_RPC_ALLOW_CLEARTEXT=true
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
       - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
+      - TWO_FACTOR_ENCRYPTION_KEY=${TWO_FACTOR_ENCRYPTION_KEY:?TWO_FACTOR_ENCRYPTION_KEY is required}
       - DATABASE_URL=${DATABASE_URL:-postgresql://aelion:change-this-postgres-password@host.docker.internal:5432/aelion}
       - REDIS_URL=${REDIS_URL:-redis://:change-this-redis-password@host.docker.internal:6379/0}
       - LOG_LEVEL=info
@@ -49,6 +50,7 @@ services:
       - AELION_ENV=production
       - AELION_DATA_DIR=/app/data
       - AELION_PANEL_URL=${AELION_PANEL_URL:-http://panel:80}
+      - AELION_TOKEN=${AELION_TOKEN:-}
       - LOG_LEVEL=info
     volumes:
       - daemon-servers:/app/servers

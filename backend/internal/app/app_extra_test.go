@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/jackc/pgx/v5"
@@ -243,6 +244,22 @@ func TestCLIHelpersPanelProgramAndHelpSubcommands(t *testing.T) {
 	}
 	if err := liveProg.Stop(nil); err == nil {
 		t.Fatal("expected panelProgram.Stop to return config validation error from Run")
+	}
+
+	// Without a stop request the failure has to reach the caller, otherwise the
+	// service hangs in "activating" with an empty log.
+	failed := make(chan error, 1)
+	failingProg := panelProgram{failed: func(err error) { failed <- err }}
+	if err := failingProg.Start(nil); err != nil {
+		t.Fatalf("panelProgram.Start: %v", err)
+	}
+	select {
+	case err := <-failed:
+		if !strings.Contains(err.Error(), "JWT_SECRET") {
+			t.Fatalf("failed(%v), want the config error", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("startup failure was not reported")
 	}
 
 	// Capture stdout for Main("--no-ui", "--help") and Main("upgrade", "--help").
