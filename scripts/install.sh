@@ -41,7 +41,6 @@ INSTALL_SERVICE=0
 START_SERVICE=0
 DRY_RUN=0
 HEALTH_TIMEOUT=15
-DAEMON_CREDENTIALS="/var/lib/aelion/daemon/daemon/daemon-credentials.ae"
 
 WORK_DIR=""
 STAGED_FILES=()
@@ -107,10 +106,12 @@ check_not_downgrade() {
   local raw_ver installed_ver
   raw_ver="$("${target_bin}" --version 2>/dev/null || "${target_bin}" version 2>/dev/null || true)"
   installed_ver="$(printf '%s\n' "${raw_ver}" | grep -Eo 'v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?' | head -n 1 || true)"
-  # Release builds report a build suffix, as in 0.8.0-nightly.5-dev+abc123.
-  installed_ver="${installed_ver%%-dev*}"
   if [[ -z "${installed_ver}" ]]; then
     return 0
+  fi
+  # Published binaries can report 0.8.0-nightly.5-dev+<commit> for 0.8.0-nightly.5.
+  if [[ "${installed_ver}" == *-*-dev ]]; then
+    installed_ver="${installed_ver%-dev}"
   fi
   if command -v python3 >/dev/null 2>&1; then
     if ! python3 - "${installed_ver}" "${target_tag}" <<'PY'
@@ -945,7 +946,20 @@ systemd_unit_exists() {
 }
 
 random_hex() {
-  od -An -N32 -tx1 /dev/urandom | tr -d ' \n'
+  local hex
+  hex="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" || true
+  [[ "${hex}" =~ ^[0-9a-f]{64}$ ]] || die "Could not generate a random secret (is 'od' installed?)"
+  printf '%s' "${hex}"
+}
+
+# The data directory depends on daemon.env: installs without that file keep
+# credentials and servers directly under /var/lib/aelion.
+daemon_credentials_path() {
+  local data_dir=""
+  if [[ -f /etc/aelion/daemon.env ]]; then
+    data_dir="$(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?AELION_DATA_DIR[[:space:]]*=[[:space:]]*//p' /etc/aelion/daemon.env | tail -n 1 | tr -d "\"'\r" | sed 's/[[:space:]]*$//')"
+  fi
+  printf '%s/daemon/daemon-credentials.ae' "${data_dir:-/var/lib/aelion}"
 }
 
 ensure_env_template() {
@@ -958,12 +972,32 @@ ensure_env_template() {
 
   if [[ -f "${env_file}" ]]; then
     log "Preserving existing ${env_file} (never overwritten)"
+    if [[ "${component}" == "daemon" && ! -f "$(daemon_credentials_path)" \
+      && -f /var/lib/aelion/daemon/daemon-credentials.ae ]]; then
+      warn "This daemon is registered in /var/lib/aelion, but ${env_file} points to another data directory."
+      warn "Remove the AELION_DATA_DIR line from ${env_file} instead of registering again."
+    fi
     return 0
   fi
 
-  install -m 0600 /dev/null "${env_file}"
+  # A new data directory would hide the servers and registration of a daemon
+  # that was set up without this file.
+  if [[ "${component}" == "daemon" ]] \
+    && { [[ -f /etc/systemd/system/aelion-daemon.service ]] || [[ -f "$(daemon_credentials_path)" ]]; }; then
+    log "Existing daemon found, keeping its data directory (no ${env_file} created)"
+    return 0
+  fi
+
+  local tmp_env
+  tmp_env="$(mktemp "${env_dir}/.${component}.env.XXXXXX")"
+  STAGED_FILES+=("${tmp_env}")
+  chmod 0600 "${tmp_env}"
   if [[ "${component}" == "panel" ]]; then
-    cat > "${env_file}" <<'EOF'
+    local jwt_secret jwt_refresh_secret two_factor_key
+    jwt_secret="$(random_hex)"
+    jwt_refresh_secret="$(random_hex)"
+    two_factor_key="$(random_hex)"
+    cat > "${tmp_env}" <<'EOF'
 # Aelion Cloud Panel environment configuration
 # Before starting aelion-panel.service, replace both CHANGE_ME values and choose
 # how the panel is reached.
@@ -991,18 +1025,19 @@ REDIS_URL=redis://:CHANGE_ME@127.0.0.1:6379
 # TWO_FACTOR_ENCRYPTION_KEY, two-factor logins stop working.
 EOF
     {
-      printf 'JWT_SECRET=%s\n' "$(random_hex)"
-      printf 'JWT_REFRESH_SECRET=%s\n' "$(random_hex)"
-      printf 'TWO_FACTOR_ENCRYPTION_KEY=%s\n' "$(random_hex)"
-    } >> "${env_file}"
+      printf 'JWT_SECRET=%s\n' "${jwt_secret}"
+      printf 'JWT_REFRESH_SECRET=%s\n' "${jwt_refresh_secret}"
+      printf 'TWO_FACTOR_ENCRYPTION_KEY=%s\n' "${two_factor_key}"
+    } >> "${tmp_env}"
   else
-    cat > "${env_file}" <<'EOF'
+    cat > "${tmp_env}" <<'EOF'
 # Aelion Cloud Daemon environment configuration
 AELION_DATA_DIR=/var/lib/aelion/daemon
 # LOG_LEVEL=info
 EOF
   fi
-  chmod 0600 "${env_file}"
+  chmod 0600 "${tmp_env}"
+  mv -f "${tmp_env}" "${env_file}"
   log "Created template ${env_file} (mode 0600)"
 }
 
@@ -1023,7 +1058,7 @@ env_has_required_config() {
       || "$(read_panel_env_var DAEMON_RPC_ALLOW_CLEARTEXT)" == "true" ]]
     return
   fi
-  [[ -f "${DAEMON_CREDENTIALS}" ]]
+  [[ -f "$(daemon_credentials_path)" ]]
 }
 
 install_systemd_service() {
@@ -1046,6 +1081,12 @@ install_systemd_service() {
   ensure_env_template "${component}"
   if [[ -f "/etc/systemd/system/${unit}.service" ]]; then
     log "Keeping existing /etc/systemd/system/${unit}.service"
+    local unit_bin
+    unit_bin="$(sed -nE 's/^ExecStart=("([^"]+)"|([^ ]+)).*/\2\3/p' "/etc/systemd/system/${unit}.service" | head -n 1)"
+    unit_bin="${unit_bin//\\x20/ }"
+    if [[ -n "${unit_bin}" && "$(readlink -f "${unit_bin}")" != "$(readlink -f "${INSTALL_DIR}/${bin}")" ]]; then
+      warn "${unit}.service does not run ${INSTALL_DIR}/${bin}, so it keeps using the old binary"
+    fi
   else
     log "Registering systemd unit via ${INSTALL_DIR}/${bin} install..."
     "${INSTALL_DIR}/${bin}" install
@@ -1107,7 +1148,7 @@ poll_daemon_health() {
   local deadline=$((SECONDS + HEALTH_TIMEOUT))
   while (( SECONDS <= deadline )); do
     if systemctl is-active --quiet aelion-daemon; then
-      if [[ -f "${DAEMON_CREDENTIALS}" ]] && [[ -x "${ctl_bin}" ]]; then
+      if [[ -f "$(daemon_credentials_path)" ]] && [[ -x "${ctl_bin}" ]]; then
         if "${ctl_bin}" health >/dev/null 2>&1; then
           return 0
         fi
@@ -1248,7 +1289,8 @@ print_next_steps() {
   if [[ "${COMPONENT}" == "daemon" || "${COMPONENT}" == "all" ]]; then
     printf '  • Register & start the daemon:\n'
     printf '      sudo %s/daemonctl register --token <NODE_TOKEN> --panel-url <PANEL_URL>\n' "${INSTALL_DIR}"
-    printf '      sudo %s/aelion-daemon install && sudo systemctl enable --now aelion-daemon\n' "${INSTALL_DIR}"
+    printf '      sudo %s/aelion-daemon install\n' "${INSTALL_DIR}"
+    printf '      sudo systemctl enable --now aelion-daemon\n'
     printf '      sudo %s/daemonctl status && sudo %s/daemonctl health\n' "${INSTALL_DIR}" "${INSTALL_DIR}"
   fi
   printf '\n'
@@ -2125,7 +2167,7 @@ setup_node() {
     log "[dry-run] Would install Java if it is missing, register at ${NODE_PANEL_URL} and start aelion-daemon.service"
     return
   fi
-  if [[ -f "${DAEMON_CREDENTIALS}" ]]; then
+  if [[ -f "$(daemon_credentials_path)" || -f /var/lib/aelion/daemon/daemon-credentials.ae ]]; then
     [[ "${FORCE}" -eq 1 ]] \
       || die "This machine is already registered as a node. Add --force to register it again. To only update it, use: --component daemon --upgrade"
     args+=(--force)
@@ -2138,9 +2180,11 @@ setup_node() {
   log "Registering at ${NODE_PANEL_URL}..."
   # The environment keeps the token out of the process list.
   if ! (
-    set -a
-    # shellcheck disable=SC1091
-    . /etc/aelion/daemon.env
+    if [[ -f /etc/aelion/daemon.env ]]; then
+      set -a
+      # shellcheck disable=SC1091
+      . /etc/aelion/daemon.env
+    fi
     AELION_TOKEN="${NODE_TOKEN}" "${ctl}" "${args[@]}"
   ) >"${out}" 2>&1 </dev/null; then
     tail -n 5 "${out}" >&2

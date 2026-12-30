@@ -176,7 +176,7 @@ sudo journalctl -u aelion-panel | grep -A 1 "SETUP TOKEN"`}
             lang="bash"
             code={`git clone https://github.com/Aelion-Solutions/aelion-cloud
 cd aelion-cloud/examples/docker
-cp .env.example .env
+[ -f .env ] || install -m 600 .env.example .env
 
 # Fill in random passwords and secrets
 for key in POSTGRES_PASSWORD REDIS_PASSWORD JWT_SECRET JWT_REFRESH_SECRET TWO_FACTOR_ENCRYPTION_KEY; do

@@ -247,6 +247,9 @@ model SetupCompleteRequest {
   password: string;
   email?: string;
   panelName?: string;
+
+  /** Minutes until an inactive session ends, 1 to 525600. */
+  sessionTimeout?: int32;
 }
 
 // ---- 2FA ----
