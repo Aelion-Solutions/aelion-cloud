@@ -1612,15 +1612,15 @@ primary_address() {
 # metadata service knows the public one. Other machines are never asked.
 cloud_public_address() {
   local vendor="" token addr=""
-  vendor="$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || true)"
+  vendor="$(cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/bios_version 2>/dev/null || true)"
   case "${vendor}" in
-    "Amazon EC2")
+    *"Amazon EC2"*|*amazon*)
       token="$(curl -fsS --noproxy '*' --max-time 2 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' \
         http://169.254.169.254/latest/api/token 2>/dev/null || true)"
       addr="$(curl -fsS --noproxy '*' --max-time 2 -H "X-aws-ec2-metadata-token: ${token}" \
         http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null || true)"
       ;;
-    Google)
+    Google*)
       addr="$(curl -fsS --noproxy '*' --max-time 2 -H 'Metadata-Flavor: Google' \
         http://169.254.169.254/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip 2>/dev/null || true)"
       ;;
@@ -2066,6 +2066,12 @@ setup_redis() {
   log "Redis ready"
 }
 
+warn_about_other_ports() {
+  if [[ "${REACH}" == "public" && ( "${PANEL_PORT}" != 80 || "${PANEL_HTTPS_PORT}" != 443 ) ]]; then
+    warn "Let's Encrypt checks ports 80 and 443. The panel uses ${PANEL_PORT} and ${PANEL_HTTPS_PORT}, so it only gets a certificate if your router forwards 80 and 443 to them"
+  fi
+}
+
 choose_panel_access() {
   local requested
   PANEL_ADDRESS="$(primary_address)"
@@ -2082,6 +2088,7 @@ choose_panel_access() {
       if [[ -n "${PANEL_HOST}" ]]; then
         REACH="public"
         log "Using the public address of this cloud server: ${PANEL_HOST}"
+        log "Give the server a fixed IP address or use a domain (--host), because this address can change when the server is stopped"
       fi
     fi
   fi
@@ -2095,9 +2102,7 @@ choose_panel_access() {
   [[ "${PANEL_PORT}" != "${PANEL_HTTPS_PORT}" ]] || die "The HTTP and HTTPS port must differ"
   ! port_in_use "${PANEL_PORT}" || die "Ports 80, 8080 and 8088 are all in use. Choose one with --port"
   ! port_in_use "${PANEL_HTTPS_PORT}" || die "Ports 443, 8443 and 9443 are all in use. Choose one with --https-port"
-  if [[ "${REACH}" == "public" && ( "${PANEL_PORT}" != 80 || "${PANEL_HTTPS_PORT}" != 443 ) ]]; then
-    warn "Let's Encrypt checks ports 80 and 443. The panel uses ${PANEL_PORT} and ${PANEL_HTTPS_PORT}, so it only gets a certificate if your router forwards 80 and 443 to them"
-  fi
+  warn_about_other_ports
   PANEL_ADDRESS="${PANEL_ADDRESS:-localhost}"
 }
 
@@ -2108,16 +2113,17 @@ panel_origin() {
   printf 'https://%s' "${host}"
 }
 
+PANEL_ENV_BACKUP=""
 write_panel_env() {
-  local env_file="/etc/aelion/panel.env" tmp backup kept
+  local env_file="/etc/aelion/panel.env" tmp kept
   local managed='AELION_ENV|NODE_ENV|PORT|HTTPS_PORT|DATABASE_URL|REDIS_URL|AUTO_HTTPS|AUTO_HTTPS_HOSTS|ACME_EMAIL|TLS_CERT|TLS_KEY|HTTPS_CERT|HTTPS_KEY|TRUST_PROXY|DAEMON_RPC_ALLOW_CLEARTEXT|JWT_SECRET|JWT_REFRESH_SECRET|TWO_FACTOR_ENCRYPTION_KEY'
   if [[ -n "${PANEL_HOST}" ]]; then managed+='|API_URL|BACKEND_URL|AELION_PUBLIC_URL'; fi
   mkdir -p /etc/aelion
   chmod 0750 /etc/aelion
   if [[ -f "${env_file}" ]]; then
-    backup="${env_file}.before-install-$(date +%Y%m%d%H%M%S)"
-    cp -p "${env_file}" "${backup}"
-    log "Kept the old configuration as ${backup}"
+    PANEL_ENV_BACKUP="${env_file}.before-install-$(date +%Y%m%d%H%M%S)"
+    cp -p "${env_file}" "${PANEL_ENV_BACKUP}"
+    log "Kept the old configuration as ${PANEL_ENV_BACKUP}"
   fi
   tmp="$(mktemp /etc/aelion/.panel.env.XXXXXX)"
   STAGED_FILES+=("${tmp}")
@@ -2249,17 +2255,23 @@ change_panel_address() {
   ACME_EMAIL="${ACME_EMAIL:-$(read_panel_env_var ACME_EMAIL)}"
   PANEL_DATABASE_URL="$(read_panel_env_line DATABASE_URL)"
   PANEL_REDIS_URL="$(read_panel_env_line REDIS_URL)"
+  warn_about_other_ports
   log "Changing the address of the panel to ${PANEL_HOST}"
   write_panel_env
   # Stop first, or the old process would answer the health check.
   quiet_run systemctl stop aelion-panel || true
-  systemctl start --no-block aelion-panel
-  HEALTH_URL=""
-  detect_default_health_url
-  if ! wait_for_panel_start; then
+  if ! port_in_use "${PANEL_HTTPS_PORT}"; then
+    systemctl start --no-block aelion-panel
+    HEALTH_URL=""
+    detect_default_health_url
+    if wait_for_panel_start; then return 0; fi
     show_service_log aelion-panel
-    die "The panel did not start with the new address. The old settings are next to /etc/aelion/panel.env"
+  else
+    warn "Port ${PANEL_HTTPS_PORT} is used by another program"
   fi
+  cp -p "${PANEL_ENV_BACKUP}" /etc/aelion/panel.env
+  systemctl restart --no-block aelion-panel
+  die "The panel could not start with the new address, so it is back on its old settings. Fix the problem above and run the command again"
 }
 
 setup_panel() {
