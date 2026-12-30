@@ -204,13 +204,16 @@ server {
         <DocsCardContent className="space-y-4 text-sm text-[var(--ae-text-secondary)]">
           <ol className="list-decimal space-y-1.5 pl-5">
             <li>
-              Install the panel with <code className="text-[var(--ae-text-primary)]">--guided</code>, choose your own reverse proxy and enter its IP address.
-              On a panel that already runs, set the address in <code className="text-[var(--ae-text-primary)]">/etc/aelion/panel.env</code>, for example{' '}
-              <code className="text-[var(--ae-text-primary)]">TRUSTED_PROXIES=192.168.1.5</code>, and run{' '}
-              <code className="text-[var(--ae-text-primary)]">sudo systemctl restart aelion-panel</code>. Without it you can finish the setup but not sign in.
+              Tell the panel about the proxy. With <code className="text-[var(--ae-text-primary)]">--guided</code>, choose your own reverse proxy and enter its
+              IP address. On a panel from the plain install command, add these lines to{' '}
+              <code className="text-[var(--ae-text-primary)]">/etc/aelion/panel.env</code> with the IP address of your proxy, then run{' '}
+              <code className="text-[var(--ae-text-primary)]">sudo systemctl restart aelion-panel</code>. Without them the browser reports too many redirects or
+              the sign-in fails.
+              <DocsCode lang="env" filename="/etc/aelion/panel.env" code={`TRUST_PROXY=true\nTRUSTED_PROXIES=192.168.1.5`} />
             </li>
             <li>
-              Add a proxy host with your domain, scheme <code className="text-[var(--ae-text-primary)]">http</code>, the IP address of the panel and its port.
+              Add a proxy host with your domain, scheme <code className="text-[var(--ae-text-primary)]">http</code>, the IP address of the panel and its HTTP
+              port: 80 after the plain install, 8080 after the guided one.
             </li>
             <li>
               Under SSL, choose a certificate and turn on <strong className="font-medium text-[var(--ae-text-primary)]">Force SSL</strong> and{' '}
@@ -235,7 +238,7 @@ server {
           <p>
             A node in the same network can also skip the proxy. Replace the address after{' '}
             <code className="text-[var(--ae-text-primary)]">--panel-url</code> in its command with the address of the panel, for example{' '}
-            <code className="text-[var(--ae-text-primary)]">http://192.168.1.10:8080</code>.
+            <code className="text-[var(--ae-text-primary)]">http://192.168.1.10</code>.
           </p>
         </DocsCardContent>
       </DocsCard>
