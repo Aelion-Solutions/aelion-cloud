@@ -22,7 +22,8 @@ func TestCheckRedis(t *testing.T) {
 }
 
 func TestCheckPostgresErrorsHideThePassword(t *testing.T) {
-	for _, url := range []string{"postgresql://u:secret@127.0.0.1:1/db", "postgresql://u:secret@host:port/db"} {
+	for _, url := range []string{"postgresql://u:secret@127.0.0.1:1/db", "postgresql://u:secret@host:port/db",
+		"postgresql://u:secret@127.0.0.1:1/db?pool_max_conns=4", "host=127.0.0.1port=1user=upassword=secretdbname=db"} {
 		err := checkPostgres(context.Background(), url)
 		require.Error(t, err)
 		assert.NotContains(t, err.Error(), "secret")

@@ -463,6 +463,12 @@ detect_platform() {
   esac
 }
 
+# The value exactly as written, with quotes and spaces.
+read_panel_env_line() {
+  [[ -f /etc/aelion/panel.env ]] || return 0
+  sed -nE "s/^(export[[:space:]]+)?$1=//p" /etc/aelion/panel.env | tail -n 1
+}
+
 read_panel_env_var() {
   local key="$1"
   [[ -f /etc/aelion/panel.env ]] || return 0
@@ -1754,8 +1760,8 @@ KEEP_REDIS_URL=""
 # Nothing that already protects data may change when a failed installation is
 # repeated with other options.
 load_earlier_settings() {
-  KEEP_DATABASE_URL="$(read_panel_env_var DATABASE_URL)"
-  KEEP_REDIS_URL="$(read_panel_env_var REDIS_URL)"
+  KEEP_DATABASE_URL="$(read_panel_env_line DATABASE_URL)"
+  KEEP_REDIS_URL="$(read_panel_env_line REDIS_URL)"
   if [[ "${KEEP_DATABASE_URL}" == *CHANGE_ME* ]]; then KEEP_DATABASE_URL=""; fi
   if [[ "${KEEP_REDIS_URL}" == *CHANGE_ME* ]]; then KEEP_REDIS_URL=""; fi
   # "local" replaces an external server by one on this machine.
@@ -1966,6 +1972,9 @@ setup_redis() {
   if [[ -f "${REDIS_MARKER}" ]] && port_in_use 6379 && redis_ask 'INFO keyspace' | grep '^db[0-9]*:' >/dev/null; then
     rm -f "${REDIS_MARKER}"
   fi
+  if [[ -n "${conf}" ]] && grep -Eq '^[[:space:]]*port[[:space:]]' "${conf}" && ! grep -Eq '^[[:space:]]*port[[:space:]]+6379[[:space:]]*$' "${conf}"; then
+    rm -f "${REDIS_MARKER}"
+  fi
 
   if [[ -z "${password}" && ! -f "${REDIS_MARKER}" ]] && port_in_use 6379; then
     if [[ "$(redis_ask PING | head -n 1)" != "+PONG" ]]; then
@@ -2166,15 +2175,17 @@ show_service_log() {
     | sed -E 's/[0-9a-fA-F]{64}/[hidden]/g; s/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/[hidden]/g' >&2 || true
 }
 
-# Signs in with the addresses before they are saved or the panel starts.
-check_panel_services() {
+# Signs in with new addresses before they are saved. Saved ones are left to
+# the panel, because they can depend on its other settings.
+check_new_services() {
   local bin="${INSTALL_DIR}/aelion-panel" help error
+  [[ -n "${DATABASE_URL_ARG}${REDIS_URL_ARG}" ]] || return 0
   # An older panel would take the unknown command as a normal start.
   help="$("${bin}" --help 2>&1 || true)"
   [[ "${help}" == *check-services* ]] || return 0
-  if ! error="$(DATABASE_URL="$1" REDIS_URL="$2" timeout 30 "${bin}" check-services 2>&1 >/dev/null </dev/null)"; then
+  if ! error="$(DATABASE_URL="${DATABASE_URL_ARG}" REDIS_URL="${REDIS_URL_ARG}" timeout 30 "${bin}" check-services 2>&1 >/dev/null </dev/null)"; then
     printf '%s\n' "${error#fatal: }" >&2
-    die "The panel cannot use this PostgreSQL or Redis. Correct the address with --database-url or --redis-url. The value local installs the server on this machine"
+    die "The panel cannot use this server. Correct the address and run the command again. The settings were not changed"
   fi
 }
 
@@ -2225,10 +2236,8 @@ setup_panel() {
   if [[ "${fresh}" -eq 1 ]]; then
     setup_postgres
     setup_redis
-    check_panel_services "${PANEL_DATABASE_URL}" "${PANEL_REDIS_URL}"
+    check_new_services
     write_panel_env
-  else
-    check_panel_services "$(read_panel_env_var DATABASE_URL)" "$(read_panel_env_var REDIS_URL)"
   fi
   install_systemd_service panel >/dev/null
   log "Starting the panel..."
@@ -2238,7 +2247,7 @@ setup_panel() {
   systemctl restart --no-block aelion-panel
   if ! wait_for_panel_start; then
     show_service_log aelion-panel
-    die "The panel did not start. Fix the problem above, then run the command again. Options you pass then replace the settings in /etc/aelion/panel.env. --database-url local and --redis-url local install those servers on this machine"
+    die "The panel did not start. Fix the problem above, then run the command again. Options you pass then replace the settings in /etc/aelion/panel.env."
   fi
   finish_panel_setup
 }

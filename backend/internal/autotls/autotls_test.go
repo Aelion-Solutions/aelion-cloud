@@ -87,6 +87,11 @@ func servedCertificate(t *testing.T, m *Manager, serverName string) []byte {
 	return conn.ConnectionState().PeerCertificates[0].Raw
 }
 
+func TestIPv6HostsUseTheShortForm(t *testing.T) {
+	m := newManager(t, t.TempDir(), 443, "2001:db8:0:0:0:0:0:1")
+	assert.Equal(t, []string{"2001:db8::1"}, m.opts.Hosts)
+}
+
 func TestSelfSignedCertificateIsServedUntilATrustedOneExists(t *testing.T) {
 	dir := t.TempDir()
 	first := servedCertificate(t, newManager(t, dir, 443), "")

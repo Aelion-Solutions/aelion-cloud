@@ -70,8 +70,12 @@ func New(opts Options) (*Manager, error) {
 		if !certmagic.SubjectIsIP(h) && (!certmagic.SubjectQualifiesForPublicCert(h) || !strings.Contains(h, ".")) {
 			return nil, fmt.Errorf("AUTO_HTTPS_HOSTS: %q is not a public domain or IP address", h)
 		}
-		if ip := net.ParseIP(h); ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()) {
-			return nil, fmt.Errorf("AUTO_HTTPS_HOSTS: %s is a private address and cannot get a certificate", h)
+		if ip := net.ParseIP(h); ip != nil {
+			if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+				return nil, fmt.Errorf("AUTO_HTTPS_HOSTS: %s is a private address and cannot get a certificate", h)
+			}
+			// Certificates hold the short form of an IPv6 address.
+			h = ip.String()
 		}
 		if strings.Contains(h, "*") {
 			return nil, fmt.Errorf("AUTO_HTTPS_HOSTS: wildcard %q is not supported", h)
