@@ -594,6 +594,7 @@ func (d *Deps) RegisterServers(r chi.Router) {
 					handleServersServiceErr(w, svcErr)
 					return
 				}
+				d.Aero.InvalidateAllFleetCache() // the server's Aero token now sees the new owner's fleet
 			} else if err := access.UpsertServerMember(r.Context(), id, userID, level); err != nil {
 				respond.Error(w, http.StatusInternalServerError, "UPDATE_ERROR", "Failed to update server member")
 				return
