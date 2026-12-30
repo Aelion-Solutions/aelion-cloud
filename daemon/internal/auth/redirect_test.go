@@ -9,6 +9,16 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/log"
 )
 
+func TestRegisterDaemonRedirectToLoginPage(t *testing.T) {
+	log.InitTest()
+	srv := httptest.NewServer(http.RedirectHandler("/login", http.StatusFound))
+	defer srv.Close()
+	_, err := RegisterDaemon(srv.URL, "token", t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "did not answer like an Aelion panel") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestRegisterDaemonNamesRedirectTarget(t *testing.T) {
 	log.InitTest()
 	for _, code := range []int{http.StatusMovedPermanently, http.StatusPermanentRedirect} {

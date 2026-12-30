@@ -251,7 +251,8 @@ func RegisterDaemon(backendURL, token, dataDir string) (*Credentials, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if target, err := resp.Location(); err == nil && resp.StatusCode >= 300 && resp.StatusCode < 400 {
+	if target, err := resp.Location(); err == nil && resp.StatusCode >= 300 && resp.StatusCode < 400 &&
+		(target.Scheme != req.URL.Scheme || target.Host != req.URL.Host) {
 		return nil, fmt.Errorf("%s redirects to %s://%s, use that address", shownURL, target.Scheme, target.Host)
 	}
 
