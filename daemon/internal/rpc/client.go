@@ -476,7 +476,7 @@ var wasConnected atomic.Bool
 func (s *daemonSession) markSettled() {
 	s.settleOnce.Do(func() {
 		time.AfterFunc(sessionSettleDelay, func() {
-			if !s.isAborted() {
+			if s.IsConnected() {
 				wasConnected.Store(true)
 			}
 		})

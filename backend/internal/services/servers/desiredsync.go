@@ -295,6 +295,7 @@ func (d *DesiredSync) ensureDesiredServersRunning(nodeID string, dbServers []Des
 		return
 	}
 
+	session, _ := d.nodes.SessionGeneration(nodeID)
 	go func(batch []DesiredSyncServer) {
 		sem := make(chan struct{}, maxConcurrentDesiredSyncStarts)
 		for _, srv := range batch {
@@ -309,6 +310,14 @@ func (d *DesiredSync) ensureDesiredServersRunning(nodeID string, dbServers []Des
 					d.log.Warn("Aero runtime config inject before reconnect auto-start failed", "source", "server", "serverId", server.ID, "error", err)
 				}
 				res := d.nodes.RequestNodeControl(ctx, nodeID, controls.StartServerFromConfig(buildDesiredSyncStartConfig(server)), 0, false)
+				if res == nil || !res.Success {
+					// Without the session nobody refused the start. The server stays
+					// STARTING, so the sync of the next session tries it again.
+					if current, ok := d.nodes.SessionGeneration(nodeID); !ok || current != session {
+						d.log.Warn("Node disconnected during a reconnect start", "source", "server", "serverId", server.ID, "nodeId", nodeID)
+						return
+					}
+				}
 				if res == nil {
 					d.log.Warn("Desired-sync reconnect start skipped (transient control failure)", "source", "server", "serverId", server.ID, "nodeId", nodeID)
 					d.updateStatusOnly(context.Background(), server.ID, db.ServerStatusSTOPPED)

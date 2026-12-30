@@ -386,6 +386,11 @@ func (m *Manager) IsNodeConnected(nodeID string) bool {
 	return ok
 }
 
+// SessionGeneration identifies the node's current session on this panel.
+func (m *Manager) SessionGeneration(nodeID string) (uint64, bool) {
+	return m.registry.Generation(nodeID)
+}
+
 // StartReconnectGrace gives every offline node a new grace beginning at t. It
 // is used when this panel takes over from another one, whose nodes still have
 // to reconnect here.
