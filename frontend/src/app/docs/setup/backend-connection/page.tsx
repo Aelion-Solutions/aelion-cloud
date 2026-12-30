@@ -24,14 +24,12 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  CheckCircle2,
   Lightbulb,
-  XCircle,
 } from 'lucide-react'
 
 export const metadata: Metadata = {
   title: 'Environment & Panel Readiness - Setup Guide - Aelion Cloud Documentation',
-  description: 'Verify PostgreSQL and Redis connectivity in Step 1 of setup and resolve the Panel not ready screen.',
+  description: 'What setup checks before it starts, and what to do when it waits for the panel.',
 }
 
 const preflightChecks = [
@@ -81,7 +79,7 @@ export default function BackendConnectionPage() {
             Environment &amp; Panel Readiness
           </h1>
           <p className="text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
-            Step 1 of the setup wizard checks that the panel can reach PostgreSQL and Redis. The wizard talks to the same origin it is served from, so there is no separate API URL to enter.
+            Setup checks in the background that the panel can reach PostgreSQL and Redis, and only shows the result when something is wrong. It talks to the same origin it is served from, so there is no separate API URL to enter.
           </p>
         </div>
       </header>
@@ -90,7 +88,7 @@ export default function BackendConnectionPage() {
         <DocsCardHeader>
           <DocsCardTitle>Preflight Dependency Checks</DocsCardTitle>
           <DocsCardDescription>
-            What Step 1 inspects via <code className="font-mono text-[var(--ae-text-primary)]">/api/health/ready</code>.
+            What setup inspects via <code className="font-mono text-[var(--ae-text-primary)]">/api/health/ready</code>.
           </DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent>
@@ -127,40 +125,24 @@ export default function BackendConnectionPage() {
 
       <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle>When &ldquo;Panel not ready&rdquo; Appears</DocsCardTitle>
+          <DocsCardTitle>When Setup Does Not Start</DocsCardTitle>
           <DocsCardDescription>
-            Shown when <code className="font-mono text-[var(--ae-text-primary)]">/api/setup/status</code> fails or times out.
+            Setup shows one of these two screens.
           </DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
           <div className="grid gap-3 md:grid-cols-2">
-            <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">
-              <CheckCircle2
-                size={16}
-                strokeWidth={1.5}
-                aria-hidden="true"
-                className="mt-0.5 shrink-0 text-[var(--ae-status-live)]"
-              />
-              <div>
-                <p className="text-[0.875rem] font-medium text-[var(--ae-status-live)]">Ready</p>
-                <p className="mt-0.5 text-[0.8125rem] text-[var(--ae-text-secondary)]">
-                  The panel answered and dependencies are reachable. Click Continue.
-                </p>
-              </div>
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">
+              <p className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">Waiting for the panel</p>
+              <p className="mt-0.5 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                The panel does not answer. The page tries again every few seconds and goes on by itself.
+              </p>
             </div>
-            <div className="flex items-start gap-2.5 rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">
-              <XCircle
-                size={16}
-                strokeWidth={1.5}
-                aria-hidden="true"
-                className="mt-0.5 shrink-0 text-[var(--ae-status-fault)]"
-              />
-              <div>
-                <p className="text-[0.875rem] font-medium text-[var(--ae-status-fault)]">Not ready</p>
-                <p className="mt-0.5 text-[0.8125rem] text-[var(--ae-text-secondary)]">
-                  Start the panel and PostgreSQL/Redis, then click Retry.
-                </p>
-              </div>
+            <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">
+              <p className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">Your panel needs a fix first</p>
+              <p className="mt-0.5 text-[0.8125rem] text-[var(--ae-text-secondary)]">
+                The panel runs but cannot reach PostgreSQL or Redis. Fix the service it names, then click Check again.
+              </p>
             </div>
           </div>
 

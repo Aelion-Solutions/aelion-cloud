@@ -97,7 +97,7 @@ describe('setup-url-warnings', () => {
   it('warns on localhost URL from public page host and on public HTTP URLs', () => {
     const localFromPublic = getSetupUrlWarnings('http://localhost:8080', 'panel.example.com')
     expect(localFromPublic).toHaveLength(1)
-    expect(localFromPublic[0]).toContain('still uses localhost')
+    expect(localFromPublic[0]).toContain('only works on the server itself')
 
     const throughTunnel = getSetupUrlWarnings('http://localhost:8080', 'localhost')
     expect(throughTunnel).toHaveLength(1)
@@ -105,7 +105,7 @@ describe('setup-url-warnings', () => {
 
     const publicHttp = getSetupUrlWarnings('http://panel.example.com', 'panel.example.com')
     expect(publicHttp).toHaveLength(1)
-    expect(publicHttp[0]).toContain('Cookie login requires HTTPS')
+    expect(publicHttp[0]).toContain('requires HTTPS')
 
     expect(getSetupUrlWarnings('https://panel.example.com', 'panel.example.com')).toEqual([])
     expect(getSetupUrlWarnings('not-a-url', 'localhost')).toEqual([])

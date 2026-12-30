@@ -111,7 +111,7 @@ export const DOCS_SEARCH_INDEX: readonly DocsSearchEntry[] = [
     href: '/docs/setup/backend-connection',
     title: 'Panel Not Ready',
     section: 'Setup Guide',
-    description: 'What to do when the setup wizard cannot reach the panel backend or shows the waiting overlay.',
+    description: 'What to do when the setup wizard waits for the panel or says that it needs a fix first.',
     keywords: [
       'backend connection',
       'overlay',
