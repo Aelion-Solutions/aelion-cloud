@@ -58,6 +58,33 @@ describe('lib/api', () => {
     })
   })
 
+  it('fetches a new CSRF token once when the panel no longer accepts the cached one', async () => {
+    const csrfSpy = vi.spyOn(axios, 'get')
+      .mockResolvedValueOnce({ data: { data: { csrfToken: 'stale' } } })
+      .mockResolvedValue({ data: { data: { csrfToken: 'fresh' } } })
+    const seen: unknown[] = []
+    let accepted = 'fresh'
+    api.defaults.adapter = async (config) => {
+      const token = config.headers['X-CSRF-Token']
+      seen.push([token, config.data])
+      if (token === accepted) return makeAxiosResponse({ ok: true }, config)
+      throw new AxiosError('Forbidden', 'ERR_BAD_REQUEST', config, null, makeAxiosResponse(
+        { success: false, error: { code: 'FORBIDDEN', message: 'Missing CSRF token' } }, config, 403,
+      ))
+    }
+
+    const response = await api.post('/api/auth/login', { username: 'admin' })
+    expect(response.data).toEqual({ ok: true })
+    expect(seen).toEqual([['stale', '{"username":"admin"}'], ['fresh', '{"username":"admin"}']])
+    expect(toastMocks.error).not.toHaveBeenCalled()
+
+    accepted = 'never'
+    seen.length = 0
+    await expect(api.post('/api/auth/login', {})).rejects.toMatchObject({ response: { status: 403 } })
+    expect(seen).toHaveLength(2)
+    expect(csrfSpy).toHaveBeenCalledTimes(3)
+  })
+
   it('attaches Bearer token, CSRF token for auth mutations, and strips Content-Type for FormData', async () => {
     useAuthStore.setState({ accessToken: 'tok-abc' })
 

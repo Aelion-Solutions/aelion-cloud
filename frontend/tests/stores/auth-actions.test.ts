@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import axios from 'axios'
 import { useAuthStore, useHasPermission, useHasRole } from '@/stores/auth'
-import { clearCsrfTokenCache } from '@/lib/csrf'
+import { clearCsrfTokenCache, getCsrfToken } from '@/lib/csrf'
 import { testAdmin, testUser } from '../utils/fixtures'
 
 describe('auth store actions and selectors', () => {
@@ -69,6 +69,11 @@ describe('auth store actions and selectors', () => {
     expect(useAuthStore.getState().isAuthenticated).toBe(false)
     expect(useAuthStore.getState().accessToken).toBeNull()
     expect(useAuthStore.getState()._refreshTimerId).toBeNull()
+
+    // The next sign-in needs a fresh token, the logout deleted the cookie of the old one
+    const tokenRequests = vi.mocked(axios.get).mock.calls.length
+    await getCsrfToken()
+    expect(vi.mocked(axios.get).mock.calls).toHaveLength(tokenRequests + 1)
   })
 
   it('renews a session whose stored end is out of date and takes over the new end', async () => {

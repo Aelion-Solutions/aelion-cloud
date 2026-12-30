@@ -20,6 +20,7 @@ export const api = axios.create({
 
 type RequestConfigWithMeta = InternalAxiosRequestConfig & {
   _retry?: boolean
+  _csrfRetry?: boolean
   _startTime?: number
 }
 
@@ -131,7 +132,21 @@ api.interceptors.response.use(
     useConnectionStore.getState().recordSuccess()
     
     const statusCode = error.response?.status
-    
+
+    // Signing out, also in another tab, deletes the cookie behind a cached CSRF
+    // token. The panel refuses it before the handler runs, so trying again is safe.
+    if (
+      statusCode === 403
+      && originalRequest
+      && !originalRequest._csrfRetry
+      && originalRequest.headers?.['X-CSRF-Token']
+      && error.response.data?.error?.message?.endsWith('CSRF token')
+    ) {
+      originalRequest._csrfRetry = true
+      originalRequest.headers['X-CSRF-Token'] = await getCsrfToken(true)
+      return api(originalRequest)
+    }
+
     if (statusCode >= 500) {
       useClientHealthStore.getState().trackError({
         statusCode,
