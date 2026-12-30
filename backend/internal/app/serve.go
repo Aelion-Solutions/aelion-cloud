@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/appdir"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/autotls"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/jobs"
@@ -129,7 +131,26 @@ func Run(parent context.Context) error {
 	httpAddr := cfg.Server.ListenAddr(cfg.Server.Port)
 
 	var servers []*rpcserver.Server
-	if cfg.Server.TLS != nil && cfg.Server.HTTPSPort > 0 {
+	var certs *autotls.Manager
+	if cfg.Server.AutoHTTPS != nil {
+		certs, err = autotls.New(autotls.Options{
+			Hosts:     cfg.Server.AutoHTTPS.Hosts,
+			Email:     cfg.Server.AutoHTTPS.Email,
+			CA:        cfg.Server.AutoHTTPS.CA,
+			Dir:       filepath.Join(appdir.DataDir(), "tls"),
+			HTTPPort:  cfg.Server.Port,
+			HTTPSPort: cfg.Server.HTTPSPort,
+			Logger:    logger,
+		})
+		if err != nil {
+			return fmt.Errorf("automatic HTTPS: %w", err)
+		}
+		defer certs.Stop()
+		servers = []*rpcserver.Server{
+			rpcserver.New(httpAddr, certs.HTTPHandler(handler), nil),
+			rpcserver.NewAutoTLS(cfg.Server.ListenAddr(cfg.Server.HTTPSPort), handler, certs.TLSConfig()),
+		}
+	} else if cfg.Server.TLS != nil && cfg.Server.HTTPSPort > 0 {
 		canonicalHost := resolveCanonicalRedirectHost(cfg)
 		if canonicalHost == "" {
 			logger.Warn("HTTP->HTTPS redirect enabled without a configured canonical host; set AELION_PUBLIC_URL")
@@ -163,6 +184,12 @@ func Run(parent context.Context) error {
 				errCh <- err
 			}
 		}(srv, listeners[i])
+	}
+
+	if certs != nil {
+		if err := certs.Start(ctx); err != nil {
+			logger.Error("automatic HTTPS could not start", "error", err)
+		}
 	}
 
 	// Start background reconciliation, autoscaler, and maintenance loops only

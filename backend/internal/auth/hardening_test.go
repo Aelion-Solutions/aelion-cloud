@@ -97,10 +97,10 @@ func TestAuthorizeDoesNotRetainStaleAdminOnNullRole(t *testing.T) {
 
 func TestIsTrustedInsecureHostRejectsSpoofedPrefixes(t *testing.T) {
 	for _, allowed := range []string{"localhost", "localhost:3000", "127.0.0.1", "[::1]:8080", "10.0.0.5", "192.168.1.20", "172.16.0.1", "172.31.255.1"} {
-		assert.True(t, isTrustedInsecureHost(allowed), "expected %q to be trusted", allowed)
+		assert.True(t, IsTrustedInsecureHost(allowed), "expected %q to be trusted", allowed)
 	}
 	for _, blocked := range []string{"10.evil.com", "127.0.0.1.nip.io", "172.16.attacker.com", "192.168.evil.org", "172.32.0.1", "example.com"} {
-		assert.False(t, isTrustedInsecureHost(blocked), "expected %q to be rejected", blocked)
+		assert.False(t, IsTrustedInsecureHost(blocked), "expected %q to be rejected", blocked)
 	}
 }
 

@@ -1,8 +1,13 @@
+import { VERSION } from '@aelion/shared'
 import { config } from '@/config'
 
-export type RegistrationSnippetFormat = 'daemonctl' | 'aelion-daemon' | 'token'
+const INSTALLER_URL =
+  'https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh'
+
+export type RegistrationSnippetFormat = 'installer' | 'daemonctl' | 'aelion-daemon' | 'token'
 
 export const REGISTRATION_SNIPPET_OPTIONS: { value: RegistrationSnippetFormat; label: string }[] = [
+  { value: 'installer', label: 'Install command (Linux)' },
   { value: 'daemonctl', label: 'daemonctl command' },
   { value: 'aelion-daemon', label: 'aelion-daemon command' },
   { value: 'token', label: 'Raw token' },
@@ -35,6 +40,9 @@ export function buildRegistrationSnippet(
   }
 
   const url = backendUrl ?? getRegistrationBackendUrl()
+  if (format === 'installer') {
+    return `curl -fsSL ${INSTALLER_URL} | sudo bash -s -- node --version "v${VERSION}" --panel-url "${url}" --token "${token}"`
+  }
   const cli = format === 'daemonctl' ? 'daemonctl' : 'aelion-daemon'
   return `${cli} register --token "${token}" --panel-url "${url}"`
 }

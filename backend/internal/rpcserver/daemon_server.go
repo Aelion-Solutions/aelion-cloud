@@ -33,6 +33,7 @@ const (
 type Server struct {
 	http    *http.Server
 	tls     *config.TLS
+	autoTLS bool
 	initErr error
 	closed  atomic.Bool
 }
@@ -84,6 +85,19 @@ func New(addr string, handler http.Handler, tlsCfg *config.TLS) *Server {
 	return &Server{http: srv, tls: tlsCfg, initErr: initErr}
 }
 
+// NewAutoTLS builds an HTTPS server whose certificates come from tlsConf.
+func NewAutoTLS(addr string, handler http.Handler, tlsConf *tls.Config) *Server {
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		TLSConfig:         tlsConf,
+	}
+	_ = http2.ConfigureServer(srv, newHTTP2Server())
+	return &Server{http: srv, autoTLS: true}
+}
+
 // SetBaseContext configures the base context for all incoming requests and streams.
 func (s *Server) SetBaseContext(fn func(net.Listener) context.Context) {
 	s.http.BaseContext = fn
@@ -129,6 +143,10 @@ func (s *Server) Serve(ln net.Listener) error {
 	}()
 
 	logger := applog.With("http")
+	if s.autoTLS {
+		logger.Info("panel listening (automatic HTTPS)", "addr", s.http.Addr)
+		return s.http.ServeTLS(ln, "", "")
+	}
 	if s.tls != nil {
 		logger.Info("panel listening (TLS)", "addr", s.http.Addr)
 		return s.http.ServeTLS(ln, s.tls.CertPath, s.tls.KeyPath)

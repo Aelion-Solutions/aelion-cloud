@@ -190,13 +190,16 @@ describe('registration-snippet, runtime-options, server-status-ui, template-vers
   })
 
   it('builds registration snippets and resolves backend URL', () => {
-    expect(REGISTRATION_SNIPPET_OPTIONS).toHaveLength(3)
+    expect(REGISTRATION_SNIPPET_OPTIONS).toHaveLength(4)
     expect(buildRegistrationSnippet('token', 'tok-123')).toBe('tok-123')
     expect(buildRegistrationSnippet('daemonctl', 'tok-123', 'https://panel.example.com')).toBe(
       'daemonctl register --token "tok-123" --panel-url "https://panel.example.com"',
     )
     expect(buildRegistrationSnippet('aelion-daemon', 'tok-123', 'https://panel.example.com')).toBe(
       'aelion-daemon register --token "tok-123" --panel-url "https://panel.example.com"',
+    )
+    expect(buildRegistrationSnippet('installer', 'tok-123', 'https://panel.example.com')).toMatch(
+      /^curl -fsSL https:\/\/\S+\/install\.sh \| sudo bash -s -- node --version "v\d\S*" --panel-url "https:\/\/panel\.example\.com" --token "tok-123"$/,
     )
     expect(getRegistrationBackendUrl()).toBeTruthy()
   })
