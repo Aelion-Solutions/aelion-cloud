@@ -35,7 +35,9 @@ type Options struct {
 	Dir       string   // where keys and certificates are stored
 	HTTPPort  int
 	HTTPSPort int
-	Logger    *slog.Logger
+	// TrustProxy is set when a reverse proxy may handle HTTPS in front.
+	TrustProxy bool
+	Logger     *slog.Logger
 }
 
 // Manager obtains certificates and picks one for every TLS handshake.
@@ -197,7 +199,9 @@ func (m *Manager) HTTPHandler(next http.Handler) http.Handler {
 			host = h
 		}
 		host = strings.Trim(host, "[]")
-		if host == "" || r.URL.Path == "/api/health" || auth.IsTrustedInsecureHost(r.Host) {
+		// Behind a proxy that already speaks HTTPS a redirect would never end.
+		proxied := m.opts.TrustProxy && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+		if proxied || host == "" || r.URL.Path == "/api/health" || auth.IsTrustedInsecureHost(r.Host) {
 			next.ServeHTTP(w, r)
 			return
 		}

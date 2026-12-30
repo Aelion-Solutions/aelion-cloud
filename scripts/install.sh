@@ -41,6 +41,7 @@ INSTALL_SERVICE=0
 START_SERVICE=0
 DRY_RUN=0
 HEALTH_TIMEOUT=15
+HEALTH_INSECURE=0
 
 WORK_DIR=""
 STAGED_FILES=()
@@ -94,24 +95,30 @@ validate_health_url() {
   fi
 }
 
+installed_version() {
+  local raw_ver version
+  raw_ver="$("$1" --version 2>/dev/null || "$1" version 2>/dev/null || true)"
+  version="$(printf '%s\n' "${raw_ver}" | grep -Eo 'v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?' | head -n 1 || true)"
+  # Published binaries can report 0.8.0-nightly.5-dev+<commit> for 0.8.0-nightly.5.
+  if [[ "${version}" == *-*-dev ]]; then
+    version="${version%-dev}"
+  fi
+  printf '%s' "${version}"
+}
+
 check_not_downgrade() {
   local target_bin="$1"
   local target_tag="$2"
-  if [[ "${UPGRADE}" -ne 1 || "${ALLOW_DOWNGRADE}" -eq 1 ]]; then
+  if [[ "${ALLOW_DOWNGRADE}" -eq 1 ]] || [[ "${UPGRADE}" -ne 1 && -z "${MODE}" ]]; then
     return 0
   fi
   if [[ ! -x "${target_bin}" || -L "${target_bin}" ]]; then
     return 0
   fi
-  local raw_ver installed_ver
-  raw_ver="$("${target_bin}" --version 2>/dev/null || "${target_bin}" version 2>/dev/null || true)"
-  installed_ver="$(printf '%s\n' "${raw_ver}" | grep -Eo 'v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?' | head -n 1 || true)"
+  local installed_ver
+  installed_ver="$(installed_version "${target_bin}")"
   if [[ -z "${installed_ver}" ]]; then
     return 0
-  fi
-  # Published binaries can report 0.8.0-nightly.5-dev+<commit> for 0.8.0-nightly.5.
-  if [[ "${installed_ver}" == *-*-dev ]]; then
-    installed_ver="${installed_ver%-dev}"
   fi
   if command -v python3 >/dev/null 2>&1; then
     if ! python3 - "${installed_ver}" "${target_tag}" <<'PY'
@@ -165,6 +172,14 @@ JS
     then
       die "Refusing downgrade of ${target_bin} from ${installed_ver} to ${target_tag} (pass --allow-downgrade to override)"
     fi
+  else
+    # "~" sorts before the end of the string, so a prerelease is older than its release.
+    local cur="${installed_ver#v}" tgt="${target_tag#v}"
+    cur="$(printf '%s' "${cur}" | sed 's/-/~/')"
+    tgt="$(printf '%s' "${tgt}" | sed 's/-/~/')"
+    if [[ "${cur}" != "${tgt}" && "$(printf '%s\n%s\n' "${cur}" "${tgt}" | sort -V | head -n 1)" == "${tgt}" ]]; then
+      die "Refusing downgrade of ${target_bin} from ${installed_ver} to ${target_tag} (pass --allow-downgrade to override)"
+    fi
   fi
 }
 
@@ -204,7 +219,9 @@ Setup options:
   --port <port>           HTTP port of the panel (default: 80)
   --https-port <port>     HTTPS port of the panel (default: 443)
   --database-url <url>    Use this PostgreSQL 15+ instead of installing one
+                          ("local" goes back to installing one)
   --redis-url <url>       Use this Redis 6+ instead of installing one
+                          ("local" goes back to installing one)
   --no-firewall           Do not open the panel ports in ufw or firewalld
   --panel-url <url>       node: address of the panel
   --token <token>         node: one-time token from the panel (or AELION_TOKEN)
@@ -409,6 +426,10 @@ parse_args() {
     *) die "Invalid --channel '${CHANNEL}' (expected stable, rc, or nightly)" ;;
   esac
 
+  if [[ "${GUIDED}" -eq 1 && -z "${MODE}" ]]; then
+    die "--guided cannot be combined with --component, --upgrade or --install-service"
+  fi
+
   if [[ "${START_SERVICE}" -eq 1 && "${INSTALL_SERVICE}" -eq 0 ]]; then
     die "--start requires --install-service"
   fi
@@ -446,6 +467,23 @@ read_panel_env_var() {
     | tr -d "\"'[:space:]" || true
 }
 
+panel_env_is_true() {
+  local value
+  value="$(read_panel_env_var "$1")"
+  [[ "${value}" == "true" || "${value}" == "1" ]]
+}
+
+panel_public_url() {
+  local key value
+  for key in API_URL BACKEND_URL AELION_PUBLIC_URL PUBLIC_URL; do
+    value="$(read_panel_env_var "${key}")"
+    if [[ -n "${value}" ]]; then
+      printf '%s' "${value%/}"
+      return
+    fi
+  done
+}
+
 detect_default_health_url() {
   if [[ -n "${HEALTH_URL}" ]]; then
     return
@@ -458,7 +496,12 @@ detect_default_health_url() {
     return
   fi
 
-  local tls_cert https_cert https_port tls_ca public_url host port
+  local tls_cert https_cert https_port tls_ca public_url host port bind
+  bind="$(read_panel_env_var "HOST")"
+  case "${bind}" in
+    ""|0.0.0.0|::|localhost) bind="127.0.0.1" ;;
+    *:*) bind="[${bind}]" ;;
+  esac
   tls_cert="$(read_panel_env_var "TLS_CERT")"
   https_cert="$(read_panel_env_var "HTTPS_CERT")"
   if [[ -n "${tls_cert}" || -n "${https_cert}" ]]; then
@@ -467,37 +510,40 @@ detect_default_health_url() {
     tls_ca="$(read_panel_env_var "TLS_CA")"
     if [[ -n "${tls_ca}" && -f "${tls_ca}" ]]; then
       HEALTH_CA_CERT="${tls_ca}"
+    else
+      # The request stays on this machine and only asks whether the panel is
+      # up. The certificate can be for another name or from a private CA.
+      HEALTH_INSECURE=1
     fi
-    public_url="$(read_panel_env_var "PUBLIC_URL")"
-    if [[ -z "${public_url}" ]]; then
-      public_url="$(read_panel_env_var "BACKEND_URL")"
-    fi
+    public_url="$(panel_public_url)"
     host=""
     if [[ "${public_url}" == https://* ]]; then
       host="${public_url#https://}"
       host="${host%%/*}"
       host="${host%%:*}"
+      # An IPv6 address needs no name lookup.
+      if [[ "${host}" == "["* ]]; then host=""; fi
     fi
     if [[ -n "${host}" ]]; then
-      HEALTH_RESOLVE="${host}:${https_port}:127.0.0.1"
+      HEALTH_RESOLVE="${host}:${https_port}:${bind}"
       if [[ "${https_port}" != "443" ]]; then
         HEALTH_URL="https://${host}:${https_port}/api/health"
       else
         HEALTH_URL="https://${host}/api/health"
       fi
     elif [[ "${https_port}" != "443" ]]; then
-      HEALTH_URL="https://127.0.0.1:${https_port}/api/health"
+      HEALTH_URL="https://${bind}:${https_port}/api/health"
     else
-      HEALTH_URL="https://127.0.0.1/api/health"
+      HEALTH_URL="https://${bind}/api/health"
     fi
     return
   fi
 
   port="$(read_panel_env_var "PORT")"
   if [[ -n "${port}" && "${port}" != "80" ]]; then
-    HEALTH_URL="http://127.0.0.1:${port}/api/health"
+    HEALTH_URL="http://${bind}:${port}/api/health"
   else
-    HEALTH_URL="http://127.0.0.1/api/health"
+    HEALTH_URL="http://${bind}/api/health"
   fi
 }
 
@@ -1052,10 +1098,8 @@ env_has_required_config() {
         return 1
       fi
     done
-    [[ -n "$(read_panel_env_var TLS_CERT)" || -n "$(read_panel_env_var HTTPS_CERT)" \
-      || "$(read_panel_env_var AUTO_HTTPS)" == "true" \
-      || "$(read_panel_env_var TRUST_PROXY)" == "true" \
-      || "$(read_panel_env_var DAEMON_RPC_ALLOW_CLEARTEXT)" == "true" ]]
+    [[ -n "$(read_panel_env_var TLS_CERT)" || -n "$(read_panel_env_var HTTPS_CERT)" ]] \
+      || panel_env_is_true AUTO_HTTPS || panel_env_is_true TRUST_PROXY || panel_env_is_true DAEMON_RPC_ALLOW_CLEARTEXT
     return
   fi
   [[ -f "$(daemon_credentials_path)" ]]
@@ -1133,6 +1177,9 @@ poll_panel_health() {
   fi
   if [[ -n "${HEALTH_CA_CERT}" ]]; then
     curl_args+=(--cacert "${HEALTH_CA_CERT}")
+  fi
+  if [[ "${HEALTH_INSECURE}" -eq 1 ]]; then
+    curl_args+=(--insecure --noproxy '*')
   fi
   while (( SECONDS <= deadline )); do
     if curl "${curl_args[@]}" -- "${url}" >/dev/null 2>&1; then
@@ -1390,12 +1437,14 @@ url_is_plain() {
 }
 
 check_database_url() {
+  if [[ "$1" == "local" ]]; then return 0; fi
   if [[ "$1" =~ ^postgres(ql)?://. ]] && url_is_plain "$1"; then return 0; fi
   echo "Expected postgresql://user:password@host:5432/database (percent-encode special characters in the password)."
   return 1
 }
 
 check_redis_url() {
+  if [[ "$1" == "local" ]]; then return 0; fi
   if [[ "$1" =~ ^rediss?://. ]] && url_is_plain "$1"; then return 0; fi
   echo "Expected redis://:password@host:6379/0 (percent-encode special characters in the password)."
   return 1
@@ -1540,8 +1589,13 @@ free_port() {
   printf '%s' "$1"
 }
 
+panel_is_running() {
+  [[ -f /etc/systemd/system/aelion-panel.service ]] && systemctl is-active --quiet aelion-panel
+}
+
+# A running panel is never set up again, wherever its settings come from.
 panel_is_configured() {
-  env_has_required_config panel
+  panel_is_running || env_has_required_config panel
 }
 
 PKG=""
@@ -1657,9 +1711,12 @@ prepare_setup() {
 # --- Panel setup ------------------------------------------------------------
 
 MIN_POSTGRES=15
+SETUP_TOKEN_FILE="/var/lib/aelion/panel/setup.token"
 PANEL_DATABASE_URL=""
 PANEL_REDIS_URL=""
 PANEL_ADDRESS=""
+PANEL_URL=""
+AUTO_HTTPS_HOSTS=""
 # From an earlier run, see load_earlier_settings.
 KEEP_DATABASE_URL=""
 KEEP_REDIS_URL=""
@@ -1671,6 +1728,48 @@ load_earlier_settings() {
   KEEP_REDIS_URL="$(read_panel_env_var REDIS_URL)"
   if [[ "${KEEP_DATABASE_URL}" == *CHANGE_ME* ]]; then KEEP_DATABASE_URL=""; fi
   if [[ "${KEEP_REDIS_URL}" == *CHANGE_ME* ]]; then KEEP_REDIS_URL=""; fi
+  # "local" replaces an external server by one on this machine.
+  if [[ "${DATABASE_URL_ARG}" == "local" ]]; then
+    DATABASE_URL_ARG=""
+    if [[ "${KEEP_DATABASE_URL}" != postgresql://aelion:*@127.0.0.1:*/aelion ]]; then KEEP_DATABASE_URL=""; fi
+  fi
+  if [[ "${REDIS_URL_ARG}" == "local" ]]; then
+    REDIS_URL_ARG=""
+    KEEP_REDIS_URL=""
+  fi
+}
+
+# How the panel in /etc/aelion/panel.env is reached. Options win.
+load_panel_access() {
+  if [[ -z "${REACH}" && -z "${PANEL_HOST}" ]]; then
+    local url
+    url="$(panel_public_url)"
+    if [[ -n "$(read_panel_env_var TLS_CERT)$(read_panel_env_var HTTPS_CERT)" ]]; then
+      REACH="cert"
+      TLS_CERT_ARG="$(read_panel_env_var TLS_CERT)"
+      TLS_CERT_ARG="${TLS_CERT_ARG:-$(read_panel_env_var HTTPS_CERT)}"
+      TLS_KEY_ARG="$(read_panel_env_var TLS_KEY)"
+      TLS_KEY_ARG="${TLS_KEY_ARG:-$(read_panel_env_var HTTPS_KEY)}"
+    elif panel_env_is_true TRUST_PROXY; then
+      REACH="proxy"
+    elif panel_env_is_true AUTO_HTTPS && [[ -n "$(read_panel_env_var AUTO_HTTPS_HOSTS)" ]]; then
+      REACH="public"
+      AUTO_HTTPS_HOSTS="$(read_panel_env_var AUTO_HTTPS_HOSTS)"
+      PANEL_HOST="${AUTO_HTTPS_HOSTS%%,*}"
+    elif panel_env_is_true AUTO_HTTPS || panel_env_is_true DAEMON_RPC_ALLOW_CLEARTEXT; then
+      REACH="private"
+    fi
+    if [[ "${REACH}" == "cert" && "${url}" == https://* ]]; then
+      PANEL_HOST="${url#https://}"
+      PANEL_HOST="${PANEL_HOST%%/*}"
+      if [[ "${PANEL_HOST}" =~ ^(.*):[0-9]+$ ]]; then PANEL_HOST="${BASH_REMATCH[1]}"; fi
+      PANEL_HOST="${PANEL_HOST#[}"
+      PANEL_HOST="${PANEL_HOST%]}"
+    fi
+  fi
+  PANEL_PORT="${PANEL_PORT:-$(read_panel_env_var PORT)}"
+  PANEL_HTTPS_PORT="${PANEL_HTTPS_PORT:-$(read_panel_env_var HTTPS_PORT)}"
+  ACME_EMAIL="${ACME_EMAIL:-$(read_panel_env_var ACME_EMAIL)}"
 }
 
 keep_or_create_secret() {
@@ -1719,6 +1818,13 @@ install_postgres() {
   esac
 }
 
+# postgresql-common alone brings the user and psql, but no server.
+postgres_is_installed() {
+  if postgres_answers; then return 0; fi
+  id postgres >/dev/null 2>&1 && command -v psql >/dev/null 2>&1 \
+    && compgen -G '/usr/lib/postgresql/*/bin/postgres' >/dev/null || [[ -x /usr/bin/postgres ]]
+}
+
 postgres_answers() {
   as_postgres psql -Atqc 'SELECT 1' >/dev/null 2>&1
 }
@@ -1742,7 +1848,7 @@ setup_postgres() {
     PANEL_DATABASE_URL="${KEEP_DATABASE_URL}"
     return
   fi
-  if ! id postgres >/dev/null 2>&1 || ! command -v psql >/dev/null 2>&1; then
+  if ! postgres_is_installed; then
     install_postgres
   fi
   if ! postgres_answers; then
@@ -1754,28 +1860,34 @@ setup_postgres() {
   fi
   wait_for 20 postgres_answers || die "PostgreSQL is installed but does not answer (see: journalctl -u postgresql)"
 
-  local version port password role_exists db_exists tables=0
+  local version port password role_comment db_owner tables=0 marker="Created by the Aelion Cloud installer"
   version="$(as_postgres psql -Atqc 'SHOW server_version_num')"
   if [[ "$((version / 10000))" -lt "${MIN_POSTGRES}" ]]; then
     die "This machine runs PostgreSQL $((version / 10000)), but the panel needs ${MIN_POSTGRES} or newer. Upgrade it, or pass --database-url to use another server"
   fi
   port="$(as_postgres psql -Atqc 'SHOW port')"
   password="$(random_hex)"
-  role_exists="$(as_postgres psql -Atqc "SELECT 1 FROM pg_roles WHERE rolname = 'aelion'")"
-  db_exists="$(as_postgres psql -Atqc "SELECT 1 FROM pg_database WHERE datname = 'aelion'")"
-  if [[ -n "${db_exists}" ]]; then
-    tables="$(as_postgres psql -d aelion -Atqc "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")"
+  role_comment="$(as_postgres psql -Atqc "SELECT 'role:' || coalesce(shobj_description(oid, 'pg_authid'), '') FROM pg_roles WHERE rolname = 'aelion'")"
+  db_owner="$(as_postgres psql -Atqc "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = 'aelion'")"
+  if [[ -n "${db_owner}" ]]; then
+    tables="$(as_postgres psql -d aelion -Atqc "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')")"
   fi
   if [[ "${tables}" -gt 0 ]]; then
     die "The database 'aelion' already holds data, but its password is not in /etc/aelion/panel.env. Restore that file, or pass --database-url"
   fi
+  # A run that stopped halfway leaves a marked user, which can be reused. Any
+  # other user may belong to a program that needs its password.
+  if [[ -n "${role_comment}" && "${role_comment}" != "role:${marker}" ]] || [[ -n "${db_owner}" && "${db_owner}" != "aelion" ]]; then
+    die "PostgreSQL on this machine already has a user or database called 'aelion' that this installer did not create. Create an empty database for the panel and pass it with --database-url"
+  fi
   # Passwords go through stdin so they never show up in the process list.
-  if [[ -n "${role_exists}" ]]; then
+  if [[ -n "${role_comment}" ]]; then
     as_postgres psql -v ON_ERROR_STOP=1 -q <<<"ALTER ROLE aelion LOGIN PASSWORD '${password}'" || die "Could not update the database user"
   else
-    as_postgres psql -v ON_ERROR_STOP=1 -q <<<"CREATE ROLE aelion LOGIN PASSWORD '${password}'" || die "Could not create the database user"
+    as_postgres psql -v ON_ERROR_STOP=1 -q -1 <<<"CREATE ROLE aelion LOGIN PASSWORD '${password}'; COMMENT ON ROLE aelion IS '${marker}'" \
+      || die "Could not create the database user"
   fi
-  if [[ -z "${db_exists}" ]]; then
+  if [[ -z "${db_owner}" ]]; then
     as_postgres psql -v ON_ERROR_STOP=1 -q <<<"CREATE DATABASE aelion OWNER aelion ENCODING 'UTF8' TEMPLATE template0" || die "Could not create the database"
   fi
   PANEL_DATABASE_URL="postgresql://aelion:${password}@127.0.0.1:${port}/aelion"
@@ -1836,7 +1948,12 @@ setup_redis() {
     die "The Redis on this machine has no empty database. Pass --redis-url to use another one"
   fi
 
-  if [[ -z "${conf}" ]]; then
+  if command -v redis-server >/dev/null 2>&1 || command -v valkey-server >/dev/null 2>&1; then
+    # Other programs may use this Redis in its own way, so leave it alone.
+    if [[ -z "${password}" ]]; then
+      die "Redis is installed on this machine but does not answer on port 6379. Start it there and run this again, or pass --redis-url"
+    fi
+  else
     log "Installing Redis..."
     case "${PKG}" in
       apt) install_packages redis-server || die "Could not install Redis" ;;
@@ -1882,6 +1999,7 @@ setup_redis() {
 choose_panel_access() {
   local requested
   PANEL_ADDRESS="$(primary_address)"
+  load_panel_access
   if [[ -z "${REACH}" ]]; then
     if [[ -n "${PANEL_HOST}" ]]; then
       REACH="public"
@@ -1894,7 +2012,7 @@ choose_panel_access() {
   fi
   for requested in "${PANEL_PORT}" "${PANEL_HTTPS_PORT}"; do
     if [[ -n "${requested}" ]] && port_in_use "${requested}"; then
-      die "Port ${requested} is already used by another program"
+      die "Port ${requested} is already used by another program. Choose another one with --port or --https-port"
     fi
   done
   PANEL_PORT="${PANEL_PORT:-$(free_port 80 8080 8088)}"
@@ -1911,12 +2029,14 @@ choose_panel_access() {
 panel_origin() {
   local host="${PANEL_HOST}"
   if [[ "${host}" == *:* ]]; then host="[${host}]"; fi
-  if [[ "${PANEL_HTTPS_PORT}" != "443" ]]; then host="${host}:${PANEL_HTTPS_PORT}"; fi
+  if [[ "${PANEL_HTTPS_PORT:-443}" != "443" ]]; then host="${host}:${PANEL_HTTPS_PORT}"; fi
   printf 'https://%s' "${host}"
 }
 
 write_panel_env() {
-  local env_file="/etc/aelion/panel.env" tmp backup
+  local env_file="/etc/aelion/panel.env" tmp backup kept
+  local managed='AELION_ENV|NODE_ENV|PORT|HTTPS_PORT|DATABASE_URL|REDIS_URL|AUTO_HTTPS|AUTO_HTTPS_HOSTS|ACME_EMAIL|TLS_CERT|TLS_KEY|HTTPS_CERT|HTTPS_KEY|TRUST_PROXY|DAEMON_RPC_ALLOW_CLEARTEXT|JWT_SECRET|JWT_REFRESH_SECRET|TWO_FACTOR_ENCRYPTION_KEY'
+  if [[ -n "${PANEL_HOST}" ]]; then managed+='|API_URL|BACKEND_URL|AELION_PUBLIC_URL'; fi
   mkdir -p /etc/aelion
   chmod 0750 /etc/aelion
   if [[ -f "${env_file}" ]]; then
@@ -1947,7 +2067,7 @@ write_panel_env() {
         echo "# The panel gets and renews a Let's Encrypt certificate for these hosts."
         echo "HTTPS_PORT=${PANEL_HTTPS_PORT}"
         echo "AUTO_HTTPS=true"
-        echo "AUTO_HTTPS_HOSTS=${PANEL_HOST}"
+        echo "AUTO_HTTPS_HOSTS=${AUTO_HTTPS_HOSTS:-${PANEL_HOST}}"
         if [[ -n "${ACME_EMAIL}" ]]; then echo "ACME_EMAIL=${ACME_EMAIL}"; fi
         echo "AELION_PUBLIC_URL=$(panel_origin)"
         ;;
@@ -1960,7 +2080,7 @@ write_panel_env() {
         echo "HTTPS_PORT=${PANEL_HTTPS_PORT}"
         echo "TLS_CERT=${TLS_CERT_ARG}"
         echo "TLS_KEY=${TLS_KEY_ARG}"
-        echo "AELION_PUBLIC_URL=$(panel_origin)"
+        if [[ -n "${PANEL_HOST}" ]]; then echo "AELION_PUBLIC_URL=$(panel_origin)"; fi
         ;;
     esac
     echo
@@ -1969,6 +2089,10 @@ write_panel_env() {
     keep_or_create_secret JWT_SECRET
     keep_or_create_secret JWT_REFRESH_SECRET
     keep_or_create_secret TWO_FACTOR_ENCRYPTION_KEY
+    if [[ -f "${env_file}" ]]; then
+      kept="$(grep -E '^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=' "${env_file}" | grep -Ev "^[[:space:]]*(export[[:space:]]+)?(${managed})=" || true)"
+      if [[ -n "${kept}" ]]; then printf '\n# Your other settings\n%s\n' "${kept}"; fi
+    fi
   } >"${tmp}"
   chmod 0600 "${tmp}"
   mv -f "${tmp}" "${env_file}"
@@ -2004,7 +2128,7 @@ wait_for_panel_start() {
 }
 
 setup_panel() {
-  if panel_is_configured && [[ -f /etc/systemd/system/aelion-panel.service ]] && systemctl is-active --quiet aelion-panel; then
+  if panel_is_running; then
     log "This machine already runs the panel. Updating it, the settings stay as they are"
     if has_panel_options; then
       warn "To change settings of a running panel, edit /etc/aelion/panel.env and run: systemctl restart aelion-panel"
@@ -2012,6 +2136,11 @@ setup_panel() {
     HEALTH_TIMEOUT=60
     UPGRADE=1
     install_panel "$@"
+    if [[ "${DRY_RUN}" -eq 0 ]]; then
+      # The options were not applied, so they must not show up in the address.
+      REACH="" PANEL_HOST="" PANEL_PORT="" PANEL_HTTPS_PORT=""
+      finish_panel_setup
+    fi
     return
   fi
   if [[ "${DRY_RUN}" -eq 1 ]]; then
@@ -2044,10 +2173,24 @@ setup_panel() {
   systemctl restart --no-block aelion-panel
   if ! wait_for_panel_start; then
     show_service_log aelion-panel
-    die "The panel did not start. Fix the problem above, then run the command again. Options you pass then replace the settings in /etc/aelion/panel.env"
+    die "The panel did not start. Fix the problem above, then run the command again. Options you pass then replace the settings in /etc/aelion/panel.env. --database-url local and --redis-url local install those servers on this machine"
   fi
-  if [[ "${fresh}" -eq 1 && "${REACH}" != "proxy" ]]; then
-    open_firewall_ports "${PANEL_PORT}" "${PANEL_HTTPS_PORT}"
+  finish_panel_setup
+}
+
+# Also runs after an update, because an earlier run may have stopped before it.
+finish_panel_setup() {
+  local bind ports
+  load_panel_access
+  PANEL_URL="$(panel_public_url)"
+  PANEL_PORT="${PANEL_PORT:-80}"
+  PANEL_ADDRESS="${PANEL_ADDRESS:-$(primary_address)}"
+  PANEL_ADDRESS="${PANEL_ADDRESS:-localhost}"
+  bind="$(read_panel_env_var HOST)"
+  if [[ -f "${SETUP_TOKEN_FILE}" && -n "${REACH}" && "${REACH}" != "proxy" && ! "${bind}" =~ ^(127\.|localhost$|::1$) ]]; then
+    ports=("${PANEL_PORT}")
+    if [[ -n "${PANEL_HTTPS_PORT}" ]]; then ports+=("${PANEL_HTTPS_PORT}"); fi
+    open_firewall_ports "${ports[@]}"
   fi
   print_panel_result
 }
@@ -2056,7 +2199,7 @@ wait_for_trusted_certificate() {
   local deadline=$((SECONDS + 60))
   log "Waiting for the certificate from Let's Encrypt, up to a minute..."
   while ((SECONDS < deadline)); do
-    if curl -fsS --noproxy '*' --max-time 5 --connect-to "::127.0.0.1:${PANEL_HTTPS_PORT}" "$(panel_origin)/api/health" >/dev/null 2>&1; then
+    if curl -fsS --noproxy '*' --max-time 5 --connect-to "::127.0.0.1:${PANEL_HTTPS_PORT:-443}" "$1/api/health" >/dev/null 2>&1; then
       return 0
     fi
     sleep 2
@@ -2065,19 +2208,19 @@ wait_for_trusted_certificate() {
 }
 
 print_panel_result() {
-  local url="" token="" token_file="/var/lib/aelion/panel/setup.token" trusted=1
+  local url="${PANEL_URL}" token="" trusted=1
+  if [[ -f "${SETUP_TOKEN_FILE}" ]]; then token="$(tr -d '[:space:]' <"${SETUP_TOKEN_FILE}")"; fi
   case "${REACH}" in
     public)
-      wait_for_trusted_certificate || trusted=0
-      url="$(panel_origin)"
+      url="${url:-$(panel_origin)}"
+      [[ -z "${token}" ]] || wait_for_trusted_certificate "${url}" || trusted=0
       ;;
-    cert) url="$(panel_origin)" ;;
+    cert) if [[ -n "${PANEL_HOST}" ]]; then url="${url:-$(panel_origin)}"; fi ;;
     private)
-      url="http://${PANEL_ADDRESS}"
-      if [[ "${PANEL_PORT}" != "80" ]]; then url="${url}:${PANEL_PORT}"; fi
+      [[ -n "${url}" ]] || url="http://${PANEL_ADDRESS}"
+      if [[ -z "${PANEL_URL}" && "${PANEL_PORT}" != "80" ]]; then url="${url}:${PANEL_PORT}"; fi
       ;;
   esac
-  if [[ -f "${token_file}" ]]; then token="$(tr -d '[:space:]' <"${token_file}")"; fi
 
   printf '\n  Aelion Cloud is running.\n\n'
   if [[ -n "${url}" && -n "${token}" ]]; then
@@ -2095,17 +2238,19 @@ print_panel_result() {
     printf '  that ports 80 and 443 are open at your provider. Nodes can connect as soon as\n'
     printf '  the certificate is there. Details: journalctl -u aelion-panel\n'
   fi
-  case "${REACH}" in
-    private)
-      printf '\n  This address works inside your network. If this is a cloud server with a\n'
-      printf '  public address, set AUTO_HTTPS_HOSTS to your domain or public IP in\n'
-      printf '  /etc/aelion/panel.env and run: systemctl restart aelion-panel\n'
-      ;;
-    proxy)
-      printf '\n  Point your proxy to http://%s:%s and pass on Host and X-Forwarded-Proto.\n' "${PANEL_ADDRESS}" "${PANEL_PORT}"
-      printf '  If it runs on another machine, set TRUSTED_PROXIES in /etc/aelion/panel.env.\n'
-      ;;
-  esac
+  if [[ -n "${token}" ]]; then
+    case "${REACH}" in
+      private)
+        printf '\n  This address works inside your network. If this is a cloud server with a\n'
+        printf '  public address, set AUTO_HTTPS_HOSTS to your domain or public IP in\n'
+        printf '  /etc/aelion/panel.env and run: systemctl restart aelion-panel\n'
+        ;;
+      proxy)
+        printf '\n  Point your proxy to http://%s:%s and pass on Host and X-Forwarded-Proto.\n' "${PANEL_ADDRESS}" "${PANEL_PORT}"
+        printf '  If it runs on another machine, set TRUSTED_PROXIES in /etc/aelion/panel.env.\n'
+        ;;
+    esac
+  fi
   printf '\n  Settings: /etc/aelion/panel.env   Log: journalctl -u aelion-panel\n\n'
 }
 
@@ -2167,10 +2312,20 @@ setup_node() {
     log "[dry-run] Would install Java if it is missing, register at ${NODE_PANEL_URL} and start aelion-daemon.service"
     return
   fi
-  if [[ -f "$(daemon_credentials_path)" || -f /var/lib/aelion/daemon/daemon-credentials.ae ]]; then
-    [[ "${FORCE}" -eq 1 ]] \
-      || die "This machine is already registered as a node. Add --force to register it again. To only update it, use: --component daemon --upgrade"
-    args+=(--force)
+  if [[ -f "$(daemon_credentials_path)" ]]; then
+    if [[ "${FORCE}" -eq 1 ]]; then
+      args+=(--force)
+    elif systemctl is-active --quiet aelion-daemon; then
+      die "This machine is already registered as a node. Add --force to register it again. To only update it, use: --component daemon --upgrade"
+    else
+      log "This machine is already registered as a node, starting it. To register it again, add --force"
+      ensure_java
+      install_daemon "$@"
+      start_node
+      return
+    fi
+  elif [[ -f /var/lib/aelion/daemon/daemon-credentials.ae ]]; then
+    die "This machine is already registered in /var/lib/aelion, but /etc/aelion/daemon.env points to another data directory. Remove its AELION_DATA_DIR line and run: systemctl restart aelion-daemon"
   fi
   check_panel_reachable
   ensure_java
@@ -2190,7 +2345,11 @@ setup_node() {
     tail -n 5 "${out}" >&2
     die "The registration failed. Tokens work once and expire, so create a new one in the panel under Nodes and run the new command"
   fi
+  start_node
+}
 
+start_node() {
+  local ctl="${INSTALL_DIR}/daemonctl"
   install_systemd_service daemon >/dev/null
   quiet_run systemctl enable aelion-daemon || warn "The node will not start by itself after a reboot"
   systemctl restart --no-block aelion-daemon
@@ -2198,9 +2357,9 @@ setup_node() {
   HEALTH_TIMEOUT=60
   if ! poll_daemon_health "${ctl}"; then
     show_service_log aelion-daemon
-    die "The node is registered but does not connect. Check the log above, then run: systemctl restart aelion-daemon"
+    die "The node is registered but does not connect. Check the log above, then run: systemctl restart aelion-daemon. If the panel no longer knows this node, run the command from the panel with --force"
   fi
-  printf '\n  This node is connected to %s.\n' "${NODE_PANEL_URL}"
+  printf '\n  This node is connected to the panel.\n'
   printf '  You can now create servers on it in the panel.\n\n'
   printf '  Players connect to this machine directly, so open the game ports (25565 and up)\n'
   printf '  in its firewall. Log: journalctl -u aelion-daemon\n\n'
@@ -2229,11 +2388,23 @@ main() {
   if [[ -n "${CHANNEL}" || -n "${VERSION}" ]]; then
     tag="$(resolve_release_tag "${release_json}" || true)"
   else
-    for CHANNEL in stable rc nightly; do
+    # Stay on the channel of the installed version, an older stable release
+    # could not read its database.
+    local installed channels=(stable rc nightly)
+    installed="$(installed_version "${INSTALL_DIR}/aelion-${COMPONENT}")"
+    case "${installed}" in
+      *-nightly.*) channels=(nightly) ;;
+      *-rc.*) channels=(rc stable) ;;
+    esac
+    for CHANNEL in "${channels[@]}"; do
       tag="$(resolve_release_tag "${release_json}" || true)"
       [[ -z "${tag}" ]] || break
     done
-    [[ "${CHANNEL}" == "stable" ]] || log "There is no stable release yet, using the ${CHANNEL} channel"
+    if [[ "${#channels[@]}" -lt 3 ]]; then
+      log "Staying on the ${CHANNEL} channel of the installed version ${installed}"
+    elif [[ "${CHANNEL}" != "stable" ]]; then
+      log "There is no stable release yet, using the ${CHANNEL} channel"
+    fi
   fi
   [[ -n "${tag}" ]] || die "No matching release found for channel '${CHANNEL}'"
   validate_version_tag "${tag}" "release tag"

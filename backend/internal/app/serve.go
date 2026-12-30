@@ -134,13 +134,14 @@ func Run(parent context.Context) error {
 	var certs *autotls.Manager
 	if cfg.Server.AutoHTTPS != nil {
 		certs, err = autotls.New(autotls.Options{
-			Hosts:     cfg.Server.AutoHTTPS.Hosts,
-			Email:     cfg.Server.AutoHTTPS.Email,
-			CA:        cfg.Server.AutoHTTPS.CA,
-			Dir:       filepath.Join(appdir.DataDir(), "tls"),
-			HTTPPort:  cfg.Server.Port,
-			HTTPSPort: cfg.Server.HTTPSPort,
-			Logger:    logger,
+			Hosts:      cfg.Server.AutoHTTPS.Hosts,
+			Email:      cfg.Server.AutoHTTPS.Email,
+			CA:         cfg.Server.AutoHTTPS.CA,
+			Dir:        filepath.Join(appdir.DataDir(), "tls"),
+			HTTPPort:   cfg.Server.Port,
+			HTTPSPort:  cfg.Server.HTTPSPort,
+			TrustProxy: cfg.Server.TrustProxy,
+			Logger:     logger,
 		})
 		if err != nil {
 			return fmt.Errorf("automatic HTTPS: %w", err)

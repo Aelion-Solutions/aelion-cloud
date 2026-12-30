@@ -55,6 +55,20 @@ func TestHTTPHandlerRedirectsOnlyPublicHosts(t *testing.T) {
 	}
 }
 
+func TestHTTPHandlerDoesNotRedirectBehindAnHTTPSProxy(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	for trusted, status := range map[bool]int{true: http.StatusOK, false: http.StatusTemporaryRedirect} {
+		m := newManager(t, t.TempDir(), 443)
+		m.opts.TrustProxy = trusted
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Host = "panel.example.com"
+		req.Header.Set("X-Forwarded-Proto", "https")
+		rec := httptest.NewRecorder()
+		m.HTTPHandler(next).ServeHTTP(rec, req)
+		assert.Equal(t, status, rec.Code, "trusted proxy: %v", trusted)
+	}
+}
+
 func servedCertificate(t *testing.T, m *Manager, serverName string) []byte {
 	t.Helper()
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", m.TLSConfig())
