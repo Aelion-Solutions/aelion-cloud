@@ -194,6 +194,9 @@ export const useAuthStore = create<AuthState>()(
           })
         } catch {
           // Ignore logout errors
+        } finally {
+          // The panel deleted the cookie that belongs to this token.
+          clearCsrfTokenCache()
         }
       },
 
