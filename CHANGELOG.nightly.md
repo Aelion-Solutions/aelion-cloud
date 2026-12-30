@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.0-nightly.6](https://github.com/Aelion-Solutions/aelion-cloud/compare/v0.8.0-nightly.5...v0.8.0-nightly.6) (2026-12-30)
+
+
+### Features
+
+* install the panel and nodes with one command ([#206](https://github.com/Aelion-Solutions/aelion-cloud/issues/206)) ([fb82360](https://github.com/Aelion-Solutions/aelion-cloud/commit/fb8236059274acc14c8c725dbc3ef9fa27407d3e))
+* make the first setup shorter and easier to follow ([#208](https://github.com/Aelion-Solutions/aelion-cloud/issues/208)) ([a4d570c](https://github.com/Aelion-Solutions/aelion-cloud/commit/a4d570c60d4b9511e19304724f7d86ab9f1fb270))
+
+
+### Bug Fixes
+
+* make a first install from the docs work ([#204](https://github.com/Aelion-Solutions/aelion-cloud/issues/204)) ([5d710a0](https://github.com/Aelion-Solutions/aelion-cloud/commit/5d710a0f36d015919c2fb0c7d8a8a4fab57cc863))
+* restart servers after a reboot and smooth out node setup ([#207](https://github.com/Aelion-Solutions/aelion-cloud/issues/207)) ([b0d2a62](https://github.com/Aelion-Solutions/aelion-cloud/commit/b0d2a62213cbb751e4d7269a23df91557d3dce15))
+
 ## [0.8.0-nightly.5](https://github.com/Aelion-Solutions/aelion-cloud/compare/v0.8.0-nightly.4...v0.8.0-nightly.5) (2026-12-30)
 
 
