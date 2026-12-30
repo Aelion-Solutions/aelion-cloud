@@ -74,7 +74,7 @@
     "@types/react-dom": "^19",
     "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9",
-    "eslint-config-next": "16.4.5",
+    "eslint-config-next": "16.5.3",
     "jsdom": "^29",
     "sass": "^1.102.0",
     "stylelint": "^17.14.1",
