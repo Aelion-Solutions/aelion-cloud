@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.8.0-nightly.5](https://github.com/Aelion-Solutions/aelion-cloud/compare/v0.8.0-nightly.4...v0.8.0-nightly.5) (2026-12-30)
+
+
+### Features
+
+* add Aelion LuckPerms to the module list ([#202](https://github.com/Aelion-Solutions/aelion-cloud/issues/202)) ([60fb320](https://github.com/Aelion-Solutions/aelion-cloud/commit/60fb320f908878caacf8cc232a438b82f5560a3c))
+* add Aelion Proxy to the module list ([#196](https://github.com/Aelion-Solutions/aelion-cloud/issues/196)) ([c547360](https://github.com/Aelion-Solutions/aelion-cloud/commit/c54736015d7620c026075fce6ab63846a6696976))
+
+
+### Bug Fixes
+
+* **backend,frontend:** use the new name of the modules repository ([#200](https://github.com/Aelion-Solutions/aelion-cloud/issues/200)) ([d73b7ac](https://github.com/Aelion-Solutions/aelion-cloud/commit/d73b7acb37db78a58c94df18f0dd665253fb33be))
+* **frontend:** load server folders when they are opened ([#195](https://github.com/Aelion-Solutions/aelion-cloud/issues/195)) ([13a068d](https://github.com/Aelion-Solutions/aelion-cloud/commit/13a068d5b8050253d41d8a79dc4f8a66c1ba5622))
+
+
+### Performance Improvements
+
+* **backend:** cache and compress panel files and API answers ([#203](https://github.com/Aelion-Solutions/aelion-cloud/issues/203)) ([3a4c2b8](https://github.com/Aelion-Solutions/aelion-cloud/commit/3a4c2b86a934b0a53165a34deb0db0874e2ec57e))
+
 ## [0.8.0-nightly.4](https://github.com/Aelion-Solutions/aelion-cloud/compare/v0.8.0-nightly.3...v0.8.0-nightly.4) (2026-12-29)
 
 
