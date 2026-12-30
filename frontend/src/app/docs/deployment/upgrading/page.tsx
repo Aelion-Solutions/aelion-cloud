@@ -65,6 +65,15 @@ export default function UpgradingPage() {
         </DocsAlertDescription>
       </DocsAlert>
 
+      <DocsAlert tone="warn">
+        <DocsAlertTitle>Nodes report their real memory after 0.8.0-nightly.5</DocsAlertTitle>
+        <DocsAlertDescription>
+          Older daemons reported a fixed value, usually 8192 MB. After the upgrade, a node whose servers have more memory assigned than the machine
+          has keeps them running, but new servers and group members no longer fit on it. Give the servers less memory, or set{' '}
+          <code className="text-[var(--ae-text-primary)]">NODE_MEMORY</code> (in MB) for the daemon to keep the old value.
+        </DocsAlertDescription>
+      </DocsAlert>
+
       {/* 1. Database Backup */}
       <DocsCard>
         <DocsCardHeader>

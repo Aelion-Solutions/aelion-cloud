@@ -99,6 +99,10 @@ describe('setup-url-warnings', () => {
     expect(localFromPublic).toHaveLength(1)
     expect(localFromPublic[0]).toContain('still uses localhost')
 
+    const throughTunnel = getSetupUrlWarnings('http://localhost:8080', 'localhost')
+    expect(throughTunnel).toHaveLength(1)
+    expect(throughTunnel[0]).toContain('SSH tunnel')
+
     const publicHttp = getSetupUrlWarnings('http://panel.example.com', 'panel.example.com')
     expect(publicHttp).toHaveLength(1)
     expect(publicHttp[0]).toContain('Cookie login requires HTTPS')

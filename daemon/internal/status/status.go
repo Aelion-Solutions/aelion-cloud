@@ -2,7 +2,9 @@ package status
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/Aelion-Solutions/aelion-cloud/daemon/internal/admin"
@@ -126,8 +128,23 @@ func PrintDaemonRuntimeStatus(dataDir string) error {
 	return nil
 }
 
+const systemdUnit = "/etc/systemd/system/aelion-daemon.service"
+
+// needsRoot tells a missing sudo from a missing registration: other users look
+// in their own data directory and would report the service as not registered.
+func needsRoot(euid int, registered bool, unit string) bool {
+	if euid <= 0 || registered {
+		return false
+	}
+	_, err := os.Stat(unit)
+	return err == nil
+}
+
 // PrintWithKeyRotation prints runtime status plus key rotation info.
 func PrintWithKeyRotation(dataDir string) error {
+	if needsRoot(os.Geteuid(), auth.CredentialsExist(dataDir), systemdUnit) {
+		return errors.New("the daemon runs as a system service, run this command with sudo")
+	}
 	if err := PrintDaemonRuntimeStatus(dataDir); err != nil {
 		return err
 	}

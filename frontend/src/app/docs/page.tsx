@@ -314,7 +314,7 @@ export default function DocsPage() {
                 Node Agent
               </h3>
               <p className="mt-1 text-[0.8125rem] leading-relaxed text-[var(--ae-text-secondary)]">
-                <code className="font-mono text-[var(--ae-text-primary)]">aelion-daemon</code> (AEmon) connects outbound to <code className="font-mono text-[var(--ae-text-primary)]">/rpc</code> and runs Java 17+ Minecraft servers.
+                <code className="font-mono text-[var(--ae-text-primary)]">aelion-daemon</code> (AEmon) connects outbound to <code className="font-mono text-[var(--ae-text-primary)]">/rpc</code> and runs the Minecraft servers.
               </p>
             </div>
             <div className="rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-elevated)] p-3.5">

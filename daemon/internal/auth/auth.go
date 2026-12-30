@@ -15,6 +15,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -205,11 +206,30 @@ func NewPanelHTTPClient(timeout time.Duration) (*http.Client, error) {
 	return &http.Client{Timeout: timeout, Transport: transport}, nil
 }
 
+func validatePanelURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return errors.New("the panel URL must start with http:// or https://, for example https://panel.example.com")
+	}
+	return nil
+}
+
 func RegisterDaemon(backendURL, token, dataDir string) (*Credentials, error) {
+	backendURL = strings.TrimSpace(backendURL)
+	if err := validatePanelURL(backendURL); err != nil {
+		return nil, err
+	}
+	shownURL := backendURL
+	if u, err := url.Parse(backendURL); err == nil {
+		shownURL = u.Redacted()
+	}
 	client, err := NewPanelHTTPClient(30 * time.Second)
 	if err != nil {
 		return nil, err
 	}
+
+	// A followed redirect would turn the POST into a GET or save the wrong address.
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 	log.Info("Generating RSA key pair...")
 	pub, priv, err := GenerateKeyPair()
@@ -218,8 +238,8 @@ func RegisterDaemon(backendURL, token, dataDir string) (*Credentials, error) {
 	}
 
 	body, _ := json.Marshal(registerRequest{Token: token, PublicKey: pub})
-	url := strings.TrimRight(backendURL, "/") + "/api/nodes/register"
-	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(string(body)))
+	registerURL := strings.TrimRight(backendURL, "/") + "/api/nodes/register"
+	req, err := http.NewRequest(http.MethodPost, registerURL, strings.NewReader(string(body)))
 	if err != nil {
 		return nil, err
 	}
@@ -227,9 +247,14 @@ func RegisterDaemon(backendURL, token, dataDir string) (*Credentials, error) {
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("could not reach the panel at %s, check the address, the port and the firewall: %w", shownURL, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+
+	if target, err := resp.Location(); err == nil && resp.StatusCode >= 300 && resp.StatusCode < 400 &&
+		(target.Scheme != req.URL.Scheme || target.Host != req.URL.Host) {
+		return nil, fmt.Errorf("%s redirects to %s://%s, use that address", shownURL, target.Scheme, target.Host)
+	}
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxRegisterRespBytes))
 	if err != nil {
@@ -237,7 +262,7 @@ func RegisterDaemon(backendURL, token, dataDir string) (*Credentials, error) {
 	}
 	var envelope apiEnvelope
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s did not answer like an Aelion panel (HTTP %d), use the address of the dashboard without a path", shownURL, resp.StatusCode)
 	}
 	if !envelope.Success {
 		msg := "registration failed"
@@ -277,8 +302,8 @@ func HandleRegister(token, backendURL, dataDir string, force bool) error {
 		if !force {
 			return errors.New("daemon already registered; use --force to re-register")
 		}
+		// The old credentials stay until the new registration has worked.
 		log.Warn("Re-registering daemon (--force)")
-		_ = DeleteCredentials(dataDir)
 	}
 	_, err := RegisterDaemon(backendURL, token, dataDir)
 	if err != nil {

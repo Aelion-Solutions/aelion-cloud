@@ -64,7 +64,7 @@ export function TokenStep({ formData, updateFormData, onVerifyStatusChange }: To
           Verify access
         </h2>
         <p className="text-[0.875rem] leading-5 text-[var(--ae-text-secondary)]">
-          Confirm you control this backend before continuing
+          Confirm you control this panel before continuing
         </p>
         <SetupDocsLink step="token" />
       </div>
@@ -79,11 +79,14 @@ export function TokenStep({ formData, updateFormData, onVerifyStatusChange }: To
         <div className="space-y-1 text-[0.75rem] leading-4 text-[var(--ae-text-secondary)]">
           <p className="font-medium text-[var(--ae-text-primary)]">Where to find the setup token</p>
           <p>
-            Printed to the panel startup logs. Docker:{' '}
+            The panel prints it to its log. Docker:{' '}
             <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-surface)] px-1 py-0.5 font-mono text-[var(--ae-text-primary)]">
-              docker compose -f docker/docker-compose.yml logs -f panel
+              docker logs aelion-panel
             </code>{' '}
-            Bare metal: check the backend terminal output
+            Linux service:{' '}
+            <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-surface)] px-1 py-0.5 font-mono text-[var(--ae-text-primary)]">
+              sudo journalctl -u aelion-panel
+            </code>
           </p>
         </div>
       </div>

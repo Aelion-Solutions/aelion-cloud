@@ -27,7 +27,7 @@ func handleNodeServiceErr(w http.ResponseWriter, err *common.ServiceError) {
 		respond.NotFound(w, strings.Replace(err.Message, " not found", "", 1))
 	case "CONFLICT":
 		respond.Conflict(w, err.Message)
-	case "NO_UPDATES", "NODE_IN_USE", "INVALID_PORT_RANGE", "INVALID_KEY", "NOT_REGISTERED", "NOT_CONNECTED", "DRAIN_INCOMPLETE", "VALIDATION_ERROR":
+	case "NO_UPDATES", "NODE_IN_USE", "INVALID_NAME", "INVALID_HOSTNAME", "INVALID_PORT_RANGE", "INVALID_KEY", "NOT_REGISTERED", "NOT_CONNECTED", "DRAIN_INCOMPLETE", "VALIDATION_ERROR":
 		respond.Error(w, http.StatusBadRequest, err.Code, err.Message)
 	case "UPDATE_FAILED":
 		respond.Error(w, http.StatusBadGateway, err.Code, err.Message)

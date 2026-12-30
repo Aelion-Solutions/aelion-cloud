@@ -195,8 +195,8 @@ func Load() AppConfig {
 			Timeout:  90000,
 		},
 		Resources: ResourcesConfig{
-			CPUCores:               4,
-			Memory:                 8192,
+			CPUCores: 4,
+			// Memory stays 0 unless set, then the detected size is reported.
 			Disk:                   102400,
 			CPUWarningThreshold:    80,
 			MemoryWarningThreshold: 85,

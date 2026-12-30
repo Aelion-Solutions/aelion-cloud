@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest'
-import { buildSetupSubmissionPayload, inferSetupUrls } from '../src/utils/setup-utils.js'
+import { buildSetupSubmissionPayload, inferSetupUrls, isValidSetupEmail } from '../src/utils/setup-utils.js'
+
+describe('isValidSetupEmail', () => {
+  it.each(['admin@example.com', 'a.b+c@mail.example.co'])('accepts %s', (email) => {
+    expect(isValidSetupEmail(email)).toBe(true)
+  })
+  it.each(['', 'admin', 'admin@localhost', 'a b@example.com', '@example.com', 'a@b@example.com', '.a@example.com', 'a.@example.com', 'a@.com', 'a@example.', 'a@exa mple.com'])('rejects "%s"', (email) => {
+    expect(isValidSetupEmail(email)).toBe(false)
+  })
+})
 
 describe('inferSetupUrls', () => {
   it('returns the same origin for both advertised URLs', () => {

@@ -135,6 +135,9 @@ func ValidateHostname(hostname string) ValidationResult {
 		}
 		return validationOk()
 	}
+	if strings.Contains(hostname, "/") || strings.Count(hostname, ":") == 1 {
+		return validationError("Enter only the IP address or hostname, without http://, port or path")
+	}
 	if strings.Contains(hostname, ":") {
 		if len(doubleColonSubs.FindAllString(hostname, -1)) > 1 {
 			return validationError("Invalid IPv6 address")
