@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { BookOpen, ExternalLink } from 'lucide-react'
 
-export const SETUP_DOCS = {
+const SETUP_DOCS = {
   offline: '/docs/setup/backend-connection',
   connect: '/docs/setup/admin-account',
   account: '/docs/setup/admin-account',
@@ -9,7 +9,7 @@ export const SETUP_DOCS = {
   complete: '/docs/first-network',
 } as const
 
-export type SetupDocsStep = keyof typeof SETUP_DOCS
+type SetupDocsStep = keyof typeof SETUP_DOCS
 
 /** Link to the docs page that covers the current step. */
 export function SetupDocsLink({ step }: { step: SetupDocsStep }) {

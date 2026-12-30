@@ -15,7 +15,7 @@ import { setupTokenFromText } from './setup-token'
 import { StepHeading } from './step-heading'
 import { useSetupHealth } from './use-setup-health'
 
-type TokenStatus = 'idle' | 'checking' | 'valid' | 'invalid' | 'error'
+type TokenStatus = 'idle' | 'checking' | 'valid' | 'invalid' | 'error' | 'limited' | 'finished'
 
 interface ConnectStepProps {
   formData: Pick<SetupData, 'setupToken'>
@@ -28,6 +28,8 @@ const DEBOUNCE_MS = 350
 const TOKEN_ERRORS: Partial<Record<TokenStatus, string>> = {
   invalid: 'This token does not belong to this panel. Copy it again from the server.',
   error: 'The panel could not check the token. Try again in a moment.',
+  limited: 'Too many tries. Wait up to 15 minutes, then check again.',
+  finished: 'Setup is already finished. Reload this page to sign in.',
 }
 
 function CommandLine({ label, command }: { label: string; command: string }) {
@@ -63,9 +65,10 @@ export function ConnectStep({ formData, updateFormData, onReadyChange }: Connect
         )
         if (controller.signal.aborted) return
         setTokenStatus(response.data.success && response.data.data?.valid ? 'valid' : 'invalid')
-      } catch {
+      } catch (error: unknown) {
         if (controller.signal.aborted) return
-        setTokenStatus('error')
+        const code = (error as { response?: { status?: number } }).response?.status
+        setTokenStatus(code === 429 ? 'limited' : code === 403 ? 'finished' : 'error')
       }
     }, DEBOUNCE_MS)
 
@@ -197,7 +200,7 @@ export function ConnectStep({ formData, updateFormData, onReadyChange }: Connect
         </div>
       ) : null}
 
-      {tokenStatus === 'error' ? checkAgainButton : null}
+      {tokenStatus === 'error' || tokenStatus === 'limited' ? checkAgainButton : null}
     </div>
   )
 }

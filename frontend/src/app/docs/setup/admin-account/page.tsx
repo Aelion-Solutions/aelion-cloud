@@ -144,7 +144,7 @@ docker compose -f examples/docker/docker-compose.full.yml logs panel | grep -A 2
                 </h3>
               </div>
               <p className="text-[0.8125rem] leading-relaxed text-[var(--ae-text-secondary)]">
-                Type any password from 8 to 72 characters. Use the eye button to check what you typed.
+                Type any password from 8 to 72 characters. Letters like ä and emoji count more than once. Use the eye button to check what you typed.
               </p>
             </div>
           </div>

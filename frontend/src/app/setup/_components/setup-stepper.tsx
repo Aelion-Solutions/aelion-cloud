@@ -1,7 +1,7 @@
 import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-export const WIZARD_STEPS = [
+const WIZARD_STEPS = [
   { id: 'connect', title: 'Connect' },
   { id: 'account', title: 'Account' },
   { id: 'panel', title: 'Panel' },

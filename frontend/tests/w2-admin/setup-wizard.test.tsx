@@ -87,6 +87,36 @@ describe('SetupPage', () => {
     expect(await screen.findByRole('heading', { name: 'Connect to your panel' })).toBeInTheDocument()
   })
 
+  it('stays in the current step when an old status check answers late', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    mockPanel()
+    let failLate: (error: unknown) => void = () => undefined
+    apiMocks.get
+      .mockRejectedValueOnce({ code: 'ERR_NETWORK' })
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => (failLate = reject)))
+    renderWithProviders(<SetupPage />)
+    await screen.findByRole('heading', { name: 'Waiting for the panel' })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_200)
+    })
+    await screen.findByRole('heading', { name: 'Connect to your panel' })
+
+    await act(async () => failLate({ code: 'ERR_NETWORK' }))
+    expect(screen.getByRole('heading', { name: 'Connect to your panel' })).toBeInTheDocument()
+  })
+
+  it('leads to sign-in when the setup was finished without this page noticing', async () => {
+    mockPanel()
+    await openPanelStep()
+    apiMocks.post.mockRejectedValueOnce({ code: 'ERR_NETWORK' })
+    apiMocks.get.mockResolvedValueOnce({ data: { data: { setupRequired: false } } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish setup' }))
+    expect(await screen.findByText('Setup is already finished')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Go to sign-in' }))
+    expect(navigationMocks.push).toHaveBeenCalledWith('/login')
+  })
+
   it('accepts a pasted setup link and refuses a wrong token', async () => {
     mockPanel()
     renderWithProviders(<SetupPage />)
@@ -231,6 +261,7 @@ describe('SetupPage', () => {
         adminUsername: 'admin',
         adminEmail: 'root@example.com',
         adminPassword: 'StrongPass123!',
+        currentPassword: 'StrongPass123!',
         siteName: 'My network',
         siteDescription: expect.any(String),
         frontendUrl: 'https://panel.example.com',

@@ -69,6 +69,16 @@ function isPanelError(body: unknown): boolean {
   return typeof body === 'object' && body !== null && 'error' in body
 }
 
+/** The answer to a submit can get lost, or another tab can be faster. */
+async function isSetupFinished(): Promise<boolean> {
+  try {
+    const response = await api.get('/api/setup/status')
+    return response.data.data?.setupRequired === false
+  } catch {
+    return false
+  }
+}
+
 interface SetupResult {
   admin: {
     username: string
@@ -86,6 +96,7 @@ export default function SetupPage() {
   const [showErrors, setShowErrors] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [isFinished, setIsFinished] = useState(false)
   const [result, setResult] = useState<SetupResult | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
 
@@ -116,19 +127,26 @@ export default function SetupPage() {
     }
   }, [])
 
+  // Checks can overlap while the panel starts. A late answer must not leave a step again.
+  const hasStartedRef = useRef(false)
+
   const checkPanel = useCallback(async () => {
     try {
       const response = await api.get('/api/setup/status')
+      if (hasStartedRef.current) return
       if (response.data.data && !response.data.data.setupRequired) {
         router.push('/login')
         return
       }
       clearStaleClientStateForSetup()
+      hasStartedRef.current = true
       setCurrentStep('connect')
     } catch (error: unknown) {
+      if (hasStartedRef.current) return
       const { response } = error as { response?: { status: number; data?: unknown } }
       if (isPanelError(response?.data)) {
         // The panel runs; the first step shows which service is missing.
+        hasStartedRef.current = true
         setCurrentStep('connect')
         return
       }
@@ -195,10 +213,14 @@ export default function SetupPage() {
     try {
       const response = await api.post(
         '/api/setup/complete',
-        buildSetupSubmissionPayload(
-          { ...formData, frontendUrl: panelUrl, backendUrl: panelUrl },
-          true,
-        ),
+        {
+          ...buildSetupSubmissionPayload(
+            { ...formData, frontendUrl: panelUrl, backendUrl: panelUrl },
+            true,
+          ),
+          // Lets a retry go on when an earlier try created the account and then failed.
+          currentPassword: formData.adminPassword,
+        },
         { headers: { 'X-Setup-Token': formData.setupToken } },
       )
       if (!response.data.success || !response.data.data) {
@@ -210,6 +232,7 @@ export default function SetupPage() {
       setCurrentStep('complete')
     } catch (error: unknown) {
       setSubmitError(formatError(error, 'Setup failed'))
+      setIsFinished(await isSetupFinished())
     } finally {
       setIsSubmitting(false)
     }
@@ -301,7 +324,22 @@ export default function SetupPage() {
                   />
                 )}
 
-                {submitError ? (
+                {isFinished ? (
+                  <InlineNotice
+                    tone="active"
+                    title="Setup is already finished"
+                    description="The panel has an administrator account. If you created it here, sign in with the details you entered."
+                    action={
+                      <ActionButton
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => router.push('/login')}
+                      >
+                        Go to sign-in
+                      </ActionButton>
+                    }
+                  />
+                ) : submitError ? (
                   <InlineNotice
                     tone="fault"
                     title="Setup could not be finished"

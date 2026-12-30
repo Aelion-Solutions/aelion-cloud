@@ -163,6 +163,51 @@ describe('LoginPage', () => {
     expect(await screen.findByText('Save Your Recovery Key')).toBeInTheDocument()
   })
 
+  it('lets an account without an authenticator app set one up when two-factor is required', async () => {
+    document.elementFromPoint = vi.fn(() => null)
+    apiMocks.post
+      .mockResolvedValueOnce({
+        data: {
+          data: {
+            requiresTwoFactor: true,
+            requiresTwoFactorSetup: true,
+            twoFactorToken: '',
+            setupToken: 'enroll-tok',
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          data: {
+            secret: 'JBSWY3DPEHPK3PXP',
+            qrCodeUrl: 'data:image/png;base64,AAA',
+            backupCodes: ['CODE-1111'],
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: { data: { user: testAdmin, accessToken: 'tok', sessionId: 's', recoveryKey: 'KEY-1' } },
+      })
+
+    renderWithProviders(<LoginPage />)
+    fireEvent.change(await screen.findByLabelText(/Username or email/i), { target: { value: 'admin' } })
+    fireEvent.change(screen.getByLabelText(/^Password$/i), { target: { value: 'Pass123!' } })
+    fireEvent.click(screen.getByRole('button', { name: /Sign in/i }))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue Setup' }))
+    expect(await screen.findByText('Verify Your Authenticator')).toBeInTheDocument()
+    fireEvent.change(document.querySelector('input[autocomplete="one-time-code"]')!, {
+      target: { value: '123456' },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: /Saved My Codes/i }))
+
+    const bearer = { headers: { Authorization: 'Bearer enroll-tok' } }
+    expect(apiMocks.post).toHaveBeenCalledWith('/api/2fa/setup', undefined, bearer)
+    expect(apiMocks.post).toHaveBeenCalledWith('/api/2fa/verify', { code: '123456' }, bearer)
+    expect(await screen.findByText('Save Your Recovery Key')).toBeInTheDocument()
+    expect(useAuthStore.getState().accessToken).toBe('tok')
+  })
+
   it('opens 2FA verify dialog when requiresTwoFactor is returned', async () => {
     apiMocks.post
       .mockResolvedValueOnce({

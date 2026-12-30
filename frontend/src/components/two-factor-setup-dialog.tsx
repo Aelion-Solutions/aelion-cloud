@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
 import { copyText } from '@/lib/clipboard'
@@ -22,7 +22,10 @@ import { cn } from '@/lib/utils'
 interface TwoFactorSetupDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onSuccess?: () => void
+  /** Gets the answer of the verification, which is a full login when `setupToken` was used. */
+  onSuccess?: (verified: unknown) => void
+  /** Token from a login that was stopped because two-factor is required but not set up yet. */
+  setupToken?: string
 }
 
 interface SetupData {
@@ -56,6 +59,7 @@ export function TwoFactorSetupDialog({
   open,
   onOpenChange,
   onSuccess,
+  setupToken,
 }: TwoFactorSetupDialogProps) {
   const [step, setStep] = useState<'setup' | 'verify' | 'backup'>('setup')
   const [setupData, setSetupData] = useState<SetupData | null>(null)
@@ -65,6 +69,11 @@ export function TwoFactorSetupDialog({
   const [showSecret, setShowSecret] = useState(false)
   const [backupCodesCopied, setBackupCodesCopied] = useState(false)
   const lastAutoSubmittedCodeRef = useRef<string | null>(null)
+  const verifiedRef = useRef<unknown>(null)
+  const requestConfig = useMemo(
+    () => (setupToken ? { headers: { Authorization: `Bearer ${setupToken}` } } : undefined),
+    [setupToken],
+  )
 
   const setUser = useAuthStore((state) => state.setUser)
   const clearTwoFactorSetupRequirement = useAuthStore((state) => state.clearTwoFactorSetupRequirement)
@@ -75,7 +84,7 @@ export function TwoFactorSetupDialog({
     setError(null)
 
     try {
-      const response = await api.post('/api/2fa/setup')
+      const response = await api.post('/api/2fa/setup', undefined, requestConfig)
       setSetupData(response.data.data)
       setStep('verify')
     } catch (err: unknown) {
@@ -95,7 +104,12 @@ export function TwoFactorSetupDialog({
     setError(null)
 
     try {
-      await api.post('/api/2fa/verify', { code: verificationCode })
+      const response = await api.post(
+        '/api/2fa/verify',
+        { code: verificationCode },
+        requestConfig,
+      )
+      verifiedRef.current = response.data.data
 
       if (user) {
         setUser({ ...user, twoFactorEnabled: true, twoFactorVerifiedAt: new Date().toISOString() })
@@ -110,7 +124,7 @@ export function TwoFactorSetupDialog({
     } finally {
       setIsLoading(false)
     }
-  }, [verificationCode, user, setUser, clearTwoFactorSetupRequirement])
+  }, [verificationCode, user, setUser, clearTwoFactorSetupRequirement, requestConfig])
 
   useEffect(() => {
     if (step !== 'verify' || verificationCode.length !== 6 || isLoading) {
@@ -143,7 +157,7 @@ export function TwoFactorSetupDialog({
 
   const handleClose = () => {
     if (step === 'backup') {
-      onSuccess?.()
+      onSuccess?.(verifiedRef.current)
     }
     setStep('setup')
     setSetupData(null)

@@ -39,7 +39,7 @@ export function validateAccount(
   if (data.adminPassword.length < MIN_PASSWORD_LENGTH) {
     errors.adminPassword = `Use at least ${MIN_PASSWORD_LENGTH} characters`
   } else if (new TextEncoder().encode(data.adminPassword).length > MAX_PASSWORD_BYTES) {
-    errors.adminPassword = `Use at most ${MAX_PASSWORD_BYTES} characters`
+    errors.adminPassword = 'This password is too long. Letters like ä and emoji count more than once.'
   }
   return errors
 }

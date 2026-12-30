@@ -43,7 +43,7 @@ const preflightChecks = [
     service: 'Redis',
     envVar: 'REDIS_URL',
     required: true,
-    detail: 'Required for rate limiting, sessions, 2FA tokens, and HA locks. Verify REDIS_URL if marked Missing.',
+    detail: 'Required for rate limiting, sessions, 2FA tokens, and HA locks. Verify REDIS_URL if marked Not reachable.',
   },
   {
     service: 'Daemon nodes',
