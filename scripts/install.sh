@@ -120,6 +120,10 @@ check_not_downgrade() {
   if [[ -z "${installed_ver}" ]]; then
     return 0
   fi
+  # Published binaries can report 0.8.0-nightly.5-dev+<commit> for 0.8.0-nightly.5.
+  if [[ "${installed_ver}" == *-*-dev ]]; then
+    installed_ver="${installed_ver%-dev}"
+  fi
   if command -v python3 >/dev/null 2>&1; then
     if ! python3 - "${installed_ver}" "${target_tag}" <<'PY'
 import sys
