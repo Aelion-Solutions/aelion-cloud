@@ -8,8 +8,11 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"strconv"
 	"strings"
+	"sync"
 
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/compress"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/respond"
 )
 
@@ -40,6 +43,9 @@ const StrictTransportSecurityValue = "max-age=31536000; includeSubDomains"
 type Handler struct {
 	root       fs.FS
 	trustProxy bool
+
+	assetsMu sync.Mutex
+	assets   map[string]*asset
 }
 
 // SetTrustProxy configures whether X-Forwarded-Proto is trusted for HSTS.
@@ -226,16 +232,38 @@ func (h *Handler) serveNamed(w http.ResponseWriter, r *http.Request, name string
 		return false
 	}
 
-	var reader io.ReadSeeker
-	if rs, ok := f.(io.ReadSeeker); ok {
-		reader = rs
-	} else {
+	reader, ok := f.(io.ReadSeeker)
+	if !ok {
 		data, err := io.ReadAll(f)
 		if err != nil {
 			return false
 		}
 		reader = bytes.NewReader(data)
 	}
+	a, err := h.loadAsset(name, stat, reader)
+	if err != nil {
+		return false
+	}
+	header := w.Header()
+	if strings.HasPrefix(name, hashedAssetPrefix) {
+		header.Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		header.Set("Cache-Control", "no-cache")
+	}
+	etag := a.etag
+	if a.gzipped != nil {
+		header.Add("Vary", "Accept-Encoding")
+		if r.Header.Get("Range") == "" && compress.AcceptsGzip(r) {
+			reader, etag = bytes.NewReader(a.gzipped), a.gzipETag
+			header.Set("Content-Type", a.contentType)
+			header.Set("Content-Encoding", "gzip")
+			header.Set("Content-Length", strconv.Itoa(len(a.gzipped)))
+		}
+	}
+	header.Set("ETag", etag)
+	// Only meant for writes; a 412 would announce a length without a body.
+	r.Header.Del("If-Match")
+	r.Header.Del("If-Unmodified-Since")
 	http.ServeContent(w, r, path.Base(name), stat.ModTime(), reader)
 	return true
 }

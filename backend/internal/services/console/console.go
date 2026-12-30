@@ -9,9 +9,11 @@ package console
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/generated/mappers"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
@@ -50,6 +52,50 @@ func (s *Service) AddMessage(ctx context.Context, serverID string, lineType type
 		Type:     mappers.ConsoleLineTypeToDb(lineType),
 		Content:  content,
 	})
+}
+
+// Line is one console line to store.
+type Line struct {
+	ServerID string
+	Type     types.ConsoleLineType
+	Content  string
+}
+
+// AddMessages stores lines in order with one statement. A single bad line fails
+// the statement as a whole, so then every line is tried on its own and only the
+// bad ones are lost.
+func (s *Service) AddMessages(ctx context.Context, lines []Line) error {
+	switch len(lines) {
+	case 0:
+		return nil
+	case 1:
+		return s.AddMessage(ctx, lines[0].ServerID, lines[0].Type, lines[0].Content)
+	}
+	params := db.InsertConsoleLogsParams{
+		ServerIds: make([]string, len(lines)),
+		Types:     make([]string, len(lines)),
+		Contents:  make([]string, len(lines)),
+	}
+	for i, line := range lines {
+		params.ServerIds[i] = line.ServerID
+		params.Types[i] = string(mappers.ConsoleLineTypeToDb(line.Type))
+		params.Contents[i] = line.Content
+	}
+	err := s.q.InsertConsoleLogs(ctx, params)
+	if err == nil {
+		return nil
+	}
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return err // no answer from the database: the lines may be stored already
+	}
+	var errs []error
+	for _, line := range lines {
+		if err := s.AddMessage(ctx, line.ServerID, line.Type, line.Content); err != nil {
+			errs = append(errs, fmt.Errorf("server %s: %w", line.ServerID, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // HistoryOptions mirrors getConsoleHistory's options bag.

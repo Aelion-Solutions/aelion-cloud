@@ -10,6 +10,35 @@ import (
 	"time"
 )
 
+const countGroupsByTemplate = `-- name: CountGroupsByTemplate :many
+SELECT template_id, count(*)::bigint AS count FROM server_groups GROUP BY template_id
+`
+
+type CountGroupsByTemplateRow struct {
+	TemplateID string
+	Count      int64
+}
+
+func (q *Queries) CountGroupsByTemplate(ctx context.Context) ([]CountGroupsByTemplateRow, error) {
+	rows, err := q.db.Query(ctx, countGroupsByTemplate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountGroupsByTemplateRow
+	for rows.Next() {
+		var i CountGroupsByTemplateRow
+		if err := rows.Scan(&i.TemplateID, &i.Count); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countGroupsUsingTemplate = `-- name: CountGroupsUsingTemplate :one
 SELECT count(*)::bigint FROM server_groups WHERE template_id = $1
 `
@@ -19,6 +48,37 @@ func (q *Queries) CountGroupsUsingTemplate(ctx context.Context, templateID strin
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const countServersByTemplate = `-- name: CountServersByTemplate :many
+SELECT template_id, count(*)::bigint AS count FROM servers
+WHERE template_id IS NOT NULL AND management_type = 'GROUP'
+GROUP BY template_id
+`
+
+type CountServersByTemplateRow struct {
+	TemplateID *string
+	Count      int64
+}
+
+func (q *Queries) CountServersByTemplate(ctx context.Context) ([]CountServersByTemplateRow, error) {
+	rows, err := q.db.Query(ctx, countServersByTemplate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountServersByTemplateRow
+	for rows.Next() {
+		var i CountServersByTemplateRow
+		if err := rows.Scan(&i.TemplateID, &i.Count); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const countServersUsingTemplate = `-- name: CountServersUsingTemplate :one
@@ -267,6 +327,60 @@ func (q *Queries) ListAllTemplateIDs(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listAllTemplateNodeSyncRows = `-- name: ListAllTemplateNodeSyncRows :many
+SELECT
+  tns.id, tns.template_id, tns.node_id, tns.status, tns.synced_at,
+  tns.checksum, tns.error_message, tns.created_at, tns.updated_at,
+  n.name AS node_name
+FROM template_node_sync tns
+JOIN nodes n ON n.id = tns.node_id
+ORDER BY n.name ASC
+`
+
+type ListAllTemplateNodeSyncRowsRow struct {
+	ID           string
+	TemplateID   string
+	NodeID       string
+	Status       TemplateSyncState
+	SyncedAt     *time.Time
+	Checksum     *string
+	ErrorMessage *string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	NodeName     string
+}
+
+func (q *Queries) ListAllTemplateNodeSyncRows(ctx context.Context) ([]ListAllTemplateNodeSyncRowsRow, error) {
+	rows, err := q.db.Query(ctx, listAllTemplateNodeSyncRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllTemplateNodeSyncRowsRow
+	for rows.Next() {
+		var i ListAllTemplateNodeSyncRowsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TemplateID,
+			&i.NodeID,
+			&i.Status,
+			&i.SyncedAt,
+			&i.Checksum,
+			&i.ErrorMessage,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.NodeName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNodesBasic = `-- name: ListNodesBasic :many
 SELECT id, name, status FROM nodes ORDER BY name ASC
 `
@@ -403,6 +517,7 @@ SELECT
 FROM template_node_sync tns
 JOIN nodes n ON n.id = tns.node_id
 WHERE tns.template_id = $1
+ORDER BY n.name ASC
 `
 
 type ListTemplateNodeSyncRowsRow struct {

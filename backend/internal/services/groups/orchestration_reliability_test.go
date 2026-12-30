@@ -39,6 +39,7 @@ type orchStubDB struct {
 	getServerByIDCount     int
 	listNodesBasicCount    int
 	listSyncRowsCount      int
+	listMembersCount       int
 	listScalerGroupsCount  int
 	onListScalerGroupsHook func(pass int)
 }
@@ -121,6 +122,29 @@ func (d *orchStubDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows
 		items := make([]any, len(d.nodesBasic))
 		for i, n := range d.nodesBasic {
 			items[i] = n
+		}
+		d.mu.Unlock()
+		return &grpRows{items: items}, nil
+	case strings.Contains(sql, "ListServerSummariesOfGroups"):
+		d.listMembersCount++
+		var items []any
+		for _, gid := range args[0].([]string) {
+			for _, s := range d.scalerSrvsByGroup[gid] {
+				items = append(items, db.ListServerSummariesOfGroupsRow{
+					GroupID: &gid, NodeID: s.NodeID, ID: s.ID, Status: s.Status, ManagementType: s.ManagementType,
+				})
+			}
+		}
+		d.mu.Unlock()
+		return &grpRows{items: items}, nil
+	case strings.Contains(sql, "ListAllTemplateNodeSyncRows"):
+		d.listSyncRowsCount++
+		var items []any
+		for tplID, rows := range d.syncRowsByTpl {
+			for _, r := range rows {
+				r.TemplateID = tplID
+				items = append(items, db.ListAllTemplateNodeSyncRowsRow(r))
+			}
 		}
 		d.mu.Unlock()
 		return &grpRows{items: items}, nil
@@ -540,6 +564,12 @@ func TestFindAllEliminatesNPlusFourQueryStorm(t *testing.T) {
 			t.Fatalf("expected group %s templateSync ready, got %+v", g.ID, g.TemplateSync)
 		}
 	}
+	if len(list[0].TemplateSync.Nodes) != 2 || len(list[1].TemplateSync.Nodes) != 1 || list[1].TemplateSync.Nodes[0].NodeID != "n1" {
+		t.Fatalf("groups got the members of another group: %+v / %+v", list[0].TemplateSync, list[1].TemplateSync)
+	}
+	if stub.listMembersCount != 1 {
+		t.Fatalf("expected 1 query for the members of all groups, got %d", stub.listMembersCount)
+	}
 	if stub.getServerByIDCount != 0 {
 		t.Fatalf("expected 0 GetServerByID N+1 queries, got %d", stub.getServerByIDCount)
 	}
@@ -547,6 +577,6 @@ func TestFindAllEliminatesNPlusFourQueryStorm(t *testing.T) {
 		t.Fatalf("expected 1 cached ListNodesBasic query across 3 groups, got %d", stub.listNodesBasicCount)
 	}
 	if stub.listSyncRowsCount != 1 {
-		t.Fatalf("expected 1 cached ListTemplateNodeSyncRows query for shared template, got %d", stub.listSyncRowsCount)
+		t.Fatalf("expected 1 query for the sync state of all templates, got %d", stub.listSyncRowsCount)
 	}
 }

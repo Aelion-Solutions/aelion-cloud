@@ -3,6 +3,14 @@
 -- name: InsertConsoleLog :exec
 INSERT INTO console_logs (server_id, type, content) VALUES ($1, $2, $3);
 
+-- name: InsertConsoleLogs :exec
+-- One statement for a whole batch; ids follow the order of the arrays.
+INSERT INTO console_logs (server_id, type, content)
+SELECT
+  unnest(sqlc.arg('server_ids')::text[]),
+  unnest(sqlc.arg('types')::text[])::console_line_type,
+  unnest(sqlc.arg('contents')::text[]);
+
 -- name: ListConsoleHistory :many
 SELECT * FROM console_logs
 WHERE server_id = sqlc.arg('server_id')

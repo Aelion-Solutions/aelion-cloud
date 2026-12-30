@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/cors"
 
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/config"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/httpapi/compress"
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/ui"
 )
@@ -88,6 +89,7 @@ func NewRouter(d *Deps) http.Handler {
 	}
 
 	r.Route("/api", func(api chi.Router) {
+		api.Use(compress.JSON(skipCompression))
 		api.Use(errorRequestIDMiddleware)
 		api.Use(apiBodyLimitMiddleware)
 		api.Use(apiTimeoutMiddleware)
@@ -110,6 +112,15 @@ func NewRouter(d *Deps) http.Handler {
 		d.UI.ServeHTTP(w, req)
 	})
 	return r
+}
+
+// skipCompression leaves out answers that carry login tokens next to request
+// data (their compressed size could give a token away) and the template files
+// daemons download.
+func skipCompression(r *http.Request) bool {
+	p := r.URL.Path
+	return strings.HasPrefix(p, "/api/auth/") || strings.HasPrefix(p, "/api/setup/") ||
+		strings.HasPrefix(p, "/api/daemon/")
 }
 
 func isAPIPath(p string) bool {

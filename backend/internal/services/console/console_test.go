@@ -58,9 +58,14 @@ type conStubDB struct {
 	queryErr  error
 	execErr   error
 	lastLimit int32
+
+	exec func(sql string, args []any) error
 }
 
-func (d *conStubDB) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+func (d *conStubDB) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if d.exec != nil {
+		return pgconn.CommandTag{}, d.exec(sql, args)
+	}
 	return pgconn.CommandTag{}, d.execErr
 }
 
@@ -155,5 +160,68 @@ func TestConsoleService(t *testing.T) {
 	var nilSvc *Service
 	if n, err := nilSvc.PruneOldMessages(ctx, 0); err != nil || n != 0 {
 		t.Fatalf("nil PruneOldMessages: n=%d err=%v", n, err)
+	}
+}
+
+func TestAddMessagesStoresABatchWithOneStatement(t *testing.T) {
+	var batches, singles int
+	var stored []string
+	svc := New(db.New(&conStubDB{exec: func(sql string, args []any) error {
+		if strings.Contains(sql, "name: InsertConsoleLogs ") {
+			batches++
+			stored = args[2].([]string)
+			return nil
+		}
+		singles++
+		return nil
+	}}))
+	lines := []Line{
+		{ServerID: "srv-1", Type: types.ConsoleLineType_CONSOLE_LINE_STDOUT, Content: "a"},
+		{ServerID: "srv-1", Type: types.ConsoleLineType_CONSOLE_LINE_STDERR, Content: "b"},
+		{ServerID: "srv-2", Type: types.ConsoleLineType_CONSOLE_LINE_STDOUT, Content: "c"},
+	}
+	if err := svc.AddMessages(context.Background(), lines); err != nil {
+		t.Fatal(err)
+	}
+	if batches != 1 || singles != 0 || !reflect.DeepEqual(stored, []string{"a", "b", "c"}) {
+		t.Fatalf("batches=%d singles=%d stored=%v", batches, singles, stored)
+	}
+}
+
+func TestAddMessagesKeepsGoodLinesWhenOneIsRejected(t *testing.T) {
+	rejected := &pgconn.PgError{Code: "22021", Message: "invalid byte sequence"}
+	var stored []string
+	svc := New(db.New(&conStubDB{exec: func(sql string, args []any) error {
+		if strings.Contains(sql, "name: InsertConsoleLogs ") {
+			return rejected
+		}
+		content := args[2].(string)
+		if content == "bad" {
+			return rejected
+		}
+		stored = append(stored, content)
+		return nil
+	}}))
+	err := svc.AddMessages(context.Background(), []Line{{ServerID: "s", Content: "a"}, {ServerID: "s", Content: "bad"}, {ServerID: "s", Content: "b"}})
+	if !errors.Is(err, rejected) {
+		t.Fatalf("the rejected line must be reported, got %v", err)
+	}
+	if !reflect.DeepEqual(stored, []string{"a", "b"}) {
+		t.Fatalf("stored %v, want the two good lines", stored)
+	}
+}
+
+func TestAddMessagesDoesNotRepeatABatchOfUnknownOutcome(t *testing.T) {
+	lost := errors.New("connection lost")
+	calls := 0
+	svc := New(db.New(&conStubDB{exec: func(string, []any) error {
+		calls++
+		return lost
+	}}))
+	if err := svc.AddMessages(context.Background(), []Line{{ServerID: "s"}, {ServerID: "s"}}); !errors.Is(err, lost) {
+		t.Fatalf("got %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("%d statements after a lost connection, want 1", calls)
 	}
 }

@@ -48,6 +48,42 @@ func (s *Service) loadGroupSummariesAndNodes(ctx context.Context, groupID string
 	return summaries, nodeIDs, nil
 }
 
+type groupMembers struct {
+	summaries []db.ListGroupServerSummariesRow
+	nodeIDs   []string
+}
+
+// loadMembersOfGroups is loadGroupSummariesAndNodes for many groups in one query.
+func (s *Service) loadMembersOfGroups(ctx context.Context, groupIDs []string) (map[string]groupMembers, error) {
+	out := make(map[string]groupMembers, len(groupIDs))
+	if len(groupIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.q.ListServerSummariesOfGroups(ctx, groupIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if r.GroupID == nil {
+			continue
+		}
+		m := out[*r.GroupID]
+		m.summaries = append(m.summaries, db.ListGroupServerSummariesRow{
+			ID:               r.ID,
+			TemplateID:       r.TemplateID,
+			TemplateRevision: r.TemplateRevision,
+			Status:           r.Status,
+			CurrentPlayers:   r.CurrentPlayers,
+			ManagementType:   r.ManagementType,
+		})
+		if r.NodeID != "" && !slices.Contains(m.nodeIDs, r.NodeID) {
+			m.nodeIDs = append(m.nodeIDs, r.NodeID)
+		}
+		out[*r.GroupID] = m
+	}
+	return out, nil
+}
+
 func (s *Service) loadGroupData(ctx context.Context, id string) (Data, error) {
 	row, err := s.q.GetServerGroupByID(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -108,12 +144,23 @@ func (s *Service) FindAll(ctx context.Context, userID string) ([]Data, *common.S
 	if err != nil {
 		return nil, common.Err("Failed to fetch groups", "FETCH_ERROR")
 	}
+	groupIDs := make([]string, 0, len(rows))
+	for _, row := range rows {
+		groupIDs = append(groupIDs, row.ID)
+	}
+	members, err := s.loadMembersOfGroups(ctx, groupIDs)
+	if err != nil {
+		return nil, common.Err("Failed to fetch groups", "FETCH_ERROR")
+	}
 	cache := newTemplateSyncCache()
+	if len(rows) > 1 {
+		cache.preloadSync(ctx, s.q, rows)
+	}
 	out := make([]Data, 0, len(rows))
 	for _, row := range rows {
-		summaries, memberNodeIDs, err := s.loadGroupSummariesAndNodes(ctx, row.ID)
-		if err != nil {
-			return nil, common.Err("Failed to fetch groups", "FETCH_ERROR")
+		summaries, memberNodeIDs := members[row.ID].summaries, members[row.ID].nodeIDs
+		if memberNodeIDs == nil {
+			memberNodeIDs = []string{} // loaded and empty, so it is not looked up again
 		}
 		data := mapListGroupRow(row, summaries)
 		if sync, err := s.computeGroupTemplateSyncWithCache(ctx, row.ID, row.TemplateID, row.TemplateChecksum, memberNodeIDs, cache); err == nil {
