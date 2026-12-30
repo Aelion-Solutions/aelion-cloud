@@ -106,6 +106,14 @@ installed_version() {
   printf '%s' "${version}"
 }
 
+version_is_older() {
+  # "~" sorts before the end of the string, so a prerelease is older than its release.
+  local left right
+  left="$(printf '%s' "${1#v}" | sed 's/-/~/')"
+  right="$(printf '%s' "${2#v}" | sed 's/-/~/')"
+  [[ "${left}" != "${right}" && "$(printf '%s\n%s\n' "${left}" "${right}" | sort -V | head -n 1)" == "${left}" ]]
+}
+
 check_not_downgrade() {
   local target_bin="$1"
   local target_tag="$2"
@@ -119,10 +127,6 @@ check_not_downgrade() {
   installed_ver="$(installed_version "${target_bin}")"
   if [[ -z "${installed_ver}" ]]; then
     return 0
-  fi
-  # Published binaries can report 0.8.0-nightly.5-dev+<commit> for 0.8.0-nightly.5.
-  if [[ "${installed_ver}" == *-*-dev ]]; then
-    installed_ver="${installed_ver%-dev}"
   fi
   if command -v python3 >/dev/null 2>&1; then
     if ! python3 - "${installed_ver}" "${target_tag}" <<'PY'
@@ -177,11 +181,7 @@ JS
       die "Refusing downgrade of ${target_bin} from ${installed_ver} to ${target_tag} (pass --allow-downgrade to override)"
     fi
   else
-    # "~" sorts before the end of the string, so a prerelease is older than its release.
-    local cur="${installed_ver#v}" tgt="${target_tag#v}"
-    cur="$(printf '%s' "${cur}" | sed 's/-/~/')"
-    tgt="$(printf '%s' "${tgt}" | sed 's/-/~/')"
-    if [[ "${cur}" != "${tgt}" && "$(printf '%s\n%s\n' "${cur}" "${tgt}" | sort -V | head -n 1)" == "${tgt}" ]]; then
+    if version_is_older "${target_tag}" "${installed_ver}"; then
       die "Refusing downgrade of ${target_bin} from ${installed_ver} to ${target_tag} (pass --allow-downgrade to override)"
     fi
   fi
@@ -1877,7 +1877,7 @@ setup_postgres() {
     tables="$(as_postgres psql -d aelion -Atqc "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')")"
   fi
   if [[ "${tables}" -gt 0 ]]; then
-    die "The database 'aelion' already holds data, but its password is not in /etc/aelion/panel.env. Restore that file, or pass --database-url"
+    die "The database 'aelion' already holds data, but its password is not in /etc/aelion/panel.env. Restore that file (earlier versions are next to it as panel.env.before-install-*), or pass --database-url"
   fi
   # A run that stopped halfway leaves a marked user, which can be reused. Any
   # other user may belong to a program that needs its password.
@@ -2214,6 +2214,12 @@ wait_for_trusted_certificate() {
 print_panel_result() {
   local url="${PANEL_URL}" token="" trusted=1
   if [[ -f "${SETUP_TOKEN_FILE}" ]]; then token="$(tr -d '[:space:]' <"${SETUP_TOKEN_FILE}")"; fi
+  if [[ "$(read_panel_env_var HOST)" == 127.* ]]; then
+    PANEL_ADDRESS="127.0.0.1"
+    if [[ "${REACH}" == "public" ]]; then
+      warn "HOST=127.0.0.1 in /etc/aelion/panel.env keeps the panel unreachable from outside. Remove that line and run: systemctl restart aelion-panel"
+    fi
+  fi
   case "${REACH}" in
     public)
       url="${url:-$(panel_origin)}"
@@ -2270,6 +2276,7 @@ ensure_java() {
   current="$(java_major)"
   if [[ "${current:-0}" -ge 21 ]]; then
     log "Using the installed Java ${current}"
+    if [[ "${current}" -lt 25 ]]; then warn "The newest Minecraft versions and Velocity need Java 25"; fi
     return
   fi
   if [[ "${PKG}" == "apt" ]]; then apt_update; fi
@@ -2287,8 +2294,8 @@ ensure_java() {
   current="$(java_major)"
   if [[ -z "${current}" ]]; then
     warn "Java could not be installed. Minecraft servers will not start without it: https://adoptium.net/installation/"
-  elif [[ "${current}" -lt 21 ]]; then
-    warn "This system only offers Java ${current}. Current Minecraft versions need a newer one: https://adoptium.net/installation/"
+  elif [[ "${current}" -lt 25 ]]; then
+    warn "This system only offers Java ${current}. The newest Minecraft versions and Velocity need Java 25: https://adoptium.net/installation/"
   fi
 }
 
@@ -2322,7 +2329,7 @@ setup_node() {
     elif systemctl is-active --quiet aelion-daemon; then
       die "This machine is already registered as a node. Add --force to register it again. To only update it, use: --component daemon --upgrade"
     else
-      log "This machine is already registered as a node, starting it. To register it again, add --force"
+      log "This machine is already registered as a node, starting it with that registration. To connect it to ${NODE_PANEL_URL} with the new token instead, add --force"
       ensure_java
       install_daemon "$@"
       start_node
@@ -2398,14 +2405,18 @@ main() {
     installed="$(installed_version "${INSTALL_DIR}/aelion-${COMPONENT}")"
     case "${installed}" in
       *-nightly.*) channels=(nightly) ;;
-      *-rc.*) channels=(rc stable) ;;
+      *-rc.*) channels=(stable rc) ;;
     esac
     for CHANNEL in "${channels[@]}"; do
       tag="$(resolve_release_tag "${release_json}" || true)"
+      # A release candidate moves on to the stable release once that is newer.
+      if [[ "${installed}" == *-rc.* && "${CHANNEL}" == "stable" ]] && version_is_older "${tag}" "${installed}"; then
+        tag=""
+      fi
       [[ -z "${tag}" ]] || break
     done
     if [[ "${#channels[@]}" -lt 3 ]]; then
-      log "Staying on the ${CHANNEL} channel of the installed version ${installed}"
+      log "Installed version: ${installed}, using the ${CHANNEL} channel"
     elif [[ "${CHANNEL}" != "stable" ]]; then
       log "There is no stable release yet, using the ${CHANNEL} channel"
     fi
