@@ -526,7 +526,11 @@ detect_default_health_url() {
       host="${host%%/*}"
       host="${host%%:*}"
       # An IPv6 address needs no name lookup.
-      if [[ "${host}" == "["* ]]; then host=""; fi
+      if [[ "${host}" == "["* ]]; then
+        host=""
+        HEALTH_CA_CERT=""
+        HEALTH_INSECURE=1
+      fi
     fi
     if [[ -n "${host}" ]]; then
       HEALTH_RESOLVE="${host}:${https_port}:${bind}"
@@ -1069,7 +1073,8 @@ REDIS_URL=redis://:CHANGE_ME@127.0.0.1:6379
 # Without HTTPS, only in a private network or VPN:
 # DAEMON_RPC_ALLOW_CLEARTEXT=true
 
-# PUBLIC_URL=https://panel.example.com
+# Address of the panel, used for links.
+# AELION_PUBLIC_URL=https://panel.example.com
 
 # Generated for this installation. Keep a copy: without
 # TWO_FACTOR_ENCRYPTION_KEY, two-factor logins stop working.
@@ -1332,7 +1337,7 @@ print_next_steps() {
   if [[ "${COMPONENT}" == "panel" || "${COMPONENT}" == "all" ]]; then
     printf '  • Register & configure the panel systemd service:\n'
     printf '      sudo %s/aelion-panel install\n' "${INSTALL_DIR}"
-    printf '      sudo $EDITOR /etc/aelion/panel.env   # set DATABASE_URL, REDIS_URL, PORT, PUBLIC_URL / TLS\n'
+    printf '      sudo $EDITOR /etc/aelion/panel.env   # set DATABASE_URL, REDIS_URL, PORT, AELION_PUBLIC_URL / TLS\n'
     printf '      sudo systemctl enable --now aelion-panel\n'
     printf '  • Retrieve the one-time initial setup token from the panel logs:\n'
     printf '      sudo journalctl -u aelion-panel -n 50 --no-pager\n'
