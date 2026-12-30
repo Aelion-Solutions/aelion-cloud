@@ -5,7 +5,7 @@ describe('isValidSetupEmail', () => {
   it.each(['admin@example.com', 'a.b+c@mail.example.co'])('accepts %s', (email) => {
     expect(isValidSetupEmail(email)).toBe(true)
   })
-  it.each(['', 'admin', 'admin@localhost', 'a b@example.com', '@example.com'])('rejects "%s"', (email) => {
+  it.each(['', 'admin', 'admin@localhost', 'a b@example.com', '@example.com', 'a@b@example.com', '.a@example.com', 'a.@example.com', 'a@.com', 'a@example.', 'a@exa mple.com'])('rejects "%s"', (email) => {
     expect(isValidSetupEmail(email)).toBe(false)
   })
 })
