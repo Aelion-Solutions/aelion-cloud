@@ -130,6 +130,7 @@ describe('SetupPage', () => {
     type('Setup token', 'https://panel.example.com/setup#token=good-token')
     expect(await screen.findByText('Token accepted')).toBeInTheDocument()
     expect(screen.getByLabelText('Setup token')).toHaveValue('good-token')
+    await waitFor(() => expect(continueButton()).toBeEnabled())
     fireEvent.click(continueButton())
     expect(await screen.findByRole('heading', { name: 'Create your account' })).toBeInTheDocument()
   })
