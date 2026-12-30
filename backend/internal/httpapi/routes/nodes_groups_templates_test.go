@@ -96,6 +96,11 @@ func TestNodesRoutes(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/nodes", adminTok, map[string]any{
 			"name": "EU-1", "hostname": "h", "resources": map[string]any{"memory": 4096, "disk": 10000}, "tags": "bad",
 		}).Code)
+		badHost := doReq(r, http.MethodPost, "/api/nodes", adminTok, map[string]any{
+			"name": "EU-1", "hostname": "http://203.0.113.10", "resources": map[string]any{"memory": 4096, "disk": 10000},
+		})
+		assert.Equal(t, http.StatusBadRequest, badHost.Code)
+		assert.Contains(t, badHost.Body.String(), "without http://")
 
 		env.db.onRow("FindNodeIDByName", nil, pgx.ErrNoRows)
 		env.db.onRow("CreateNode", nodeRow, nil)
