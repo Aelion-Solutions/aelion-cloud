@@ -57,8 +57,16 @@ type Server struct {
 	TrustProxy     bool
 	TrustedProxies []string
 	TLS            *TLS
+	AutoHTTPS      *AutoHTTPS
 	ServeUI        bool
 	UIDir          string
+}
+
+// AutoHTTPS makes the panel serve HTTPS with certificates it obtains itself.
+type AutoHTTPS struct {
+	Hosts []string // domains or public IPs that get a Let's Encrypt certificate
+	Email string
+	CA    string // ACME directory URL; empty means Let's Encrypt
 }
 
 // ListenAddr formats the TCP bind address for the given port, honoring Host
@@ -197,6 +205,7 @@ func Load() (*Config, error) {
 			TrustProxy:     envBool("TRUST_PROXY", false),
 			TrustedProxies: envCSV("TRUSTED_PROXIES"),
 			TLS:            panelTLS,
+			AutoHTTPS:      loadAutoHTTPS(),
 			ServeUI:        envBool("SERVE_UI", true),
 			UIDir:          envStr("UI_DIR", ""),
 		},
@@ -335,8 +344,16 @@ func (c *Config) validate() error {
 		if c.JWT.Secret != "" && c.JWT.Secret == c.JWT.RefreshSecret {
 			errs = append(errs, "JWT_SECRET and JWT_REFRESH_SECRET must be distinct in production")
 		}
-		if c.Server.TLS == nil && !c.Daemon.AllowCleartext && !c.Server.TrustProxy {
-			errs = append(errs, "panel cleartext (h2c) in production requires TLS_CERT/TLS_KEY, TRUST_PROXY=true behind a TLS reverse proxy, or DAEMON_RPC_ALLOW_CLEARTEXT=true only on isolated internal networks")
+		if c.Server.TLS == nil && c.Server.AutoHTTPS == nil && !c.Daemon.AllowCleartext && !c.Server.TrustProxy {
+			errs = append(errs, "panel cleartext (h2c) in production requires AUTO_HTTPS=true, TLS_CERT/TLS_KEY, TRUST_PROXY=true behind a TLS reverse proxy, or DAEMON_RPC_ALLOW_CLEARTEXT=true only on isolated internal networks")
+		}
+	}
+	if c.Server.AutoHTTPS != nil {
+		if c.Server.TLS != nil {
+			errs = append(errs, "AUTO_HTTPS cannot be combined with TLS_CERT/TLS_KEY")
+		}
+		if c.Server.HTTPSPort <= 0 || c.Server.HTTPSPort == c.Server.Port {
+			errs = append(errs, "AUTO_HTTPS needs an HTTPS_PORT that differs from PORT")
 		}
 	}
 	if c.CORS.Credentials {
@@ -500,6 +517,17 @@ func loadPanelTLS() *TLS {
 	}
 	ca := firstNonEmpty(os.Getenv("TLS_CA"), os.Getenv("DAEMON_RPC_TLS_CA"))
 	return &TLS{CertPath: cert, KeyPath: key, CAPath: ca}
+}
+
+func loadAutoHTTPS() *AutoHTTPS {
+	if !envBool("AUTO_HTTPS", false) {
+		return nil
+	}
+	return &AutoHTTPS{
+		Hosts: envCSV("AUTO_HTTPS_HOSTS"),
+		Email: envStr("ACME_EMAIL", ""),
+		CA:    envStr("ACME_CA", ""),
+	}
 }
 
 func daemonTLS() *TLS {

@@ -54,7 +54,9 @@ func normalizeHostName(host string) string {
 	return strings.ToLower(strings.Split(host, ":")[0])
 }
 
-func isTrustedInsecureHost(host string) bool {
+// IsTrustedInsecureHost reports whether signing in over plain HTTP is allowed
+// for host: localhost and private addresses only.
+func IsTrustedInsecureHost(host string) bool {
 	h := normalizeHostName(host)
 	if h == "" {
 		return false
@@ -78,7 +80,7 @@ func (c Cookies) IsSecureRequest(r *http.Request) bool {
 }
 
 func (c Cookies) canUseAuthCookies(r *http.Request) bool {
-	return c.Env == config.EnvTest || c.IsSecureRequest(r) || isTrustedInsecureHost(requestHost(r))
+	return c.Env == config.EnvTest || c.IsSecureRequest(r) || IsTrustedInsecureHost(requestHost(r))
 }
 
 // RequireSecureCookieRequest ports requireSecureCookieRequest middleware.

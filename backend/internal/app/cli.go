@@ -119,6 +119,11 @@ func Main(binaryName string) {
 			fatal("reset-password: %v", err)
 		}
 		return
+	case "check-services":
+		if err := runCheckServices(os.Stdout); err != nil {
+			fatal("%v", err)
+		}
+		return
 	case "upgrade":
 		if err := updater.RunCLI(binaryName, args[1:], project.ResolvedVersion(), os.Stdout, os.Stderr); err != nil {
 			fatal("upgrade: %v", err)
@@ -170,6 +175,7 @@ func printPanelHelpTo(out io.Writer, name string) {
     %s uninstall       Remove the OS service
     %s reset-password <user>
                        Set a new random password when a login is lost
+    %s check-services  Test DATABASE_URL and REDIS_URL from the environment
     %s upgrade         Upgrade panel binary from a signed GitHub release
     %s --version       Print panel version and exit
 
@@ -190,7 +196,7 @@ func printPanelHelpTo(out io.Writer, name string) {
   on PORT (dev default 8080, production 80). When TLS_CERT/TLS_KEY are set,
   HTTPS_PORT (443) terminates TLS and PORT redirects to HTTPS.
 
-`, name, name, name, name, name, name, name)
+`, name, name, name, name, name, name, name, name)
 }
 
 func fatal(format string, args ...any) {

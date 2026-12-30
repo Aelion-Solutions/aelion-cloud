@@ -526,7 +526,10 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
                   className="mt-0.5 shrink-0 text-[var(--ae-text-muted)]"
                   aria-hidden="true"
                 />
-                <span>Run the following on the node machine to complete registration.</span>
+                <span>
+                  Run this on the machine that should become the node. It installs everything that is
+                  missing and connects to this panel.
+                </span>
               </div>
 
               <RegistrationTokenPicker token={registrationToken} />
