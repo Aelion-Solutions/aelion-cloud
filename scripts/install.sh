@@ -1468,13 +1468,13 @@ check_proxy_addresses() {
   for entry in "${entries[@]}"; do
     address="${entry%%/*}"
     prefix="${entry#"${address}"}"
-    if is_ipv4 "${address}" && [[ "${prefix}" =~ ^(/([0-9]|[12][0-9]|3[0-2]))?$ ]]; then
+    if is_ipv4 "${address}" && [[ "${prefix}" =~ ^(/([1-9]|[12][0-9]|3[0-2]))?$ ]]; then
       IFS=. read -ra parts <<<"${address}"
       for part in "${parts[@]}"; do
         if [[ ! "${part}" =~ ^(0|[1-9][0-9]*)$ ]] || ((part > 255)); then address=""; fi
       done
       if [[ -n "${address}" ]]; then continue; fi
-    elif is_ipv6 "${address}" && [[ "${prefix}" =~ ^(/([0-9]|[1-9][0-9]|1[01][0-9]|12[0-8]))?$ ]]; then
+    elif is_ipv6 "${address}" && [[ "${prefix}" =~ ^(/([1-9]|[1-9][0-9]|1[01][0-9]|12[0-8]))?$ ]]; then
       continue
     fi
     echo "Enter the IP address of the proxy, for example 192.168.1.10. Separate several with a comma, without spaces."
@@ -1545,7 +1545,7 @@ run_guide() {
     return
   fi
 
-  local address database redis reach_text="" suggestion=""
+  local address database redis reach_text="" suggestion="" saved_proxies=""
   address="$(primary_address)"
   choose REACH "How will you open the panel?" \
     "private|Home or private network, or VPN (http://${address:-this machine})" \
@@ -1570,8 +1570,12 @@ run_guide() {
     proxy)
       ask PANEL_PORT "Port the panel listens on for your proxy" "$(free_port 8080 8088)" check_port
       printf '\n%sSign-in only works if the panel trusts your proxy. Keep 127.0.0.1 if it runs on\nthis machine. For a proxy in Docker here, enter its network, such as 172.18.0.0/16%s\n' "${DIM}" "${RESET}" >&3
-      ask PROXY_ADDRESSES "IP address of your reverse proxy" "$(read_panel_env_var TRUSTED_PROXIES | grep . || echo 127.0.0.1)" check_proxy_addresses
+      saved_proxies="$(read_panel_env_var TRUSTED_PROXIES)"
+      if [[ "${saved_proxies}" == "127.0.0.1,::1" ]]; then saved_proxies="127.0.0.1"; fi
+      ask PROXY_ADDRESSES "IP address of your reverse proxy" "${saved_proxies:-127.0.0.1}" check_proxy_addresses
       reach_text="port ${PANEL_PORT}, behind your reverse proxy at ${PROXY_ADDRESSES}"
+      # A proxy that connects to "localhost" may use IPv6.
+      if [[ "${PROXY_ADDRESSES}" == "127.0.0.1" ]]; then PROXY_ADDRESSES="127.0.0.1,::1"; fi
       ;;
     cert)
       ask PANEL_HOST "Domain of the panel" "" check_host
@@ -2441,9 +2445,14 @@ print_panel_result() {
         printf '      | sudo bash -s -- --host <domain or IP>\n'
         ;;
       proxy)
-        printf '\n  Point your proxy to http://%s:%s and pass on Host and X-Forwarded-Proto.\n' "${PANEL_ADDRESS}" "${PANEL_PORT}"
-        if [[ -z "$(read_panel_env_var TRUSTED_PROXIES)" ]]; then
-          printf '  If it runs on another machine, set TRUSTED_PROXIES in /etc/aelion/panel.env.\n'
+        local trusted_proxies proxy_target="${PANEL_ADDRESS}"
+        trusted_proxies="$(read_panel_env_var TRUSTED_PROXIES)"
+        # Connections to the network address would not come from 127.0.0.1.
+        case "${trusted_proxies}" in ""|127.0.0.1|127.0.0.1,::1) proxy_target="127.0.0.1" ;; esac
+        printf '\n  Point your proxy to http://%s:%s and pass on Host and X-Forwarded-Proto.\n' "${proxy_target}" "${PANEL_PORT}"
+        if [[ "${proxy_target}" == "127.0.0.1" ]]; then
+          printf '  If it runs on another machine or in Docker, use http://%s:%s there and\n' "${PANEL_ADDRESS}" "${PANEL_PORT}"
+          printf '  set TRUSTED_PROXIES to its address in /etc/aelion/panel.env.\n'
         fi
         ;;
     esac
