@@ -95,9 +95,13 @@
       <p>Starts the panel, one node, PostgreSQL and Redis on one machine.</p>
       <pre><code>git clone https://github.com/Aelion-Solutions/aelion-cloud
 cd aelion-cloud/examples/docker
-cp .env.example .env
+[ -f .env ] || install -m 600 .env.example .env
 
-# set your own passwords and secrets in .env, then
+# fill in random passwords and secrets
+for key in POSTGRES_PASSWORD REDIS_PASSWORD \
+  JWT_SECRET JWT_REFRESH_SECRET TWO_FACTOR_ENCRYPTION_KEY; do
+  sed -i "s/^$key=$/$key=$(openssl rand -hex 32)/" .env
+done
 docker compose -f docker-compose.full.yml up -d</code></pre>
     </div>
     <div>
@@ -107,7 +111,8 @@ docker compose -f docker-compose.full.yml up -d</code></pre>
 sudo bash install.sh --component panel \
   --channel nightly --install-service
 
-# fill in /etc/aelion/panel.env, then
+# set the database and Redis passwords and how the panel
+# is reached in /etc/aelion/panel.env, then
 sudo systemctl enable --now aelion-panel</code></pre>
     </div>
   </div>

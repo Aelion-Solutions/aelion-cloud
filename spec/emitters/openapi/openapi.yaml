@@ -12958,6 +12958,10 @@ components:
           type: string
         panelName:
           type: string
+        sessionTimeout:
+          type: integer
+          format: int32
+          description: Minutes until an inactive session ends, 1 to 525600.
     SetupStatusData:
       type: object
       required:

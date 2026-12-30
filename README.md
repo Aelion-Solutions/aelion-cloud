@@ -110,12 +110,17 @@ aelion-cloud/
 
 ```bash
 cd examples/docker
-cp .env.example .env
-# Edit .env (set strong POSTGRES_PASSWORD, REDIS_PASSWORD, JWT_SECRET, JWT_REFRESH_SECRET)
-docker compose -f docker-compose.full.yml --env-file .env up -d
+[ -f .env ] || install -m 600 .env.example .env
+# Fill in random passwords and secrets
+for key in POSTGRES_PASSWORD REDIS_PASSWORD JWT_SECRET JWT_REFRESH_SECRET TWO_FACTOR_ENCRYPTION_KEY; do
+  sed -i "s/^$key=$/$key=$(openssl rand -hex 32)/" .env
+done
+docker compose -f docker-compose.full.yml up -d
+# Setup token for the browser
+docker compose -f docker-compose.full.yml logs panel | grep -A 1 "SETUP TOKEN"
 ```
 
-Prebuilt container images are published to GHCR (`ghcr.io/aelion-solutions/aelion-cloud/panel:nightly` and `ghcr.io/aelion-solutions/aelion-cloud/daemon:nightly`). There is no stable release yet, so the examples use the `nightly` images. See [`examples/docker/README.md`](./examples/docker/README.md) for external DB/Redis and TLS options.
+Prebuilt container images are published to GHCR (`ghcr.io/aelion-solutions/aelion-cloud/panel:nightly` and `ghcr.io/aelion-solutions/aelion-cloud/daemon:nightly`). There is no stable release yet, so the examples use the `nightly` images. See [`examples/docker/README.md`](./examples/docker/README.md) for connecting the node and using an external DB/Redis.
 
 For bare-metal Linux installs (signed Ed25519 binaries + systemd service setup), use [`scripts/install.sh`](./scripts/install.sh) with `--channel nightly`.
 

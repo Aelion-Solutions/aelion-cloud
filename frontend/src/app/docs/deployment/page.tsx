@@ -37,8 +37,8 @@ export const metadata: Metadata = {
 const FHS_PATHS = [
   { role: 'Binaries', linux: '/opt/aelion/bin', windows: '%ProgramFiles%\\Aelion' },
   { role: 'Environment files', linux: '/etc/aelion/panel.env, /etc/aelion/daemon.env', windows: '%ProgramData%\\Aelion\\panel\\.env' },
-  { role: 'State and server data', linux: '/var/lib/aelion/panel, /var/lib/aelion/daemon, /var/lib/aelion/servers', windows: '%ProgramData%\\Aelion' },
-  { role: 'Logs', linux: '/var/log/aelion/panel, /var/log/aelion/daemon', windows: '%ProgramData%\\Aelion\\panel\\logs' },
+  { role: 'State and server data', linux: '/var/lib/aelion/panel, /var/lib/aelion/daemon (servers in its servers folder)', windows: '%ProgramData%\\Aelion' },
+  { role: 'Logs', linux: '/var/log/aelion/panel, /var/lib/aelion/daemon/logs', windows: '%ProgramData%\\Aelion\\panel\\logs' },
 ] as const
 
 const CORE_ENV_VARS = [
@@ -46,6 +46,7 @@ const CORE_ENV_VARS = [
   { name: 'DATABASE_URL', required: 'Yes', defaultValue: '-', notes: 'PostgreSQL 14+ connection URI (also hosts River background job queues).' },
   { name: 'REDIS_URL', required: 'Yes', defaultValue: '-', notes: 'Redis connection URI for sessions, pub/sub console fan-out, and HA leader locks.' },
   { name: 'JWT_SECRET / JWT_REFRESH_SECRET', required: 'Yes', defaultValue: '-', notes: 'Independent random strings (minimum 32 bytes each).' },
+  { name: 'TWO_FACTOR_ENCRYPTION_KEY', required: 'Yes', defaultValue: '-', notes: '64 hex characters (openssl rand -hex 32). Encrypts two-factor secrets, so keep a copy. Use the same value on all panels.' },
   { name: 'PORT', required: 'No', defaultValue: '80 (prod) / 8080 (dev)', notes: 'Unified HTTP/h2c listener for embedded UI, REST /api, and Connect-RPC /rpc.' },
   { name: 'TRUST_PROXY', required: 'Proxy only', defaultValue: 'false', notes: 'Set true behind Caddy, Nginx, or a TLS load balancer.' },
   { name: 'AELION_PUBLIC_URL', required: 'Recommended', defaultValue: '-', notes: 'Public HTTPS origin advertised for links, OAuth/callbacks, and node setup snippets.' },
@@ -128,7 +129,7 @@ chmod +x install.sh
 # Install panel binary, generate /etc/aelion/panel.env, and register systemd unit
 sudo ./install.sh --component panel --channel nightly --install-service
 
-# Edit /etc/aelion/panel.env (DATABASE_URL, REDIS_URL, JWT_SECRET, JWT_REFRESH_SECRET)
+# Edit /etc/aelion/panel.env: passwords in DATABASE_URL and REDIS_URL, and how the panel is reached
 sudo systemctl enable --now aelion-panel
 
 # Or install and start immediately when /etc/aelion/panel.env is already populated
@@ -280,7 +281,7 @@ sc.exe start aelion-daemon`}
           <p>
             Run multiple <code className="text-[var(--ae-text-primary)]">aelion-panel</code> instances behind a reverse proxy or load balancer
             by pointing every replica at the same <code className="text-[var(--ae-text-primary)]">DATABASE_URL</code>,{' '}
-            <code className="text-[var(--ae-text-primary)]">REDIS_URL</code>, and identical JWT signing secrets.
+            <code className="text-[var(--ae-text-primary)]">REDIS_URL</code>, and identical JWT and two-factor secrets.
           </p>
           <ul className="list-disc space-y-1.5 pl-5">
             <li>

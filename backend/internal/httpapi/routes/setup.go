@@ -203,6 +203,7 @@ func (d *Deps) RegisterSetup(r chi.Router) {
 				RequireEmailVerification *bool   `json:"requireEmailVerification"`
 				TwoFactorEnabled         *bool   `json:"twoFactorEnabled"`
 				MaxLoginAttempts         *int    `json:"maxLoginAttempts"`
+				SessionTimeout           *int    `json:"sessionTimeout"`
 			}
 			if !decodeJSON(w, r, &body) {
 				return
@@ -216,6 +217,10 @@ func (d *Deps) RegisterSetup(r chi.Router) {
 				return
 			}
 			if body.MaxLoginAttempts != nil && (*body.MaxLoginAttempts < 1 || *body.MaxLoginAttempts > 20) {
+				validationFailed(w)
+				return
+			}
+			if body.SessionTimeout != nil && (*body.SessionTimeout < 1 || *body.SessionTimeout > 525600) {
 				validationFailed(w)
 				return
 			}
@@ -315,6 +320,9 @@ func (d *Deps) RegisterSetup(r chi.Router) {
 				"security.requireEmailVerification": strconv.FormatBool(requireEmailVerification),
 				"security.twoFactorEnabled":         strconv.FormatBool(twoFactorEnabled),
 				"security.maxLoginAttempts":         strconv.Itoa(maxLoginAttempts),
+			}
+			if body.SessionTimeout != nil {
+				settingsToUpdate["security.sessionTimeout"] = strconv.Itoa(*body.SessionTimeout)
 			}
 			if body.FrontendURL != "" {
 				settingsToUpdate["urls.frontendUrl"] = body.FrontendURL

@@ -11,12 +11,15 @@ services:
       PORT: "80"
       SERVE_UI: "true"
       TRUST_PROXY: "true"
-      JWT_SECRET: ${JWT_SECRET}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      JWT_SECRET: ${JWT_SECRET:?set it in .env}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set it in .env}
+      TWO_FACTOR_ENCRYPTION_KEY: ${TWO_FACTOR_ENCRYPTION_KEY:?set it in .env}
       DAEMON_RPC_ALLOW_CLEARTEXT: "true"
-      DATABASE_URL: ${DATABASE_URL:-}
-      REDIS_URL: ${REDIS_URL:-}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-aelion}:${POSTGRES_PASSWORD}@${POSTGRES_HOST:-host.docker.internal}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-aelion}}
+      REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD}@${REDIS_HOST:-host.docker.internal}:${REDIS_PORT:-6379}/${REDIS_DB:-0}}
       LOG_LEVEL: info
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - panel-data:/app/data
       - panel-logs:/app/logs
@@ -37,6 +40,7 @@ services:
       AELION_ENV: production
       AELION_DATA_DIR: /app/data
       AELION_PANEL_URL: ${AELION_PANEL_URL:-http://panel:80}
+      AELION_TOKEN: ${AELION_TOKEN:-}
       LOG_LEVEL: info
     volumes:
       - daemon-servers:/app/servers

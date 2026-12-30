@@ -58,7 +58,9 @@ cleanup() {
     rm -rf "${WORK_DIR}"
   fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 curl_https() {
   curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "$@"
@@ -103,6 +105,10 @@ check_not_downgrade() {
   installed_ver="$(printf '%s\n' "${raw_ver}" | grep -Eo 'v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?' | head -n 1 || true)"
   if [[ -z "${installed_ver}" ]]; then
     return 0
+  fi
+  # Published binaries can report 0.8.0-nightly.5-dev+<commit> for 0.8.0-nightly.5.
+  if [[ "${installed_ver}" == *-*-dev ]]; then
+    installed_ver="${installed_ver%-dev}"
   fi
   if command -v python3 >/dev/null 2>&1; then
     if ! python3 - "${installed_ver}" "${target_tag}" <<'PY'
@@ -820,6 +826,23 @@ systemd_unit_exists() {
   command -v systemctl >/dev/null 2>&1 && systemctl cat "${unit}.service" >/dev/null 2>&1
 }
 
+random_hex() {
+  local hex
+  hex="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" || true
+  [[ "${hex}" =~ ^[0-9a-f]{64}$ ]] || die "Could not generate a random secret (is 'od' installed?)"
+  printf '%s' "${hex}"
+}
+
+# The data directory depends on daemon.env: installs without that file keep
+# credentials and servers directly under /var/lib/aelion.
+daemon_credentials_path() {
+  local data_dir=""
+  if [[ -f /etc/aelion/daemon.env ]]; then
+    data_dir="$(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?AELION_DATA_DIR[[:space:]]*=[[:space:]]*//p' /etc/aelion/daemon.env | tail -n 1 | tr -d "\"'\r" | sed 's/[[:space:]]*$//')"
+  fi
+  printf '%s/daemon/daemon-credentials.ae' "${data_dir:-/var/lib/aelion}"
+}
+
 ensure_env_template() {
   local component="$1"
   local env_dir="/etc/aelion"
@@ -830,32 +853,69 @@ ensure_env_template() {
 
   if [[ -f "${env_file}" ]]; then
     log "Preserving existing ${env_file} (never overwritten)"
+    if [[ "${component}" == "daemon" && ! -f "$(daemon_credentials_path)" \
+      && -f /var/lib/aelion/daemon/daemon-credentials.ae ]]; then
+      warn "This daemon is registered in /var/lib/aelion, but ${env_file} points to another data directory."
+      warn "Remove the AELION_DATA_DIR line from ${env_file} instead of registering again."
+    fi
     return 0
   fi
 
-  install -m 0600 /dev/null "${env_file}"
+  # A new data directory would hide the servers and registration of a daemon
+  # that was set up without this file.
+  if [[ "${component}" == "daemon" ]] \
+    && { [[ -f /etc/systemd/system/aelion-daemon.service ]] || [[ -f "$(daemon_credentials_path)" ]]; }; then
+    log "Existing daemon found, keeping its data directory (no ${env_file} created)"
+    return 0
+  fi
+
+  local tmp_env
+  tmp_env="$(mktemp "${env_dir}/.${component}.env.XXXXXX")"
+  STAGED_FILES+=("${tmp_env}")
+  chmod 0600 "${tmp_env}"
   if [[ "${component}" == "panel" ]]; then
-    cat > "${env_file}" <<'EOF'
+    local jwt_secret jwt_refresh_secret two_factor_key
+    jwt_secret="$(random_hex)"
+    jwt_refresh_secret="$(random_hex)"
+    two_factor_key="$(random_hex)"
+    cat > "${tmp_env}" <<'EOF'
 # Aelion Cloud Panel environment configuration
-# Edit all CHANGE_ME placeholders before starting aelion-panel.service.
+# Before starting aelion-panel.service, replace both CHANGE_ME values and choose
+# how the panel is reached.
 AELION_ENV=production
 PORT=80
+# Use only letters and digits in these passwords, or percent-encode them.
 DATABASE_URL=postgresql://aelion:CHANGE_ME@127.0.0.1:5432/aelion
 REDIS_URL=redis://:CHANGE_ME@127.0.0.1:6379
-JWT_SECRET=CHANGE_ME_REPLACE_WITH_32_PLUS_CHAR_RANDOM_SECRET
-JWT_REFRESH_SECRET=CHANGE_ME_REPLACE_WITH_DIFFERENT_32_PLUS_CHAR_SECRET
-# PUBLIC_URL=https://panel.example.com
+
+# How the panel is reached. It does not start until one of these is set.
+# Behind Caddy or Nginx with HTTPS:
+# TRUST_PROXY=true
+# With its own certificate:
 # TLS_CERT=/etc/aelion/tls/panel.crt
 # TLS_KEY=/etc/aelion/tls/panel.key
+# Without HTTPS, only in a private network or VPN:
+# DAEMON_RPC_ALLOW_CLEARTEXT=true
+
+# PUBLIC_URL=https://panel.example.com
+
+# Generated for this installation. Keep a copy: without
+# TWO_FACTOR_ENCRYPTION_KEY, two-factor logins stop working.
 EOF
+    {
+      printf 'JWT_SECRET=%s\n' "${jwt_secret}"
+      printf 'JWT_REFRESH_SECRET=%s\n' "${jwt_refresh_secret}"
+      printf 'TWO_FACTOR_ENCRYPTION_KEY=%s\n' "${two_factor_key}"
+    } >> "${tmp_env}"
   else
-    cat > "${env_file}" <<'EOF'
+    cat > "${tmp_env}" <<'EOF'
 # Aelion Cloud Daemon environment configuration
 AELION_DATA_DIR=/var/lib/aelion/daemon
 # LOG_LEVEL=info
 EOF
   fi
-  chmod 0600 "${env_file}"
+  chmod 0600 "${tmp_env}"
+  mv -f "${tmp_env}" "${env_file}"
   log "Created template ${env_file} (mode 0600)"
 }
 
@@ -864,15 +924,18 @@ env_has_required_config() {
   if [[ "${component}" == "panel" ]]; then
     [[ -f /etc/aelion/panel.env ]] || return 1
     local key val
-    for key in DATABASE_URL REDIS_URL JWT_SECRET JWT_REFRESH_SECRET; do
+    for key in DATABASE_URL REDIS_URL JWT_SECRET JWT_REFRESH_SECRET TWO_FACTOR_ENCRYPTION_KEY; do
       val="$(read_panel_env_var "${key}")"
       if [[ -z "${val}" || "${val}" == *"CHANGE_ME"* ]]; then
         return 1
       fi
     done
-    return 0
+    [[ -n "$(read_panel_env_var TLS_CERT)" || -n "$(read_panel_env_var HTTPS_CERT)" \
+      || "$(read_panel_env_var TRUST_PROXY)" == "true" \
+      || "$(read_panel_env_var DAEMON_RPC_ALLOW_CLEARTEXT)" == "true" ]]
+    return
   fi
-  [[ -f /var/lib/aelion/daemon/daemon-credentials.ae ]]
+  [[ -f "$(daemon_credentials_path)" ]]
 }
 
 install_systemd_service() {
@@ -893,8 +956,18 @@ install_systemd_service() {
   require_cmd systemctl
 
   ensure_env_template "${component}"
-  log "Registering systemd unit via ${INSTALL_DIR}/${bin} install..."
-  "${INSTALL_DIR}/${bin}" install
+  if [[ -f "/etc/systemd/system/${unit}.service" ]]; then
+    log "Keeping existing /etc/systemd/system/${unit}.service"
+    local unit_bin
+    unit_bin="$(sed -nE 's/^ExecStart=("([^"]+)"|([^ ]+)).*/\2\3/p' "/etc/systemd/system/${unit}.service" | head -n 1)"
+    unit_bin="${unit_bin//\\x20/ }"
+    if [[ -n "${unit_bin}" && "$(readlink -f "${unit_bin}")" != "$(readlink -f "${INSTALL_DIR}/${bin}")" ]]; then
+      warn "${unit}.service does not run ${INSTALL_DIR}/${bin}, so it keeps using the old binary"
+    fi
+  else
+    log "Registering systemd unit via ${INSTALL_DIR}/${bin} install..."
+    "${INSTALL_DIR}/${bin}" install
+  fi
   systemctl daemon-reload
   log "Registered ${unit}.service and reloaded systemd"
 
@@ -907,7 +980,7 @@ install_systemd_service() {
       warn "Skipping auto-start for ${unit}.service: required configuration is incomplete"
       if [[ "${component}" == "panel" ]]; then
         log "Next steps to start ${unit}:"
-        printf '  1. sudo $EDITOR %s   # replace CHANGE_ME values\n' "${env_file}"
+        printf '  1. sudo $EDITOR %s   # replace CHANGE_ME values, choose how the panel is reached\n' "${env_file}"
         printf '  2. sudo systemctl enable --now %s\n' "${unit}"
       else
         log "Next steps to start ${unit}:"
@@ -952,7 +1025,7 @@ poll_daemon_health() {
   local deadline=$((SECONDS + HEALTH_TIMEOUT))
   while (( SECONDS <= deadline )); do
     if systemctl is-active --quiet aelion-daemon; then
-      if [[ -f /var/lib/aelion/daemon/daemon-credentials.ae ]] && [[ -x "${ctl_bin}" ]]; then
+      if [[ -f "$(daemon_credentials_path)" ]] && [[ -x "${ctl_bin}" ]]; then
         if "${ctl_bin}" health >/dev/null 2>&1; then
           return 0
         fi
@@ -1093,7 +1166,8 @@ print_next_steps() {
   if [[ "${COMPONENT}" == "daemon" || "${COMPONENT}" == "all" ]]; then
     printf '  • Register & start the daemon:\n'
     printf '      sudo %s/daemonctl register --token <NODE_TOKEN> --panel-url <PANEL_URL>\n' "${INSTALL_DIR}"
-    printf '      sudo %s/aelion-daemon install && sudo systemctl enable --now aelion-daemon\n' "${INSTALL_DIR}"
+    printf '      sudo %s/aelion-daemon install\n' "${INSTALL_DIR}"
+    printf '      sudo systemctl enable --now aelion-daemon\n'
     printf '      sudo %s/daemonctl status && sudo %s/daemonctl health\n' "${INSTALL_DIR}" "${INSTALL_DIR}"
   fi
   printf '\n'

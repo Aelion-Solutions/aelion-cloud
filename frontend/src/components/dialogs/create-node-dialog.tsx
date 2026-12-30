@@ -388,7 +388,7 @@ export function CreateNodeDialog({ open, onOpenChange }: CreateNodeDialogProps) 
               value={formData.hostname}
               onChange={(e) => setFormData({ ...formData, hostname: e.target.value })}
               placeholder="node-01.example.com"
-              hint="Used for display and registration instructions. The daemon connects outbound to the panel."
+              hint="IP address or hostname of this machine. Proxies use it to reach the servers on this node."
               required
             />
 

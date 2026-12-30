@@ -107,11 +107,12 @@ export default function DaemonConfigPage() {
 /opt/aelion/bin/aelion-daemon          # Daemon executable
 /opt/aelion/bin/daemonctl              # Companion control & upgrade CLI
 /var/lib/aelion/daemon/
-├── daemon-credentials.ae              # Node ID, panel URL, RSA keypair (0600)
-├── remote-config.json                 # Cached NodeRemoteConfig pushed by panel
-└── daemon.pid                         # Active PID lock file
-/var/lib/aelion/servers/               # Per-server working directories and worlds
-/var/log/aelion/daemon/                # Rotating daemon log files`}
+├── daemon/
+│   ├── daemon-credentials.ae          # Node ID, panel URL, RSA keypair (0600)
+│   ├── remote-config.json             # Cached NodeRemoteConfig pushed by panel
+│   └── daemon.pid                     # Active PID lock file
+├── servers/                           # Per-server working directories and worlds
+└── logs/                              # Rotating daemon log files`}
           />
         </DocsCardContent>
       </DocsCard>

@@ -73,7 +73,7 @@ export const DOCS_SEARCH_INDEX: readonly DocsSearchEntry[] = [
     href: '/docs/quick-start',
     title: 'Quick Start',
     section: 'Getting Started',
-    description: 'Start Aelion Cloud locally from the monorepo or Docker Compose during alpha.',
+    description: 'Install Aelion Cloud with the Linux installer, Docker Compose or from source.',
     keywords: [
       'install',
       'local development',
@@ -86,6 +86,13 @@ export const DOCS_SEARCH_INDEX: readonly DocsSearchEntry[] = [
       'dev:daemon',
       'prerequisites',
     ],
+  },
+  {
+    href: '/docs/first-network',
+    title: 'Your First Network',
+    section: 'Getting Started',
+    description: 'Create a Velocity proxy, a lobby and a game server, and join them.',
+    keywords: ['first network', 'proxy', 'velocity', 'lobby', 'join', 'getting started', 'connect servers'],
   },
   {
     href: '/docs/setup',

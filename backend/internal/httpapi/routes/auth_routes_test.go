@@ -2,6 +2,7 @@ package routes
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -500,6 +501,7 @@ func TestSetupRoutes(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/setup/complete", "", map[string]any{"adminEmail": "bad"}, tokenHdr).Code)
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/setup/complete", "", map[string]any{"adminEmail": "a@example.com", "adminPassword": "short"}, tokenHdr).Code)
 		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/setup/complete", "", map[string]any{"adminEmail": "a@example.com", "maxLoginAttempts": 50}, tokenHdr).Code)
+		assert.Equal(t, http.StatusBadRequest, doReq(r, http.MethodPost, "/api/setup/complete", "", map[string]any{"adminEmail": "a@example.com", "sessionTimeout": 0}, tokenHdr).Code)
 		assert.Equal(t, http.StatusUnauthorized, doReq(r, http.MethodPost, "/api/setup/complete", "", map[string]any{"adminEmail": "a@example.com"}).Code)
 
 		// Existing admin without matching currentPassword -> 403.
@@ -512,15 +514,24 @@ func TestSetupRoutes(t *testing.T) {
 
 		// Existing admin with matching currentPassword succeeds.
 		env.db.onRow("UpdateSetupAdminUser", db.User{ID: "admin-1", Username: "rootadmin", Email: "admin@example.com"}, nil)
-		env.db.onRow("UpsertSetting", db.SystemSetting{ID: "s1", Key: "k", Value: "v"}, nil)
+		saved := map[string]string{}
+		env.db.onRowFn("UpsertSetting", func(args ...any) (any, error) {
+			for i, arg := range args[:len(args)-1] {
+				if key, ok := arg.(string); ok && strings.HasPrefix(key, "security.") {
+					saved[key] = fmt.Sprint(args[i+1])
+				}
+			}
+			return db.SystemSetting{ID: "s1", Key: "k", Value: "v"}, nil
+		})
 		env.db.onExec("CompleteSetup", 1, nil)
 		recUpd := doReq(r, http.MethodPost, "/api/setup/complete", "", map[string]any{
 			"adminUsername": "rootadmin", "adminEmail": "admin@example.com",
 			"currentPassword": "OldBootstrapPass!", "siteName": "Aelion Test",
 			"siteDescription": "Desc", "frontendUrl": "https://panel.example.com", "backendUrl": "https://api.example.com",
-			"maxLoginAttempts": 8,
+			"maxLoginAttempts": 8, "sessionTimeout": 45,
 		}, tokenHdr)
 		assert.Equal(t, http.StatusOK, recUpd.Code)
+		assert.Equal(t, "45", saved["security.sessionTimeout"])
 		assert.Contains(t, recUpd.Body.String(), `"redirectTo":"/login"`)
 
 		// Fresh admin flow (re-create token since previous call cleared it).

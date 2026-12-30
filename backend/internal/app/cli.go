@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -19,13 +20,19 @@ type panelProgram struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	done   chan error
+	// failed receives an error that ends Run without a stop request.
+	failed func(error)
 }
 
 func (p *panelProgram) Start(_ service.Service) error {
 	p.ctx, p.cancel = context.WithCancel(context.Background())
 	p.done = make(chan error, 1)
 	go func() {
-		p.done <- Run(p.ctx)
+		err := Run(p.ctx)
+		p.done <- err
+		if err != nil && p.ctx.Err() == nil && p.failed != nil {
+			p.failed(err)
+		}
 	}()
 	return nil
 }
@@ -91,7 +98,15 @@ func Main(binaryName string) {
 		return
 	case "service":
 		_ = os.Setenv("AELION_SYSTEM", "1")
-		if err := osservice.Run(svcCfg, &panelProgram{}); err != nil {
+		if err := osservice.Run(svcCfg, &panelProgram{
+			// The service manager only waits for a stop signal, so exit here.
+			// Once logging is set up, slog also reaches the log file. A Windows
+			// service has no stderr.
+			failed: func(err error) {
+				slog.Error("Panel stopped", "error", err)
+				fatal("%v", err)
+			},
+		}); err != nil {
 			fatal("%v", err)
 		}
 		return

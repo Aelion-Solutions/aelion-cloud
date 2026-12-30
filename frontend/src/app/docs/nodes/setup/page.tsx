@@ -81,18 +81,18 @@ export default function NodeSetupPage() {
             </div>
             <p>
               Open <strong className="font-medium text-[var(--ae-text-primary)]">Nodes</strong> &rarr;{' '}
-              <strong className="font-medium text-[var(--ae-text-primary)]">Create Node</strong>, provide a unique node name,
-              public FQDN/IP, and optional reserved memory/disk headroom.
+              <strong className="font-medium text-[var(--ae-text-primary)]">Add node</strong>. Enter a unique name, the IP address
+              or hostname of the machine, and how much memory and disk servers may use. Proxies reach the servers on this node through that address.
             </p>
           </div>
 
           <div className="space-y-2">
             <div className="flex items-center gap-2">
               <Tag tone="mono">Step 2</Tag>
-              <span className="font-medium text-[var(--ae-text-primary)]">Generate a one-time registration token</span>
+              <span className="font-medium text-[var(--ae-text-primary)]">Copy the one-time registration token</span>
             </div>
             <p>
-              Open the node&apos;s <strong className="font-medium text-[var(--ae-text-primary)]">Authentication</strong> dialog and generate a token
+              The next step of the dialog shows the registration command with the token. To get a new one later, open the node&apos;s <strong className="font-medium text-[var(--ae-text-primary)]">Authentication</strong> dialog
               (<code className="text-[var(--ae-text-primary)]">POST /api/nodes/:id/registration-token</code>).
               Tokens are single-use HS256 JWTs stored as SHA-256 hashes in PostgreSQL and expire after 1 hour by default (<code className="text-[var(--ae-text-primary)]">node.registrationTokenExpiry</code>).
             </p>
@@ -177,7 +177,7 @@ sudo /opt/aelion/bin/daemonctl register \\
             <Shield strokeWidth={1.5} aria-hidden="true" />
             <DocsAlertTitle>Credential file hygiene</DocsAlertTitle>
             <DocsAlertDescription>
-              Keep <code className="text-[var(--ae-text-primary)]">/var/lib/aelion/daemon/daemon-credentials.ae</code> readable only by the daemon service user (<code className="text-[var(--ae-text-primary)]">0600</code>). Never clone VM images containing an already-registered credentials file without running <code className="text-[var(--ae-text-primary)]">daemonctl unregister</code> first.
+              Keep <code className="text-[var(--ae-text-primary)]">/var/lib/aelion/daemon/daemon/daemon-credentials.ae</code> readable only by the daemon service user (<code className="text-[var(--ae-text-primary)]">0600</code>). Never clone VM images containing an already-registered credentials file without running <code className="text-[var(--ae-text-primary)]">daemonctl unregister</code> first.
             </DocsAlertDescription>
           </DocsAlert>
         </DocsCardContent>

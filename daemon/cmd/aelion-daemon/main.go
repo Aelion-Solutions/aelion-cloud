@@ -27,6 +27,8 @@ type daemonProgram struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	done   chan error
+	// failed receives an error that ends the daemon without a stop request.
+	failed func(error)
 }
 
 func (p *daemonProgram) Start(_ service.Service) error {
@@ -37,7 +39,11 @@ func (p *daemonProgram) Start(_ service.Service) error {
 	p.done = done
 	p.mu.Unlock()
 	go func() {
-		done <- daemonServiceStartFn(ctx)
+		err := daemonServiceStartFn(ctx)
+		done <- err
+		if err != nil && ctx.Err() == nil && p.failed != nil {
+			p.failed(err)
+		}
 	}()
 	return nil
 }
@@ -122,7 +128,14 @@ func main() {
 			fmt.Println("Service uninstalled.")
 		}
 	case "service":
-		err = osservice.Run(osservice.DaemonConfig(), &daemonProgram{})
+		err = osservice.Run(osservice.DaemonConfig(), &daemonProgram{
+			// The service manager only waits for a stop signal, so exit here.
+			// The log also reaches the log file, a Windows service has no stderr.
+			failed: func(err error) {
+				log.Error("Daemon stopped", "error", err)
+				fatal("Error: " + err.Error())
+			},
+		})
 	case "help", "--help", "-h":
 		printHelp()
 		os.Exit(0)

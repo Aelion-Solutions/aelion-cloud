@@ -36,7 +36,7 @@ const QUICK_TRIAGE = [
   { symptom: 'Template shows drifted or sync failed', area: 'Templates', check: 'Check daemon disk space, checksum mismatch logs, and re-run template sync or gradual rollout.' },
   { symptom: 'Daemon fails registration or stays offline', area: 'Node auth', check: 'Verify 1h token expiry, RSA keypair uniqueness, daemon.minVersion, clock sync, and outbound :443.' },
   { symptom: 'Server creation blocked: insufficient memory', area: 'Booked capacity', check: 'Compare booked memory (total - reserved - allocated) vs host MemAvailable; check overallocation flags.' },
-  { symptom: 'Panel exits on startup', area: 'DB / Redis / TLS', check: 'Verify DATABASE_URL, REDIS_URL, and TLS_CERT/TRUST_PROXY/DAEMON_RPC_ALLOW_CLEARTEXT in production.' },
+  { symptom: 'Panel exits on startup', area: 'DB / Redis / TLS', check: 'Read the panel log. In production it needs DATABASE_URL, REDIS_URL, both JWT secrets, TWO_FACTOR_ENCRYPTION_KEY, and one of TLS_CERT, TRUST_PROXY or DAEMON_RPC_ALLOW_CLEARTEXT.' },
 ] as const
 
 export default function TroubleshootingPage() {

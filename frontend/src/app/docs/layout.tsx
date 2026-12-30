@@ -70,6 +70,7 @@ const navigation: NavItem[] = [
       { title: 'Architecture', href: '/docs/architecture' },
       { title: 'Requirements', href: '/docs/requirements' },
       { title: 'Quick Start', href: '/docs/quick-start' },
+      { title: 'Your First Network', href: '/docs/first-network' },
     ],
   },
   {

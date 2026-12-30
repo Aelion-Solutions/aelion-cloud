@@ -9,7 +9,7 @@ export interface SetupDataLike {
   backendUrl: string
   allowRegistration: boolean
   requireEmailVerification: boolean
-  sessionTimeout: string
+  sessionTimeout: number
   maxLoginAttempts: number
   twoFactorEnabled: boolean
 }
@@ -26,7 +26,7 @@ export interface SetupSubmissionPayload {
   backendUrl: string
   allowRegistration: boolean
   requireEmailVerification: boolean
-  sessionTimeout: string
+  sessionTimeout: number
   maxLoginAttempts: number
   twoFactorEnabled: boolean
 }
