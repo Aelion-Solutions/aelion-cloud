@@ -89,7 +89,25 @@ SELECT
   n.name AS node_name
 FROM template_node_sync tns
 JOIN nodes n ON n.id = tns.node_id
-WHERE tns.template_id = $1;
+WHERE tns.template_id = $1
+ORDER BY n.name ASC;
+
+-- name: ListAllTemplateNodeSyncRows :many
+SELECT
+  tns.id, tns.template_id, tns.node_id, tns.status, tns.synced_at,
+  tns.checksum, tns.error_message, tns.created_at, tns.updated_at,
+  n.name AS node_name
+FROM template_node_sync tns
+JOIN nodes n ON n.id = tns.node_id
+ORDER BY n.name ASC;
+
+-- name: CountServersByTemplate :many
+SELECT template_id, count(*)::bigint AS count FROM servers
+WHERE template_id IS NOT NULL AND management_type = 'GROUP'
+GROUP BY template_id;
+
+-- name: CountGroupsByTemplate :many
+SELECT template_id, count(*)::bigint AS count FROM server_groups GROUP BY template_id;
 
 -- name: ListNodesBasic :many
 SELECT id, name, status FROM nodes ORDER BY name ASC;

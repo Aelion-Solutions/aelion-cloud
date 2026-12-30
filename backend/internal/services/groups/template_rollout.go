@@ -84,6 +84,25 @@ func (c *templateSyncCache) loadSyncByNode(ctx context.Context, q *db.Queries, t
 	return byNode, nil
 }
 
+// preloadSync fills the sync state of the templates of rows with one query. When
+// it fails, loadSyncByNode still asks per template.
+func (c *templateSyncCache) preloadSync(ctx context.Context, q *db.Queries, rows []db.ListServerGroupsRow) {
+	syncRows, err := q.ListAllTemplateNodeSyncRows(ctx)
+	if err != nil {
+		return
+	}
+	for _, row := range rows {
+		if _, ok := c.syncByTpl[row.TemplateID]; !ok {
+			c.syncByTpl[row.TemplateID] = map[string]db.ListTemplateNodeSyncRowsRow{}
+		}
+	}
+	for _, row := range syncRows {
+		if byNode, ok := c.syncByTpl[row.TemplateID]; ok {
+			byNode[row.NodeID] = db.ListTemplateNodeSyncRowsRow(row)
+		}
+	}
+}
+
 func (s *Service) computeGroupTemplateSync(ctx context.Context, groupID, templateID string, checksum *string) (GroupTemplateSync, error) {
 	return s.computeGroupTemplateSyncWithCache(ctx, groupID, templateID, checksum, nil, newTemplateSyncCache())
 }

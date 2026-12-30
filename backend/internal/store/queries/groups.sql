@@ -101,6 +101,12 @@ WHERE group_id = $1
   )
 ORDER BY name ASC;
 
+-- name: ListServerSummariesOfGroups :many
+SELECT group_id, node_id, id, template_id, template_revision, status, current_players, management_type
+FROM servers
+WHERE group_id = ANY(sqlc.arg('group_ids')::text[])
+ORDER BY name ASC;
+
 -- name: ReleaseServersFromGroup :execrows
 UPDATE servers
 SET group_id = NULL, management_type = 'STANDALONE',

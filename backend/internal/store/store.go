@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -56,7 +57,7 @@ func resolveConnectRetryBudget(connTimeout time.Duration) time.Duration {
 }
 
 const listSchemaEnumTypesSQL = `
-SELECT DISTINCT t.typname
+SELECT t.typname, t.oid, t.typarray
 FROM pg_type t
 JOIN pg_namespace n ON n.oid = t.typnamespace
 WHERE n.nspname = ANY(current_schemas(false))
@@ -67,31 +68,29 @@ ORDER BY t.typname`
 // schema search path and registers both the scalar enum and its "_<enum>" array
 // type on the connection's TypeMap. Without this, pgx/v5 fails to encode typed
 // enum slices such as []db.ServerAccessLevel, []db.JobType, and []db.JobStatus.
+//
+// It runs for every new connection. pgx's LoadTypes gives the same result, but
+// its catalog query takes about a second of database CPU each time.
 func registerPostgresEnumTypes(ctx context.Context, conn *pgx.Conn) error {
 	rows, err := conn.Query(ctx, listSchemaEnumTypesSQL, pgx.QueryExecModeSimpleProtocol)
 	if err != nil {
 		return fmt.Errorf("discover postgres enum types: %w", err)
 	}
-	var names []string
+	defer rows.Close()
+	typeMap := conn.TypeMap()
 	for rows.Next() {
 		var name string
-		if err := rows.Scan(&name); err != nil {
-			rows.Close()
+		var oid, arrayOID uint32
+		if err := rows.Scan(&name, &oid, &arrayOID); err != nil {
 			return fmt.Errorf("scan postgres enum type: %w", err)
 		}
-		names = append(names, name, "_"+name)
+		enum := &pgtype.Type{Name: name, OID: oid, Codec: &pgtype.EnumCodec{}}
+		typeMap.RegisterType(enum)
+		typeMap.RegisterType(&pgtype.Type{Name: "_" + name, OID: arrayOID, Codec: &pgtype.ArrayCodec{ElementType: enum}})
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("iterate postgres enum types: %w", err)
 	}
-	if len(names) == 0 {
-		return nil
-	}
-	types, err := conn.LoadTypes(ctx, names)
-	if err != nil {
-		return fmt.Errorf("load postgres enum types: %w", err)
-	}
-	conn.TypeMap().RegisterTypes(types)
 	return nil
 }
 

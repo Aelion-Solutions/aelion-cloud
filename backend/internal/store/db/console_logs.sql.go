@@ -61,6 +61,26 @@ func (q *Queries) InsertConsoleLog(ctx context.Context, arg InsertConsoleLogPara
 	return err
 }
 
+const insertConsoleLogs = `-- name: InsertConsoleLogs :exec
+INSERT INTO console_logs (server_id, type, content)
+SELECT
+  unnest($1::text[]),
+  unnest($2::text[])::console_line_type,
+  unnest($3::text[])
+`
+
+type InsertConsoleLogsParams struct {
+	ServerIds []string
+	Types     []string
+	Contents  []string
+}
+
+// One statement for a whole batch; ids follow the order of the arrays.
+func (q *Queries) InsertConsoleLogs(ctx context.Context, arg InsertConsoleLogsParams) error {
+	_, err := q.db.Exec(ctx, insertConsoleLogs, arg.ServerIds, arg.Types, arg.Contents)
+	return err
+}
+
 const listConsoleHistory = `-- name: ListConsoleHistory :many
 SELECT id, server_id, timestamp, type, content FROM console_logs
 WHERE server_id = $1

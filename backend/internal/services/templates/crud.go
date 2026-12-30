@@ -26,12 +26,40 @@ func (s *Service) FindAll(ctx context.Context) ([]Data, *common.ServiceError) {
 	if err != nil {
 		return nil, common.Err("Failed to fetch templates", "FETCH_ERROR")
 	}
+	syncRows, err := s.q.ListAllTemplateNodeSyncRows(ctx)
+	if err != nil {
+		return nil, common.Err("Failed to fetch templates", "FETCH_ERROR")
+	}
+	syncByTemplate := make(map[string][]NodeSyncInfo, len(rows))
+	for _, ns := range syncRows {
+		syncByTemplate[ns.TemplateID] = append(syncByTemplate[ns.TemplateID], mapNodeSync(db.ListTemplateNodeSyncRowsRow(ns)))
+	}
+	serverCounts, err := s.q.CountServersByTemplate(ctx)
+	if err != nil {
+		return nil, common.Err("Failed to fetch templates", "FETCH_ERROR")
+	}
+	servers := make(map[string]int64, len(serverCounts))
+	for _, c := range serverCounts {
+		if c.TemplateID != nil {
+			servers[*c.TemplateID] = c.Count
+		}
+	}
+	groupCounts, err := s.q.CountGroupsByTemplate(ctx)
+	if err != nil {
+		return nil, common.Err("Failed to fetch templates", "FETCH_ERROR")
+	}
+	groups := make(map[string]int64, len(groupCounts))
+	for _, c := range groupCounts {
+		groups[c.TemplateID] = c.Count
+	}
 	out := make([]Data, 0, len(rows))
 	for _, row := range rows {
-		data, svcErr := s.mapTemplateRow(ctx, row)
-		if svcErr != nil {
-			return nil, svcErr
+		nodeSync := syncByTemplate[row.ID]
+		if nodeSync == nil {
+			nodeSync = []NodeSyncInfo{}
 		}
+		data := mapTemplate(row, nodeSync)
+		data.UsageCount = &UsageCount{Servers: servers[row.ID], Groups: groups[row.ID]}
 		out = append(out, data)
 	}
 	return out, nil
@@ -49,6 +77,15 @@ func (s *Service) FindByID(ctx context.Context, id string) (Data, *common.Servic
 	return s.mapTemplateRow(ctx, row)
 }
 
+func mapNodeSync(row db.ListTemplateNodeSyncRowsRow) NodeSyncInfo {
+	return NodeSyncInfo{
+		NodeID:   row.NodeID,
+		NodeName: row.NodeName,
+		Status:   templateSyncStateToJSON(row.Status),
+		SyncedAt: row.SyncedAt,
+	}
+}
+
 func (s *Service) mapTemplateRow(ctx context.Context, row db.Template) (Data, *common.ServiceError) {
 	syncRows, err := s.q.ListTemplateNodeSyncRows(ctx, row.ID)
 	if err != nil {
@@ -56,12 +93,7 @@ func (s *Service) mapTemplateRow(ctx context.Context, row db.Template) (Data, *c
 	}
 	nodeSync := make([]NodeSyncInfo, 0, len(syncRows))
 	for _, ns := range syncRows {
-		nodeSync = append(nodeSync, NodeSyncInfo{
-			NodeID:   ns.NodeID,
-			NodeName: ns.NodeName,
-			Status:   templateSyncStateToJSON(ns.Status),
-			SyncedAt: ns.SyncedAt,
-		})
+		nodeSync = append(nodeSync, mapNodeSync(ns))
 	}
 	data := mapTemplate(row, nodeSync)
 	servers, err := s.q.CountServersUsingTemplate(ctx, &row.ID)

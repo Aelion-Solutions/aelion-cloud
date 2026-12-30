@@ -629,24 +629,33 @@ func (e *Events) enqueuePlayerCountPersist(serverID string, players int32) {
 }
 
 func (e *Events) OnConsoleOutput(ctx context.Context, nodeID string, line *types.ConsoleLine) {
-	e.handleConsoleLine(ctx, nodeID, line)
+	e.handleConsoleLines(ctx, nodeID, []*types.ConsoleLine{line})
 }
 
 func (e *Events) OnConsoleOutputBatch(ctx context.Context, nodeID string, batch *types.ConsoleHistory) {
-	for _, line := range batch.GetLines() {
-		e.handleConsoleLine(ctx, nodeID, line)
-	}
+	e.handleConsoleLines(ctx, nodeID, batch.GetLines())
 }
 
-func (e *Events) handleConsoleLine(ctx context.Context, nodeID string, line *types.ConsoleLine) {
-	if !e.serverBelongsToNode(ctx, line.GetServerId(), nodeID) {
-		e.warnOrphanServerOnce(ctx, nodeID, line.GetServerId(), "Daemon reported console output for server not on this node")
+func (e *Events) handleConsoleLines(ctx context.Context, nodeID string, lines []*types.ConsoleLine) {
+	accepted := make([]*types.ConsoleLine, 0, len(lines))
+	stored := make([]console.Line, 0, len(lines))
+	for _, line := range lines {
+		if !e.serverBelongsToNode(ctx, line.GetServerId(), nodeID) {
+			e.warnOrphanServerOnce(ctx, nodeID, line.GetServerId(), "Daemon reported console output for server not on this node")
+			continue
+		}
+		accepted = append(accepted, line)
+		stored = append(stored, console.Line{ServerID: line.GetServerId(), Type: line.GetType(), Content: line.GetContent()})
+	}
+	if len(accepted) == 0 {
 		return
 	}
-	if err := e.console.AddMessage(ctx, line.GetServerId(), line.GetType(), line.GetContent()); err != nil {
-		e.log.Error("Failed to store console message:", "source", "database", "serverId", line.GetServerId(), "error", err)
+	if err := e.console.AddMessages(ctx, stored); err != nil {
+		e.log.Error("Failed to store console messages:", "source", "database", "nodeId", nodeID, "error", err)
 	}
-	e.publisher.PublishConsoleLine(line)
+	for _, line := range accepted {
+		e.publisher.PublishConsoleLine(line)
+	}
 }
 
 func (e *Events) OnProvisionProgress(ctx context.Context, nodeID string, ev *types.ProvisionProgress) {

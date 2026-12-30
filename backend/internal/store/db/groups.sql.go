@@ -781,6 +781,53 @@ func (q *Queries) ListServerIDsInGroup(ctx context.Context, groupID *string) ([]
 	return items, nil
 }
 
+const listServerSummariesOfGroups = `-- name: ListServerSummariesOfGroups :many
+SELECT group_id, node_id, id, template_id, template_revision, status, current_players, management_type
+FROM servers
+WHERE group_id = ANY($1::text[])
+ORDER BY name ASC
+`
+
+type ListServerSummariesOfGroupsRow struct {
+	GroupID          *string
+	NodeID           string
+	ID               string
+	TemplateID       *string
+	TemplateRevision *int32
+	Status           ServerStatus
+	CurrentPlayers   int32
+	ManagementType   ServerManagementType
+}
+
+func (q *Queries) ListServerSummariesOfGroups(ctx context.Context, groupIds []string) ([]ListServerSummariesOfGroupsRow, error) {
+	rows, err := q.db.Query(ctx, listServerSummariesOfGroups, groupIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListServerSummariesOfGroupsRow
+	for rows.Next() {
+		var i ListServerSummariesOfGroupsRow
+		if err := rows.Scan(
+			&i.GroupID,
+			&i.NodeID,
+			&i.ID,
+			&i.TemplateID,
+			&i.TemplateRevision,
+			&i.Status,
+			&i.CurrentPlayers,
+			&i.ManagementType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const releaseServersFromGroup = `-- name: ReleaseServersFromGroup :execrows
 UPDATE servers
 SET group_id = NULL, management_type = 'STANDALONE',

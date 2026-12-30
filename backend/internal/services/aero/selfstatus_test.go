@@ -136,3 +136,50 @@ func TestRecordAndGetServerReadiness_RedisRoundTrip(t *testing.T) {
 		t.Fatalf("expected READY with cleared reason: ok=%v snap=%+v", ok, snap2)
 	}
 }
+
+func TestRememberAeroSelfStatus_FleetCache(t *testing.T) {
+	str := func(s string) *string { return &s }
+	yes, no := true, false
+	tps, mspt, players := 19.4, 12.5, int32(3)
+
+	for name, tc := range map[string]struct {
+		patch AeroSelfStatusPatch
+		evict bool
+	}{
+		"nothing new":      {AeroSelfStatusPatch{Motd: str("Hi"), LocalJoinable: &yes}, false},
+		"load only":        {AeroSelfStatusPatch{Tps: &tps, Mspt: &mspt, CurrentPlayers: &players}, false},
+		"motd":             {AeroSelfStatusPatch{Motd: str("Bye")}, true},
+		"joinable":         {AeroSelfStatusPatch{LocalJoinable: &no}, true},
+		"custom state":     {AeroSelfStatusPatch{CustomState: str("INGAME")}, true},
+		"game group":       {AeroSelfStatusPatch{GameGroup: str("bedwars")}, true},
+		"map":              {AeroSelfStatusPatch{MapName: str("castle")}, true},
+		"readiness":        {AeroSelfStatusPatch{ReadinessState: str("PENDING")}, true},
+		"reason":           {AeroSelfStatusPatch{ReadinessReason: str("waiting")}, true},
+		"load and a state": {AeroSelfStatusPatch{Tps: &tps, CustomState: str("INGAME")}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, _ := newTestSelfStatusService(t)
+			svc.cache = newAeroCacheState()
+			ctx := context.Background()
+			svc.RememberAeroSelfStatus(ctx, AeroSelfStatusPatch{ServerID: "srv-1", Motd: str("Hi"), LocalJoinable: &yes})
+
+			later := time.Now().Add(time.Minute)
+			svc.cache.serversByOwn["owner"] = cachedServersEntry{expiresAt: later}
+			svc.cache.groupsByOwn["owner"] = cachedGroupsEntry{expiresAt: later}
+			svc.cache.tokenByHash["hash"] = cachedTokenEntry{expiresAt: later}
+			svc.cache.actorOwner["srv-1"] = cachedActorOwnerEntry{expiresAt: later}
+
+			tc.patch.ServerID = "srv-1"
+			svc.RememberAeroSelfStatus(ctx, tc.patch)
+
+			_, servers := svc.cache.serversByOwn["owner"]
+			_, groups := svc.cache.groupsByOwn["owner"]
+			if servers == tc.evict || groups == tc.evict {
+				t.Errorf("fleet lists cached: servers=%v groups=%v, want %v", servers, groups, !tc.evict)
+			}
+			if len(svc.cache.tokenByHash) != 1 || len(svc.cache.actorOwner) != 1 {
+				t.Error("a status push must not evict token or owner lookups")
+			}
+		})
+	}
+}
