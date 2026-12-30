@@ -8,7 +8,7 @@ This example folder contains two compose modes:
 
 ```bash
 cd examples/docker
-cp .env.example .env
+[ -f .env ] || install -m 600 .env.example .env
 # Fill in random passwords and secrets
 for key in POSTGRES_PASSWORD REDIS_PASSWORD JWT_SECRET JWT_REFRESH_SECRET TWO_FACTOR_ENCRYPTION_KEY; do
   sed -i "s/^$key=$/$key=$(openssl rand -hex 32)/" .env

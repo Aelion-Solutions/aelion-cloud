@@ -95,7 +95,7 @@
       <p>Starts the panel, one node, PostgreSQL and Redis on one machine.</p>
       <pre><code>git clone https://github.com/Aelion-Solutions/aelion-cloud
 cd aelion-cloud/examples/docker
-cp .env.example .env
+[ -f .env ] || install -m 600 .env.example .env
 
 # fill in random passwords and secrets
 for key in POSTGRES_PASSWORD REDIS_PASSWORD \

@@ -284,6 +284,12 @@ sudo restorecon -Rv /opt/aelion/bin`}
           </div>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
+          <p className="text-sm text-[var(--ae-text-secondary)]">
+            The compose files now stop with an error if <code className="text-[var(--ae-text-primary)]">TWO_FACTOR_ENCRYPTION_KEY</code> is missing in{' '}
+            <code className="text-[var(--ae-text-primary)]">.env</code>. If you already set this key somewhere else, for example in an override file, copy the same value.
+            A new value breaks existing two-factor logins. Only if you never had one, add it with{' '}
+            <code className="text-[var(--ae-text-primary)]">echo &quot;TWO_FACTOR_ENCRYPTION_KEY=$(openssl rand -hex 32)&quot; &gt;&gt; .env</code>.
+          </p>
           <DocsCode
             lang="bash"
             code={`# Verify release archive SLSA attestation with GitHub CLI

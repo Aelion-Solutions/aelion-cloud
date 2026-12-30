@@ -130,7 +130,11 @@ func main() {
 	case "service":
 		err = osservice.Run(osservice.DaemonConfig(), &daemonProgram{
 			// The service manager only waits for a stop signal, so exit here.
-			failed: func(err error) { fatal("Error: " + err.Error()) },
+			// The log also reaches the log file, a Windows service has no stderr.
+			failed: func(err error) {
+				log.Error("Daemon stopped", "error", err)
+				os.Exit(1)
+			},
 		})
 	case "help", "--help", "-h":
 		printHelp()

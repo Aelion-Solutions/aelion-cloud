@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -99,7 +100,11 @@ func Main(binaryName string) {
 		_ = os.Setenv("AELION_SYSTEM", "1")
 		if err := osservice.Run(svcCfg, &panelProgram{
 			// The service manager only waits for a stop signal, so exit here.
-			failed: func(err error) { fatal("%v", err) },
+			// slog also reaches the log file, a Windows service has no stderr.
+			failed: func(err error) {
+				slog.Error("Panel stopped", "error", err)
+				os.Exit(1)
+			},
 		}); err != nil {
 			fatal("%v", err)
 		}
