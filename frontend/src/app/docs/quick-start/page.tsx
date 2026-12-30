@@ -38,7 +38,7 @@ const firstRunSteps = [
   {
     step: '2',
     title: 'Connect your first node',
-    body: 'Sign in, open Nodes, click Add node and follow the dialog. It shows a one-time registration token. With Docker Compose, set it as AELION_TOKEN in .env and run the up -d command again. On other machines, install the daemon and run the command from the dialog.',
+    body: 'Sign in, open Nodes, click Add node and follow the dialog. Run the command that it shows on the machine for your servers, this can be the same machine as the panel. With Docker Compose, copy only the token instead, set it as AELION_TOKEN in .env and run the up -d command again.',
     href: '/docs/nodes/setup',
     linkLabel: 'Node setup guide',
   },
@@ -128,7 +128,7 @@ export default function QuickStartPage() {
             <Tag tone="live">Production</Tag>
           </div>
           <DocsCardDescription>
-            Installs the panel with PostgreSQL and Redis on one machine and starts it. Works on Debian 13, Ubuntu 24.04 and Rocky Linux 10.
+            Installs the panel with PostgreSQL and Redis on one machine and starts it. Tested on Debian 13, Ubuntu 22.04 and 24.04, and Rocky Linux 10.
           </DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
@@ -143,7 +143,8 @@ export default function QuickStartPage() {
           <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
             If a domain points to the machine, add it and the panel gets a free HTTPS certificate. Ports 80 and 443 must be
             reachable from the internet. With <code className="font-mono text-[var(--ae-text-primary)]">--guided</code> the
-            installer asks for each setting instead.
+            installer asks for each setting instead. If the first link had the wrong address, run the command again with{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">--host</code> before you finish the setup.
           </p>
           <DocsCode
             lang="bash"
