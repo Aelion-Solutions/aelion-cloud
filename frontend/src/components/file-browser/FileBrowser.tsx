@@ -684,7 +684,8 @@ export function FileBrowser({
                 multiple
                 className="hidden"
                 onChange={(e) => {
-                  if (e.target.files?.length) uploadMutation.mutate(e.target.files)
+                  // Copy the list: resetting the value below also empties the live FileList.
+                  if (e.target.files?.length) uploadMutation.mutate(Array.from(e.target.files))
                   e.target.value = ''
                 }}
               />
@@ -704,7 +705,7 @@ export function FileBrowser({
                 multiple
                 className="hidden"
                 onChange={(e) => {
-                  if (e.target.files?.length) uploadMutation.mutate(e.target.files)
+                  if (e.target.files?.length) uploadMutation.mutate(Array.from(e.target.files))
                   e.target.value = ''
                 }}
                 {...({
