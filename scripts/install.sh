@@ -1668,8 +1668,8 @@ check_server_reachable() {
 # Prints the major version the system would install, or nothing.
 package_major() {
   case "${PKG}" in
-    apt) LC_ALL=C apt-cache policy "$1" 2>/dev/null | sed -n 's/^ *Candidate: \([0-9]*:\)\{0,1\}\([0-9]*\).*/\2/p' ;;
-    dnf) dnf -q repoquery --latest-limit=1 --qf '%{version}\n' "$1" 2>/dev/null </dev/null | sed -n 's/^\([0-9]*\).*/\1/p' | tail -n 1 ;;
+    apt) LC_ALL=C apt-cache policy "$1" 2>/dev/null | sed -n 's/^ *Candidate: \([0-9]*:\)\{0,1\}\([0-9][0-9]*\).*/\2/p' ;;
+    dnf) dnf -q repoquery --latest-limit=1 --qf '%{version}\n' "$1" 2>/dev/null </dev/null | sed -n 's/^\([0-9][0-9]*\).*/\1/p' | tail -n 1 ;;
   esac || true
 }
 
