@@ -1536,7 +1536,11 @@ run_guide() {
       reach_text="port ${PANEL_PORT}, private network"
       ;;
     public)
-      if [[ -n "${address}" ]] && ! is_private_ipv4 "${address}"; then suggestion="${address}"; fi
+      if [[ -n "${address}" ]] && ! is_private_ipv4 "${address}"; then
+        suggestion="${address}"
+      else
+        suggestion="$(cloud_public_address)"
+      fi
       ask PANEL_HOST "Domain or public IP address of the panel" "${suggestion}" check_public_host
       ask ACME_EMAIL "Email address for Let's Encrypt (optional)" "" check_email
       reach_text="https://${PANEL_HOST} (certificate from Let's Encrypt)"
@@ -1602,6 +1606,26 @@ primary_address() {
     addr="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9.]+$' | head -n 1 || true)"
   fi
   printf '%s' "${addr}"
+}
+
+# AWS and Google Cloud only show the machine its private address. Their own
+# metadata service knows the public one. Other machines are never asked.
+cloud_public_address() {
+  local vendor="" token addr=""
+  vendor="$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || true)"
+  case "${vendor}" in
+    "Amazon EC2")
+      token="$(curl -fsS --noproxy '*' --max-time 2 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' \
+        http://169.254.169.254/latest/api/token 2>/dev/null || true)"
+      addr="$(curl -fsS --noproxy '*' --max-time 2 -H "X-aws-ec2-metadata-token: ${token}" \
+        http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null || true)"
+      ;;
+    Google)
+      addr="$(curl -fsS --noproxy '*' --max-time 2 -H 'Metadata-Flavor: Google' \
+        http://169.254.169.254/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip 2>/dev/null || true)"
+      ;;
+  esac
+  if is_ipv4 "${addr}" && ! is_private_ipv4 "${addr}"; then printf '%s' "${addr}"; fi
 }
 
 port_in_use() {
@@ -2053,7 +2077,12 @@ choose_panel_access() {
       REACH="public"
       PANEL_HOST="${PANEL_ADDRESS}"
     else
+      PANEL_HOST="$(cloud_public_address)"
       REACH="private"
+      if [[ -n "${PANEL_HOST}" ]]; then
+        REACH="public"
+        log "Using the public address of this cloud server: ${PANEL_HOST}"
+      fi
     fi
   fi
   for requested in "${PANEL_PORT}" "${PANEL_HTTPS_PORT}"; do
@@ -2200,17 +2229,57 @@ wait_for_panel_start() {
   return 1
 }
 
+# --host on a second run, before anyone finished the setup in the browser.
+# Afterwards nodes and people already use the old address, so it stays.
+can_change_address() {
+  [[ -n "${PANEL_HOST}" && ( -z "${REACH}" || "${REACH}" == "public" ) && -f "${SETUP_TOKEN_FILE}" ]] || return 1
+  [[ -z "${PANEL_PORT}${PANEL_HTTPS_PORT}${DATABASE_URL_ARG}${REDIS_URL_ARG}" ]] || return 1
+  [[ -n "$(read_panel_env_line DATABASE_URL)" && -n "$(read_panel_env_line REDIS_URL)" ]] || return 1
+  # Own certificates and reverse proxies stay as they are.
+  [[ -z "$(read_panel_env_var TLS_CERT)$(read_panel_env_var HTTPS_CERT)" ]] && ! panel_env_is_true TRUST_PROXY
+}
+
+change_panel_address() {
+  REACH="public"
+  AUTO_HTTPS_HOSTS=""
+  PANEL_PORT="$(read_panel_env_var PORT)"
+  PANEL_PORT="${PANEL_PORT:-80}"
+  PANEL_HTTPS_PORT="$(read_panel_env_var HTTPS_PORT)"
+  PANEL_HTTPS_PORT="${PANEL_HTTPS_PORT:-$(free_port 443 8443 9443)}"
+  ACME_EMAIL="${ACME_EMAIL:-$(read_panel_env_var ACME_EMAIL)}"
+  PANEL_DATABASE_URL="$(read_panel_env_line DATABASE_URL)"
+  PANEL_REDIS_URL="$(read_panel_env_line REDIS_URL)"
+  log "Changing the address of the panel to ${PANEL_HOST}"
+  write_panel_env
+  # Stop first, or the old process would answer the health check.
+  quiet_run systemctl stop aelion-panel || true
+  systemctl start --no-block aelion-panel
+  HEALTH_URL=""
+  detect_default_health_url
+  if ! wait_for_panel_start; then
+    show_service_log aelion-panel
+    die "The panel did not start with the new address. The old settings are next to /etc/aelion/panel.env"
+  fi
+}
+
 setup_panel() {
   if panel_is_running; then
-    log "This machine already runs the panel. Updating it, the settings stay as they are"
-    if has_panel_options; then
+    local new_address=0
+    if can_change_address; then
+      new_address=1
+      log "This machine already runs the panel. Updating it"
+    else
+      log "This machine already runs the panel. Updating it, the settings stay as they are"
+    fi
+    if [[ "${new_address}" -eq 0 ]] && has_panel_options; then
       warn "To change settings of a running panel, edit /etc/aelion/panel.env and run: systemctl restart aelion-panel"
     fi
     HEALTH_TIMEOUT=60
     UPGRADE=1
     install_panel "$@"
     if [[ "${DRY_RUN}" -eq 0 ]]; then
-      # The options were not applied, so they must not show up in the address.
+      if [[ "${new_address}" -eq 1 ]]; then change_panel_address; fi
+      # finish_panel_setup shows what is saved, not options that were ignored.
       REACH="" PANEL_HOST="" PANEL_PORT="" PANEL_HTTPS_PORT=""
       finish_panel_setup
     fi
@@ -2326,8 +2395,9 @@ print_panel_result() {
           printf '  certificate.\n'
         fi
         printf '\n  This address works inside your network. If this is a cloud server with a\n'
-        printf '  public address, set AUTO_HTTPS_HOSTS to your domain or public IP in\n'
-        printf '  /etc/aelion/panel.env and run: systemctl restart aelion-panel\n'
+        printf '  public address, run the install command again with your domain or public IP:\n\n'
+        printf '    curl -fsSL https://raw.githubusercontent.com/%s/devel/scripts/install.sh \\\n' "${REPO}"
+        printf '      | sudo bash -s -- --host <domain or IP>\n'
         ;;
       proxy)
         printf '\n  Point your proxy to http://%s:%s and pass on Host and X-Forwarded-Proto.\n' "${PANEL_ADDRESS}" "${PANEL_PORT}"
