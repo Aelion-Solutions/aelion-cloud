@@ -134,7 +134,7 @@ api.interceptors.response.use(
     const statusCode = error.response?.status
 
     // Signing out, also in another tab, deletes the cookie behind a cached CSRF
-    // token. The panel checks it before anything else, so trying again is safe.
+    // token. The panel refuses it before the handler runs, so trying again is safe.
     if (
       statusCode === 403
       && originalRequest
