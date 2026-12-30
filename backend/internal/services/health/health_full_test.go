@@ -21,6 +21,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/rpc/sessionregistry"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/nodes"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/testutil/redistest"
 	services "github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services"
 )
 
@@ -268,7 +269,7 @@ func TestDetailedAndReadyWithFakePGAndMiniredis(t *testing.T) {
 
 	// 5. Unhealthy DB + unavailable Redis -> Detailed is "unhealthy" and Ready is false.
 	ClearCache()
-	mr.Close()
+	redistest.TakeDown(t, mr)
 	stub.nodeCount = 1
 	mgrEmpty := nodes.NewManager(sessionregistry.New(), q, nil, time.Second)
 	badChecker := New(unhealthyPool, q, rdb, mgrEmpty)

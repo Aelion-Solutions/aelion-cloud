@@ -29,6 +29,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/testutil/redistest"
 )
 
 type w3UserPgResult struct {
@@ -821,7 +822,7 @@ func TestW3UsersCRUDLoginAPIKeysAndAvatarsErrors(t *testing.T) {
 	stub.errBySQL = nil
 
 	// Redis down -> Generate2FAToken & Validate2FAToken error branches.
-	mr.Close()
+	redistest.TakeDown(t, mr)
 	if _, err := svc.Generate2FAToken(ctx, "u1"); err == nil {
 		t.Fatal("expected Generate2FAToken error on closed redis")
 	}

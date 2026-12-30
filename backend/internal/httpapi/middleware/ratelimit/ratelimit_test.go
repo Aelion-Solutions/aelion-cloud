@@ -18,6 +18,7 @@ import (
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/roles"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/testutil/redistest"
 )
 
 func testIP(parts ...string) string {
@@ -399,7 +400,7 @@ func TestLimiterHandlerAndPresets(t *testing.T) {
 	})
 
 	t.Run("fail-closed returns 503 when Redis backend is unavailable", func(t *testing.T) {
-		mr.Close()
+		redistest.TakeDown(t, mr)
 		h := limiter.Handler(Config{WindowMS: 60_000, MaxRequests: 10, Message: "Backend down"})(okNext)
 		req := httptest.NewRequest(http.MethodGet, "/api/down", nil)
 		req.RemoteAddr = testIP("203", "0", "113", "99") + ":1000"
