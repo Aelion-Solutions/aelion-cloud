@@ -254,6 +254,9 @@ func TestPanelServiceHandlersAndStreams(t *testing.T) {
 	if !subStream.Receive() || subStream.Msg().GetServerStats().GetServerId() != "srv-1" {
 		t.Fatalf("expected replayed ServerStats, err=%v", subStream.Err())
 	}
+	if got := subStream.ResponseHeader().Get("X-Accel-Buffering"); got != "no" {
+		t.Fatalf("X-Accel-Buffering = %q, nginx would hold back events", got)
+	}
 	bus.PublishPanel(&services.PanelEvent{Event: &services.PanelEvent_ServerCreated{ServerCreated: &types.Server{Id: "srv-new"}}})
 	if !subStream.Receive() || subStream.Msg().GetServerCreated().GetId() != "srv-new" {
 		t.Fatalf("expected live ServerCreated, err=%v", subStream.Err())
@@ -272,6 +275,9 @@ func TestPanelServiceHandlersAndStreams(t *testing.T) {
 	}
 	if !conStream.Receive() || len(conStream.Msg().GetHistory().GetLines()) != 1 {
 		t.Fatalf("expected console history, err=%v", conStream.Err())
+	}
+	if got := conStream.ResponseHeader().Get("X-Accel-Buffering"); got != "no" {
+		t.Fatalf("X-Accel-Buffering = %q, nginx would hold back events", got)
 	}
 	bus.PublishConsole("srv-1", &types.ConsoleEvent{Event: &types.ConsoleEvent_Line{Line: &types.ConsoleLine{ServerId: "srv-1", Content: "live!"}}})
 	if !conStream.Receive() || conStream.Msg().GetLine().GetContent() != "live!" {
