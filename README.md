@@ -122,7 +122,11 @@ docker compose -f docker-compose.full.yml logs panel | grep -A 1 "SETUP TOKEN"
 
 Prebuilt container images are published to GHCR (`ghcr.io/aelion-solutions/aelion-cloud/panel:nightly` and `ghcr.io/aelion-solutions/aelion-cloud/daemon:nightly`). There is no stable release yet, so the examples use the `nightly` images. See [`examples/docker/README.md`](./examples/docker/README.md) for connecting the node and using an external DB/Redis.
 
-For bare-metal Linux installs (signed Ed25519 binaries + systemd service setup), use [`scripts/install.sh`](./scripts/install.sh) with `--channel nightly`.
+Without Docker, one command installs the panel with PostgreSQL and Redis on Debian, Ubuntu or Rocky Linux and prints a link to the web setup:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh | sudo bash
+```
 
 ### Contributors (Local Development)
 

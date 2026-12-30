@@ -31,14 +31,14 @@ const firstRunSteps = [
   {
     step: '1',
     title: 'Finish the setup in your browser',
-    body: 'Open /setup on your panel, enter the setup token from the panel logs, create your account, and check the name and address of the panel.',
+    body: 'Open the link that the install command printed, create your account, and check the name and address of the panel. With Docker Compose, open /setup and enter the setup token from the panel logs first.',
     href: '/docs/setup',
     linkLabel: 'Setup guide',
   },
   {
     step: '2',
     title: 'Connect your first node',
-    body: 'Sign in, open Nodes, click Add node and follow the dialog. It shows a one-time registration token. With Docker Compose, set it as AELION_TOKEN in .env and run the up -d command again. On other machines, install the daemon and run the command from the dialog.',
+    body: 'Sign in, open Nodes, click Add node and follow the dialog. Run the command that it shows on the machine for your servers, this can be the same machine as the panel. With Docker Compose, copy only the token instead, set it as AELION_TOKEN in .env and run the up -d command again.',
     href: '/docs/nodes/setup',
     linkLabel: 'Node setup guide',
   },
@@ -98,9 +98,9 @@ export default function QuickStartPage() {
         <DocsCardContent>
           <ul className="space-y-2 text-[0.875rem] text-[var(--ae-text-secondary)]">
             {[
-              'PostgreSQL 15+ and Redis 6+ reachable by the panel (bundled automatically in Docker Compose).',
+              'PostgreSQL 15+ and Redis 6+. The install command and Docker Compose set them up for you.',
               'Linux x86_64/arm64 (recommended for production systemd) or Windows host. macOS is not a supported host OS.',
-              'Java 25 on every daemon node (already in the daemon Docker image). Older Minecraft versions also run on Java 17 or 21.',
+              'Java 25 on every node. The node command and the daemon Docker image bring it along. Older Minecraft versions also run on Java 17 or 21.',
               'For source development only: Node.js 22+ (24+ recommended), Corepack (Yarn 4), and Go 1.26+.',
             ].map((item) => (
               <li key={item} className="flex items-start gap-2">
@@ -123,35 +123,36 @@ export default function QuickStartPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Server size={18} strokeWidth={1.5} aria-hidden="true" className="text-[var(--ae-text-secondary)]" />
-              <DocsCardTitle>Option 1: Official Linux Installer (systemd)</DocsCardTitle>
+              <DocsCardTitle>Option 1: One Command (Linux)</DocsCardTitle>
             </div>
             <Tag tone="live">Production</Tag>
           </div>
           <DocsCardDescription>
-            Downloads Ed25519-signed release binaries to <code className="font-mono text-[var(--ae-text-primary)]">/opt/aelion/bin</code>, creates <code className="font-mono text-[var(--ae-text-primary)]">/etc/aelion/*.env</code> templates, and registers systemd units. There is no stable release yet, so the commands use the nightly channel.
+            Installs the panel with PostgreSQL and Redis on one machine and starts it. Tested on Debian 13, Ubuntu 22.04 and 24.04, and Rocky Linux 10.
           </DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
           <DocsCode
             lang="bash"
-            code={`# 1. Download and inspect the official installer
-curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh -o install.sh
-chmod +x install.sh
-
-# 2. Install aelion-panel and register aelion-panel.service
-sudo ./install.sh --component panel --channel nightly --install-service
-
-# 3. Set the passwords in DATABASE_URL and REDIS_URL, and choose how the panel is reached
-#    (TRUST_PROXY, TLS_CERT or DAEMON_RPC_ALLOW_CLEARTEXT). The secrets are already generated.
-sudo $EDITOR /etc/aelion/panel.env
-
-# 4. Enable and start the panel, then read the one-time setup token
-sudo systemctl enable --now aelion-panel
-sudo journalctl -u aelion-panel | grep -A 1 "SETUP TOKEN"`}
+            code={`curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh | sudo bash`}
+          />
+          <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+            After about a minute it prints a link. Open it in your browser, create the admin account, and you are in. Running
+            the command again updates the panel and keeps your data.
+          </p>
+          <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
+            If a domain points to the machine, add it and the panel gets a free HTTPS certificate. Ports 80 and 443 must be
+            reachable from the internet. With <code className="font-mono text-[var(--ae-text-primary)]">--guided</code> the
+            installer asks for each setting instead. If the first link had the wrong address, run the command again with{' '}
+            <code className="font-mono text-[var(--ae-text-primary)]">--host</code> before you finish the setup.
+          </p>
+          <DocsCode
+            lang="bash"
+            code={`curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh | sudo bash -s -- --host panel.example.com`}
           />
           <p className="text-[0.8125rem] text-[var(--ae-text-secondary)]">
             The <Link href="/docs/deployment" className="text-[var(--ae-text-primary)] underline underline-offset-2">Deployment guide</Link>{' '}
-            covers single-host installs, services, and Windows. <Link href="/docs/nodes/setup" className="text-[var(--ae-text-primary)] underline underline-offset-2">Node Setup</Link>{' '}
+            covers your own database, other ports, manual installs, and Windows. <Link href="/docs/nodes/setup" className="text-[var(--ae-text-primary)] underline underline-offset-2">Node Setup</Link>{' '}
             shows how to add a game node.
           </p>
         </DocsCardContent>

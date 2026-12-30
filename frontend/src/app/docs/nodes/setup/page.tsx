@@ -59,7 +59,7 @@ export default function NodeSetupPage() {
         <DocsCardContent>
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-[var(--ae-text-secondary)]">
             <li>Linux (systemd, x86_64 or arm64) or Windows host with reachable IP or FQDN for player traffic.</li>
-            <li>Java 25 installed on the host (Eclipse Temurin recommended, already in the official daemon Docker image). Current Velocity and Minecraft versions need it. Install Java 17 or 21 next to it for older versions.</li>
+            <li>Java 25. The install command adds it where the system offers it, and the daemon Docker image has it. Current Velocity and Minecraft versions need it. Install Java 17 or 21 next to it for older versions.</li>
             <li>Outbound TCP access from the node to the panel origin (<code className="text-[var(--ae-text-primary)]">https://panel.example.com</code> over port 443, or private network HTTP port). If the panel is behind CGNAT, connect both over a{' '}
               <Link href="/docs/deployment/expose#vpn" className="text-[var(--ae-text-primary)] underline underline-offset-2">VPN</Link>.</li>
             <li>Inbound TCP ports open for Minecraft game servers (<code className="text-[var(--ae-text-primary)]">25565+</code>) and optional SFTP (<code className="text-[var(--ae-text-primary)]">2222</code>).</li>
@@ -71,7 +71,7 @@ export default function NodeSetupPage() {
       <DocsCard>
         <DocsCardHeader>
           <DocsCardTitle>Registration Runbook</DocsCardTitle>
-          <DocsCardDescription>Five steps from empty host to authenticated online node</DocsCardDescription>
+          <DocsCardDescription>Two steps on Linux, by hand on other systems</DocsCardDescription>
         </DocsCardHeader>
         <DocsCardContent className="space-y-5 text-sm text-[var(--ae-text-secondary)]">
           <div className="space-y-2">
@@ -82,17 +82,18 @@ export default function NodeSetupPage() {
             <p>
               Open <strong className="font-medium text-[var(--ae-text-primary)]">Nodes</strong> &rarr;{' '}
               <strong className="font-medium text-[var(--ae-text-primary)]">Add node</strong>. Enter a unique name, the IP address
-              or hostname of the machine, and how much memory and disk servers may use. Proxies reach the servers on this node through that address.
+              or hostname of the machine. Proxies reach the servers on this node through that address.
             </p>
           </div>
 
           <div className="space-y-2">
             <div className="flex items-center gap-2">
               <Tag tone="mono">Step 2</Tag>
-              <span className="font-medium text-[var(--ae-text-primary)]">Copy the one-time registration token</span>
+              <span className="font-medium text-[var(--ae-text-primary)]">Run the shown command on the machine</span>
             </div>
             <p>
-              The next step of the dialog shows the registration command with the token. To get a new one later, open the node&apos;s <strong className="font-medium text-[var(--ae-text-primary)]">Authentication</strong> dialog
+              The next step of the dialog shows a command that is already filled in. It installs the daemon and Java,
+              registers the node and starts it. After a few seconds the node is online. To get a new command later, open the node&apos;s <strong className="font-medium text-[var(--ae-text-primary)]">Authentication</strong> dialog
               (<code className="text-[var(--ae-text-primary)]">POST /api/nodes/:id/registration-token</code>).
               Tokens are single-use HS256 JWTs stored as SHA-256 hashes in PostgreSQL and expire after 1 hour by default (<code className="text-[var(--ae-text-primary)]">node.registrationTokenExpiry</code>).
             </p>
@@ -100,8 +101,8 @@ export default function NodeSetupPage() {
 
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <Tag tone="mono">Step 3</Tag>
-              <span className="font-medium text-[var(--ae-text-primary)]">Install aelion-daemon and daemonctl</span>
+              <Tag tone="mono">By hand 1</Tag>
+              <span className="font-medium text-[var(--ae-text-primary)]">Install only aelion-daemon and daemonctl</span>
             </div>
             <DocsCode
               lang="bash"
@@ -113,7 +114,7 @@ sudo ./install.sh --component daemon --channel nightly --install-service`}
 
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <Tag tone="mono">Step 4</Tag>
+              <Tag tone="mono">By hand 2</Tag>
               <span className="font-medium text-[var(--ae-text-primary)]">Register the host and exchange RSA keys</span>
             </div>
             <DocsCode
@@ -127,14 +128,14 @@ sudo /opt/aelion/bin/daemonctl register \\
 
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <Tag tone="mono">Step 5</Tag>
+              <Tag tone="mono">By hand 3</Tag>
               <span className="font-medium text-[var(--ae-text-primary)]">Start the systemd service and verify</span>
             </div>
             <DocsCode
               lang="bash"
               code={`sudo systemctl enable --now aelion-daemon
-/opt/aelion/bin/daemonctl status
-/opt/aelion/bin/daemonctl health`}
+sudo /opt/aelion/bin/daemonctl status
+sudo /opt/aelion/bin/daemonctl health`}
             />
             <p>
               In the dashboard, the node transitions from <Tag tone="warn">Pending</Tag> to <Tag tone="live">Online</Tag> and populates live CPU, <code className="text-[var(--ae-text-primary)]">MemAvailable</code>, disk, and Java inventory automatically.

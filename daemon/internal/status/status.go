@@ -128,6 +128,8 @@ func PrintDaemonRuntimeStatus(dataDir string) error {
 	return nil
 }
 
+var errNeedsRoot = errors.New("the daemon runs as a system service, run this command with sudo")
+
 const systemdUnit = "/etc/systemd/system/aelion-daemon.service"
 
 // needsRoot tells a missing sudo from a missing registration: other users look
@@ -143,7 +145,7 @@ func needsRoot(euid int, registered bool, unit string) bool {
 // PrintWithKeyRotation prints runtime status plus key rotation info.
 func PrintWithKeyRotation(dataDir string) error {
 	if needsRoot(os.Geteuid(), auth.CredentialsExist(dataDir), systemdUnit) {
-		return errors.New("the daemon runs as a system service, run this command with sudo")
+		return errNeedsRoot
 	}
 	if err := PrintDaemonRuntimeStatus(dataDir); err != nil {
 		return err
@@ -170,6 +172,9 @@ func PrintWithKeyRotation(dataDir string) error {
 func CheckHealth() error {
 	proc, _ := ctl.GetDaemonStatus()
 	if !proc.Running {
+		if needsRoot(os.Geteuid(), false, systemdUnit) {
+			return errNeedsRoot
+		}
 		return fmt.Errorf("daemon process is not running")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

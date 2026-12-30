@@ -106,17 +106,13 @@ docker compose -f docker-compose.full.yml up -d</code></pre>
     </div>
     <div>
       <h3>On Linux</h3>
-      <p>Installs the panel as a systemd service. PostgreSQL and Redis must already be running.</p>
-      <pre><code>curl -fsSLO https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh
-sudo bash install.sh --component panel \
-  --channel nightly --install-service
-
-# set the database and Redis passwords and how the panel
-# is reached in /etc/aelion/panel.env, then
-sudo systemctl enable --now aelion-panel</code></pre>
+      <p>One command installs the panel with PostgreSQL and Redis and prints a link to the web setup.</p>
+      <pre><code>curl -fsSL https://raw.githubusercontent.com/Aelion-Solutions/aelion-cloud/devel/scripts/install.sh \
+  | sudo bash</code></pre>
+      <p>Add <code>-s -- --host panel.example.com</code> for a domain with a free HTTPS certificate, or <code>-s -- --guided</code> to answer questions in the terminal.</p>
     </div>
   </div>
-  <p>Then open the panel in your browser. The setup asks for a token, which you find in the panel's log. After that, add your first machine under <b>Nodes</b>. The full guide is in the panel under <code>/docs</code>.</p>
+  <p>Then open the panel in your browser. The Docker setup asks for a token, which you find in the panel's log. After that, add your first machine under <b>Nodes</b>. The full guide is in the panel under <code>/docs</code>.</p>
 </section>
 
 <section id="requirements" class="band">

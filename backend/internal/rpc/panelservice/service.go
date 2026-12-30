@@ -241,10 +241,14 @@ func New(
 
 var _ cloudv2connect.PanelServiceHandler = (*Service)(nil)
 
+// nginx holds back small stream messages unless a response opts out.
+const noProxyBufferingHeader = "X-Accel-Buffering"
+
 // Subscribe ports panelServiceHandlers.subscribe: an ACL-scoped fan-out of
 // the panel event bus, replaying cached server stats before switching to
 // live events.
 func (s *Service) Subscribe(ctx context.Context, req *connect.Request[services.PanelSubscribeRequest], stream *connect.ServerStream[services.PanelEvent]) error {
+	stream.ResponseHeader().Set(noProxyBufferingHeader, "no")
 	user, err := UserFromContext(ctx)
 	if err != nil {
 		return err
@@ -565,6 +569,7 @@ func consoleErrorEvent(serverID, message string) *types.ConsoleEvent {
 // several consoles; access is checked per server, so a denied server only
 // yields an error event while the others keep streaming.
 func (s *Service) OpenConsole(ctx context.Context, req *connect.Request[types.ConsoleOpenRequest], stream *connect.ServerStream[types.ConsoleEvent]) error {
+	stream.ResponseHeader().Set(noProxyBufferingHeader, "no")
 	user, err := UserFromContext(ctx)
 	if err != nil {
 		return err
@@ -754,6 +759,7 @@ func (s *Service) SendConsoleCommand(ctx context.Context, req *connect.Request[t
 // SubscribeLogs ports panelServiceHandlers.subscribeLogs: a logs.read-gated
 // stream of the system-log bus, filtered by the request's LogQueryParams.
 func (s *Service) SubscribeLogs(ctx context.Context, req *connect.Request[types.SubscribeLogsRequest], stream *connect.ServerStream[types.LogEntry]) error {
+	stream.ResponseHeader().Set(noProxyBufferingHeader, "no")
 	user, err := UserFromContext(ctx)
 	if err != nil {
 		return err

@@ -135,6 +135,31 @@ describe('FileBrowser', () => {
     })
   })
 
+  it('uploads the chosen files although resetting the input empties its live list', async () => {
+    const adapter = makeAdapter(sampleFiles)
+    const { container } = renderWithProviders(
+      <FileBrowser adapter={adapter} queryKey={['test-files-live-list']} />,
+    )
+    expect(await screen.findByText('server.properties')).toBeInTheDocument()
+
+    const inputs = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="file"]')).slice(0, 2)
+    for (const input of inputs) {
+      const live = [new File(['hello'], 'motd.txt', { type: 'text/plain' })]
+      Object.defineProperty(input, 'files', { configurable: true, get: () => live })
+      Object.defineProperty(input, 'value', {
+        configurable: true,
+        get: () => '',
+        set: () => {
+          live.length = 0
+        },
+      })
+      vi.mocked(adapter.upload).mockClear()
+      fireEvent.change(input)
+      await waitFor(() => expect(adapter.upload).toHaveBeenCalled())
+      expect(vi.mocked(adapter.upload).mock.calls[0]?.[0]).toHaveLength(1)
+    }
+  })
+
   it('renders empty state and hides mutation toolbar in read-only mode', async () => {
     const adapter = makeAdapter([])
     renderWithProviders(
