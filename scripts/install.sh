@@ -1424,15 +1424,34 @@ check_port() {
 }
 
 check_host() {
-  if is_ipv4 "$1"; then
-    if ! is_private_ipv4 "$1"; then return 0; fi
-    echo "$1 is a private address. Certificates are only issued for public ones."
-    return 1
-  fi
-  if [[ "$1" =~ ^[0-9a-fA-F:]+$ && "$1" == *:*:* ]]; then return 0; fi
+  if is_ipv4 "$1" || is_ipv6 "$1"; then return 0; fi
   if [[ "$1" =~ ^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z][A-Za-z0-9-]*$ ]]; then return 0; fi
   echo "Enter only the domain or IP address, for example panel.example.com, without http:// or a path."
   return 1
+}
+
+# A host that can get a certificate from Let's Encrypt.
+check_public_host() {
+  check_host "$1" || return 1
+  if { is_ipv4 "$1" && is_private_ipv4 "$1"; } || { is_ipv6 "$1" && [[ ! "$1" =~ ^[23][0-9a-fA-F]{3}: ]]; }; then
+    echo "$1 is a private address. Certificates are only issued for public ones."
+    return 1
+  fi
+  if [[ "${1,,}" =~ \.(local|localhost|internal|lan|home|test|invalid|example|home\.arpa)$ ]]; then
+    echo "$1 only works inside a private network. Certificates are only issued for public domains."
+    return 1
+  fi
+}
+
+is_ipv6() {
+  local rest="$1" group groups=0
+  [[ "${rest}" =~ ^[0-9a-fA-F:]+$ && "${rest}" == *:*:* && "${rest}" != *:::* && "${rest}" != *::*::* ]] || return 1
+  [[ ! "${rest}" =~ ^:[^:] && ! "${rest}" =~ [^:]:$ ]] || return 1
+  for group in ${rest//:/ }; do
+    [[ "${#group}" -le 4 ]] || return 1
+    groups=$((groups + 1))
+  done
+  if [[ "${rest}" == *::* ]]; then [[ "${groups}" -le 7 ]]; else [[ "${groups}" -eq 8 ]]; fi
 }
 
 check_email() {
@@ -1512,7 +1531,7 @@ run_guide() {
       ;;
     public)
       if [[ -n "${address}" ]] && ! is_private_ipv4 "${address}"; then suggestion="${address}"; fi
-      ask PANEL_HOST "Domain or public IP address of the panel" "${suggestion}" check_host
+      ask PANEL_HOST "Domain or public IP address of the panel" "${suggestion}" check_public_host
       ask ACME_EMAIL "Email address for Let's Encrypt (optional)" "" check_email
       reach_text="https://${PANEL_HOST} (certificate from Let's Encrypt)"
       ;;
@@ -1698,7 +1717,7 @@ prepare_setup() {
   else
     check_option "--port" check_port "${PANEL_PORT}"
     check_option "--https-port" check_port "${PANEL_HTTPS_PORT}"
-    check_option "--host" check_host "${PANEL_HOST}"
+    check_option "--host" check_public_host "${PANEL_HOST}"
     check_option "--email" check_email "${ACME_EMAIL}"
     check_option "--database-url" check_database_url "${DATABASE_URL_ARG}"
     check_option "--redis-url" check_redis_url "${REDIS_URL_ARG}"
@@ -2142,7 +2161,9 @@ open_firewall_ports() {
 
 show_service_log() {
   warn "The last lines of its log:"
-  journalctl -u "$1" -n 25 --no-pager -o cat >&2 || true
+  # People paste this into bug reports, so leave out setup and node tokens.
+  journalctl -u "$1" -n 25 --no-pager -o cat \
+    | sed -E 's/[0-9a-fA-F]{64}/[hidden]/g; s/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/[hidden]/g' >&2 || true
 }
 
 # Signs in with the addresses before they are saved or the panel starts.
