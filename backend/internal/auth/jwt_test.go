@@ -15,6 +15,7 @@ import (
 
 	applog "github.com/Aelion-Solutions/aelion-cloud/backend/internal/log"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/testutil/redistest"
 )
 
 func TestMain(m *testing.M) {
@@ -167,7 +168,7 @@ func TestRevocationAndValidateJWTStatus(t *testing.T) {
 		require.NoError(t, ValidateJWTStatus(ctx, freshClaims, nil, rdb, false))
 
 		// Redis failure falls back cleanly to in-memory map.
-		mr.Close()
+		redistest.TakeDown(t, mr)
 		t.Cleanup(func() { ResetUserAuthVersionForTest("u-rev-fallback") })
 		memVer := RevokeUserAuth(ctx, rdb, "u-rev-fallback")
 		assert.Equal(t, int64(1), memVer)

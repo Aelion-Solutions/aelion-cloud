@@ -26,6 +26,7 @@ import (
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/services/settings"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store"
 	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/store/db"
+	"github.com/Aelion-Solutions/aelion-cloud/backend/internal/testutil/redistest"
 	"github.com/Aelion-Solutions/aelion-cloud/gen/go/aelion/cloud/v2/services/cloudv2connect"
 )
 
@@ -327,7 +328,7 @@ func TestAuthenticateFlows(t *testing.T) {
 		}
 		a, mr, _ := newTestAuthEnv(t, stub)
 		a.now = func() time.Time { return fixedNow }
-		mr.Close()
+		redistest.TakeDown(t, mr)
 		_, f := a.Authenticate(context.Background(), makeHeaders())
 		if f == nil || f.Code != FailServiceUnavailable {
 			t.Fatalf("expected fail-closed service unavailable on redis outage, got %+v", f)
