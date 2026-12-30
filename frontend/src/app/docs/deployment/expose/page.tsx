@@ -204,9 +204,9 @@ server {
         <DocsCardContent className="space-y-4 text-sm text-[var(--ae-text-secondary)]">
           <ol className="list-decimal space-y-1.5 pl-5">
             <li>
-              Install the panel with <code className="text-[var(--ae-text-primary)]">--guided</code> and choose your own reverse proxy. If the proxy runs on
-              another machine, <code className="text-[var(--ae-text-primary)]">/etc/aelion/panel.env</code> also needs its address, for example{' '}
-              <code className="text-[var(--ae-text-primary)]">TRUSTED_PROXIES=192.168.1.5</code>. Then run{' '}
+              Install the panel with <code className="text-[var(--ae-text-primary)]">--guided</code>, choose your own reverse proxy and enter its IP address.
+              On a panel that already runs, set the address in <code className="text-[var(--ae-text-primary)]">/etc/aelion/panel.env</code>, for example{' '}
+              <code className="text-[var(--ae-text-primary)]">TRUSTED_PROXIES=192.168.1.5</code>, and run{' '}
               <code className="text-[var(--ae-text-primary)]">sudo systemctl restart aelion-panel</code>. Without it you can finish the setup but not sign in.
             </li>
             <li>
