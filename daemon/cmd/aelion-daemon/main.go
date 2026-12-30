@@ -133,7 +133,7 @@ func main() {
 			// The log also reaches the log file, a Windows service has no stderr.
 			failed: func(err error) {
 				log.Error("Daemon stopped", "error", err)
-				os.Exit(1)
+				fatal("Error: " + err.Error())
 			},
 		})
 	case "help", "--help", "-h":

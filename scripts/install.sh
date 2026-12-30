@@ -58,7 +58,9 @@ cleanup() {
     rm -rf "${WORK_DIR}"
   fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 curl_https() {
   curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "$@"
@@ -836,7 +838,7 @@ random_hex() {
 daemon_credentials_path() {
   local data_dir=""
   if [[ -f /etc/aelion/daemon.env ]]; then
-    data_dir="$(sed -n 's/^[[:space:]]*AELION_DATA_DIR=//p' /etc/aelion/daemon.env | tail -n 1 | tr -d "\"'\r")"
+    data_dir="$(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?AELION_DATA_DIR[[:space:]]*=[[:space:]]*//p' /etc/aelion/daemon.env | tail -n 1 | tr -d "\"'\r" | sed 's/[[:space:]]*$//')"
   fi
   printf '%s/daemon/daemon-credentials.ae' "${data_dir:-/var/lib/aelion}"
 }
@@ -851,6 +853,11 @@ ensure_env_template() {
 
   if [[ -f "${env_file}" ]]; then
     log "Preserving existing ${env_file} (never overwritten)"
+    if [[ "${component}" == "daemon" && ! -f "$(daemon_credentials_path)" \
+      && -f /var/lib/aelion/daemon/daemon-credentials.ae ]]; then
+      warn "This daemon is registered in /var/lib/aelion, but ${env_file} points to another data directory."
+      warn "Remove the AELION_DATA_DIR line from ${env_file} instead of registering again."
+    fi
     return 0
   fi
 
@@ -907,6 +914,7 @@ AELION_DATA_DIR=/var/lib/aelion/daemon
 # LOG_LEVEL=info
 EOF
   fi
+  chmod 0600 "${tmp_env}"
   mv -f "${tmp_env}" "${env_file}"
   log "Created template ${env_file} (mode 0600)"
 }
@@ -950,7 +958,10 @@ install_systemd_service() {
   ensure_env_template "${component}"
   if [[ -f "/etc/systemd/system/${unit}.service" ]]; then
     log "Keeping existing /etc/systemd/system/${unit}.service"
-    if ! grep -Eq "^ExecStart=\"?${INSTALL_DIR}/${bin}[\" ]" "/etc/systemd/system/${unit}.service"; then
+    local unit_bin
+    unit_bin="$(sed -nE 's/^ExecStart=("([^"]+)"|([^ ]+)).*/\2\3/p' "/etc/systemd/system/${unit}.service" | head -n 1)"
+    unit_bin="${unit_bin//\\x20/ }"
+    if [[ -n "${unit_bin}" && "$(readlink -f "${unit_bin}")" != "$(readlink -f "${INSTALL_DIR}/${bin}")" ]]; then
       warn "${unit}.service does not run ${INSTALL_DIR}/${bin}, so it keeps using the old binary"
     fi
   else
@@ -1146,9 +1157,7 @@ print_next_steps() {
   fi
   if [[ "${COMPONENT}" == "panel" || "${COMPONENT}" == "all" ]]; then
     printf '  • Register & configure the panel systemd service:\n'
-    if [[ "${INSTALL_SERVICE}" -ne 1 ]]; then
-      printf '      sudo %s/aelion-panel install\n' "${INSTALL_DIR}"
-    fi
+    printf '      sudo %s/aelion-panel install\n' "${INSTALL_DIR}"
     printf '      sudo $EDITOR /etc/aelion/panel.env   # set DATABASE_URL, REDIS_URL, PORT, PUBLIC_URL / TLS\n'
     printf '      sudo systemctl enable --now aelion-panel\n'
     printf '  • Retrieve the one-time initial setup token from the panel logs:\n'
@@ -1157,9 +1166,7 @@ print_next_steps() {
   if [[ "${COMPONENT}" == "daemon" || "${COMPONENT}" == "all" ]]; then
     printf '  • Register & start the daemon:\n'
     printf '      sudo %s/daemonctl register --token <NODE_TOKEN> --panel-url <PANEL_URL>\n' "${INSTALL_DIR}"
-    if [[ "${INSTALL_SERVICE}" -ne 1 ]]; then
-      printf '      sudo %s/aelion-daemon install\n' "${INSTALL_DIR}"
-    fi
+    printf '      sudo %s/aelion-daemon install\n' "${INSTALL_DIR}"
     printf '      sudo systemctl enable --now aelion-daemon\n'
     printf '      sudo %s/daemonctl status && sudo %s/daemonctl health\n' "${INSTALL_DIR}" "${INSTALL_DIR}"
   fi
