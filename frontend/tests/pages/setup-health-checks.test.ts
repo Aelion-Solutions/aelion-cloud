@@ -32,7 +32,7 @@ describe('setup health-checks', () => {
     expect(getHealthStatusKind('daemonConnections', { ok: true, detail: 'no nodes registered' })).toBe('deferred')
 
     expect(getHealthStatusLabel('ok')).toBe('Connected')
-    expect(getHealthStatusLabel('missing')).toBe('Missing')
+    expect(getHealthStatusLabel('missing')).toBe('Not reachable')
     expect(getHealthStatusLabel('not_configured')).toBe('Not configured')
     expect(getHealthStatusLabel('deferred')).toBe('Available')
 
@@ -42,13 +42,16 @@ describe('setup health-checks', () => {
     expect(getHealthLabel('objectStorage')).toBe('object Storage')
 
     expect(getHealthGuidance('database', { ok: true })).toBeNull()
-    expect(getHealthGuidance('database', { ok: false })).toContain('start PostgreSQL')
+    expect(getHealthGuidance('database', { ok: false })).toContain('Start PostgreSQL')
     expect(getHealthGuidance('database', { ok: false, detail: 'refused' })).toContain('refused')
 
     expect(getHealthGuidance('redis', { ok: true })).toBeNull()
     expect(getHealthGuidance('redis', { ok: true, detail: 'disabled' })).toContain('required for production')
     expect(getHealthGuidance('redis', { ok: false })).toContain('check REDIS_URL')
     expect(getHealthGuidance('redis', { ok: false, detail: 'auth err' })).toContain('auth err')
+    expect(getHealthGuidance('redis', { ok: false, detail: 'Redis unavailable' })).toBe(
+      'Start Redis and check REDIS_URL',
+    )
 
     expect(getHealthGuidance('daemonConnections', { ok: true, detail: 'no nodes' })).toContain('after setup')
     expect(getHealthGuidance('daemonConnections', { ok: false })).toContain('Registered nodes are offline')
@@ -65,7 +68,7 @@ describe('setup health-checks', () => {
         database: { ok: false, detail: 'down' },
         redis: { ok: false },
       }),
-    ).toBe('Database unavailable - down · Redis unavailable - check REDIS_URL')
+    ).toBe('Start PostgreSQL and check DATABASE_URL (down) · Start Redis and check REDIS_URL')
   })
 
   it('omits daemon checks for setup readiness evaluation', () => {

@@ -27,24 +27,24 @@ import {
 
 export const metadata: Metadata = {
   title: 'Security Settings - Setup Guide - Aelion Cloud Documentation',
-  description: 'Review Step 6 security defaults for registration, TOTP 2FA, sessions, and login lockout.',
+  description: 'Security defaults for two-factor sign-in, sessions, and login lockout, and where to change them.',
 }
 
 const securityDefaults = [
   {
     setting: 'Allow user registration',
     defaultVal: 'Off',
-    notes: 'Keep off for private teams; administrators create accounts under Management → Users.',
+    notes: 'Not part of setup. Administrators create accounts under Management → Users.',
   },
   {
     setting: 'Require email verification',
     defaultVal: 'Off',
-    notes: 'Stored in panel settings, but enforcement is not active yet. Do not rely on it to gate access.',
+    notes: 'Not part of setup. Stored in panel settings, but enforcement is not active yet. Do not rely on it to gate access.',
   },
   {
     setting: 'Two-factor authentication',
     defaultVal: 'Off (recommended on)',
-    notes: 'Enables TOTP authenticator-app 2FA for user accounts.',
+    notes: 'When on, every user has to set up an authenticator app after signing in. When off, users can still turn it on for themselves.',
   },
   {
     setting: 'Session timeout',
@@ -84,14 +84,14 @@ export default function SecurityPage() {
             Security Settings
           </h1>
           <p className="text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
-            Step 6 sets initial authentication, session, and lockout policies. Clicking Complete setup writes these defaults and finishes panel initialization.
+            The last setup step asks whether to require two-factor sign-in. The session and lockout limits are under More options and already have safe defaults.
           </p>
         </div>
       </header>
 
       <DocsCard>
         <DocsCardHeader>
-          <DocsCardTitle>Wizard Security Controls</DocsCardTitle>
+          <DocsCardTitle>Security Defaults</DocsCardTitle>
           <DocsCardDescription>
             Every setting can be adjusted later in <strong className="font-medium text-[var(--ae-text-primary)]">Admin → Settings</strong>.
           </DocsCardDescription>
@@ -171,7 +171,7 @@ export default function SecurityPage() {
         </DocsCardHeader>
         <DocsCardContent>
           <ol className="list-decimal space-y-2 pl-5 text-[0.875rem] text-[var(--ae-text-secondary)]">
-            <li>Copy the admin password from the completion screen and sign in.</li>
+            <li>Copy the admin password from the last setup screen and sign in.</li>
             <li>Store the one-time recovery key displayed on your first login.</li>
             <li>
               <Link href="/docs/nodes/setup" className="text-[var(--ae-text-primary)] underline underline-offset-2">

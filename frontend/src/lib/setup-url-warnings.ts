@@ -63,19 +63,19 @@ export function getSetupUrlWarnings(
 
   if (host && !isTrustedInsecureHost(host) && hasLocalhostConfiguredUrl(panelUrl)) {
     warnings.push(
-      'You are on a non-local host, but the panel URL still uses localhost. Use the hostname or IP where browsers (and later daemons) can reach the panel.',
+      'This address says localhost, which only works on the server itself. Enter the domain or IP address that you and your nodes can reach.',
     )
   }
 
   if (host && isTrustedInsecureHost(host) && hasLocalhostConfiguredUrl(panelUrl)) {
     warnings.push(
-      'Nodes and plugins connect to this address, and localhost only works on this computer. If you opened the panel through an SSH tunnel, enter the address of the server, for example https://panel.example.com or http://192.168.1.10.',
+      'Nodes connect to this address, and localhost only works on this computer. If you opened the panel through an SSH tunnel, enter the address of the server, for example https://panel.example.com or http://192.168.1.10.',
     )
   }
 
   if (hasPublicHttpUrl(panelUrl)) {
     warnings.push(
-      'The panel URL uses HTTP on a public host. Cookie login requires HTTPS unless you use localhost or a private-network address.',
+      'Signing in over a public address requires HTTPS. Use an https:// address, or a private one such as http://192.168.1.10.',
     )
   }
 

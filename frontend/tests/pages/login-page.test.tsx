@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { useAuthStore } from '@/stores/auth'
 import { useConnectionStore } from '@/stores/connection'
 import { renderWithProviders } from '../utils/render'
@@ -161,6 +161,64 @@ describe('LoginPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Sign in/i }))
 
     expect(await screen.findByText('Save Your Recovery Key')).toBeInTheDocument()
+  })
+
+  it('lets an account without an authenticator app set one up when two-factor is required', async () => {
+    document.elementFromPoint = vi.fn(() => null)
+    let answerVerify: (response: unknown) => void = () => {}
+    apiMocks.post
+      .mockResolvedValueOnce({
+        data: {
+          data: {
+            requiresTwoFactor: true,
+            requiresTwoFactorSetup: true,
+            twoFactorToken: '',
+            setupToken: 'enroll-tok',
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          data: {
+            secret: 'JBSWY3DPEHPK3PXP',
+            qrCodeUrl: 'data:image/png;base64,AAA',
+            backupCodes: ['CODE-1111'],
+          },
+        },
+      })
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerVerify = resolve
+        }),
+      )
+
+    renderWithProviders(<LoginPage />)
+    fireEvent.change(await screen.findByLabelText(/Username or email/i), { target: { value: 'admin' } })
+    fireEvent.change(screen.getByLabelText(/^Password$/i), { target: { value: 'Pass123!' } })
+    fireEvent.click(screen.getByRole('button', { name: /Sign in/i }))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue Setup' }))
+    expect(await screen.findByText('Verify Your Authenticator')).toBeInTheDocument()
+    fireEvent.change(document.querySelector('input[autocomplete="one-time-code"]')!, {
+      target: { value: '123456' },
+    })
+    await waitFor(() => expect(apiMocks.post).toHaveBeenCalledTimes(3))
+
+    // Closing while the code is checked must not lose the codes that are shown only once.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    expect(screen.getByText('Verify Your Authenticator')).toBeInTheDocument()
+    await act(async () => {
+      answerVerify({
+        data: { data: { user: testAdmin, accessToken: 'tok', sessionId: 's', recoveryKey: 'KEY-1' } },
+      })
+    })
+    fireEvent.click(await screen.findByRole('button', { name: /Saved My Codes/i }))
+
+    const bearer = { headers: { Authorization: 'Bearer enroll-tok' } }
+    expect(apiMocks.post).toHaveBeenCalledWith('/api/2fa/setup', undefined, bearer)
+    expect(apiMocks.post).toHaveBeenCalledWith('/api/2fa/verify', { code: '123456' }, bearer)
+    expect(await screen.findByText('Save Your Recovery Key')).toBeInTheDocument()
+    expect(useAuthStore.getState().accessToken).toBe('tok')
   })
 
   it('opens 2FA verify dialog when requiresTwoFactor is returned', async () => {

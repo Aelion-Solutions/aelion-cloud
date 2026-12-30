@@ -89,7 +89,7 @@ const sectionGroups: readonly SectionGroup[] = [
       },
       {
         title: 'Setup Wizard',
-        description: 'Walkthrough of the 6-step initial setup flow at /setup.',
+        description: 'Walkthrough of the 3-step initial setup at /setup.',
         icon: Settings,
         href: '/docs/setup',
       },
