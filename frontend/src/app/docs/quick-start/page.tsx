@@ -30,10 +30,10 @@ export const metadata: Metadata = {
 const firstRunSteps = [
   {
     step: '1',
-    title: 'Complete the 6-step /setup wizard',
-    body: 'Open the panel in your browser and follow /setup: verify PostgreSQL and Redis, paste the startup setup token from panel logs, create the admin account, set branding, confirm the public panel URL, and review security defaults.',
+    title: 'Finish the setup in your browser',
+    body: 'Open /setup on your panel, enter the setup token from the panel logs, create your account, and check the name and address of the panel.',
     href: '/docs/setup',
-    linkLabel: 'Setup wizard guide',
+    linkLabel: 'Setup guide',
   },
   {
     step: '2',

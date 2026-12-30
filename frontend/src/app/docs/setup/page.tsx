@@ -11,22 +11,19 @@ import {
 import { Metadata } from 'next'
 import Link from 'next/link'
 import {
-  Activity,
   ArrowRight,
   CheckCircle2,
   Globe,
   KeyRound,
   Lightbulb,
-  Palette,
   Settings,
-  Shield,
   User,
   type LucideIcon,
 } from 'lucide-react'
 
 export const metadata: Metadata = {
   title: 'Setup Guide - Aelion Cloud Documentation',
-  description: 'Walkthrough of the 6-step initial setup wizard at /setup.',
+  description: 'Walkthrough of the 3-step initial setup at /setup.',
 }
 
 interface WizardStepDoc {
@@ -40,45 +37,25 @@ interface WizardStepDoc {
 const steps: readonly WizardStepDoc[] = [
   {
     number: '1',
-    title: 'Environment check',
-    description: 'Confirm the panel can reach PostgreSQL and Redis before continuing.',
-    icon: Activity,
-    href: '/docs/setup/backend-connection',
-  },
-  {
-    number: '2',
-    title: 'Verify access (Setup token)',
-    description: 'Paste the one-time setup token printed to the panel startup logs.',
+    title: 'Connect',
+    description:
+      'Enter the one-time setup token. The setup link from the installer does this step for you.',
     icon: KeyRound,
     href: '/docs/setup/admin-account',
   },
   {
-    number: '3',
-    title: 'Admin account',
-    description: 'Create the first administrator account with an auto-generated or custom password.',
+    number: '2',
+    title: 'Account',
+    description: 'Create the administrator account with your own or a generated password.',
     icon: User,
     href: '/docs/setup/admin-account',
   },
   {
-    number: '4',
-    title: 'Branding',
-    description: 'Set the site name and short description shown across the Vantage UI.',
-    icon: Palette,
-    href: '/docs/setup/branding',
-  },
-  {
-    number: '5',
-    title: 'Public panel URL',
-    description: 'Set the public origin advertised to daemons, plugins, and generated links.',
+    number: '3',
+    title: 'Panel',
+    description: 'Name the panel, check its address, and choose whether to require two-factor sign-in.',
     icon: Globe,
     href: '/docs/setup/urls',
-  },
-  {
-    number: '6',
-    title: 'Security defaults',
-    description: 'Configure registration, TOTP 2FA, session timeout, and login lockout limits.',
-    icon: Shield,
-    href: '/docs/setup/security',
   },
 ]
 
@@ -97,7 +74,7 @@ export default function SetupPage() {
             Setup Guide
           </h1>
           <p className="text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
-            Initialize a new Aelion Cloud panel with the one-time 6-step wizard at <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">/setup</code>.
+            Initialize a new Aelion Cloud panel with the one-time 3-step setup at <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">/setup</code>.
           </p>
         </div>
       </header>
@@ -116,7 +93,7 @@ export default function SetupPage() {
           id="setup-steps-heading"
           className="text-[1.125rem] font-medium leading-tight text-[var(--ae-text-primary)]"
         >
-          The 6 Setup Steps
+          The 3 Setup Steps
         </h2>
         <div className="flex flex-col gap-2.5">
           {steps.map((step) => {
@@ -168,7 +145,7 @@ export default function SetupPage() {
           <ul className="space-y-2 text-[0.875rem] text-[var(--ae-text-secondary)]">
             <li>
               <strong className="font-medium text-[var(--ae-text-primary)]">Panel running:</strong>{' '}
-              Accessible on port <code className="font-mono text-[var(--ae-text-primary)]">80</code>/<code className="font-mono text-[var(--ae-text-primary)]">443</code> in production or <code className="font-mono text-[var(--ae-text-primary)]">:8080</code> locally. If the wizard shows Panel not ready, see{' '}
+              Accessible on port <code className="font-mono text-[var(--ae-text-primary)]">80</code>/<code className="font-mono text-[var(--ae-text-primary)]">443</code> in production or <code className="font-mono text-[var(--ae-text-primary)]">:8080</code> locally. If setup keeps waiting for the panel, see{' '}
               <Link
                 href="/docs/setup/backend-connection"
                 className="text-[var(--ae-text-primary)] underline underline-offset-2"
@@ -183,7 +160,7 @@ export default function SetupPage() {
             </li>
             <li>
               <strong className="font-medium text-[var(--ae-text-primary)]">Terminal or log access:</strong>{' '}
-              Needed to copy the one-time setup token printed when the panel starts.
+              Only needed without the setup link from the installer, to copy the one-time setup token.
             </li>
             <li>
               <strong className="font-medium text-[var(--ae-text-primary)]">Admin email &amp; public URL:</strong>{' '}

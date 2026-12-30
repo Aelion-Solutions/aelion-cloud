@@ -1,18 +1,56 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import SetupPage from '@/app/setup/page'
-import { WelcomeStep } from '@/app/setup/_components/welcome-step'
 import { useRuntimeSettingsStore } from '@/stores/runtime-settings'
 import { renderWithProviders } from '../utils/render'
 import { getTestMocks } from '../vitest.mocks'
 import { ensureRadixDomMocks, stubClipboard } from './helpers'
 
-describe('SetupPage wizard & step components', () => {
-  const { apiMocks, toastMocks, navigationMocks } = getTestMocks()
+const HEALTHY = {
+  database: { ok: true },
+  redis: { ok: true },
+  daemonConnections: { ok: true, detail: 'no nodes registered' },
+}
+
+describe('SetupPage', () => {
+  const { apiMocks, navigationMocks } = getTestMocks()
+
+  function mockPanel({ health = async () => ({ data: { checks: HEALTHY } }) as unknown } = {}) {
+    apiMocks.get.mockImplementation(
+      async (url: string, config?: { headers?: Record<string, string> }) => {
+        if (url === '/api/setup/status') return { data: { data: { setupRequired: true } } }
+        if (url === '/api/health/ready') return health()
+        if (url === '/api/setup/verify-token') {
+          const valid = config?.headers?.['X-Setup-Token'] === 'good-token'
+          return { data: { success: true, data: { valid } } }
+        }
+        return { data: { data: {} } }
+      },
+    )
+  }
+
+  const continueButton = () => screen.getByRole('button', { name: 'Continue' })
+  const type = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+
+  async function openAccountStep() {
+    window.history.replaceState(null, '', '/setup#token=good-token')
+    renderWithProviders(<SetupPage />)
+    await screen.findByRole('heading', { name: 'Create your account' })
+  }
+
+  async function openPanelStep() {
+    await openAccountStep()
+    type('Email', 'root@example.com')
+    type('Password', 'StrongPass123!')
+    fireEvent.click(continueButton())
+    await screen.findByRole('heading', { name: 'Set up your panel' })
+  }
 
   beforeEach(() => {
     vi.clearAllMocks()
     ensureRadixDomMocks()
+    window.history.replaceState(null, '', '/setup')
     vi.spyOn(useRuntimeSettingsStore.getState(), 'initialize').mockResolvedValue()
   })
 
@@ -21,255 +59,230 @@ describe('SetupPage wizard & step components', () => {
     vi.restoreAllMocks()
   })
 
-  it('redirects to /login when setupRequired is false', async () => {
+  it('redirects to /login when setup is already done', async () => {
     apiMocks.get.mockResolvedValueOnce({ data: { data: { setupRequired: false } } })
     renderWithProviders(<SetupPage />)
-
-    await waitFor(() => {
-      expect(navigationMocks.push).toHaveBeenCalledWith('/login')
-    })
+    await waitFor(() => expect(navigationMocks.push).toHaveBeenCalledWith('/login'))
   })
 
-  it('shows ConnectionStep on network failure, handles 404 retry, and recovers to WelcomeStep', async () => {
-    apiMocks.get
-      .mockRejectedValueOnce({ code: 'ERR_NETWORK', message: 'Network Error' })
-      .mockRejectedValueOnce({ response: { status: 404 } })
-      .mockResolvedValueOnce({ data: { data: { setupRequired: true } } })
-      .mockResolvedValue({
-        data: {
-          checks: {
-            database: { ok: true },
-            redis: { ok: true, detail: 'not configured' },
-          },
-        },
-      })
-
-    renderWithProviders(<SetupPage />)
-
-    expect(await screen.findByRole('heading', { name: 'Panel not ready' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Continue/i })).toBeDisabled()
-
-    // First retry -> 404
-    fireEvent.click(screen.getByRole('button', { name: /Retry/i }))
-    expect(
-      await screen.findByText('Panel reachable but setup endpoint not found'),
-    ).toBeInTheDocument()
-
-    // Second retry -> ready
-    fireEvent.click(screen.getByRole('button', { name: /Retry/i }))
-    expect(
-      await screen.findByText('The panel is reachable — continue to start configuration'),
-    ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
-    expect(await screen.findByRole('heading', { name: 'Environment check' })).toBeInTheDocument()
-  })
-
-  it('takes the setup token from the installer link and removes it from the address bar', async () => {
-    window.history.replaceState(null, '', '/setup#token=link-token')
-    apiMocks.get.mockImplementation(async (url: string) => {
-      if (url === '/api/setup/status') return { data: { data: { setupRequired: true } } }
-      if (url === '/api/setup/verify-token') return { data: { success: true, data: { valid: true } } }
-      return { data: { checks: { database: { ok: true }, redis: { ok: true }, daemonConnections: { ok: true } } } }
-    })
-    renderWithProviders(<SetupPage />)
-
-    expect(await screen.findByRole('heading', { name: 'Environment check' })).toBeInTheDocument()
-    expect(window.location.hash).toBe('')
-    await waitFor(() => expect(screen.getByRole('button', { name: /Continue/i })).not.toBeDisabled())
-    fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
-    expect(await screen.findByLabelText(/Setup token/i)).toHaveValue('link-token')
-  })
-
-  it('completes full setup wizard across Welcome, Token, Admin, Branding, URLs, Security, and Complete steps', async () => {
+  it('goes on by itself once the panel answers', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    const writeText = stubClipboard()
+    mockPanel()
+    apiMocks.get.mockRejectedValueOnce({ code: 'ERR_NETWORK', message: 'Network Error' })
+    renderWithProviders(<SetupPage />)
 
-    apiMocks.get.mockImplementation(async (url: string) => {
-      if (url === '/api/setup/status') return { data: { data: { setupRequired: true } } }
-      if (url === '/api/health/ready') {
-        return {
-          data: {
-            checks: {
-              database: { ok: true },
-              redis: { ok: true, detail: 'not configured' },
-              daemonConnections: { ok: true, detail: 'no nodes registered' },
-            },
-          },
-        }
-      }
-      if (url === '/api/setup/verify-token') {
-        return { data: { success: true, data: { valid: true } } }
-      }
-      return { data: { data: {} } }
+    expect(await screen.findByRole('heading', { name: 'Waiting for the panel' })).toBeInTheDocument()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_100)
     })
+    expect(await screen.findByRole('heading', { name: 'Connect to your panel' })).toBeInTheDocument()
+  })
 
+  it('treats an error page of a reverse proxy as an offline panel', async () => {
+    mockPanel()
+    apiMocks.get.mockRejectedValueOnce({ response: { status: 502, data: '<html></html>' } })
+    renderWithProviders(<SetupPage />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again now' }))
+    expect(await screen.findByRole('heading', { name: 'Connect to your panel' })).toBeInTheDocument()
+  })
+
+  it('stays in the current step when an old status check answers late', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    mockPanel()
+    let failLate: (error: unknown) => void = () => undefined
+    apiMocks.get
+      .mockRejectedValueOnce({ code: 'ERR_NETWORK' })
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => (failLate = reject)))
+    renderWithProviders(<SetupPage />)
+    await screen.findByRole('heading', { name: 'Waiting for the panel' })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_200)
+    })
+    await screen.findByRole('heading', { name: 'Connect to your panel' })
+
+    await act(async () => failLate({ code: 'ERR_NETWORK' }))
+    expect(screen.getByRole('heading', { name: 'Connect to your panel' })).toBeInTheDocument()
+  })
+
+  it('leads to sign-in when the setup was finished without this page noticing', async () => {
+    mockPanel()
+    await openPanelStep()
+    apiMocks.post.mockRejectedValueOnce({ code: 'ERR_NETWORK' })
+    apiMocks.get.mockResolvedValueOnce({ data: { data: { setupRequired: false } } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish setup' }))
+    expect(await screen.findByText('Setup is already finished')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Go to sign-in' }))
+    expect(navigationMocks.push).toHaveBeenCalledWith('/login')
+  })
+
+  it('accepts a pasted setup link and refuses a wrong token', async () => {
+    mockPanel()
+    renderWithProviders(<SetupPage />)
+    await screen.findByRole('heading', { name: 'Connect to your panel' })
+    expect(continueButton()).toBeDisabled()
+
+    type('Setup token', 'wrong')
+    expect(await screen.findByText(/does not belong to this panel/)).toBeInTheDocument()
+    expect(continueButton()).toBeDisabled()
+
+    type('Setup token', 'https://panel.example.com/setup#token=good-token')
+    expect(await screen.findByText('Token accepted')).toBeInTheDocument()
+    expect(screen.getByLabelText('Setup token')).toHaveValue('good-token')
+    await waitFor(() => expect(continueButton()).toBeEnabled())
+    fireEvent.click(continueButton())
+    expect(await screen.findByRole('heading', { name: 'Create your account' })).toBeInTheDocument()
+  })
+
+  it('can repeat a token check that failed', async () => {
+    mockPanel()
+    renderWithProviders(<SetupPage />)
+    await screen.findByRole('heading', { name: 'Connect to your panel' })
+
+    const answer = apiMocks.get.getMockImplementation()!
+    apiMocks.get.mockImplementation(async (url: string, ...rest: unknown[]) => {
+      if (url === '/api/setup/verify-token') throw new Error('network')
+      return answer(url, ...rest)
+    })
+    type('Setup token', 'good-token')
+    expect(await screen.findByText(/could not check the token/)).toBeInTheDocument()
+
+    apiMocks.get.mockImplementation(answer)
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    expect(await screen.findByText('Token accepted')).toBeInTheDocument()
+  })
+
+  it('skips the first step with the installer link, but only once', async () => {
+    mockPanel()
+    await openAccountStep()
+    expect(window.location.hash).toBe('')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByLabelText('Setup token')).toHaveValue('good-token')
+    expect(await screen.findByText('Token accepted')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Connect to your panel' })).toBeInTheDocument()
+  })
+
+  it('shows a missing service first and goes on after it is fixed', async () => {
+    let checks: unknown = { ...HEALTHY, redis: { ok: false, detail: 'Redis unavailable' } }
+    mockPanel({
+      health: async () => {
+        if (checks !== HEALTHY) throw { response: { status: 503, data: { error: { details: { checks } } } } }
+        return { data: { checks } }
+      },
+    })
+    window.history.replaceState(null, '', '/setup#token=good-token')
+    renderWithProviders(<SetupPage />)
+
+    expect(await screen.findByText('Start Redis and check REDIS_URL')).toBeInTheDocument()
+    expect(screen.getByText('Not reachable')).toBeInTheDocument()
+    expect(screen.queryByText('Daemon')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Setup token')).not.toBeInTheDocument()
+    expect(continueButton()).toBeDisabled()
+
+    checks = HEALTHY
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check again' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    expect(await screen.findByRole('heading', { name: 'Create your account' })).toBeInTheDocument()
+  })
+
+  it('explains what is wrong with the account fields', async () => {
+    mockPanel()
+    await openAccountStep()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    fireEvent.click(continueButton())
+    expect(screen.getByText('Enter an address like you@example.com')).toBeInTheDocument()
+    expect(screen.getByText('Use at least 8 characters')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByLabelText('Email')).toHaveFocus())
+
+    type('Email', 'root@example.com')
+    expect(screen.queryByText('Enter an address like you@example.com')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Create your account' })).toBeInTheDocument()
+  })
+
+  it('shows a generated password and can hide it', async () => {
+    mockPanel()
+    await openAccountStep()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Generate one for me' }))
+    const password = screen.getByLabelText<HTMLInputElement>('Password')
+    expect(password).toHaveAttribute('type', 'text')
+    expect(password.value).toHaveLength(20)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide password' }))
+    expect(password).toHaveAttribute('type', 'password')
+  })
+
+  it('opens the hidden options when one of them is wrong', async () => {
+    mockPanel()
+    await openPanelStep()
+    const more = screen.getByRole('button', { name: 'More options' })
+    fireEvent.click(more)
+    type('Sign out after (minutes)', '')
+    fireEvent.click(more)
+    expect(screen.queryByLabelText('Sign out after (minutes)')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish setup' }))
+    expect(screen.getByText('Enter a number from 1 to 525600')).toBeInTheDocument()
+    expect(apiMocks.post).not.toHaveBeenCalled()
+  })
+
+  it('finishes the setup, keeps the entries after an error and leads to the nodes', async () => {
+    mockPanel()
+    const writeText = stubClipboard()
     apiMocks.post
-      .mockRejectedValueOnce({ response: { data: { error: { message: 'Token expired' } } } })
+      .mockRejectedValueOnce({ response: { data: { error: { message: 'Database is busy' } } } })
       .mockResolvedValueOnce({
         data: {
           success: true,
           data: {
-            admin: {
-              username: 'rootadmin',
-              email: 'root@example.com',
-              password: 'GeneratedSuperPassword20!',
-            },
-            message: 'Your control plane is ready.',
+            admin: { username: 'admin', email: 'root@example.com', password: 'StrongPass123!' },
           },
         },
       })
+    await openPanelStep()
 
-    renderWithProviders(<SetupPage />)
+    type('Address', 'http://panel.example.com')
+    expect(screen.getByText(/requires HTTPS/)).toBeInTheDocument()
+    type('Address', 'https://panel.example.com/')
+    expect(screen.queryByText(/requires HTTPS/)).not.toBeInTheDocument()
+    type('Name', 'My network')
+    fireEvent.click(screen.getByRole('switch', { name: 'Require two-factor sign-in' }))
 
-    // Step 1: Environment check (single owl emblem, zero Welcome greeting)
-    expect(await screen.findByRole('heading', { name: 'Environment check' })).toBeInTheDocument()
-    expect(screen.getByText('Step 1 of 6')).toBeInTheDocument()
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Continue/i })).not.toBeDisabled()
-    })
-    fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Finish setup' }))
+    expect(await screen.findByText('Database is busy')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish setup' }))
 
-    // Step 2: Token
-    expect(await screen.findByLabelText('Setup token')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Setup token'), { target: { value: 'setup-tok-123' } })
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(400)
-    })
-    expect(await screen.findByText('Token accepted')).toBeInTheDocument()
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Continue/i })).not.toBeDisabled()
-    })
-    fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
-
-    // Step 3: Admin (test Back -> Forward, custom password validation, then auto-generated)
-    expect(await screen.findByRole('heading', { name: 'Admin account' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Back/i }))
-    expect(await screen.findByLabelText('Setup token')).toBeInTheDocument()
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(400)
-    })
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Continue/i })).not.toBeDisabled()
-    })
-    fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
-
-    fireEvent.change(await screen.findByLabelText('Username'), { target: { value: 'rootadmin' } })
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'root@example.com' } })
-
-    const customPassSwitch = screen.getByRole('switch')
-    fireEvent.click(customPassSwitch)
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'short' } })
-    expect(screen.getByRole('button', { name: /Continue/i })).toBeDisabled()
-
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'StrongPass123!' } })
-    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'Mismatch123!' } })
-    expect(screen.getByText('Passwords do not match')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Continue/i })).toBeDisabled()
-
-    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'StrongPass123!' } })
-    expect(screen.getByRole('button', { name: /Continue/i })).not.toBeDisabled()
-
-    // Toggle back to auto-generated
-    fireEvent.click(customPassSwitch)
-    expect(screen.getByText('Auto-generated password')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
-
-    // Step 4: Branding
-    expect(await screen.findByRole('heading', { name: 'Branding' })).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Site name'), { target: { value: '' } })
-    expect(screen.getByRole('button', { name: /Continue/i })).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('Site name'), { target: { value: 'Aelion Prod' } })
-    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Prod Cloud' } })
-    fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
-
-    // Step 5: URLs (public HTTP triggers warning, then HTTPS public URL)
-    expect(await screen.findByRole('heading', { name: 'Public panel URL' })).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Public panel URL'), {
-      target: { value: 'http://panel.example.com' },
-    })
-    expect(screen.getByText(/Cookie login requires HTTPS/i)).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Public panel URL'), {
-      target: { value: 'https://panel.example.com' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
-
-    // Step 6: Security
-    expect(await screen.findByRole('heading', { name: 'Security' })).toBeInTheDocument()
-    const switches = screen.getAllByRole('switch')
-    fireEvent.click(switches[0]!)
-    fireEvent.click(switches[1]!)
-    fireEvent.click(switches[2]!)
-    fireEvent.change(screen.getByLabelText(/Session timeout/i), { target: { value: '24' } })
-    fireEvent.change(screen.getByLabelText(/Max login attempts/i), { target: { value: '6' } })
-
-    // First submit fails -> toast error
-    fireEvent.click(screen.getByRole('button', { name: /Complete setup/i }))
-    await waitFor(() => {
-      expect(toastMocks.error).toHaveBeenCalledWith('Token expired')
-    })
-
-    // Second submit succeeds -> CompleteStep
-    fireEvent.click(screen.getByRole('button', { name: /Complete setup/i }))
-    expect(await screen.findByRole('heading', { name: 'Setup complete' })).toBeInTheDocument()
-    expect(toastMocks.success).toHaveBeenCalledWith('Setup complete')
-    expect(screen.getByText('rootadmin')).toBeInTheDocument()
-    expect(screen.getByText('root@example.com')).toBeInTheDocument()
-
-    // Reveal & copy password
-    const passwordCode = screen.getByText('••••••••••••••••••••').closest('code')!
-    const [revealBtn, copyBtn] = passwordCode.querySelectorAll('button')
-    fireEvent.click(revealBtn!)
-    expect(screen.getByText('GeneratedSuperPassword20!')).toBeInTheDocument()
-    fireEvent.click(copyBtn!)
-    expect(writeText).toHaveBeenCalledWith('GeneratedSuperPassword20!')
-
-    // Continue to login
-    fireEvent.click(screen.getByRole('button', { name: /Continue to login/i }))
-    expect(navigationMocks.push).toHaveBeenCalledWith('/login')
-  })
-
-  it('exercises WelcomeStep health error, missing payload, and partial degraded checks', async () => {
-    const onHealthCheck = vi.fn()
-    const onHealthLoading = vi.fn()
-
-    // Missing checks payload
-    apiMocks.get.mockResolvedValueOnce({ data: {} })
-    const { unmount } = renderWithProviders(
-      <WelcomeStep onHealthCheck={onHealthCheck} onHealthLoading={onHealthLoading} />,
-    )
-    expect(
-      await screen.findByText('Health endpoint response missing checks payload'),
-    ).toBeInTheDocument()
-    expect(onHealthCheck).toHaveBeenCalledWith(false)
-    unmount()
-
-    // Error response containing failing database check
-    apiMocks.get.mockRejectedValueOnce({
-      response: {
-        status: 503,
-        data: {
-          checks: {
-            database: { ok: false, detail: 'PG unreachable' },
-            redis: { ok: true, detail: 'not configured' },
-          },
-        },
+    expect(await screen.findByRole('heading', { name: 'Your panel is ready' })).toBeInTheDocument()
+    expect(apiMocks.post).toHaveBeenLastCalledWith(
+      '/api/setup/complete',
+      {
+        adminUsername: 'admin',
+        adminEmail: 'root@example.com',
+        adminPassword: 'StrongPass123!',
+        currentPassword: 'StrongPass123!',
+        siteName: 'My network',
+        siteDescription: expect.any(String),
+        frontendUrl: 'https://panel.example.com',
+        backendUrl: 'https://panel.example.com',
+        allowRegistration: false,
+        requireEmailVerification: false,
+        sessionTimeout: 15,
+        maxLoginAttempts: 5,
+        twoFactorEnabled: true,
       },
-    })
-    const { unmount: unmount2 } = renderWithProviders(
-      <WelcomeStep onHealthCheck={onHealthCheck} onHealthLoading={onHealthLoading} />,
+      { headers: { 'X-Setup-Token': 'good-token' } },
     )
-    expect(await screen.findByText('Database')).toBeInTheDocument()
-    expect(screen.getByText('Missing')).toBeInTheDocument()
-    expect(screen.getByText('Not configured')).toBeInTheDocument()
-    unmount2()
 
-    // Pure network error without checks
-    apiMocks.get.mockRejectedValueOnce(new Error('connection refused'))
-    renderWithProviders(
-      <WelcomeStep onHealthCheck={onHealthCheck} onHealthLoading={onHealthLoading} />,
-    )
-    expect(
-      await screen.findByText(/Health check failed: Control plane refused the connection/i),
-    ).toBeInTheDocument()
+    expect(screen.queryByText('StrongPass123!')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }))
+    expect(screen.getByText('StrongPass123!')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy password' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('StrongPass123!'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in and add a node' }))
+    expect(navigationMocks.push).toHaveBeenCalledWith('/login?redirect=/nodes')
   })
 })

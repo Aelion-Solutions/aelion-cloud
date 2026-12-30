@@ -113,33 +113,30 @@ describe('SetupPage connection error and retry branches', () => {
     ensureRadixDomMocks()
   })
 
-  it('handles 404, 500, network errors, and successful retry redirecting when setup is complete', async () => {
-    // 1. Initial 404 lands on connection step
+  it('names the connection problem and redirects once setup turns out to be complete', async () => {
+    const retry = () => fireEvent.click(screen.getByRole('button', { name: 'Try again now' }))
     apiMocks.get.mockRejectedValueOnce({ response: { status: 404 } })
-    const v1 = renderWithProviders(<SetupPage />, { queryClient: createFastQueryClient() })
-    expect(await screen.findByText(/Panel reachable but setup endpoint not found/i)).toBeInTheDocument()
+    renderWithProviders(<SetupPage />, { queryClient: createFastQueryClient() })
+    expect(await screen.findByText(/Something else answers at this address/i)).toBeInTheDocument()
 
-    // Retry -> 500 error (panel reachable with status error)
-    apiMocks.get.mockRejectedValueOnce({ response: { status: 500 } })
-    fireEvent.click(screen.getByRole('button', { name: /^Retry$/i }))
-    expect(await screen.findByText(/Panel returned error: 500/i)).toBeInTheDocument()
-
-    // Retry -> network error
     apiMocks.get.mockRejectedValueOnce({ code: 'ERR_NETWORK', message: 'Network Error' })
-    fireEvent.click(screen.getByRole('button', { name: /^Retry$/i }))
-    expect(await screen.findByText(/The panel is not ready/i)).toBeInTheDocument()
+    retry()
+    expect(await screen.findByText(/The panel does not answer yet/i)).toBeInTheDocument()
 
-    // Retry -> setupRequired: false -> redirects to /login
     apiMocks.get.mockResolvedValueOnce({ data: { data: { setupRequired: false } } })
-    fireEvent.click(screen.getByRole('button', { name: /^Retry$/i }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again now' })).toBeEnabled())
+    retry()
     await waitFor(() => expect(navigationMocks.push).toHaveBeenCalledWith('/login'))
-    v1.unmount()
+  })
 
-    // 2. Initial 500 error falls through to environment check step
-    apiMocks.get.mockRejectedValueOnce({ response: { status: 500 } })
-    const v2 = renderWithProviders(<SetupPage />, { queryClient: createFastQueryClient() })
-    await waitFor(() => expect(screen.getAllByText(/Environment/i).length).toBeGreaterThan(0))
-    v2.unmount()
+  it('opens the wizard when the panel itself reports an error', async () => {
+    apiMocks.get.mockRejectedValue({
+      response: { status: 500, data: { success: false, error: { code: 'SETUP_ERROR' } } },
+    })
+    renderWithProviders(<SetupPage />, { queryClient: createFastQueryClient() })
+    expect(
+      await screen.findByRole('heading', { name: 'Your panel needs a fix first' }),
+    ).toBeInTheDocument()
   })
 })
 

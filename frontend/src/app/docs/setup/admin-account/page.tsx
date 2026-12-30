@@ -55,17 +55,17 @@ export default function AdminAccountPage() {
             Setup Token &amp; Admin Account
           </h1>
           <p className="text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
-            Steps 2 and 3 prove host ownership with a one-time setup token, then create the initial administrator account.
+            The first two setup steps prove that the panel is yours, then create the administrator account.
           </p>
         </div>
       </header>
 
-      {/* Step 2: Setup Token */}
+      {/* Step 1: Setup Token */}
       <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
             <KeyRound size={18} strokeWidth={1.5} aria-hidden="true" className="text-[var(--ae-text-secondary)]" />
-            <DocsCardTitle>Step 2: Verify Access (Setup Token)</DocsCardTitle>
+            <DocsCardTitle>Step 1: Connect (Setup Token)</DocsCardTitle>
           </div>
           <DocsCardDescription>
             Prevents unauthorized visitors from claiming an unconfigured panel exposed to a network.
@@ -73,7 +73,7 @@ export default function AdminAccountPage() {
         </DocsCardHeader>
         <DocsCardContent className="space-y-4">
           <p className="text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
-            When <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">aelion-panel</code> starts before setup is complete, it generates a one-time setup token and prints it to stdout between <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">SETUP TOKEN</code> banners. Paste that token into the wizard; it is verified against <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">/api/setup/verify-token</code> and automatically deleted once setup completes.
+            When <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">aelion-panel</code> starts before setup is complete, it generates a one-time setup token and prints it to stdout between <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">SETUP TOKEN</code> banners. If you open the setup link from the installer, the token is filled in and this step is skipped. Otherwise paste the token or the whole link; it is verified against <code className="rounded-[var(--ae-radius-xs)] bg-[var(--ae-bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--ae-text-primary)]">/api/setup/verify-token</code> and automatically deleted once setup completes.
           </p>
           <DocsCode
             lang="bash"
@@ -86,12 +86,12 @@ docker compose -f examples/docker/docker-compose.full.yml logs panel | grep -A 2
         </DocsCardContent>
       </DocsCard>
 
-      {/* Step 3: Admin Account */}
+      {/* Step 2: Admin Account */}
       <DocsCard>
         <DocsCardHeader>
           <div className="flex items-center gap-2">
             <User size={18} strokeWidth={1.5} aria-hidden="true" className="text-[var(--ae-text-secondary)]" />
-            <DocsCardTitle>Step 3: Create the Admin Account</DocsCardTitle>
+            <DocsCardTitle>Step 2: Create Your Account</DocsCardTitle>
           </div>
           <DocsCardDescription>
             Assigned the built-in Administrator role with full panel access.
@@ -118,20 +118,20 @@ docker compose -f examples/docker/docker-compose.full.yml logs panel | grep -A 2
               <div className="mb-1.5 flex items-center gap-2">
                 <Key size={16} strokeWidth={1.5} aria-hidden="true" className="text-[var(--ae-status-live)]" />
                 <h3 className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
-                  Auto-generated password (recommended)
+                  Generated password
                 </h3>
               </div>
               <p className="text-[0.8125rem] leading-relaxed text-[var(--ae-text-secondary)]">
-                Leave <strong className="font-medium text-[var(--ae-text-primary)]">Custom password</strong> off to generate a random 20-character password. It is shown once on the final setup screen with a copy button.
+                Click <strong className="font-medium text-[var(--ae-text-primary)]">Generate one for me</strong> for a random 20-character password. You see it right away and once more on the last screen, with a copy button.
               </p>
               <ul className="mt-2.5 space-y-1 text-[0.75rem] text-[var(--ae-text-secondary)]">
                 <li className="flex items-center gap-1.5">
                   <Check size={13} strokeWidth={1.5} aria-hidden="true" className="text-[var(--ae-status-live)]" />
-                  <span>20-character random value</span>
+                  <span>20 random letters and digits</span>
                 </li>
                 <li className="flex items-center gap-1.5">
                   <Check size={13} strokeWidth={1.5} aria-hidden="true" className="text-[var(--ae-status-live)]" />
-                  <span>Shown once on the completion screen</span>
+                  <span>Shown again on the last screen</span>
                 </li>
               </ul>
             </div>
@@ -140,11 +140,11 @@ docker compose -f examples/docker/docker-compose.full.yml logs panel | grep -A 2
               <div className="mb-1.5 flex items-center gap-2">
                 <Shield size={16} strokeWidth={1.5} aria-hidden="true" className="text-[var(--ae-text-secondary)]" />
                 <h3 className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">
-                  Custom password
+                  Your own password
                 </h3>
               </div>
               <p className="text-[0.8125rem] leading-relaxed text-[var(--ae-text-secondary)]">
-                Toggle <strong className="font-medium text-[var(--ae-text-primary)]">Custom password</strong> on to set your own password. Minimum length is 8 characters with confirmation.
+                Type any password from 8 to 72 characters. Letters like ä and emoji count more than once. Use the eye button to check what you typed.
               </p>
             </div>
           </div>
@@ -153,7 +153,7 @@ docker compose -f examples/docker/docker-compose.full.yml logs panel | grep -A 2
             <AlertTriangle size={16} strokeWidth={1.5} aria-hidden="true" />
             <DocsAlertTitle>Copy credentials before leaving</DocsAlertTitle>
             <DocsAlertDescription>
-              The auto-generated password is only shown on the completion screen. Save it to a password manager before clicking Continue to login.
+              The password is not shown again after the last setup screen. Save it to a password manager before you sign in.
             </DocsAlertDescription>
           </DocsAlert>
         </DocsCardContent>

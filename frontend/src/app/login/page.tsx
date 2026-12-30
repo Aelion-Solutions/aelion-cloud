@@ -22,8 +22,21 @@ import { AelionLogo } from '@/components/aelion-logo'
 import { AppLoader } from '@/components/app-loader'
 import { CopyrightFooter } from '@/components/copyright-footer'
 import { LanguageSwitcher } from '@/components/language-switcher'
+import { TwoFactorSetupDialog } from '@/components/two-factor-setup-dialog'
 import { TwoFactorVerifyDialog } from '@/components/two-factor-verify-dialog'
 import { RecoveryKeyDialog } from '@/components/dialogs/recovery-key-dialog'
+
+type LoginArgs = Parameters<ReturnType<typeof useAuthStore.getState>['login']>
+
+interface LoginSuccessData {
+  user: LoginArgs[0]
+  accessToken: LoginArgs[1]
+  expiresAt: LoginArgs[2]
+  refreshExpiresAt: LoginArgs[3]
+  sessionId: LoginArgs[4]
+  requiresTwoFactorSetup?: LoginArgs[5]
+  recoveryKey?: string | null
+}
 
 const REDIRECT_LABEL_KEYS: Record<string, MessageKey> = {
   '/dashboard': 'nav.dashboard',
@@ -70,6 +83,8 @@ function LoginContent() {
   const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null)
   const [twoFactorUsername, setTwoFactorUsername] = useState('')
   const [twoFactorError, setTwoFactorError] = useState<string | null>(null)
+
+  const [enrollmentToken, setEnrollmentToken] = useState<string | null>(null)
 
   // Recovery key state (shown on first admin login)
   const [showRecoveryKeyDialog, setShowRecoveryKeyDialog] = useState(false)
@@ -120,6 +135,40 @@ function LoginContent() {
     }
   }, [isAuthenticated, isHydrated, isReady, router, redirectTo, showRecoveryKeyDialog])
 
+  const finishLogin = (data: LoginSuccessData) => {
+    const {
+      user,
+      accessToken,
+      expiresAt,
+      refreshExpiresAt,
+      sessionId,
+      requiresTwoFactorSetup,
+      recoveryKey: returnedRecoveryKey,
+    } = data
+
+    login(user, accessToken, expiresAt, refreshExpiresAt, sessionId, requiresTwoFactorSetup)
+
+    // Check if this is first admin login with recovery key
+    if (returnedRecoveryKey) {
+      setRecoveryKey(returnedRecoveryKey)
+      setPendingRedirect(
+        requiresTwoFactorSetup ? '/account?tab=security&setup2fa=true' : redirectTo,
+      )
+      setShowRecoveryKeyDialog(true)
+      return
+    }
+
+    // Check if 2FA is enforced but user hasn't set it up
+    if (requiresTwoFactorSetup) {
+      toast.warning('Two-factor authentication is required')
+      router.push('/account?tab=security&setup2fa=true')
+      return
+    }
+
+    toast.success('Signed in')
+    router.push(redirectTo)
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
@@ -134,6 +183,12 @@ function LoginContent() {
       const response = await api.post('/api/auth/login', { ...formData, rememberMe })
       const data = response.data.data
 
+      // Two-factor is required, but this account has no authenticator app yet
+      if (data.requiresTwoFactorSetup && data.setupToken) {
+        setEnrollmentToken(data.setupToken)
+        return
+      }
+
       // Check if 2FA is required
       if (data.requiresTwoFactor) {
         setTwoFactorToken(data.twoFactorToken)
@@ -144,38 +199,7 @@ function LoginContent() {
         return
       }
 
-      // Regular login (no 2FA or 2FA already verified)
-      const {
-        user,
-        accessToken,
-        expiresAt,
-        refreshExpiresAt,
-        sessionId,
-        requiresTwoFactorSetup,
-        recoveryKey: returnedRecoveryKey,
-      } = data
-
-      login(user, accessToken, expiresAt, refreshExpiresAt, sessionId, requiresTwoFactorSetup)
-
-      // Check if this is first admin login with recovery key
-      if (returnedRecoveryKey) {
-        setRecoveryKey(returnedRecoveryKey)
-        setPendingRedirect(
-          requiresTwoFactorSetup ? '/account?tab=security&setup2fa=true' : redirectTo,
-        )
-        setShowRecoveryKeyDialog(true)
-        return
-      }
-
-      // Check if 2FA is enforced but user hasn't set it up
-      if (requiresTwoFactorSetup) {
-        toast.warning('Two-factor authentication is required')
-        router.push('/account?tab=security&setup2fa=true')
-        return
-      }
-
-      toast.success('Signed in')
-      router.push(redirectTo)
+      finishLogin(data)
     } catch (error: unknown) {
       const err = error as { response?: { status?: number } }
       if (err.response?.status === 429) {
@@ -456,6 +480,15 @@ function LoginContent() {
           <LanguageSwitcher variant="compact" />
         </div>
       </footer>
+
+      <TwoFactorSetupDialog
+        open={enrollmentToken !== null}
+        setupToken={enrollmentToken ?? undefined}
+        onOpenChange={(open) => {
+          if (!open) setEnrollmentToken(null)
+        }}
+        onSuccess={(verified) => finishLogin(verified as LoginSuccessData)}
+      />
 
       {/* 2FA Verification Dialog */}
       <TwoFactorVerifyDialog

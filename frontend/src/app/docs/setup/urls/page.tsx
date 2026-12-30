@@ -36,7 +36,7 @@ const environments = [
   {
     scenario: 'Local development',
     url: 'http://localhost:8080',
-    notes: 'Opening the wizard on Next.js HMR (:3000) automatically prefills :8080 so daemons reach aelion-panel instead of the dev server.',
+    notes: 'Opening setup on Next.js HMR (:3000) automatically prefills :8080 so daemons reach aelion-panel instead of the dev server.',
   },
   {
     scenario: 'LAN / private network',
@@ -76,7 +76,7 @@ export default function UrlsPage() {
             Public Panel URL
           </h1>
           <p className="text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
-            Step 5 sets the single public origin advertised to daemon registration commands, AelionAero configs, and panel links.
+            The address in the last setup step is the single public origin advertised to daemon registration commands, AelionAero configs, and panel links.
           </p>
         </div>
       </header>
@@ -152,7 +152,7 @@ CORS_ORIGINS=https://panel.example.com`}
         <Lock size={16} strokeWidth={1.5} aria-hidden="true" />
         <DocsAlertTitle>HTTPS required on public hostnames</DocsAlertTitle>
         <DocsAlertDescription>
-          Cookie-authenticated routes require HTTPS on any public domain or public IP. The wizard warns automatically if you leave <code className="font-mono text-[var(--ae-text-primary)]">localhost</code> on a remote host or enter <code className="font-mono text-[var(--ae-text-primary)]">http://</code> for a public hostname.
+          Cookie-authenticated routes require HTTPS on any public domain or public IP. Setup warns automatically if you leave <code className="font-mono text-[var(--ae-text-primary)]">localhost</code> on a remote host or enter <code className="font-mono text-[var(--ae-text-primary)]">http://</code> for a public hostname.
         </DocsAlertDescription>
       </DocsAlert>
 

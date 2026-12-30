@@ -23,7 +23,7 @@ import {
 
 export const metadata: Metadata = {
   title: 'Branding - Setup Guide - Aelion Cloud Documentation',
-  description: 'Set instance identity in Step 4 of setup and review Aelion Vantage visual defaults.',
+  description: 'Set instance identity in the last setup step and review Aelion Vantage visual defaults.',
 }
 
 export default function BrandingPage() {
@@ -52,7 +52,7 @@ export default function BrandingPage() {
             Branding
           </h1>
           <p className="text-[0.875rem] leading-relaxed text-[var(--ae-text-secondary)]">
-            Step 4 names your panel instance. Logos, custom accent colors, and CSS overrides live under Admin → Branding after setup finishes.
+            The last setup step names your panel. Logos, custom accent colors, and CSS overrides live under Admin → Branding after setup finishes.
           </p>
         </div>
       </header>
@@ -82,7 +82,7 @@ export default function BrandingPage() {
               <h3 className="text-[0.875rem] font-medium text-[var(--ae-text-primary)]">Description</h3>
             </div>
             <p className="text-[0.8125rem] leading-relaxed text-[var(--ae-text-secondary)]">
-              Short label for this deployment shown on the login screen and page metadata. Keep it to one line.
+              Short text under the name on the login screen. Find it under More options.
             </p>
           </div>
         </DocsCardContent>

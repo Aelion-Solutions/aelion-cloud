@@ -92,12 +92,17 @@ export function getHealthStatusLabel(kind: HealthStatusKind): string {
     case 'ok':
       return 'Connected'
     case 'missing':
-      return 'Missing'
+      return 'Not reachable'
     case 'not_configured':
       return 'Not configured'
     case 'deferred':
       return 'Available'
   }
+}
+
+/** Adds what the panel reported, unless it only repeats that the service is unavailable. */
+function withDetail(advice: string, detail?: string): string {
+  return detail && !/^\w+ unavailable$/i.test(detail) ? `${advice} (${detail})` : advice
 }
 
 export function getHealthGuidance(service: string, check: ServiceCheck): string | null {
@@ -107,9 +112,7 @@ export function getHealthGuidance(service: string, check: ServiceCheck): string 
   switch (service) {
     case 'database':
       if (kind === 'missing') {
-        return detail
-          ? `Database unavailable - ${detail}`
-          : 'Database unavailable - start PostgreSQL before continuing'
+        return withDetail('Start PostgreSQL and check DATABASE_URL', detail)
       }
       return null
     case 'redis':
@@ -117,9 +120,7 @@ export function getHealthGuidance(service: string, check: ServiceCheck): string 
         return 'Redis not configured - required for production'
       }
       if (kind === 'missing') {
-        return detail
-          ? `Redis unavailable - ${detail}`
-          : 'Redis unavailable - check REDIS_URL'
+        return withDetail('Start Redis and check REDIS_URL', detail)
       }
       return null
     case 'daemonConnections':

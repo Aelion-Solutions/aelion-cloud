@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from '@/lib/api'
 import { formatError } from '@/lib/format-error'
 import {
@@ -8,11 +8,6 @@ import {
   omitDaemonHealthChecks,
   type HealthChecks,
 } from './health-checks'
-
-interface UseWelcomeHealthParams {
-  onHealthCheck: (ready: boolean) => void
-  onHealthLoading: (loading: boolean) => void
-}
 
 function resolveHealthFromError(err: unknown): {
   checks: HealthChecks | null
@@ -43,40 +38,39 @@ function resolveHealthFromError(err: unknown): {
   return { checks: null, error: fallbackError, ready: false }
 }
 
-export function useWelcomeHealth({ onHealthCheck, onHealthLoading }: UseWelcomeHealthParams) {
+/** Checks the services the panel needs. `recheck` runs the check again. */
+export function useSetupHealth() {
   const [checks, setChecks] = useState<HealthChecks | null>(null)
   const [healthLoading, setHealthLoading] = useState(true)
   const [healthError, setHealthError] = useState<string | null>(null)
+  const [ready, setReady] = useState(false)
+
+  const recheck = useCallback(async () => {
+    setHealthLoading(true)
+    try {
+      const res = await api.get('/api/health/ready')
+      const found = extractHealthChecks(res.data)
+      const setupChecks = found ? omitDaemonHealthChecks(found) : null
+      setChecks(setupChecks)
+      setHealthError(
+        setupChecks
+          ? buildHealthMessage(setupChecks)
+          : 'Health endpoint response missing checks payload',
+      )
+      setReady(setupChecks ? areHealthChecksReady(setupChecks) : false)
+    } catch (err: unknown) {
+      const resolved = resolveHealthFromError(err)
+      setChecks(resolved.checks)
+      setHealthError(resolved.error)
+      setReady(resolved.ready)
+    } finally {
+      setHealthLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
-    onHealthLoading(true)
-    const checkHealth = async () => {
-      try {
-        const res = await api.get('/api/health/ready')
+    void recheck()
+  }, [recheck])
 
-        const checkObj = extractHealthChecks(res.data)
-        if (!checkObj) {
-          setHealthError('Health endpoint response missing checks payload')
-          setChecks(null)
-          onHealthCheck(false)
-        } else {
-          const setupChecks = omitDaemonHealthChecks(checkObj)
-          setChecks(setupChecks)
-          setHealthError(buildHealthMessage(setupChecks))
-          onHealthCheck(areHealthChecksReady(setupChecks))
-        }
-      } catch (err: unknown) {
-        const resolved = resolveHealthFromError(err)
-        setChecks(resolved.checks)
-        setHealthError(resolved.error)
-        onHealthCheck(resolved.ready)
-      } finally {
-        setHealthLoading(false)
-        onHealthLoading(false)
-      }
-    }
-    void checkHealth()
-  }, [onHealthCheck, onHealthLoading])
-
-  return { checks, healthLoading, healthError }
+  return { checks, healthLoading, healthError, ready, recheck }
 }
