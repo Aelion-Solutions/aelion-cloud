@@ -156,7 +156,24 @@ func (s *Service) RememberAeroSelfStatus(ctx context.Context, patch AeroSelfStat
 		return
 	}
 	s.redis.Set(ctx, selfStatusKey(patch.ServerID), data, AeroSelfStatusTTL)
-	s.InvalidateAllFleetCache()
+	if !sameFleetState(prev, next) {
+		s.invalidateFleetLists()
+	}
+}
+
+// sameFleetState reports whether a push leaves everything that players notice
+// unchanged. TPS and MSPT differ in nearly every push. They reach the fleet
+// lists when the cache expires, otherwise a large fleet would never use it.
+func sameFleetState(a, b aeroSelfStatus) bool {
+	sameJoinable := a.LocalJoinable == b.LocalJoinable ||
+		(a.LocalJoinable != nil && b.LocalJoinable != nil && *a.LocalJoinable == *b.LocalJoinable)
+	return sameJoinable &&
+		a.Motd == b.Motd &&
+		a.CustomState == b.CustomState &&
+		a.GameGroup == b.GameGroup &&
+		a.MapName == b.MapName &&
+		a.ReadinessState == b.ReadinessState &&
+		a.ReadinessReason == b.ReadinessReason
 }
 
 // GetAeroSelfStatus ports getAeroSelfStatus.

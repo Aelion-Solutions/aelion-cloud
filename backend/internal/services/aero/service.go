@@ -172,6 +172,18 @@ func (s *Service) InvalidateFleetCache(ownerID string) {
 	s.cache.mu.Unlock()
 }
 
+// invalidateFleetLists evicts the cached fleet snapshots of all owners. Token and
+// owner lookups stay, because a self-status push can't change them.
+func (s *Service) invalidateFleetLists() {
+	if s == nil || s.cache == nil {
+		return
+	}
+	s.cache.mu.Lock()
+	clear(s.cache.serversByOwn)
+	clear(s.cache.groupsByOwn)
+	s.cache.mu.Unlock()
+}
+
 // InvalidateAllFleetCache evicts all cached Aero fleet snapshots, actor-owner
 // lookups, and bearer token lookups.
 func (s *Service) InvalidateAllFleetCache() {
