@@ -229,7 +229,8 @@ Setup options:
   --no-firewall           Do not open the panel ports in ufw or firewalld
   --panel-url <url>       node: address of the panel
   --token <token>         node: one-time token from the panel (or AELION_TOKEN)
-  --force                 node: register again although it already is a node
+  --force                 node: register again although it already is a node.
+                          Stops the servers it runs for its current panel
 
 Release options:
   --channel <stable|rc|nightly>  Release channel (default: the most stable one
@@ -2256,6 +2257,10 @@ print_panel_result() {
   if [[ -n "${token}" ]]; then
     case "${REACH}" in
       private)
+        if [[ -n "${PANEL_HTTPS_PORT}" ]]; then
+          printf '\n  https on port %s works too, but your browser will warn about its self-signed\n' "${PANEL_HTTPS_PORT}"
+          printf '  certificate.\n'
+        fi
         printf '\n  This address works inside your network. If this is a cloud server with a\n'
         printf '  public address, set AUTO_HTTPS_HOSTS to your domain or public IP in\n'
         printf '  /etc/aelion/panel.env and run: systemctl restart aelion-panel\n'
@@ -2330,11 +2335,12 @@ setup_node() {
   fi
   if [[ -f "$(daemon_credentials_path)" ]]; then
     if [[ "${FORCE}" -eq 1 ]]; then
+      warn "This machine is already a node. It moves to ${NODE_PANEL_URL}, and the servers it runs for its current panel stop"
       args+=(--force)
     elif systemctl is-active --quiet aelion-daemon; then
-      die "This machine is already registered as a node. Add --force to register it again. To only update it, use: --component daemon --upgrade"
+      die "This machine is already registered as a node. Add --force to register it again, which stops the servers it runs for its current panel. To only update it, use: --component daemon --upgrade"
     else
-      log "This machine is already registered as a node, starting it with that registration. To connect it to ${NODE_PANEL_URL} with the new token instead, add --force"
+      log "This machine is already registered as a node, starting it with that registration. To connect it to ${NODE_PANEL_URL} with the new token instead, add --force, which stops the servers of its current panel"
       ensure_java
       install_daemon "$@"
       start_node
