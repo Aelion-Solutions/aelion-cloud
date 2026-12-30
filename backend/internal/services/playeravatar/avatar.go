@@ -448,6 +448,10 @@ func (s *Service) resolveUsernameSingleflight(ctx context.Context, lowerName str
 			return nil, ctx.Err()
 		}
 	}
+	if cached := s.userCacheGet(lowerName); cached != nil {
+		s.userSFMu.Unlock()
+		return cached, nil
+	}
 
 	if s.fetchSem != nil {
 		select {
@@ -605,6 +609,11 @@ func (s *Service) resolveSingleflight(ctx context.Context, undashed string, rawB
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
+	}
+	// A fetch may have finished between the caller's cache miss and the lock.
+	if entry := s.cacheGet(undashed); entry != nil {
+		s.sfMu.Unlock()
+		return entry, nil
 	}
 
 	if s.fetchSem != nil {

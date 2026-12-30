@@ -466,10 +466,10 @@ func (s *Service) Migrate(ctx context.Context, id, backendURL string) (map[strin
 		return nil, common.Err("Failed to initiate machine migration", "MIGRATION_ERROR")
 	}
 
-	tokenExpiryHours := s.settings.GetNumber(ctx, "nodes.tokenExpiryHours", 24)
-	expiresAt := time.Now().Add(time.Duration(tokenExpiryHours) * time.Hour)
+	tokenLifetime := time.Duration(s.settings.GetNumber(ctx, "node.registrationTokenExpiry", 3600)) * time.Second
+	expiresAt := time.Now().Add(tokenLifetime)
 
-	registrationToken, err := s.signRegistrationToken(node.ID, node.Name, time.Duration(tokenExpiryHours)*time.Hour)
+	registrationToken, err := s.signRegistrationToken(node.ID, node.Name, tokenLifetime)
 	if err != nil {
 		s.log.Error("migrate error", "error", err)
 		return nil, common.Err("Failed to initiate machine migration", "MIGRATION_ERROR")

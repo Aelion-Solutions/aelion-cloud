@@ -66,7 +66,7 @@ func TestHostAndProtoHelpers(t *testing.T) {
 			{"panel.example.com", false},
 		}
 		for _, tc := range cases {
-			assert.Equal(t, tc.want, isTrustedInsecureHost(tc.host), "host=%q", tc.host)
+			assert.Equal(t, tc.want, IsTrustedInsecureHost(tc.host), "host=%q", tc.host)
 		}
 	})
 }

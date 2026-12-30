@@ -20,7 +20,7 @@ interface RegistrationTokenPickerProps {
 export function RegistrationTokenPicker({
   token,
   backendUrl,
-  defaultFormat = 'daemonctl',
+  defaultFormat = 'installer',
 }: RegistrationTokenPickerProps) {
   const [format, setFormat] = useState<RegistrationSnippetFormat>(defaultFormat)
   const [copied, setCopied] = useState(false)
@@ -51,7 +51,7 @@ export function RegistrationTokenPicker({
       />
 
       <div className="relative min-w-0">
-        <pre className="max-h-48 overflow-x-auto overflow-y-auto rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-console)] p-3 pr-12 font-mono text-[0.8125rem] leading-5 text-[var(--ae-console-text)] whitespace-pre">
+        <pre className="max-h-48 overflow-y-auto rounded-[var(--ae-radius-sm)] border border-[var(--ae-border-subtle)] bg-[var(--ae-bg-console)] p-3 pr-12 font-mono text-[0.8125rem] leading-5 text-[var(--ae-console-text)] whitespace-pre-wrap break-all">
           <code>{snippet}</code>
         </pre>
         <ActionButton

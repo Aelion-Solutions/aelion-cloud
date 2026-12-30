@@ -64,6 +64,22 @@ describe('SetupPage wizard & step components', () => {
     expect(await screen.findByRole('heading', { name: 'Environment check' })).toBeInTheDocument()
   })
 
+  it('takes the setup token from the installer link and removes it from the address bar', async () => {
+    window.history.replaceState(null, '', '/setup#token=link-token')
+    apiMocks.get.mockImplementation(async (url: string) => {
+      if (url === '/api/setup/status') return { data: { data: { setupRequired: true } } }
+      if (url === '/api/setup/verify-token') return { data: { success: true, data: { valid: true } } }
+      return { data: { checks: { database: { ok: true }, redis: { ok: true }, daemonConnections: { ok: true } } } }
+    })
+    renderWithProviders(<SetupPage />)
+
+    expect(await screen.findByRole('heading', { name: 'Environment check' })).toBeInTheDocument()
+    expect(window.location.hash).toBe('')
+    await waitFor(() => expect(screen.getByRole('button', { name: /Continue/i })).not.toBeDisabled())
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
+    expect(await screen.findByLabelText(/Setup token/i)).toHaveValue('link-token')
+  })
+
   it('completes full setup wizard across Welcome, Token, Admin, Branding, URLs, Security, and Complete steps', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const writeText = stubClipboard()

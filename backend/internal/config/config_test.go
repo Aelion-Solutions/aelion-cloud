@@ -3,6 +3,9 @@ package config
 import (
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestValidateProductionJWTSecrets(t *testing.T) {
@@ -330,4 +333,35 @@ func TestServerListenAddrAndHostEnv(t *testing.T) {
 	if got := cfgIPv6.Server.ListenAddr(cfgIPv6.Server.Port); got != "[::1]:8080" {
 		t.Fatalf("IPv6 ListenAddr = %q, want [::1]:8080", got)
 	}
+}
+
+func TestAutoHTTPS(t *testing.T) {
+	setEnv := func(t *testing.T, extra map[string]string) {
+		t.Helper()
+		t.Setenv("AELION_ENV", "production")
+		t.Setenv("DATABASE_URL", "postgresql://aelion:test@localhost:5432/aelion")
+		t.Setenv("REDIS_URL", "redis://localhost:6379")
+		t.Setenv("JWT_SECRET", strings.Repeat("a", 40))
+		t.Setenv("JWT_REFRESH_SECRET", strings.Repeat("b", 40))
+		t.Setenv("AUTO_HTTPS", "true")
+		for k, v := range extra {
+			t.Setenv(k, v)
+		}
+	}
+	t.Run("is enough to start in production", func(t *testing.T) {
+		setEnv(t, map[string]string{"AUTO_HTTPS_HOSTS": "panel.example.com, 203.0.113.7"})
+		cfg, err := Load()
+		require.NoError(t, err)
+		assert.Equal(t, []string{"panel.example.com", "203.0.113.7"}, cfg.Server.AutoHTTPS.Hosts)
+	})
+	t.Run("conflicts with an own certificate", func(t *testing.T) {
+		setEnv(t, map[string]string{"TLS_CERT": "/c.pem", "TLS_KEY": "/k.pem"})
+		_, err := Load()
+		require.ErrorContains(t, err, "AUTO_HTTPS cannot be combined")
+	})
+	t.Run("needs two ports", func(t *testing.T) {
+		setEnv(t, map[string]string{"PORT": "443"})
+		_, err := Load()
+		require.ErrorContains(t, err, "HTTPS_PORT that differs")
+	})
 }

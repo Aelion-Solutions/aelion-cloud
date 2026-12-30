@@ -73,6 +73,13 @@ function clearStaleClientStateForSetup() {
   useRuntimeSettingsStore.getState().clearCache()
 }
 
+// The installer prints a link that carries the setup token in the fragment,
+// which browsers never send to the server.
+function setupTokenFromLink(): string {
+  if (typeof window === 'undefined') return ''
+  return new URLSearchParams(window.location.hash.slice(1)).get('token') ?? ''
+}
+
 interface SetupResult {
   admin: {
     username: string
@@ -100,7 +107,7 @@ export default function SetupPage() {
     typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000',
   )
   const [formData, setFormData] = useState<SetupData>({
-    setupToken: '',
+    setupToken: setupTokenFromLink(),
     adminUsername: 'admin',
     adminEmail: '',
     adminPassword: '',
@@ -118,6 +125,13 @@ export default function SetupPage() {
   const [customPassword, setCustomPassword] = useState(false)
   const [confirmPassword, setConfirmPassword] = useState('')
   const [tokenVerifyStatus, setTokenVerifyStatus] = useState<TokenVerifyStatus>('idle')
+
+  // Keep the token out of the address bar and the browser history.
+  useEffect(() => {
+    if (window.location.hash.startsWith('#token=')) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
+  }, [])
 
   const handleCustomPasswordChange = useCallback((value: boolean) => {
     setCustomPassword(value)
