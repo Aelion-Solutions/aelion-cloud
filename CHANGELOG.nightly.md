@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.0-nightly.7](https://github.com/Aelion-Solutions/aelion-cloud/compare/v0.8.0-nightly.6...v0.8.0-nightly.7) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** update monaco-editor to 0.58 ([#216](https://github.com/Aelion-Solutions/aelion-cloud/issues/216)) ([85cc7ac](https://github.com/Aelion-Solutions/aelion-cloud/commit/85cc7acd7b513561247f7678adcb11e12ab9855a))
+* **frontend:** sign in again after signing out without a reload ([#218](https://github.com/Aelion-Solutions/aelion-cloud/issues/218)) ([23301ba](https://github.com/Aelion-Solutions/aelion-cloud/commit/23301bab8a44fc329a2ed773824dd384d3640500))
+* **servers:** keep stopped servers stopped when only the panel restarts ([#219](https://github.com/Aelion-Solutions/aelion-cloud/issues/219)) ([d3c7a52](https://github.com/Aelion-Solutions/aelion-cloud/commit/d3c7a5207616b2027112232ffe2e1a2925c79ad7))
+
 ## [0.8.0-nightly.6](https://github.com/Aelion-Solutions/aelion-cloud/compare/v0.8.0-nightly.5...v0.8.0-nightly.6) (2026-12-30)
 
 
