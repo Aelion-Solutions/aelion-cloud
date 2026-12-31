@@ -174,6 +174,16 @@ func (d *DesiredSync) startingOnNode(nodeID string) map[string]bool {
 	return starting
 }
 
+// daemonReconnected tells whether the node only lost its connection to the
+// panel, so its daemon has been running since before.
+func (d *DesiredSync) daemonReconnected(nodeID string) bool {
+	if d.nodes == nil {
+		return false
+	}
+	hb := d.nodes.LastHeartbeat(nodeID)
+	return hb != nil && hb.Reconnected
+}
+
 // reconcileObservedRuntime brings stored statuses in line with the processes
 // the node reports. A process that is still booting stays STARTING: marking it
 // RUNNING would hide a server that never becomes ready.
@@ -226,8 +236,9 @@ type ensureRunningDecision struct {
 
 // decideEnsureRunning ports the pure decision logic of
 // ensureDesiredServersRunning (autoStartOnBoot semantics + desired-up
-// statuses), separated out for table-driven testing.
-func decideEnsureRunning(server DesiredSyncServer, daemonHasServer bool) ensureRunningDecision {
+// statuses), separated out for table-driven testing. autoStartOnBoot only counts
+// when the daemon was started, not when it reconnects after a panel restart.
+func decideEnsureRunning(server DesiredSyncServer, daemonHasServer, daemonReconnected bool) ensureRunningDecision {
 	if daemonHasServer {
 		return ensureRunningDecision{}
 	}
@@ -237,7 +248,7 @@ func decideEnsureRunning(server DesiredSyncServer, daemonHasServer bool) ensureR
 
 	// STOPPING without a process is a stop whose end the panel never saw, for
 	// example because the whole machine was restarted.
-	autoStartOnBootStale := server.AutoStartOnBoot &&
+	autoStartOnBootStale := server.AutoStartOnBoot && !daemonReconnected &&
 		(server.Status == db.ServerStatusSTOPPED || server.Status == db.ServerStatusSTOPPING || server.Status == db.ServerStatusCRASHED || server.Status == db.ServerStatusERROR)
 	desiredUp := server.Status == db.ServerStatusRUNNING ||
 		server.Status == db.ServerStatusSTARTING ||
@@ -265,9 +276,10 @@ func (d *DesiredSync) ensureDesiredServersRunning(nodeID string, dbServers []Des
 		daemonSet[id] = true
 	}
 
+	reconnected := d.daemonReconnected(nodeID)
 	var toStart []DesiredSyncServer
 	for _, server := range dbServers {
-		decision := decideEnsureRunning(server, daemonSet[server.ID])
+		decision := decideEnsureRunning(server, daemonSet[server.ID], reconnected)
 		if !decision.ShouldStart {
 			continue
 		}
@@ -283,6 +295,7 @@ func (d *DesiredSync) ensureDesiredServersRunning(nodeID string, dbServers []Des
 		return
 	}
 
+	session, _ := d.nodes.SessionGeneration(nodeID)
 	go func(batch []DesiredSyncServer) {
 		sem := make(chan struct{}, maxConcurrentDesiredSyncStarts)
 		for _, srv := range batch {
@@ -297,6 +310,14 @@ func (d *DesiredSync) ensureDesiredServersRunning(nodeID string, dbServers []Des
 					d.log.Warn("Aero runtime config inject before reconnect auto-start failed", "source", "server", "serverId", server.ID, "error", err)
 				}
 				res := d.nodes.RequestNodeControl(ctx, nodeID, controls.StartServerFromConfig(buildDesiredSyncStartConfig(server)), 0, false)
+				if res == nil || !res.Success {
+					// Without the session nobody refused the start. The server stays
+					// STARTING, so the sync of the next session tries it again.
+					if current, ok := d.nodes.SessionGeneration(nodeID); !ok || current != session {
+						d.log.Warn("Node disconnected during a reconnect start", "source", "server", "serverId", server.ID, "nodeId", nodeID)
+						return
+					}
+				}
 				if res == nil {
 					d.log.Warn("Desired-sync reconnect start skipped (transient control failure)", "source", "server", "serverId", server.ID, "nodeId", nodeID)
 					d.updateStatusOnly(context.Background(), server.ID, db.ServerStatusSTOPPED)

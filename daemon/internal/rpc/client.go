@@ -441,6 +441,7 @@ type daemonSession struct {
 	teardownOnce       sync.Once
 	connectOnce        sync.Once
 	healthyOnce        sync.Once
+	settleOnce         sync.Once
 	recvDone           chan struct{}
 	sendDone           chan struct{}
 }
@@ -463,6 +464,23 @@ func (s *daemonSession) markHealthy(fn func()) {
 		return
 	}
 	s.healthyOnce.Do(fn)
+}
+
+// sessionSettleDelay leaves the panel time to start the servers of a freshly
+// started daemon. A session lost before that does not count as a connection.
+var sessionSettleDelay = 2 * time.Minute
+
+// wasConnected is true once a session of this process outlived sessionSettleDelay.
+var wasConnected atomic.Bool
+
+func (s *daemonSession) markSettled() {
+	s.settleOnce.Do(func() {
+		time.AfterFunc(sessionSettleDelay, func() {
+			if s.IsConnected() {
+				wasConnected.Store(true)
+			}
+		})
+	})
 }
 
 func (s *daemonSession) IsConnected() bool {
@@ -576,6 +594,7 @@ func (s *daemonSession) runReceiveLoop(
 			return
 		}
 		s.markConnected(opts.OnConnected)
+		s.markSettled()
 		s.markHealthy(opts.OnHealthy)
 		dispatchCtx := &DispatchContext{
 			NodeID: nodeID, PrivateKey: privateKey, BackendURL: backendURL,
@@ -692,8 +711,10 @@ func StartSession(nodeID, privateKey, backendURL string, opts StartSessionOption
 	go sess.runReceiveLoop(ctx, stream, nodeID, privateKey, backendURL, controlSem, opts)
 	go sess.runSendLoop(ctx, stream, opts)
 
-	sendHeartbeat(nodeID, queue.push)
-	startHeartbeat(ctx, nodeID, queue.push)
+	// Fixed for the whole session, so a sync the panel repeats sees the same value.
+	reconnected := wasConnected.Load()
+	sendHeartbeat(nodeID, reconnected, queue.push)
+	startHeartbeat(ctx, nodeID, reconnected, queue.push)
 	startHardwareUpdates(ctx, queue.push)
 
 	return sess, nil
@@ -725,7 +746,7 @@ func handleDisconnect(err error, opts StartSessionOptions) {
 	}
 }
 
-func startHeartbeat(ctx context.Context, nodeID string, push func(*services.DaemonEvent)) {
+func startHeartbeat(ctx context.Context, nodeID string, reconnected bool, push func(*services.DaemonEvent)) {
 	interval := time.Duration(config.C.Heartbeat.Interval) * time.Millisecond
 	if interval <= 0 {
 		interval = 30 * time.Second
@@ -738,7 +759,7 @@ func startHeartbeat(ctx context.Context, nodeID string, push func(*services.Daem
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				sendHeartbeat(nodeID, push)
+				sendHeartbeat(nodeID, reconnected, push)
 			}
 		}
 	}()
