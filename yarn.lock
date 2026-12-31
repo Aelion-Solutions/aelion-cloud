@@ -9354,15 +9354,15 @@ __metadata:
   linkType: hard
 
 "lucide-react@npm:^1.25.0":
-  version: 1.97.0
-  resolution: "lucide-react@npm:1.97.0"
+  version: 1.98.0
+  resolution: "lucide-react@npm:1.98.0"
   peerDependencies:
     "@types/react": "*"
     react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10c0/243414885002e2da1c406f4aab24b2ce2ee76bc74419bd6a46014d04840d7aaf40032b1e1f865f09021236c5bbc9494e403205b7c57322b1a788f82964aa6ddb
+  checksum: 10c0/1f4af1e37202d7f9be79c62df8e94fc73c9abe6e9ce821e989f7230739eb9cdf3fc7e12ccf397c764c11507133cbe421e654a9bf949eee0c84991b3706a93163
   languageName: node
   linkType: hard
 
